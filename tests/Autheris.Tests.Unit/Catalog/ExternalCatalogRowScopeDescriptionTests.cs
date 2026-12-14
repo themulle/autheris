@@ -13,7 +13,6 @@ using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Xunit;
@@ -25,12 +24,11 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
     private const string UserSid = "S-1-5-21-111-222-333-1001";
     private const string OtherSid = "S-1-5-21-111-222-333-1002";
     private const string GroupSid = "S-1-5-21-111-222-333-2001";
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static ExternalCatalogTestHarness Create(out TableMetadata table, bool allowAll = true)
     {
         var harness = ExternalCatalogTestHarness.Create();
-        table = harness.AddTable("pg", "orders", ownerTenantId: "tenant-a");
+        table = harness.AddTable("pg", "orders");
         harness.Pdp.Decide = r => allowAll
             ? TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
             : TableAccessDecision.Denied(r.Object.Identifier, "Denied");
@@ -45,7 +43,6 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
         TimeSpan? validFor = null,
         bool revoked = false,
         TimeSpan? validFromOffset = null,
-        TenantId? tenant = null,
         Guid? id = null)
     {
         var now = ExternalCatalogTestHarness.FixedNow;
@@ -56,7 +53,6 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
             Effect = ConsentEffect.Allow,
             GranteeType = type,
             GranteeSid = new Sid(sid),
-            TenantId = tenant ?? TenantA,
             ValidFrom = now + (validFromOffset ?? TimeSpan.FromDays(-30)),
             ValidTo = now + (validFor ?? TimeSpan.FromDays(30)),
             IsRevoked = revoked,
@@ -66,7 +62,7 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
 
     private static ClaimsPrincipal User(bool inGroup = false)
     {
-        var principal = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", UserSid, scopes: ExternalApiPermissions.CatalogRead);
+        var principal = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: ExternalApiPermissions.CatalogRead);
         if (inGroup)
         {
             ((ClaimsIdentity)principal.Identity!).AddClaim(IdentityClaimIssuers.CreateGroupSidClaim(GroupSid));
@@ -113,7 +109,6 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
         await using var harness = Create(out var table);
         harness.Consents.Consents.Add(Grant(table, "Foreign user text.", sid: OtherSid));
         harness.Consents.Consents.Add(Grant(table, "Foreign group text.", GranteeType.Group, "S-1-5-21-111-222-333-2999"));
-        harness.Consents.Consents.Add(Grant(table, "Foreign tenant text.", tenant: new TenantId("tenant-b")));
 
         var state = await GetCallerStateAsync(harness, table, User(inGroup: true));
 
@@ -199,9 +194,9 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
     public async Task CallerState_AdminProjection_HasNoCallerState()
     {
         await using var harness = Create(out var table);
-        harness.RegisterExternalSystem("tenant-a", "admin-sync", enabled: true);
+        harness.RegisterExternalSystem("admin-sync", enabled: true);
         harness.Consents.Consents.Add(Grant(table, "owner text"));
-        var admin = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "admin-sync", ExternalApiPermissions.CatalogReadAdmin);
+        var admin = ExternalCatalogTestHarness.BuildAppPrincipal("admin-sync", ExternalApiPermissions.CatalogReadAdmin);
 
         var resp = await harness.GetObjectByIdAsync(admin, table.Identifier.ToString());
 
@@ -252,8 +247,8 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
     public async Task CallerState_ListRoute_LoadsDescriptionsOncePerPage()
     {
         await using var harness = Create(out var first);
-        var second = harness.AddTable("pg", "payments", ownerTenantId: "tenant-a");
-        var third = harness.AddTable("pg", "refunds", ownerTenantId: "tenant-a");
+        var second = harness.AddTable("pg", "payments");
+        var third = harness.AddTable("pg", "refunds");
         harness.Consents.Consents.Add(Grant(first, "text one"));
         harness.Consents.Consents.Add(Grant(second, "text two"));
         harness.Consents.Consents.Add(Grant(third, "text three"));
@@ -291,7 +286,6 @@ public sealed class ExternalCatalogRowScopeDescriptionTests
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
-            TenantId = TenantA,
             ValidFrom = ExternalCatalogTestHarness.FixedNow.AddDays(-1),
             ValidTo = ExternalCatalogTestHarness.FixedNow.AddDays(30),
             Description = "deny text"

@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 public interface IGroupDenyInspector
 {
-    ValueTask<bool> AnyGroupCarriesDenyAsync(TenantId tenantId, IReadOnlySet<Sid> groupSids, CancellationToken ct = default);
+    ValueTask<bool> AnyGroupCarriesDenyAsync(IReadOnlySet<Sid> groupSids, CancellationToken ct = default);
 }
 
 public sealed class GovernanceGroupDenyInspector(
@@ -29,7 +29,6 @@ public sealed class GovernanceGroupDenyInspector(
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async ValueTask<bool> AnyGroupCarriesDenyAsync(
-        TenantId tenantId,
         IReadOnlySet<Sid> groupSids,
         CancellationToken ct = default)
     {
@@ -54,7 +53,7 @@ public sealed class GovernanceGroupDenyInspector(
             while (true)
             {
                 var page = await consentRepository.GetConsentPageAsync(
-                    new ConsentPageQuery(tenantId, GranteeType: GranteeType.Group, IncludeInactive: false, AfterId: afterId, PageSize: 200),
+                    new ConsentPageQuery(GranteeType: GranteeType.Group, IncludeInactive: false, AfterId: afterId, PageSize: 200),
                     ct).ConfigureAwait(false);
 
                 foreach (var consent in page.Items)
@@ -84,8 +83,7 @@ public sealed class GovernanceGroupDenyInspector(
             var snapshot = await virtualFilterRepository.LoadSnapshotAsync(ct).ConfigureAwait(false);
             foreach (var profile in snapshot.Profiles)
             {
-                if (profile.TenantId != tenantId
-                    || profile.Status != FilterApprovalStatus.Active
+                if (profile.Status != FilterApprovalStatus.Active
                     || profile.PendingDeletion
                     || profile.GranteeType != GranteeType.Group
                     || profile.GranteeSid is not { } sid
@@ -104,7 +102,7 @@ public sealed class GovernanceGroupDenyInspector(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to inspect group deny policies for tenant {TenantId}; failing closed.", tenantId.Value);
+            logger?.LogWarning(ex, "Failed to inspect group deny policies; failing closed.");
             return true;
         }
     }

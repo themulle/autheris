@@ -29,7 +29,7 @@ using Microsoft.Extensions.DependencyInjection;
 /// Caller attributes (129 A-7, A-11): administration API under<c>/api/v1/governance/caller-attributes</c>. A write
 /// (save or delete) takes effect at once and returns the applied state; GovernanceAdmin or CallerAttributeApprover writes (an attribute-table
 /// or service-set change needs the approver role, BC-129-03); the simulation needs GovernanceAdmin or FilterAdmin, and revealing values the
-/// CallerAttributeInspector role. Every response omits attribute values; callers stay within their tenant, only ClusterAdmin acts across tenants.
+/// CallerAttributeInspector role. Every response omits attribute values.
 /// </summary>
 public static class CallerAttributeAdminEndpoints
 {
@@ -79,10 +79,7 @@ public static class CallerAttributeAdminEndpoints
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
-        bool all = security.IsClusterAdmin;
-
-        // Authorization first: only the definitions of the caller's tenants are ever counted, ordered or sliced.
-        var visible = snapshot.Attributes.Where(a => all || a.Definition.Tenant == security.TenantId).ToList();
+        var visible = snapshot.Attributes.ToList();
         if (InMemoryListPaging.CheckCeiling(context, visible.Count) is { } tooLarge)
         {
             return tooLarge;
@@ -90,10 +87,9 @@ public static class CallerAttributeAdminEndpoints
 
         var page = paging!.Slice(
             visible,
-            static a => a.Definition.Tenant.Value + "\u001f" + a.Definition.Name,
+            static a => a.Definition.Name,
             static a => (object)new
             {
-                tenant = a.Definition.Tenant.Value,
                 name = a.Definition.Name,
                 status = a.Definition.Status.ToWire(),
                 hash = a.DefinitionHash,
@@ -118,14 +114,13 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var body = await ReadAsync<DefinitionBody>(context).ConfigureAwait(false);
-            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
 
-            var definition = body.ToModel(name, tenant);
+            var definition = body.ToModel(name);
             DryRunQuery.MarkAudit(context, dryRun);
             await service.SaveDefinitionAsync(definition, actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             var hash = definition.ComputeDefinitionHash();
@@ -136,9 +131,7 @@ public static class CallerAttributeAdminEndpoints
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
         ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
         {
-            var tenant = EndpointSecurity.GetRequestTenant(context);
-
-            await service.DeleteDefinitionAsync(tenant, name, actor, context.RequestAborted).ConfigureAwait(false);
+            await service.DeleteDefinitionAsync(name, actor, context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new { name, status = ApiStatusValues.Deleted });
         });
 
@@ -153,12 +146,10 @@ public static class CallerAttributeAdminEndpoints
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
-        bool all = security.IsClusterAdmin;
         return Results.Ok(new
         {
-            service_sets = snapshot.ServiceSets.Where(s => all || s.Set.Tenant == security.TenantId).Select(s => new
+            service_sets = snapshot.ServiceSets.Select(s => new
             {
-                tenant = s.Set.Tenant.Value,
                 application_id = s.Set.ApplicationId,
                 attribute = s.Set.AttributeName,
                 status = s.Set.Status.ToWire(),
@@ -179,7 +170,6 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var body = await ReadAsync<ServiceSetBody>(context).ConfigureAwait(false);
-            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
@@ -187,8 +177,8 @@ public static class CallerAttributeAdminEndpoints
             }
 
             DryRunQuery.MarkAudit(context, dryRun);
-            await service.SaveServiceSetAsync(tenant, body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
-            var applied = new ServiceAttributeSet(Guid.Empty, tenant, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
+            await service.SaveServiceSetAsync(body.ApplicationId ?? string.Empty, body.Attribute ?? string.Empty, body.Values ?? [], actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
+            var applied = new ServiceAttributeSet(Guid.Empty, CallerAttributeNameRules.CanonicalApplicationId(body.ApplicationId ?? string.Empty), body.Attribute ?? string.Empty, body.Values ?? [], FilterApprovalStatus.Active);
             var setHash = applied.ComputeValuesHash();
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(setHash);
             return Results.Ok(new { status = ApiStatusValues.Active, hash = setHash });
@@ -207,7 +197,6 @@ public static class CallerAttributeAdminEndpoints
         try
         {
             var body = await ReadAsync<SimulationBody>(context).ConfigureAwait(false);
-            var tenant = EndpointSecurity.GetRequestTenant(context);
 
             SubjectKeyKind? kind = null;
             if (!string.IsNullOrWhiteSpace(body.KeyKind))
@@ -221,11 +210,9 @@ public static class CallerAttributeAdminEndpoints
             }
 
             var items = await simulation.SimulateAsync(
-                new CallerAttributeSimulationRequest(tenant, kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
+                new CallerAttributeSimulationRequest(kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
                 security.UserSid.Value,
-                security.TenantId,
                 security.HasRole(GatewayRole.CallerAttributeInspector),
-                security.IsClusterAdmin,
                 context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new
             {
@@ -245,7 +232,7 @@ public static class CallerAttributeAdminEndpoints
             int status = ex.Code switch
             {
                 "RateLimited" => StatusCodes.Status429TooManyRequests,
-                "RevealRoleRequired" or "TenantMismatch" => StatusCodes.Status403Forbidden,
+                "RevealRoleRequired" => StatusCodes.Status403Forbidden,
                 _ => StatusCodes.Status400BadRequest
             };
             return SafeErrorResults.Problem(status, "CALLER_ATTRIBUTE_SIMULATION_" + ex.Code.ToUpperInvariant(), "The simulation was refused.", context);
@@ -274,7 +261,6 @@ public static class CallerAttributeAdminEndpoints
                 EventType = "CALLER_ATTRIBUTE_ADMIN_DENIED",
                 TargetTable = context.Request.Path.Value ?? "caller_attribute",
                 ActorSid = security.UserSid,
-                TenantId = security.TenantId,
                 Decision = "DENY",
                 DetailsJson = JsonSerializer.Serialize(new { error = "Forbidden: missing required role" }),
                 OccurredAt = DateTimeOffset.UtcNow
@@ -394,7 +380,7 @@ public static class CallerAttributeAdminEndpoints
 
         [JsonPropertyName("description")] public string? Description { get; set; }
 
-        public CallerAttributeDefinition ToModel(string name, TenantId tenant)
+        public CallerAttributeDefinition ToModel(string name)
         {
             if (!Enum.TryParse<CallerAttributeType>(ValueType, ignoreCase: true, out var type) || !Enum.IsDefined(type))
             {
@@ -413,7 +399,7 @@ public static class CallerAttributeAdminEndpoints
             }
 
             return new CallerAttributeDefinition(
-                Guid.NewGuid(), tenant, name, type, cardinality,
+                Guid.NewGuid(), name, type, cardinality,
                 MaxValues ?? (cardinality == CallerAttributeCardinality.Scalar ? 1 : CallerAttributeDefinition.DefaultMaxValues),
                 TtlSeconds ?? CallerAttributeDefinition.DefaultTtlSeconds,
                 new CallerAttributeProviderBinding(Provider.Kind, new Dictionary<string, string>(Provider.Config ?? [], StringComparer.Ordinal)),

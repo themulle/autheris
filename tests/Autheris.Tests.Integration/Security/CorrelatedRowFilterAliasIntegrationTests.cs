@@ -77,7 +77,7 @@ public sealed class CorrelatedRowFilterAliasIntegrationTests
             ["amount"] = ColumnAccessLevel.Clear
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST")], "Test"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-TEST")], "Test"));
         var context = new DataSourceExecutionContext(
             SourceName: "erp",
             Metadata: metadata,

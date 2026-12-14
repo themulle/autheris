@@ -130,15 +130,17 @@ public sealed class ClientListWebSqlIntegrationTests
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task TenantScope_AppliesUnchanged_ToEveryValueOfTheList()
+    public async Task RowPolicy_AppliesUnchanged_ToEveryValueOfTheList()
     {
         await using var f = await CreateAsync();
         if (f is null) return;
+        await using var g = await CreateAsync(rowPolicy: RowPolicyB);
+        if (g is null) return;
         const string sql = "SELECT id FROM orders WHERE id IN (@ids) ORDER BY id";
-        (await f.IdsAsync(sql, P("ids", "[1,6,7]"), tenant: TenantA)).ShouldBe([1]);
-        (await f.IdsAsync(sql, P("ids", "[1,6,7]"), tenant: TenantB)).ShouldBe([6, 7]);
-        (await f.IdsAsync(sql, P("ids", "[]"), tenant: TenantB)).ShouldBeEmpty();
-        (await f.IdsAsync("SELECT id FROM orders WHERE id NOT IN (@ids) ORDER BY id", P("ids", "[]"), tenant: TenantB)).ShouldBe([6, 7]);
+        (await f.IdsAsync(sql, P("ids", "[1,6,7]"))).ShouldBe([1]);
+        (await g.IdsAsync(sql, P("ids", "[1,6,7]"))).ShouldBe([6, 7]);
+        (await g.IdsAsync(sql, P("ids", "[]"))).ShouldBeEmpty();
+        (await g.IdsAsync("SELECT id FROM orders WHERE id NOT IN (@ids) ORDER BY id", P("ids", "[]"))).ShouldBe([6, 7]);
     }
 
     [RequiresContainerRuntimeTheory]
@@ -150,7 +152,7 @@ public sealed class ClientListWebSqlIntegrationTests
     [Trait("Category", "Security")]
     public async Task Dml_EmptyList_IsRejectedAsUnfiltered_NoRowsAffected(string sql)
     {
-        await using var f = await CreateAsync();
+        await using var f = await CreateAsync(rowPolicy: null);
         if (f is null) return;
         await Should.ThrowAsync<UnfilteredDmlException>(() => f.ExecuteAsync(sql, P("e", "[]")));
         (await f.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(7);
@@ -160,13 +162,13 @@ public sealed class ClientListWebSqlIntegrationTests
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task CheckedDml_ListBinding_DeletesExactlyTheListedRows_OfTheTenant()
+    public async Task CheckedDml_ListBinding_DeletesExactlyTheListedRows()
     {
-        await using var f = await CreateAsync();
+        await using var f = await CreateAsync(rowPolicy: null);
         if (f is null) return;
         await f.ExecuteAsync("DELETE FROM orders WHERE id IN (@ids)", P("ids", "[1,2,6]"));
-        (await f.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(5);
-        (await f.ScalarAsync("SELECT COUNT(*) FROM orders WHERE tenant_id = 'tenant_b'")).ShouldBe(2);
+        (await f.ScalarAsync("SELECT COUNT(*) FROM orders")).ShouldBe(4);
+        (await f.ScalarAsync("SELECT COUNT(*) FROM orders WHERE id IN (1, 2, 6)")).ShouldBe(0);
 
         await f.ExecuteAsync("UPDATE orders SET amount = 1 WHERE id IN (@ids)", P("ids", "[3,4]"));
         (await f.ScalarAsync("SELECT COUNT(*) FROM orders WHERE amount = 1")).ShouldBe(2);
@@ -189,7 +191,7 @@ public sealed class ClientListWebSqlIntegrationTests
     [Trait("Category", "Security")]
     public async Task PlannedTableRead_WithScalarParameters_IsUnchanged()
     {
-        await using var f = await CreateAsync();
+        await using var f = await CreateAsync(rowPolicy: null);
         if (f is null) return;
         var result = await f.QueryAsync("SELECT id FROM orders WHERE id = @pid", new Dictionary<string, object?> { ["pid"] = 2L }, transport: SqlTransports.Rest, planned: true);
         result.Rows.Count.ShouldBe(1);
@@ -207,13 +209,15 @@ public sealed class ClientListWebSqlIntegrationTests
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task WebSql_ParameterNamedP0_AsAList_BindsOnlyItsOwnSlots_AndTenantScopeStays()
+    public async Task WebSql_ParameterNamedP0_AsAList_BindsOnlyItsOwnSlots_AndRowPolicyStays()
     {
         await using var f = await CreateAsync();
         if (f is null) return;
+        await using var g = await CreateAsync(rowPolicy: RowPolicyB);
+        if (g is null) return;
         const string sql = "SELECT id FROM orders WHERE id IN (@p0) ORDER BY id";
-        (await f.IdsAsync(sql, P("p0", "[1,6,7]"), tenant: TenantA)).ShouldBe([1]);
-        (await f.IdsAsync(sql, P("P0", "[1,6,7]"), tenant: TenantB)).ShouldBe([6, 7]);
-        (await f.IdsAsync(sql, P("@p0", "[]"), tenant: TenantB)).ShouldBeEmpty();
+        (await f.IdsAsync(sql, P("p0", "[1,6,7]"))).ShouldBe([1]);
+        (await g.IdsAsync(sql, P("P0", "[1,6,7]"))).ShouldBe([6, 7]);
+        (await g.IdsAsync(sql, P("@p0", "[]"))).ShouldBeEmpty();
     }
 }

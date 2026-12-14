@@ -15,18 +15,18 @@ using Xunit;
 
 public sealed class WebhookSubscriptionResolverTests
 {
-    private static WebhookOutboxMessage Row(string tenant = "t1", string sub = "s1") =>
+    private static WebhookOutboxMessage Row(string sub = "s1") =>
         CloudEventOutboxMessageFactory.Create(
-            new CloudEventWebhookSubscription(sub, tenant, "https://e.test", "*", [], "x"),
-            new CloudEventEnvelope("1.0", "cdc-1", "/src", "autheris.cdc.insert", DateTimeOffset.UtcNow, "application/json", tenant, new { a = 1 }),
+            new CloudEventWebhookSubscription(sub, "https://e.test", "*", [], "x"),
+            new CloudEventEnvelope("1.0", "cdc-1", "/src", "autheris.cdc.insert", DateTimeOffset.UtcNow, "application/json", new { a = 1 }),
             DateTimeOffset.UtcNow, 3);
 
     private static async Task<(WebhookSubscriptionResolver Resolver, IWebhookSecretProtector Protector)> Setup(string storedSecret, bool withProtector = true)
     {
         var store = new InMemoryCloudEventSubscriptionStore();
-        await store.RegisterSubscriptionAsync(new CloudEventWebhookSubscription("s1", "t1", "https://e.test/h", "*", [], storedSecret));
+        await store.RegisterSubscriptionAsync(new CloudEventWebhookSubscription("s1", "https://e.test/h", "*", [], storedSecret));
         var protector = Substitute.For<IWebhookSecretProtector>();
-        protector.Unprotect("t1", "s1", "enc:v1:abc").Returns("plain-secret");
+        protector.Unprotect("s1", "enc:v1:abc").Returns("plain-secret");
         var services = new ServiceCollection();
         services.AddSingleton<ICloudEventSubscriptionStore>(store);
         if (withProtector)
@@ -49,18 +49,10 @@ public sealed class WebhookSubscriptionResolverTests
     }
 
     [Fact]
-    public async Task CloudEvent_WrongTenant_ReturnsNull()
-    {
-        var (resolver, _) = await Setup("enc:v1:abc");
-
-        (await resolver.ResolveAsync(Row(tenant: "t2"), default)).ShouldBeNull();
-    }
-
-    [Fact]
     public async Task CloudEvent_UnprotectFailure_Throws_NeverSignsWithCiphertext()
     {
         var (resolver, protector) = await Setup("enc:v1:abc");
-        protector.Unprotect(default!, default!, default!).ReturnsForAnyArgs(_ => throw new WebhookSecretUnavailableException());
+        protector.Unprotect(default!, default!).ReturnsForAnyArgs(_ => throw new WebhookSecretUnavailableException());
 
         await Should.ThrowAsync<WebhookSecretUnavailableException>(async () => await resolver.ResolveAsync(Row(), default));
     }
@@ -79,53 +71,5 @@ public sealed class WebhookSubscriptionResolverTests
         var (resolver, _) = await Setup(string.Empty);
 
         (await resolver.ResolveAsync(Row(), default))!.Secret.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ConfiguredSubscription_TenantDifferingOnlyByCase_ReturnsNull()
-    {
-        var gatewayOptions = new GatewayOptions();
-        gatewayOptions.Webhooks.Subscriptions.Add(new WebhookSubscription
-        {
-            Id = "sub-acme",
-            TenantId = "Acme",
-            TargetUrl = "https://hooks.example.test/acme",
-            Secret = "secret-123",
-            IsActive = true
-        });
-
-        var resolver = new WebhookSubscriptionResolver(
-            Options.Create(gatewayOptions),
-            new ServiceCollection().BuildServiceProvider());
-
-        var now = DateTimeOffset.UtcNow;
-        var wrongOwnerCase = new WebhookOutboxMessage(
-            Id: Guid.NewGuid().ToString("N"),
-            Source: WebhookSubscriptionSource.Configured,
-            SubscriptionId: "sub-acme",
-            OwnerTenantId: "acme",
-            EventTenantId: "Acme",
-            EventId: Guid.NewGuid().ToString("N"),
-            EventType: "governance.consent.approved",
-            EventSource: "/governance",
-            EventTime: now,
-            PayloadJson: "{}",
-            Attempt: 0,
-            MaxAttempts: 3,
-            State: WebhookOutboxState.Pending,
-            NextAttemptAt: now,
-            LeaseUntil: null,
-            LeaseOwner: null,
-            LastStatusCode: null,
-            LastErrorCode: null,
-            CreatedAt: now);
-
-        var wrongEventCase = wrongOwnerCase with { OwnerTenantId = "Acme", EventTenantId = "acme" };
-        var exactMatch = wrongOwnerCase with { OwnerTenantId = "Acme", EventTenantId = "Acme" };
-
-        (await resolver.ResolveAsync(wrongOwnerCase, default)).ShouldBeNull();
-        (await resolver.ResolveAsync(wrongEventCase, default)).ShouldBeNull();
-        (await resolver.ResolveAsync(exactMatch, default)).ShouldNotBeNull();
     }
 }

@@ -47,7 +47,7 @@ public sealed class GatewayAuthorizationResultHandlerTests
     [Fact]
     public async Task Forbidden_WritesAccessDeniedProblemWithPolicyNameOnly()
     {
-        var context = Ctx(true, new AuthorizeAttribute(GatewayPolicies.ClusterAdmin), new AuthorizeAttribute(GatewayPolicies.ClusterAdmin));
+        var context = Ctx(true, new AuthorizeAttribute(GatewayPolicies.ItAdmin), new AuthorizeAttribute(GatewayPolicies.ItAdmin));
 
         await Run(context, PolicyAuthorizationResult.Forbid());
 
@@ -55,14 +55,14 @@ public sealed class GatewayAuthorizationResultHandlerTests
         context.Response.ContentType.ShouldStartWith("application/problem+json");
         using var doc = JsonDocument.Parse(await BodyAsync(context));
         doc.RootElement.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
-        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(GatewayPolicies.ClusterAdmin);
+        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(GatewayPolicies.ItAdmin);
         doc.RootElement.GetProperty("help").GetString().ShouldBe("/api/v1/docs/errors/ACCESS_DENIED");
     }
 
     [Fact]
     public async Task Forbidden_ProblemContainsNoRolesTenantOrUserData()
     {
-        var context = Ctx(true, new AuthorizeAttribute(GatewayPolicies.ClusterAdmin));
+        var context = Ctx(true, new AuthorizeAttribute(GatewayPolicies.ItAdmin));
 
         await Run(context, PolicyAuthorizationResult.Forbid());
 
@@ -91,7 +91,7 @@ public sealed class GatewayAuthorizationResultHandlerTests
     [Fact]
     public async Task ForbiddenUnauthenticated_DelegatesToDefaultHandler()
     {
-        var context = Ctx(false, new AuthorizeAttribute(GatewayPolicies.ClusterAdmin));
+        var context = Ctx(false, new AuthorizeAttribute(GatewayPolicies.ItAdmin));
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddAuthentication("Basic").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ChallengeHandler>("Basic", _ => { });
@@ -134,7 +134,7 @@ public sealed class GatewayAuthorizationResultHandlerTests
     [Fact]
     public async Task ResponseAlreadyStarted_WritesNothing()
     {
-        var context = Ctx(true, new AuthorizeAttribute(GatewayPolicies.ClusterAdmin));
+        var context = Ctx(true, new AuthorizeAttribute(GatewayPolicies.ItAdmin));
         context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
 
         await Run(context, PolicyAuthorizationResult.Forbid());

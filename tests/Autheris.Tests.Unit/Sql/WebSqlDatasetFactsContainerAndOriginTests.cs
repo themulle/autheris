@@ -68,7 +68,6 @@ using Xunit;
 
 public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 {
-    private static readonly TenantId TenantA = new("tenant-alpha");
     private static readonly Sid CallerSid = new("S-1-5-21-900-100-42");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-900-100-512");
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
@@ -78,15 +77,13 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim("sub", sid),
-            new Claim("tid", TenantA.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "Analyst"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         ], "TestAuth")));
 
     private static McpSessionContext MakeMcpSession(string sid = "S-1-5-21-900-100-42") =>
-        new("s-facts", sid, TenantA.Value, FixedNow, FixedNow.AddHours(1), UserSid: sid, Roles: ["Analyst"], GroupSids: []);
+        new("s-facts", sid, FixedNow, FixedNow.AddHours(1), UserSid: sid, Roles: ["Analyst"], GroupSids: []);
 
     private static async Task<(int StatusCode, JsonDocument Body)> InvokeHttpWebSqlAsync(
         string requestJson,
@@ -118,7 +115,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             RequestServices = sp,
             User = user
         };
-        ctx.Items["TenantId"] = TenantA;
         ctx.Request.Method = HttpMethods.Post;
         ctx.Request.ContentType = "application/json";
         ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(requestJson));
@@ -177,7 +173,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var ordersMeta = new TableMetadata
         {
             Identifier = ordersId,
-            OwnerTenantId = TenantA.Value,
             CatalogTags = ["certified"],
             Table = new Table
             {
@@ -199,7 +194,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var notesMeta = new TableMetadata
         {
             Identifier = notesId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = notesTableGuid,
@@ -226,13 +220,12 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         ]);
 
         var domains = new InMemoryDomainRepo();
-        var salesDomain = new GovernanceDomain(Guid.NewGuid(), TenantA, "sales-domain", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, FixedNow, FixedNow);
+        var salesDomain = new GovernanceDomain(Guid.NewGuid(), "sales-domain", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, FixedNow, FixedNow);
         await domains.UpsertAsync(salesDomain, 0, CallerSid);
-        await domains.AssignTablesAsync(TenantA, salesDomain.Id, [ordersTableGuid], CallerSid);
+        await domains.AssignTablesAsync(salesDomain.Id, [ordersTableGuid], CallerSid);
 
         var gwOpts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "salesdb" },
             Mcp = new McpOptions { Enabled = true },
             DataSources = new SqlDataSourceOptions
@@ -324,19 +317,16 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
             30,
             ["order_id", "total"])
         {
-            ProductSchema = "main",
-            TenantId = TenantA.Value
-        };
+            ProductSchema = "main"        };
 
         var registry = new InMemoryProcedureRegistry();
         registry.Register(def);
         registry.MarkActive(def.Name, new ProcedureValidationResult(true, [], ["order_id", "total"], ["dbo.orders"], new Dictionary<string, string>()));
 
         var productId = Guid.NewGuid();
-        var productObjectId = ProductSource.ObjectOf(TenantA, "main", "orders_in_region");
+        var productObjectId = ProductSource.ObjectOf("main", "orders_in_region");
         var product = new DataProduct(
             productId,
-            TenantA,
             "main",
             "orders_in_region",
             DataProductKind.Procedure,
@@ -369,7 +359,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var gwOpts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true },
             Mcp = new McpOptions { Enabled = true },
             SqlEndpoints = new SqlEndpointsOptions { Procedures = new ProcedureEndpointsOptions { Enabled = true } }
@@ -447,7 +436,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var baseMeta = new TableMetadata
         {
             Identifier = baseId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = baseTableGuid,
@@ -468,11 +456,11 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         };
 
         var modelProductId = Guid.NewGuid();
-        var virtualModelId = SemanticVirtualTables.IdentifierFor(TenantA, "orders");
-        var hiddenModelId = SemanticVirtualTables.IdentifierFor(TenantA, "secret_model");
+        var virtualModelId = SemanticVirtualTables.IdentifierFor("orders");
+        var hiddenModelId = SemanticVirtualTables.IdentifierFor("secret_model");
 
         var modelProduct = new DataProduct(
-            modelProductId, TenantA, SemanticVirtualTables.Domain, "orders", DataProductKind.SemanticModel,
+            modelProductId, SemanticVirtualTables.Domain, "orders", DataProductKind.SemanticModel,
             "{}", "h-sem-orders", [baseId], [], OwnerGroupSid, ProductCreatorAuthority.DataProductAdmin,
             DataProductStatus.Active, null, LoadSettings.Default, ProductLimits.Default, null, OwnerGroupSid,
             Visibility: CatalogVisibilityMode.Open);
@@ -482,7 +470,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var virtualModelMeta = new TableMetadata
         {
             Identifier = virtualModelId,
-            OwnerTenantId = TenantA.Value,
             CatalogTags = ["semantic_model"],
             Table = new Table
             {
@@ -498,7 +485,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         var hiddenModelMeta = new TableMetadata
         {
             Identifier = hiddenModelId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -520,7 +506,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
         var gwOpts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics", ResultCacheMaxMegabytes = 16 },
             Mcp = new McpOptions { Enabled = true },
             DataSources = new SqlDataSourceOptions
@@ -560,7 +545,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
                     [new DbtDimension("region", "categorical", null)])
             ],
             [new DbtMetric("total_revenue", "simple", null, "Total Revenue", null, null, ["region"], ["rev"], new Dictionary<string, string> { ["model"] = "orders" })],
-            "1.12"), TenantA);
+            "1.12"));
 
         var resolution = new ConsentResolutionService(new RowFilterSqlBuilder());
         var pdp = new AccessDecisionPoint(optsWrap, resolution, consents, new NullConsentCacheService(), protectionProvider: protection, productRepository: products);

@@ -31,11 +31,10 @@ using Xunit;
 
 public sealed class ExternalCatalogOneSearchTests
 {
-    private const string Tenant = "tenant-a";
     private const string UserSid = "S-1-ONE-SEARCH";
 
     private static ClaimsPrincipal User() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(Tenant, UserSid, scopes: "Apps.Read");
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: "Apps.Read");
 
     private static List<string?> Ids(JsonElement page) =>
         page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("objectId").GetString()).ToList();
@@ -60,9 +59,9 @@ public sealed class ExternalCatalogOneSearchTests
     public async Task CatalogObjects_UsesSearchIndex_SupportsRelevanceSortAndCursorBinding()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var t1 = DiscoveryTestBuilder.MakeTable("sales", "alpha_orders", ownerTenantId: Tenant);
-        var t2 = DiscoveryTestBuilder.MakeTable("sales", "beta_orders", ownerTenantId: Tenant);
-        var t3 = DiscoveryTestBuilder.MakeTable("hr", "gamma_orders", ownerTenantId: Tenant);
+        var t1 = DiscoveryTestBuilder.MakeTable("sales", "alpha_orders");
+        var t2 = DiscoveryTestBuilder.MakeTable("sales", "beta_orders");
+        var t3 = DiscoveryTestBuilder.MakeTable("hr", "gamma_orders");
         tables.Tables.AddRange([t1, t2, t3]);
 
         var searchEngine = Substitute.For<ICatalogSearchEngine>();
@@ -109,37 +108,36 @@ public sealed class ExternalCatalogOneSearchTests
             environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var user = User();
-        var tenantId = new TenantId(Tenant);
 
         // Relevance sort page 1 (size 2) -> hr.dbo.gamma_orders, sales.dbo.alpha_orders
-        var p1 = await reader.ListObjectsAsync(user, tenantId, new ExternalCatalogListQuery(Q: "orders", Mode: "keyword", Sort: "relevance", PageSize: 2));
+        var p1 = await reader.ListObjectsAsync(user, new ExternalCatalogListQuery(Q: "orders", Mode: "keyword", Sort: "relevance", PageSize: 2));
         p1.IsSuccess.ShouldBeTrue();
         p1.Value!.TotalCount.ShouldBe(3);
         p1.Value.Items.Select(i => i.ObjectId).ShouldBe(["hr.dbo.gamma_orders", "sales.dbo.alpha_orders"]);
         p1.Value.NextCursor.ShouldNotBeNull();
 
         // Relevance sort page 2 -> sales.dbo.beta_orders
-        var p2 = await reader.ListObjectsAsync(user, tenantId, new ExternalCatalogListQuery(Q: "orders", Mode: "keyword", Sort: "relevance", Cursor: p1.Value.NextCursor, PageSize: 2));
+        var p2 = await reader.ListObjectsAsync(user, new ExternalCatalogListQuery(Q: "orders", Mode: "keyword", Sort: "relevance", Cursor: p1.Value.NextCursor, PageSize: 2));
         p2.IsSuccess.ShouldBeTrue();
         p2.Value!.Items.Select(i => i.ObjectId).ShouldBe(["sales.dbo.beta_orders"]);
         p2.Value.NextCursor.ShouldBeNull();
 
         // Replaying relevance cursor with sort=id must fail with INVALID_CURSOR
-        var mismatch = await reader.ListObjectsAsync(user, tenantId, new ExternalCatalogListQuery(Q: "orders", Mode: "keyword", Sort: "id", Cursor: p1.Value.NextCursor, PageSize: 2));
+        var mismatch = await reader.ListObjectsAsync(user, new ExternalCatalogListQuery(Q: "orders", Mode: "keyword", Sort: "id", Cursor: p1.Value.NextCursor, PageSize: 2));
         mismatch.IsSuccess.ShouldBeFalse();
         mismatch.Error!.Code.ShouldBe("INVALID_CURSOR");
 
         // Invalid sort / mode must fail with 400 INVALID_QUERY
-        var badSort = await reader.ListObjectsAsync(user, tenantId, new ExternalCatalogListQuery(Q: "orders", Sort: "bogus"));
+        var badSort = await reader.ListObjectsAsync(user, new ExternalCatalogListQuery(Q: "orders", Sort: "bogus"));
         badSort.IsSuccess.ShouldBeFalse();
         badSort.Error!.StatusCode.ShouldBe(400);
 
-        var badMode = await reader.ListObjectsAsync(user, tenantId, new ExternalCatalogListQuery(Q: "orders", Mode: "bogus"));
+        var badMode = await reader.ListObjectsAsync(user, new ExternalCatalogListQuery(Q: "orders", Mode: "bogus"));
         badMode.IsSuccess.ShouldBeFalse();
         badMode.Error!.StatusCode.ShouldBe(400);
 
         // Facets with q and mode match the filtered count
-        var facets = await reader.GetFacetsAsync(user, tenantId, accessStatus: null, q: "orders", mode: "keyword");
+        var facets = await reader.GetFacetsAsync(user, accessStatus: null, q: "orders", mode: "keyword");
         facets.IsSuccess.ShouldBeTrue();
         facets.Value!.TotalCount.ShouldBe(3);
     }
@@ -148,11 +146,11 @@ public sealed class ExternalCatalogOneSearchTests
     public async Task McpListDatasets_MultiTermSearch_MatchesConsistentlyWithCatalogSearch()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var t1 = DiscoveryTestBuilder.MakeTable("sales", "auftrags_position", ownerTenantId: Tenant, columns: [("kunden_nr", false, false)]);
-        var t2 = DiscoveryTestBuilder.MakeTable("hr", "mitarbeiter", ownerTenantId: Tenant, columns: [("personal_id", false, false)]);
+        var t1 = DiscoveryTestBuilder.MakeTable("sales", "auftrags_position", columns: [("kunden_nr", false, false)]);
+        var t2 = DiscoveryTestBuilder.MakeTable("hr", "mitarbeiter", columns: [("personal_id", false, false)]);
         tables.Tables.AddRange([t1, t2]);
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var opts = Options.Create(new GatewayOptions { });
         var consents = new FakeDiscoveryConsentRepository();
         var discovery = new DiscoveryService(
             tables,
@@ -181,13 +179,13 @@ public sealed class ExternalCatalogOneSearchTests
     public async Task McpListDatasets_WhenSearchIndexIsReadyButEmpty_FallsBackToVisibleTextMatching()
     {
         var tables = new FakeDiscoveryTableRepository();
-        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("default", "mcp_cranes", ownerTenantId: Tenant));
+        tables.Tables.Add(DiscoveryTestBuilder.MakeTable("default", "mcp_cranes"));
 
         var emptyReadyIndex = Substitute.For<ICatalogSearchEngine>();
         emptyReadyIndex.IsIndexReady.Returns(true);
         emptyReadyIndex.IndexedTableCount.Returns(0);
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var opts = Options.Create(new GatewayOptions { });
         var consents = new FakeDiscoveryConsentRepository();
         var discovery = new DiscoveryService(
             tables,
@@ -224,7 +222,6 @@ public sealed class ExternalCatalogOneSearchTests
         var cranes = new TableMetadata
         {
             Identifier = cranesId,
-            OwnerTenantId = new TenantId("tenant_mcp"),
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -254,7 +251,6 @@ public sealed class ExternalCatalogOneSearchTests
         {
             TableId = cranes.Table.Id,
             TableIdentifier = cranesId,
-            TenantId = new TenantId("tenant_mcp"),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-MCP-E2E-USER"),
@@ -284,7 +280,7 @@ public sealed class ExternalCatalogOneSearchTests
         }
         else if (state == "indexed-other-table")
         {
-            var other = DiscoveryTestBuilder.MakeTable("other", "unrelated_table", ownerTenantId: "tenant_mcp");
+            var other = DiscoveryTestBuilder.MakeTable("other", "unrelated_table");
             await engine.RebuildIndexAsync([other], CancellationToken.None);
         }
 
@@ -328,10 +324,10 @@ public sealed class ExternalCatalogOneSearchTests
     public async Task CatalogSearch_WhenTableIsNotIndexedYet_MatchesItLikeTheListingSearch(string? domain)
     {
         var tables = new FakeDiscoveryTableRepository();
-        var indexed = DiscoveryTestBuilder.MakeTable("sales", "alpha_orders", ownerTenantId: Tenant);
-        var fresh = DiscoveryTestBuilder.MakeTable("sales", "beta_orders", ownerTenantId: Tenant);
-        var freshOtherDomain = DiscoveryTestBuilder.MakeTable("hr", "gamma_orders", ownerTenantId: Tenant);
-        var freshNoMatch = DiscoveryTestBuilder.MakeTable("sales", "customers", ownerTenantId: Tenant);
+        var indexed = DiscoveryTestBuilder.MakeTable("sales", "alpha_orders");
+        var fresh = DiscoveryTestBuilder.MakeTable("sales", "beta_orders");
+        var freshOtherDomain = DiscoveryTestBuilder.MakeTable("hr", "gamma_orders");
+        var freshNoMatch = DiscoveryTestBuilder.MakeTable("sales", "customers");
         tables.Tables.AddRange([indexed, fresh, freshOtherDomain, freshNoMatch]);
 
         // The index was built before the fresh tables were registered: it only knows alpha_orders.
@@ -359,7 +355,7 @@ public sealed class ExternalCatalogOneSearchTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: staleIndex,
             logger: NullLogger<DiscoveryService>.Instance);

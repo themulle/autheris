@@ -103,7 +103,6 @@ public sealed record ContainerDefaults(
 
 public sealed record GovernanceDomain(
     Guid Id,
-    TenantId Tenant,
     string Name,
     string? Description,
     string? Contact,

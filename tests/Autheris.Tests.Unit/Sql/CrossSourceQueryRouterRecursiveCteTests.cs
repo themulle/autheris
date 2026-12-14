@@ -23,8 +23,6 @@ public sealed class CrossSourceQueryRouterRecursiveCteTests
     private const string Counter =
         "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t";
 
-    private static readonly TenantId Tenant = new("tenant_test");
-
     private static TableMetadata Table(string domain, string name, string source = "crm") => new()
     {
         Identifier = new TableIdentifier(domain, "public", name),
@@ -65,7 +63,7 @@ public sealed class CrossSourceQueryRouterRecursiveCteTests
     }
 
     private static Task<QueryRoutingDecision> Route(CrossSourceQueryRouter router, string sql) =>
-        router.RouteAsync(FastSqlEngine.Default.Analyze(sql.AsMemory()), null, Tenant, isDml: false, CancellationToken.None);
+        router.RouteAsync(FastSqlEngine.Default.Analyze(sql.AsMemory()), null, isDml: false, CancellationToken.None);
 
     [Fact]
     public async Task RecursiveCte_SelfReferenceIsNotResolvedAsTable()

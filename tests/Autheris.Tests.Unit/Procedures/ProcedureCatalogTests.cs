@@ -16,7 +16,6 @@ using Xunit;
 /// <summary>One visibility path and one governed table set for REST, MCP, the catalog and the AI guardrail.</summary>
 public sealed class ProcedureCatalogTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001")], "test"));
 
     private static ProcedureDefinition Definition(string name, string? resultTable = "sales.orders") =>
@@ -47,7 +46,7 @@ public sealed class ProcedureCatalogTests
             _ => Task.FromResult(false)
         });
 
-        var visible = await new ProcedureCatalog(registry, execution).ListVisibleAsync(User, Tenant, CancellationToken.None);
+        var visible = await new ProcedureCatalog(registry, execution).ListVisibleAsync(User, CancellationToken.None);
 
         visible.Select(v => v.Definition.Name).ShouldBe(["ok"]);
     }
@@ -63,9 +62,9 @@ public sealed class ProcedureCatalogTests
         var execution = new VisibilityStub(_ => Task.FromResult(false));
         var catalog = new ProcedureCatalog(registry, execution);
 
-        (await catalog.FindVisibleAsync("unknown", User, Tenant, CancellationToken.None)).ShouldBeNull();
-        (await catalog.FindVisibleAsync("hidden", User, Tenant, CancellationToken.None)).ShouldBeNull();
-        (await catalog.FindVisibleAsync("pending", User, Tenant, CancellationToken.None)).ShouldBeNull();
+        (await catalog.FindVisibleAsync("unknown", User, CancellationToken.None)).ShouldBeNull();
+        (await catalog.FindVisibleAsync("hidden", User, CancellationToken.None)).ShouldBeNull();
+        (await catalog.FindVisibleAsync("pending", User, CancellationToken.None)).ShouldBeNull();
     }
 
     [Fact]
@@ -91,42 +90,39 @@ public sealed class ProcedureCatalogTests
     }
 
     [Fact]
-    public async Task ListVisible_PreFiltersTenantDomainNameAndMode_BeforeEvaluation()
+    public async Task ListVisible_PreFiltersDomainNameAndMode_BeforeEvaluation()
     {
         var registry = new InMemoryProcedureRegistry();
-        registry.Register(Tenant, Definition("sales_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
+        registry.Register(Definition("sales_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
         registry.MarkActive("sales_read", Validation());
-        registry.Register(Tenant, Definition("sales_write") with { DataSource = "sales", Mode = ProcedureMode.Write });
+        registry.Register(Definition("sales_write") with { DataSource = "sales", Mode = ProcedureMode.Write });
         registry.MarkActive("sales_write", Validation());
-        registry.Register(Tenant, Definition("hr_read") with { DataSource = "hr", Mode = ProcedureMode.Read });
+        registry.Register(Definition("hr_read") with { DataSource = "hr", Mode = ProcedureMode.Read });
         registry.MarkActive("hr_read", Validation());
-        registry.Register(new TenantId("tenant-b"), Definition("foreign_read") with { DataSource = "sales", Mode = ProcedureMode.Read });
 
         var evaluated = new System.Collections.Concurrent.ConcurrentBag<string>();
         var execution = new VisibilityStub(p =>
         {
-            evaluated.Add($"{p.Definition.TenantId}:{p.Definition.Name}");
+            evaluated.Add($"{p.Definition.Name}");
             return Task.FromResult(true);
         });
         var catalog = new ProcedureCatalog(registry, execution);
 
         var filtered = await catalog.ListVisibleAsync(
             User,
-            Tenant,
             new ProcedureVisibilityQuery(Domain: "sales", Mode: ProcedureMode.Read),
             CancellationToken.None);
 
         filtered.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
-        evaluated.ToArray().ShouldBe([$"{Tenant.Value}:sales_read"]);
+        evaluated.ToArray().ShouldBe(["sales_read"]);
 
         evaluated.Clear();
         var byName = await catalog.ListVisibleAsync(
             User,
-            Tenant,
             new ProcedureVisibilityQuery(Name: "sales_read"),
             CancellationToken.None);
         byName.Select(p => p.Definition.Name).ShouldBe(["sales_read"]);
-        evaluated.ToArray().ShouldBe([$"{Tenant.Value}:sales_read"]);
+        evaluated.ToArray().ShouldBe(["sales_read"]);
     }
 
     [Fact]
@@ -137,7 +133,7 @@ public sealed class ProcedureCatalogTests
         for (var i = 0; i < count; i++)
         {
             var name = $"proc_{i:D2}";
-            registry.Register(Tenant, Definition(name) with { DataSource = "sales" });
+            registry.Register(Definition(name) with { DataSource = "sales" });
             registry.MarkActive(name, Validation());
         }
 
@@ -169,7 +165,7 @@ public sealed class ProcedureCatalogTests
         });
 
         var catalog = new ProcedureCatalog(registry, execution);
-        var listTask = catalog.ListVisibleAsync(User, Tenant, new ProcedureVisibilityQuery(Domain: "sales"), CancellationToken.None);
+        var listTask = catalog.ListVisibleAsync(User, new ProcedureVisibilityQuery(Domain: "sales"), CancellationToken.None);
 
         await enteredSecond.Task.WaitAsync(TimeSpan.FromSeconds(5));
         release.SetResult();
@@ -188,7 +184,7 @@ public sealed class ProcedureCatalogTests
         for (var i = 0; i < total; i++)
         {
             var name = $"proc_{i:D2}";
-            registry.Register(Tenant, Definition(name) with { DataSource = "sales" });
+            registry.Register(Definition(name) with { DataSource = "sales" });
             registry.MarkActive(name, Validation());
         }
 
@@ -203,7 +199,6 @@ public sealed class ProcedureCatalogTests
         var found = await catalog.FindVisibleAsync(
             "proc_17",
             User,
-            Tenant,
             new ProcedureVisibilityQuery(Domain: "sales", Mode: ProcedureMode.Read),
             CancellationToken.None);
 
@@ -215,7 +210,6 @@ public sealed class ProcedureCatalogTests
         var wrongDomain = await catalog.FindVisibleAsync(
             "proc_17",
             User,
-            Tenant,
             new ProcedureVisibilityQuery(Domain: "hr", Mode: ProcedureMode.Read),
             CancellationToken.None);
 
@@ -225,9 +219,9 @@ public sealed class ProcedureCatalogTests
 
     internal sealed class VisibilityStub(Func<RegisteredProcedure, Task<bool>> visible) : IProcedureExecutionService
     {
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => visible(procedure);
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) => visible(procedure);
 
-        public Task<GovernedProcedureResult> ExecuteAsync(string name, IReadOnlyDictionary<string, object?>? rawInputs, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedProcedureResult> ExecuteAsync(string name, IReadOnlyDictionary<string, object?>? rawInputs, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

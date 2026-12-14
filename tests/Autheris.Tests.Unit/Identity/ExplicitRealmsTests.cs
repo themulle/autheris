@@ -24,9 +24,8 @@ public sealed class ExplicitRealmsTests
         { "Kerberos", IdentityRealmKind.Kerberos },
     };
 
-    private static GatewayOptions Gateway(string scheme, string? defaultTenant = "tenant-d") => new()
+    private static GatewayOptions Gateway(string scheme) => new()
     {
-        Tenancy = new TenancyOptions { DefaultTenantId = defaultTenant },
         Authentication = scheme switch
         {
             "EntraId" => new AuthenticationOptions { EntraId = new EntraIdAuthOptions { Enabled = true } },
@@ -37,10 +36,10 @@ public sealed class ExplicitRealmsTests
         },
     };
 
-    private static IdentityRealmsOptions Realms(IdentityRealmKind kind, string? fixedTenant = null)
+    private static IdentityRealmsOptions Realms(IdentityRealmKind kind)
     {
         var options = new IdentityRealmsOptions();
-        options.Realms["explicit"] = new IdentityRealmConfigOptions { Kind = kind, FixedTenantId = fixedTenant };
+        options.Realms["explicit"] = new IdentityRealmConfigOptions { Kind = kind};
         return options;
     }
 
@@ -69,18 +68,9 @@ public sealed class ExplicitRealmsTests
         IdentityRealmSchemeValidator.FindFailures(Gateway(scheme), Realms(kind)).ShouldBeEmpty();
 
     [Fact]
-    public void Realm_Without_Binding_And_Without_Default_Fails_Startup_DT_SC_14()
-    {
-        var failures = IdentityRealmSchemeValidator.FindFailures(
-            Gateway("BasicAuth", defaultTenant: null), Realms(IdentityRealmKind.Basic));
-
-        failures.ShouldHaveSingleItem().ShouldContain("explicit");
-    }
-
-    [Fact]
     public void Realm_With_Fixed_Tenant_Starts_Without_Default_DT_SC_14() =>
         IdentityRealmSchemeValidator.FindFailures(
-            Gateway("BasicAuth", defaultTenant: null), Realms(IdentityRealmKind.Basic, fixedTenant: "tenant-a")).ShouldBeEmpty();
+            Gateway("BasicAuth"), Realms(IdentityRealmKind.Basic)).ShouldBeEmpty();
 
     [Fact]
     public void Disabled_Schemes_Need_No_Realm_DT_SC_14() =>
@@ -105,7 +95,7 @@ public sealed class ExplicitRealmsTests
     public void Explicit_Realm_Grants_Only_Allowed_Roles_DT_SC_14()
     {
         var registry = new IdentityRealmRegistry();
-        var options = Realms(IdentityRealmKind.Basic, "tenant-a");
+        var options = Realms(IdentityRealmKind.Basic);
         options.Realms["explicit"].AllowedGatewayRoles = ["Consumer"];
 
         registry.Initialize(options);

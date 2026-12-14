@@ -72,7 +72,7 @@ The Gateway mediates all queries to enterprise data stores. The caller's identit
    - Dynamic Scheme Selector routes requests to ForwardAuth, Bearer, Basic, or Negotiate schemes.
 3. **Real SQL Execution & RLS Pushdown**:
    - `SqlTableReadExecutor` plans each table read (`IGovernedTableReadPlanner`) and runs it through `IGovernedSqlExecutionService` (AST compiler, dialect binder, `ISqlConnectionFactory`).
-   - Tenant filter, row-level security policy and column masks are applied by the compiler inside the statement sent to the database.
+   - Row-level security policy and column masks are applied by the compiler inside the statement sent to the database.
 4. **Consent Resolution Engine (F-CONS-07 Truth Table)**:
    - Evaluates direct user consents and all transitive group memberships.
    - Enforces Hard DENY: Any explicit DENY immediately revokes access.
@@ -270,12 +270,12 @@ sequenceDiagram
 - **Apache Iceberg v2 Lakehouse Module**: Reads table metadata of datasets stored in open table formats on object storage (Amazon S3 with SigV4, Azure Blob, and local filesystems). Reading Parquet data files is not implemented (see the [lakehouse connector guide](../extensions/lakehouse-connector-guide.md)).
 - **Vectorized Partition & Stats Pruning**: Evaluates table snapshot manifests and column min/max statistics to prune unneeded Parquet files prior to data loading.
 - **Lakehouse Metadata Caching**: Two-tier caching of table metadata and manifest lists with configurable TTL (`MetadataCacheTtlMinutes`).
-- **Zero-Trust Governance**: Applies tenant isolation and column-level masking to lakehouse scans.
+- **Zero-Trust Governance**: Applies row filters and column-level masking to lakehouse scans.
 
 ### 8.7 Realtime Event Subscriptions & In-Stream RLS
 - **GraphQL Subscriptions Engine**: WebSocket (`graphql-transport-ws`) and Server-Sent Events (SSE) streaming.
 - **In-Stream RLS Policy Enforcement**: `StreamRlsPolicyEnforcer` asks the access decision point and applies its row filters per emitted event; unconsented events are dropped in real-time.
-- **Debezium & Kafka CDC Ingestion**: `DebeziumCdcParser` decodes relational change-data-capture payloads (`op: c, u, d`) into typed subscription channels with strict tenant isolation.
+- **Debezium & Kafka CDC Ingestion**: `DebeziumCdcParser` decodes relational change-data-capture payloads (`op: c, u, d`) into typed subscription channels that are authorized per subscriber.
 
 ### 8.8 Hot Chocolate Fusion Subgraph Federation
 - **Federated Query Router**: Composes distributed microservice subgraphs into a unified supergraph schema.

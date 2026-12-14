@@ -49,7 +49,7 @@ public sealed class QueryAnalysisSqlCostTests
             claims.Add(new Claim("role", role));
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     private sealed class PolicyResolver(Func<ClaimsPrincipal?, ClientQuotaContext?> resolve) : IClientTierResolver
@@ -94,7 +94,6 @@ public sealed class QueryAnalysisSqlCostTests
         var repo = new InMemoryTableMetadataRepository([metadata]);
         var consents = new InMemoryConsentRepository(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
             GranteeSid = new Sid("user-1"),
@@ -302,7 +301,7 @@ public sealed class QueryAnalysisSqlCostTests
     {
         var resolver = PolicyResolver.For(Roomy);
         var service = Service(Gateway(), resolver);
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone-else", null, DefaultTenantCaller.Claim.Value);
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone-else", null);
 
         await Should.ThrowAsync<UnauthorizedAccessException>(() =>
             service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql($"{Orders} LIMIT 5", name: "q")], Caller(), target));

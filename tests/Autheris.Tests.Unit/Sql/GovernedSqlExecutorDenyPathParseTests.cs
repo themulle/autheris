@@ -34,11 +34,10 @@ using Xunit;
 /// </summary>
 public sealed class GovernedSqlExecutorDenyPathParseTests
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1553"), new Claim("tenant_id", Tenant)], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1553")], "Test")));
 
     private static (GovernedSqlExecutionService Service, InMemoryAuditLogRepository Audit) CreateService(ISqlEngine engine)
     {
@@ -71,7 +70,7 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
         var (service, audit) = CreateService(engine);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT 1", Transport: SqlTransports.WebSql), User(), new TenantId(Tenant)));
+            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT 1", Transport: SqlTransports.WebSql), User()));
 
         engine.Calls.Count.ShouldBe(1);
         var denied = audit.Entries.ShouldHaveSingleItem();
@@ -86,7 +85,7 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
         var (service, audit) = CreateService(engine);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("DROP TABLE default.public.orders", Transport: SqlTransports.WebSql), User(), new TenantId(Tenant)));
+            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("DROP TABLE default.public.orders", Transport: SqlTransports.WebSql), User()));
 
         engine.Calls.Count.ShouldBe(1);
         var denied = audit.Entries.ShouldHaveSingleItem();
@@ -105,7 +104,7 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
             {
                 Page = new SqlPageWindow(page * 10, 10, page + 1)
             };
-            await Should.ThrowAsync<SqlPagingUnsupportedException>(() => service.ExecuteQueryBufferedAsync(request, User(), new TenantId(Tenant)));
+            await Should.ThrowAsync<SqlPagingUnsupportedException>(() => service.ExecuteQueryBufferedAsync(request, User()));
         }
 
         engine.Calls.Count.ShouldBe(1);
@@ -122,7 +121,7 @@ public sealed class GovernedSqlExecutorDenyPathParseTests
             Page = new SqlPageWindow(0, 10, 1)
         };
 
-        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(request, User(), new TenantId(Tenant)));
+        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(request, User()));
 
         ex.ShouldNotBeOfType<SqlPagingUnsupportedException>();
         engine.Calls.ShouldAllBe(options => ClientSqlTokenPolicy.Analysis.Equals(options));

@@ -62,19 +62,19 @@ public sealed class DocsOptionsValidator : IValidateOptions<DocsOptions>
         }
         else
         {
-            if (options.Quota.MaxDocumentsPerTenant <= 0)
+            if (options.Quota.MaxDocuments <= 0)
             {
-                failures.Add("Docs:Quota:MaxDocumentsPerTenant must be greater than 0.");
+                failures.Add("Docs:Quota:MaxDocuments must be greater than 0.");
             }
 
-            if (options.Quota.MaxBytesPerTenant <= 0)
+            if (options.Quota.MaxBytes <= 0)
             {
-                failures.Add("Docs:Quota:MaxBytesPerTenant must be greater than 0.");
+                failures.Add("Docs:Quota:MaxBytes must be greater than 0.");
             }
 
-            if (options.MaxDocumentBytes > options.Quota.MaxBytesPerTenant)
+            if (options.MaxDocumentBytes > options.Quota.MaxBytes)
             {
-                failures.Add("Docs:MaxDocumentBytes must not exceed Docs:Quota:MaxBytesPerTenant.");
+                failures.Add("Docs:MaxDocumentBytes must not exceed Docs:Quota:MaxBytes.");
             }
         }
 

@@ -23,7 +23,7 @@ public sealed class ProductAuthorityTests
         product.Authority.ShouldBe(ProductCreatorAuthority.BaseOwner);
         product.CreatedBy.ShouldBe(ProductHarness.Alice);
         product.BaseObjects.ShouldBe(CustomerOrderObjects, ignoreOrder: true);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldNotBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldNotBeNull();
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class ProductAuthorityTests
 
         ex.Code.ShouldBe(ProductErrorCodes.CreationNotAuthorized);
         ex.Failure.ShouldBe(ProductFailure.Forbidden);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductAccessDenied && e.Decision == "DENY");
     }
 
@@ -155,7 +155,7 @@ public sealed class ProductAuthorityTests
         var updated = await _h.Service.UpdateSettingsAsync(bob, "sales", "orders_view", "Sales by segment", new LoadSettings(LoadMode.OnDemand, 30));
         updated.Description.ShouldBe("Sales by segment");
         updated.Load.Mode.ShouldBe(LoadMode.OnDemand);
-        var stored = await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view");
+        var stored = await _h.Store.GetProductAsync("sales", "orders_view");
         stored!.Definition.ShouldBe(ProductHarness.CustomerOrders);
 
         var notOwner = await Should.ThrowAsync<ProductException>(() =>
@@ -178,20 +178,7 @@ public sealed class ProductAuthorityTests
         var changed = await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), "SELECT id, total FROM crm.public.orders"));
         changed.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
         changed.Version.ShouldBe(2);
-        (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, changed.Id)).Count.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task Products_are_tenant_scoped()
-    {
-        _h.Owned[ProductHarness.Alice.Value] = [ProductHarness.Orders, ProductHarness.Customers];
-        await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders));
-
-        var otherTenant = new ProductCaller(ProductHarness.Alice, new TenantId("tenant-b"), false, false, true);
-        var ex = await Should.ThrowAsync<ProductException>(() => _h.Service.GetAsync(otherTenant, "sales", "orders_view"));
-
-        ex.Failure.ShouldBe(ProductFailure.NotFound);
-        (await _h.Service.ListAsync(otherTenant, null, 50)).Items.ShouldBeEmpty();
+        (await _h.Store.GetProductVersionsAsync(changed.Id)).Count.ShouldBe(2);
     }
 
     [Fact]

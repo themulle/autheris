@@ -131,7 +131,7 @@ public sealed partial class CostAndQuotaMiddleware
         }
         catch (ScopeConcurrencyExceededException scopeEx)
         {
-            TryRecordQuotaDenialUsage(services, httpContext, principal, doc, UsageOutcome.DenyRateLimit, calculatedCost);
+            TryRecordQuotaDenialUsage(services, principal, doc, UsageOutcome.DenyRateLimit, calculatedCost);
             WriteScopeConcurrencyError(context, httpContext, scopeEx);
             return new ScopeGuardOutcome(ComputeFailedCost(context, gatewayOptions?.QueryCost, admission.Policy), ShortCircuit: true);
         }

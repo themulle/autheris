@@ -39,9 +39,8 @@ public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner sign
     private async Task<GrantRecord> AppendAsync(DbTransaction transaction, GrantRecord draft, Guid? updateConsentId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        if (string.IsNullOrWhiteSpace(draft.TenantId)) throw new ArgumentException("TenantId is required.", nameof(draft));
         _signer.EnsureSigningKeyAvailable();
-        var (lastSeq, lastHash) = await _store.LockAndReadHeadAsync(transaction, draft.TenantId, ct).ConfigureAwait(false);
+        var (lastSeq, lastHash) = await _store.LockAndReadHeadAsync(transaction, ct).ConfigureAwait(false);
         // Every hashed timestamp is cut to microseconds: PostgreSQL TIMESTAMPTZ stores no finer value, so a record hashed with 100 ns ticks
         // would read back with another canonical form and fail chain verification.
         var baseRecord = draft with
@@ -61,7 +60,7 @@ public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner sign
 
         var signed = baseRecord with { RecordHash = recordHash, Signature = sig.Signature, KeyId = sig.KeyId };
         await _store.AppendRecordAndAdvanceHeadAsync(transaction, signed, ct).ConfigureAwait(false);
-        if (updateConsentId is { } cid) await _store.UpdateConsentGrantRecordSeqAsync(transaction, signed.TenantId, cid, signed.Seq, ct).ConfigureAwait(false);
+        if (updateConsentId is { } cid) await _store.UpdateConsentGrantRecordSeqAsync(transaction, cid, signed.Seq, ct).ConfigureAwait(false);
         return signed;
     }
 
@@ -69,14 +68,13 @@ public sealed class GrantWriter(IGrantRecordStore store, IGrantRecordSigner sign
 
     private GrantRecord BuildRecord(Consent? consent, GrantRecordInput? input, GrantRecordType recordType)
     {
-        var tenantId = !string.IsNullOrWhiteSpace(consent?.TenantId.Value) ? consent!.TenantId.Value : input?.TenantId ?? string.Empty;
         var objectId = !string.IsNullOrWhiteSpace(input?.ObjectId) ? input.ObjectId : consent is not null ? (!string.IsNullOrWhiteSpace(consent.TableIdentifier.TableName) ? consent.TableIdentifier.ToString() : consent.TableId.ToString("D")) : null;
         var (granteeType, granteeRef) = (input?.GranteeType ?? consent?.GranteeType.ToString(), input?.GranteeRef ?? consent?.GranteeSid?.Value);
         if (string.IsNullOrWhiteSpace(objectId) || string.IsNullOrWhiteSpace(granteeType) || string.IsNullOrWhiteSpace(granteeRef))
             throw new ArgumentException("ObjectId, GranteeType, and GranteeRef are required.", nameof(input));
         var validUntil = input?.ValidUntil
             ?? consent?.ValidTo;
-        return new GrantRecord(tenantId, 0, Guid.CreateVersion7(), recordType, consent?.Id, input?.RequestId ?? consent?.ConsentRequestId,
+        return new GrantRecord(0, Guid.CreateVersion7(), recordType, consent?.Id, input?.RequestId ?? consent?.ConsentRequestId,
             input?.GrantSource ?? consent?.GrantSource ?? ConsentGrantSource.ConsentRequest, input?.ProfileAssignmentId ?? consent?.ProfileAssignmentId,
             granteeType, granteeRef, objectId, string.IsNullOrWhiteSpace(input?.ScopeJson) ? "{}" : input.ScopeJson,
             input?.ValidFrom ?? consent?.ValidFrom, validUntil,

@@ -32,7 +32,7 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
     public virtual DialectCapabilities Capabilities => DialectCapabilityTable.Default.Get(TargetDialect);
 
     /// <summary>
-    /// Generates parameterized SQL: every client, tenant, policy and mask value is collected as a
+    /// Generates parameterized SQL: every client, policy and mask value is collected as a
     /// <see cref="BoundParameter"/> and counted against the capability bind limit. The emitted text is verified by
     /// <see cref="EmittedSqlInvariantChecker"/> before it is returned.
     /// </summary>

@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 /// <summary>
 /// bounds the audit rows an authenticated caller can cause by probing unknown procedure names
-/// (per tenant and SID, fixed one-minute window). Excess is dropped by the caller silently. Register as a singleton.
+/// (per SID, fixed one-minute window). Excess is dropped by the caller silently. Register as a singleton.
 /// The tracked key set has a hard bound: expired keys are swept at most once per window, and new keys beyond the
 /// bound are dropped (not audited, counted in <see cref="Dropped"/>). All state changes happen under one short lock,
 /// so the bound holds under concurrency.
@@ -33,7 +33,7 @@ public sealed class ProcedureDenialAuditLimiter
     /// <summary>Number of audit writes dropped by the limiter since start (one counter, no caller text).</summary>
     public long Dropped => System.Threading.Interlocked.Read(ref _dropped);
 
-    /// <summary>Number of currently tracked tenant and SID keys (never above the configured bound).</summary>
+    /// <summary>Number of currently tracked SID keys (never above the configured bound).</summary>
     public int TrackedKeys
     {
         get
@@ -45,11 +45,11 @@ public sealed class ProcedureDenialAuditLimiter
         }
     }
 
-    /// <summary>True if one more denial audit row may be written for this tenant and SID.</summary>
-    public bool TryAcquire(string tenant, string sid)
+    /// <summary>True if one more denial audit row may be written for this SID.</summary>
+    public bool TryAcquire(string sid)
     {
         var now = _time.GetUtcNow();
-        var key = tenant + "|" + sid;
+        var key = sid ?? string.Empty;
         bool allowed;
         lock (_gate)
         {

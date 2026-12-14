@@ -173,45 +173,6 @@ public sealed class DeltaLakeSecurityAndMetadataTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithoutTenant_FailsClosed()
-    {
-        // Arrange
-        var metaReader = Substitute.For<IDeltaMetadataReader>();
-        var pruner = Substitute.For<IDeltaPartitionPruner>();
-        var masking = Substitute.For<IColumnMaskingProvider>();
-        var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions());
-
-        var executor = new DeltaLakeDataSourceExecutor(metaReader, pruner, masking, options, NullLogger<DeltaLakeDataSourceExecutor>.Instance, new DemoDataSwitch(true));
-
-        var tableId = new TableIdentifier("lake", "default", "delta_table");
-        var metadata = new TableMetadata
-        {
-            Identifier = tableId,
-            Table = new Table { SourceName = "lake", SchemaName = "default", TableName = "delta_table", DataSourceType = DataSourceType.LakehouseDelta },
-            Columns = [new TableColumn { ColumnName = "id", DataType = "string" }]
-        };
-        var principal = new ClaimsPrincipal(new ClaimsIdentity());
-
-        var context = new DataSourceExecutionContext(
-            "lake",
-            metadata,
-            principal,
-            TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }),
-            new Dictionary<string, object?>(),
-            new List<string> { "id" },
-            null,
-            1000,
-            0,
-            null); // Missing tenant context
-
-        // Act
-        var result = await executor.ExecuteAsync(context);
-
-        // Assert
-        result.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task ExecuteAsync_WithDeniedAccess_FailsClosed()
     {
         // Arrange
@@ -240,8 +201,7 @@ public sealed class DeltaLakeSecurityAndMetadataTests
             new List<string> { "id" },
             null,
             1000,
-            0,
-            new TenantId("tenant-1"));
+            0);
 
         // Act
         var result = await executor.ExecuteAsync(context);

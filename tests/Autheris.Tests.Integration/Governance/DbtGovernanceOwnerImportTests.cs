@@ -28,7 +28,6 @@ namespace Autheris.Tests.Integration.Governance;
 public sealed class DbtGovernanceOwnerImportTests : IDisposable
 {
     private const string Admin = "S-1-5-21-ADMIN-1";
-    private static readonly TenantId Tenant = new("Sales");
     private readonly PostgreSqlGovernanceRepository _repo;
     private readonly TableIdentifier _table = new("sales", "dbo", "orders_" + Guid.NewGuid().ToString("N")[..8]);
 
@@ -51,7 +50,7 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
     }
 
     private static DbtGovernanceImportCaller Caller(bool governanceAdmin = true) =>
-        new(new VirtualFilterActor(new Sid(Admin), IsSync: false, ["CORP\\admin", "admin@corp.example"]), Tenant, IsGovernanceAdmin: governanceAdmin);
+        new(new VirtualFilterActor(new Sid(Admin), IsSync: false, ["CORP\\admin", "admin@corp.example"]), IsGovernanceAdmin: governanceAdmin);
 
     private DbtMetadataIngestionService Service(IAuditLogRepository? audit = null) =>
         new(
@@ -121,11 +120,11 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
     {
         var gatewayOptions = new GatewayOptions();
         var catalogTables = Wp0.Tables(Wp0.Table(_table.Domain, _table.TableName, "Visible", ["id"]));
-        var consents = Wp0.Consents(Wp0.Allow(_table, "S-USER", Wp0.TenantA, "id"));
+        var consents = Wp0.Consents(Wp0.Allow(_table, "S-USER", "id"));
 
         // The real container ownership is wired: the table belongs to a container whose owner group is the only owner.
         var stored = (await _repo.GetTableMetadataAsync(_table)).ShouldNotBeNull();
-        var ownerTables = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(stored with { OwnerTenantId = Wp0.TenantA.Value });
+        var ownerTables = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(stored);
         var domains = new SingleContainerDomains(new ContainerDefaults(
             new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), new Sid(ContainerOwnerGroup), Autheris.Domain.Security.ProtectionClass.Internal, CatalogVisibilityMode.OnRequest));
         var ownership = new Autheris.Application.Governance.Ownership.ContainerOwnership(ownerTables, domains);
@@ -146,7 +145,7 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
             catalogTables, consents, Substitute.For<Autheris.Application.Common.Interfaces.IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
             options: Options.Create(gatewayOptions), dataOwnershipRepository: ownership,
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(catalogTables, consents, gatewayOptions, null));
-        return mcp.DescribeDatasetAsync(Wp0.User("S-USER", "tenant-a"), $"{_table.Domain}.{_table.Schema}.{_table.TableName}");
+        return mcp.DescribeDatasetAsync(Wp0.User("S-USER"), $"{_table.Domain}.{_table.Schema}.{_table.TableName}");
     }
 
     [Trait("Category", "Security")]
@@ -190,23 +189,23 @@ public sealed class DbtGovernanceOwnerImportTests : IDisposable
         TableExists("DATA_OWNER_DELEGATIONS").ShouldBeFalse();
     }
 
-    /// <summary>Every table of the tenant belongs to one container.</summary>
+    /// <summary>Every table belongs to one container.</summary>
     private sealed class SingleContainerDomains(ContainerDefaults container) : IGovernanceDomainRepository
     {
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => Task.FromResult(container);
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(container);
 
-        public Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(TenantId tenant, IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<Guid, ContainerDefaults>>(tableIds.ToDictionary(id => id, _ => container));
 
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) => Task.FromResult<GovernanceDomain?>(null);
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) => Task.FromResult<GovernanceDomain?>(null);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

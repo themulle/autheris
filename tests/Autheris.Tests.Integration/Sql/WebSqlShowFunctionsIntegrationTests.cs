@@ -88,18 +88,17 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         }
     }
 
-    private HttpClient Client(string tenant = "tenant_alpha")
+    private HttpClient Client()
     {
         var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", CallerSid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         return client;
     }
 
     private const string CallerSid = "S-1-5-21-SHOWFN";
 
     // Catalog visibility (SHOW TABLES, discovery) is consent driven and ignores the consent bypass of the data path.
-    private async Task RegisterAsync(IGovernanceRepository repo, string source, string table, string consentTenant, bool active = true)
+    private async Task RegisterAsync(IGovernanceRepository repo, string source, string table, bool active = true, string granteeSid = CallerSid)
     {
         var id = new TableIdentifier(source, "public", table);
         var tableId = Guid.NewGuid();
@@ -116,10 +115,9 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(consentTenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
-            GranteeSid = new Sid(CallerSid),
+            GranteeSid = new Sid(granteeSid),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             ColumnRules = meta.Columns.Select(c => new ConsentColumnRule { ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear }).ToList()
@@ -138,10 +136,10 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
 
             using var scope = _fixture.Services.CreateScope();
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-            await RegisterAsync(repo, "alpha", "orders", "tenant_alpha");
-            await RegisterAsync(repo, "beta", "orders", "tenant_alpha");
-            await RegisterAsync(repo, "dormant", "orders", "tenant_alpha", active: false);
-            await RegisterAsync(repo, "other-tenant-source", "orders", "tenant_beta");
+            await RegisterAsync(repo, "alpha", "orders");
+            await RegisterAsync(repo, "beta", "orders");
+            await RegisterAsync(repo, "dormant", "orders", active: false);
+            await RegisterAsync(repo, "unconsented", "orders", granteeSid: "S-1-5-21-SHOWFN-OTHER");
             _fixture.Seeded = true;
         }
         finally
@@ -215,7 +213,7 @@ public sealed class WebSqlShowFunctionsIntegrationTests : IClassFixture<WebSqlSh
         var etag = seeded.Headers.ETag.ShouldNotBeNull().ToString();
 
         var bodies = new List<string>();
-        foreach (var source in new[] { "nonexistent", "dormant", "other-tenant-source" })
+        foreach (var source in new[] { "nonexistent", "dormant", "unconsented" })
         {
             var post = await PostAsync(client, $"SHOW FUNCTIONS FROM {source}");
             post.Status.ShouldBe(HttpStatusCode.Forbidden, post.Body);

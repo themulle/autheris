@@ -13,7 +13,7 @@ namespace Autheris.Application.Sql.Tree;
 /// G2/G4 (docs/plans/rls-subquery-in-strategy.md): compiles a GraphQL selection tree into ONE statement whose single
 /// result value is the finished JSON array (SQL Server <c>FOR JSON PATH</c>, PostgreSQL <c>jsonb_agg</c>).
 /// <para>Every table level reads from its own derived table
-/// <c>(SELECT … FROM table AS autheris_target WHERE tenant AND (row filter) AND join AND where ORDER BY … LIMIT …)</c>,
+/// <c>(SELECT … FROM table AS autheris_target WHERE (row filter) AND join AND where ORDER BY … LIMIT …)</c>,
 /// so row filters bind to the reserved alias exactly as in WebSQL and OData, nested limits apply per parent row, and the
 /// outer levels only see governed rows. Masks are SQL literals; HMAC columns are read raw and pseudonymized by the
 /// gateway afterwards. Filter, sort and join columns must be effectively Clear. All values are parameters.</para>
@@ -75,7 +75,7 @@ public static partial class TreeSqlCompiler
 
     /// <summary>
     /// Compiles <c>SELECT COUNT(*)</c> (returned as text) over the root table with exactly the predicates of the page statement:
-    /// tenant column, row policy or secured source, and the node's filter. Relations, ordering and paging are not part of a count.
+    /// row policy or secured source, and the node's filter. Relations, ordering and paging are not part of a count.
     /// </summary>
     public static CompiledTreeQuery CompileCount(
         TreeQueryNode root,
@@ -565,14 +565,7 @@ public static partial class TreeSqlCompiler
 
         bool IsSatisfied(string reqCol)
         {
-            // 1. Tenant column
-            if (tableAccess.TenantColumn != null &&
-                string.Equals(tableAccess.TenantColumn, reqCol, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            // 2. Active RLS
+            // 1. Active RLS
             if (tableAccess.Decision.RowPolicy is not null)
             {
                 try
@@ -589,14 +582,14 @@ public static partial class TreeSqlCompiler
                 }
             }
 
-            // 3. Relation join keys (Issue #221)
+            // 2. Relation join keys (Issue #221)
             if (joinedChildColumns != null &&
                 joinedChildColumns.Contains(reqCol, StringComparer.OrdinalIgnoreCase))
             {
                 return true;
             }
 
-            // 4. Query filter
+            // 3. Query filter
             return IsColumnConstrained(where, reqCol);
         }
 
@@ -680,7 +673,7 @@ public static partial class TreeSqlCompiler
 
     /// <summary>
     /// SQLA-06: true when the row policy cannot be spliced as text. A typed predicate without subqueries is spliced; a predicate with a subquery,
-    /// an untyped text filter and any unknown <see cref="IRowPolicy"/> need the engine pipeline (tenant wrapper, coverage verifier) and are denied here.
+    /// an untyped text filter and any unknown <see cref="IRowPolicy"/> need the engine pipeline (coverage verifier) and are denied here.
     /// </summary>
     internal static bool RowPolicyRequiresEnginePipeline(TableAccessDecision decision)
     {
@@ -700,19 +693,9 @@ public static partial class TreeSqlCompiler
         var securedSource = plan.Access.SecuredSource;
         var where = new List<string>();
 
-        if (!string.IsNullOrWhiteSpace(plan.Access.TenantColumn))
-        {
-            var tenantColumn = metadata.GetColumn(plan.Access.TenantColumn)?.ColumnName
-                ?? throw new GatewayForbiddenException("Access denied.");
-            var tenantParam = context.AddParameter(plan.Access.TenantValue);
-            where.Add(context.Dialect == DatabaseDialect.Databricks
-                ? $"CAST({target}.{Q(context, tenantColumn)} AS BINARY) = CAST({tenantParam} AS BINARY)"
-                : $"{target}.{Q(context, tenantColumn)} = {tenantParam}");
-        }
-
         if (plan.Access.Decision.HasRowFilter && securedSource == null)
         {
-            // SQLA-06: the spliced text carries no tenant wrapper for policy subqueries (the engine pipeline adds it); deny instead of emitting it.
+            // SQLA-06: a policy subquery needs the engine pipeline; deny instead of emitting it as spliced text.
             if (RowPolicyRequiresEnginePipeline(plan.Access.Decision))
             {
                 throw new GatewaySecurityException("The row policy of this table is not supported in tree queries.", "TREE_ROW_POLICY_UNSUPPORTED");
@@ -769,7 +752,7 @@ public static partial class TreeSqlCompiler
         var securedSource = plan.Access.SecuredSource;
         if (securedSource != null)
         {
-            // SQLA-06 follow-up: the derived table carries the engine-applied tenant and row policy; it projects every catalog column by name.
+            // SQLA-06 follow-up: the derived table carries the engine-applied row policy; it projects every catalog column by name.
             sb.Append(" FROM (").Append(BindSecuredSource(context, securedSource)).Append(')');
         }
         else

@@ -45,7 +45,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
     private const string EntraTenant = "11111111-1111-1111-1111-111111111111";
     private const string EntraClient = "22222222-2222-2222-2222-222222222222";
     private const string Issuer = $"https://login.microsoftonline.com/{EntraTenant}/v2.0";
-    private const string RequestTenant = "overage-e2e-tenant";
 
     private static readonly SymmetricSecurityKey TestKey = new(Encoding.UTF8.GetBytes("overage-e2e-signing-key-at-least-256-bits-long-1234"));
     private static readonly TableIdentifier OpenTable = new("default", "public", "overage_e2e_open");
@@ -75,7 +74,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
             {
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create(nameof(EntraOverageIntegrationTests)),
-                ["Gateway:Tenancy:DefaultTenantId"] = RequestTenant,
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
                 ["Gateway:Authentication:Mode"] = "Direct",
                 ["Gateway:Authentication:EntraId:Enabled"] = "true",
@@ -102,8 +100,7 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
                     Issuers = [Issuer],
                     Audiences = [EntraClient],
                     GroupSource = RealmGroupSource.Token,
-                    Provisioning = RealmProvisioningMode.None,
-                    FixedTenantId = RequestTenant
+                    Provisioning = RealmProvisioningMode.None
                 };
             });
             services.RemoveAll<IGraphClientAdapter>();
@@ -144,7 +141,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
         {
             TableId = openMeta!.Table.Id,
             TableIdentifier = OpenTable,
-            TenantId = new TenantId(RequestTenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(GraphGroupSid),
@@ -158,7 +154,6 @@ public sealed class EntraOverageIntegrationTests : IClassFixture<EntraOverageInt
         {
             TableId = userMeta!.Table.Id,
             TableIdentifier = UserGrantedTable,
-            TenantId = new TenantId(RequestTenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),

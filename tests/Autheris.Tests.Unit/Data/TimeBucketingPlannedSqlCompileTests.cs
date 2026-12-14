@@ -88,9 +88,14 @@ public sealed class TimeBucketingPlannedSqlCompileTests
         return new GovernedTableReadPlanner().PlanAggregate(intent, metadata, decision);
     }
 
-    private static CompiledSql Compile(string sql, TargetSqlDialect dialect, string tsType)
+    private static CompiledSql Compile(string sql, TargetSqlDialect dialect, string tsType, TrinoSqlEngine.Governance.PolicyPredicate? rowPolicy = null)
     {
-        var env = new TestCompileEnv(dialect, "dbo").Table("logs", "tenant_id", "id:bigint", "tenant_id:varchar", $"ts:{tsType}", "d:date");
+        var env = new TestCompileEnv(dialect, "dbo").Table("logs", null, "id:bigint", "region:varchar", $"ts:{tsType}", "d:date");
+        if (rowPolicy != null)
+        {
+            env.Policy("logs", rowPolicy);
+        }
+
         var policy = env.Request().Policy;
         var allowed = SqlFunctionAllowlists.WithDateTranslation(SqlFunctionAllowlists.GetDefault(dialect));
         var request = CompileRequestFactory.Create(policy, dialect, new WebSqlOptions(), false, 1000, allowed, null, true, true);
@@ -263,14 +268,20 @@ public sealed class TimeBucketingPlannedSqlCompileTests
     [InlineData("SqlServer")]
     [Trait("Category", "Security")]
     [Trait("SecurityCondition", "SEC-PGP-04")]
-    public void BucketedAggregation_TenantRowFilter_StillApplied_PgSqlServer(string provider)
+    public void BucketedAggregation_RowPolicy_StillApplied_PgSqlServer(string provider)
     {
         var (_, target, tsType) = provider == "SqlServer" ? Mssql() : Pg();
         var planned = Plan(provider, tsType, "ts", TimeBucketInterval.Day, "Europe/Berlin");
+        var regionPolicy = TrinoSqlEngine.Governance.PolicyPredicate.Create(
+            new TrinoSqlEngine.Ast.Nodes.BinaryExpression(
+                new TrinoSqlEngine.Ast.Nodes.ColumnReference(new TrinoSqlEngine.Ast.Nodes.SqlQualifiedName(new[] { new TrinoSqlEngine.Ast.Nodes.SqlIdentifier("region", true) })),
+                TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal,
+                new TrinoSqlEngine.Ast.Nodes.PolicyParameterExpression("__pol_region", SqlParameterType.String)),
+            new Dictionary<string, TrinoSqlEngine.Governance.PolicyValue> { ["__pol_region"] = new("t1", SqlParameterType.String) });
 
-        var compiled = Compile(planned.Sql, target, tsType);
+        var compiled = Compile(planned.Sql, target, tsType, regionPolicy);
 
-        compiled.Sql.ShouldContain("tenant_id", Case.Insensitive);
+        compiled.Sql.ShouldContain("region", Case.Insensitive);
         compiled.Parameters.Length.ShouldBeGreaterThan(0);
         compiled.Parameters.ToArray().ShouldContain(p => Equals(p.Value, "t1"));
     }

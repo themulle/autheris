@@ -53,12 +53,11 @@ public sealed class WebSqlMaxOffsetBoundaryTests
     private const string SqlPkOrder =
         "SELECT id, created_at, name FROM dbo.items ORDER BY id";
 
-    private static ClaimsPrincipal CreateUser(string sid = "user-1", string tenant = "tenant-1") =>
+    private static ClaimsPrincipal CreateUser(string sid = "user-1") =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim("sub", sid),
-            new Claim("tenant_id", tenant),
         ], "TestAuth")));
 
     private static TableMetadata ItemsTable(IReadOnlyList<string>? primaryKey = null, string schema = "dbo", string source = "erp") => new()
@@ -418,35 +417,34 @@ public sealed class WebSqlMaxOffsetBoundaryTests
     {
         var (_, _, codec, _) = CreateSqlServerPipeline(maxOffset: 10_000);
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         // Exact boundary: offset == MaxOffset with page.size == MaxOffset (page 2)
-        string atMaxFullPage = codec.EncodeToken(SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 10_000, 10_000, 2, TimeSpan.FromMinutes(15));
-        var decodedFull = codec.DecodeToken(atMaxFullPage, SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 10_000);
+        string atMaxFullPage = codec.EncodeToken(SqlDateDescNullsLast, null, user, "erp", "WebSql", 10_000, 10_000, 2, TimeSpan.FromMinutes(15));
+        var decodedFull = codec.DecodeToken(atMaxFullPage, SqlDateDescNullsLast, null, user, "erp", "WebSql", 10_000);
         decodedFull.Offset.ShouldBe(10_000);
         decodedFull.Size.ShouldBe(10_000);
         decodedFull.PageNumber.ShouldBe(2);
         decodedFull.Keyset.ShouldBeNull();
 
         // Exact boundary: offset == MaxOffset with smaller page.size (page 3)
-        string atMaxHalfPage = codec.EncodeToken(SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 10_000, 5_000, 3, TimeSpan.FromMinutes(15));
-        var decodedHalf = codec.DecodeToken(atMaxHalfPage, SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 10_000);
+        string atMaxHalfPage = codec.EncodeToken(SqlDateDescNullsLast, null, user, "erp", "WebSql", 10_000, 5_000, 3, TimeSpan.FromMinutes(15));
+        var decodedHalf = codec.DecodeToken(atMaxHalfPage, SqlDateDescNullsLast, null, user, "erp", "WebSql", 10_000);
         decodedHalf.Offset.ShouldBe(10_000);
         decodedHalf.Size.ShouldBe(5_000);
         decodedHalf.PageNumber.ShouldBe(3);
 
         // One past MaxOffset must fail closed for v1 offset tokens
-        string aboveMax = codec.EncodeToken(SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 10_001, 10_000, 2, TimeSpan.FromMinutes(15));
+        string aboveMax = codec.EncodeToken(SqlDateDescNullsLast, null, user, "erp", "WebSql", 10_001, 10_000, 2, TimeSpan.FromMinutes(15));
         Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec.DecodeToken(aboveMax, SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 10_000));
+            codec.DecodeToken(aboveMax, SqlDateDescNullsLast, null, user, "erp", "WebSql", 10_000));
 
         // Zero MaxOffset boundary: offset 0 accepted, offset 1 rejected
-        string zeroOffset = codec.EncodeToken(SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 0, 100, 1, TimeSpan.FromMinutes(15));
-        codec.DecodeToken(zeroOffset, SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 0).Offset.ShouldBe(0);
+        string zeroOffset = codec.EncodeToken(SqlDateDescNullsLast, null, user, "erp", "WebSql", 0, 100, 1, TimeSpan.FromMinutes(15));
+        codec.DecodeToken(zeroOffset, SqlDateDescNullsLast, null, user, "erp", "WebSql", 0).Offset.ShouldBe(0);
 
-        string oneOffset = codec.EncodeToken(SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 1, 100, 1, TimeSpan.FromMinutes(15));
+        string oneOffset = codec.EncodeToken(SqlDateDescNullsLast, null, user, "erp", "WebSql", 1, 100, 1, TimeSpan.FromMinutes(15));
         Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec.DecodeToken(oneOffset, SqlDateDescNullsLast, null, user, tenant, "erp", "WebSql", 0));
+            codec.DecodeToken(oneOffset, SqlDateDescNullsLast, null, user, "erp", "WebSql", 0));
     }
 
     [Fact]
@@ -455,13 +453,11 @@ public sealed class WebSqlMaxOffsetBoundaryTests
     {
         var (service, options, codec, commands) = CreateSqlServerPipeline(sourceRows: 25_000, maxOffset: 10_000, maxAllowedRows: 10_000);
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         string aboveMaxToken = codec.EncodeToken(
             SqlDateDescNullsLast,
             new Dictionary<string, object?>(),
             user,
-            tenant,
             "erp",
             "WebSql",
             offset: 20_000,
@@ -492,7 +488,6 @@ public sealed class WebSqlMaxOffsetBoundaryTests
             maxAllowedRows: 10,
             primaryKey: ["id"]);
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
         var paramName = Autheris.Application.Sql.Tree.TreeFilterClauseBuilder.ParameterPrefix + "0";
         var gatewayParams = new Dictionary<string, object?> { [paramName] = "active" };
 
@@ -503,8 +498,7 @@ public sealed class WebSqlMaxOffsetBoundaryTests
                 StructuredViewRead = true,
                 GatewayParameters = gatewayParams,
             },
-            user,
-            tenant);
+            user);
         page1.Next.ShouldNotBeNullOrEmpty();
 
         // Page 2 (offset 10 == MaxOffset, size 10) -> v2 keyset token for offset 20 (> MaxOffset)
@@ -514,8 +508,7 @@ public sealed class WebSqlMaxOffsetBoundaryTests
                 StructuredViewRead = true,
                 GatewayParameters = gatewayParams,
             },
-            user,
-            tenant);
+            user);
         page2.Page.ShouldNotBeNull();
         page2.Page!.Offset.ShouldBe(10);
         page2.Next.ShouldNotBeNullOrEmpty();
@@ -527,8 +520,7 @@ public sealed class WebSqlMaxOffsetBoundaryTests
                 StructuredViewRead = true,
                 GatewayParameters = gatewayParams,
             },
-            user,
-            tenant);
+            user);
         page3.Page.ShouldNotBeNull();
         page3.Page!.Offset.ShouldBe(20);
 
@@ -540,8 +532,7 @@ public sealed class WebSqlMaxOffsetBoundaryTests
                     StructuredViewRead = true,
                     GatewayParameters = new Dictionary<string, object?> { [paramName] = "archived" },
                 },
-                user,
-                tenant));
+                user));
     }
 
     private sealed class SyntheticRowsReader(int totalRows, int startId = 1) : DbDataReader

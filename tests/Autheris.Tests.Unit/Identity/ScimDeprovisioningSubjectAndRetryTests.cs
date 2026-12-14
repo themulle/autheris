@@ -16,7 +16,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ScimDeprovisioningSubjectAndRetryTests
 {
-    private static readonly TenantId Tenant = new("tenant-w5");
     private const string Realm = "workforce-entra";
     private const string UserKey = "user-key-42";
     private const string ObjectSid = "S-1-5-21-1000-2000-3000-4242";
@@ -42,7 +41,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
         var revocation = new RecordingRevocation();
         var sut = new IdentityDeprovisioningService(CreateStore(state), revocation);
 
-        await sut.DeprovisionAndLockSubjectAsync(Tenant, Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PUT");
+        await sut.DeprovisionAndLockSubjectAsync(Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PUT");
 
         var getIdx = state.Calls.IndexOf("GetUser");
         var deactIdx = state.Calls.IndexOf("DeactivateUser");
@@ -79,7 +78,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
         var revocation = new RecordingRevocation();
         var sut = new IdentityDeprovisioningService(CreateStore(state), revocation);
 
-        await sut.DeprovisionAndLockSubjectAsync(Tenant, Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PATCH");
+        await sut.DeprovisionAndLockSubjectAsync(Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PATCH");
 
         revocation.Subjects.Count.ShouldBe(3);
         revocation.Subjects.ShouldBe(
@@ -109,7 +108,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
         var revocation = new RecordingRevocation();
         var sut = new IdentityDeprovisioningService(CreateStore(state), revocation);
 
-        await sut.DeprovisionAndLockSubjectAsync(Tenant, Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PUT");
+        await sut.DeprovisionAndLockSubjectAsync(Realm, UserKey, "SCIM_DEPROVISION", "SCIM_PUT");
 
         revocation.Subjects.ShouldNotContain(new Sid(UserKey));
         revocation.Subjects.ShouldContain(new Sid($"{Realm}|{UserKey}"));
@@ -138,12 +137,12 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
         var inactivePayload = user with { Active = false };
 
         await Should.ThrowAsync<GrantRevocationIncompleteException>(() =>
-            scim.UpdateUserAsync(Tenant, Realm, UserKey, inactivePayload));
+            scim.UpdateUserAsync(Realm, UserKey, inactivePayload));
         state.User!.Active.ShouldBeFalse();
         deprov.Calls.ShouldBe(1);
 
         deprov.FailNext = false;
-        var retried = await scim.UpdateUserAsync(Tenant, Realm, UserKey, inactivePayload);
+        var retried = await scim.UpdateUserAsync(Realm, UserKey, inactivePayload);
         retried.ShouldNotBeNull();
         retried!.Active.ShouldBeFalse();
         deprov.Calls.ShouldBe(2);
@@ -171,12 +170,12 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
             [new ScimPatchOperation("replace", "active", false)]);
 
         await Should.ThrowAsync<GrantRevocationIncompleteException>(() =>
-            scim.PatchUserAsync(Tenant, Realm, UserKey, patch));
+            scim.PatchUserAsync(Realm, UserKey, patch));
         state.User!.Active.ShouldBeFalse();
         deprov.Calls.ShouldBe(1);
 
         deprov.FailNext = false;
-        var retried = await scim.PatchUserAsync(Tenant, Realm, UserKey, patch);
+        var retried = await scim.PatchUserAsync(Realm, UserKey, patch);
         retried.ShouldNotBeNull();
         retried!.Active.ShouldBeFalse();
         deprov.Calls.ShouldBe(2);
@@ -222,7 +221,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
     {
         public List<Sid> Subjects { get; } = [];
 
-        public Task<GrantRevocationResult> RevokeAllForSubjectAsync(TenantId tenant, Sid subject, string reason, CancellationToken ct = default)
+        public Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
         {
             Subjects.Add(subject);
             return Task.FromResult(new GrantRevocationResult(0, 0, 0, 0, false));
@@ -234,7 +233,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
         public bool FailNext { get; set; }
         public int Calls { get; private set; }
 
-        public Task DeprovisionAndLockSubjectAsync(TenantId tenantId, string realmId, string userKey, string reason, string source, CancellationToken ct = default)
+        public Task DeprovisionAndLockSubjectAsync(string realmId, string userKey, string reason, string source, CancellationToken ct = default)
         {
             Calls++;
             state.Locked = true;
@@ -251,7 +250,7 @@ public sealed class ScimDeprovisioningSubjectAndRetryTests
             return Task.CompletedTask;
         }
 
-        public Task DeprovisionAsync(TenantId tenantId, string realmId, string userKey, string reason, Sid actorSid, CancellationToken ct = default) =>
+        public Task DeprovisionAsync(string realmId, string userKey, string reason, Sid actorSid, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

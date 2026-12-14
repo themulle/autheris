@@ -56,7 +56,7 @@ public class DialectCapabilitiesTests
     public void TenantPredicate_IsBinaryExact_ForSqlServer()
     {
         var caps = Provider.Get(TargetSqlDialect.SqlServer);
-        Assert.Equal(TenantComparisonStyle.Utf16BinaryCast, caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.Utf16BinaryCast, caps.ExactComparison);
     }
 
     [Fact]
@@ -84,9 +84,7 @@ public class DialectCapabilitiesTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = PolicyFixtures.Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = PolicyFixtures.Catalog()            }
         };
         Assert.NotEmpty(engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None).Sql);
     }

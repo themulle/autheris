@@ -21,7 +21,7 @@ public interface IRoleResolverCache
 /// <summary>
 /// Node-local cache of role resolutions. Role resolutions depend on identity data only, so the cache reacts to identity events
 /// (<see cref="IdentityGroupsChanged"/>, governance events carrying a group or subject key) and to full invalidations, never to
-/// ordinary tenant governance writes. It is deliberately not an <see cref="IGovernanceCacheInvalidator"/>.
+/// ordinary governance writes. It is deliberately not an <see cref="IGovernanceCacheInvalidator"/>.
 /// </summary>
 public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
 {
@@ -53,7 +53,7 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
 
         if (!string.IsNullOrEmpty(change.GroupId))
         {
-            InvalidateTenant(change.TenantId);
+            InvalidateAll();
             return;
         }
 
@@ -61,11 +61,6 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
         {
             foreach (var entry in _l1Cache)
             {
-                if (!MatchesTenantScope(entry.Key.UserKey, change.TenantId))
-                {
-                    continue;
-                }
-
                 if (!string.IsNullOrEmpty(change.RealmId)
                     && !string.Equals(entry.Key.RealmId, change.RealmId, StringComparison.Ordinal))
                 {
@@ -76,23 +71,6 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
                 {
                     _l1Cache.TryRemove(entry.Key);
                 }
-            }
-        }
-    }
-
-    public void InvalidateTenant(string tenantId)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        foreach (var entry in _l1Cache)
-        {
-            if (MatchesTenantScope(entry.Key.UserKey, tenantId))
-            {
-                _l1Cache.TryRemove(entry.Key);
             }
         }
     }
@@ -108,9 +86,8 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
             return false;
         }
 
-        var hasTenant = TryParseCacheKey(userKey, out _, out var afterTenant);
-        _ = hasTenant;
-        var effectiveSpan = TryStripEpochPrefix(afterTenant, out var unwrapped) ? unwrapped : afterTenant;
+        var subject = StripKindPrefix(userKey);
+        var effectiveSpan = TryStripEpochPrefix(subject, out var unwrapped) ? unwrapped : subject;
         return effectiveSpan.Length > 0 && effectiveSpan.Length <= IdentityGroupsChangedChannel.MaxKeyLength;
     }
 
@@ -174,10 +151,6 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
         }
     }
 
-    private static bool MatchesTenantScope(string cachedKey, string tenantId) =>
-        !TryParseCacheKey(cachedKey, out var entryTenant, out _)
-        || entryTenant.Equals(tenantId.AsSpan(), StringComparison.Ordinal);
-
     private static bool MatchesUserKey(string cachedKey, string userKey)
     {
         var target = userKey.AsSpan();
@@ -186,62 +159,20 @@ public sealed class RoleResolverCache : IRoleResolverCache, IDisposable
             return true;
         }
 
-        _ = TryParseCacheKey(cachedKey, out _, out var afterTenant);
-        if (afterTenant.Equals(target, StringComparison.Ordinal))
+        var subject = StripKindPrefix(cachedKey);
+        if (subject.Equals(target, StringComparison.Ordinal))
         {
             return true;
         }
 
-        return TryStripEpochPrefix(afterTenant, out var unwrapped) && unwrapped.Equals(target, StringComparison.Ordinal);
+        return TryStripEpochPrefix(subject, out var unwrapped) && unwrapped.Equals(target, StringComparison.Ordinal);
     }
 
-    private static bool TryParseCacheKey(string key, out ReadOnlySpan<char> tenantId, out ReadOnlySpan<char> afterTenant)
+    // Cache keys are "role:<subject>" or "role:e<epoch>:<subject>" (and the same with "scim:").
+    private static ReadOnlySpan<char> StripKindPrefix(string key)
     {
-        tenantId = default;
         var span = key.AsSpan();
-        var hasKindPrefix = span.StartsWith("role:", StringComparison.Ordinal) || span.StartsWith("scim:", StringComparison.Ordinal);
-        if (!hasKindPrefix)
-        {
-            afterTenant = span;
-            return false;
-        }
-
-        var afterKind = span[5..];
-        if (afterKind.Length >= 3 && afterKind[0] == 't')
-        {
-            var colonIdx = afterKind[1..].IndexOf(':');
-            if (colonIdx > 0)
-            {
-                var candidateTenant = afterKind.Slice(1, colonIdx);
-                if (IsValidTenantSegment(candidateTenant))
-                {
-                    tenantId = candidateTenant;
-                    afterTenant = afterKind[(colonIdx + 2)..];
-                    return true;
-                }
-            }
-        }
-
-        afterTenant = afterKind;
-        return false;
-    }
-
-    private static bool IsValidTenantSegment(ReadOnlySpan<char> segment)
-    {
-        if (segment.Length is < 1 or > 64 || segment[0] == '_')
-        {
-            return false;
-        }
-
-        foreach (var ch in segment)
-        {
-            if (!char.IsAsciiLetterOrDigit(ch) && ch is not '_' and not '-')
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return span.StartsWith("role:", StringComparison.Ordinal) || span.StartsWith("scim:", StringComparison.Ordinal) ? span[5..] : span;
     }
 
     private static bool TryStripEpochPrefix(ReadOnlySpan<char> span, out ReadOnlySpan<char> unwrapped)

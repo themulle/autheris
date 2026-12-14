@@ -29,7 +29,6 @@ public sealed class AccessPlanApplyGrantTests
 {
     private const string AdminSid = "S-1-5-21-ADMIN-500";
     private const string Grantee = "S-1-5-21-ALICE-1001";
-    private const string Tenant = "tenant-a";
 
     private readonly ITableMetadataRepository _tableRepo = Substitute.For<ITableMetadataRepository>();
     private readonly IConsentRepository _consents = Substitute.For<IConsentRepository>();
@@ -89,7 +88,7 @@ public sealed class AccessPlanApplyGrantTests
 
     private async Task<AdminApplyAccessRequest> PlanAndConfirmAsync(AdminPlanAccessRequest request, ClaimsPrincipal? caller = null, AccessPlanningService? service = null)
     {
-        var plan = await (service ?? _service).PlanAccessAsync(request, AdminSid, Tenant, caller: caller);
+        var plan = await (service ?? _service).PlanAccessAsync(request, AdminSid, caller: caller);
         var enrollment = _totp.GenerateEnrollment(AdminSid, "admin@autheris.local");
         await _secrets.SetSecretAsync(AdminSid, enrollment.SecretBase32);
         var confirm = await (service ?? _service).ConfirmPlanAsync(plan.PlanId, _totp.GenerateTotpCode(enrollment.SecretBase32), AdminSid);
@@ -101,12 +100,11 @@ public sealed class AccessPlanApplyGrantTests
     {
         var apply = await PlanAndConfirmAsync(Request("sales.public.orders"));
 
-        await _service.ApplyAccessAsync(apply, AdminSid, new TenantId(Tenant));
+        await _service.ApplyAccessAsync(apply, AdminSid);
 
         var consent = _created.ShouldHaveSingleItem();
         consent.Effect.ShouldBe(ConsentEffect.Allow);
         consent.GranteeSid!.Value.Value.ShouldBe(Grantee);
-        consent.TenantId.Value.ShouldBe(Tenant);
         consent.TableIdentifier.ShouldBe(new TableIdentifier("sales", "public", "orders"));
         consent.ColumnRules.ShouldHaveSingleItem().ColumnName.ShouldBe("id");
         consent.ColumnRules[0].AccessLevel.ShouldBe(ColumnAccessLevel.Clear);
@@ -117,7 +115,7 @@ public sealed class AccessPlanApplyGrantTests
     {
         var apply = await PlanAndConfirmAsync(Request("sales.orders"));
 
-        await _service.ApplyAccessAsync(apply, AdminSid, new TenantId(Tenant));
+        await _service.ApplyAccessAsync(apply, AdminSid);
 
         _created.ShouldHaveSingleItem().TableIdentifier.ShouldBe(new TableIdentifier("sales", "public", "orders"));
     }
@@ -127,7 +125,7 @@ public sealed class AccessPlanApplyGrantTests
     {
         var apply = await PlanAndConfirmAsync(Request("sales.public.orders", "role:analysts"));
 
-        await Should.ThrowAsync<SecurityException>(() => _service.ApplyAccessAsync(apply, AdminSid, new TenantId(Tenant)));
+        await Should.ThrowAsync<SecurityException>(() => _service.ApplyAccessAsync(apply, AdminSid));
         _created.ShouldBeEmpty();
     }
 
@@ -135,7 +133,7 @@ public sealed class AccessPlanApplyGrantTests
     public async Task Plan_GrantToSelf_Throws()
     {
         await Should.ThrowAsync<SecurityException>(() =>
-            _service.PlanAccessAsync(Request("sales.public.orders", AdminSid), AdminSid, Tenant));
+            _service.PlanAccessAsync(Request("sales.public.orders", AdminSid), AdminSid));
     }
 
     [Fact]
@@ -147,7 +145,7 @@ public sealed class AccessPlanApplyGrantTests
             [new Claim(ClaimTypes.NameIdentifier, AdminSid), new Claim("email", Grantee)], "test"));
 
         await Should.ThrowAsync<SecurityException>(() =>
-            _service.ApplyAccessAsync(apply, AdminSid, new TenantId(Tenant), caller: caller));
+            _service.ApplyAccessAsync(apply, AdminSid, caller: caller));
     }
 
     [Fact]
@@ -158,7 +156,7 @@ public sealed class AccessPlanApplyGrantTests
         var service = ServiceWithProtection(Autheris.Domain.Security.ProtectionClass.Confidential);
         var apply = await PlanAndConfirmAsync(Request("sales.public.orders"), service: service);
 
-        await service.ApplyAccessAsync(apply, AdminSid, new TenantId(Tenant));
+        await service.ApplyAccessAsync(apply, AdminSid);
 
         var consent = _created.ShouldHaveSingleItem();
         consent.ColumnRules.ShouldHaveSingleItem().AccessLevel.ShouldBe(ColumnAccessLevel.Clear);
@@ -171,17 +169,9 @@ public sealed class AccessPlanApplyGrantTests
         var apply = await PlanAndConfirmAsync(Request("sales.public.orders"));
 
         var ex = await Should.ThrowAsync<GrantPolicyViolationException>(() =>
-            _service.ApplyAccessAsync(apply, AdminSid, new TenantId(Tenant)));
+            _service.ApplyAccessAsync(apply, AdminSid));
 
         ex.ErrorCode.ShouldBe(GrantErrorCodes.SecretRequiresFourEyes);
         _created.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Apply_WithoutTenant_Throws()
-    {
-        var apply = await PlanAndConfirmAsync(Request("sales.public.orders"));
-
-        await Should.ThrowAsync<SecurityException>(() => _service.ApplyAccessAsync(apply, AdminSid, default(TenantId)));
     }
 }

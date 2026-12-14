@@ -27,7 +27,6 @@ using Xunit;
 
 public sealed class McpSourceMetadataTests
 {
-    private const string Tenant = "tenant-a";
     private const string UserSid = "S-1-MCP-USER";
     private static readonly TableIdentifier CustomersId = new("crm", "public", "customers");
 
@@ -230,14 +229,13 @@ public sealed class McpSourceMetadataTests
         McpDatasetCatalog.SourceDialectOf(null).ShouldBeNull();
     }
 
-    private static ClaimsPrincipal Principal() => DiscoveryTestBuilder.User(UserSid, Tenant);
+    private static ClaimsPrincipal Principal() => DiscoveryTestBuilder.User(UserSid);
 
     private static TableMetadata MakeSourceTable(
         string? sourceDescription,
         IReadOnlyDictionary<string, string>? sourceMeta) => new()
     {
         Identifier = CustomersId,
-        OwnerTenantId = Tenant,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -266,7 +264,6 @@ public sealed class McpSourceMetadataTests
     {
         var opts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true },
             Catalog = new DataCatalogOptions(),
             DataSources = dataSources ?? new SqlDataSourceOptions()
@@ -282,7 +279,6 @@ public sealed class McpSourceMetadataTests
                 {
                     Id = Guid.NewGuid(),
                     GranteeSid = new Sid(UserSid),
-                    TenantId = new TenantId(Tenant),
                     TableIdentifier = t.Identifier,
                     Effect = ConsentEffect.Allow,
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),

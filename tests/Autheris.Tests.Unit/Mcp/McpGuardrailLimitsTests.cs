@@ -26,7 +26,7 @@ public sealed class McpGuardrailLimitsTests
     }
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
     private static DocSearchResult Hit(string summary) =>
         new(new DocChunkIdentifier("app", "Guide", "doc", "s1"), "app", DocCategory.Guide, "Title", summary, 1.0, [], "doc.md");

@@ -23,7 +23,7 @@ using StackExchange.Redis;
 /// Uses a per-node instance identifier in the pub/sub envelope so events published on this node
 /// are delivered locally once and are not double-delivered when echoed back from Redis.
 /// <para>
-/// Envelope security: CDC events carry full, unmasked before/after row images of every tenant, so the pub/sub envelope is
+/// Envelope security: CDC events carry full, unmasked before/after row images of every table, so the pub/sub envelope is
 /// sealed with AES-256-GCM. The channel key is <c>HKDF-SHA256(CDC KEK, info "autheris-cdc-pubsub-v1")</c> over the CDC stream
 /// KEK keyring (<see cref="ICdcKeyEncryptionKeyProvider"/>, <c>Gateway:CdcStream:Encryption</c>) — a key separate from the stream
 /// DEK wrapping. The AAD binds the envelope version, KEK id, sender instance id, send timestamp, nonce and channel name.
@@ -39,7 +39,7 @@ using StackExchange.Redis;
 /// </summary>
 public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, IDisposable
 {
-    public const string PubSubChannelName = "autheris:cdc:events";
+    public const string PubSubChannelName = "autheris:v2:cdc:events";
 
     /// <summary>Received envelopes older than this are rejected (replay window).</summary>
     public static readonly TimeSpan MaxMessageAge = TimeSpan.FromSeconds(60);
@@ -437,7 +437,6 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
             w.WriteString("s", cdcEvent.Table.Schema);
             w.WriteString("tb", cdcEvent.Table.TableName);
             w.WriteNumber("op", (int)cdcEvent.Operation);
-            w.WriteString("tn", cdcEvent.TenantId);
             w.WriteString("ts", cdcEvent.Timestamp.ToString("O", CultureInfo.InvariantCulture));
             WriteImage(w, "b", cdcEvent.Before);
             WriteImage(w, "a", cdcEvent.After);
@@ -478,7 +477,6 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
             throw new FormatException("op");
         }
 
-        var tenantElement = root.GetProperty("tn");
         IReadOnlyDictionary<string, string>? metadata = null;
         var md = root.GetProperty("md");
         if (md.ValueKind == JsonValueKind.Object)
@@ -500,7 +498,6 @@ public sealed class RedisCdcEventChannel : ICdcEventChannel, IAsyncDisposable, I
             RequiredString(root, "id"),
             new TableIdentifier(RequiredString(root, "d"), RequiredString(root, "s"), RequiredString(root, "tb")),
             operation,
-            tenantElement.ValueKind == JsonValueKind.Null ? null : tenantElement.GetString(),
             ReadImage(root, "b"),
             ReadImage(root, "a"),
             DateTimeOffset.Parse(RequiredString(root, "ts"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),

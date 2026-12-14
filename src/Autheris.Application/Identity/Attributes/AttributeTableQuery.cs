@@ -13,7 +13,6 @@ public sealed record AttributeTableSpec(
     string SubjectKeyColumn,
     SubjectKeyKind KeyKind,
     string ValueColumn,
-    string? TenantColumn,
     string? IssuerColumn)
 {
     public const string DataSourceKey = "dataSource";
@@ -22,10 +21,9 @@ public sealed record AttributeTableSpec(
     public const string KeyColumnKey = "subjectKeyColumn";
     public const string KeyKindKey = "subjectKeyKind";
     public const string ValueColumnKey = "valueColumn";
-    public const string TenantColumnKey = "tenantColumn";
     public const string IssuerColumnKey = "issuerColumn";
 
-    /// <summary><c>schema.table</c> (or just <c>table</c>), the form used by the catalog exposure check and the exempt-table list.</summary>
+    /// <summary><c>schema.table</c> (or just <c>table</c>), the form used by the catalog exposure check.</summary>
     public string QualifiedName => string.IsNullOrEmpty(Schema) ? Table : $"{Schema}.{Table}";
 
     /// <summary>Parses and validates the provider configuration; false with a stable reason code never containing a configured value.</summary>
@@ -40,7 +38,6 @@ public sealed record AttributeTableSpec(
         var key = Get(KeyColumnKey);
         var value = Get(ValueColumnKey);
         var schema = Get(SchemaKey);
-        var tenant = Get(TenantColumnKey);
         var issuer = Get(IssuerColumnKey);
         if (dataSource is null || table is null || key is null || value is null)
         {
@@ -54,7 +51,7 @@ public sealed record AttributeTableSpec(
             return false;
         }
 
-        foreach (var identifier in new[] { schema, table, key, value, tenant, issuer })
+        foreach (var identifier in new[] { schema, table, key, value, issuer })
         {
             if (identifier is not null && !IsSafeIdentifier(identifier))
             {
@@ -63,7 +60,7 @@ public sealed record AttributeTableSpec(
             }
         }
 
-        spec = new AttributeTableSpec(dataSource, schema, table, key, kind, value, tenant, issuer);
+        spec = new AttributeTableSpec(dataSource, schema, table, key, kind, value, issuer);
         return true;
     }
 
@@ -75,22 +72,20 @@ public sealed record AttributeTableSpec(
 }
 
 /// <summary>The statement and its bound parameters.</summary>
-public sealed record AttributeTableStatement(string Sql, IReadOnlyList<KeyValuePair<string, object>> Parameters, int ValueOrdinal, int? TenantOrdinal, int? IssuerOrdinal);
+public sealed record AttributeTableStatement(string Sql, IReadOnlyList<KeyValuePair<string, object>> Parameters, int ValueOrdinal, int? IssuerOrdinal);
 
 /// <summary>
-/// Builds <c>SELECT value[, tenant][, issuer] FROM schema.table WHERE key = @subject [AND tenant = @tenant] [AND issuer = @issuer] AND value IS NOT NULL</c>
-/// with <c>Max + 1</c> rows (BC-129-09): the gateway builds it from validated identifiers, the subject, tenant and issuer are bound.
+/// Builds <c>SELECT value[, issuer] FROM schema.table WHERE key = @subject [AND issuer = @issuer] AND value IS NOT NULL</c>
+/// with <c>Max + 1</c> rows (BC-129-09): the gateway builds it from validated identifiers, the subject and issuer are bound.
 /// </summary>
 public static class AttributeTableQuery
 {
     public const string SubjectParameter = "ca_subject";
-    public const string TenantParameter = "ca_tenant";
     public const string IssuerParameter = "ca_issuer";
 
-    public static AttributeTableStatement Build(AttributeTableSpec spec, DatabaseDialect dialect, string tenant, string subjectKey, string? issuer, int maxValues)
+    public static AttributeTableStatement Build(AttributeTableSpec spec, DatabaseDialect dialect, string subjectKey, string? issuer, int maxValues)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        ArgumentException.ThrowIfNullOrEmpty(tenant);
         ArgumentException.ThrowIfNullOrEmpty(subjectKey);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxValues, 1);
         if (dialect is not (DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql))
@@ -100,9 +95,9 @@ public static class AttributeTableQuery
 
         string Q(string id) => dialect.QuoteIdentifier(id);
         string Marker(string name) => dialect.FormatParameterMarker(name);
-        // Tenant and issuer match ordinally in the database (BC-129-11), so the Max+1 limit counts only exactly matching rows.
-        // Note: the collated predicate cannot use an index on the default collation (subject equality stays seekable), and the tenant and
-        // issuer columns of an attribute table must be text types (COLLATE fails on other types).
+        // The issuer matches ordinally in the database (BC-129-11), so the Max+1 limit counts only exactly matching rows.
+        // Note: the collated predicate cannot use an index on the default collation (subject equality stays seekable), and the issuer
+        // column of an attribute table must be a text type (COLLATE fails on other types).
         string Ordinal() => dialect switch
         {
             DatabaseDialect.SqlServer => " COLLATE Latin1_General_100_BIN2",
@@ -110,23 +105,14 @@ public static class AttributeTableQuery
             _ => throw new NotSupportedException($"Attribute tables do not support dialect '{dialect}'.")
         };
 
-        // PostgreSQL: tenant and issuer are compared and read as plain text, so a citext (or other extension type) column neither compares
+        // PostgreSQL: the issuer is compared and read as plain text, so a citext (or other extension type) column neither compares
         // case-insensitively nor needs the type catalog of the connection to know the extension type.
         string TextColumn(string id) => dialect == DatabaseDialect.PostgreSql ? $"CAST({Q(id)} AS text)" : Q(id);
 
         var select = new List<string> { Q(spec.ValueColumn) };
-        int? tenantOrdinal = null;
         int? issuerOrdinal = null;
         var where = new List<string> { $"{Q(spec.SubjectKeyColumn)} = {Marker(SubjectParameter)}" };
         var parameters = new List<KeyValuePair<string, object>> { new(dialect.FormatParameterName(SubjectParameter), subjectKey) };
-        if (spec.TenantColumn is not null)
-        {
-            tenantOrdinal = select.Count;
-            select.Add(TextColumn(spec.TenantColumn));
-            where.Add($"{TextColumn(spec.TenantColumn)}{Ordinal()} = {Marker(TenantParameter)}");
-            parameters.Add(new(dialect.FormatParameterName(TenantParameter), tenant));
-        }
-
         if (spec.IssuerColumn is not null)
         {
             if (string.IsNullOrEmpty(issuer))
@@ -148,6 +134,6 @@ public static class AttributeTableQuery
         string sql = dialect == DatabaseDialect.SqlServer
             ? $"SELECT TOP ({limit}) {columns} FROM {from} WHERE {conditions}"
             : $"SELECT {columns} FROM {from} WHERE {conditions} LIMIT {limit}";
-        return new AttributeTableStatement(sql, parameters, 0, tenantOrdinal, issuerOrdinal);
+        return new AttributeTableStatement(sql, parameters, 0, issuerOrdinal);
     }
 }

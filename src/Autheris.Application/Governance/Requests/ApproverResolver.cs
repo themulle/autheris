@@ -19,7 +19,6 @@ using Autheris.Domain.Model;
 /// <see cref="GranteeRef"/> carry the request subjects so a deputy never acts for a principal on that principal's own request (issue #1126).
 /// </summary>
 public sealed record ApproverSet(
-    TenantId Tenant,
     ConsentRequestKind Kind,
     ContainerRef? Container,
     Sid? OwnerGroupSid,
@@ -50,20 +49,18 @@ public sealed class ApproverResolver(
     private readonly IIdentityRealmRegistry? _realmRegistry = realmRegistry;
 
     public ValueTask<ApproverSet> ResolveAsync(
-        TenantId tenant,
         ConsentRequestKind kind,
         PermissionTarget target,
         Sid requester,
         string granteeRef,
         CancellationToken ct = default) =>
-        ResolveAsync(tenant, kind, target, requester, granteeRef, cache: null, ct);
+        ResolveAsync(kind, target, requester, granteeRef, cache: null, ct);
 
     /// <summary>
     /// Resolves the approver set, memoizing container and owner-group membership lookups in <paramref name="cache"/>
     /// so a batch of requests over the same containers resolves each container once.
     /// </summary>
     public async ValueTask<ApproverSet> ResolveAsync(
-        TenantId tenant,
         ConsentRequestKind kind,
         PermissionTarget target,
         Sid requester,
@@ -72,24 +69,12 @@ public sealed class ApproverResolver(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (cache is not null && !string.Equals(cache.Tenant.Value, tenant.Value, StringComparison.Ordinal))
-        {
-            // A cache belongs to exactly one tenant; never reuse resolutions across tenants.
-            cache = null;
-        }
-
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
-        {
-            return new ApproverSet(tenant, kind, null, null, false, GovernanceEligible: false, ItAdminEligible: false);
-        }
-
-        var (container, ownerGroupSid) = await ResolveContainerCachedAsync(tenant, target, cache, ct).ConfigureAwait(false);
+        var (container, ownerGroupSid) = await ResolveContainerCachedAsync(target, cache, ct).ConfigureAwait(false);
         var ownerGroupAssigned = ownerGroupSid is { } og && !string.IsNullOrWhiteSpace(og.Value);
 
         if (kind == ConsentRequestKind.Catalog)
         {
             return new ApproverSet(
-                tenant,
                 kind,
                 container,
                 ownerGroupSid,
@@ -101,7 +86,6 @@ public sealed class ApproverResolver(
         if (kind == ConsentRequestKind.ProfileAssignment)
         {
             return new ApproverSet(
-                tenant,
                 kind,
                 container,
                 ownerGroupSid,
@@ -113,7 +97,6 @@ public sealed class ApproverResolver(
         if (!ownerGroupAssigned)
         {
             return new ApproverSet(
-                tenant,
                 kind,
                 container,
                 OwnerGroupSid: null,
@@ -131,12 +114,11 @@ public sealed class ApproverResolver(
         else
         {
             a7Fallback = await IsRequesterOrGranteeOwnerMemberAsync(
-                tenant, ownerGroupSid.Value, requester, granteeRef ?? string.Empty, ct).ConfigureAwait(false);
+                ownerGroupSid.Value, requester, granteeRef ?? string.Empty, ct).ConfigureAwait(false);
             cache?.OwnerMembership.TryAdd(a7Key, a7Fallback);
         }
 
         return new ApproverSet(
-            tenant,
             kind,
             container,
             ownerGroupSid,
@@ -149,14 +131,13 @@ public sealed class ApproverResolver(
     }
 
     private async ValueTask<(ContainerRef? Container, Sid? OwnerGroupSid)> ResolveContainerCachedAsync(
-        TenantId tenant,
         PermissionTarget target,
         ApproverResolutionCache? cache,
         CancellationToken ct)
     {
         if (cache is null)
         {
-            return await ResolveContainerAsync(tenant, target, ct).ConfigureAwait(false);
+            return await ResolveContainerAsync(target, ct).ConfigureAwait(false);
         }
 
         if (target.HasContainer)
@@ -164,7 +145,7 @@ public sealed class ApproverResolver(
             var key = new ContainerRef(target.ContainerKind!.Value, target.ContainerId!.Value);
             if (!cache.Containers.TryGetValue(key, out var byContainer))
             {
-                byContainer = await ResolveContainerAsync(tenant, target, ct).ConfigureAwait(false);
+                byContainer = await ResolveContainerAsync(target, ct).ConfigureAwait(false);
                 cache.Containers[key] = byContainer;
             }
 
@@ -176,18 +157,17 @@ public sealed class ApproverResolver(
             var key = target.Table!.Value;
             if (!cache.Tables.TryGetValue(key, out var byTable))
             {
-                byTable = await ResolveContainerAsync(tenant, target, ct).ConfigureAwait(false);
+                byTable = await ResolveContainerAsync(target, ct).ConfigureAwait(false);
                 cache.Tables[key] = byTable;
             }
 
             return byTable;
         }
 
-        return await ResolveContainerAsync(tenant, target, ct).ConfigureAwait(false);
+        return await ResolveContainerAsync(target, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<(ContainerRef? Container, Sid? OwnerGroupSid)> ResolveContainerAsync(
-        TenantId tenant,
         PermissionTarget target,
         CancellationToken ct)
     {
@@ -196,13 +176,13 @@ public sealed class ApproverResolver(
             var containerRef = new ContainerRef(target.ContainerKind!.Value, target.ContainerId!.Value);
             if (containerRef.Kind == ContainerKind.Domain && _domainRepository is not null)
             {
-                var domain = await _domainRepository.GetAsync(tenant, containerRef.Id, ct).ConfigureAwait(false);
+                var domain = await _domainRepository.GetAsync(containerRef.Id, ct).ConfigureAwait(false);
                 return domain is null ? (containerRef, null) : (containerRef, domain.OwnerGroupSid);
             }
 
             if (containerRef.Kind == ContainerKind.DataProduct && _productRepository is not null)
             {
-                var product = await _productRepository.GetProductByIdAsync(tenant, containerRef.Id, ct).ConfigureAwait(false);
+                var product = await _productRepository.GetProductByIdAsync(containerRef.Id, ct).ConfigureAwait(false);
                 return product is null ? (containerRef, null) : (containerRef, product.OwnerGroupSid);
             }
 
@@ -213,7 +193,7 @@ public sealed class ApproverResolver(
         {
             if (_protectionSnapshotProvider is not null)
             {
-                var snapshot = await _protectionSnapshotProvider.GetAsync(tenant, target.Table!.Value, ct).ConfigureAwait(false);
+                var snapshot = await _protectionSnapshotProvider.GetAsync(target.Table!.Value, ct).ConfigureAwait(false);
                 return (snapshot.Container, snapshot.OwnerGroupSid);
             }
 
@@ -222,7 +202,7 @@ public sealed class ApproverResolver(
                 var meta = await _metadataRepository.GetTableMetadataAsync(target.Table!.Value, ct).ConfigureAwait(false);
                 if (meta is not null)
                 {
-                    var defaults = await _domainRepository.GetContainerForTableAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+                    var defaults = await _domainRepository.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
                     return (defaults.Container, defaults.OwnerGroupSid);
                 }
             }
@@ -232,7 +212,6 @@ public sealed class ApproverResolver(
     }
 
     private async ValueTask<bool> IsRequesterOrGranteeOwnerMemberAsync(
-        TenantId tenant,
         Sid ownerGroupSid,
         Sid requester,
         string granteeRef,
@@ -269,7 +248,7 @@ public sealed class ApproverResolver(
 
             try
             {
-                var effective = await _groupStore.GetEffectiveGroupSidsForUserAsync(tenant, realmId, lookupKey, ct: ct).ConfigureAwait(false);
+                var effective = await _groupStore.GetEffectiveGroupSidsForUserAsync(realmId, lookupKey, ct: ct).ConfigureAwait(false);
                 if (effective is not null && !effective.MaxDepthExceeded && !effective.HasNonCanonicalSid)
                 {
                     if (effective.GroupObjectSids.Any(g =>
@@ -288,7 +267,7 @@ public sealed class ApproverResolver(
                     }
                 }
 
-                var direct = await _groupStore.GetGroupMembershipsForUserAsync(tenant, realmId, lookupKey, ct).ConfigureAwait(false);
+                var direct = await _groupStore.GetGroupMembershipsForUserAsync(realmId, lookupKey, ct).ConfigureAwait(false);
                 if (direct is not null && direct.Any(g => IsValidDirectGroupMatch(g, realm, realmId, ownerGroupSid.Value)))
                 {
                     return true;
@@ -363,13 +342,11 @@ public sealed class ApproverResolver(
 }
 
 /// <summary>
-/// Memo of container and owner-group membership resolutions for one tenant within one caller operation (for example one
+/// Memo of container and owner-group membership resolutions within one caller operation (for example one
 /// inbox page). It is never shared across callers or requests, so it cannot serve stale ownership beyond that operation.
 /// </summary>
-public sealed class ApproverResolutionCache(TenantId tenant)
+public sealed class ApproverResolutionCache
 {
-    public TenantId Tenant { get; } = tenant;
-
     internal Dictionary<ContainerRef, (ContainerRef? Container, Sid? OwnerGroupSid)> Containers { get; } = new();
 
     internal Dictionary<TableIdentifier, (ContainerRef? Container, Sid? OwnerGroupSid)> Tables { get; } = new();

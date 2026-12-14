@@ -18,7 +18,7 @@ public sealed class ProductColumnClassificationPrecedenceTests
 
     private static DataProduct ProductWith(ProductColumnClass columnClass) =>
         new(
-            Guid.NewGuid(), TenantA, "sales", "orders_view", DataProductKind.View, "SELECT 1", "hash", [], 
+            Guid.NewGuid(), "sales", "orders_view", DataProductKind.View, "SELECT 1", "hash", [], 
             [new DataProductColumn("email", "varchar", columnClass, [], null, null)],
             Creator, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active, null, LoadSettings.Default, ProductLimits.Default, null,
             OwnerGroupSid: OwnerGroupSid);

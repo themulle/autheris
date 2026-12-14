@@ -29,7 +29,6 @@ public sealed class IdentityPipelineTests
         var realm = new IdentityRealm(
             "test-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
             groupSource: source);
         registry.GetDefaultRealm().Returns(realm);
         registry.GetRealm("test-realm").Returns(realm);
@@ -70,7 +69,7 @@ public sealed class IdentityPipelineTests
     public async Task Normalization_runs_once_per_request()
     {
         var groupResolver = Substitute.For<IGroupSidResolver>();
-        groupResolver.ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        groupResolver.ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new GroupResolution(new HashSet<Sid> { new(GroupSid) }, GroupResolutionStatus.Complete, "token", DateTimeOffset.UtcNow.AddMinutes(5)));
         var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
         var transformation = new EnterpriseClaimsTransformation(TestIdentityPipeline.Create(Registry(RealmGroupSource.Token), groupResolver: groupResolver), accessor);
@@ -80,7 +79,7 @@ public sealed class IdentityPipelineTests
         var second = await transformation.TransformAsync(raw);
         var third = await transformation.TransformAsync(first);
 
-        await groupResolver.Received(1).ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await groupResolver.Received(1).ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         second.ShouldBeSameAs(first);
         third.ShouldBeSameAs(first);
         first.GetGroupSids().ShouldBe([new Sid(GroupSid)]);
@@ -130,7 +129,7 @@ public sealed class IdentityPipelineTests
     public async Task Pipeline_failure_returns_unauthenticated_principal()
     {
         var groupResolver = Substitute.For<IGroupSidResolver>();
-        groupResolver.ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        groupResolver.ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<GroupResolution>>(_ => throw new InvalidOperationException("resolver crashed"));
         var pipeline = TestIdentityPipeline.Create(Registry(RealmGroupSource.Token), groupResolver: groupResolver);
 
@@ -161,7 +160,7 @@ public sealed class IdentityPipelineTests
     [Fact]
     public void Principal_without_pipeline_marker_is_degraded()
     {
-        var principal = Raw("Bearer", IdentityClaimIssuers.CreateGroupSidClaim(GroupSid), new Claim("tenant_id", "tenant-a"));
+        var principal = Raw("Bearer", IdentityClaimIssuers.CreateGroupSidClaim(GroupSid));
         var context = new DefaultHttpContext { User = principal };
 
         var securityContext = SecurityContextFactory.CreateFromHttpContext(context);
@@ -175,7 +174,7 @@ public sealed class IdentityPipelineTests
     public async Task Multiple_identities_are_collapsed_to_one_pipeline_identity()
     {
         var pipeline = TestIdentityPipeline.Create(Registry());
-        var raw = Raw("Bearer", new Claim("tenant_id", "tenant-a"));
+        var raw = Raw("Bearer");
         raw.AddIdentity(new ClaimsIdentity([new Claim("groups", GroupSid), new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)], "Other"));
 
         var result = await pipeline.ProcessAsync(raw, "Bearer", null, CancellationToken.None);
@@ -189,7 +188,7 @@ public sealed class IdentityPipelineTests
     public async Task Pipeline_emits_resolved_groups_with_pipeline_issuer_and_complete_status()
     {
         var groupResolver = Substitute.For<IGroupSidResolver>();
-        groupResolver.ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        groupResolver.ResolveAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IdentityRealm>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new GroupResolution(new HashSet<Sid> { new(GroupSid) }, GroupResolutionStatus.Complete, "token", DateTimeOffset.UtcNow.AddMinutes(5)));
         var pipeline = TestIdentityPipeline.Create(Registry(RealmGroupSource.Token), groupResolver: groupResolver);
 
@@ -218,7 +217,6 @@ public sealed class IdentityPipelineTests
         var scimRealm = new IdentityRealm(
             "scim-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-s")),
             groupSource: RealmGroupSource.Token);
         registry.GetRealm("scim-realm").Returns(scimRealm);
         var pipeline = TestIdentityPipeline.Create(registry);
@@ -229,7 +227,6 @@ public sealed class IdentityPipelineTests
         var result = await pipeline.ProcessAsync(raw, GatewayAuthSchemes.Scim, null, CancellationToken.None);
 
         result.FindAll("autheris:realm").Select(c => c.Value).ShouldBe(["scim-realm"]);
-        result.GetTenantId().Value.ShouldBe("tenant-s");
         GatewayPolicies.IsScimProvisioner(result).ShouldBeTrue();
     }
 
@@ -240,7 +237,6 @@ public sealed class IdentityPipelineTests
         var other = new IdentityRealm(
             "scim-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-s")),
             groupSource: RealmGroupSource.Token);
         registry.GetRealm("scim-realm").Returns(other);
         var pipeline = TestIdentityPipeline.Create(registry);

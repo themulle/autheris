@@ -35,7 +35,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SemanticGroupSizeAndNegationSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string RowReaderSid = "S-1-5-21-ROW-READER";
 
     private static readonly TableIdentifier OrdersTableId = new("analytics", "public", "orders_fact");
@@ -46,9 +45,7 @@ public sealed class SemanticGroupSizeAndNegationSecurityTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static TableMetadata MakeOrdersTable(bool? nonPersonal = true, int? minGroupSize = null) => new()
     {
@@ -110,7 +107,6 @@ public sealed class SemanticGroupSizeAndNegationSecurityTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = tableId,
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(RowReaderSid),
@@ -186,7 +182,7 @@ public sealed class SemanticGroupSizeAndNegationSecurityTests
         });
 
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(BuildManifest(metricMinGroupSize, measureMinGroupSize), TenantA);
+        await catalog.RegisterManifestAsync(BuildManifest(metricMinGroupSize, measureMinGroupSize));
 
         var metaRepo = new InMemoryTableMetadataRepository(tables.ToArray());
         var consentRepo = new InMemoryConsentRepository(consents.ToArray());
@@ -534,7 +530,6 @@ public sealed class SemanticGroupSizeAndNegationSecurityTests
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             ExecutionCount++;
@@ -542,7 +537,7 @@ public sealed class SemanticGroupSizeAndNegationSecurityTests
             return Task.FromResult(responder(request.Sql));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

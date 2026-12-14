@@ -47,15 +47,12 @@ public partial class CachedConsentEnvelope
 
     public long ClusterGlobalGeneration { get; set; }
 
-    public long ClusterTenantGeneration { get; set; }
-
     public static CachedConsentEnvelope FromDecision(
         TableAccessDecision decision,
         long epoch,
         string? restrictionFingerprint = null,
         DateTimeOffset validUntil = default,
-        long clusterGlobalGeneration = 0,
-        long clusterTenantGeneration = 0)
+        long clusterGlobalGeneration = 0)
     {
         ArgumentNullException.ThrowIfNull(decision);
 
@@ -76,8 +73,7 @@ public partial class CachedConsentEnvelope
             RestrictedScopesHeld = decision.ScopeClearance is { } clearance ? [.. clearance.RestrictedScopesHeld] : null,
             ScopeClearedColumns = decision.ScopeClearance is { } cleared ? [.. cleared.ClearedColumns] : null,
             ValidUntil = validUntil,
-            ClusterGlobalGeneration = clusterGlobalGeneration,
-            ClusterTenantGeneration = clusterTenantGeneration
+            ClusterGlobalGeneration = clusterGlobalGeneration
         };
 
         foreach (var (col, level) in decision.ColumnAccess)

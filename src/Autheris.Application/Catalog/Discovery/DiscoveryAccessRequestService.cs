@@ -110,7 +110,7 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
         onTable(tableId);
         var discovered = await _discovery.GetAsync(tableId, caller, ct).ConfigureAwait(false);
         var isPlainProcedure = discovered?.Kind == DiscoveryObjectKind.Procedure &&
-                               !Autheris.Application.Products.ProductSource.TryParse(tableId, caller.Tenant, out _, out _);
+                               !Autheris.Application.Products.ProductSource.TryParse(tableId, out _, out _);
         if (discovered is null || discovered.IsHidden || isPlainProcedure)
         {
             throw new ConsentRequestException(NotFoundCode, "The table was not found.");
@@ -118,7 +118,7 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
 
         var requestedClear = MapUnmaskColumns(discovered, request.ClearColumns);
 
-        var existing = await FindPendingDuplicateAsync(sid, caller.Tenant, tableId, requestedClear, ct).ConfigureAwait(false);
+        var existing = await FindPendingDuplicateAsync(sid, tableId, requestedClear, ct).ConfigureAwait(false);
         if (existing is not null)
         {
             return new SubmitConsentRequestResult
@@ -133,7 +133,7 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
         var result = await _consents.SubmitAsync(
             new ConsentRequestSubmission(
                 tableId.Domain, tableId.Schema, tableId.TableName, request.Justification, durationDays, request.IdempotencyKey,
-                sid, caller.Principal, caller.Tenant, request.Context,
+                sid, caller.Principal, request.Context,
                 RequestedDuration: request.RequestedDuration,
                 RequestedUnmaskColumns: requestedClear.Count > 0 ? requestedClear : null),
             ct).ConfigureAwait(false);
@@ -189,7 +189,7 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
         new(InvalidColumnsCode, "One or more clear columns are invalid.");
 
     private async Task<ConsentRequest?> FindPendingDuplicateAsync(
-        Sid sid, TenantId tenant, TableIdentifier table, IReadOnlyList<string> wanted, CancellationToken ct)
+        Sid sid, TableIdentifier table, IReadOnlyList<string> wanted, CancellationToken ct)
     {
         if (_approvals is null)
         {
@@ -197,10 +197,10 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
         }
 
         var wantedColumnKey = ColumnKey(wanted);
-        var requests = await _approvals.GetRequestsByRequesterSidAsync(sid, tenant, status: null, ct).ConfigureAwait(false);
+        var requests = await _approvals.GetRequestsByRequesterSidAsync(sid, status: null, ct).ConfigureAwait(false);
         foreach (var r in requests)
         {
-            if (r.TenantId != tenant || !r.TableIdentifier.Equals(table) || !IsPending(r.Status) || r.RequestedWriteRules.Count != 0)
+            if (!r.TableIdentifier.Equals(table) || !IsPending(r.Status) || r.RequestedWriteRules.Count != 0)
             {
                 continue;
             }
@@ -240,7 +240,6 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
         // Reason code only: neither column names nor the justification are recorded for a denial.
         await _audit.RecordBestEffortAsync(new AuditLogEntry
         {
-            TenantId = caller.Tenant,
             EventType = AuditEventTypes.ConsentRequested,
             ActorSid = sid,
             TargetTable = table?.ToString() ?? string.Empty,
@@ -263,7 +262,6 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
 
         await _audit.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = caller.Tenant,
             EventType = AuditEventTypes.ConsentRequested,
             ActorSid = sid,
             TargetTable = table.ToString(),

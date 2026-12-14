@@ -34,7 +34,7 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
 
     public string ObjectName => $"{ProductSource.Name}.{TenantSchema}.{Table}";
 
-    /// <summary>The tenant-neutral root query field a client of the product's tenant sends (#1776).</summary>
+    /// <summary>The short root query field a client sends (#1776).</summary>
     public string GraphQlField => $"{ProductSource.Name}_{Schema}_{Name}";
 
     /// <summary>The root query field of the product in the shared GraphQL schema (its catalog identity; never a client name).</summary>
@@ -52,9 +52,6 @@ public sealed record ParityProduct(string Schema, string Name, string TenantSche
 /// </summary>
 public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHost
 {
-    /// <summary>Tenant of the test-auth client (<see cref="ParityHostSettings.CreateClient"/>).</summary>
-    public const string TenantName = "tenant_parity";
-
     /// <summary>Identity of the test-auth client; every product grant names it.</summary>
     public const string ReaderSid = "S-1-5-PARITY";
 
@@ -69,8 +66,6 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     private string _govConnectionString = string.Empty;
     private WebApplicationFactory<Program>? _factory;
     private readonly Dictionary<string, ParityProduct> _products = new(StringComparer.Ordinal);
-
-    public TenantId Tenant { get; } = new(TenantName);
 
     /// <summary>A product that was never created: the reference of the uniform "not found" answer.</summary>
     public ParityProduct Missing => Describe("p0_never_created");
@@ -220,12 +215,12 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     }
 
     public HttpClient CreateClient() =>
-        ParityHostSettings.CreateClient(_factory ?? throw new InvalidOperationException("Host not started."), tenant: TenantName);
+        ParityHostSettings.CreateClient(_factory ?? throw new InvalidOperationException("Host not started."));
 
     internal IServiceProvider Services => (_factory ?? throw new InvalidOperationException("Host not started.")).Services;
 
     private ParityProduct Describe(string name) =>
-        new(ProductSchema, name, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(Tenant));
+        new(ProductSchema, name, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema());
 
     private WebApplicationFactory<Program> NewHost(string pgConnectionString) => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {
@@ -344,7 +339,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
     internal DateTimeOffset BackdateResult(ParityProduct product, TimeSpan age)
     {
         var catalog = Services.GetRequiredService<ITableCacheCatalog>();
-        var key = ProductSource.CacheKey(Tenant, product.Schema, product.Name);
+        var key = ProductSource.CacheKey(product.Schema, product.Name);
         if (!catalog.TryGet(key, out var meta) || meta is null)
         {
             throw new InvalidOperationException($"Product '{product.Name}' has no cached result to back-date.");
@@ -357,7 +352,7 @@ public sealed partial class ParityProductHostFixture : IAsyncLifetime, IParityHo
 
     /// <summary>The load time of the current stage-1 result of a product, or null when it has none.</summary>
     internal DateTimeOffset? LoadedAt(ParityProduct product) =>
-        Services.GetRequiredService<ITableCacheCatalog>().TryGet(ProductSource.CacheKey(Tenant, product.Schema, product.Name), out var meta) && meta is not null
+        Services.GetRequiredService<ITableCacheCatalog>().TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null
             ? meta.LastRefreshedAt
             : null;
 }

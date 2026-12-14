@@ -28,21 +28,18 @@ public static partial class ClassificationAdminEndpoints
     {
         app.MapPatch(ColumnRoute + "/classification", PatchColumnClassificationAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ColumnClassificationChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
         app.MapPut(ColumnRoute + "/mask-overrides/{code}", PutColumnMaskOverrideAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskOverrideChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
 
         app.MapDelete(ColumnRoute + "/mask-overrides/{code}", DeleteColumnMaskOverrideAsync)
         .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskOverrideChanged)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
@@ -65,11 +62,6 @@ public static partial class ClassificationAdminEndpoints
         if (!TryParseScope(scope, out var parsedScope))
         {
             return InvalidScope(http);
-        }
-
-        if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-        {
-            return selection;
         }
 
         if (body is null || !TryParseMaskRule(body, out var input))
@@ -113,11 +105,6 @@ public static partial class ClassificationAdminEndpoints
             return InvalidScope(http);
         }
 
-        if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-        {
-            return selection;
-        }
-
         var (denied, address) = await AuthorizeColumnWriteAsync(http, columnId, capabilities, domainRepo, tableMetadataRepo, ct).ConfigureAwait(false);
         if (denied is not null)
         {
@@ -138,7 +125,7 @@ public static partial class ClassificationAdminEndpoints
         CancellationToken ct)
     {
         var security = EndpointSecurity.GetSecurityContext(http);
-        if (!security.IsAuthenticated || security.TenantClaimInvalid)
+        if (!security.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -148,13 +135,8 @@ public static partial class ClassificationAdminEndpoints
             return InvalidScope(http);
         }
 
-        if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-        {
-            return selection;
-        }
-
         // The global-scope rule does not depend on the column, so a known and an unknown column are answered identically.
-        if (parsedScope == ClassificationAdminScope.Global && !security.IsClusterAdmin)
+        if (parsedScope == ClassificationAdminScope.Global && !security.IsGatewayAdmin)
         {
             return ColumnScopeForbiddenResult(http);
         }
@@ -266,33 +248,11 @@ public static partial class ClassificationAdminEndpoints
 
         var meta = address!.Meta;
         var security = EndpointSecurity.GetSecurityContext(http);
-        TenantId objectTenant;
-        if (!string.IsNullOrWhiteSpace(meta.OwnerTenantId) && !ClassificationScopes.IsGlobal(meta.OwnerTenantId))
-        {
-            if (!TenantId.TryParse(meta.OwnerTenantId, out objectTenant))
-            {
-                return (ColumnNotFoundResult(http), null);
-            }
-
-            if (!security.IsClusterAdmin && security.ResolvedTenant != objectTenant)
-            {
-                return (ColumnNotFoundResult(http), null);
-            }
-        }
-        else if (security.ResolvedTenant is { } resolvedTenant && resolvedTenant.Value is not null)
-        {
-            objectTenant = resolvedTenant;
-        }
-        else
-        {
-            return (ColumnNotFoundResult(http), null);
-        }
-
-        var containerDefaults = await domainRepo.GetContainerForTableAsync(objectTenant, meta.Table.Id, ct).ConfigureAwait(false);
+        var containerDefaults = await domainRepo.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
         var containerRef = containerDefaults.IsValid ? containerDefaults.Container : ContainerDefaults.Unassigned.Container;
 
         // Every denial is the unknown-column answer: a guessable name must not confirm that a column exists.
-        return await capabilities.CanClassifyAsync(security, containerRef, objectTenant, ct).ConfigureAwait(false)
+        return await capabilities.CanClassifyAsync(security, containerRef, ct).ConfigureAwait(false)
             ? (null, address)
             : (ColumnNotFoundResult(http), null);
     }

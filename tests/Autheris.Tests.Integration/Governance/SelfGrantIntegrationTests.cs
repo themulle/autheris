@@ -24,7 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SelfGrantIntegrationTests : IClassFixture<SelfGrantIntegrationTests.HostFixture>
 {
-    private static readonly TenantId Tenant = new("tenant-default");
     private readonly WebApplicationFactory<Program> _factory;
 
     public SelfGrantIntegrationTests(HostFixture factory) => _factory = factory;
@@ -60,12 +59,11 @@ public sealed class SelfGrantIntegrationTests : IClassFixture<SelfGrantIntegrati
             Identifier = identifier, Table = table, Columns = [new TableColumn { TableId = table.Id, ColumnName = "id", DataType = "INT" }]
         });
         var domains = _factory.Services.GetRequiredService<IGovernanceDomainRepository>();
-        await domains.SetTableProtectionAsync(Tenant, stored.Table.Id, new ObjectProtection(ProtectionClass.Secret), null, new Sid("S-1-5-21-DG"));
+        await domains.SetTableProtectionAsync(stored.Table.Id, new ObjectProtection(ProtectionClass.Secret), null, new Sid("S-1-5-21-DG"));
 
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-IT");
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "TenantAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant.Value);
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "GatewayAdmin");
         var body = "{\"domain\":\"sales\",\"schema\":\"dbo\",\"tableName\":\"" + name + "\",\"kind\":\"data\"," +
                    "\"validTo\":\"" + DateTimeOffset.UtcNow.AddDays(30).ToString("O") + "\",\"justification\":\"Incident 4711 needs access.\"}";
 
@@ -73,7 +71,7 @@ public sealed class SelfGrantIntegrationTests : IClassFixture<SelfGrantIntegrati
 
         response.StatusCode.ShouldNotBe(HttpStatusCode.OK);
         var audit = _factory.Services.GetRequiredService<IAuditLogRepository>();
-        var rows = await audit.GetAuditLogEntriesAsync(500, Tenant);
+        var rows = await audit.GetAuditLogEntriesAsync(500);
         rows.ShouldContain(e => e.EventType == AuditEventTypes.SelfGrantDenied && e.ActorSid == new Sid("S-1-5-21-IT"));
     }
 }

@@ -14,7 +14,6 @@ public enum HitLApprovalStatus
 public sealed record HitLApprovalTicket(
     string ApprovalId,
     string ToolName,
-    string TenantId,
     string RequesterSid,
     TableIdentifier TargetTable,
     string? Justification,

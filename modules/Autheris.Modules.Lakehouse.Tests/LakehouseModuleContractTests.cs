@@ -289,7 +289,7 @@ public sealed class LakehouseModuleContractTests
             Columns =
             [
                 new TableColumn { ColumnName = "id", DataType = "string" },
-                new TableColumn { ColumnName = "tenantId", DataType = "string" }
+                new TableColumn { ColumnName = "region", DataType = "string" }
             ]
         };
 
@@ -305,35 +305,13 @@ public sealed class LakehouseModuleContractTests
             ["id"],
             null,
             100,
-            0,
-            new TenantId("tenant-1"));
+            0);
 
         var deniedRows = await executor.ExecuteAsync(deniedContext);
         deniedRows.ShouldBeEmpty();
         reader.LoadCalls.ShouldBe(0);
 
-        // 2. Missing tenant -> empty result without touching the Delta log
-        var missingTenantContext = new DataSourceExecutionContext(
-            "lake",
-            metadata,
-            principal,
-            TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
-            {
-                ["id"] = ColumnAccessLevel.Clear,
-                ["tenantId"] = ColumnAccessLevel.Clear
-            }),
-            new Dictionary<string, object?>(),
-            ["id"],
-            null,
-            100,
-            0,
-            null);
-
-        var missingTenantRows = await executor.ExecuteAsync(missingTenantContext);
-        missingTenantRows.ShouldBeEmpty();
-        reader.LoadCalls.ShouldBe(0);
-
-        // 3. Uncataloged filter predicate -> throws GatewaySecurityException before reading Delta log
+        // 2. Uncataloged filter predicate -> throws GatewaySecurityException before reading Delta log
         var uncatalogedFilterContext = new DataSourceExecutionContext(
             "lake",
             metadata,
@@ -341,14 +319,13 @@ public sealed class LakehouseModuleContractTests
             TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
             {
                 ["id"] = ColumnAccessLevel.Clear,
-                ["tenantId"] = ColumnAccessLevel.Clear
+                ["region"] = ColumnAccessLevel.Clear
             }),
             new Dictionary<string, object?> { ["undeclared_col"] = "secret" },
             ["id"],
             null,
             100,
-            0,
-            new TenantId("tenant-1"));
+            0);
 
         await Should.ThrowAsync<GatewaySecurityException>(() => executor.ExecuteAsync(uncatalogedFilterContext));
         reader.LoadCalls.ShouldBe(0);

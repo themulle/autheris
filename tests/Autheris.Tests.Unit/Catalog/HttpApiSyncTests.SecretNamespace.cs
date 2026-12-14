@@ -73,7 +73,7 @@ public sealed partial class HttpApiSyncTests
                 baseUrl: https://crm.example.com
                 auth:
                   type: oauth2_client_credentials
-                  secretRef: datasource:acme:_gitsync:crm:oauth2_secret
+                  secretRef: datasource:default:_gitsync:crm:oauth2_secret
                   oauth2:
                     tokenUrl: https://crm.example.com/oauth/token
                     clientId: crm-reader
@@ -111,11 +111,11 @@ public sealed partial class HttpApiSyncTests
             baseUrl: https://partner.example.com
             auth:
               type: apiKey
-              secretRef: datasource:acme:partner_api:key
+              secretRef: datasource:default:partner_api:key
             """;
 
         var request = new HttpApiSyncRequest(
-            DefaultCaller(isClusterAdmin: true),
+            DefaultCaller(),
             ValidCommit,
             [
                 new HttpApiSyncFile("apis/partner.api.yaml", yaml),
@@ -148,11 +148,11 @@ public sealed partial class HttpApiSyncTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("datasource:acme:acme:warehouse:auth_secret")]
-    [InlineData("datasource:acme:apikey:0123abcd")]
-    [InlineData("datasource:acme:crm:api_key")]
-    [InlineData("datasource:acme:_gitsync:crm2:key")]
-    [InlineData("datasource:acme:_gitsync:crm-x:key")]
+    [InlineData("datasource:default:default:warehouse:auth_secret")]
+    [InlineData("datasource:default:apikey:0123abcd")]
+    [InlineData("datasource:default:crm:api_key")]
+    [InlineData("datasource:default:_gitsync:crm2:key")]
+    [InlineData("datasource:default:_gitsync:crm-x:key")]
     public async Task SEC_GitSyncSecretRef_SiblingDatasourceAuthSecret_Rejected(string secretRef)
     {
         var (service, repo, _) = CreateHarness();
@@ -173,7 +173,7 @@ public sealed partial class HttpApiSyncTests
     [Trait("Category", "Security")]
     public async Task SEC_GitSyncSecretRef_OtherSourceNamespace_Rejected()
     {
-        const string secretRef = "datasource:acme:_gitsync:billing:key";
+        const string secretRef = "datasource:default:_gitsync:billing:key";
         var (service, repo, _) = CreateHarness();
         var request = GitSyncRequest("crm", secretRef);
 
@@ -193,9 +193,9 @@ public sealed partial class HttpApiSyncTests
     {
         var (service, repo, _) = CreateHarness();
 
-        await service.ApplyAsync(GitSyncRequest("crm", "datasource:acme:_gitsync:crm:key"));
+        await service.ApplyAsync(GitSyncRequest("crm", "datasource:default:_gitsync:crm:key"));
 
         repo.Tables.Values.ShouldNotBeEmpty();
-        repo.Tables.Values.ShouldAllBe(t => t.Table.HttpEndpoint!.ApiKeySecretName == "datasource:acme:_gitsync:crm:key");
+        repo.Tables.Values.ShouldAllBe(t => t.Table.HttpEndpoint!.ApiKeySecretName == "datasource:default:_gitsync:crm:key");
     }
 }

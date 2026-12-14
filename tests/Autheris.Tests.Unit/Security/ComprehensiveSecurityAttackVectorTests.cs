@@ -26,122 +26,21 @@ using Autheris.Tests.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Primitives;
 using Shouldly;
 using Xunit;
 
 /// <summary>
 /// High-Coverage Enterprise Security Test Suite for Autheris.
 /// Exhaustively evaluates resilience against:
-/// 1. Multi-Tenant Injection, CRLF, Path Traversal & Header Smuggling
 /// 2. Webhook HMAC Cryptographic Attacks, Bit-Flipping, Replay & Skew
 /// 3. MCP AI Agent Prompt Injection, Jailbreak, Delimiter Evasion & PII Scrubbing
-/// 4. Casbin ABAC Code-Execution Injections, Clearance Isolation & Cross-Tenant Leakage
+/// 4. Casbin ABAC Code-Execution Injections & Clearance Isolation
 /// 5. SSRF, Cloud Metadata (IMDS) & Private Network Evasion
 /// 6. Side-Channel Timing Attacks & Audit Hash-Chain Integrity
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ComprehensiveSecurityAttackVectorTests
 {
-    // =========================================================================
-    // 1. MULTI-TENANCY: INJECTION, CRLF, PATH TRAVERSAL & HEADER SMUGGLING
-    // =========================================================================
-
-    [Theory]
-    [InlineData("tenant\r\nInjected-Header: malicious")]
-    [InlineData("tenant\nmalicious")]
-    [InlineData("tenant\rmalicious")]
-    [InlineData("tenant\0nullbyte")]
-    [InlineData("../../etc/passwd")]
-    [InlineData("../etc/shadow")]
-    [InlineData("..\\..\\windows\\system32")]
-    [InlineData("tenant/subtenant")]
-    [InlineData("tenant\\subtenant")]
-    [InlineData("tenant' OR 1=1 --")]
-    [InlineData("tenant'; DROP TABLE CONSENTS; --")]
-    [InlineData("tenant\" OR \"1\"=\"1")]
-    [InlineData("tenant<script>alert(1)</script>")]
-    [InlineData("tenant with spaces")]
-    [InlineData("tenant\twithtab")]
-    [InlineData("mändant_öäü")]
-    [InlineData("12345678901234567890123456789012345678901234567890123456789012345")] // 65 chars (> 64)
-    [InlineData("*")]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void TenantId_DangerousInjectionsAndMalformedInputs_ShouldThrowArgumentException(string maliciousTenantId)
-    {
-        // Act & Assert: All injection, traversal, control character, and length violations must fail closed
-        var ex = Should.Throw<ArgumentException>(() => new TenantId(maliciousTenantId));
-        ex.ShouldNotBeNull();
-        ex.Message.ShouldNotBeNullOrWhiteSpace();
-    }
-
-    [Theory]
-    [InlineData("tenant-alpha")]
-    [InlineData("TENANT_BETA_123")]
-    [InlineData("t1")]
-    [InlineData("0123456789-abcdef")]
-    [InlineData("default-tenant")]
-    [InlineData("company-prod-eu-west-1")]
-    public void TenantId_ValidWhitelistedIdentifiers_ShouldSucceed(string validTenantId)
-    {
-        // Act
-        var tenant = new TenantId(validTenantId);
-
-        // Assert
-        tenant.Value.ShouldBe(validTenantId);
-        tenant.ToString().ShouldBe(validTenantId);
-    }
-
-    [Fact]
-    public async Task SecurityContextResolution_HeaderSmuggling_ConflictingHeaders_Returns403()
-    {
-        // Arrange: Multiple X-Tenant-ID headers injected (HTTP parameter pollution / header smuggling)
-        RequestDelegate next = _ => Task.CompletedTask;
-        var middleware = new SecurityContextResolutionMiddleware(next);
-
-        var context = new DefaultHttpContext();
-        var claims = new[]
-        {
-            new Claim("tenant_id", "tenant-alpha"),
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-alice"),
-            new Claim(ClaimTypes.Name, "alice")
-        };
-        context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Basic"));
-        // Smuggled headers: first matches claim, second attempts spoofing
-        context.Request.Headers["X-Tenant-ID"] = new StringValues(["tenant-alpha", "tenant-evil"]);
-        context.Response.Body = new MemoryStream();
-
-        // Act
-        await middleware.InvokeAsync(context);
-
-        // Assert: Must reject mismatched / smuggled tenant identifiers
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-    }
-
-    [Theory]
-    [InlineData("../../etc/shadow")]
-    [InlineData("tenant\r\nEvil: true")]
-    [InlineData("tenant' OR '1'='1")]
-    public async Task SecurityContextResolution_MalformedTenantHeader_FailsClosedSafely(string malformedHeader)
-    {
-        // Arrange
-        RequestDelegate next = _ => Task.CompletedTask;
-        var middleware = new SecurityContextResolutionMiddleware(next);
-
-        var context = new DefaultHttpContext();
-        // Unauthenticated request attempting tenant header manipulation
-        context.Request.Headers["X-Tenant-ID"] = malformedHeader;
-        context.Response.Body = new MemoryStream();
-
-        // Act
-        await middleware.InvokeAsync(context);
-
-        // Assert: an unauthenticated principal never selects a tenant (DT-SC-09): the header is ignored, no tenant is resolved, no crash.
-        context.Response.StatusCode.ShouldBeOneOf(StatusCodes.Status200OK, StatusCodes.Status400BadRequest, StatusCodes.Status403Forbidden);
-        context.Items.ContainsKey(Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey).ShouldBeFalse();
-    }
-
     // =========================================================================
     // 3. MCP AI AGENT ATTACKS: PROMPT INJECTION, DELIMITER ESCAPE & PII EVASION
     // =========================================================================
@@ -213,7 +112,7 @@ public sealed class ComprehensiveSecurityAttackVectorTests
         });
         var guardrail = new AiDataGuardrailService(registry, options, NullLogger<AiDataGuardrailService>.Instance, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-pii", "agent-pii", "tenant-health", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-pii", "agent-pii", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         // Act

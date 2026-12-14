@@ -56,12 +56,17 @@ internal sealed class PgListCapturingLogger<T> : ILogger<T>
 
 /// <summary>
 /// PostgreSQL-backed governed pipeline fixture for list parameter and bulk keyset planned-read integration tests.
-/// Uses concrete in-memory collaborators (zero mocks).
+/// Uses concrete in-memory collaborators (zero mocks). The caller's read decision carries a typed consent row filter on the customer
+/// column <c>tenant_id</c> (by default <see cref="RowPolicyA"/>: ids 1 to 5 of the seven rows).
 /// </summary>
 internal sealed class ClientListPgFixture : IAsyncDisposable
 {
-    public const string TenantA = "tenant_a";
-    public const string TenantB = "tenant_b";
+    /// <summary>Row policy value <c>tenant_id = 'tenant_a'</c>: admits the rows 1 to 5.</summary>
+    public const string RowPolicyA = "tenant_a";
+
+    /// <summary>Row policy value <c>tenant_id = 'tenant_b'</c>: admits the rows 6 and 7.</summary>
+    public const string RowPolicyB = "tenant_b";
+
     public const string WriterRole = "WebSqlWriter";
 
     private readonly PostgreSqlTestDatabase _db;
@@ -85,7 +90,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         int? maxListValues = null,
         int? maxLists = null,
         PgListCapturingLogger<GovernedSqlExecutionService>? logger = null,
-        string[]? requiredFilterColumns = null)
+        string[]? requiredFilterColumns = null,
+        string? rowPolicy = RowPolicyA)
     {
         var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable)
@@ -158,7 +164,6 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         var writeConsent = new Consent
         {
             TableIdentifier = orders.Identifier,
-            TenantId = new TenantId(TenantA),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-LIST-USER"),
             Effect = ConsentEffect.Allow,
@@ -175,12 +180,13 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         var options = Options.Create(gatewayOptions);
         var tableRepo = new SingleTableRepo(orders);
         var consentRepo = new SingleConsentRepo([writeConsent]);
-        var consentResolution = new AllowAllConsentResolution();
+        var rowPolicyFactory = new RowPolicyFactory(new PolicyPredicateRenderer());
+        var consentResolution = new RowPolicyConsentResolution(rowPolicy, rowPolicyFactory);
         var auditRepo = new RecordingAuditRepo();
         var catalog = new OrdersCatalogProvider(orders, requiredFilterColumns is null ? default : [.. requiredFilterColumns]);
         var policyFactory = new GovernancePolicyFactory(catalog, tableRepo, options);
         var typedPolicies = new TypedPolicySources(
-            new RowPolicyFactory(new PolicyPredicateRenderer()),
+            rowPolicyFactory,
             new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options)));
 
         var pdp = new AccessDecisionPoint(
@@ -223,11 +229,10 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         return new ClientListPgFixture(db, service, auditRepo.Entries);
     }
 
-    public static ClaimsPrincipal User(string tenant = TenantA, bool writer = true) =>
+    public static ClaimsPrincipal User(bool writer = true) =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LIST-USER"),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, writer ? WriterRole : "Reader"),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateMarker(),
@@ -249,14 +254,14 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
-    public async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA, string? transport = SqlTransports.WebSql, bool planned = false) =>
-        await Service.ExecuteQueryBufferedAsync(Request(sql, parameters, transport, planned), User(tenant), new TenantId(tenant));
+    public async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql, bool planned = false) =>
+        await Service.ExecuteQueryBufferedAsync(Request(sql, parameters, transport, planned), User());
 
-    public async Task<long[]> IdsAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA) =>
-        (await QueryAsync(sql, parameters, tenant)).Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray();
+    public async Task<long[]> IdsAsync(string sql, IReadOnlyDictionary<string, object?>? parameters) =>
+        (await QueryAsync(sql, parameters)).Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray();
 
-    public Task ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA, string? transport = SqlTransports.WebSql) =>
-        Service.ExecuteGovernedQueryAsync(Request(sql, parameters, transport), User(tenant), new TenantId(tenant), (_, _) => Task.CompletedTask);
+    public Task ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql) =>
+        Service.ExecuteGovernedQueryAsync(Request(sql, parameters, transport), User(), (_, _) => Task.CompletedTask);
 
     public ValueTask DisposeAsync() => _db.DisposeAsync();
 
@@ -274,8 +279,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
 
     private sealed class SingleConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, CancellationToken ct = default) => Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
@@ -286,13 +291,28 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revoke, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority auth, IReadOnlyList<AuditLogEntry>? audit = null, CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class AllowAllConsentResolution : IConsentResolutionService
+    /// <summary>
+    /// Allows every column; a non-null <paramref name="tenantValue"/> restricts the rows with the typed consent row filter
+    /// <c>tenant_id = tenantValue</c> (the compiler admits typed row policies only).
+    /// </summary>
+    private sealed class RowPolicyConsentResolution(string? tenantValue, RowPolicyFactory factory) : IConsentResolutionService
     {
         public TableAccessDecision ResolveAccess(
             Sid userSid, IReadOnlySet<Sid> subjectGroupSids, IReadOnlySet<string> userRoles, TableIdentifier table,
             IReadOnlyList<Consent> activeConsents, DatabaseDialect dialect = DatabaseDialect.SqlServer,
-            IReadOnlySet<Sid>? allUserSids = null, IReadOnlySet<string>? callerScopes = null) =>
-            TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+            IReadOnlySet<Sid>? allUserSids = null, IReadOnlySet<string>? callerScopes = null)
+        {
+            var allowed = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+            if (tenantValue is null)
+            {
+                return allowed;
+            }
+
+            var filter = new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = JsonSerializer.Serialize(tenantValue) };
+            var policy = factory.FromConsentFilters(new ConsentRowFilterRecipe([[filter]], []), dialect)
+                ?? throw new InvalidOperationException("The row policy of the fixture restricts no rows.");
+            return allowed.WithAdditionalRowPolicy(policy);
+        }
     }
 
     private sealed class RecordingAuditRepo : IAuditLogRepository
@@ -300,8 +320,8 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         public List<AuditLogEntry> Entries { get; } = [];
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -310,7 +330,7 @@ internal sealed class ClientListPgFixture : IAsyncDisposable
         public ValueTask<ITableCatalog> GetCatalogAsync(GovernedDataSource dataSource, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default)
         {
             var cols = table.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray();
-            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("public", "orders"), cols, "tenant_id", requiredFilterColumns, 1)], "public"));
+            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("public", "orders"), cols, requiredFilterColumns, 1)], "public"));
         }
     }
 

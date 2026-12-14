@@ -102,7 +102,6 @@ internal sealed class HitLHttpTestFixture
             },
             DataSources = new SqlDataSourceOptions
             {
-                RequireTenantColumn = false,
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["pg"] = new()
@@ -169,12 +168,12 @@ internal sealed class HitLHttpTestFixture
     }
 
     /// <summary>Number of step-up challenges currently pending (a challenge was created and not yet decided).</summary>
-    public int PendingChallengeCount => ApprovalService.GetPendingTickets(null).Count;
+    public int PendingChallengeCount => ApprovalService.GetPendingTickets().Count;
 
     public Task<HitLApprovalResult> ApproveAsync(string ticketId, string approverSid) =>
         ApprovalService.ApproveStepUpRequestAsync(
             ticketId,
-            new HitLApproverContext(approverSid, [approverSid], "default", IsCrossTenantAdmin: false));
+            new HitLApproverContext(approverSid, [approverSid]));
 
     /// <summary>Replaces the approval service handed to enforcers built by this fixture (fail-closed tests).</summary>
     public IHitLStepUpApprovalService? ApprovalServiceOverride { get; set; }
@@ -467,7 +466,6 @@ internal sealed class HitLHttpTestFixture
                     TableId = MetadataRepo.Peek(table)!.Table.Id,
                     TableIdentifier = table,
                     Effect = ConsentEffect.Allow,
-                    TenantId = new TenantId("default"),
                     GranteeType = GranteeType.User,
                     GranteeSid = sid,
                     ValidFrom = TimeProvider.GetUtcNow().AddDays(-1),
@@ -538,7 +536,7 @@ internal sealed class HitLHttpTestFixture
             ClearedResultColumns: ["id", "salary"],
             RequiredRoles: [],
             TimeoutSeconds: 10);
-        ProcedureRegistry.Register(new TenantId("default"), def);
+        ProcedureRegistry.Register(def);
         ProcedureRegistry.MarkActive(name, new ProcedureValidationResult(
             IsValid: true,
             Errors: [],
@@ -563,7 +561,7 @@ internal sealed class HitLHttpTestFixture
     {
         public Dictionary<TableIdentifier, ProtectionClass> Classes { get; } = new();
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             var cls = Classes.TryGetValue(table, out var c) ? c : ProtectionClass.Internal;
             return ValueTask.FromResult(new EffectiveProtection(default, null, cls, cls, null, new Dictionary<string, ColumnProtection>(), CatalogVisibilityMode.OnRequest));
@@ -649,18 +647,18 @@ internal sealed class HitLHttpTestFixture
 
     private sealed class UnsupportedFederatedService : IFederatedQueryExecutionService
     {
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
     private sealed class FakeGovernanceEpochStore : IGovernanceEpochStore
     {
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
     }
 
     private sealed class AuthoritativeEpochValidationService : IEpochValidationService

@@ -93,11 +93,7 @@ public class InsecureGettingStartedIntegrationTests : IClassFixture<InsecureGett
                 Columns = [new TableColumn { TableId = table.Id, ColumnName = "name", DataType = "VARCHAR" }]
             });
         }
-
-        // #1009: an unassigned table is OnRequest and cannot be requested without a catalog grant; auto-approval is shown on an Open domain.
-        var tenant = autoApproveFactory.Services.GetRequiredService<IOptions<GatewayOptions>>().Value.Tenancy.DefaultTenantId;
-        tenant.ShouldNotBeNullOrWhiteSpace();
-        await OpenDomainSeeder.AssignToOpenDomainAsync(autoApproveFactory.Services, new TenantId(tenant!), tableId);
+        await OpenDomainSeeder.AssignToOpenDomainAsync(autoApproveFactory.Services, tableId);
 
         var mutation = @"
             mutation {

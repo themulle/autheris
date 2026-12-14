@@ -14,7 +14,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
     private static readonly Sid GroupA = new("S-1-5-21-GROUP-A");
 
@@ -47,7 +46,6 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
     {
         TableId = tableId,
         TableIdentifier = identifier,
-        TenantId = TenantA,
         GranteeType = GranteeType.Group,
         GranteeSid = GroupA,
         Effect = ConsentEffect.Allow,
@@ -57,11 +55,10 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
         GrantSource = source
     };
 
-    private static ClaimsPrincipal TenantAdminPrincipal() => new(new ClaimsIdentity(
+    private static ClaimsPrincipal GovernanceAdminPrincipal() => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, Admin.Value),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim("tenant_id", TenantA.Value)
+            new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ],
         "Bearer"));
 
@@ -105,7 +102,7 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
             new DeclarativeConsentPolicy(_tableKeep.Domain, _tableKeep.Schema, _tableKeep.TableName, "Group", GroupA.Value, "Allow", Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
         ]);
 
-        var result = await svc.ApplyManifestAsync(TenantAdminPrincipal(), manifest, pruneMode: DeclarativePruneMode.True);
+        var result = await svc.ApplyManifestAsync(GovernanceAdminPrincipal(), manifest, pruneMode: DeclarativePruneMode.True);
 
         result.PrunedCount.ShouldBe(1);
         (await _repo.GetConsentByIdAsync(pruneConsent.Id))!.IsRevoked.ShouldBeTrue();
@@ -121,7 +118,7 @@ public sealed class DeclarativeConsentPruneSecurityTests : IDisposable
     {
         var reqId = await EnsureTableAsync(_tableReq);
         var reqConsent = await _repo.CreateConsentAsync(MakeConsent(reqId, _tableReq, ConsentGrantSource.ConsentRequest));
-        var authority = ConsentRevocationAuthority.FromPrincipal(TenantAdminPrincipal());
+        var authority = ConsentRevocationAuthority.FromPrincipal(GovernanceAdminPrincipal());
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
             _repo.ReplaceConsentsAsync(

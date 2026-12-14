@@ -31,7 +31,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
 {
     private readonly ISemanticCatalogService _catalogService;
     private readonly ISemanticMetricQueryService _metricQueryService;
-    private readonly SemanticTenancy _tenancy;
 
     public SemanticWebSqlExecutionService(
         ISemanticCatalogService catalogService,
@@ -40,7 +39,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     {
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _metricQueryService = metricQueryService ?? throw new ArgumentNullException(nameof(metricQueryService));
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
     }
 
     public bool CanHandle(string? sql) => SemanticWebSqlParser.IsSemanticQuery(sql);
@@ -48,7 +46,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -57,7 +54,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             throw new GatewayUnauthorizedException("Authentication is required to validate semantic SQL.");
         }
 
-        var (catalogMetrics, catalogModels, _, _) = await LoadTenantCatalogAsync(user, ct).ConfigureAwait(false);
+        var (catalogMetrics, catalogModels, _) = await LoadCatalogAsync(user, ct).ConfigureAwait(false);
         var parsed = SemanticWebSqlParser.Parse(new GovernedSqlQueryRequest(rawSql), catalogMetrics, catalogModels);
         if (parsed.RequestedMetrics.Count == 0)
         {
@@ -68,7 +65,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
@@ -77,7 +73,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         ArgumentNullException.ThrowIfNull(rowWriter);
 
         var (columns, pageRows, hasMoreRows, metadata, datasetFacts, isOuterCount) =
-            await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            await ExecuteInternalAsync(request, user, ct).ConfigureAwait(false);
 
         request.OnSemanticMetadata?.Invoke(metadata);
         if (!isOuterCount)
@@ -94,7 +90,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -108,7 +103,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         }
 
         var (columns, pageRows, hasMoreRows, metadata, datasetFacts, isOuterCount) =
-            await ExecuteInternalAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            await ExecuteInternalAsync(request, user, ct).ConfigureAwait(false);
         request.OnSemanticMetadata?.Invoke(metadata);
         if (!isOuterCount)
         {
@@ -143,7 +138,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     private async Task<(IReadOnlyList<string> Columns, List<Dictionary<string, object?>> PageRows, bool HasMoreRows, SemanticExecutionMetadata Metadata, IReadOnlyList<DatasetAccessFacts> DatasetFacts, bool IsOuterTotalCount)> ExecuteInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct)
     {
         var (parsed, metricResult) = await PlanAndQueryAsync(request, user, planOnly: false, ct).ConfigureAwait(false);
@@ -209,7 +203,6 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
     public async Task<SemanticWebSqlDryRunResult> DryRunAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -242,7 +235,7 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             throw new GatewayUnauthorizedException("Authentication is required to query the semantic layer.");
         }
 
-        var (catalogMetrics, catalogModels, _, catalogTenant) = await LoadTenantCatalogAsync(user, ct).ConfigureAwait(false);
+        var (catalogMetrics, catalogModels, _) = await LoadCatalogAsync(user, ct).ConfigureAwait(false);
         var parsed = SemanticWebSqlParser.Parse(request, catalogMetrics, catalogModels);
 
         // Enforce aggregate-only semantic surface: raw row reads without metrics are refused with the same indistinguishable error.
@@ -251,15 +244,14 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
             throw new WebSqlTableDeniedException("Access denied.");
         }
 
-        // The full form semantic.<tenant schema>.<model> is accepted with the caller's own tenant schema only; any other schema answers like an unknown model.
-        if (parsed.ExplicitTenantSchema is { } tenantSchema &&
-            (catalogTenant is not { } ownTenant ||
-             !string.Equals(tenantSchema, SemanticVirtualTables.TenantSchema(ownTenant), StringComparison.OrdinalIgnoreCase)))
+        // The full form semantic.<domain schema>.<model> is accepted with the domain schema only; any other schema answers like an unknown model.
+        if (parsed.ExplicitTenantSchema is { } explicitSchema &&
+            !string.Equals(explicitSchema, SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase))
         {
             throw new WebSqlTableDeniedException("Access denied.");
         }
 
-        // If an explicit model was named (semantic.<model>), verify it exists in the tenant's semantic catalog (no existence oracle).
+        // If an explicit model was named (semantic.<model>), verify it exists in the semantic catalog (no existence oracle).
         if (!string.IsNullOrWhiteSpace(parsed.ExplicitModelName) &&
             !catalogModels.Any(m => string.Equals(m.Name, parsed.ExplicitModelName, StringComparison.OrdinalIgnoreCase)))
         {
@@ -410,22 +402,21 @@ public sealed class SemanticWebSqlExecutionService : ISemanticWebSqlExecutionSer
         return false;
     }
 
-    private async Task<(IReadOnlyDictionary<string, DbtMetric> Metrics, IReadOnlyList<DbtSemanticModel> Models, string ManifestVersion, TenantId? Tenant)> LoadTenantCatalogAsync(
+    private async Task<(IReadOnlyDictionary<string, DbtMetric> Metrics, IReadOnlyList<DbtSemanticModel> Models, string ManifestVersion)> LoadCatalogAsync(
         ClaimsPrincipal user,
         CancellationToken ct)
     {
-        var catalogTenant = _tenancy.ResolveCallerTenant(user);
-        if (catalogTenant is null)
+        if (!SemanticCatalogScope.HasStanding(user))
         {
-            return (new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase), [], "1.0", null);
+            return (new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase), [], "1.0");
         }
 
-        var metricsList = await _catalogService.ListMetricsAsync(null, catalogTenant.Value, ct).ConfigureAwait(false);
-        var modelsList = await _catalogService.ListSemanticModelsAsync(catalogTenant.Value, ct).ConfigureAwait(false);
-        var version = await _catalogService.GetManifestVersionAsync(catalogTenant.Value, ct).ConfigureAwait(false);
+        var metricsList = await _catalogService.ListMetricsAsync(null, ct).ConfigureAwait(false);
+        var modelsList = await _catalogService.ListSemanticModelsAsync(ct).ConfigureAwait(false);
+        var version = await _catalogService.GetManifestVersionAsync(ct).ConfigureAwait(false);
 
         var metricsDict = metricsList.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
-        return (metricsDict, modelsList, version, catalogTenant.Value);
+        return (metricsDict, modelsList, version);
     }
 
     private static SemanticExecutionMetadata BuildMetadata(ParsedSemanticWebSql parsed, MetricQueryResult result) =>

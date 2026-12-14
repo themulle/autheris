@@ -253,8 +253,8 @@ public sealed class EventsModuleTests
         var store = new Autheris.Application.Events.Services.InMemoryCloudEventSubscriptionStore();
         var protector = Substitute.For<IWebhookSecretProtector>();
         protector.IsAvailable.Returns(true);
-        protector.Protect(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
-            .Returns(c => "enc:v1:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(c.ArgAt<string>(2)).Reverse().ToArray()));
+        protector.Protect(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(c => "enc:v1:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(c.ArgAt<string>(1)).Reverse().ToArray()));
         var env = Substitute.For<IHostEnvironment>();
         env.EnvironmentName.Returns(Environments.Production);
 
@@ -271,16 +271,13 @@ public sealed class EventsModuleTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Autheris.Domain.Common.Sid("S-1-5-21-ADMIN"),
-            TenantId = new Autheris.Domain.Common.TenantId("tenant-a"),
             GroupSids = new HashSet<Autheris.Domain.Common.Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string> { "GovernanceAdmin" },
+            Roles = new HashSet<string> { "GovernanceAdmin" },
             AuthenticationScheme = "Test"
         };
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "admin"),
-            new("tenant", "tenant-a"),
             new(ClaimTypes.Role, "GovernanceAdmin"),
             new(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"),
             Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim("S-1-5-21-1-2-3-3003"),
@@ -289,11 +286,11 @@ public sealed class EventsModuleTests
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
 
-        var body = new Autheris.Domain.Model.CloudEventWebhookSubscription("c", "t", "https://93.184.216.34/hook", "public.orders", [], secret);
+        var body = new Autheris.Domain.Model.CloudEventWebhookSubscription("c", "https://93.184.216.34/hook", "public.orders", [], secret);
         var created = await Autheris.Api.Endpoints.StreamingCdcEndpoints.CreateSubscriptionAsync(context, body);
         var listed = await Autheris.Api.Endpoints.StreamingCdcEndpoints.ListSubscriptionsAsync(context);
 
-        var stored = (await store.ListSubscriptionsAsync("tenant-a")).Single();
+        var stored = (await store.ListSubscriptionsAsync()).Single();
         return (Serialize(created) + Serialize(listed), stored.HmacSecret);
     }
 

@@ -11,11 +11,11 @@ namespace Autheris.Tests.Common.Fakes;
 public sealed class RecordingGovernanceWriteInvalidator : IGovernanceWriteInvalidator
 {
     private readonly object _gate = new();
-    private readonly List<(TenantId? Tenant, bool InvalidateAccessProfiles)> _wideCalls = [];
+    private readonly List<bool> _wideCalls = [];
 
     public bool ThrowOnInvalidate { get; set; }
 
-    public IReadOnlyList<(TenantId? Tenant, bool InvalidateAccessProfiles)> WideCalls
+    public IReadOnlyList<bool> WideCalls
     {
         get
         {
@@ -26,14 +26,14 @@ public sealed class RecordingGovernanceWriteInvalidator : IGovernanceWriteInvali
         }
     }
 
-    public Task InvalidateTablesAsync(TenantId? tenant, IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default) =>
+    public Task InvalidateTablesAsync(IEnumerable<TableIdentifier> tables, CatalogVersion? catalogVersion = null, Action<string>? metadataInvalidator = null, CancellationToken ct = default) =>
         Task.CompletedTask;
 
-    public Task InvalidateWideAsync(TenantId? tenant, CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null, DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
+    public Task InvalidateWideAsync(CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null, DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
     {
         lock (_gate)
         {
-            _wideCalls.Add((tenant, invalidateAccessProfiles));
+            _wideCalls.Add(invalidateAccessProfiles);
         }
 
         return ThrowOnInvalidate ? throw new InvalidOperationException("invalidation down") : Task.CompletedTask;

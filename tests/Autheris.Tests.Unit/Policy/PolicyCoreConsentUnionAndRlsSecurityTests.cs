@@ -29,7 +29,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
 {
     private static readonly TableIdentifier HrTable = new("hr", "dbo", "employees");
     private static readonly Sid UserSid = new("S-1-5-21-POLICY-CORE-USER");
-    private static readonly TenantId TenantA = new("tenant-a");
 
     // =====================================================================================
     // H-11: Consent union
@@ -51,7 +50,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
 
         return new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = HrTable,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -154,7 +152,7 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
         public StreamFixture(IReadOnlyList<Consent> consents)
         {
             Consents.GetActiveConsentsForSubjectsAsync(
-                    Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                    Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(consents));
 
             Metadata.GetTableMetadataAsync(HrTable, Arg.Any<CancellationToken>())
@@ -193,7 +191,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
         EventId: "evt-hr-1",
         Table: HrTable,
         Operation: CdcOperation.Insert,
-        TenantId: TenantA.Value,
         Before: null,
         After: new Dictionary<string, object?>
         {
@@ -210,7 +207,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
     {
         var claims = new List<Claim>
         {
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.PrimarySid, UserSid.Value)
         };
         claims.AddRange(extra);
@@ -229,7 +225,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
         {
             TableIdentifier = HrTable,
             Effect = effect,
-            TenantId = TenantA,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -345,7 +340,6 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
         var consent = AllowConsent(null);
         var soonExpiring = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = HrTable,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,

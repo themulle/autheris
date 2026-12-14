@@ -37,9 +37,8 @@ public sealed class GovernancePolicyFactoryIntegrationTests
     private static readonly PolicyPredicateRenderer Renderer = new();
     private readonly FastSqlEngine _engine = new();
 
-    private static TableCatalogEntry Entry(TableIdentity id, string tenantType = "text") => new(id, ImmutableArray.Create(
-        new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", tenantType), new CatalogColumn("region", "text"),
-        new CatalogColumn("email", "text")), "tenant_id", 1);
+    private static TableCatalogEntry Entry(TableIdentity id) => new(id, ImmutableArray.Create(
+        new CatalogColumn("id", "integer"), new CatalogColumn("region", "text"), new CatalogColumn("email", "text")), 1);
 
     private static ITableCatalog Catalog(params TableCatalogEntry[] entries) => new InMemoryTableCatalog(entries, "main");
 
@@ -68,7 +67,7 @@ public sealed class GovernancePolicyFactoryIntegrationTests
             {
                 Table = new Table { SourceName = "ds", SchemaName = table.Schema, TableName = table.TableName, IsActive = true },
                 Identifier = table,
-                Columns = [new TableColumn { ColumnName = "id" }, new TableColumn { ColumnName = "tenant_id" }]
+                Columns = [new TableColumn { ColumnName = "id" }]
             });
 
         public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default) =>
@@ -112,8 +111,8 @@ public sealed class GovernancePolicyFactoryIntegrationTests
     });
 
     private static GovernedPolicyInput Input(
-        IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions, IEnumerable<TableIdentity>? withoutRls = null, string tenant = "acme") =>
-        new("ds", new TenantId(tenant), decisions, (withoutRls ?? []).ToHashSet(), GovernedSubqueryStrategy.Correlated);
+        IReadOnlyDictionary<TableIdentity, TableAccessDecision> decisions, IEnumerable<TableIdentity>? withoutRls = null) =>
+        new("ds", decisions, (withoutRls ?? []).ToHashSet(), GovernedSubqueryStrategy.Correlated);
 
     private static CompileRequest Request(GovernancePolicy policy) =>
         CompileRequestFactory.Create(policy, TargetSqlDialect.PostgreSql, new WebSqlOptions(), false, 100, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
@@ -135,10 +134,10 @@ public sealed class GovernancePolicyFactoryIntegrationTests
             setup.CommandText = """
                 CREATE SCHEMA IF NOT EXISTS main;
                 DROP TABLE IF EXISTS main.orders, main.invoices;
-                CREATE TABLE main.orders (id integer, tenant_id text, region text, email text);
-                CREATE TABLE main.invoices (id integer, tenant_id text, region text, email text);
-                INSERT INTO main.orders VALUES (1, 'acme', 'EU', 'a@x'), (2, 'acme', 'US', 'b@x'), (3, 'other', 'EU', 'c@x'), (4, 'ACME', 'EU', 'd@x');
-                INSERT INTO main.invoices VALUES (1, 'acme', 'EU', 'z@x');
+                CREATE TABLE main.orders (id integer, region text, email text);
+                CREATE TABLE main.invoices (id integer, region text, email text);
+                INSERT INTO main.orders VALUES (1, 'EU', 'a@x'), (2, 'US', 'b@x');
+                INSERT INTO main.invoices VALUES (1, 'EU', 'z@x');
                 """;
             await setup.ExecuteNonQueryAsync();
         }
@@ -201,7 +200,7 @@ public sealed class GovernancePolicyFactoryIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task NoRowPolicy_DeclaredWithoutRls_ReturnsTenantRows()
+    public async Task NoRowPolicy_DeclaredWithoutRls_ReturnsAllRows()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable) return;
@@ -272,7 +271,6 @@ public sealed class GovernancePolicyFactoryIntegrationTests
 
         var filter = new VirtualFilter
         {
-            TenantId = new TenantId("t"),
             Name = "f",
             Source = "default",
             Sql = "from main.invoices dep where dep.id = target.id"

@@ -8,34 +8,31 @@ using Xunit;
 
 /// <summary>
 /// Issue #1765: MCP <c>query_sql</c> with <c>FROM semantic.&lt;model&gt;</c>. The SQL target resolver qualifies the two-part name with the default data
-/// source; the guardrail maps exactly that form to the session tenant's semantic model and nothing else.
+/// source; the guardrail maps exactly that form to the semantic model of the governance domain and nothing else.
 /// </summary>
 public sealed class SemanticSqlReferenceTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("pg")]
     [InlineData(null)]
-    public void ShortSemanticReference_ResolvesInTheSessionTenantOnly(string? defaultDataSource)
+    public void ShortSemanticReference_ResolvesToTheDomainModel(string? defaultDataSource)
     {
         var qualifier = defaultDataSource ?? "default";
 
-        var resolved = CatalogObjectNames.ExpandSemanticSqlReference(new TableIdentifier(qualifier, "semantic", "sales"), defaultDataSource, TenantA);
+        var resolved = CatalogObjectNames.ExpandSemanticSqlReference(new TableIdentifier(qualifier, "semantic", "sales"), defaultDataSource);
 
-        resolved.ShouldBe(SemanticVirtualTables.IdentifierFor(TenantA, "sales"));
-        resolved.ShouldNotBe(SemanticVirtualTables.IdentifierFor(TenantB, "sales"));
+        resolved.ShouldBe(SemanticVirtualTables.IdentifierFor("sales"));
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void ForeignFullForm_StaysUnknown()
     {
-        var foreign = SemanticVirtualTables.IdentifierFor(TenantB, "sales");
+        var foreign = SemanticVirtualTables.IdentifierFor("sales");
 
-        CatalogObjectNames.ExpandSemanticSqlReference(foreign, "pg", TenantA).ShouldBe(foreign);
+        CatalogObjectNames.ExpandSemanticSqlReference(foreign, "pg").ShouldBe(foreign);
     }
 
     [Theory]
@@ -48,15 +45,6 @@ public sealed class SemanticSqlReferenceTests
     {
         var id = new TableIdentifier(domain, schema, table);
 
-        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg", TenantA).ShouldBe(id);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void WithoutTenant_NothingIsMapped()
-    {
-        var id = new TableIdentifier("pg", "semantic", "sales");
-
-        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg", default).ShouldBe(id);
+        CatalogObjectNames.ExpandSemanticSqlReference(id, "pg").ShouldBe(id);
     }
 }

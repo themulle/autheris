@@ -41,12 +41,11 @@ public sealed class SelfWideningGuardTests
     [Fact]
     public void Audit_entry_records_hashes_only()
     {
-        var written = SelfWideningGuard.AuditEntry(Writer, new SingleApprovalChange(new TenantId("t"), AuditEventTypes.CallerAttributeDefinitionApplied, "caller_attribute:x", "h1", "h2"));
+        var written = SelfWideningGuard.AuditEntry(Writer, new SingleApprovalChange(AuditEventTypes.CallerAttributeDefinitionApplied, "caller_attribute:x", "h1", "h2"));
 
         written.DetailsJson.ShouldContain("h1");
         written.DetailsJson.ShouldContain("h2");
         written.ActorSid.Value.ShouldBe("oid-alice");
         written.Decision.ShouldBe("ALLOW");
-        written.TenantId.ShouldBe(new TenantId("t"));
     }
 }

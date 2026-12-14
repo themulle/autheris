@@ -134,20 +134,20 @@ public sealed class SqlServerProcedureRowScopeResolverIntegrationTests : IAsyncL
     private static TableAccessDecision Decision(TableMetadata table, string? filter) =>
         TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: filter, hasUnconstrainedColumnAllow: true);
 
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", null);
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", null);
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task PrimaryKey_RowFilterAndTenant_AreAppliedInTheDatabase()
+    public async Task PrimaryKey_RowFilters_AreAppliedInTheDatabase()
     {
         if (!_available) return;
 
         var table = Table("crane", "serial_number", "client_id", "is_delivered", "tenant_id");
         var allowed = await Resolver().GetAllowedKeysAsync(
-            Definition(), table, Decision(table, "[autheris_target].[is_delivered] IS NULL"), ["serial_number"],
+            Definition(), table, Decision(table, "[autheris_target].[is_delivered] IS NULL AND [autheris_target].[tenant_id] = N'tenant-a'"), ["serial_number"],
             [["100"], ["200"], ["300"], ["999"]], Caller, CancellationToken.None);
 
-        // 100 is delivered (filter), 300 belongs to another tenant, 999 does not exist.
+        // 100 is delivered, 300 fails the tenant_id row filter, 999 does not exist.
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize(["200"])! }, ignoreOrder: true);
     }
 

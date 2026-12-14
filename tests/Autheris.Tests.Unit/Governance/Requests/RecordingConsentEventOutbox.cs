@@ -16,7 +16,7 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 internal sealed class RecordingConsentEventOutbox : IConsentEventOutbox
 {
     private static readonly string[] ThinRequestPayloadProperties =
-        ["tenantId", "requestId", "objectId", "status", "version", "workflowMode", "occurredAt", "links"];
+        ["requestId", "objectId", "status", "version", "workflowMode", "occurredAt", "links"];
 
     public List<(ConsentEventWrite Entry, DbTransaction? Transaction)> Appended { get; } = [];
 
@@ -35,7 +35,6 @@ internal sealed class RecordingConsentEventOutbox : IConsentEventOutbox
         var root = doc.RootElement;
         root.EnumerateObject().Select(p => p.Name).ShouldBe(ThinRequestPayloadProperties, ignoreOrder: true);
         root.GetProperty("requestId").GetGuid().ToString("D").ShouldBe(entry.SubjectId);
-        root.GetProperty("tenantId").GetString().ShouldBe(entry.TenantId);
         return (root.GetProperty("status").GetString()!, root.GetProperty("version").GetInt32(), root.GetProperty("workflowMode").GetString()!);
     }
 
@@ -53,7 +52,7 @@ internal sealed class RecordingConsentEventOutbox : IConsentEventOutbox
         throw new NotSupportedException();
 
     public Task<ConsentEventFeedPage> ReadFeedAsync(
-        TenantId tenantId, long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
+        long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<int> PurgeExpiredEventsAsync(DateTimeOffset olderThan, CancellationToken ct = default) =>

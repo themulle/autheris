@@ -739,7 +739,7 @@ public sealed class DatabricksStatementExecutionClientTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task CancelAsync_WithDelegationContext_UsesTenantPrincipal_AndNullDelegationFailsClosed()
+    public async Task CancelAsync_UsesTheConfiguredPrincipal_WithOrWithoutDelegation()
     {
         var opts = Options(DatabricksAuthMode.Pat, extra: conns =>
         {
@@ -752,22 +752,20 @@ public sealed class DatabricksStatementExecutionClientTests
                 {
                     Host = c.Databricks!.Host,
                     WarehouseId = c.Databricks.WarehouseId,
-                    Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://global-pat", Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions> { ["tenant-a"] = new() { PatRef = "kv://pat-a" } }, FallbackToGlobalPrincipal = false }
+                    Auth = new DatabricksAuthOptions { Mode = DatabricksAuthMode.Pat, PatRef = "kv://global-pat" }
                 }
             };
         });
-        var vault = new TestSecretProvider(new Dictionary<string, byte[]> { ["kv://global-pat"] = "global-pat-val"u8.ToArray(), ["kv://pat-a"] = "tenant-a-pat-val"u8.ToArray() });
+        var vault = new TestSecretProvider(new Dictionary<string, byte[]> { ["kv://global-pat"] = "global-pat-val"u8.ToArray() });
         var handler = new FakeDatabricksHandler(Router(r =>
             r.Method == HttpMethod.Post && r.Uri.AbsolutePath == $"/api/2.0/sql/statements/{StatementId}/cancel" ? Ok("{}") : null));
         var client = Client(handler, opts, vault: vault);
 
-        var missingDelegationEx = await CaptureAsync(() => client.CancelAsync(StatementId, "dbx", CancellationToken.None));
-        missingDelegationEx.ShouldBeOfType<DatabricksProviderException>().Code.ShouldBe(DatabricksErrorCodes.Configuration);
-        handler.Requests.ShouldBeEmpty();
+        await client.CancelAsync(StatementId, "dbx", CancellationToken.None);
+        await client.CancelAsync(StatementId, "dbx", new Autheris.Domain.Connectors.DelegationContext(), CancellationToken.None);
 
-        await client.CancelAsync(StatementId, "dbx", new Autheris.Domain.Connectors.DelegationContext(TenantId: new("tenant-a")), CancellationToken.None);
-        handler.Requests.Count.ShouldBe(1);
-        handler.Requests[0].Authorization.ShouldBe("Bearer tenant-a-pat-val");
+        handler.Requests.Count.ShouldBe(2);
+        handler.Requests.ShouldAllBe(r => r.Authorization == "Bearer global-pat-val");
     }
 
     private sealed class TestSecretProvider(IReadOnlyDictionary<string, byte[]> secrets) : IKeyVaultSecretProvider

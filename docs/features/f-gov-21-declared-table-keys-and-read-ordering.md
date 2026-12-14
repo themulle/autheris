@@ -104,7 +104,7 @@ A replacement runs in one transaction: the index columns of the table's indexes,
 
 `PATCH /api/v1/catalog/datasets/{datasetId}/catalog-settings` with the member `keys` replaces the declared definition of one dataset. The same body may carry other catalog-settings members; all of them are applied in one transaction.
 
-- **Authorization:** `keys` is a structural member and needs governance capacity for the dataset's tenant (`GovernanceAdmin`). Anonymous callers receive `401`; an authenticated caller without governance capacity receives `403` with `requiredPolicy: "GovernanceAdmin"`.
+- **Authorization:** `keys` is a structural member and needs governance capacity (`GovernanceAdmin`). Anonymous callers receive `401`; an authenticated caller without governance capacity receives `403` with `requiredPolicy: "GovernanceAdmin"`.
 - **`{datasetId}`:** `domain.schema.table`. Any other form is `400`.
 - **`?dryRun=true`:** validates and computes the result without committing anything.
 - **`If-Match`:** optional entity tag of a previous `GET`/`PATCH`; a mismatch answers `412`.
@@ -139,14 +139,14 @@ An unknown value or a count that differs from the column list is rejected with `
 | `200` | Definition replaced, or unchanged. | The catalog settings of the dataset with an `ETag` header; `keys` holds `primaryKey` and `indexes` in catalog spelling, `primaryKeyDirections` (`ASC` / `DESC` strings) appears only when a key column is descending, an index carries `directions` only when one of its columns is. |
 | `400` | Malformed body, invalid dataset identifier, or a validation rule of section 2.1 failed. | `application/problem+json` with code `BAD_REQUEST` and a fixed message, without stack trace or values. |
 | `403` | The caller lacks governance capacity. | `application/problem+json` with `requiredPolicy`. |
-| `404` | The dataset is unknown, inactive or outside the caller's tenant. | One fixed problem body for all cases; the id is not echoed. A dataset whose stored definition is invalid (section 2.2) is **not** a 404: it can be repaired by this endpoint. |
+| `404` | The dataset is unknown or inactive. | One fixed problem body for all cases; the id is not echoed. A dataset whose stored definition is invalid (section 2.2) is **not** a 404: it can be repaired by this endpoint. |
 | `412` | `If-Match` does not match the current entity tag. | Problem body. |
 
 The endpoint writes narrowly: the governance repository locks the table row, reads the stored columns, validates against them, replaces only the three definition tables and bumps the table epoch once, all in one transaction. Columns and masking rules are not rewritten, so a concurrent masking change is preserved.
 
-**Audit.** Every successful replacement writes an audit entry `CATALOG_KEY_DEFINITION_CHANGED` through the HMAC-chained audit writer, with actor SID, request tenant, dataset id and the definition before and after (identifiers only, no data; `primaryKeyDirections` appears only when a column is descending, as the closed strings `ASC` / `DESC`). A change of directions alone is a change and is audited. When the stored definition was invalid, "before" is recorded as `{ "unavailable": true }` (no partial data). The entry is written **after** the commit: if the audit store is unavailable the caller receives `503`, but the definition change persists (the request can be repeated; replacing is idempotent).
+**Audit.** Every successful replacement writes an audit entry `CATALOG_KEY_DEFINITION_CHANGED` through the HMAC-chained audit writer, with actor SID, dataset id and the definition before and after (identifiers only, no data; `primaryKeyDirections` appears only when a column is descending, as the closed strings `ASC` / `DESC`). A change of directions alone is a change and is audited. When the stored definition was invalid, "before" is recorded as `{ "unavailable": true }` (no partial data). The entry is written **after** the commit: if the audit store is unavailable the caller receives `503`, but the definition change persists (the request can be repeated; replacing is idempotent).
 
-The catalog is global (the `TABLES` table has no tenant column); a definition does not change authorization, so no four-eyes approval is required.
+A definition does not change authorization, so no four-eyes approval is required.
 
 ### 4.2 Ingestion entry points
 

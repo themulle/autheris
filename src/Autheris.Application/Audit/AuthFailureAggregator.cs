@@ -22,7 +22,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         public int BruteForceReported;
         public DateTimeOffset FirstSeen = DateTimeOffset.UtcNow;
         public string? SamplePrincipal;
-        public string? TenantId;
     }
 
     private readonly IAuditLogRepository _auditRepository;
@@ -79,11 +78,10 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         string sourceIp,
         string reasonCode,
         string? principal = null,
-        string? tenantId = null,
         CancellationToken ct = default)
     {
         var key = BuildKey(sourceIp, reasonCode);
-        var bucket = RegisterFailure(key, principal, tenantId, out var isFirst);
+        var bucket = RegisterFailure(key, principal, out var isFirst);
         if (!isFirst && bucket.SamplePrincipal == null && principal != null)
         {
             bucket.SamplePrincipal = principal;
@@ -100,7 +98,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
             await SafeRecordAuditAsync(new AuditLogEntry
             {
-                TenantId = AuditTenant(tenantId),
                 EventType = AuditEventTypes.AuthFailed,
                 ActorSid = new Sid(principal != null ? "S-1-5-21-UNCHECKED" : "S-1-0-0"),
                 Decision = "DENY",
@@ -121,7 +118,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
             await SafeRecordAuditAsync(new AuditLogEntry
             {
-                TenantId = AuditTenant(tenantId),
                 EventType = AuditEventTypes.AuthBruteForceDetected,
                 ActorSid = new Sid("S-1-0-0"),
                 Decision = "DENY",
@@ -135,11 +131,10 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
     public async Task RecordRateLimitAsync(
         string sourceIp,
         string? sid = null,
-        string? tenantId = null,
         CancellationToken ct = default)
     {
         var key = BuildKey(sourceIp, "RATE_LIMIT");
-        RegisterFailure(key, sid, tenantId, out var isFirst);
+        RegisterFailure(key, sid, out var isFirst);
 
         if (isFirst)
         {
@@ -152,7 +147,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
             await SafeRecordAuditAsync(new AuditLogEntry
             {
-                TenantId = AuditTenant(tenantId),
                 EventType = AuditEventTypes.RateLimitExceeded,
                 ActorSid = new Sid(sid ?? "S-1-0-0"),
                 Decision = "DENY",
@@ -222,16 +216,14 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
         }
     }
 
-    private FailureBucket RegisterFailure(string key, string? principal, string? tenantId, out bool isFirst)
+    private FailureBucket RegisterFailure(string key, string? principal, out bool isFirst)
     {
         while (true)
         {
             var fresh = new FailureBucket
             {
                 Count = 1,
-                SamplePrincipal = principal,
-                TenantId = tenantId
-            };
+                SamplePrincipal = principal            };
 
             if (_buckets.TryAdd(key, fresh))
             {
@@ -248,9 +240,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
             }
         }
     }
-
-    // DT-A-6: tenant-less (or unusable) failures are platform records; an unparsable tenant claim never becomes a tenant.
-    private static TenantId AuditTenant(string? tenantId) => TenantId.TryParse(tenantId, out var tenant) ? tenant : TenantId.Platform;
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
@@ -277,7 +266,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
                 await SafeRecordAuditAsync(new AuditLogEntry
                 {
-                    TenantId = AuditTenant(bucket.TenantId),
                     EventType = AuditEventTypes.AuthFailed,
                     ActorSid = new Sid("S-1-0-0"),
                     Decision = "DENY",
@@ -310,7 +298,6 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
                 await SafeRecordAuditAsync(new AuditLogEntry
                 {
-                    TenantId = first.TenantId,
                     EventType = string.IsNullOrWhiteSpace(first.EventType) ? AuditEventTypes.AuthzEndpointDenied : first.EventType,
                     ActorSid = first.ActorSid,
                     Decision = "DENY",

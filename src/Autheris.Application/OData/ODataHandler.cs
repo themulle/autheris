@@ -40,7 +40,6 @@ public sealed partial class ODataHandler : IODataHandler
     private readonly ILogger<ODataHandler> _logger;
     private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _memoryCache;
     private readonly Autheris.Application.Catalog.ICatalogVersionProvider _versionProvider;
-    private readonly Autheris.Application.Tenancy.ITenantResolver _tenantResolver;
     private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver _transportResolver;
     private readonly Autheris.Application.DataSources.IIngressTransportContext _ingress;
     private readonly IODataQueryPolicyEnforcer _policyEnforcer;
@@ -54,7 +53,6 @@ public sealed partial class ODataHandler : IODataHandler
         Microsoft.Extensions.Hosting.IHostEnvironment environment,
         Microsoft.Extensions.Caching.Memory.IMemoryCache memoryCache,
         Autheris.Application.Catalog.ICatalogVersionProvider versionProvider,
-        Autheris.Application.Tenancy.ITenantResolver tenantResolver,
         Autheris.Application.DataSources.IDataSourceOptionsResolver transportResolver,
         Autheris.Application.DataSources.IIngressTransportContext ingress,
         IODataQueryPolicyEnforcer policyEnforcer)
@@ -65,7 +63,6 @@ public sealed partial class ODataHandler : IODataHandler
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(memoryCache);
         ArgumentNullException.ThrowIfNull(versionProvider);
-        ArgumentNullException.ThrowIfNull(tenantResolver);
         ArgumentNullException.ThrowIfNull(transportResolver);
         ArgumentNullException.ThrowIfNull(ingress);
         ArgumentNullException.ThrowIfNull(policyEnforcer);
@@ -76,7 +73,6 @@ public sealed partial class ODataHandler : IODataHandler
         _verboseErrors = string.Equals(environment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase);
         _memoryCache = memoryCache;
         _versionProvider = versionProvider;
-        _tenantResolver = tenantResolver;
         _transportResolver = transportResolver;
         _ingress = ingress;
         _policyEnforcer = policyEnforcer;
@@ -114,61 +110,49 @@ public sealed partial class ODataHandler : IODataHandler
     internal Func<string, TableFilterClause> ParseFilter { get; init; } = static filter => ODataFilterParser.Parse(filter);
 
     /// <summary>
-    /// DT-A-7: the default tenant is the catalog owner and may see every active table as a candidate (each still passes the table access
-    /// check); every other tenant only its domain, the shared <c>default</c> domain and its own data products. Another tenant's data products are
-    /// never candidates. An unresolved tenant (no claim, no default,
-    /// invalid claim) has no candidates (fail closed).
+    /// Metric views, procedures and semantic models are never OData entity sets.
     /// </summary>
     internal static bool IsExposableObjectKind(DiscoveryObjectKind kind) =>
         kind is not (DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel);
 
     /// <summary>
-    /// A data product object of another tenant (reserved product source, a tenant schema that is not the caller's). It is never a candidate,
-    /// not even for the owner tenant, so no document shows another tenant's catalog identity.
+    /// A data product object outside the governance domain (reserved product source, a domain-shaped schema that is not the domain schema).
+    /// It is never a candidate (fail closed).
     /// </summary>
-    internal static bool IsForeignProduct(TableIdentifier id, TenantId tenant) =>
+    internal static bool IsForeignProduct(TableIdentifier id) =>
         Autheris.Application.Products.ProductSource.IsProductSource(id.Domain) &&
-        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsTenantSchemaName(id.Schema) &&
-        !string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(tenant), StringComparison.OrdinalIgnoreCase);
+        Autheris.Application.Catalog.Semantic.SemanticVirtualTables.IsDomainSchemaName(id.Schema) &&
+        !string.Equals(id.Schema, Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase);
 
     private List<Autheris.Domain.Model.TableMetadata> CandidateTablesFor(
         ClaimsPrincipal principal, IEnumerable<Autheris.Domain.Model.TableMetadata> allTables)
     {
-        var resolution = Autheris.Application.Catalog.Services.CallerScopeResolver.ResolutionOf(
-            principal, _tenantResolver.DefaultTenant);
-        if (resolution.Tenant is not { } tenant || tenant.Value is null ||
-            resolution.Outcome is Autheris.Domain.Tenancy.TenantResolutionOutcome.Invalid or Autheris.Domain.Tenancy.TenantResolutionOutcome.Unresolved)
+        if (Autheris.Application.Catalog.Services.CallerScopeResolver.Resolve(principal) == Autheris.Application.Catalog.Services.CallerScope.None)
         {
             return [];
         }
 
-        var isOwner = _tenantResolver.IsDefaultTenant(tenant);
-        // DT-SC-08: the owner's widening is physical metadata only; other tenants' virtual tables are never candidates (shared rule).
+        // Every active table is a candidate (each still passes the table access check); foreign virtual tables never are (shared rule).
         // Issue #447: a source that does not allow the ingress transport is not a candidate (hidden, never an error);
         // no ingress leaves the list unfiltered. The cached documents are keyed by the filtered tables.
         var transport = _ingress.Current;
-        return Autheris.Application.Services.CatalogVisibility.DropForeignVirtualTables(allTables, tenant)
+        return Autheris.Application.Services.CatalogVisibility.DropForeignVirtualTables(allTables)
             .Where(t => t.Table.IsActive &&
                         IsExposableObjectKind(t.Table.ObjectKind) &&
-                        !IsForeignProduct(t.Identifier, tenant) &&
-                        (isOwner ||
-                         string.Equals(t.Identifier.Domain, tenant.Value, StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(t.Identifier.Domain, "default", StringComparison.OrdinalIgnoreCase) ||
-                         Autheris.Application.Products.ProductSource.TryParse(t.Identifier, tenant, out _, out _)) &&
+                        !IsForeignProduct(t.Identifier) &&
                         Autheris.Application.DataSources.TransportDiscoveryFilter.IsVisible(_transportResolver, transport, t))
             .ToList();
     }
 
     public async Task<string> GetMetadataCsdlAsync(ClaimsPrincipal? principal = null, CancellationToken ct = default)
     {
-        if (principal?.Identity?.IsAuthenticated == true &&
-            ResolveCacheTenantId(principal, _tenantResolver.DefaultTenant) is { } tenantId)
+        if (principal?.Identity?.IsAuthenticated == true)
         {
             var (tables, complete, version) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
             var metricSets = await GetMetricEntitySetsAsync(principal, tables, ct).ConfigureAwait(false);
             // EXT-01: Key by column visibility and keys shape hash rather than table identifiers alone
             var shapeHash = ComputeShapeHash(tables);
-            var cacheKey = $"odata:csdl:{tenantId}:s{version.StructureVersion}:c{version.ContentVersion}:{shapeHash}{ComputeMetricShapeHash(metricSets)}";
+            var cacheKey = $"odata:csdl:s{version.StructureVersion}:c{version.ContentVersion}:{shapeHash}{ComputeMetricShapeHash(metricSets)}";
 
             if (_memoryCache.TryGetValue(cacheKey, out string? cachedXml) && cachedXml != null)
             {
@@ -191,13 +175,12 @@ public sealed partial class ODataHandler : IODataHandler
     public async Task<object> GetServiceDocumentAsync(string serviceRootUrl, ClaimsPrincipal? principal = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceRootUrl);
-        if (principal?.Identity?.IsAuthenticated == true &&
-            ResolveCacheTenantId(principal, _tenantResolver.DefaultTenant) is { } tenantId)
+        if (principal?.Identity?.IsAuthenticated == true)
         {
             var (tables, complete, version) = await GetAuthorizedTablesCoreAsync(principal, ct).ConfigureAwait(false);
             var metricSets = await GetMetricEntitySetsAsync(principal, tables, ct).ConfigureAwait(false);
             var visibilityHash = Autheris.Application.Catalog.Search.CatalogVisibleBitSet.ComputeSha256(tables.Select(t => t.Identifier));
-            var cacheKey = $"odata:servicedoc:{tenantId}:s{version.StructureVersion}:c{version.ContentVersion}:{visibilityHash}{ComputeMetricShapeHash(metricSets)}:{serviceRootUrl}";
+            var cacheKey = $"odata:servicedoc:s{version.StructureVersion}:c{version.ContentVersion}:{visibilityHash}{ComputeMetricShapeHash(metricSets)}:{serviceRootUrl}";
 
             if (_memoryCache.TryGetValue(cacheKey, out object? cachedDoc) && cachedDoc != null)
             {
@@ -283,25 +266,11 @@ public sealed partial class ODataHandler : IODataHandler
         return Convert.ToHexString(hashBytes).ToLowerInvariant();
     }
 
-    private static string? ResolveCacheTenantId(ClaimsPrincipal principal, TenantId? defaultTenant)
-    {
-        var resolution = Autheris.Application.Catalog.Services.CallerScopeResolver.ResolutionOf(principal, defaultTenant);
-        return resolution.Outcome is Autheris.Domain.Tenancy.TenantResolutionOutcome.FromClaim
-                or Autheris.Domain.Tenancy.TenantResolutionOutcome.FromRealm
-                or Autheris.Domain.Tenancy.TenantResolutionOutcome.DefaultAssigned &&
-            resolution.Tenant is { Value: not null } tenant
-            ? tenant.Value
-            : null;
-    }
-
     /// <summary>
-    /// EXT-02: the access decision depends on the whole principal, so the key is a fingerprint of tenant, SID, group SIDs, roles and
+    /// EXT-02: the access decision depends on the whole principal, so the key is a fingerprint of SID, group SIDs, roles and
     /// token scopes (not the SID alone). A principal without a SID is never cached (no shared "empty SID" key).
     /// </summary>
-    internal static string? BuildAuthorizedTablesCacheKey(ClaimsPrincipal principal) =>
-        BuildAuthorizedTablesCacheKey(principal, defaultTenant: null);
-
-    private static string? BuildAuthorizedTablesCacheKey(ClaimsPrincipal principal, TenantId? defaultTenant)
+    internal static string? BuildAuthorizedTablesCacheKey(ClaimsPrincipal principal)
     {
         var sid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(sid))
@@ -309,18 +278,12 @@ public sealed partial class ODataHandler : IODataHandler
             return null;
         }
 
-        var tenantId = ResolveCacheTenantId(principal, defaultTenant);
-        if (tenantId is null)
-        {
-            return null;
-        }
-
         var groups = string.Join(',', principal.GetGroupSids().Select(g => g.Value).OrderBy(x => x, StringComparer.Ordinal));
         var roles = string.Join(',', principal.GetUserRoles().OrderBy(x => x, StringComparer.Ordinal));
         var scopes = string.Join(',', Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims).OrderBy(x => x, StringComparer.Ordinal));
-        var fingerprint = $"{tenantId}\n{sid}\ng:{groups}\nr:{roles}\ns:{scopes}";
+        var fingerprint = $"{sid}\ng:{groups}\nr:{roles}\ns:{scopes}";
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fingerprint))).ToLowerInvariant();
-        return $"odata:tables:{tenantId}:{hash}";
+        return $"odata:tables:{hash}";
     }
 
     /// <summary>
@@ -328,7 +291,7 @@ public sealed partial class ODataHandler : IODataHandler
     /// generation of the options resolver: a reload that newly denies a source starts a fresh entry (Issue #447).
     /// </summary>
     private string? AuthorizedTablesCacheKey(ClaimsPrincipal principal, Autheris.Application.Catalog.CatalogVersion version, long governanceEpoch) =>
-        BuildAuthorizedTablesCacheKey(principal, _tenantResolver.DefaultTenant) is { } key
+        BuildAuthorizedTablesCacheKey(principal) is { } key
             ? $"{key}:g{_transportResolver.Generation}:s{version.StructureVersion}:c{version.ContentVersion}:e{governanceEpoch}"
             : null;
 
@@ -341,11 +304,9 @@ public sealed partial class ODataHandler : IODataHandler
 
         var version = await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
         long governanceEpoch = 0;
-        if (_epochProvider is not null &&
-            ResolveCacheTenantId(principal, _tenantResolver.DefaultTenant) is { } rawTenant &&
-            TenantId.TryParse(rawTenant, out var epochTenant))
+        if (_epochProvider is not null)
         {
-            governanceEpoch = await _epochProvider.GetEpochAsync(epochTenant, ct).ConfigureAwait(false);
+            governanceEpoch = await _epochProvider.GetEpochAsync(ct).ConfigureAwait(false);
         }
 
         var cacheKey = AuthorizedTablesCacheKey(principal, version, governanceEpoch);
@@ -618,7 +579,7 @@ public sealed partial class ODataHandler : IODataHandler
                     expansions = resolved.Expansions;
                 }
 
-                // $skiptoken: the signature binds caller, tenant, entity set, key, directions and request shape; checked before any row is read.
+                // $skiptoken: the signature binds caller, entity set, key, directions and request shape; checked before any row is read.
                 SkipTokenPlan? tokenPlan = null;
                 var pageFilter = filterClause;
                 if (skipToken is not null)

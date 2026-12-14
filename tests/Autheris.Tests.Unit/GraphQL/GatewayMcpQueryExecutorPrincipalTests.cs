@@ -40,11 +40,9 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var ambientHttpPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AMBIENT-HTTP"),
-            new Claim(ClaimTypes.Role, "ClusterAdmin"),
-            new Claim("tenant_id", "tenant-ambient")
+            new Claim(ClaimTypes.Role, "GatewayAdmin")
         ], "Bearer"));
         var httpContext = new DefaultHttpContext { User = ambientHttpPrincipal };
-        httpContext.Items["TenantId"] = new TenantId("tenant-ambient");
         var httpAccessor = new StaticHttpContextAccessor(httpContext);
 
         var services = new ServiceCollection();
@@ -69,15 +67,14 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions()),
             new PersistedToolValidator());
 
-        // 1. Curated GraphQL tool with GovernanceAdmin + ClusterAdmin user session.
+        // 1. Curated GraphQL tool with GovernanceAdmin + GatewayAdmin user session.
         var adminSession = new McpSessionContext(
             "sess-admin",
             "agent-client-1",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-GOV-USER",
-            Roles: ["GovernanceAdmin", "ClusterAdmin"],
+            Roles: ["GovernanceAdmin", "GatewayAdmin"],
             GroupSids: ["S-1-5-21-1-2-3-5001"]);
         var curatedTool = new McpToolDefinition(
             "gdpr_report",
@@ -98,43 +95,34 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         curatedPrincipal.Identity!.AuthenticationType.ShouldBe("McpAuth");
 
         curatedContext.UserSid.ShouldBe(new Sid("S-1-5-21-GOV-USER"));
-        curatedContext.TenantId.ShouldBe(new TenantId("tenant-a"));
         curatedContext.GroupSids.ShouldBe([new Sid("S-1-5-21-1-2-3-5001")]);
         curatedContext.Roles.ShouldContain("GovernanceAdmin");
-        curatedContext.Roles.ShouldContain("ClusterAdmin");
+        curatedContext.Roles.ShouldContain("GatewayAdmin");
         curatedContext.IsGovernanceAdmin.ShouldBeTrue();
-        curatedContext.IsClusterAdmin.ShouldBeTrue();
+        GatewayAdminPolicy.IsGatewayAdmin(curatedPrincipal).ShouldBeTrue();
 
         var capturedGdprCaller = gdprService.Calls.ShouldHaveSingleItem();
         capturedGdprCaller.ShouldBe(curatedContext);
         capturedGdprCaller.UserSid.ShouldNotBe(new Sid("S-1-5-21-AMBIENT-HTTP"));
 
-        // 2. Tenant-prefixed ClusterAdmin never confers ClusterAdmin; tenant-prefixed GovernanceAdmin applies to its own tenant only.
+        // 2. Prefixed role values grant nothing.
         var prefixedSession = new McpSessionContext(
             "sess-prefixed",
             "agent-client-2",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-SCOPED-USER",
-            Roles: ["tenant-a:ClusterAdmin", "tenant-a:GovernanceAdmin"],
+            Roles: ["x:GatewayAdmin", "x:GovernanceAdmin"],
             GroupSids: []);
         var prefixedPrincipal = GraphQlCallerPrincipal.BuildMcpSessionPrincipal(prefixedSession);
-        var prefixedContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(prefixedPrincipal, new TenantId("tenant-a"));
-        prefixedContext.IsClusterAdmin.ShouldBeFalse();
-        prefixedContext.IsGovernanceAdmin.ShouldBeTrue();
-
-        var crossTenantPrefixedSession = prefixedSession with { Roles = ["tenant-b:GovernanceAdmin"] };
-        var crossTenantPrincipal = GraphQlCallerPrincipal.BuildMcpSessionPrincipal(crossTenantPrefixedSession);
-        var crossTenantContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(crossTenantPrincipal, new TenantId("tenant-a"));
-        crossTenantContext.IsClusterAdmin.ShouldBeFalse();
-        crossTenantContext.IsGovernanceAdmin.ShouldBeFalse();
+        var prefixedContext = GraphQlCallerPrincipal.ResolveCallerSecurityContext(prefixedPrincipal);
+        GatewayAdminPolicy.IsGatewayAdmin(prefixedPrincipal).ShouldBeFalse();
+        prefixedContext.IsGovernanceAdmin.ShouldBeFalse();
 
         // 3. App-only session keeps zero group SIDs even if session.GroupSids is populated, and query_graphql uses the shared helper.
         var appSession = new McpSessionContext(
             "sess-app",
             "app-spn-42",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: null,
@@ -159,11 +147,9 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         gqlPrincipal.GetGroupSids().ShouldBeEmpty();
         gqlContext.UserSid.ShouldBe(new Sid("app-spn-42"));
         gqlContext.GroupSids.ShouldBeEmpty();
-        gqlContext.TenantId.ShouldBe(new TenantId("tenant-a"));
         gqlContext.IsGovernanceAdmin.ShouldBeFalse();
-        gqlContext.IsClusterAdmin.ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(gqlPrincipal).ShouldBeFalse();
         approvalRepo.LastRequesterSid.ShouldBe(new Sid("app-spn-42"));
-        approvalRepo.LastTenantId.ShouldBe(new TenantId("tenant-a"));
     }
 
     [Fact]
@@ -172,7 +158,6 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
         var session = new McpSessionContext(
             "sess-once",
             "spn-once",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddMinutes(5),
             UserSid: "S-1-5-21-ONCE",
@@ -267,18 +252,16 @@ public sealed class GatewayMcpQueryExecutorPrincipalTests
     private sealed class RecordingConsentApprovalRepository : IConsentApprovalRepository
     {
         public Sid? LastRequesterSid { get; private set; }
-        public TenantId? LastTenantId { get; private set; }
 
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
             LastRequesterSid = new Sid(query.RequesterSid!);
-            LastTenantId = query.TenantId;
             return Task.FromResult(new ConsentRequestPage([], null));
         }
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();

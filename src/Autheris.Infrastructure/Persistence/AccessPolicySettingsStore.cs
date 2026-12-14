@@ -10,7 +10,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 namespace Autheris.Infrastructure.Persistence;
 
-/// <summary>Dialect-neutral persistence store for tenant access policy settings.</summary>
+/// <summary>Dialect-neutral persistence store for the access policy settings (a single row with key <c>id</c> = 1).</summary>
 public sealed class AccessPolicySettingsStore(
     IGovernanceSqlDialect dialect,
     TimeProvider? timeProvider = null,
@@ -25,28 +25,28 @@ public sealed class AccessPolicySettingsStore(
     };
 
     internal const string GetSql =
-        "SELECT settings_json, version, updated_by, updated_at FROM ACCESS_POLICY_SETTINGS WHERE tenant_id = @tenantId";
+        "SELECT settings_json, version, updated_by, updated_at FROM ACCESS_POLICY_SETTINGS WHERE id = 1";
 
     internal const string InsertSql =
-        "INSERT INTO ACCESS_POLICY_SETTINGS (tenant_id, settings_json, version, updated_by, updated_at) " +
-        "VALUES (@tenantId, @settingsJson, 1, @updatedBy, @updatedAt)";
+        "INSERT INTO ACCESS_POLICY_SETTINGS (id, settings_json, version, updated_by, updated_at) " +
+        "VALUES (1, @settingsJson, 1, @updatedBy, @updatedAt)";
 
     internal const string UpdateSql =
         "UPDATE ACCESS_POLICY_SETTINGS SET settings_json = @settingsJson, version = @newVersion, updated_by = @updatedBy, updated_at = @updatedAt " +
-        "WHERE tenant_id = @tenantId AND version = @expectedVersion";
+        "WHERE id = 1 AND version = @expectedVersion";
 
     internal const string DeleteSql =
-        "DELETE FROM ACCESS_POLICY_SETTINGS WHERE tenant_id = @tenantId AND version = @expectedVersion";
+        "DELETE FROM ACCESS_POLICY_SETTINGS WHERE id = 1 AND version = @expectedVersion";
 
     internal const string BumpEpochPgSql =
-        "INSERT INTO GOVERNANCE_EPOCHS (tenant_id, epoch, updated_at) VALUES (@tenantId, 1, @updatedAt) " +
-        "ON CONFLICT (tenant_id) DO UPDATE SET epoch = GOVERNANCE_EPOCHS.epoch + 1, updated_at = EXCLUDED.updated_at RETURNING epoch";
+        "INSERT INTO GOVERNANCE_EPOCHS (id, epoch, updated_at) VALUES (1, 1, @updatedAt) " +
+        "ON CONFLICT (id) DO UPDATE SET epoch = GOVERNANCE_EPOCHS.epoch + 1, updated_at = EXCLUDED.updated_at RETURNING epoch";
 
     internal const string BumpEpochSsSql =
-        "MERGE GOVERNANCE_EPOCHS WITH (HOLDLOCK) AS target USING (VALUES (@tenantId)) AS source (tenant_id) " +
-        "ON target.tenant_id = source.tenant_id " +
+        "MERGE GOVERNANCE_EPOCHS WITH (HOLDLOCK) AS target USING (VALUES (1)) AS source (id) " +
+        "ON target.id = source.id " +
         "WHEN MATCHED THEN UPDATE SET epoch = target.epoch + 1, updated_at = @updatedAt " +
-        "WHEN NOT MATCHED THEN INSERT (tenant_id, epoch, updated_at) VALUES (@tenantId, 1, @updatedAt) " +
+        "WHEN NOT MATCHED THEN INSERT (id, epoch, updated_at) VALUES (1, 1, @updatedAt) " +
         "OUTPUT inserted.epoch;";
 
     internal static IReadOnlyList<string> AllSqlTemplates =>
@@ -57,11 +57,10 @@ public sealed class AccessPolicySettingsStore(
     private readonly IGovernanceWriteInvalidator _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(changeNotifier: changeNotifier, timeProvider: timeProvider);
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
-    public async Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default)
+    public async Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant);
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = Cmd(conn, null, GetSql, tenantId);
+        await using var cmd = Cmd(conn, null, GetSql);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
         {
@@ -72,18 +71,16 @@ public sealed class AccessPolicySettingsStore(
         var version = reader.GetInt32(1);
         var updatedBy = reader.GetString(2);
         var updatedAt = reader.GetFieldValue<DateTimeOffset>(3);
-        var settings = JsonSerializer.Deserialize<TenantAccessPolicyUpdate>(json, JsonOptions) ?? new TenantAccessPolicyUpdate();
-        return new StoredTenantAccessPolicy(tenant, settings, version, updatedBy, updatedAt);
+        var settings = JsonSerializer.Deserialize<AccessPolicyUpdate>(json, JsonOptions) ?? new AccessPolicyUpdate();
+        return new StoredAccessPolicy(settings, version, updatedBy, updatedAt);
     }
 
     public async Task<AccessPolicyWriteResult> UpsertAsync(
-        TenantId tenant,
-        TenantAccessPolicyUpdate settings,
+        AccessPolicyUpdate settings,
         int expectedVersion,
         Sid actor,
         CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedVersion);
         var actorValue = RequireBounded(actor.Value, 256, nameof(actor));
@@ -96,18 +93,18 @@ public sealed class AccessPolicySettingsStore(
             {
                 if (expectedVersion == 0)
                 {
-                    await using var ins = Cmd(conn, tx, InsertSql, tenantId,
+                    await using var ins = Cmd(conn, tx, InsertSql,
                         ("@settingsJson", json, DbType.String),
                         ("@updatedBy", actorValue, DbType.String),
                         ("@updatedAt", now, DbType.DateTimeOffset));
                     await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                    var createdEpoch = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
-                    var created = new StoredTenantAccessPolicy(tenant, settings, 1, actorValue, now);
+                    var createdEpoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
+                    var created = new StoredAccessPolicy(settings, 1, actorValue, now);
                     return (true, (Result: new AccessPolicyWriteResult(AccessPolicyWriteStatus.Created, created), Epoch: createdEpoch));
                 }
 
                 var newVersion = expectedVersion + 1;
-                await using var upd = Cmd(conn, tx, UpdateSql, tenantId,
+                await using var upd = Cmd(conn, tx, UpdateSql,
                     ("@settingsJson", json, DbType.String),
                     ("@newVersion", newVersion, DbType.Int32),
                     ("@updatedBy", actorValue, DbType.String),
@@ -115,8 +112,8 @@ public sealed class AccessPolicySettingsStore(
                     ("@expectedVersion", expectedVersion, DbType.Int32));
                 if (await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
                 {
-                    var updatedEpoch = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
-                    var updated = new StoredTenantAccessPolicy(tenant, settings, newVersion, actorValue, now);
+                    var updatedEpoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
+                    var updated = new StoredAccessPolicy(settings, newVersion, actorValue, now);
                     return (true, (Result: new AccessPolicyWriteResult(AccessPolicyWriteStatus.Updated, updated), Epoch: updatedEpoch));
                 }
 
@@ -125,7 +122,7 @@ public sealed class AccessPolicySettingsStore(
 
             if (outcome.Result.Succeeded)
             {
-                await _writeInvalidator.InvalidateWideAsync(tenant, governanceEpoch: outcome.Epoch, occurredAtUtc: now, ct: CancellationToken.None).ConfigureAwait(false);
+                await _writeInvalidator.InvalidateWideAsync(governanceEpoch: outcome.Epoch, occurredAtUtc: now, ct: CancellationToken.None).ConfigureAwait(false);
             }
 
             return outcome.Result;
@@ -136,18 +133,17 @@ public sealed class AccessPolicySettingsStore(
         }
     }
 
-    public async Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default)
+    public async Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default)
     {
-        var tenantId = RequireTenant(tenant);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(expectedVersion, 0);
         var now = _time.GetUtcNow().ToUniversalTime();
 
         var outcome = await RunInTxAsync(async (conn, tx) =>
         {
-            await using var del = Cmd(conn, tx, DeleteSql, tenantId, ("@expectedVersion", expectedVersion, DbType.Int32));
+            await using var del = Cmd(conn, tx, DeleteSql, ("@expectedVersion", expectedVersion, DbType.Int32));
             if (await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
             {
-                var epoch = await BumpEpochInTxAsync(conn, tx, tenantId, now, ct).ConfigureAwait(false);
+                var epoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
                 return (true, (Deleted: true, Epoch: epoch));
             }
 
@@ -156,15 +152,15 @@ public sealed class AccessPolicySettingsStore(
 
         if (outcome.Deleted)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenant, governanceEpoch: outcome.Epoch, occurredAtUtc: now, ct: CancellationToken.None).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(governanceEpoch: outcome.Epoch, occurredAtUtc: now, ct: CancellationToken.None).ConfigureAwait(false);
         }
 
         return outcome.Deleted;
     }
 
-    private async Task<long> BumpEpochInTxAsync(DbConnection conn, DbTransaction tx, string tenantId, DateTimeOffset now, CancellationToken ct)
+    private async Task<long> BumpEpochInTxAsync(DbConnection conn, DbTransaction tx, DateTimeOffset now, CancellationToken ct)
     {
-        await using var cmd = Cmd(conn, tx, IsSqlServer ? BumpEpochSsSql : BumpEpochPgSql, tenantId, ("@updatedAt", now, DbType.DateTimeOffset));
+        await using var cmd = Cmd(conn, tx, IsSqlServer ? BumpEpochSsSql : BumpEpochPgSql, ("@updatedAt", now, DbType.DateTimeOffset));
         var scalar = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return scalar is null or DBNull
             ? throw new InvalidOperationException("Governance epoch increment returned no value.")
@@ -211,12 +207,11 @@ public sealed class AccessPolicySettingsStore(
         }
     }
 
-    private static DbCommand Cmd(DbConnection conn, DbTransaction? tx, string sql, string tenantId, params (string Name, object? Value, DbType? Type)[] parameters)
+    private static DbCommand Cmd(DbConnection conn, DbTransaction? tx, string sql, params (string Name, object? Value, DbType? Type)[] parameters)
     {
         var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = sql;
-        cmd.AddBound("@tenantId", tenantId);
         foreach (var (name, value, type) in parameters)
         {
             cmd.AddBound(name, value, type);
@@ -224,11 +219,6 @@ public sealed class AccessPolicySettingsStore(
 
         return cmd;
     }
-
-    private static string RequireTenant(TenantId tenant) =>
-        TenantId.TryParse(TenantScope.RequireTenant(tenant, GovernanceTable.AccessPolicySettings.ToSqlName()).Value, out var valid)
-            ? valid.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 
     private static string RequireBounded(string? raw, int maxLen, string paramName)
     {

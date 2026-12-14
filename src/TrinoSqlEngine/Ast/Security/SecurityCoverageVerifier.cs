@@ -28,10 +28,9 @@ public sealed class SecurityCoverageException : SecurityException
 /// <param name="Catalog">Optional catalog part (Unity Catalog); when set the canonical name has three parts.</param>
 /// <param name="Table">Catalog canonical table name (exact case).</param>
 /// <param name="RootPredicates">Predicates required when the table is referenced by the user query.</param>
-/// <param name="PolicySubqueryPredicates">Predicates required when the table is referenced inside a policy subquery (tenant only).</param>
+/// <param name="PolicySubqueryPredicates">Predicates required when the table is referenced inside a policy subquery (none today; kept for the proof shape).</param>
 /// <param name="MaskedColumns">Canonical names of columns that must be projected as <see cref="MaskExpression"/> (never raw).</param>
 /// <param name="CatalogColumns">Canonical names of the cataloged columns; a secured derived table may project only these (CR-ADG-06). Null: any named column.</param>
-/// <param name="TenantColumn">Canonical tenant column (DML writes must carry the bound tenant there), or null.</param>
 /// <param name="PolicyColumns">Lower-case names of the columns the applicable row-policy predicate references; an assignment to one of them is rejected.</param>
 public sealed record PerCellColumnCoverage(
     bool CanBeClear,
@@ -54,7 +53,6 @@ public sealed record TableCoverageRequirement(
     ImmutableHashSet<string>? MaskedColumns = null,
     string? Catalog = null,
     ImmutableHashSet<string>? CatalogColumns = null,
-    string? TenantColumn = null,
     ImmutableHashSet<string>? PolicyColumns = null,
     ImmutableDictionary<string, string>? ColumnTypes = null,
     PerCellTableCoverage? PerCell = null,
@@ -64,7 +62,7 @@ public sealed record TableCoverageRequirement(
 /// Production post-condition of the compiler (runs on every compile). It walks the final AST and proves that every physical
 /// table is the single source of a secured derived table whose WHERE contains the required <see cref="SecurityPredicateExpression"/>
 /// ids as top-level conjuncts, that physical names are schema-qualified canonical names, that CTE names never hide a physical
-/// table, and that policy subqueries carry the tenant predicate and do not nest. It works on resolved names and node
+/// table, and that policy subqueries do not nest. It works on resolved names and node
 /// structure, never on text. It does not trust the injector: requirements come from <paramref name="requirementOf"/>.
 /// </summary>
 public sealed partial class SecurityCoverageVerifier
@@ -74,7 +72,6 @@ public sealed partial class SecurityCoverageVerifier
     private readonly int _maxSecuredTableReferences;
     private readonly int _maxAstDepth;
     private readonly DmlGuardOptions _dml;
-    private readonly string? _tenantParameterName;
     private readonly DialectCapabilities? _capabilities;
     private readonly DmlWritePermit? _writePermit;
     private readonly PreExecutionRowCheck? _preExecutionRowCheck;
@@ -85,14 +82,12 @@ public sealed partial class SecurityCoverageVerifier
         int maxSecuredTableReferences = 256,
         int maxAstDepth = 512,
         DmlGuardOptions? dml = null,
-        string? tenantParameterName = null,
         DialectCapabilities? capabilities = null,
         DmlWritePermit? writePermit = null,
         PreExecutionRowCheck? preExecutionRowCheck = null)
     {
         _capabilities = capabilities;
         _dml = dml ?? DmlGuardOptions.Strict;
-        _tenantParameterName = tenantParameterName;
         _requirementOf = requirementOf ?? throw new ArgumentNullException(nameof(requirementOf));
         _dialect = dialect;
         _maxSecuredTableReferences = maxSecuredTableReferences;
@@ -528,8 +523,8 @@ public sealed partial class SecurityCoverageVerifier
         /// CR-ADG-06: the physical table must be the single source of a pure secured derived table: it is the only body of its
         /// SELECT (no WITH, ORDER BY, pagination, set operation), there is no DISTINCT, GROUP BY or HAVING, the WHERE consists
         /// of security predicates only, and the projections are exactly cataloged columns or their mask expressions (no
-        /// wildcard, no computed expression). A bare physical reference inside a policy subquery of a table without a tenant
-        /// column has no predicate to carry and is exempt.
+        /// wildcard, no computed expression). A bare physical reference inside a policy subquery
+        /// has no predicate to carry and is exempt.
         /// </summary>
         private static void VerifyShape(TableCoverageRequirement requirement, QuerySpecification spec, SelectStatement? enclosing, bool policyScope)
         {
@@ -815,7 +810,7 @@ public sealed partial class SecurityCoverageVerifier
             switch (e)
             {
                 case SecurityPredicateExpression sp:
-                    // Policy subqueries are one level deep: inside a policy only a plain tenant predicate may appear.
+                    // Policy subqueries are one level deep: inside a policy no further subquery may appear.
                     if (policyScope && (sp.Scope != SecurityScope.PolicySubquery || ContainsSelect(sp.Predicate)))
                     {
                         throw new SecurityCoverageException("Nested policy subqueries are not permitted.");

@@ -13,7 +13,7 @@ using Xunit;
 public sealed class DbtRoleGranteeSkipTests
 {
     private static readonly DbtGovernanceImportCaller Caller =
-        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false), new TenantId("postgres"));
+        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false));
 
     [Theory]
     [Trait("Category", "Security")]

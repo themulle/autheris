@@ -13,39 +13,12 @@ public sealed record SecurityPrincipalContext
 {
     public const string ItemKey = "SecurityPrincipalContext";
 
-    /// <summary>The one item key of the resolved request tenant (set only when a tenant is resolved).</summary>
-    public const string TenantIdItemKey = "TenantId";
-
     public required Sid UserSid { get; init; }
-
-    /// <summary>
-    /// DT-A-4: the request tenant; unresolved is representable. A caller that needs a tenant reads <see cref="TenantId"/>, which throws
-    /// <see cref="Autheris.Domain.Exceptions.TenantUnresolvedException"/> (or <see cref="Autheris.Domain.Exceptions.TenantClaimInvalidException"/>
-    /// for an invalid claim) instead of handing out a sentinel.
-    /// </summary>
-    public TenantId? ResolvedTenant { get; init; }
-
-    /// <summary>DT-A-4: the tenant claim of the principal is invalid, reserved or conflicting (S2/S5); the request is rejected by the middleware gate.</summary>
-    public bool TenantClaimInvalid { get; init; }
-
-    /// <summary>DT-SC-05: informational only (telemetry): <c>claim|realm|default|header</c>, null when unresolved. Never read by a decision.</summary>
-    public string? TenantSource { get; init; }
-
-    public TenantId TenantId
-    {
-        get => ResolvedTenant is { } tenant && tenant.Value is not null
-            ? tenant
-            : TenantClaimInvalid
-                ? throw new Autheris.Domain.Exceptions.TenantClaimInvalidException()
-                : throw new Autheris.Domain.Exceptions.TenantUnresolvedException();
-        init => ResolvedTenant = value;
-    }
 
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
-        // The generated printer would read TenantId (which throws when unresolved) and the claims; print safe members only.
-        builder.Append("UserSid = ").Append(UserSid).Append(", Resolved = ").Append(ResolvedTenant is not null)
-            .Append(", Scheme = ").Append(AuthenticationScheme);
+        // The generated printer would print the claims; print safe members only.
+        builder.Append("UserSid = ").Append(UserSid).Append(", Scheme = ").Append(AuthenticationScheme);
         return true;
     }
 
@@ -75,153 +48,64 @@ public sealed record SecurityPrincipalContext
     /// <summary>Plugin enrichment output; read by control-plane authorization only, never by a data decision.</summary>
     public ControlPlaneEnrichment? ControlPlaneEnrichment { get; init; }
 
-    public required IReadOnlySet<string> TenantRoles { get; init; }
-    public required IReadOnlySet<string> ClusterRoles { get; init; }
+    /// <summary>The role claim values of the principal (legacy alias names are canonicalized to their role name).</summary>
+    public required IReadOnlySet<string> Roles { get; init; }
     public required string AuthenticationScheme { get; init; }
     public bool IsAuthenticated { get; init; } = true;
     public Autheris.Domain.Identity.IdentityRealmKind? RealmKind { get; init; }
-
-    /// <summary>
-    /// M-A2: the tenant was selected by a ClusterAdmin through the tenant header (not taken from the token claim). Such a tenant is only
-    /// looked up in the tenant registry: a header can never register a tenant or mark a collision.
-    /// </summary>
-    public bool TenantSelectedByHeader { get; init; }
-
-    /// <summary>The tenant of the caller's own token claim; null when the caller has none. Differs from <see cref="ResolvedTenant"/> exactly when a tenant override applies.</summary>
-    public TenantId? HomeTenant { get; init; }
-
-    /// <summary>A valid tenant header was sent (also when it names the caller's own tenant, which is not an override). Routes that act on exactly one tenant require it from a ClusterAdmin.</summary>
-    public bool TenantHeaderSupplied { get; init; }
     public System.Net.IPAddress? ClientIp { get; init; }
     public CallerContext? Caller { get; init; }
     public IEnumerable<System.Security.Claims.Claim>? Claims { get; init; }
     public System.Security.Claims.ClaimsPrincipal? Principal { get; init; }
 
-    /// <summary>Cluster-level administrator authorized to perform cross-tenant operations.</summary>
-    public bool IsClusterAdmin => ClusterRoles.Any(r => !r.Contains(':', StringComparison.Ordinal) && string.Equals(r, "ClusterAdmin", StringComparison.Ordinal));
+    /// <summary>The principal holds the GatewayAdmin role (never through ForwardAuth).</summary>
+    public bool IsGatewayAdmin => HasRole(GatewayRole.GatewayAdmin);
 
-    /// <summary>Returns true if the principal possesses any of the specified roles in either tenant or cluster scope.</summary>
+    /// <summary>Returns true if the principal possesses any of the specified role claim values.</summary>
     public bool HasAnyRole(params string[] roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
-        return roles.Any(r => TenantRoles.Contains(r) || ClusterRoles.Contains(r));
+        return roles.Any(HasRole);
     }
 
-    /// <summary>Returns true if the principal possesses any of the specified roles in either tenant or cluster scope.</summary>
+    /// <summary>Returns true if the principal possesses any of the specified role claim values.</summary>
     public bool HasAnyRole(IEnumerable<string> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
-        return roles.Any(r => TenantRoles.Contains(r) || ClusterRoles.Contains(r));
+        return roles.Any(HasRole);
     }
 
-    /// <summary>Checks whether the principal has a specific role in tenant or cluster scope.</summary>
+    /// <summary>Checks whether the principal has a specific role claim value (exact, or the canonical name of an alias).</summary>
     public bool HasRole(string role)
     {
         ArgumentNullException.ThrowIfNull(role);
-        return TenantRoles.Contains(role) || ClusterRoles.Contains(role);
+        return Roles.Contains(role) || (GatewayRoleExtensions.CanonicalName(role) is { } canonical && Roles.Contains(canonical));
     }
 
-    /// <summary>K-K10: Checks whether the principal satisfies the required GatewayRole with hierarchy semantics.</summary>
+    /// <summary>Checks whether the principal satisfies the required GatewayRole with hierarchy semantics.</summary>
     public bool HasRole(GatewayRole role)
     {
-        if (TenantClaimInvalid)
+        foreach (var r in Roles)
         {
-            return false;
-        }
-
-        // Tenant-scoped-only roles (data products) are conferred by the request tenant's roles alone: never by ClusterAdmin or a global role.
-        if (role.IsTenantScopedOnly())
-        {
-            foreach (var r in TenantRoles)
+            if (!GatewayRoleExtensions.TryParseGlobalRole(r, out var parsed))
             {
-                if (TryMatchTenantRole(r, out var tenantRole) && tenantRole == role)
-                {
-                    return true;
-                }
+                // Prefixed (formerly tenant-scoped) role values grant nothing.
+                continue;
             }
 
-            return false;
-        }
-
-        // Cluster roles evaluate the role implication matrix at global scope; colon-prefixed roles are tenant-scoped and skipped here.
-        foreach (var r in ClusterRoles)
-        {
-            if (r.Contains(':', StringComparison.Ordinal)) continue;
-            if (GatewayRoleExtensions.TryParseGlobalRole(r, out var parsed))
+            if (parsed == GatewayRole.GatewayAdmin &&
+                string.Equals(AuthenticationScheme, GatewayAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase))
             {
-                if (parsed == GatewayRole.ClusterAdmin &&
-                    string.Equals(AuthenticationScheme, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (parsed.Implies(role))
-                {
-                    return true;
-                }
+                continue;
             }
-        }
 
-        // Global administrative role (ClusterAdmin) can NEVER be satisfied by tenant-scoped roles
-        if (role == GatewayRole.ClusterAdmin)
-        {
-            return false;
-        }
-
-        // Tenant-scoped roles can satisfy tenant/governance roles when unprefixed or matching ResolvedTenant (never '*').
-        foreach (var r in TenantRoles)
-        {
-            if (TryMatchTenantRole(r, out var parsed))
+            if (role.IsExplicitOnly() ? parsed == role : parsed.Implies(role))
             {
-                if (parsed == GatewayRole.ClusterAdmin)
-                {
-                    continue;
-                }
-
-                if (parsed.Implies(role))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
         return false;
-    }
-
-    private bool TryMatchTenantRole(string rawRole, out GatewayRole parsed)
-    {
-        if (!rawRole.Contains(':', StringComparison.Ordinal))
-        {
-            return GatewayRoleExtensions.TryParseGlobalRole(rawRole, out parsed);
-        }
-
-        if (ResolvedTenant is not { Value: not null } tenant || TenantId.IsReserved(tenant))
-        {
-            parsed = default;
-            return false;
-        }
-
-        if (Principal is not null)
-        {
-            var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(Principal);
-            if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid ||
-                (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid &&
-                 !string.Equals(claim.Tenant.Value, tenant.Value, StringComparison.OrdinalIgnoreCase)))
-            {
-                parsed = default;
-                return false;
-            }
-        }
-
-        if (!GatewayRoleExtensions.TryParseTenantScopedRole(rawRole, out var roleTenant, out parsed) ||
-            roleTenant == "*" ||
-            parsed == GatewayRole.ClusterAdmin)
-        {
-            parsed = default;
-            return false;
-        }
-
-        return string.Equals(roleTenant, tenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Returns the deterministic, deduplicated union of user and group SIDs.</summary>
@@ -271,24 +155,56 @@ public sealed record SecurityPrincipalContext
         return false;
     }
 
-    /// <summary>Creates an anonymous security context: no tenant (an unauthenticated principal never selects one) and empty permissions.</summary>
+    /// <summary>Creates an anonymous security context with empty permissions.</summary>
     public static SecurityPrincipalContext Anonymous(CallerContext? caller = null) => new()
     {
         UserSid = new Sid("ANONYMOUS"),
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Anonymous",
         IsAuthenticated = false,
         Caller = caller
     };
 
     /// <summary>
-    /// Constructs a canonical SecurityPrincipalContext from a ClaimsPrincipal, partitioning roles and extracting SIDs and tenant.
+    /// The role set of a principal: role claim values filtered by the realm's allowed gateway roles, with alias names canonicalized. The
+    /// GatewayAdmin role is kept only for a principal that <see cref="GatewayAdminPolicy.IsGatewayAdmin"/> accepts.
+    /// </summary>
+    public static HashSet<string> BuildRoles(System.Security.Claims.ClaimsPrincipal principal)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var adminAllowed = GatewayAdminPolicy.IsGatewayAdmin(principal);
+        var hasAllowedRoles = Autheris.Domain.Identity.RoleResolutionClaims.TryReadAllowedGatewayRoles(principal, out var allowedGatewayRoles);
+        foreach (var r in principal.GetUserRoles())
+        {
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(r, out var parsedRole))
+            {
+                if (hasAllowedRoles && !allowedGatewayRoles.Contains(parsedRole))
+                {
+                    continue;
+                }
+
+                if (parsedRole == GatewayRole.GatewayAdmin && !adminAllowed)
+                {
+                    continue;
+                }
+
+                roles.Add(parsedRole.ToString());
+                continue;
+            }
+
+            roles.Add(r);
+        }
+
+        return roles;
+    }
+
+    /// <summary>
+    /// Constructs a canonical SecurityPrincipalContext from a ClaimsPrincipal, extracting SIDs and roles.
     /// </summary>
     public static SecurityPrincipalContext FromPrincipal(
         System.Security.Claims.ClaimsPrincipal principal,
-        TenantId? overrideTenant = null,
         string? authenticationScheme = null,
         System.Net.IPAddress? clientIp = null,
         CallerContext? caller = null,
@@ -303,49 +219,14 @@ public sealed record SecurityPrincipalContext
         var groupSids = groupStatus == Autheris.Domain.Identity.GroupResolutionStatus.Complete
             ? principal.GetGroupSids()
             : new HashSet<Sid>();
-        var rawRoles = principal.GetUserRoles();
-        var clusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool clusterAdminAllowed = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        bool hasAllowedRoles = Autheris.Domain.Identity.RoleResolutionClaims.TryReadAllowedGatewayRoles(principal, out var allowedGatewayRoles);
-
-        foreach (var r in rawRoles)
-        {
-            if (hasAllowedRoles &&
-                GatewayRoleExtensions.TryParseGatewayRoleValue(r, out _, out var parsedRole) &&
-                !allowedGatewayRoles.Contains(parsedRole))
-            {
-                continue;
-            }
-
-            if (ClusterAdminPolicy.IsClusterAdminRole(r))
-            {
-                if (clusterAdminAllowed)
-                {
-                    clusterRoles.Add("ClusterAdmin");
-                }
-            }
-            else
-            {
-                tenantRoles.Add(r);
-            }
-        }
-
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        var claimInvalid = overrideTenant is null && claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid;
-        TenantId? tenantId = overrideTenant ?? (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? (TenantId?)claim.Tenant : null);
 
         return new SecurityPrincipalContext
         {
             UserSid = userSid,
-            ResolvedTenant = tenantId,
-            TenantClaimInvalid = claimInvalid,
-            TenantSource = tenantId is null ? null : principal.FindFirst(Autheris.Domain.Tenancy.TenantSourceClaim.ClaimType)?.Value,
             GroupSids = groupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
-            TenantRoles = tenantRoles,
-            ClusterRoles = clusterRoles,
+            Roles = BuildRoles(principal),
             AuthenticationScheme = authenticationScheme ?? principal.Identity?.AuthenticationType ?? "Token",
             IsAuthenticated = principal.Identity?.IsAuthenticated ?? true,
             RealmKind = ReadPipelineRealmKind(principal),

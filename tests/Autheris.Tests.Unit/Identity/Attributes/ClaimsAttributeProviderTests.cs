@@ -59,7 +59,7 @@ public sealed class ClaimsAttributeProviderTests
         var principal = Principal("ForwardAuth", [("oid", UserOid), ("department", "100")]);
         var options = Options();
         // Even if the operator lists ForwardAuth for the subject, the claim must still come from an allowed scheme of the claims provider.
-        var subject = CallerSubjectFactory.Create(principal, Tenant, options);
+        var subject = CallerSubjectFactory.Create(principal, options);
         (await Provider(options).ResolveAsync(subject, ClaimsDefinition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }
 
@@ -158,7 +158,7 @@ public sealed class ClaimsAttributeProviderTests
     public async Task ApplicationSubject_NeverReadsClaims()
     {
         var principal = Principal(Bearer, [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001"), ("department", "100")]);
-        var subject = CallerSubjectFactory.Create(principal, Tenant, Options());
+        var subject = CallerSubjectFactory.Create(principal, Options());
         (await Provider().ResolveAsync(subject, ClaimsDefinition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }
 

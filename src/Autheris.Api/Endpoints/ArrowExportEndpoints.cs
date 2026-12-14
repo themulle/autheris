@@ -62,14 +62,12 @@ public static class ArrowExportEndpoints
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(arrowService);
 
-        // 1. Resolve Identity & Tenant
+        // 1. Resolve Identity
         var caller = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(caller))
         {
             return ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Authentication required for Arrow export.", httpContext, "Unauthorized");
         }
-
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
 
         // 2. Resolve Table or SQL from Query or Body
         string? table = httpContext.Request.Query["table"].ToString();
@@ -124,7 +122,7 @@ public static class ArrowExportEndpoints
         TableIdentifier? tableId = null;
         if (!string.IsNullOrWhiteSpace(table))
         {
-            // The strict dataset id of every channel (domain.schema.table or semantic.<model>, short product names for the request tenant);
+            // The strict dataset id of every channel (domain.schema.table or semantic.<model>, or a short product name);
             // a shorter name is never completed with a default domain or schema.
             if (!RequestCatalogNames.TryParseRoute(httpContext, table, out var parsed))
             {
@@ -132,7 +130,7 @@ public static class ArrowExportEndpoints
             }
 
             tableId = parsed;
-            // The download name uses the client-visible name, never the tenant schema of a product or semantic model.
+            // The download name uses the client-visible name, never the internal schema of a product or semantic model.
             table = CatalogObjectNames.TryShortParts(parsed, out var shortSchema, out var shortName)
                 ? (shortSchema is null ? shortName : $"{shortSchema}.{shortName}")
                 : parsed.ToQualifiedName();
@@ -176,7 +174,7 @@ public static class ArrowExportEndpoints
                 if (!clientSql)
                 {
                     // A table-only export is a gateway-built single-table read: outside the cost bucket by policy.
-                    var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
+                    var tableResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
                     return await arrowService.ExportToBytesAsync(tableResult.Rows, scopedCt).ConfigureAwait(false);
                 }
 
@@ -190,7 +188,7 @@ public static class ArrowExportEndpoints
                 bool failed = true;
                 try
                 {
-                    var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, tenant, scopedCt).ConfigureAwait(false);
+                    var queryResult = await sqlExecutionService.ExecuteQueryBufferedAsync(queryRequest, httpContext.User, scopedCt).ConfigureAwait(false);
                     rows = queryResult.RowCount;
                     var bytes = await arrowService.ExportToBytesAsync(queryResult.Rows, scopedCt).ConfigureAwait(false);
                     failed = false;
@@ -327,7 +325,7 @@ public static class ArrowExportEndpoints
                     return false;
                 }
 
-                // A short product name is decided on the request tenant's object, the one the execution reads.
+                // A short product name is expanded to the object the execution reads.
                 targets.Add(RequestCatalogNames.Expand(httpContext, normalized));
             }
         }

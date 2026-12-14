@@ -22,57 +22,47 @@ using Autheris.Tests.Integration.Governance;
 
 /// <summary>
 /// WP-0 (PLAN-GOV-111 M-12, T-W0-5, T-W0-6): the REST catalog and the MCP tools show a consent-less caller nothing, a consented caller only the
-/// consented columns, and a tenant-B GovernanceAdmin nothing of tenant A, over the real pipeline (authentication, authorization policies, DI) on SQLite.
-/// The test authentication handler issues a tenant claim for every request (the legacy single tenant when no tenant header is sent), so
-/// a request without <c>X-Test-Tenant</c> is a principal without a real tenant claim.
+/// consented columns, and an administrator the whole catalog, over the real pipeline (authentication, authorization policies, DI).
 /// </summary>
 public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelParityTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private static readonly TableIdentifier OrdersA = new("dom_a", "main", "orders_a");
     private static readonly TableIdentifier InvoicesB = new("dom_b", "main", "invoices_b");
 
     public sealed class HostFixture : IDisposable
     {
         public WebApplicationFactory<Program> Root { get; } = new();
-        public WebApplicationFactory<Program> MultiFactory { get; }
+        public WebApplicationFactory<Program> MainFactory { get; }
         public WebApplicationFactory<Program> TierFactory { get; }
-        public bool MultiSeeded { get; set; }
+        public bool MainSeeded { get; set; }
         public bool TierSeeded { get; set; }
 
         public HostFixture()
         {
-            MultiFactory = Configure(Root, "Multi");
-            TierFactory = Configure(Root, "Multi", SummaryT.ToString().ToLowerInvariant(), FullT.ToString().ToLowerInvariant(), HiddenT.ToString().ToLowerInvariant());
+            MainFactory = Configure(Root);
+            TierFactory = Configure(Root);
         }
 
         public void Dispose()
         {
             TierFactory.Dispose();
-            MultiFactory.Dispose();
+            MainFactory.Dispose();
             Root.Dispose();
             Npgsql.NpgsqlConnection.ClearAllPools();
         }
     }
 
     private readonly HostFixture _fixture;
-    private WebApplicationFactory<Program> _factory => _fixture.MultiFactory;
+    private WebApplicationFactory<Program> _factory => _fixture.MainFactory;
 
     public CatalogChannelParityTests(HostFixture fixture)
     {
         _fixture = fixture;
     }
 
-    private static WebApplicationFactory<Program> Configure(
-        WebApplicationFactory<Program> factory, string tenancyMode, params string[] sharedTables) =>
+    private static WebApplicationFactory<Program> Configure(WebApplicationFactory<Program> factory) =>
         factory.WithWebHostBuilder(b =>
         {
-            for (var i = 0; i < sharedTables.Length; i++)
-            {
-                b.UseSetting($"Gateway:Catalog:SharedTables:{i}", sharedTables[i]);
-            }
-
             // the fixture domains double as their logical sources; a source that is not enabled is hidden (issue #1640)
             b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_a");
             b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
@@ -83,23 +73,13 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("HostFixture"));
             b.UseSetting("Gateway:Mcp:Enabled", "true");
             b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
-            if (tenancyMode == "Single")
-            {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", "default-tenant");
-            }
-            else
-            {
-                // appsettings.Development.json configures D; a Multi host has none (an empty value is rejected, so the key is nulled).
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
-            }
-
         });
 
     private static async Task SeedAsync(WebApplicationFactory<Program> factory)
     {
         using var scope = factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-        foreach (var (id, description) in new[] { (OrdersA, "Orders of tenant A"), (InvoicesB, "Invoices of tenant B") })
+        foreach (var (id, description) in new[] { (OrdersA, "Orders"), (InvoicesB, "Invoices") })
         {
             await repo.UpsertTableMetadataAsync(new TableMetadata
             {
@@ -114,18 +94,17 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             });
         }
 
-        await ConsentAsync(repo, OrdersA, "S-A-USER", TenantA, "id", "amount");
-        await ConsentAsync(repo, InvoicesB, "S-B-OWNER", TenantB);
+        await ConsentAsync(repo, OrdersA, "S-A-USER", "id", "amount");
+        await ConsentAsync(repo, InvoicesB, "S-B-OWNER");
     }
 
-    private static async Task ConsentAsync(IGovernanceRepository repo, TableIdentifier id, string sid, string tenant, params string[] columns)
+    private static async Task ConsentAsync(IGovernanceRepository repo, TableIdentifier id, string sid, params string[] columns)
     {
         var meta = await repo.GetTableMetadataAsync(id);
         await repo.CreateConsentAsync(new Consent
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
@@ -135,23 +114,18 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         });
     }
 
-    private async Task<HttpClient> ClientAsync(string sid, string? tenant, string roles, WebApplicationFactory<Program>? factory = null)
+    private async Task<HttpClient> ClientAsync(string sid, string roles, WebApplicationFactory<Program>? factory = null)
     {
-        if (!_fixture.MultiSeeded && factory == null)
+        if (!_fixture.MainSeeded && factory == null)
         {
             await SeedAsync(_factory);
-            _fixture.MultiSeeded = true;
+            _fixture.MainSeeded = true;
         }
 
         var client = (factory ?? _factory).CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
-        if (tenant != null)
-        {
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
-        }
-
         return client;
     }
 
@@ -160,11 +134,11 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Rest_ConsentlessCaller_SeesNothing_AndDetailIsA404()
     {
-        var client = await ClientAsync("S-B-USER", TenantB, "Reader");
+        var client = await ClientAsync("S-B-USER", "Reader");
 
         var list = await client.GetAsync("/api/v1/catalog/datasets");
         list.StatusCode.ShouldBe(HttpStatusCode.OK);
-        // Fail-closed discovery: ungranted tables in Unassigned (OnRequest) and foreign tenants' tables stay hidden.
+        // Fail-closed discovery: ungranted tables in Unassigned (OnRequest) stay hidden.
         var listBody = await BodyAsync(list);
         listBody.ShouldNotContain("orders_a");
         listBody.ShouldNotContain("invoices_b");
@@ -177,7 +151,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Rest_ConsentedCaller_SeesOnlyConsentedTableAndColumns()
     {
-        var client = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var client = await ClientAsync("S-A-USER", "Reader");
 
         var list = await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets"));
         list.ShouldContain("orders_a");
@@ -194,48 +168,25 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     }
 
     [Fact]
-    public async Task Datasources_AdminOnly_NonAdmin403_LegacyIdTenantAdminConfined_TenantAdminConfined_ClusterAdminSeesAll()
+    public async Task Datasources_AdminOnly_NonAdmin403_AdminsSeeAll()
     {
-        (await (await ClientAsync("S-A-USER", TenantA, "Reader")).GetAsync("/api/v1/catalog/datasources")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await (await ClientAsync("S-A-USER", "Reader")).GetAsync("/api/v1/catalog/datasources")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // WP-DT-4: a truly tenant-less principal (Multi, no default tenant) is refused at the gate (S6); the legacy id carried as an explicit
-        // tenant claim is an ordinary tenant, so its GovernanceAdmin is a confined tenant administrator.
-        (await (await ClientAsync("S-ADM", null, "GovernanceAdmin")).GetAsync("/api/v1/catalog/datasources")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        var legacyTenantAdmin = await (await ClientAsync("S-ADM", "default-tenant", "GovernanceAdmin")).GetAsync("/api/v1/catalog/datasources");
-        legacyTenantAdmin.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var legacyBody = await BodyAsync(legacyTenantAdmin);
-        legacyBody.ShouldNotContain("dom_a");
-        legacyBody.ShouldNotContain("dom_b");
+        var governanceAdmin = await (await ClientAsync("S-ADM", "GovernanceAdmin")).GetAsync("/api/v1/catalog/datasources");
+        governanceAdmin.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var governanceBody = await BodyAsync(governanceAdmin);
+        governanceBody.ShouldContain("dom_a");
+        governanceBody.ShouldContain("dom_b");
 
-        var tenantAdmin = await BodyAsync(await (await ClientAsync("S-B-ADM", TenantB, "GovernanceAdmin")).GetAsync("/api/v1/catalog/datasources"));
-        tenantAdmin.ShouldContain("dom_b");
-        tenantAdmin.ShouldNotContain("dom_a");
-
-        var cluster = await BodyAsync(await (await ClientAsync("S-ROOT", TenantA, "ClusterAdmin")).GetAsync("/api/v1/catalog/datasources"));
-        cluster.ShouldContain("dom_a");
-        cluster.ShouldContain("dom_b");
-    }
-
-    [Fact]
-    public async Task TenantBGovernanceAdmin_Multi_RestAndMcp_ShowNoTenantATable()
-    {
-        var client = await ClientAsync("S-B-ADM", TenantB, "GovernanceAdmin");
-
-        var list = await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets"));
-        list.ShouldContain("invoices_b");
-        list.ShouldNotContain("orders_a");
-        (await client.GetAsync("/api/v1/catalog/datasets/dom_a.main.orders_a")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
-
-        await using var mcp = await McpTestClient.ConnectAsync(client);
-        var (listError, mcpList) = await McpTestClient.CallJsonAsync(mcp, "search_catalog", new { });
-        listError.ShouldBeFalse(mcpList.ToString());
-        mcpList.GetProperty("datasets").EnumerateArray().Select(d => d.GetProperty("id").GetString()).ShouldBe(["dom_b.main.invoices_b"]);
+        var gateway = await BodyAsync(await (await ClientAsync("S-ROOT", "GatewayAdmin")).GetAsync("/api/v1/catalog/datasources"));
+        gateway.ShouldContain("dom_a");
+        gateway.ShouldContain("dom_b");
     }
 
     [Fact]
     public async Task McpTools_ListDatasources_AdminOnly_SearchCatalogFiltered()
     {
-        var user = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var user = await ClientAsync("S-A-USER", "Reader");
         await using (var mcp = await McpTestClient.ConnectAsync(user))
         {
             var (_, forbidden) = await McpTestClient.CallAsync(mcp, "list_datasources", new { });
@@ -245,23 +196,20 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             search.ShouldNotContain("invoices_b");
         }
 
-        var cluster = await ClientAsync("S-ROOT", TenantA, "ClusterAdmin");
-        await using var adminMcp = await McpTestClient.ConnectAsync(cluster);
+        var gatewayAdmin = await ClientAsync("S-ROOT", "GatewayAdmin");
+        await using var adminMcp = await McpTestClient.ConnectAsync(gatewayAdmin);
         var (_, sources) = await McpTestClient.CallAsync(adminMcp, "list_datasources", new { });
         sources.ShouldContain("dom_a");
         sources.ShouldContain("dom_b");
     }
 
     [Fact]
-    public async Task DefaultTenant_GovernanceAdminWithoutTenantClaim_SeesTheWholeCatalog()
+    public async Task GovernanceAdmin_SeesTheWholeCatalog()
     {
-        using var single = Configure(_fixture.Root, "Single");
-        await SeedAsync(single);
-        var client = await ClientAsync("S-ADM", null, "GovernanceAdmin", single);
+        var client = await ClientAsync("S-ADM", "GovernanceAdmin");
         var list = await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets"));
         list.ShouldContain("orders_a");
         list.ShouldContain("invoices_b");
-        (await client.GetAsync("/api/v1/catalog/datasources")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     // ---- Issue #111 (F-C7): tier fixtures seeded through the repository, one leak matrix per channel ----
@@ -273,7 +221,6 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
 
     private static async Task SeedTiersAsync(
         WebApplicationFactory<Program> factory,
-        TenantId? openDomainTenant = null,
         params TableIdentifier[] openTables)
     {
         using var scope = factory.Services.CreateScope();
@@ -294,38 +241,31 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
 
         await repo.ChangeDatasetTagsAsync(SummaryT, ["finance"], [], admin);
 
-        if (openDomainTenant is { } tenant && openTables.Length > 0)
+        if (openTables.Length > 0)
         {
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             await CatalogVisibilitySeeding.SeedOpenDomainAsync(
-                domains, tenant, admin, openTables.Select(t => idsByTable[t]).ToArray());
+                domains, admin, openTables.Select(t => idsByTable[t]).ToArray());
         }
     }
 
 
-    private async Task<(WebApplicationFactory<Program> Factory, HttpClient User)> TierFactoryAsync(string mode = "Multi", string sid = "S-T-USER", string? tenant = TenantB, string roles = "Reader")
+    private async Task<(WebApplicationFactory<Program> Factory, HttpClient User)> TierFactoryAsync(string sid = "S-T-USER", string roles = "Reader")
     {
-        if (mode == "Multi")
+        if (!_fixture.TierSeeded)
         {
-            if (!_fixture.TierSeeded)
-            {
-                await SeedTiersAsync(_fixture.TierFactory, new TenantId(TenantB), SummaryT, FullT, HiddenT);
-                _fixture.TierSeeded = true;
-            }
-
-            return (_fixture.TierFactory, await ClientAsync(sid, tenant, roles, _fixture.TierFactory));
+            await SeedTiersAsync(_fixture.TierFactory, SummaryT, FullT, HiddenT);
+            _fixture.TierSeeded = true;
         }
 
-        var factory = Configure(_fixture.Root, mode, SummaryT.ToString().ToLowerInvariant(), FullT.ToString().ToLowerInvariant(), HiddenT.ToString().ToLowerInvariant());
-        await SeedTiersAsync(factory, new TenantId("default-tenant"), SummaryT, FullT, HiddenT);
-        return (factory, await ClientAsync(sid, tenant, roles, factory));
+        return (_fixture.TierFactory, await ClientAsync(sid, roles, _fixture.TierFactory));
     }
 
-    // Authorized discovery (OD-19): the persisted tier is ignored; an in-scope table (shared, owned by the caller's tenant or consented
-    // to it) is listed for every authenticated caller without any column the caller may not read (an ungranted table lists none). A table outside the
-    // caller's tenant scope is absent and answers exactly like a nonexistent dataset.
+    // Authorized discovery (OD-19): the persisted tier is ignored; a table in an Open container is listed for every authenticated caller
+    // without any column the caller may not read (an ungranted table lists none). An unassigned table is absent and answers exactly like a
+    // nonexistent dataset.
     [Fact]
-    public async Task Rest_Discovery_SharedTablesAreListedWithoutColumns_UnsharedTableIsOutOfScope()
+    public async Task Rest_Discovery_OpenTablesAreListedWithoutColumns_UnassignedTableIsHidden()
     {
         var (_, client) = await TierFactoryAsync();
 
@@ -356,14 +296,14 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         var (factory, client) = await TierFactoryAsync(sid: "S-T-CONSENTED");
         using (var scope = factory.Services.CreateScope())
         {
-            await ConsentAsync(scope.ServiceProvider.GetRequiredService<IGovernanceRepository>(), HiddenT, "S-T-CONSENTED", TenantB, "id");
+            await ConsentAsync(scope.ServiceProvider.GetRequiredService<IGovernanceRepository>(), HiddenT, "S-T-CONSENTED", "id");
         }
 
         var granted = MaskingStatesOf(await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets/dom_s.main.hid_t")));
         granted["id"].ShouldBe("Clear");
         granted.ShouldNotContainKey("tier_secret_col");
 
-        var other = await ClientAsync("S-T-OTHER", TenantB, "Reader", factory);
+        var other = await ClientAsync("S-T-OTHER", "Reader", factory);
         MaskingStatesOf(await BodyAsync(await other.GetAsync("/api/v1/catalog/datasets/dom_s.main.hid_t"))).ShouldBeEmpty();
     }
 
@@ -376,10 +316,10 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     }
 
     [Fact]
-    public async Task Admins_SeeEveryTier_Unnarrowed_LegacyIdTenantAdminInMultiIsConfined()
+    public async Task Admins_SeeEveryTier_Unnarrowed()
     {
         var (factory, _) = await TierFactoryAsync();
-        var cluster = await ClientAsync("S-ROOT", TenantB, "ClusterAdmin", factory);
+        var cluster = await ClientAsync("S-ROOT", "GatewayAdmin", factory);
         var clusterList = await BodyAsync(await cluster.GetAsync("/api/v1/catalog/datasets"));
         clusterList.ShouldContain("hid_t");
         // The administrator sees the table, but a column is listed only when the caller holds access to it (no administrator bypass).
@@ -387,33 +327,22 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         clusterDetail.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await BodyAsync(clusterDetail)).ShouldContain("sum_t");
         MaskingStatesOf(await BodyAsync(clusterDetail)).ShouldBeEmpty();
-
-        // WP-DT-4: a truly tenant-less principal (Multi, no default tenant) is refused at the gate (S6, 403 TENANT_UNRESOLVED) ...
-        var tenantless = await ClientAsync("S-ADM", null, "GovernanceAdmin", factory);
-        (await tenantless.GetAsync("/api/v1/catalog/datasets")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-
-        // ... while the legacy id carried as an explicit tenant claim is an ordinary tenant and confined: no unshared table (a shared table
-        // shows to a tenant administrator in every tier, as for any tenant).
-        var claimless = await ClientAsync("S-ADM", "default-tenant", "GovernanceAdmin", factory);
-        var claimlessList = await BodyAsync(await claimless.GetAsync("/api/v1/catalog/datasets"));
-        claimlessList.ShouldNotContain("unshared_full_t");
-        (await claimless.GetAsync("/api/v1/catalog/datasets/dom_s.main.unshared_full_t")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
-    public async Task DefaultTenant_EveryTableIsTierEligible_ClaimlessUserSeesSummaryAndFull()
+    public async Task UnassignedTables_StayHidden_UntilAssignedToAnOpenContainer()
     {
-        using var single = Configure(_fixture.Root, "Single");
-        await SeedTiersAsync(single);
-        var client = await ClientAsync("S-T-USER", null, "Reader", single);
+        using var fresh = Configure(_fixture.Root);
+        await SeedTiersAsync(fresh);
+        var client = await ClientAsync("S-T-USER", "Reader", fresh);
 
-        // Unassigned tables remain hidden in the catalog-owner tenant until assigned to an Open or granted container.
+        // Unassigned tables remain hidden until assigned to an Open or granted container.
         var before = await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets"));
         before.ShouldNotContain("unshared_full_t");
         before.ShouldNotContain("sum_t");
         (await client.GetAsync("/api/v1/catalog/datasets/dom_s.main.unshared_full_t")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        using (var scope = single.Services.CreateScope())
+        using (var scope = fresh.Services.CreateScope())
         {
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
@@ -423,7 +352,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
                 ids.Add((await repo.GetTableMetadataAsync(id))!.Table.Id);
             }
 
-            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, new TenantId("default-tenant"), new Sid("S-ADMIN"), ids.ToArray());
+            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, new Sid("S-ADMIN"), ids.ToArray());
         }
 
         var list = await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets"));
@@ -442,11 +371,10 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         var tables = await repo.GetAllTablesAsync();
         var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
         [
-            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-T-USER"),
-            new System.Security.Claims.Claim("tenant_id", TenantB)
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-T-USER")
         ], "test"));
 
-        var viaDefault = await Autheris.Application.Services.CatalogVisibility.VisibleTablesAsync(tables, user, new TenantId(TenantB), consents);
+        var viaDefault = await Autheris.Application.Services.CatalogVisibility.VisibleTablesAsync(tables, user, consents);
 
         viaDefault.ShouldBeEmpty();
     }
@@ -493,7 +421,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Parity_DeniedColumn_NotNamedOnRestFilteredMcpCompactAndFullDescribeDatasetAndGraphQl()
     {
-        var client = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var client = await ClientAsync("S-A-USER", "Reader");
 
         MaskingStatesOf(await BodyAsync(await client.GetAsync("/api/v1/catalog/datasets/" + OrdersDataset))).ShouldNotContainKey(DeniedColumn);
         (await GraphQlCatalogAsync(client)).ShouldNotContain(DeniedColumn);
@@ -530,8 +458,8 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         });
 
         // An Open domain exposes metadata of VaultA across channels while DeniedColumn remains absent on every channel.
-        await OpenDomainSeeder.AssignToOpenDomainAsync(_factory.Services, new TenantId(TenantA), VaultA);
-        await ConsentAsync(repo, VaultA, "S-A-OTHER", TenantA, "id");
+        await OpenDomainSeeder.AssignToOpenDomainAsync(_factory.Services, VaultA);
+        await ConsentAsync(repo, VaultA, "S-A-OTHER", "id");
     }
 
     [Fact]
@@ -540,7 +468,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     {
         await SeedVaultTableAsync();
         const string vaultDataset = "dom_a.main.vault_a";
-        var client = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var client = await ClientAsync("S-A-USER", "Reader");
 
         // REST dataset detail and search.
         foreach (var dataset in new[] { OrdersDataset, vaultDataset })
@@ -557,7 +485,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         search.ShouldNotContain(DeniedDescription);
 
         // REST objects (person view).
-        var objectsClient = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var objectsClient = await ClientAsync("S-A-USER", "Reader");
         objectsClient.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
         var objects = await objectsClient.GetAsync("/api/v1/catalog/objects?limit=100");
         objects.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -593,7 +521,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     public async Task RestCatalogObjects_PersonTokenWithSidAndAppId_ReturnsPersonView()
     {
         await SeedVaultTableAsync();
-        var client = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var client = await ClientAsync("S-A-USER", "Reader");
         client.DefaultRequestHeaders.Add("X-Test-AppId", "web-client");
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
@@ -635,7 +563,6 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
         {
             TableId = meta!.Table.Id,
             TableIdentifier = ScopedA,
-            TenantId = new TenantId(TenantA),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-A-USER"),
@@ -654,9 +581,9 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Parity_AgentReadScope_ColumnSetEqualAcrossMcpTools()
     {
-        var plain = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var plain = await ClientAsync("S-A-USER", "Reader");
         await SeedScopedTableAsync();
-        var scoped = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var scoped = await ClientAsync("S-A-USER", "Reader");
         scoped.DefaultRequestHeaders.Add("X-Test-Scope", "Agent.Read");
         const string dataset = "dom_a.main.scoped_a";
         const string graphQlQuery = "query { catalogObject(domain: \"dom_a\", schema: \"main\", name: \"scoped_a\") { columnNames } catalog(first: 10) { tableName columnNames } }";
@@ -685,7 +612,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Parity_ConsentlessCaller_NoColumnNamesOnMcpOrGraphQl()
     {
-        var client = await ClientAsync("S-B-USER", TenantB, "Reader");
+        var client = await ClientAsync("S-B-USER", "Reader");
         await using var mcp = await McpTestClient.ConnectAsync(client);
 
         var (_, schema) = await McpTestClient.CallAsync(mcp, "describe_dataset", new { format = "compact", dataset = "dom_b.main.invoices_b" });
@@ -703,7 +630,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Parity_ColumnCount_ListDatasetsEqualsDescribeDatasetColumns()
     {
-        var client = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var client = await ClientAsync("S-A-USER", "Reader");
         await using var mcp = await McpTestClient.ConnectAsync(client);
 
         var (_, list) = await McpTestClient.CallAsync(mcp, "search_catalog", new { });
@@ -721,7 +648,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
     [Fact]
     public async Task Parity_ExternalCatalogFacetsAndKeysetPaging_MatchListTotalsAndItems()
     {
-        var objectsClient = await ClientAsync("S-A-USER", TenantA, "Reader");
+        var objectsClient = await ClientAsync("S-A-USER", "Reader");
         objectsClient.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
         foreach (var status in new[] { (string?)null, "GRANTED", "NONE" })

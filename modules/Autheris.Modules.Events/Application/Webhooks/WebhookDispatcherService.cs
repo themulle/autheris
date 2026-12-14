@@ -58,7 +58,7 @@ public sealed class WebhookDispatcherService : IWebhookDispatcherService
             return;
         }
 
-        var matching = webhooks.Subscriptions.Where(s => s.MatchesEvent(@event.EventType, @event.TenantId)).ToList();
+        var matching = webhooks.Subscriptions.Where(s => s.MatchesEvent(@event.EventType, PlatformEventTypes.IsPlatformEvent(@event.EventType))).ToList();
         if (matching.Count == 0)
         {
             return;
@@ -72,7 +72,6 @@ public sealed class WebhookDispatcherService : IWebhookDispatcherService
             Subject: @event.CorrelationId,
             DataContentType: "application/json",
             Data: EventRedaction.Sanitize(@event, JsonOptions), // SR-L-15 safety net
-            TenantId: @event.TenantId,
             CorrelationId: @event.CorrelationId);
 
         var payload = JsonSerializer.Serialize(cloudEvent, JsonOptions);
@@ -107,8 +106,6 @@ public sealed class WebhookDispatcherService : IWebhookDispatcherService
                 Id: Guid.CreateVersion7().ToString("N"),
                 Source: WebhookSubscriptionSource.Configured,
                 SubscriptionId: subscription.Id,
-                OwnerTenantId: string.IsNullOrWhiteSpace(subscription.TenantId) ? null : subscription.TenantId,
-                EventTenantId: @event.TenantId,
                 EventId: @event.EventId,
                 EventType: @event.EventType,
                 EventSource: EventSource,

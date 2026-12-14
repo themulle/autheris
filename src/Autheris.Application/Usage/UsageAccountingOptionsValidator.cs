@@ -78,16 +78,16 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
 
         if (options.BillingGroups != null)
         {
-            foreach (var (tenantKey, sids) in options.BillingGroups)
+            foreach (var (scopeKey, sids) in options.BillingGroups)
             {
-                if (string.IsNullOrWhiteSpace(tenantKey))
+                if (!string.Equals(scopeKey, UsageAttribution.BillingGroupsKey, StringComparison.Ordinal))
                 {
-                    failures.Add("Gateway:UsageAccounting:BillingGroups contains empty tenant key.");
+                    failures.Add($"Gateway:UsageAccounting:BillingGroups key '{scopeKey}' is not supported; use '{UsageAttribution.BillingGroupsKey}'.");
                 }
 
                 if (sids == null)
                 {
-                    failures.Add($"Gateway:UsageAccounting:BillingGroups contains null list for tenant '{tenantKey}'.");
+                    failures.Add($"Gateway:UsageAccounting:BillingGroups contains null list for key '{scopeKey}'.");
                     continue;
                 }
 
@@ -96,11 +96,11 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
                 {
                     if (string.IsNullOrWhiteSpace(sid) || !sid.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
                     {
-                        failures.Add($"Gateway:UsageAccounting:BillingGroups for tenant '{tenantKey}' contains invalid SID '{sid}'. SIDs must start with 'S-1-'.");
+                        failures.Add($"Gateway:UsageAccounting:BillingGroups for key '{scopeKey}' contains invalid SID '{sid}'. SIDs must start with 'S-1-'.");
                     }
                     else if (!seenSids.Add(sid))
                     {
-                        failures.Add($"Gateway:UsageAccounting:BillingGroups for tenant '{tenantKey}' contains duplicate SID '{sid}'.");
+                        failures.Add($"Gateway:UsageAccounting:BillingGroups for key '{scopeKey}' contains duplicate SID '{sid}'.");
                     }
                 }
             }
@@ -141,7 +141,6 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
                 }
 
                 UsageTariffValidation.ValidateRatesAndMetadata(
-                    entry.TenantId,
                     entry.DataSource,
                     entry.BasePerQuery,
                     entry.PerRow,
@@ -172,7 +171,7 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
             return;
         }
 
-        var seen = new HashSet<(UsageQuotaScope Scope, string Tenant, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel)>(
+        var seen = new HashSet<(UsageQuotaScope Scope, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel)>(
             UsageQuotaKeyComparer.Instance);
 
         for (int i = 0; i < quotas.Count; i++)
@@ -198,15 +197,6 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
             if (!Enum.IsDefined(quota.Metric))
             {
                 failures.Add($"{prefix}Metric '{quota.Metric}' is invalid.");
-            }
-
-            if (string.IsNullOrWhiteSpace(quota.Tenant))
-            {
-                failures.Add($"{prefix}Tenant is required.");
-            }
-            else if (!string.Equals(quota.Tenant, "*", StringComparison.Ordinal) && !TenantId.TryParse(quota.Tenant, out _))
-            {
-                failures.Add($"{prefix}Tenant '{quota.Tenant}' must be '*' or a valid tenant identifier.");
             }
 
             ValidateQuotaSubject(quota, prefix, failures);
@@ -235,14 +225,13 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
 
             var key = (
                 quota.Scope,
-                quota.Tenant ?? string.Empty,
                 quota.Subject ?? string.Empty,
                 quota.Period,
                 quota.Metric,
                 quota.UnitLabel ?? string.Empty);
             if (!seen.Add(key))
             {
-                failures.Add($"{prefix} duplicate quota rule for ({quota.Scope}, {quota.Tenant}, {quota.Subject}, {quota.Period}, {quota.Metric}).");
+                failures.Add($"{prefix} duplicate quota rule for ({quota.Scope}, {quota.Subject}, {quota.Period}, {quota.Metric}).");
             }
         }
     }
@@ -265,33 +254,31 @@ public sealed class UsageAccountingOptionsValidator : IValidateOptions<UsageAcco
         {
             failures.Add($"{prefix}Subject '{quota.Subject}' for {quota.Scope} scope must be '*' or a valid SID starting with 'S-1-'.");
         }
-        else if (quota.Scope == UsageQuotaScope.Tenant && !TenantId.TryParse(quota.Subject, out _))
+        else if (quota.Scope == UsageQuotaScope.Global)
         {
-            failures.Add($"{prefix}Subject '{quota.Subject}' for Tenant scope must be '*' or a valid tenant identifier.");
+            failures.Add($"{prefix}Subject '{quota.Subject}' for Global scope must be '*'.");
         }
     }
 
     private sealed class UsageQuotaKeyComparer
-        : IEqualityComparer<(UsageQuotaScope Scope, string Tenant, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel)>
+        : IEqualityComparer<(UsageQuotaScope Scope, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel)>
     {
         public static readonly UsageQuotaKeyComparer Instance = new();
 
         public bool Equals(
-            (UsageQuotaScope Scope, string Tenant, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel) x,
-            (UsageQuotaScope Scope, string Tenant, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel) y) =>
+            (UsageQuotaScope Scope, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel) x,
+            (UsageQuotaScope Scope, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel) y) =>
             x.Scope == y.Scope
-            && string.Equals(x.Tenant, y.Tenant, StringComparison.OrdinalIgnoreCase)
             && string.Equals(x.Subject, y.Subject, StringComparison.OrdinalIgnoreCase)
             && x.Period == y.Period
             && x.Metric == y.Metric
             && string.Equals(x.UnitLabel, y.UnitLabel, StringComparison.OrdinalIgnoreCase);
 
         public int GetHashCode(
-            (UsageQuotaScope Scope, string Tenant, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel) obj)
+            (UsageQuotaScope Scope, string Subject, UsageQuotaPeriod Period, UsageQuotaMetric Metric, string UnitLabel) obj)
         {
             var hc = default(HashCode);
             hc.Add(obj.Scope);
-            hc.Add(obj.Tenant, StringComparer.OrdinalIgnoreCase);
             hc.Add(obj.Subject, StringComparer.OrdinalIgnoreCase);
             hc.Add(obj.Period);
             hc.Add(obj.Metric);

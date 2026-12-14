@@ -22,18 +22,16 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ImportSamplePurgeTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static SecurityPrincipalContext Caller(string sid, string role)
     {
         var claims = new Claim[]
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", Tenant.Value),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        return SecurityPrincipalContext.FromPrincipal(principal, Tenant) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
@@ -44,7 +42,7 @@ public sealed class ImportSamplePurgeTests
     {
         var domains = new StubDomainRepo();
         var tables = new InMemoryTableMetadataRepository();
-        var table = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: Tenant.Value);
+        var table = DiscoveryTestBuilder.MakeTable("sales", "orders");
         await tables.UpsertTableMetadataAsync(table);
 
         var audit = new FakeAuditWriter();
@@ -58,14 +56,14 @@ public sealed class ImportSamplePurgeTests
 
         var store = new FakeDiscoveryArtifactStore();
         var actor = new Sid("S-1-5-21-SYS-1");
-        await store.UpsertAsync(new DiscoveryArtifacts(table.Table.Id, Tenant.Value, """[{"id":1}]""", null, "sha-imp", "dbt", DateTimeOffset.UtcNow, 1, ArtifactProvenance.Import), actor);
-        await store.UpsertAsync(new DiscoveryArtifacts(table.Table.Id, Tenant.Value, """[{"id":2}]""", null, "sha-up", "user", DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload), actor);
+        await store.UpsertAsync(new DiscoveryArtifacts(table.Table.Id, """[{"id":1}]""", null, "sha-imp", "dbt", DateTimeOffset.UtcNow, 1, ArtifactProvenance.Import), actor);
+        await store.UpsertAsync(new DiscoveryArtifacts(table.Table.Id, """[{"id":2}]""", null, "sha-up", "user", DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload), actor);
 
-        var denied = await service.PurgeImportSamplesAsync(Caller("S-1-5-21-READER-1", "Reader"), Tenant, table.Identifier.ToString(), store);
+        var denied = await service.PurgeImportSamplesAsync(Caller("S-1-5-21-READER-1", "Reader"), table.Identifier.ToString(), store);
         denied.Status.ShouldBe(DomainServiceStatus.Forbidden);
         (await store.GetAsync(table.Table.Id, ArtifactProvenance.Import)).ShouldNotBeNull();
 
-        var purged = await service.PurgeImportSamplesAsync(Caller("S-1-5-21-DG-1", "GovernanceAdmin"), Tenant, table.Identifier.ToString(), store);
+        var purged = await service.PurgeImportSamplesAsync(Caller("S-1-5-21-DG-1", "GovernanceAdmin"), table.Identifier.ToString(), store);
         purged.Status.ShouldBe(DomainServiceStatus.Ok);
         purged.Value.ShouldBeTrue();
         (await store.GetAsync(table.Table.Id, ArtifactProvenance.Import)).ShouldBeNull();
@@ -75,27 +73,27 @@ public sealed class ImportSamplePurgeTests
 
     private sealed class StubDomainRepo : IGovernanceDomainRepository
     {
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GovernanceDomain>>([]);
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) => Task.FromResult<GovernanceDomain?>(null);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GovernanceDomain>>([]);
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) => Task.FromResult<GovernanceDomain?>(null);
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) => Task.FromResult(ContainerDefaults.Unassigned);
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(ContainerDefaults.Unassigned);
     }
 
     private sealed class RoleOnlyCapabilities : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
+        public bool IsGovernance(ClaimsPrincipal? principal) =>
             principal?.IsInRole("GovernanceAdmin") == true;
 
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) => ValueTask.FromResult(IsGovernance(principal.Principal, objectTenant));
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => IsGovernance(principal, objectTenant);
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(IsGovernance(principal.Principal));
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => IsGovernance(principal);
     }
 }

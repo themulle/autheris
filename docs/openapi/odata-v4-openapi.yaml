@@ -37,7 +37,7 @@ paths:
       operationId: getServiceDocument
       description: |
         Returns the root OData v4 Service Document enumerating all accessible entity sets
-        (tables and views across domains and schemas) for the authenticated tenant context.
+        (tables and views across domains and schemas) for the authenticated caller.
       responses:
         '200':
           description: OData Service Document successfully retrieved.
@@ -166,13 +166,6 @@ paths:
           schema:
             type: string
             example: "amount gt 1000"
-        - name: X-Tenant-ID
-          in: header
-          required: false
-          description: Optional explicit Tenant ID header (must match authenticated token tenant).
-          schema:
-            type: string
-            example: tenant-emea
       responses:
         '200':
           description: Query executed successfully. Governed entities returned.

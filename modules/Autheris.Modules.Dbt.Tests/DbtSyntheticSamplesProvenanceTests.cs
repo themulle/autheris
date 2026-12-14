@@ -35,15 +35,12 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DbtSyntheticSamplesProvenanceTests
 {
-    private static readonly TenantId Tenant = new("warehouse");
 
     private static (DbtMetadataIngestionService Service, StubTableRepo Tables, RecordingArtifactStore Artifacts, RecordingAuditWriter Audit, RecordingNotificationDispatcher Notifications) CreateHarness()
     {
         var options = new GatewayOptions
         {
-            Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = true },
-            Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value }
-        };
+            Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = true }        };
         options.DataSources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
 
         var tables = new StubTableRepo();
@@ -183,13 +180,10 @@ public sealed class DbtSyntheticSamplesProvenanceTests
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "contact", DataType = "varchar" }
-            ],
-            OwnerTenantId = Tenant.Value
-        };
+            ]        };
         await tables.UpsertTableMetadataAsync(table);
         await artifacts.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id": 1, "contact": "real.person@company.com"}]""",
             null,
             "sha-pii",
@@ -198,7 +192,7 @@ public sealed class DbtSyntheticSamplesProvenanceTests
             1,
             ArtifactProvenance.Import), new Sid("S-1-5-21-SYS-1"));
 
-        var gatewayOpts = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value } });
+        var gatewayOpts = Options.Create(new GatewayOptions { });
         var discOpts = Options.Create(new CatalogDiscoveryOptions());
 
         var suppressedSvc = new DiscoveryArtifactService(
@@ -215,7 +209,6 @@ public sealed class DbtSyntheticSamplesProvenanceTests
         var caller = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
         [
             new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-U1"),
-            new System.Security.Claims.Claim("tenant_id", Tenant.Value),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         ], "Bearer"));
@@ -242,7 +235,7 @@ public sealed class DbtSyntheticSamplesProvenanceTests
     /// <summary>The table has no row restriction, so the import preview stays available.</summary>
     private sealed class UnrestrictedRowRestrictionProbe : ITableRowRestrictionProbe
     {
-        public ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult(false);
     }
 
@@ -327,8 +320,8 @@ public sealed class DbtSyntheticSamplesProvenanceTests
         public List<AuditLogEntry> Entries { get; } = [];
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -344,16 +337,15 @@ public sealed class DbtSyntheticSamplesProvenanceTests
 
     private sealed class StubPolicyProvider(bool serveImportSamples, bool quarantineSuspectedPii) : IAccessPolicySettingsProvider
     {
-        private readonly TenantAccessPolicy _policy = TenantAccessPolicy.FromDeploymentDefaults(
-            Tenant,
+        private readonly AccessPolicy _policy = AccessPolicy.FromDeploymentDefaults(
             new AccessPolicyOptions
             {
                 ServeImportSamples = serveImportSamples,
                 QuarantineSuspectedPiiSamples = quarantineSuspectedPii
             });
 
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(_policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(_policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class AllowOwnershipRepo : IContainerOwnership

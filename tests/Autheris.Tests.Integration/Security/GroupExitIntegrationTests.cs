@@ -38,7 +38,6 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
     private const string RealmId = "group-exit-oidc";
     private const string ClientId = "group-exit-client";
     private const string Issuer = "https://group-exit-idp.example.org/oauth2";
-    private const string Tenant = "group-exit-tenant";
     private const string SubjectId = "user-exit-1";
     private const string UserSid = $"{RealmId}|{SubjectId}";
     private const string KeyId = "kid-group-exit";
@@ -78,7 +77,6 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
             {
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create(nameof(GroupExitIntegrationTests)),
-                ["Gateway:Tenancy:DefaultTenantId"] = Tenant,
                 ["Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit"] = "1000",
                 ["Gateway:Authentication:Mode"] = "Direct",
                 ["Gateway:Authentication:GroupCacheTtlMinutes"] = "5",
@@ -90,7 +88,6 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
                 [$"Authentication:Realms:Realms:{RealmId}:GroupSource"] = nameof(RealmGroupSource.Resolver),
                 [$"Authentication:Realms:Realms:{RealmId}:ResolverChain:0"] = ToggleRoleProvider.Id,
                 [$"Authentication:Realms:Realms:{RealmId}:Provisioning"] = nameof(RealmProvisioningMode.None),
-                [$"Authentication:Realms:Realms:{RealmId}:FixedTenantId"] = Tenant,
                 [$"Authentication:Realms:Realms:{RealmId}:Jwks:File"] = _jwksFile
             });
         }
@@ -157,7 +154,6 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
             {
                 TableId = savedMeta.Table.Id,
                 TableIdentifier = tableId,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = new Sid(GroupSid),
@@ -185,7 +181,7 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
             _fixture.Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<McpSessionStore>>(),
             timeProvider: _fixture.Time,
             options: _fixture.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>());
-        var mcpSession = sessions.CreateSession("mcp-agent", Tenant, UserSid, groupSids: [GroupSid]);
+        var mcpSession = sessions.CreateSession("mcp-agent", UserSid, groupSids: [GroupSid]);
         mcpSession.GroupsExpireAt.ShouldBe(_fixture.Time.GetUtcNow().AddMinutes(5));
 
         // Remove user from authoritative directory group while L1 cache is warm -> after 5m01s cache expires and access ends.
@@ -204,7 +200,7 @@ public sealed class GroupExitIntegrationTests : IClassFixture<GroupExitIntegrati
         var meta = (await scope.ServiceProvider.GetRequiredService<IGovernanceRepository>().GetTableMetadataAsync(tableId))!;
         var expiredMcpPrincipal = McpProtocolHandler.BuildPrincipalFromSession(mcpSession, _fixture.Time)!;
         var mcpDecision = await pdp.DecideAsync(new AccessRequest(
-            SecurityPrincipalContext.FromPrincipal(expiredMcpPrincipal, new TenantId(Tenant), timeProvider: _fixture.Time),
+            SecurityPrincipalContext.FromPrincipal(expiredMcpPrincipal, timeProvider: _fixture.Time),
             meta,
             AccessOperation.Read,
             AccessTransport.Mcp));

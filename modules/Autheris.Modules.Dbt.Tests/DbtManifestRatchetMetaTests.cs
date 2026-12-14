@@ -451,7 +451,6 @@ public sealed class DbtManifestRatchetMetaTests
         var metaRepo = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = TableId,
-            OwnerTenantId = "warehouse",
             Table = new Table
             {
                 Id = tableGuid,
@@ -531,9 +530,7 @@ public sealed class DbtManifestRatchetMetaTests
         """;
 
         var dbtAdminCaller = new DbtGovernanceImportCaller(
-            new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-DBT-ADMIN"), IsSync: false, null),
-            new TenantId("warehouse"),
-            IsClusterAdmin: false);
+            new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-DBT-ADMIN"), IsSync: false, null));
 
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(manifest));
         var result = await svc.IngestManifestStreamAsync(stream, dbtAdminCaller, dryRun: false, CancellationToken.None);
@@ -555,7 +552,6 @@ public sealed class DbtManifestRatchetMetaTests
         var metaRepo = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = TableId,
-            OwnerTenantId = "warehouse",
             Table = new Table
             {
                 Id = tableGuid,

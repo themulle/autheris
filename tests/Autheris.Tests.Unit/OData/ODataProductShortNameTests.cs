@@ -15,8 +15,6 @@ using Xunit;
 /// </summary>
 public sealed class ODataProductShortNameTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private static TableMetadata Table(TableIdentifier id) => new()
     {
@@ -30,8 +28,8 @@ public sealed class ODataProductShortNameTests
     [Trait("Category", "Security")]
     public void ProductEntitySet_IsNamedByTheShortName_WithoutTenantHash()
     {
-        var product = ProductSource.ObjectOf(TenantA, "sales", "orders_daily");
-        var hash = SemanticVirtualTables.TenantSchema(TenantA);
+        var product = ProductSource.ObjectOf("sales", "orders_daily");
+        var hash = SemanticVirtualTables.DomainSchema();
 
         var names = ODataEntityNames.For([Table(product)]);
 
@@ -55,12 +53,13 @@ public sealed class ODataProductShortNameTests
     [Trait("Category", "Security")]
     public void ForeignProduct_IsDetected_OwnProductAndPhysicalTablesAreNot()
     {
-        var own = ProductSource.ObjectOf(TenantA, "sales", "orders_daily");
-        var foreign = ProductSource.ObjectOf(TenantB, "sales", "orders_daily");
+        var own = ProductSource.ObjectOf("sales", "orders_daily");
+        var foreign = own with { Schema = SemanticVirtualTables.SchemaOf("another-legacy-domain") };
+        foreign.Schema.ShouldNotBe(own.Schema);
 
-        ODataHandler.IsForeignProduct(foreign, TenantA).ShouldBeTrue();
-        ODataHandler.IsForeignProduct(own, TenantA).ShouldBeFalse();
-        ODataHandler.IsForeignProduct(new TableIdentifier("products", "public", "orders"), TenantA).ShouldBeFalse();
-        ODataHandler.IsForeignProduct(new TableIdentifier("sales", SemanticVirtualTables.TenantSchema(TenantB), "orders"), TenantA).ShouldBeFalse();
+        ODataHandler.IsForeignProduct(foreign).ShouldBeTrue();
+        ODataHandler.IsForeignProduct(own).ShouldBeFalse();
+        ODataHandler.IsForeignProduct(new TableIdentifier("products", "public", "orders")).ShouldBeFalse();
+        ODataHandler.IsForeignProduct(new TableIdentifier("sales", SemanticVirtualTables.DomainSchema(), "orders")).ShouldBeFalse();
     }
 }

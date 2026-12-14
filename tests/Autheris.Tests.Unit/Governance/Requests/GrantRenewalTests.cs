@@ -24,7 +24,6 @@ public sealed class GrantRenewalTests
         TableId = Guid.NewGuid(),
         TableIdentifier = H.Orders,
         ConsentRequestId = withRequest ? Guid.NewGuid() : null,
-        TenantId = H.Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(grantee),
         ValidFrom = H.Now.AddDays(-20),
@@ -170,7 +169,6 @@ public sealed class GrantRenewalTests
         var h = Harness(c);
         await h.Engine.RenewGrantAsync(Cmd(c, H.Actor("user:dg", "GovernanceAdmin")));
         h.RevokedConsents.ShouldContain(c.Id);
-        h.RevokedForTenants.ShouldAllBe(t => t == H.Tenant);
     }
 
     [Fact]
@@ -318,7 +316,6 @@ public sealed class GrantRenewalTests
             TableId = Guid.NewGuid(),
             TableIdentifier = H.Orders,
             ConsentRequestId = Guid.NewGuid(),
-            TenantId = H.Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user:alice"),
             ValidFrom = H.Now.AddDays(-20),

@@ -264,8 +264,6 @@ gateway:
     - 127.0.0.1
   redis:
     enabled: false
-  tenancy:
-    defaultTenantId: helm-boot
   security:
     hmacSecretExistingSecret: autheris-security-secrets
     bulkStreamSigningKey:
@@ -290,7 +288,6 @@ gateway:
     realms:
       proxy:
         kind: ForwardAuth
-        fixedTenantId: helm-boot
 EOF
 
 probe_ready() {

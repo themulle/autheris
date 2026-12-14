@@ -24,10 +24,8 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductSyncWebhookTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
-    private static readonly byte[] SecretA = Encoding.UTF8.GetBytes("secret-of-tenant-a");
-    private static readonly byte[] SecretB = Encoding.UTF8.GetBytes("secret-of-tenant-b");
+    private static readonly byte[] SecretA = Encoding.UTF8.GetBytes("webhook-secret");
+    private static readonly byte[] OtherSecret = Encoding.UTF8.GetBytes("another-secret");
 
     private readonly ProductHarness _h = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero));
@@ -37,11 +35,7 @@ public sealed class ProductSyncWebhookTests
 
     public ProductSyncWebhookTests()
     {
-        var secrets = new FakeSecrets(new Dictionary<string, byte[]>
-        {
-            [ProductSyncWebhookService.SecretRef(TenantA)] = SecretA,
-            [ProductSyncWebhookService.SecretRef(TenantB)] = SecretB
-        });
+        var secrets = new FakeSecrets(new Dictionary<string, byte[]> { [ProductSyncWebhookService.SecretRef()] = SecretA });
         _webhook = new ProductSyncWebhookService(secrets, new InMemoryClusterStateProvider(_time), _audit, _time);
         _sync = new ProductSyncService(_h.Service, _h.Store, _h.Audit);
     }
@@ -67,20 +61,20 @@ public sealed class ProductSyncWebhookTests
         var invalidJson = Body("{ this is not json");
         var wrong = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
 
-        (await _webhook.HandleAsync(TenantA, invalidJson, wrong)).ShouldBe(ProductSyncWebhookStatus.Unauthorized, "an unsigned body is never parsed (a parse error would answer 400)");
-        (await _webhook.HandleAsync(TenantA, invalidJson, new ProductSyncWebhookDelivery(Now(), "d-1", null))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-        (await _webhook.HandleAsync(TenantA, invalidJson, new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=zz"))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-        (await _webhook.HandleAsync(TenantA, invalidJson, Signed(SecretA, Now(), invalidJson))).ShouldBe(ProductSyncWebhookStatus.BadRequest, "only a verified body is parsed");
+        (await _webhook.HandleAsync(invalidJson, wrong)).ShouldBe(ProductSyncWebhookStatus.Unauthorized, "an unsigned body is never parsed (a parse error would answer 400)");
+        (await _webhook.HandleAsync(invalidJson, new ProductSyncWebhookDelivery(Now(), "d-1", null))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+        (await _webhook.HandleAsync(invalidJson, new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=zz"))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+        (await _webhook.HandleAsync(invalidJson, Signed(SecretA, Now(), invalidJson))).ShouldBe(ProductSyncWebhookStatus.BadRequest, "only a verified body is parsed");
         _audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
         _audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.ProductSyncWebhookReceived);
     }
 
     [Fact]
-    public async Task Unknown_tenant_secret_is_unauthorized()
+    public async Task Signature_with_another_secret_is_unauthorized()
     {
         var body = Body();
 
-        (await _webhook.HandleAsync(new TenantId("tenant-z"), body, Signed(SecretA, Now(), body))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+        (await _webhook.HandleAsync(body, Signed(OtherSecret, Now(), body))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
     }
 
     [Fact]
@@ -90,9 +84,9 @@ public sealed class ProductSyncWebhookTests
         var old = _time.GetUtcNow().AddMinutes(-6).ToUnixTimeSeconds().ToString();
         var future = _time.GetUtcNow().AddMinutes(6).ToUnixTimeSeconds().ToString();
 
-        (await _webhook.HandleAsync(TenantA, body, Signed(SecretA, old, body))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-        (await _webhook.HandleAsync(TenantA, body, Signed(SecretA, future, body))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-        (await _webhook.HandleAsync(TenantA, body, Signed(SecretA, _time.GetUtcNow().AddMinutes(-4).ToUnixTimeSeconds().ToString(), body))).ShouldBe(ProductSyncWebhookStatus.Accepted);
+        (await _webhook.HandleAsync(body, Signed(SecretA, old, body))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+        (await _webhook.HandleAsync(body, Signed(SecretA, future, body))).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+        (await _webhook.HandleAsync(body, Signed(SecretA, _time.GetUtcNow().AddMinutes(-4).ToUnixTimeSeconds().ToString(), body))).ShouldBe(ProductSyncWebhookStatus.Accepted);
     }
 
     [Fact]
@@ -101,21 +95,9 @@ public sealed class ProductSyncWebhookTests
         var body = Body();
         var delivery = Signed(SecretA, Now(), body, "delivery-77");
 
-        (await _webhook.HandleAsync(TenantA, body, delivery)).ShouldBe(ProductSyncWebhookStatus.Accepted);
-        (await _webhook.HandleAsync(TenantA, body, delivery)).ShouldBe(ProductSyncWebhookStatus.Duplicate);
-        (await _webhook.HandleAsync(TenantA, body, Signed(SecretA, Now(), body, "delivery-78"))).ShouldBe(ProductSyncWebhookStatus.Accepted);
-    }
-
-    [Fact]
-    public async Task Tenant_from_binding_not_payload()
-    {
-        var body = Body("""{"tenant":"tenant-b","after":"0123456789abcdef"}""");
-
-        (await _webhook.HandleAsync(TenantA, body, Signed(SecretA, Now(), body))).ShouldBe(ProductSyncWebhookStatus.Accepted);
-        var received = _audit.Entries.Single(e => e.EventType == AuditEventTypes.ProductSyncWebhookReceived);
-        received.TenantId.ShouldBe(TenantA);
-        received.ActorSid.Value.ShouldNotBeNullOrWhiteSpace();
-        (await _webhook.HandleAsync(TenantB, body, Signed(SecretA, Now(), body, "d-2"))).ShouldBe(ProductSyncWebhookStatus.Unauthorized, "the payload cannot move a delivery signed for tenant a to tenant b");
+        (await _webhook.HandleAsync(body, delivery)).ShouldBe(ProductSyncWebhookStatus.Accepted);
+        (await _webhook.HandleAsync(body, delivery)).ShouldBe(ProductSyncWebhookStatus.Duplicate);
+        (await _webhook.HandleAsync(body, Signed(SecretA, Now(), body, "delivery-78"))).ShouldBe(ProductSyncWebhookStatus.Accepted);
     }
 
     [Fact]
@@ -123,7 +105,7 @@ public sealed class ProductSyncWebhookTests
     {
         var body = new byte[ProductSyncWebhookService.MaxBodyBytes + 1];
 
-        (await _webhook.HandleAsync(TenantA, body, Signed(SecretA, Now(), body))).ShouldBe(ProductSyncWebhookStatus.TooLarge);
+        (await _webhook.HandleAsync(body, Signed(SecretA, Now(), body))).ShouldBe(ProductSyncWebhookStatus.TooLarge);
     }
 
     [Fact]
@@ -134,7 +116,7 @@ public sealed class ProductSyncWebhookTests
         var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(Request(file)));
 
         ex.ProductCode.ShouldBe(ProductErrorCodes.OwnerMustDiffer);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
     }
 
     [Fact]
@@ -149,12 +131,12 @@ public sealed class ProductSyncWebhookTests
             await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(Request(bad)));
         }
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
 
         var result = await _sync.ApplyAsync(Request(File("good.product.yaml", ViewFile)));
 
         result.Count(ProductSyncAction.Create).ShouldBe(1);
-        var product = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var product = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         product.Authority.ShouldBe(ProductCreatorAuthority.GitSync);
         product.ManagedBy.ShouldBe("Git");
         product.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
@@ -178,7 +160,7 @@ public sealed class ProductSyncWebhookTests
         var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(request));
 
         ex.FileIndex.ShouldBe(1);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull("the valid file of a rejected commit is not applied");
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull("the valid file of a rejected commit is not applied");
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductSyncRejected && e.Decision == "DENY");
         _h.Audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.ProductSyncApplied);
     }
@@ -193,7 +175,7 @@ public sealed class ProductSyncWebhookTests
 
         await _sync.ApplyAsync(Request(File("p.product.yaml", withEmail + "columns:\n  - name: email\n    class: PiiClearEligible\n    reason: consent of the data subjects documented\n")));
 
-        var column = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Columns.Single(c => c.Name == "email");
+        var column = (await _h.Store.GetProductAsync("sales", "orders_view"))!.Columns.Single(c => c.Name == "email");
         column.Class.ShouldBe(ProductColumnClass.PiiClearEligible);
         column.DeclassifiedBy.ShouldBe(ProductHarness.SyncIdentity.Value);
         column.DeclassificationReason.ShouldNotBeNullOrWhiteSpace();
@@ -216,7 +198,7 @@ public sealed class ProductSyncWebhookTests
         var link = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(Request(File("ok.product.yaml", ViewFile, symlink: true))));
 
         link.Reason.ShouldBe(ProductSyncReasons.Symlink);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
     }
 
     [Fact]
@@ -234,29 +216,29 @@ public sealed class ProductSyncWebhookTests
     public async Task Git_deletion_retires_not_deletes()
     {
         await _sync.ApplyAsync(Request(File("p.product.yaml", ViewFile)));
-        var created = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var created = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
 
         var retireReq = Request() with { Retire = ["sales.orders_view"] };
         var plan = await _sync.PlanAsync(retireReq);
         plan.Applied.ShouldBeFalse();
         plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Retire);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active, "a plan writes nothing");
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active, "a plan writes nothing");
 
         var result = await _sync.ApplyAsync(retireReq with { PlanHash = plan.PlanHash });
 
         result.Count(ProductSyncAction.Retire).ShouldBe(1);
-        var retired = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var retired = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         retired.Status.ShouldBe(DataProductStatus.Retired);
         retired.Id.ShouldBe(created.Id);
-        (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, created.Id)).ShouldNotBeEmpty("the history stays");
+        (await _h.Store.GetProductVersionsAsync(created.Id)).ShouldNotBeEmpty("the history stays");
         _h.Audit.Entries.Last(e => e.EventType == AuditEventTypes.ProductSyncApplied).DetailsJson.ShouldContain("\"retired\":1");
     }
 
     [Fact]
     public async Task Sync_role_refused_on_rest_routes()
     {
-        ProductAuthorityService.ForRestRoute(ProductHarness.SyncIdentity, ProductHarness.Tenant, isDataProductAdmin: true, isDataProductSync: true).ShouldBeNull();
-        ProductAuthorityService.ForRestRoute(ProductHarness.SyncIdentity, ProductHarness.Tenant, isDataProductAdmin: false, isDataProductSync: true).ShouldBeNull();
+        ProductAuthorityService.ForRestRoute(ProductHarness.SyncIdentity, isDataProductAdmin: true, isDataProductSync: true).ShouldBeNull();
+        ProductAuthorityService.ForRestRoute(ProductHarness.SyncIdentity, isDataProductAdmin: false, isDataProductSync: true).ShouldBeNull();
 
         var rest = new ProductSyncRequest(_h.Caller(ProductHarness.Admin, admin: true), "0123456789abcdef", [File("p.product.yaml", ViewFile)]);
         var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(rest));
@@ -279,67 +261,46 @@ public sealed class ProductSyncWebhookTests
     }
 
     [Fact]
-    public async Task Webhook_RejectionAudit_IsThrottledPerTenant()
+    public async Task Webhook_RejectionAudit_IsThrottledPerMinute()
     {
         var body = Body();
         var bad = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
 
         for (var i = 0; i < 5; i++)
         {
-            (await _webhook.HandleAsync(TenantA, body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+            (await _webhook.HandleAsync(body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
         }
 
-        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && e.TenantId == TenantA).ShouldBe(1, "one row per tenant and minute");
-
-        (await _webhook.HandleAsync(TenantB, body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-        _audit.Entries.Count(e => e.TenantId == TenantB && e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(1, "another tenant has its own budget");
+        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(1, "one row per minute");
 
         _time.Advance(TimeSpan.FromSeconds(ProductSyncWebhookService.RejectionAuditWindowSeconds + 1));
         var later = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
-        (await _webhook.HandleAsync(TenantA, body, later)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+        (await _webhook.HandleAsync(body, later)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
 
-        var rows = _audit.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && e.TenantId == TenantA).ToList();
+        var rows = _audit.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ToList();
         rows.Count.ShouldBe(2);
         rows[1].DetailsJson.ShouldContain("\"suppressedPreviousWindow\":4");
     }
 
     [Fact]
-    public async Task Webhook_RejectionAudit_UnknownTenantsShareOneBoundedBucket()
+    public async Task Webhook_RejectionAudit_FloodStaysBoundedToOneRowPerMinute()
     {
         var body = Body();
         var bad = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
 
         for (var i = 0; i < 50; i++)
         {
-            (await _webhook.HandleAsync(new TenantId("attacker-" + i), body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+            (await _webhook.HandleAsync(body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
         }
 
         var rows = _audit.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ToList();
-        rows.Count.ShouldBe(1, "all unknown tenants share one budget per minute");
-        rows[0].TenantId.ShouldBe(TenantId.Platform);
-        rows[0].DetailsJson.ShouldNotContain("attacker");
-    }
-
-    [Fact]
-    public async Task Webhook_RejectionAudit_KnownTenantStillAuditedDuringUnknownFlood()
-    {
-        var body = Body();
-        var bad = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
-
-        for (var i = 0; i < 20; i++)
-        {
-            await _webhook.HandleAsync(new TenantId("attacker-" + i), body, bad);
-        }
-
-        (await _webhook.HandleAsync(TenantA, body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
-
-        _audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected && e.TenantId == TenantA).ShouldBe(1);
+        rows.Count.ShouldBe(1, "all rejections share one budget per minute");
     }
 
     [Fact]
     public async Task Webhook_RejectionAudit_CounterUnavailable_AuditsEveryRejection()
     {
-        var secrets = new FakeSecrets(new Dictionary<string, byte[]> { [ProductSyncWebhookService.SecretRef(TenantA)] = SecretA });
+        var secrets = new FakeSecrets(new Dictionary<string, byte[]> { [ProductSyncWebhookService.SecretRef()] = SecretA });
         var body = Body();
         var bad = new ProductSyncWebhookDelivery(Now(), "d-1", "sha256=" + new string('0', 64));
         var modes = new Func<IDistributedClusterStateProvider?>[]
@@ -355,7 +316,7 @@ public sealed class ProductSyncWebhookTests
             var webhook = new ProductSyncWebhookService(secrets, mode(), audit, _time);
             for (var i = 0; i < 3; i++)
             {
-                (await webhook.HandleAsync(TenantA, body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
+                (await webhook.HandleAsync(body, bad)).ShouldBe(ProductSyncWebhookStatus.Unauthorized);
             }
 
             audit.Entries.Count(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ShouldBe(3, "an unreachable counter never silences the audit");
@@ -384,7 +345,7 @@ public sealed class ProductSyncWebhookTests
     public async Task Webhook_HttpPipeline_WithStrictAuditSchema_AcceptsSignedDeliveries_AndDelegatesSuccessAudit()
     {
         var strictRepo = new StrictAuditLogRepository();
-        var secrets = new FakeSecrets(new Dictionary<string, byte[]> { [ProductSyncWebhookService.SecretRef(TenantA)] = SecretA });
+        var secrets = new FakeSecrets(new Dictionary<string, byte[]> { [ProductSyncWebhookService.SecretRef()] = SecretA });
         var webhook = new ProductSyncWebhookService(
             secrets,
             new InMemoryClusterStateProvider(_time),
@@ -426,17 +387,17 @@ public sealed class ProductSyncWebhookTests
         webhookCtx.Request.Headers["X-Webhook-Signature-256"].ToString().ShouldBe(sig);
 
         // (b) Endpoint handler + ProductSyncWebhookService with strict audit schema (Accepted, Conflict, Unauthorized)
-        var autherisStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(TenantA.Value, autherisCtx, webhook)).StatusCode;
+        var autherisStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(autherisCtx, webhook)).StatusCode;
         autherisStatus.ShouldBe(StatusCodes.Status202Accepted);
 
         var replayCtx = CreateWebhookContext(bodyBytes);
         replayCtx.Request.Headers["X-Autheris-Timestamp"] = ts;
         replayCtx.Request.Headers["X-Autheris-Delivery"] = "deliv-1";
         replayCtx.Request.Headers["X-Autheris-Signature-256"] = sig;
-        var replayStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(TenantA.Value, replayCtx, webhook)).StatusCode;
+        var replayStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(replayCtx, webhook)).StatusCode;
         replayStatus.ShouldBe(StatusCodes.Status409Conflict);
 
-        var webhookStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(TenantA.Value, webhookCtx, webhook)).StatusCode;
+        var webhookStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(webhookCtx, webhook)).StatusCode;
         webhookStatus.ShouldBe(StatusCodes.Status202Accepted);
 
         _time.Advance(TimeSpan.FromSeconds(ProductSyncWebhookService.RejectionAuditWindowSeconds + 1));
@@ -444,16 +405,16 @@ public sealed class ProductSyncWebhookTests
         badSigCtx.Request.Headers["X-Autheris-Timestamp"] = ts;
         badSigCtx.Request.Headers["X-Autheris-Delivery"] = "deliv-bad";
         badSigCtx.Request.Headers["X-Autheris-Signature-256"] = "sha256=" + new string('0', 64);
-        var badSigStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(TenantA.Value, badSigCtx, webhook)).StatusCode;
+        var badSigStatus = ((IStatusCodeHttpResult)await ProductEndpoints.WebhookAsync(badSigCtx, webhook)).StatusCode;
         badSigStatus.ShouldBe(StatusCodes.Status401Unauthorized);
 
         var acceptedEntries = strictRepo.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookReceived).ToList();
         acceptedEntries.Count.ShouldBe(2);
-        acceptedEntries.ShouldAllBe(e => e.TenantId == TenantA && e.Decision == "ALLOW" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
+        acceptedEntries.ShouldAllBe(e => e.Decision == "ALLOW" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
 
         var rejectedEntries = strictRepo.Entries.Where(e => e.EventType == AuditEventTypes.ProductSyncWebhookRejected).ToList();
         rejectedEntries.Count.ShouldBe(2);
-        rejectedEntries.ShouldAllBe(e => e.TenantId == TenantA && e.Decision == "DENY" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
+        rejectedEntries.ShouldAllBe(e => e.Decision == "DENY" && !string.IsNullOrWhiteSpace(e.ActorSid.Value));
 
         // Verify the webhook endpoint delegates success auditing
         var services = new ServiceCollection();
@@ -463,7 +424,7 @@ public sealed class ProductSyncWebhookTests
         routes.MapProductEndpoints();
 
         var endpoint = routes.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
-            .Single(e => e.RoutePattern.RawText == "/api/v1/products/sync/webhook/{tenant}");
+            .Single(e => e.RoutePattern.RawText == "/api/v1/products/sync/webhook");
         var policy = endpoint.Metadata.GetMetadata<AuditPolicy>().ShouldNotBeNull();
         policy.Level.ShouldBe(AuditLevel.Delegated);
         policy.EventType.ShouldBe(AuditEventTypes.ProductSyncWebhookReceived);
@@ -489,11 +450,6 @@ public sealed class ProductSyncWebhookTests
                 throw new InvalidOperationException("null value in column \"actor_sid\" violates not-null constraint");
             }
 
-            if (string.IsNullOrWhiteSpace(entry.TenantId.Value))
-            {
-                throw new InvalidOperationException("null value in column \"tenant_id\" violates not-null constraint");
-            }
-
             Entries.Add(entry);
             return Task.CompletedTask;
         }
@@ -501,7 +457,7 @@ public sealed class ProductSyncWebhookTests
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default)
             => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
             => throw new NotSupportedException();
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -509,7 +465,6 @@ public sealed class ProductSyncWebhookTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default)
             => throw new NotSupportedException();
 

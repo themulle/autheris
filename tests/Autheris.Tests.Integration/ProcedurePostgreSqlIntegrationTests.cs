@@ -21,7 +21,7 @@ using Xunit;
 public sealed class ProcedurePostgreSqlIntegrationTests : IAsyncLifetime
 {
     private const string LoginPassword = "Proc-Login-1";
-    private static readonly ProcedureSecurityContext Caller = new("tenant-a", "S-1-5-21-1", "analytics");
+    private static readonly ProcedureSecurityContext Caller = new("S-1-5-21-1", "analytics");
     // Roles are cluster-wide and the container is shared, so each test instance uses its own login.
     private readonly string _login = "proc_login_" + Guid.NewGuid().ToString("N")[..12];
     private PostgreSqlTestDatabase? _db;
@@ -51,10 +51,10 @@ public sealed class ProcedurePostgreSqlIntegrationTests : IAsyncLifetime
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $@"
 CREATE ROLE {_login} LOGIN PASSWORD '{LoginPassword}';
-CREATE TABLE public.orders (id integer NOT NULL, tenant_id text NOT NULL, total integer NOT NULL);
-INSERT INTO public.orders VALUES (1, 'tenant-a', 10), (2, 'tenant-b', 20), (3, 'tenant-a', 30);
+CREATE TABLE public.orders (id integer NOT NULL, owner_sid text NOT NULL, total integer NOT NULL);
+INSERT INTO public.orders VALUES (1, 'S-1-5-21-1', 10), (2, 'S-1-5-21-2', 20), (3, 'S-1-5-21-1', 30);
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
-CREATE POLICY tenant_policy ON public.orders USING (tenant_id = current_setting('autheris.tenant_id', true));
+CREATE POLICY owner_policy ON public.orders USING (owner_sid = current_setting('autheris.user_sid', true));
 CREATE TABLE public.audit_log (note text);
 GRANT SELECT ON public.orders TO {_login};
 GRANT INSERT, SELECT ON public.audit_log TO {_login};
@@ -98,7 +98,7 @@ GRANT EXECUTE ON FUNCTION public.fn_orders(), public.fn_write() TO {_login};";
 
         var result = await Run("fn_orders", "  - id\n  - total\n");
 
-        result.Rows.Count.ShouldBe(2); // tenant-a only
+        result.Rows.Count.ShouldBe(2); // the caller's rows only (autheris.user_sid)
     }
 
     [Fact]

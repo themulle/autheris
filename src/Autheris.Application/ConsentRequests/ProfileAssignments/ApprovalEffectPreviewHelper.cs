@@ -43,7 +43,7 @@ public static class ApprovalEffectPreviewHelper
                 return null;
             }
 
-            var actorContext = BuildContext(actorSid, request.TenantId, GranteeType.User);
+            var actorContext = BuildContext(actorSid, GranteeType.User);
             var subjectContext = BuildSubjectContext(request);
             var preview = await effectPreview
                 .PreviewAsync(actorContext, subjectContext, requestedItems, ct)
@@ -75,7 +75,7 @@ public static class ApprovalEffectPreviewHelper
             return dtos;
         }
 
-        var groups = new Dictionary<TenantId, List<GrantEffectPreviewBatchEntry>>();
+        var entries = new List<GrantEffectPreviewBatchEntry>();
         foreach (var request in requests)
         {
             if (request is null || !IsPendingStatus(request.Status)) continue;
@@ -83,12 +83,7 @@ public static class ApprovalEffectPreviewHelper
             {
                 var requestedItems = BuildRequestedItems(request);
                 if (requestedItems.Count == 0) continue;
-                if (!groups.TryGetValue(request.TenantId, out var list))
-                {
-                    list = new List<GrantEffectPreviewBatchEntry>();
-                    groups[request.TenantId] = list;
-                }
-                list.Add(new GrantEffectPreviewBatchEntry(request.Id, BuildSubjectContext(request), requestedItems));
+                entries.Add(new GrantEffectPreviewBatchEntry(request.Id, BuildSubjectContext(request), requestedItems));
             }
             catch (OperationCanceledException)
             {
@@ -100,11 +95,11 @@ public static class ApprovalEffectPreviewHelper
             }
         }
 
-        foreach (var (actorTenant, entries) in groups)
+        if (entries.Count > 0)
         {
             try
             {
-                var actorContext = BuildContext(actorSid, actorTenant, GranteeType.User);
+                var actorContext = BuildContext(actorSid, GranteeType.User);
                 var batch = await effectPreview.PreviewBatchAsync(actorContext, entries, ct).ConfigureAwait(false);
                 foreach (var (id, preview) in batch)
                 {
@@ -129,7 +124,7 @@ public static class ApprovalEffectPreviewHelper
         var subjectSid = !string.IsNullOrWhiteSpace(request.RequestedGranteeRef)
             ? new Sid(request.RequestedGranteeRef)
             : request.RequesterSid;
-        return BuildContext(subjectSid, request.TenantId, request.RequestedGranteeType);
+        return BuildContext(subjectSid, request.RequestedGranteeType);
     }
 
     private static ApprovalEffectPreviewDto ToDto(GrantEffectPreviewResult preview)
@@ -203,7 +198,7 @@ public static class ApprovalEffectPreviewHelper
         ];
     }
 
-    private static SecurityPrincipalContext BuildContext(Sid sid, TenantId tenantId, GranteeType granteeType)
+    private static SecurityPrincipalContext BuildContext(Sid sid, GranteeType granteeType)
     {
         var groupSids = granteeType == GranteeType.Group
             ? new HashSet<Sid> { sid }
@@ -212,10 +207,8 @@ public static class ApprovalEffectPreviewHelper
         return new SecurityPrincipalContext
         {
             UserSid = sid,
-            ResolvedTenant = tenantId,
             GroupSids = groupSids,
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "InternalPreview",
             IsAuthenticated = true
         };

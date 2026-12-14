@@ -58,7 +58,6 @@ public sealed partial class EgressProtectionTests
             var claims = new List<Claim>
             {
                 new(ClaimTypes.PrimarySid, sid),
-                new("tenant_id", Tenant.Value),
                 new("autheris:realm", realmId),
                 new("autheris:realm_kind", realmKind, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
             };
@@ -92,7 +91,6 @@ public sealed partial class EgressProtectionTests
         var orders = new TableMetadata
         {
             Identifier = TableId,
-            TenantColumnName = "tenant_id",
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -113,12 +111,11 @@ public sealed partial class EgressProtectionTests
 
         var tableIdentity = new TableIdentity("dbo", "orders");
         var catalog = new InMemoryTableCatalog(
-            [new TableCatalogEntry(tableIdentity, [new CatalogColumn("id", "int"), new CatalogColumn("tenant_id", "varchar")], "tenant_id")],
+            [new TableCatalogEntry(tableIdentity, [new CatalogColumn("id", "int"), new CatalogColumn("tenant_id", "varchar")])],
             "dbo");
 
         var gatewayOpts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sales" },
             DataSources = new SqlDataSourceOptions
             {
@@ -151,12 +148,12 @@ public sealed partial class EgressProtectionTests
             accessDecisionPoint: pdp);
 
         var p1 = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P1"), new Claim("tenant_id", Tenant.Value), new Claim("autheris:realm", "realm-1")], "Bearer")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P1"), new Claim("autheris:realm", "realm-1")], "Bearer")));
         var p2 = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P2"), new Claim("tenant_id", Tenant.Value), new Claim("autheris:realm", "realm-2")], "Bearer")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-P2"), new Claim("autheris:realm", "realm-2")], "Bearer")));
 
-        await rewriter.CompileAsync("SELECT id FROM dbo.orders", p1, Tenant, CancellationToken.None);
-        await rewriter.CompileAsync("SELECT id FROM dbo.orders", p2, Tenant, CancellationToken.None);
+        await rewriter.CompileAsync("SELECT id FROM dbo.orders", p1, CancellationToken.None);
+        await rewriter.CompileAsync("SELECT id FROM dbo.orders", p2, CancellationToken.None);
 
         spyEngine.CapturedRequests.Count.ShouldBe(2);
         var rewriterKey1 = spyEngine.CapturedRequests[0].Policy.PrincipalCacheKey;
@@ -174,8 +171,8 @@ public sealed partial class EgressProtectionTests
         var sharedDecision = TableAccessDecision.Allowed(TableId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
             .WithAdditionalRowPolicy(policyPredicate);
 
-        await treeBuilder.BuildAsync(new ResolvedTableAccess(orders, sharedDecision, Tenant, new Sid("S-1-5-21-P1"), p1), "sales", DatabaseDialect.PostgreSql, CancellationToken.None);
-        await treeBuilder.BuildAsync(new ResolvedTableAccess(orders, sharedDecision, Tenant, new Sid("S-1-5-21-P2"), p2), "sales", DatabaseDialect.PostgreSql, CancellationToken.None);
+        await treeBuilder.BuildAsync(new ResolvedTableAccess(orders, sharedDecision, new Sid("S-1-5-21-P1"), p1), "sales", DatabaseDialect.PostgreSql, CancellationToken.None);
+        await treeBuilder.BuildAsync(new ResolvedTableAccess(orders, sharedDecision, new Sid("S-1-5-21-P2"), p2), "sales", DatabaseDialect.PostgreSql, CancellationToken.None);
 
         treeSpy.CapturedRequests.Count.ShouldBe(2);
         treeSpy.CapturedRequests[0].Policy.PrincipalCacheKey.ShouldBe(rewriterKey1);
@@ -196,7 +193,6 @@ public sealed partial class EgressProtectionTests
             await consents.CreateConsentAsync(new Consent
             {
                 Id = Guid.NewGuid(),
-                TenantId = Tenant,
                 GranteeType = GranteeType.User,
                 GranteeSid = CallerSid,
                 TableIdentifier = TableId,
@@ -222,23 +218,23 @@ public sealed partial class EgressProtectionTests
             var manager = new AsyncQueryJobManager(audit, options: gatewayOptions, epochProvider: epochProvider);
             var user = CallerPrincipal();
 
-            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"), user, Tenant);
-            var tenantDir = Path.Combine(tempDir, Tenant.Value);
+            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"), user);
+            var tenantDir = Path.Combine(tempDir);
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
             manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = DateTimeOffset.UtcNow, ResultFilePath = filePath });
 
-            await using (var okStream = await manager.GetJobResultStreamAsync(job.JobId, Tenant, user, pdp, tables))
+            await using (var okStream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables))
             {
                 okStream.ShouldNotBeNull();
             }
 
             epochStore.Epoch = 2;
-            epochProvider.InvalidateTenant(Tenant.Value);
+            epochProvider.InvalidateAll();
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                manager.GetJobResultStreamAsync(job.JobId, Tenant, user, pdp, tables));
-            (await audit.GetAuditLogEntriesAsync(tenantId: Tenant))
+                manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables));
+            (await audit.GetAuditLogEntriesAsync())
                 .ShouldContain(a => a.EventType == AuditEventTypes.AsyncJobDownloaded && a.Decision == "DENY");
         }
         finally
@@ -260,7 +256,6 @@ public sealed partial class EgressProtectionTests
             var grant = new Consent
             {
                 Id = Guid.NewGuid(),
-                TenantId = Tenant,
                 GranteeType = GranteeType.User,
                 GranteeSid = CallerSid,
                 TableIdentifier = TableId,
@@ -291,29 +286,29 @@ public sealed partial class EgressProtectionTests
                 accessPolicySettings: new StubPolicyProvider());
 
             var user = CallerPrincipal();
-            var job = await nodeA.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"), user, Tenant);
-            var tenantDir = Path.Combine(tempDir, Tenant.Value);
+            var job = await nodeA.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM sales.dbo.orders", Format: "json"), user);
+            var tenantDir = Path.Combine(tempDir);
             Directory.CreateDirectory(tenantDir);
             var filePath = Path.Combine(tenantDir, $"{job.JobId}.json");
             await File.WriteAllTextAsync(filePath, "[{\"id\":1}]");
             await nodeA.TryTransitionAsync(job with { State = AsyncJobState.Completed, CompletedAt = time.GetUtcNow(), ResultFilePath = filePath }, CancellationToken.None);
 
-            await using (var s = await nodeB.GetJobResultStreamAsync(job.JobId, Tenant, user, pdp, tables))
+            await using (var s = await nodeB.GetJobResultStreamAsync(job.JobId, user, pdp, tables))
             {
                 s.ShouldNotBeNull();
             }
 
             await consents.RevokeConsentAsync(grant.Id, CallerSid, "Revoked", ConsentRevocationAuthority.FromPrincipal(user));
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                nodeB.GetJobResultStreamAsync(job.JobId, Tenant, user, pdp, tables));
+                nodeB.GetJobResultStreamAsync(job.JobId, user, pdp, tables));
 
-            var tablelessJob = await nodeA.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Format: "json"), user, Tenant);
+            var tablelessJob = await nodeA.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Format: "json"), user);
             var tablelessPath = Path.Combine(tenantDir, $"{tablelessJob.JobId}.json");
             await File.WriteAllTextAsync(tablelessPath, "[{}]");
             await nodeA.TryTransitionAsync(tablelessJob with { State = AsyncJobState.Completed, CompletedAt = time.GetUtcNow(), ResultFilePath = tablelessPath }, CancellationToken.None);
 
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                nodeB.GetJobResultStreamAsync(tablelessJob.JobId, Tenant, user, pdp, tables));
+                nodeB.GetJobResultStreamAsync(tablelessJob.JobId, user, pdp, tables));
         }
         finally
         {
@@ -328,7 +323,7 @@ public sealed partial class EgressProtectionTests
         await tables.UpsertTableMetadataAsync(MakeOrdersTable());
         var consents = new FakeConsentRepository();
         var protectionProvider = new MutableProtectionProvider(Protection(ProtectionClass.Public));
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = Tenant.Value } });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
 
         var pdp = new AccessDecisionPoint(
             gatewayOptions,
@@ -353,7 +348,6 @@ public sealed partial class EgressProtectionTests
         [
             new Claim(ClaimTypes.PrimarySid, CallerSid.Value),
             new Claim(ClaimTypes.NameIdentifier, CallerSid.Value),
-            new Claim("tenant_id", Tenant.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer")));
 
@@ -364,21 +358,21 @@ public sealed partial class EgressProtectionTests
         var syncLock = new Lock();
 
         epochStore.Epoch = 2;
-        epochProvider.InvalidateTenant(Tenant.Value);
-        await Subscription.PollEpochChangeAsync(activeCts, epochProvider, Tenant, services, adminPrincipal, tableId: null, lastEpoch, syncLock, NullLogger.Instance);
+        epochProvider.InvalidateAll();
+        await Subscription.PollEpochChangeAsync(activeCts, epochProvider, services, adminPrincipal, tableId: null, lastEpoch, syncLock, NullLogger.Instance);
         activeCts.IsCancellationRequested.ShouldBeFalse();
 
         protectionProvider.Current = Protection(ProtectionClass.Confidential);
         epochStore.Epoch = 3;
-        epochProvider.InvalidateTenant(Tenant.Value);
-        await Subscription.PollEpochChangeAsync(activeCts, epochProvider, Tenant, services, adminPrincipal, tableId: null, lastEpoch, syncLock, NullLogger.Instance);
+        epochProvider.InvalidateAll();
+        await Subscription.PollEpochChangeAsync(activeCts, epochProvider, services, adminPrincipal, tableId: null, lastEpoch, syncLock, NullLogger.Instance);
         activeCts.IsCancellationRequested.ShouldBeTrue();
 
         protectionProvider.Current = Protection(ProtectionClass.Public);
         using var nonAdminCts = new CancellationTokenSource();
         epochStore.Epoch = 4;
-        epochProvider.InvalidateTenant(Tenant.Value);
-        await Subscription.PollEpochChangeAsync(nonAdminCts, epochProvider, Tenant, services, CallerPrincipal(), tableId: null, new[] { 3L }, new Lock(), NullLogger.Instance);
+        epochProvider.InvalidateAll();
+        await Subscription.PollEpochChangeAsync(nonAdminCts, epochProvider, services, CallerPrincipal(), tableId: null, new[] { 3L }, new Lock(), NullLogger.Instance);
         nonAdminCts.IsCancellationRequested.ShouldBeTrue();
     }
 
@@ -390,7 +384,6 @@ public sealed partial class EgressProtectionTests
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, CallerSid.Value),
-            new Claim("tenant_id", Tenant.Value),
             new Claim("exp", time.GetUtcNow().AddHours(2).ToUnixTimeSeconds().ToString()),
             GroupResolutionClaims.CreateExpiresAt(groupExpiry)
         ], "Bearer")));
@@ -398,7 +391,6 @@ public sealed partial class EgressProtectionTests
         var resolver = new StubTableAccessResolver((p, table) => new ResolvedTableAccess(
             new TableMetadata { Identifier = table },
             TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-            Tenant,
             CallerSid,
             p!));
 
@@ -415,7 +407,6 @@ public sealed partial class EgressProtectionTests
 
         await using var enumerator = new Subscription().SubscribeToTableEventsAsync(
             "orders",
-            null,
             new IdleCdcChannel(),
             new NoopStreamRlsEnforcer(),
             services,

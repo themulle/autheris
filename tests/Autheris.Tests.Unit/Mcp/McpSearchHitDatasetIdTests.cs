@@ -42,10 +42,7 @@ public sealed class McpSearchHitDatasetIdTests
 
     private readonly ITableMetadataRepository _metadata = Substitute.For<ITableMetadataRepository>();
     private readonly IConsentRepository _consents = new InMemoryConsentRepository();
-    private readonly GatewayOptions _options = new()
-    {
-        Catalog = new DataCatalogOptions { SharedTables = ["fleet.live.telematic_unit", "fleet.archive.telematic_unit", "fleet.live.crane"] }
-    };
+    private readonly GatewayOptions _options = new();
 
     public McpSearchHitDatasetIdTests()
     {
@@ -65,11 +62,11 @@ public sealed class McpSearchHitDatasetIdTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "crane_id", DataType = "int" }]
     };
 
-    private static readonly McpSessionContext Session = new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["GovernanceAdmin"]);
+    private static readonly McpSessionContext Session = new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["GovernanceAdmin"]);
 
     private static ClaimsPrincipal User() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
             "MCP"));
 
     private McpToolExecutionHandler Handler(ICatalogDiscoveryService discovery) => new(

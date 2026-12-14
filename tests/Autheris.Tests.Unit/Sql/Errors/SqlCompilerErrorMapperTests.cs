@@ -57,7 +57,6 @@ public sealed partial class SqlCompilerErrorMapperTests
         { "table-denied", () => SqlDataSourceResolver.TableDenied(Target("secret_table")), 403, "SQL_POLICY_DENIED", null },
         { "policy-violation", () => new WebSqlPolicyException(HostileMarker), 403, "SQL_POLICY_VIOLATION", null },
         { "other-security", () => new SecurityException(HostileMarker), 403, "SQL_POLICY_VIOLATION", null },
-        { "tenant-collision", () => new GatewaySecurityException(HostileMarker, "TENANT_ID_COLLISION"), 403, "TENANT_ID_COLLISION", null },
         { "check-option", () => new DmlCheckOptionViolationException(TargetSqlDialect.PostgreSql), 403, "DML_CHECK_OPTION_VIOLATION", null },
         { "constraint", () => new DmlConstraintViolationException(DmlConstraintKind.Unique, TargetSqlDialect.PostgreSql), 409, "DML_CONSTRAINT_VIOLATION", null },
         { "affected-rows", () => new GovernedSqlException(GovernedSqlErrorCodes.AffectedRowsLimit, TargetSqlDialect.PostgreSql), 422, "DML_AFFECTED_ROWS_LIMIT", null },

@@ -42,7 +42,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
             claims.Add(new Claim("role", role));
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     private static QueryAnalysisService CreateService()
@@ -71,7 +71,6 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -132,7 +131,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
     public async Task Service_AdminCallerSimulatingItsOwnSid_HasNoAdminSemantics()
     {
         var admin = CreatePrincipal("admin-1", "GovernanceAdmin");
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("admin-1", ["GovernanceAdmin"], DefaultTenantCaller.Claim.Value);
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("admin-1", ["GovernanceAdmin"]);
 
         var result = await CreateService().AnalyzeQueriesAsync(Queries, admin, target);
 
@@ -157,7 +156,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
 
         QueryAnalysisService.IsAdminPrincipal(target).ShouldBeFalse();
         QueryAnalysisService.HasSimulatePrivilege(target).ShouldBeFalse();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(target).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(target).ShouldBeFalse();
         target.GetUserRoles().ShouldContain("Reader");
         target.GetUserRoles().Count.ShouldBe(1);
     }
@@ -224,7 +223,7 @@ public sealed class QueryAnalysisSimulationPrivilegeTests
 
         captured.ShouldNotBeNull();
         QueryAnalysisService.IsAdminPrincipal(captured).ShouldBeFalse();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(captured).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(captured).ShouldBeFalse();
         captured.IsInRole("Reader").ShouldBeTrue();
     }
 

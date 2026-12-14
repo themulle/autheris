@@ -10,12 +10,11 @@ namespace Autheris.Tests.Unit.TestDoubles;
 internal sealed class StubAccessPlanningService : IAccessPlanningService
 {
     public Func<string, string, string, Task<AdminConfirmPlanResult>>? OnConfirmPlan { get; init; }
-    public Func<AdminApplyAccessRequest, string, TenantId, ClaimsPrincipal?, Task<AdminApplyAccessResult>>? OnApplyAccess { get; init; }
+    public Func<AdminApplyAccessRequest, string, ClaimsPrincipal?, Task<AdminApplyAccessResult>>? OnApplyAccess { get; init; }
 
     public Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        string? tenantId = null,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default)
         => throw new NotSupportedException();
@@ -30,17 +29,15 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
     public Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        TenantId tenantId,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default)
-        => OnApplyAccess is not null ? OnApplyAccess(request, adminSid, tenantId, caller) : throw new NotSupportedException();
+        => OnApplyAccess is not null ? OnApplyAccess(request, adminSid, caller) : throw new NotSupportedException();
 
     public Task<AdminPlanAccessResult> PlanAdminOperationAsync(
         string operation,
         string target,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default)
         => throw new NotSupportedException();
 
@@ -49,15 +46,12 @@ internal sealed class StubAccessPlanningService : IAccessPlanningService
         string operation,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default)
         => throw new NotSupportedException();
 
     public Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        string? tenantId = null,
-        bool isClusterAdmin = false,
         CancellationToken ct = default)
         => throw new NotSupportedException();
 

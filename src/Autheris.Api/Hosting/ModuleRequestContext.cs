@@ -19,15 +19,13 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 public sealed class ModuleRequestContext : IModuleRequestContext
 {
-    public TenantId GetRequestTenant(HttpContext context) => EndpointSecurity.GetRequestTenant(context);
-
     public SecurityPrincipalContext GetSecurityContext(HttpContext context) => EndpointSecurity.GetSecurityContext(context);
 
     public string? GetCallerIdentity(HttpContext context) => EndpointSecurity.GetCallerIdentity(context);
 
-    public bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsCanonicalClusterAdmin(principal);
+    public bool IsGatewayAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
 
-    public bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGlobalGovernanceAdmin(principal);
+    public bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal) => EndpointSecurity.IsGatewayAdmin(principal);
 
     public IResult? TryApplyBodyLimit(HttpRequest request, long maxBytes, string tooLargeMessage) =>
         EndpointSecurity.TryApplyBodyLimit(request, maxBytes, tooLargeMessage);

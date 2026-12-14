@@ -31,7 +31,7 @@ public sealed class ScimStoreRoleProvider : IRoleProvider
         try
         {
             var effective = await _repository.GetEffectiveGroupSidsForUserAsync(
-                identity.TenantId, realm.Id, identity.UserKey, maxDepth: 16, ct: cancellationToken).ConfigureAwait(false);
+realm.Id, identity.UserKey, maxDepth: 16, ct: cancellationToken).ConfigureAwait(false);
 
             if (effective.MaxDepthExceeded || effective.HasNonCanonicalSid
                 || !TryProjectRealmBoundGroupSids(effective, realm, out var groupSet))

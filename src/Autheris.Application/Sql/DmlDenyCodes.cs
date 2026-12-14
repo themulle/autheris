@@ -41,9 +41,6 @@ public static class DmlDenyCodes
     /// <summary>A table the statement reads (not the target) is denied; <c>policyReason</c> holds the decision code.</summary>
     public const string ReadDenied = "READ_DENIED";
 
-    /// <summary>The target has no tenant column and is not listed in <c>DataSources:TenantColumnExemptTables</c> (exact <c>schema.table</c>).</summary>
-    public const string TenantColumnMissing = "TENANT_COLUMN_MISSING";
-
     /// <summary>A row policy reads the target table.</summary>
     public const string TargetReadByRowPolicy = "TARGET_READ_BY_ROW_POLICY";
 
@@ -71,7 +68,7 @@ public static class DmlDenyCodes
     /// <summary>The table is referenced with differing spellings or is catalogued twice.</summary>
     public const string TableNameConflict = "TABLE_NAME_CONFLICT";
 
-    /// <summary>The requested data source is not in the global or tenant WebSQL allowlist.</summary>
+    /// <summary>The requested data source is not in the WebSQL allowlist.</summary>
     public const string DataSourceNotAllowed = "DATA_SOURCE_NOT_ALLOWED";
 
     /// <summary>The effective data source does not resolve to a connection (<c>WebSql:DataSourceMappings</c>).</summary>
@@ -122,10 +119,8 @@ public static class DmlDenyCodes
         ["MERGE INSERT into a table with a row-level policy is not permitted."] = "merge_not_supported",
         ["MERGE is not supported for governed writes."] = "merge_not_supported",
         ["MERGE is only supported by the governed compiler."] = "merge_not_supported",
-        ["The INSERT source shape cannot be verified against the tenant check option."] = "insert_source_shape",
+        ["The INSERT source shape cannot be verified."] = "insert_source_shape",
         ["The number of inserted values does not match the column list."] = "insert_value_count",
-        ["The tenant column must be explicitly specified in an INSERT statement."] = "tenant_column_required",
-        ["The tenant column must not be modified by an UPDATE statement."] = "tenant_column_assigned",
         ["A client parameter value could not be resolved for pre-execution row verification."] = "pre_execution_check",
         ["A policy column value could not be resolved for pre-execution row verification."] = "pre_execution_check",
         ["A policy parameter value could not be resolved for pre-execution row verification."] = "pre_execution_check",
@@ -165,13 +160,6 @@ public static class DmlDenyCodes
         if (CompileRules.TryGetValue(message, out var rule))
         {
             return rule;
-        }
-
-        // the two tenant-literal rules name the operation (INSERT/UPDATE) only
-        if (message.StartsWith("The tenant column in ", StringComparison.Ordinal) ||
-            message.StartsWith("The tenant column value in ", StringComparison.Ordinal))
-        {
-            return "tenant_value_mismatch";
         }
 
         return "unclassified";

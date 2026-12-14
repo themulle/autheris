@@ -20,11 +20,10 @@ namespace Autheris.Tests.Unit.Masking;
 /// <summary>SQLA-03: the master HMAC key is resolved under a lock and a failed resolve is retried after a back-off.</summary>
 public sealed class SqlaHmacKeyResolutionTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly byte[] MasterKey = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
 
     private static MaskSpec Spec(SqlDataMaskingProvider provider) =>
-        provider.GetMaskSpec(new MaskingRule { RuleType = "HMAC" }, "col", "varchar", DatabaseDialect.PostgreSql, Tenant);
+        provider.GetMaskSpec(new MaskingRule { RuleType = "HMAC" }, "col", "varchar", DatabaseDialect.PostgreSql);
 
     [Fact]
     public async Task ConcurrentColdStart_AllCallersGetTheHmacSpec()

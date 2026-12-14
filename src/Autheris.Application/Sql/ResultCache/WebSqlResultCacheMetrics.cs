@@ -10,7 +10,7 @@ using Autheris.Domain.Diagnostics;
 
 /// <summary>
 /// Instruments of the WebSQL result cache. Labels are limited to the configured logical source and fixed outcome and reason codes;
-/// SQL, user ids, tenants and key hashes never appear.
+/// SQL, user ids and key hashes never appear.
 /// </summary>
 public static class WebSqlResultCacheMetrics
 {

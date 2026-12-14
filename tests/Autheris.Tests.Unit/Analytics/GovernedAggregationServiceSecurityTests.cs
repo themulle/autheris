@@ -282,7 +282,7 @@ public sealed class GovernedAggregationServiceSecurityTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -290,7 +290,6 @@ public sealed class GovernedAggregationServiceSecurityTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
@@ -302,13 +301,13 @@ public sealed class GovernedAggregationServiceSecurityTests
     private sealed class RecordingSqlService(List<GovernedSqlQueryRequest> requests, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) : IGovernedSqlExecutionService
     {
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             requests.Add(request);
             return Task.FromResult(new GovernedSqlResult("select", [], rows, rows.Count, 1));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static (GovernedAggregationService Service, List<GovernedSqlQueryRequest> Requests) CreateProductService(

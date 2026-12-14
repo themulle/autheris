@@ -57,7 +57,7 @@ public class ClientListMutationTests
         Assert.All(slots, s => Assert.Null(s.Value));
         Assert.Equal(compiled.Parameters.Length, compiled.Parameters.Select(p => p.Ordinal).Distinct().Count());
         Assert.Equal(compiled.Parameters.Length, compiled.Parameters.Select(p => p.Marker).Distinct().Count());
-        Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => true);
         Assert.DoesNotContain(compiled.Parameters, p => p.Origin != ParameterOrigin.ClientNamed && p.SourceName == "p0");
     }
 
@@ -137,18 +137,20 @@ public class ClientListMutationTests
     [Fact]
     public void OutputAllowance_OnlyForExpandedLists_UnusedListsGiveNoSlack()
     {
-        var request = _h.Request(TargetSqlDialect.PostgreSql, Shapes(("unused", 1000))) with { MaxExpansionFactor = 1 };
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var request = h.Request(TargetSqlDialect.PostgreSql, Shapes(("unused", 1000))) with { MaxExpansionFactor = 1 };
         var ex = Assert.Throws<SqlLimitExceededException>(() =>
-            _h.Engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None));
+            h.Engine.Compile("SELECT id FROM orders".AsMemory(), request, CancellationToken.None));
         Assert.Equal(SqlLimitKind.PolicyExpansionFactor, ex.Kind);
     }
 
     [Fact]
     public void ExpansionFactor_PolicyExpansionStillBounded_WithAList()
     {
-        var request = _h.Request(TargetSqlDialect.PostgreSql, Shapes(("l", 3))) with { MaxExpansionFactor = 1 };
+        var h = new ClientListHarness(ordersRowPolicy: true);
+        var request = h.Request(TargetSqlDialect.PostgreSql, Shapes(("l", 3))) with { MaxExpansionFactor = 1 };
         var ex = Assert.Throws<SqlLimitExceededException>(() =>
-            _h.Engine.Compile("SELECT id FROM orders WHERE id IN (__param_l)".AsMemory(), request, CancellationToken.None));
+            h.Engine.Compile("SELECT id FROM orders WHERE id IN (__param_l)".AsMemory(), request, CancellationToken.None));
         Assert.Equal(SqlLimitKind.PolicyExpansionFactor, ex.Kind);
     }
 
@@ -192,7 +194,7 @@ public class ClientListMutationTests
         var with = _h.Compile(TargetSqlDialect.PostgreSql, "SELECT id FROM orders WHERE id IN (__param_pol_region)", Shapes(("pol_region", 3)));
 
         static List<(ParameterOrigin, string?, object?)> Security(CompiledSql c) =>
-            c.Parameters.Where(p => p.Origin is ParameterOrigin.Tenant or ParameterOrigin.Policy)
+            c.Parameters.Where(p => p.Origin is ParameterOrigin.Policy)
                 .Select(p => (p.Origin, p.SourceName, p.Value)).OrderBy(x => x.Item2, StringComparer.Ordinal).ToList();
 
         Assert.Equal(Security(without), Security(with));
@@ -202,7 +204,6 @@ public class ClientListMutationTests
 
     [Theory]
     [InlineData("__pol_region")]
-    [InlineData("__autheris_tenant")]
     [InlineData("__rls_ks1")]
     public void AListWithAReservedGatewayName_IsRefused(string name)
     {

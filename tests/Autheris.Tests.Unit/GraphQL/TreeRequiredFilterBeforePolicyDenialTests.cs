@@ -32,7 +32,7 @@ public sealed class TreeRequiredFilterBeforePolicyDenialTests
         var plain = SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId);
         var meta = plain with { Table = plain.Table with { RequiredFilterColumns = ["amount"] } };
         var access = SecuredTreeHarness.Resolved(
-            meta, SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()), "t1");
+            meta, SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
         var resolver = Substitute.For<ITableAccessResolver>();
         resolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal?>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(),
                 Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
@@ -60,7 +60,7 @@ public sealed class TreeRequiredFilterBeforePolicyDenialTests
         var root = new TreeQueryNode(SecuredTreeHarness.OrdersId, ["id"]) { Limit = 10 };
 
         var ex = await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(
-            () => service.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, Guid.NewGuid().ToString("N")));
+            () => service.ExecuteAsync(new ClaimsPrincipal(new ClaimsIdentity()), root, null, Guid.NewGuid().ToString("N")));
 
         ex.Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.RequiredFilterColumnMissing);
     }
@@ -77,7 +77,7 @@ public sealed class TreeRequiredFilterBeforePolicyDenialTests
         };
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(
-            () => service.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, Guid.NewGuid().ToString("N")));
+            () => service.ExecuteAsync(new ClaimsPrincipal(new ClaimsIdentity()), root, null, Guid.NewGuid().ToString("N")));
 
         ex.Message.ShouldBe("The row policy of this table is not supported in tree queries.");
     }

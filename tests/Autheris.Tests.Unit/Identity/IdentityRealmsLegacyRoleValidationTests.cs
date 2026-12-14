@@ -25,8 +25,6 @@ public sealed class IdentityRealmsLegacyRoleValidationTests
     [InlineData("SchemaAdmin", IdentityRealmKind.EntraWorkforce, RealmGroupSource.Resolver)]
     [InlineData("SchemaAdmin", IdentityRealmKind.GenericOidc, RealmGroupSource.Token)]
     [InlineData("SecurityAdmin", IdentityRealmKind.GenericOidc, RealmGroupSource.None)]
-    [InlineData("GatewayAdmin", IdentityRealmKind.GenericOidc, RealmGroupSource.None)]
-    [InlineData("PlatformAdmin", IdentityRealmKind.GenericOidc, RealmGroupSource.None)]
     [InlineData("PrivacyAdmin", IdentityRealmKind.GenericOidc, RealmGroupSource.None)]
     [InlineData("DataProtectionOfficer", IdentityRealmKind.GenericOidc, RealmGroupSource.None)]
     [InlineData("AiAgent", IdentityRealmKind.GenericOidc, RealmGroupSource.None)]
@@ -48,7 +46,6 @@ public sealed class IdentityRealmsLegacyRoleValidationTests
                 ["realm-1"] = new IdentityRealmConfigOptions
                 {
                     Kind = kind,
-                    FixedTenantId = "tenant-a",
                     GroupSource = groupSource,
                     Issuers = ["https://idp.example.com/"],
                     AllowedGatewayRoles = [invalidRole],
@@ -85,10 +82,9 @@ public sealed class IdentityRealmsLegacyRoleValidationTests
                 ["realm-1"] = new IdentityRealmConfigOptions
                 {
                     Kind = IdentityRealmKind.GenericOidc,
-                    FixedTenantId = "tenant-a",
                     GroupSource = RealmGroupSource.None,
                     Issuers = ["https://idp.example.com/"],
-                    AllowedGatewayRoles = ["Consumer", "SecurityAuditor", "GovernanceAdmin"],
+                    AllowedGatewayRoles = ["Consumer", "SecurityAuditor", "GovernanceAdmin", "GatewayAdmin", "PlatformAdmin"],
                 },
             },
         };
@@ -96,7 +92,7 @@ public sealed class IdentityRealmsLegacyRoleValidationTests
         Validator.Validate(null, options).Succeeded.ShouldBeTrue();
 
         var provider = new StaticMappingRoleProvider();
-        provider.AddMapping("user-1", roles: ["Consumer", "tenant-a:GovernanceAdmin"]);
+        provider.AddMapping("user-1", roles: ["Consumer", "GovernanceAdmin"]);
     }
 
     [Theory]
@@ -115,7 +111,6 @@ public sealed class IdentityRealmsLegacyRoleValidationTests
                 ["realm-subject"] = new IdentityRealmConfigOptions
                 {
                     Kind = IdentityRealmKind.GenericOidc,
-                    FixedTenantId = "tenant-a",
                     GroupSource = RealmGroupSource.None,
                     Issuers = ["https://idp.example.com/"],
                     AllowedGatewayRoles = ["Consumer"],
@@ -146,7 +141,6 @@ public sealed class IdentityRealmsLegacyRoleValidationTests
                 ["realm-token"] = new IdentityRealmConfigOptions
                 {
                     Kind = IdentityRealmKind.GenericOidc,
-                    FixedTenantId = "tenant-a",
                     GroupSource = RealmGroupSource.Token,
                     Issuers = ["https://idp.example.com/"],
                     AllowedGatewayRoles = ["1", "DataOwner", "SecurityAuditor"],

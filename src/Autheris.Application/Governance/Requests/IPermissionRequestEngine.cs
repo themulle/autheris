@@ -4,7 +4,6 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 namespace Autheris.Application.Governance.Requests;
 
@@ -18,7 +17,6 @@ public interface IPermissionRequestEngine
 
     Task<PermissionSubmitResult> SubmitBundleAsync(
         ClaimsPrincipal caller,
-        TenantId tenantId,
         IReadOnlyList<PermissionRequestSubmission> items,
         SecurityPrincipalContext? callerContext = null,
         CancellationToken ct = default);

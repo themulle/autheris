@@ -78,7 +78,6 @@ internal static partial class SemanticResultCacheCodec
         GatewayOptions gatewayOptions,
         AnalyticsOptions analyticsOptions,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         MetricQueryRequest request,
         DbtSemanticModel anchorModel,
         IReadOnlyList<DbtSemanticModel> allInvolvedModels,
@@ -189,7 +188,6 @@ internal static partial class SemanticResultCacheCodec
             selectedMetricViews,
             analyticsOptions,
             principal,
-            tenantId,
             participation,
             request,
             anchorModel,
@@ -319,7 +317,6 @@ internal static partial class SemanticResultCacheCodec
         IReadOnlyList<(MetricViewCandidate Candidate, string LogicalSource, string ConnectionKey, DataSourceConnectionOptions Options)> selectedMetricViews,
         AnalyticsOptions analyticsOptions,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         WebSqlResultCacheRequest participation,
         MetricQueryRequest request,
         DbtSemanticModel anchorModel,
@@ -344,7 +341,6 @@ internal static partial class SemanticResultCacheCodec
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var writer = new KeyWriter(hash);
             writer.Str(KeyVersion);
-            writer.Str(tenantId.Value);
             writer.Str(userSid);
             writer.Str(principalKey);
             writer.Str(participation.Format);
@@ -542,7 +538,6 @@ internal static partial class SemanticResultCacheCodec
 
             key = new WebSqlResultCacheKey(
                 Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(),
-                tenantId,
                 userSid,
                 accessedTables);
             return true;
@@ -699,7 +694,6 @@ internal static partial class SemanticResultCacheCodec
             writer.Int(sortedBindings.Count);
             foreach (var binding in sortedBindings)
             {
-                writer.Str(binding.Key.TenantId.Value);
                 writer.Str(binding.Key.FilterId.ToString("N"));
                 writer.Str(binding.Key.FilterDefinitionHash);
                 writer.Str(binding.Key.BindingHash);

@@ -29,7 +29,7 @@ public sealed class TypeSafeMaskingExpressionTests
             .Returns(Task.FromResult<TableMetadata?>(tableMeta));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<System.DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<System.DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -101,7 +101,7 @@ public sealed class TypeSafeMaskingExpressionTests
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1")], "Test")));
 
-        var compiled = await service.CompileAsync("SELECT id, secret_val FROM test_items", user, new TenantId("tenant_a"));
+        var compiled = await service.CompileAsync("SELECT id, secret_val FROM test_items", user);
 
         if (expectedMask == "'***'")
         {

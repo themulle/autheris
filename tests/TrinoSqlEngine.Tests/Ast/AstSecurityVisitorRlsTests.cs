@@ -33,6 +33,15 @@ public sealed class AstSecurityVisitorRlsTests
         return parser.Parse(text, context.Build());
     }
 
+    /// <summary>Orders and entitlements carry an owner row policy ("TenantId = 'acme'"); lookup has none.</summary>
+    private static ProbeEnv OwnerSecured(TargetSqlDialect dialect)
+    {
+        var env = new ProbeEnv(dialect);
+        env.ColumnPolicy(Orders, "TenantId", "acme");
+        env.ColumnPolicy(Entitlements, "TenantId", "acme");
+        return env;
+    }
+
     private static ProbeEnv WithPolicy(TargetSqlDialect dialect, string policy)
     {
         var env = new ProbeEnv(dialect);
@@ -43,12 +52,12 @@ public sealed class AstSecurityVisitorRlsTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Rls_SingleTable_InjectsTheTenantPredicate_WithABoundValue(TargetSqlDialect dialect)
+    public void Rls_SingleTable_InjectsThePolicyPredicate_WithABoundValue(TargetSqlDialect dialect)
     {
-        var compiled = new ProbeEnv(dialect).Compile("SELECT id FROM orders");
+        var compiled = OwnerSecured(dialect).Compile("SELECT id FROM orders");
 
-        var tenant = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
-        Assert.Equal("acme", tenant.Value);
+        var owner = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Equal("acme", owner.Value);
         Assert.DoesNotContain("acme", compiled.Sql);
         Assert.Contains("TenantId", compiled.Sql);
         Assert.NotEmpty(compiled.AppliedPredicates);
@@ -69,13 +78,13 @@ public sealed class AstSecurityVisitorRlsTests
     [Theory]
     [InlineData("id IN (SELECT e.orderid FROM entitlements e WHERE e.orderid = autheris_target.id)", true)]
     [InlineData("id IN (SELECT e.orderid FROM entitlements e WHERE e.id > 0)", false)]
-    public void Rls_InFilter_BindsTheTargetAliasOnlyWhenCorrelated_AndSecuresThePolicyTable(string policy, bool correlated)
+    public void Rls_InFilter_BindsTheTargetAliasOnlyWhenCorrelated(string policy, bool correlated)
     {
         var compiled = WithPolicy(TargetSqlDialect.SqlServer, policy).Compile("SELECT id FROM orders");
 
         Assert.Equal(correlated, compiled.Sql.Contains(RowFilterAliases.Target, StringComparison.OrdinalIgnoreCase));
-        // the policy subquery reads a tenant table: it is tenant-restricted too (orders and entitlements)
-        ProbeAsserts.TenantPredicates(compiled, 2);
+        Assert.Contains("Entitlements", compiled.Sql);
+        Assert.Contains(compiled.AppliedPredicates, id => id.TableIdentity == "dbo.Orders");
     }
 
     [Theory]
@@ -86,9 +95,9 @@ public sealed class AstSecurityVisitorRlsTests
         env.RegionPolicy("EU");
         var compiled = env.Compile("SELECT o.id FROM orders o JOIN lookup l ON o.status = l.code");
 
-        // one policy value for orders; lookup has neither a policy nor a tenant column
+        // one policy value for orders; lookup has no policy
         Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
-        ProbeAsserts.TenantPredicates(compiled, 1);
+        ProbeAsserts.PolicyPredicates(compiled, 1);
     }
 
     [Fact]
@@ -106,9 +115,9 @@ public sealed class AstSecurityVisitorRlsTests
     [InlineData("SELECT id FROM dbo.orders")]
     public void Rls_QuotedAndQualifiedTableNames_ResolveToTheCatalogTable_AndAreSecured(string sql)
     {
-        var compiled = new ProbeEnv(TargetSqlDialect.PostgreSql).Compile(sql);
+        var compiled = OwnerSecured(TargetSqlDialect.PostgreSql).Compile(sql);
 
-        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         Assert.Contains("TenantId", compiled.Sql);
     }
 
@@ -139,7 +148,7 @@ public sealed class AstSecurityVisitorRlsTests
                 FROM lookup AS l
                 WHERE l.code = o.status AND o.region = 'DELIVERED'
             )";
-        var compiled = new ProbeEnv(dialect).Compile(sql);
+        var compiled = OwnerSecured(dialect).Compile(sql);
 
         // 1. aliases are preserved for correlation
         Assert.Contains($"AS {o}", compiled.Sql);
@@ -154,30 +163,30 @@ public sealed class AstSecurityVisitorRlsTests
         Assert.DoesNotContain("DELIVERED", compiled.Sql);
         Assert.Contains(compiled.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "DELIVERED"));
 
-        // 4. both tenant tables carry the tenant predicate (the lookup table has no tenant column)
-        ProbeAsserts.TenantPredicates(compiled, 2);
+        // 4. both tables with a policy carry the policy predicate (the lookup table has none)
+        ProbeAsserts.PolicyPredicates(compiled, 2);
     }
 
     [Fact]
     public void TableQueryBody_IsDesugared_AndSecured()
     {
-        var compiled = new ProbeEnv(TargetSqlDialect.PostgreSql).Compile("TABLE orders");
+        var compiled = OwnerSecured(TargetSqlDialect.PostgreSql).Compile("TABLE orders");
 
         Assert.Contains("SELECT", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
     }
 
     [Theory]
     [MemberData(nameof(Dialects))]
     public void Rls_Predicate_IsInsideTheDerivedTable_SoAClientOrCannotEscapeIt(TargetSqlDialect dialect)
     {
-        var compiled = new ProbeEnv(dialect).Compile("SELECT id FROM orders WHERE id = 1 OR id = 2");
+        var compiled = OwnerSecured(dialect).Compile("SELECT id FROM orders WHERE id = 1 OR id = 2");
 
-        // the tenant marker is emitted before the client OR, which lives in the outer WHERE
-        int lastTenantMarker = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant)
+        // the policy marker is emitted before the client OR, which lives in the outer WHERE
+        int lastPolicyMarker = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Policy)
             .Max(p => compiled.Sql.LastIndexOf(p.Marker, StringComparison.Ordinal));
         int clientOr = compiled.Sql.LastIndexOf(" OR ", StringComparison.Ordinal);
-        Assert.True(lastTenantMarker < clientOr, compiled.Sql);
+        Assert.True(lastPolicyMarker < clientOr, compiled.Sql);
     }
 
     [Fact]

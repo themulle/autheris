@@ -10,11 +10,11 @@ using TrinoSqlEngine.Ast.Nodes;
 /// CR-ADG-42: how the row policy is evaluated over the inserted values. The values are already cast to the stored column types
 /// (see <see cref="CatalogTypeMap"/>), but a string comparison would still use the collation of the database, which can differ from
 /// the collation of the column the row is stored in (and from the collation of the reader's filter). So a string column of the
-/// check may only appear in an equality or IN predicate with a bound value, and that predicate is evaluated byte-exact with the
-/// tenant comparison machinery: a byte-exact match is never looser than any collation. A negated predicate (NOT, <c>&lt;&gt;</c>,
-/// NOT IN), a range, LIKE, BETWEEN or any function or expression over a string column is rejected with a typed error: byte-exact
-/// inequality is wider than a case-insensitive one. The injector rewrites with <see cref="Rewrite"/>; the coverage verifier proves
-/// the result with <see cref="Validate"/> and never trusts the injector.
+/// check may only appear in an equality or IN predicate with a bound value, and that predicate is evaluated byte-exact
+/// (<see cref="TrinoSqlEngine.Ast.Capabilities.ExactComparisonStyle"/>): a byte-exact match is never looser than any collation. A
+/// negated predicate (NOT, <c>&lt;&gt;</c>, NOT IN), a range, LIKE, BETWEEN or any function or expression over a string column is
+/// rejected with a typed error: byte-exact inequality is wider than a case-insensitive one. The injector rewrites with
+/// <see cref="Rewrite"/>; the coverage verifier proves the result with <see cref="Validate"/> and never trusts the injector.
 /// </summary>
 internal static class InsertCheckPolicy
 {
@@ -96,7 +96,7 @@ internal static class InsertCheckPolicy
                     var column = left ? comparison.Left : comparison.Right;
                     var value = left ? comparison.Right : comparison.Left;
                     if (!IsValue(value)) throw Reject();
-                    return new ParenthesizedExpression(TenantPredicateFactory.ExactEquals(capabilities, column, value));
+                    return new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities, column, value));
                 }
                 case InListExpression list when TouchesText(list):
                 {
@@ -105,7 +105,7 @@ internal static class InsertCheckPolicy
                     foreach (var item in list.Items)
                     {
                         if (!IsValue(item)) throw Reject();
-                        var equality = new ParenthesizedExpression(TenantPredicateFactory.ExactEquals(capabilities, list.Operand, item));
+                        var equality = new ParenthesizedExpression(ExactEqualityPredicateFactory.ExactEquals(capabilities, list.Operand, item));
                         result = result is null ? equality : new BinaryExpression(result, BinaryOperator.Or, equality);
                     }
 
@@ -129,7 +129,7 @@ internal static class InsertCheckPolicy
             var column = left ? leaf.Left : leaf.Right;
             var value = left ? leaf.Right : leaf.Left;
             if (!IsValue(value)) return false;
-            expected = TenantPredicateFactory.ExactEquals(capabilities, column, value);
+            expected = ExactEqualityPredicateFactory.ExactEquals(capabilities, column, value);
             return true;
         }
     }

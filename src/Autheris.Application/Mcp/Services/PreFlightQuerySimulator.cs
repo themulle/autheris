@@ -99,7 +99,7 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
                 EstimatedDbBytesScan: estimatedScanBytes,
                 EstimatedResponseTokens: estimatedTokens,
                 AppliedMaskingRules: new[] { "COLUMN_MASKING_ACTIVE" },
-                ActiveRlsFilters: new[] { "TENANT_ISOLATION_RLS" },
+                ActiveRlsFilters: new[] { "ROW_LEVEL_SECURITY" },
                 OptimizationRecommendations: recommendations,
                 BlockReason: $"The query produces an estimated {estimatedTokens} tokens and exceeds the Hard-Safety-Limit of {MaxTokenBudget} tokens. Page with 'first: 50' or select fewer fields."
             ));
@@ -113,7 +113,7 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
                 EstimatedDbBytesScan: estimatedScanBytes,
                 EstimatedResponseTokens: estimatedTokens,
                 AppliedMaskingRules: new[] { "COLUMN_MASKING_ACTIVE" },
-                ActiveRlsFilters: new[] { "TENANT_ISOLATION_RLS" },
+                ActiveRlsFilters: new[] { "ROW_LEVEL_SECURITY" },
                 OptimizationRecommendations: recommendations,
                 BlockReason: $"The estimated database scan ({estimatedScanBytes / (1024 * 1024)} MB) exceeds the limit of 1 GB. Filter the query."
             ));
@@ -125,7 +125,7 @@ public sealed class PreFlightQuerySimulator(ILogger<PreFlightQuerySimulator> log
             EstimatedDbBytesScan: estimatedScanBytes,
             EstimatedResponseTokens: estimatedTokens,
             AppliedMaskingRules: new[] { "COLUMN_MASKING_ACTIVE" },
-            ActiveRlsFilters: new[] { "TENANT_ISOLATION_RLS" },
+            ActiveRlsFilters: new[] { "ROW_LEVEL_SECURITY" },
             OptimizationRecommendations: recommendations,
             BlockReason: null
         ));

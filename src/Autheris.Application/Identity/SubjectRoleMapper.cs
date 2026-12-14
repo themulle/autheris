@@ -19,7 +19,7 @@ public static class SubjectRoleMapper
     /// <summary>The characters that can never appear in a mapped subject (pattern and wildcard syntax).</summary>
     public const string ForbiddenSubjectCharacters = "*?%[]^$|";
 
-    /// <summary>Strict role-name parse: an exact name of <see cref="GatewayRole"/> (case-insensitive); numbers and unknown names are rejected.</summary>
+    /// <summary>Strict role-name parse: an exact name of <see cref="GatewayRole"/> or a GatewayAdmin alias (case-insensitive); numbers and unknown names are rejected.</summary>
     public static bool TryParseRoleName(string? name, out GatewayRole role)
     {
         role = default;
@@ -37,12 +37,22 @@ public static class SubjectRoleMapper
             }
         }
 
+        // The legacy administrator names stay accepted as aliases of GatewayAdmin so existing mappings keep working.
+        foreach (var alias in GatewayRoleExtensions.GatewayAdminAliases)
+        {
+            if (string.Equals(alias, name, StringComparison.OrdinalIgnoreCase))
+            {
+                role = GatewayRole.GatewayAdmin;
+                return true;
+            }
+        }
+
         return false;
     }
 
     /// <summary>
     /// The mapped roles for the identity, or an empty list. Applies only when the realm is a GenericOidc realm that keys users by
-    /// <c>sub</c> with a fixed tenant, the token issuer is one of the realm's own issuers (exact), the token carries exactly one
+    /// <c>sub</c>, the token issuer is one of the realm's own issuers (exact), the token carries exactly one
     /// <c>sub</c> claim and that subject equals a configured subject exactly (ordinal). Roles outside the realm ceiling are never returned.
     /// </summary>
     public static IReadOnlyList<GatewayRole> Resolve(IdentityRealm? realm, ClaimsIdentity identity)
@@ -50,8 +60,7 @@ public static class SubjectRoleMapper
         ArgumentNullException.ThrowIfNull(identity);
         if (realm?.SubjectRoles is not { Count: > 0 } mapping
             || realm.Kind != IdentityRealmKind.GenericOidc
-            || !string.Equals(realm.UserKeyClaim, "sub", StringComparison.Ordinal)
-            || realm.TenantBinding.Kind != TenantBindingKind.Fixed)
+            || !string.Equals(realm.UserKeyClaim, "sub", StringComparison.Ordinal))
         {
             return [];
         }
@@ -85,7 +94,7 @@ public static class SubjectRoleMapper
                 continue;
             }
 
-            if (role == GatewayRole.ClusterAdmin && !realm.AllowPrivilegedSubjectRoles)
+            if (role == GatewayRole.GatewayAdmin && !realm.AllowPrivilegedSubjectRoles)
             {
                 continue;
             }

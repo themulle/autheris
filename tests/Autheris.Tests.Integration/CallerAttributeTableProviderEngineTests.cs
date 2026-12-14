@@ -20,15 +20,13 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// REQ-GOV-129 ST-129-12 / BC-129-11 on the real engines: the attribute table lookup returns only the rows of the caller's tenant, compares the
-/// tenant ordinally (a case-insensitive collation must not match a tenant spelled differently), stops at Max + 1 rows, and never mixes two tenants
-/// that hold the same subject key. Needs Docker; without it each test returns early.
+/// REQ-GOV-129 ST-129-12 / BC-129-11 on the real engines: the attribute table lookup returns only the rows of the caller's subject key, stops at
+/// Max + 1 rows, and hides the database message of a failure. Needs Docker; without it each test returns early.
 /// </summary>
 [Trait("Category", "Security")]
 public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
 {
     private const string Oid = "11111111-1111-1111-1111-111111111111";
-    protected static readonly TenantId TenantA = new("tenant_a");
     protected bool Available { get; set; }
 
     protected abstract DatabaseDialect Dialect { get; }
@@ -87,12 +85,12 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         await cmd.ExecuteNonQueryAsync();
     }
 
-    protected async Task InsertAsync(string key, string value, string tenant)
+    protected async Task InsertAsync(string key, string value)
     {
         await using var connection = NewConnection();
         await connection.OpenAsync();
         string table = Schema is null ? "person_attributes" : $"{Schema}.person_attributes";
-        await Exec(connection, $"INSERT INTO {table} (person_oid, cost_center, tenant_id) VALUES (@k, @v, @t)", ("@k", key), ("@v", value), ("@t", tenant));
+        await Exec(connection, $"INSERT INTO {table} (person_oid, cost_center) VALUES (@k, @v)", ("@k", key), ("@v", value));
     }
 
     private AttributeTableProvider Provider()
@@ -116,28 +114,27 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         var config = new Dictionary<string, string>
         {
             ["dataSource"] = "hr_db", ["table"] = "person_attributes", ["subjectKeyKind"] = "EntraObjectId", ["subjectKeyColumn"] = "person_oid",
-            ["valueColumn"] = "cost_center", ["tenantColumn"] = "tenant_id"
+            ["valueColumn"] = "cost_center"
         };
         if (Schema != null) config["schema"] = Schema;
-        return new CallerAttributeDefinition(Guid.NewGuid(), TenantA, "cost_center", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60,
+        return new CallerAttributeDefinition(Guid.NewGuid(), "cost_center", CallerAttributeType.Text, CallerAttributeCardinality.List, max, 60,
             new CallerAttributeProviderBinding("attribute-table", config), null, FilterApprovalStatus.Active);
     }
 
-    private static CallerSubject Subject(TenantId tenant) => new(tenant, CallerSubjectKind.User, null, [], "https://login.example/", "Bearer",
+    private static CallerSubject Subject() => new(CallerSubjectKind.User, null, [], "https://login.example/", "Bearer",
         System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(new Dictionary<SubjectKeyKind, string> { [SubjectKeyKind.EntraObjectId] = Oid }));
 
     private static string[] Values(CallerAttributeResult r) => Enumerable.Range(0, r.Value!.Count).Select(i => (string)r.Value[i]).Order().ToArray();
 
     [Fact]
-    public async Task ST_129_12_TwoTenants_WithTheSameSubjectKey_NeverMix_AndTenantCaseIsOrdinal()
+    public async Task ST_129_12_ReturnsOnlyTheRowsOfTheCallersSubjectKey()
     {
         if (!Available) return;
-        await InsertAsync(Oid, "100", "tenant_a");
-        await InsertAsync(Oid, "200", "tenant_a");
-        await InsertAsync(Oid, "777", "tenant_b");
-        await InsertAsync(Oid, "888", "TENANT_A");   // differs only by case: a case-insensitive collation matches it in SQL, the ordinal check refuses it
+        await InsertAsync(Oid, "100");
+        await InsertAsync(Oid, "200");
+        await InsertAsync("22222222-2222-2222-2222-222222222222", "777");
 
-        var result = await Provider().ResolveAsync(Subject(TenantA), Definition(), default);
+        var result = await Provider().ResolveAsync(Subject(), Definition(), default);
 
         result.Outcome.ShouldBe(CallerAttributeOutcome.Resolved);
         Values(result).ShouldBe(["100", "200"]);
@@ -147,10 +144,10 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
     public async Task ST_129_12_OverTheCap_IsOverCardinality_AndAnOtherSubjectHasNothing()
     {
         if (!Available) return;
-        for (int i = 0; i < 6; i++) await InsertAsync(Oid, $"v{i}", "tenant_a");
+        for (int i = 0; i < 6; i++) await InsertAsync(Oid, $"v{i}");
 
-        (await Provider().ResolveAsync(Subject(TenantA), Definition(max: 5), default)).Outcome.ShouldBe(CallerAttributeOutcome.OverCardinality);
-        var other = new CallerSubject(TenantA, CallerSubjectKind.User, null, [], null, "Bearer",
+        (await Provider().ResolveAsync(Subject(), Definition(max: 5), default)).Outcome.ShouldBe(CallerAttributeOutcome.OverCardinality);
+        var other = new CallerSubject(CallerSubjectKind.User, null, [], null, "Bearer",
             System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(new Dictionary<SubjectKeyKind, string> { [SubjectKeyKind.EntraObjectId] = "22222222-2222-2222-2222-222222222222" }));
         (await Provider().ResolveAsync(other, Definition(), default)).Outcome.ShouldBe(CallerAttributeOutcome.Missing);
     }
@@ -163,7 +160,7 @@ public abstract class CallerAttributeTableProviderEngineTests : IAsyncLifetime
         {
             Provider = new CallerAttributeProviderBinding("attribute-table", Definition().Provider.Config.ToDictionary(p => p.Key, p => p.Key == "table" ? "no_such_table_secret" : p.Value))
         };
-        var ex = await Should.ThrowAsync<CallerAttributeSourceException>(() => Provider().ResolveAsync(Subject(TenantA), definition, default).AsTask());
+        var ex = await Should.ThrowAsync<CallerAttributeSourceException>(() => Provider().ResolveAsync(Subject(), definition, default).AsTask());
         ex.Message.ShouldNotContain("no_such_table_secret");
     }
 }
@@ -181,7 +178,7 @@ public sealed class PostgreSqlCallerAttributeTableProviderTests : CallerAttribut
 
     protected override string? Schema => "hr";
 
-    protected override string CreateTableSql => "CREATE SCHEMA hr; CREATE TABLE hr.person_attributes (person_oid TEXT, cost_center TEXT, tenant_id TEXT);";
+    protected override string CreateTableSql => "CREATE SCHEMA hr; CREATE TABLE hr.person_attributes (person_oid TEXT, cost_center TEXT);";
 
     protected override DbConnection NewConnection() => new NpgsqlConnection(_db!.ConnectionString);
 
@@ -221,7 +218,7 @@ public sealed class SqlServerCallerAttributeTableProviderTests : CallerAttribute
 
     protected override string? Schema => "dbo";
 
-    protected override string CreateTableSql => "CREATE TABLE dbo.person_attributes (person_oid NVARCHAR(64), cost_center NVARCHAR(64), tenant_id NVARCHAR(64));";
+    protected override string CreateTableSql => "CREATE TABLE dbo.person_attributes (person_oid NVARCHAR(64), cost_center NVARCHAR(64));";
 
     protected override DbConnection NewConnection() => new SqlConnection(_db!.ConnectionString);
 

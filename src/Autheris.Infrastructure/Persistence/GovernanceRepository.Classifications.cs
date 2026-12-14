@@ -19,9 +19,9 @@ public partial class GovernanceRepository : IClassificationRepository
         bool includeInactive = false,
         CancellationToken ct = default)
     {
-        var validatedTenant = ValidateOptionalTenantFilter(tenantScope);
+        var validatedScope = ValidateOptionalScopeFilter(tenantScope);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await ReadClassificationsInternalAsync(conn, null, validatedTenant, includeInactive, ct).ConfigureAwait(false);
+        return await ReadClassificationsInternalAsync(conn, null, validatedScope, includeInactive, ct).ConfigureAwait(false);
     }
 
     public async Task<DataClassification?> GetClassificationAsync(
@@ -94,7 +94,7 @@ public partial class GovernanceRepository : IClassificationRepository
 
         if (newVersion.HasValue)
         {
-            await _writeInvalidator.InvalidateWideAsync(TryScopeTenant(normalized.Scope), newVersion.Value, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
             await FlushScopePendingAsync(ct).ConfigureAwait(false);
         }
 
@@ -143,17 +143,17 @@ public partial class GovernanceRepository : IClassificationRepository
         string? tenantScope,
         CancellationToken ct = default)
     {
-        var validatedTenant = ValidateOptionalTenantFilter(tenantScope);
+        var validatedScope = ValidateOptionalScopeFilter(tenantScope);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        if (validatedTenant is null)
+        if (validatedScope is null)
         {
             cmd.CommandText = ClassificationsSql.SelectMaskRulesGlobalOnlySql;
         }
         else
         {
             cmd.CommandText = ClassificationsSql.SelectMaskRulesScopedSql;
-            cmd.AddBound("@scope", validatedTenant);
+            cmd.AddBound("@scope", validatedScope);
         }
 
         var list = new List<ClassificationMaskRule>();
@@ -223,7 +223,7 @@ public partial class GovernanceRepository : IClassificationRepository
             }
         }
 
-        await _writeInvalidator.InvalidateWideAsync(TryScopeTenant(normalized.Scope), newVersion.Value, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
         await FlushScopePendingAsync(ct).ConfigureAwait(false);
         return stored ?? normalized;
     }
@@ -255,10 +255,10 @@ public partial class GovernanceRepository : IClassificationRepository
         ReadColumnBatchAsync(tableColumnIds, tenantScope, SelectColumnMaskOverridesBatchPrefix, "Classifications.GetColumnOverrides", ReadColumnMaskOverride, static o => o.TableColumnId, ct);
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<T>>> ReadColumnBatchAsync<T>(
-        IReadOnlyCollection<string> tableColumnIds, string? tenantScope, string prefix, string fragmentId, Func<DbDataReader, T> map, Func<T, string> columnIdOf, CancellationToken ct)
+        IReadOnlyCollection<string> tableColumnIds, string? scopeFilter, string prefix, string fragmentId, Func<DbDataReader, T> map, Func<T, string> columnIdOf, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tableColumnIds);
-        var scope = ValidateOptionalTenantFilter(tenantScope) ?? ClassificationScopes.Global;
+        var scope = ValidateOptionalScopeFilter(scopeFilter) ?? ClassificationScopes.Global;
         var byColumn = new Dictionary<string, List<T>>(StringComparer.OrdinalIgnoreCase);
         var ids = tableColumnIds.Distinct(StringComparer.Ordinal).ToArray();
         Array.ForEach(ids, static id => ArgumentException.ThrowIfNullOrWhiteSpace(id, nameof(tableColumnIds)));
@@ -344,7 +344,7 @@ public partial class GovernanceRepository : IClassificationRepository
             }
         }
 
-        await PublishAndFlushTableMutationAsync(newVersion, table, validScope, ct).ConfigureAwait(false);
+        await PublishAndFlushTableMutationAsync(newVersion, table, ct).ConfigureAwait(false);
         return normalized with { Id = persistedId };
     }
 
@@ -401,7 +401,7 @@ public partial class GovernanceRepository : IClassificationRepository
 
         if (affected > 0 && newVersion.HasValue)
         {
-            await PublishAndFlushTableMutationAsync(newVersion.Value, table, validScope, ct).ConfigureAwait(false);
+            await PublishAndFlushTableMutationAsync(newVersion.Value, table, ct).ConfigureAwait(false);
         }
 
         return affected > 0;
@@ -414,7 +414,7 @@ public partial class GovernanceRepository : IClassificationRepository
     }
 
     Task IColumnCatalogVersionWriter.PublishAsync(ColumnCatalogBump bump, string scope, CancellationToken ct) =>
-        PublishAndFlushTableMutationAsync(bump.Version, bump.Table, scope, ct);
+        PublishAndFlushTableMutationAsync(bump.Version, bump.Table, ct);
 
     private async Task<(TableIdentifier? Table, CatalogVersion Version)> BumpColumnVersionAndEpochInTxAsync(
         DbConnection conn,
@@ -433,32 +433,27 @@ public partial class GovernanceRepository : IClassificationRepository
         return (table, version);
     }
 
-    internal static Autheris.Domain.Common.TenantId? TryScopeTenant(string scope) =>
-        !ClassificationScopes.IsGlobal(scope) && Autheris.Domain.Common.TenantId.TryParse(scope, out var t) ? t : (Autheris.Domain.Common.TenantId?)null;
-
     private async Task PublishAndFlushTableMutationAsync(
         CatalogVersion version,
         TableIdentifier? table,
-        string scope,
         CancellationToken ct)
     {
-        var tenant = TryScopeTenant(scope);
         await (table.HasValue
-            ? _writeInvalidator.InvalidateTablesAsync(tenant, [table.Value], version, InvalidateTableMetadata, ct)
-            : _writeInvalidator.InvalidateWideAsync(tenant, version, ct: ct)).ConfigureAwait(false);
+            ? _writeInvalidator.InvalidateTablesAsync([table.Value], version, InvalidateTableMetadata, ct)
+            : _writeInvalidator.InvalidateWideAsync(version, ct: ct)).ConfigureAwait(false);
         await FlushScopePendingAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<DataClassification>> ReadClassificationsInternalAsync(
         DbConnection conn,
         DbTransaction? tx,
-        string? validatedTenant,
+        string? validatedScope,
         bool includeInactive,
         CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        if (validatedTenant is null)
+        if (validatedScope is null)
         {
             cmd.CommandText = includeInactive
                 ? ClassificationsSql.SelectClassificationsAllGlobalOnlySql
@@ -469,7 +464,7 @@ public partial class GovernanceRepository : IClassificationRepository
             cmd.CommandText = includeInactive
                 ? ClassificationsSql.SelectClassificationsAllScopedSql
                 : ClassificationsSql.SelectClassificationsActiveScopedSql;
-            cmd.AddBound("@scope", validatedTenant);
+            cmd.AddBound("@scope", validatedScope);
         }
 
         if (!includeInactive)

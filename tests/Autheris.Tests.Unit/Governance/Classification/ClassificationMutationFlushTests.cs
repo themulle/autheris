@@ -5,7 +5,6 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using NSubstitute;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;
@@ -117,11 +116,10 @@ public sealed class ClassificationMutationFlushTests
         repo.ColumnTables[columnId.ToString()] = table;
         var ownership = Substitute.For<IContainerOwnership>();
         ownership.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(true);
-        var caller = new ClassificationAdminCaller(new TenantId("tenant-a"), "S-1-OWNER", IsClusterAdmin: false, IsGovernanceAdmin: false);
+        var caller = new ClassificationAdminCaller("S-1-OWNER", IsGovernanceAdmin: false);
         var meta = new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = "tenant-a",
             Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = [new TableColumn { Id = columnId, ColumnName = "ssn", DataType = "varchar" }]
         };
@@ -139,7 +137,7 @@ public sealed class ClassificationMutationFlushTests
         before.ShouldNotContain("ssn");
 
         var hidden = await service.UpsertMaskOverrideAsync(
-            caller, columnId.ToString(), "PII", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant);
+            caller, columnId.ToString(), "PII", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Local);
         hidden.IsOk.ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(2);
 
@@ -149,7 +147,7 @@ public sealed class ClassificationMutationFlushTests
 
         var govAdmin = caller with { IsGovernanceAdmin = true };
         (await service.UpsertMaskRuleAsync(
-            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Tenant)).IsOk.ShouldBeTrue();
+            govAdmin, "FINANCIAL", new MaskRuleInput(MaskFunction.Nullify, null, null, CatalogTextVisibility.Hidden), ClassificationAdminScope.Local)).IsOk.ShouldBeTrue();
         repo.VersionFlushes.ShouldBe(3);
 
         (await repo.RemoveColumnClassificationAsync("tenant-a", columnId.ToString(), "PII")).ShouldBeTrue();
@@ -211,11 +209,8 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
     public Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(
         string? tenantScope, bool includeInactive = false, CancellationToken ct = default)
     {
-        var validTenant = tenantScope is null || ClassificationScopes.IsGlobal(tenantScope)
-            ? null
-            : ClassificationScopes.ValidateScope(tenantScope, allowGlobal: false);
         IReadOnlyList<DataClassification> result = _classifications
-            .Where(c => (c.Scope == "*" || c.Scope == validTenant) && (includeInactive || c.IsActive))
+            .Where(c => (true) && (includeInactive || c.IsActive))
             .OrderBy(c => c.RestrictionRank)
             .ThenBy(c => c.Code, StringComparer.Ordinal)
             .ToList();
@@ -235,11 +230,8 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
 
     public Task<IReadOnlyList<ClassificationMaskRule>> GetClassificationMaskRulesAsync(string? tenantScope, CancellationToken ct = default)
     {
-        var validTenant = tenantScope is null || ClassificationScopes.IsGlobal(tenantScope)
-            ? null
-            : ClassificationScopes.ValidateScope(tenantScope, allowGlobal: false);
         IReadOnlyList<ClassificationMaskRule> result = _rules
-            .Where(r => r.Scope == "*" || r.Scope == validTenant)
+            .Where(r => true)
             .ToList();
         return Task.FromResult(result);
     }
@@ -258,11 +250,8 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
     public Task<IReadOnlyList<ColumnClassification>> GetColumnClassificationsAsync(
         string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
     {
-        var validTenant = tenantScope is null || ClassificationScopes.IsGlobal(tenantScope)
-            ? null
-            : ClassificationScopes.ValidateScope(tenantScope, allowGlobal: false);
         IReadOnlyList<ColumnClassification> result = _columnClassifications
-            .Where(c => c.TableColumnId == tableColumnId && (c.Scope == "*" || c.Scope == validTenant))
+            .Where(c => c.TableColumnId == tableColumnId && (true))
             .ToList();
         return Task.FromResult(result);
     }
@@ -290,11 +279,8 @@ internal sealed class InMemoryClassificationRepository : IClassificationReposito
     public Task<IReadOnlyList<ColumnMaskOverride>> GetColumnMaskOverridesAsync(
         string tableColumnId, string? tenantScope = null, CancellationToken ct = default)
     {
-        var validTenant = tenantScope is null || ClassificationScopes.IsGlobal(tenantScope)
-            ? null
-            : ClassificationScopes.ValidateScope(tenantScope, allowGlobal: false);
         IReadOnlyList<ColumnMaskOverride> result = _overrides
-            .Where(o => o.TableColumnId == tableColumnId && (o.Scope == "*" || o.Scope == validTenant))
+            .Where(o => o.TableColumnId == tableColumnId && (true))
             .ToList();
         return Task.FromResult(result);
     }

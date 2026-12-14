@@ -67,7 +67,6 @@ public static class ConsentSubmissionGuards
     }
 
     public static async Task CheckAccessRequestRateAsync(
-        TenantId tenantId,
         Sid userSid,
         IRateLimiterService? rateLimiter,
         GatewayOptions? gatewayOptions,
@@ -80,7 +79,6 @@ public static class ConsentSubmissionGuards
         }
 
         var retryAfter = await DiscoveryCallerGate.CheckAccessRequestRateAsync(
-            tenantId,
             userSid,
             discoveryOptions?.Discovery ?? new CatalogDiscoverySettings(),
             gatewayOptions,

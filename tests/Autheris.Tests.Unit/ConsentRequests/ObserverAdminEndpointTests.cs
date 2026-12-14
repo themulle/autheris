@@ -27,13 +27,12 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ObserverAdminEndpointTests
 {
-    private const string Tenant = "tenant-admin";
     private const string RawRepositoryDetail = "raw repository detail";
     private static readonly DateTimeOffset FixedNow = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid SystemId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000161");
 
     private static ExternalWorkflowSystem System(ExternalWorkflowSystemRole role) =>
-        new(SystemId, Tenant, "Cockpit", "cockpit-client", "https://cockpit.example.com/events", "protected-secret",
+        new(SystemId, "Cockpit", "cockpit-client", "https://cockpit.example.com/events", "protected-secret",
             true, "admin", FixedNow, null, role);
 
     private static IConsentWorkflowConfigRepository ConfigRepoWith(ExternalWorkflowSystem system) =>
@@ -66,7 +65,6 @@ public sealed class ObserverAdminEndpointTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("tenant_id", Tenant),
                 new Claim("sub", "S-1-5-21-1001"),
                 new Claim(ClaimTypes.Role, "GovernanceAdmin")
             ], "Test"))

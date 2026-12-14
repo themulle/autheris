@@ -33,7 +33,6 @@ using Autheris.Tests.Integration.Governance;
 /// </summary>
 public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
 {
-    private const string Tenant = "tenant_test_pg";
     private static readonly TableIdentifier TableId = new("finance", "public", "active_invoices");
 
     private PostgreSqlTestDatabase? _db;
@@ -56,15 +55,14 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
             cmd.CommandText = """
                 CREATE TABLE invoices (
                     id INT PRIMARY KEY,
-                    tenant_id VARCHAR(50),
                     amount NUMERIC(10,2)
                 );
-                INSERT INTO invoices (id, tenant_id, amount) VALUES
-                (1, 'tenant_test_pg', 100.50),
-                (2, 'other_tenant', 200.00);
+                INSERT INTO invoices (id, amount) VALUES
+                (1, 100.50),
+                (2, 200.00);
 
                 CREATE VIEW active_invoices AS
-                SELECT id, tenant_id, amount, current_setting('autheris.tenant_id', true) AS active_tenant
+                SELECT id, amount, current_setting('autheris.user_sid', true) AS active_sid
                 FROM invoices;
                 """;
             await cmd.ExecuteNonQueryAsync();
@@ -91,8 +89,8 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
     {
         if (!_available) return;
 
-        // X1: through the real host (catalog reader, session pin, compiler, binder). The view reads the transaction-local tenant setting
-        // that the session initializer sets with set_config(..., true), so the row only shows the tenant when the statement runs in the
+        // X1: through the real host (catalog reader, session pin, compiler, binder). The view reads the transaction-local caller setting
+        // that the session initializer sets with set_config(..., true), so the row only shows the caller when the statement runs in the
         // session transaction.
         using var host = new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -117,9 +115,8 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
                 Columns =
                 [
                     new TableColumn { ColumnName = "id", DataType = "int" },
-                    new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
                     new TableColumn { ColumnName = "amount", DataType = "numeric" },
-                    new TableColumn { ColumnName = "active_tenant", DataType = "varchar" }
+                    new TableColumn { ColumnName = "active_sid", DataType = "varchar" }
                 ]
             });
         }
@@ -127,7 +124,6 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
         var claims = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-PG-USER"),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Test"));
@@ -136,10 +132,10 @@ public sealed class PostgreSqlWebSqlTransactionTests : IAsyncLifetime
         executionScope.ServiceProvider.GetRequiredService<IIngressTransportContext>().Set(DataSourceTransportFlags.WebSql); // #447: a direct service call is a WebSql ingress
         var service = executionScope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, amount, active_tenant FROM public.active_invoices WHERE id = 1"), claims, Tenant, CancellationToken.None);
+            new GovernedSqlQueryRequest("SELECT id, amount, active_sid FROM public.active_invoices WHERE id = 1"), claims, CancellationToken.None);
 
         result.Rows.Count.ShouldBe(1);
         result.Rows[0]["id"].ShouldBe(1);
-        result.Rows[0]["active_tenant"].ShouldBe(Tenant);
+        result.Rows[0]["active_sid"].ShouldBe("S-1-5-21-PG-USER");
     }
 }

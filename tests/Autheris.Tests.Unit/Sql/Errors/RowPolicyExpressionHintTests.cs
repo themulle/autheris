@@ -119,7 +119,7 @@ public sealed class RowPolicyExpressionHintTests
                 [
                     new CatalogColumn("id", "INTEGER"), new CatalogColumn("amount", "INTEGER"), new CatalogColumn("status", "VARCHAR"),
                     new CatalogColumn("region", "VARCHAR")
-                ], null, 1)
+                ], 1)
             ],
             "main");
         var policies = new RegionPolicy();
@@ -132,8 +132,7 @@ public sealed class RowPolicyExpressionHintTests
                 AllowedFunctions = SqlFunctionAllowlists.EffectiveWebSql(dialect, null),
                 Policy = new GovernancePolicy
                 {
-                    RowFilters = policies, Masks = policies, Catalog = catalog, Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
-                },
+                    RowFilters = policies, Masks = policies, Catalog = catalog,                 },
             },
             CancellationToken.None);
     }

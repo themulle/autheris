@@ -155,7 +155,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
@@ -164,7 +163,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         return _scopeGuard.RunAsync(user, apiKey: null, Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver), async (_, scopedCt) =>
         {
-            var (duckDbResult, plan, _) = await ExecuteFederatedInternalAsync(request, user, tenantId, scopedCt).ConfigureAwait(false);
+            var (duckDbResult, plan, _) = await ExecuteFederatedInternalAsync(request, user, scopedCt).ConfigureAwait(false);
 
             using var dataTable = ConvertToDataTable(duckDbResult);
             using var reader = dataTable.CreateDataReader();
@@ -182,19 +181,17 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return await BufferedAsync(request, user, tenantId, definer: null, ct).ConfigureAwait(false);
+        return await BufferedAsync(request, user, definer: null, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -211,33 +208,31 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             throw new WebSqlPolicyException("A product definer runs only the definition of its product.");
         }
 
-        return await BufferedAsync(request, definer.Principal, definer.Tenant, definer, ct).ConfigureAwait(false);
+        return await BufferedAsync(request, definer.Principal, definer, ct).ConfigureAwait(false);
     }
 
     private Task<GovernedSqlResult> BufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Autheris.Application.Products.ProductDefiner? definer,
         CancellationToken ct)
     {
         if (definer is not null)
         {
-            return BufferedCoreAsync(request, user, tenantId, definer, ct);
+            return BufferedCoreAsync(request, user, definer, ct);
         }
 
         return _scopeGuard.RunAsync(user, apiKey: null, Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.ResolveClientIp(_clientIpResolver), (_, scopedCt) =>
-            BufferedCoreAsync(request, user, tenantId, definer: null, scopedCt), ct);
+            BufferedCoreAsync(request, user, definer: null, scopedCt), ct);
     }
 
     private async Task<GovernedSqlResult> BufferedCoreAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Autheris.Application.Products.ProductDefiner? definer,
         CancellationToken ct)
     {
-        var (duckDbResult, plan, truncated) = await ExecuteFederatedInternalAsync(request, user, tenantId, ct, definer).ConfigureAwait(false);
+        var (duckDbResult, plan, truncated) = await ExecuteFederatedInternalAsync(request, user, ct, definer).ConfigureAwait(false);
 
         var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
         long totalBytes = 0;
@@ -268,7 +263,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     private async Task<(OlapQueryResult Result, CrossSourcePlan Plan, bool Truncated)> ExecuteFederatedInternalAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct,
         Autheris.Application.Products.ProductDefiner? definer = null)
     {
@@ -380,7 +374,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         }
 
         // Classification via router (defer unsupported source-type rejection until after table authorization)
-        var routing = await _router.RouteAsync(metadata, request.DataSourceName, tenantId, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
+        var routing = await _router.RouteAsync(metadata, request.DataSourceName, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
         // a definition over one source is staged through the same governed path as a cross-source one
         if (routing.SourceClass != QuerySourceClass.CrossSource &&
             routing.SourceClass != QuerySourceClass.Unsupported &&
@@ -428,8 +422,8 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
-                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
-                : AuthorizeDefinerTables(definer, routing.Tables, metadata, tenantId);
+                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, isDml: false, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
+                : AuthorizeDefinerTables(definer, routing.Tables, metadata);
 
             // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
             using var definerReadScope = definer is null ? null : Autheris.Application.Products.ProductDefinerReadScope.Enter(definer, decisions);
@@ -449,11 +443,11 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             // F-GOV-14 (WI-6): the planner decides per protected HTTP table how the authorized keys are loaded and enforced
             // (single policy decision point: the decisions). Without a planner a table with applied Virtual Filters is denied.
             var statement = await ParseStatementAsync(sqlForAnalysis, timeoutCts.Token).ConfigureAwait(false);
-            var vfPlans = await PlanVirtualFiltersAsync(statement, routing.Tables, decisions, tenantId, keySourceReads, timeoutCts.Token).ConfigureAwait(false);
-            var plan = _planner.Plan(sqlForAnalysis, metadata, routing.Tables, decisions, crossSourceOptions, user, tenantId, vfPlans, statement, parameterContract);
+            var vfPlans = await PlanVirtualFiltersAsync(statement, routing.Tables, decisions, keySourceReads, timeoutCts.Token).ConfigureAwait(false);
+            var plan = _planner.Plan(sqlForAnalysis, metadata, routing.Tables, decisions, crossSourceOptions, user, vfPlans, statement, parameterContract);
 
             // Start Audit (fail-closed, INV-17)
-            await RecordStartAuditAsync(request, routing.Tables, userSid, tenantId, vfPlans, keySourceReads, correlationId, parameterContract, plan.Compiled.Parameters.Length, timeoutCts.Token).ConfigureAwait(false);
+            await RecordStartAuditAsync(request, routing.Tables, userSid, vfPlans, keySourceReads, correlationId, parameterContract, plan.Compiled.Parameters.Length, timeoutCts.Token).ConfigureAwait(false);
             keySourceReadsAudited = true;
 
             var budget = new FederationBudget(
@@ -467,7 +461,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 AuditCorrelationId: correlationId);
 
             // Phase B: Governed Staging (INV-3, INV-10, INV-17)
-            var stagedSources = await _stagingService.StageAsync(plan.StagingRequests, user, tenantId, budget, timeoutCts.Token).ConfigureAwait(false);
+            var stagedSources = await _stagingService.StageAsync(plan.StagingRequests, user, budget, timeoutCts.Token).ConfigureAwait(false);
 
             // Execute in DuckDB
             int maxResultRows = _options.Value.DuckDbOlap?.MaxResultRows > 0 ? _options.Value.DuckDbOlap.MaxResultRows : 50000;
@@ -521,7 +515,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         catch (Exception ex)
         {
             failed = true;
-            await RecordFailureAuditAsync(request, tenantId, user, ex, correlationId, keySourceReadsAudited ? [] : keySourceReads, parameterContract).ConfigureAwait(false);
+            await RecordFailureAuditAsync(request, user, ex, correlationId, keySourceReadsAudited ? [] : keySourceReads, parameterContract).ConfigureAwait(false);
             throw;
         }
         finally
@@ -567,7 +561,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         SqlStatement statement,
         IReadOnlyList<ResolvedSourceTable> tables,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
-        TenantId tenantId,
         ICollection<VirtualFilterKeySourceRead> keySourceReads,
         CancellationToken ct)
     {
@@ -587,25 +580,19 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             return null;
         }
 
-        return await _vfPlanner.PlanAsync(statement, tables, decisions, tenantId, ct, keySourceReads).ConfigureAwait(false);
+        return await _vfPlanner.PlanAsync(statement, tables, decisions, ct, keySourceReads).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The decisions of a definer run: the base objects of the product are read as the product, so their consent decision is skipped
-    /// (no grant, deny or row policy of the base objects applies; the product's own grants decide stage 2). The tenant column rule, the
-    /// masked column guardrails and the exclusion of product objects (a product never reads a product) stay.
+    /// (no grant, deny or row policy of the base objects applies; the product's own grants decide stage 2). The masked column
+    /// guardrails and the exclusion of product objects (a product never reads a product) stay.
     /// </summary>
     private (Dictionary<TableIdentifier, TableAccessDecision> Decisions, Sid UserSid) AuthorizeDefinerTables(
         Autheris.Application.Products.ProductDefiner definer,
         IReadOnlyList<ResolvedSourceTable> tables,
-        SqlQueryMetadata metadata,
-        TenantId tenantId)
+        SqlQueryMetadata metadata)
     {
-        if (definer.Tenant != tenantId || string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            throw new WebSqlPolicyException("A product definer runs only in the tenant of its product.");
-        }
-
         var decisions = new Dictionary<TableIdentifier, TableAccessDecision>();
         foreach (var resolved in tables)
         {
@@ -616,14 +603,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
 
-            // Only the objects the creation authority approved are readable as the product, and only within the product's tenant.
+            // Only the objects the creation authority approved are readable as the product.
             var identifier = resolved.Metadata.Identifier;
             if (!definer.Product.BaseObjects.Any(b =>
                     string.Equals(b.Domain, identifier.Domain, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(b.Schema, identifier.Schema, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(b.TableName, identifier.TableName, StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrEmpty(resolved.Metadata.OwnerTenantId) &&
-                 !string.Equals(resolved.Metadata.OwnerTenantId, tenantId.Value, StringComparison.Ordinal)))
+                    string.Equals(b.TableName, identifier.TableName, StringComparison.OrdinalIgnoreCase)))
             {
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
@@ -632,15 +617,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             if (decisions.ContainsKey(decisionKey))
             {
                 continue;
-            }
-
-            string? tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-                resolved.Metadata,
-                _options.Value.DataSources?.RequireTenantColumn == true,
-                _options.Value.DataSources?.TenantColumnExemptTables);
-            if (tenantColumn != null && !SqlIdentifierGuard.IsValidIdentifier(tenantColumn))
-            {
-                throw new InvalidOperationException($"The tenant column '{tenantColumn}' of {resolved.Target.FullName} is not a plain identifier; the query is refused (fail-closed).");
             }
 
             var decision = TableAccessDecision.Allowed(resolved.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true) with { EvaluatedAsProductDefiner = true };
@@ -655,7 +631,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         SqlQueryMetadata metadata,
         IReadOnlyList<ResolvedSourceTable> tables,
         ClaimsPrincipal user,
-        TenantId tenantId,
         bool isDml,
         CancellationToken ct,
         string? rawSql = null,
@@ -670,12 +645,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
         var userSid = userSidNullable ?? new Sid("anonymous");
         if (userSidNullable == null && _mandatoryFilters != null &&
-            await _mandatoryFilters.HasActiveProfilesAsync(tenantId, ct).ConfigureAwait(false))
+            await _mandatoryFilters.HasActiveProfilesAsync(ct).ConfigureAwait(false))
         {
-            // under the consent bypass the identity is synthetic and matches no grantee; Virtual Filters of the
-            // tenant cannot be applied, so the query is denied instead of running unfiltered.
+            // under the consent bypass the identity is synthetic and matches no grantee; Virtual Filters
+            // cannot be applied, so the query is denied instead of running unfiltered.
             throw new GatewaySecurityException(
-                "Virtual Filters are configured for this tenant but the caller has no subject identity.",
+                "Virtual Filters are configured but the caller has no subject identity.",
                 VirtualFilterErrorCodes.EnforcementUnavailable);
         }
 
@@ -709,7 +684,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             }
 
             var colList = resolved.Metadata.Columns.Select(c => c.ColumnName).ToList();
-            var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: clientIp);
+            var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
             var req = new Autheris.Application.Policy.Pdp.AccessRequest(
                 secContext,
                 resolved.Metadata,
@@ -742,23 +717,13 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
 
-            // Tenant column check (INV-9)
-            string? tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-                resolved.Metadata,
-                _options.Value.DataSources?.RequireTenantColumn == true,
-                _options.Value.DataSources?.TenantColumnExemptTables);
-            if (tenantColumn != null && !SqlIdentifierGuard.IsValidIdentifier(tenantColumn))
-            {
-                throw new InvalidOperationException($"The tenant column '{tenantColumn}' of {resolved.Target.FullName} is not a plain identifier; the query is refused (fail-closed).");
-            }
-
             // 01 Zero-Trust Guardrails (INV-4)
             GovernedSqlExecutionService.EnforceMaskedColumnGuardrails(resolved.Target, resolved.Metadata, decision, metadata);
 
             decisions[decisionKey] = decision;
         }
 
-        await EnforceFederatedStepUpAsync(enforceStepUp, user, tenantId, userSid, tables, decisions, rawSql, ct).ConfigureAwait(false);
+        await EnforceFederatedStepUpAsync(enforceStepUp, user, userSid, tables, decisions, rawSql, ct).ConfigureAwait(false);
 
         return (decisions, userSid);
     }
@@ -792,7 +757,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         GovernedSqlQueryRequest request,
         IReadOnlyList<ResolvedSourceTable> tables,
         Sid userSid,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, VirtualFilterTablePlan>? vfPlans,
         IReadOnlyList<VirtualFilterKeySourceRead> keySourceReads,
         string correlationId,
@@ -830,7 +794,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         {
             await _auditLogRepository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.WebSqlCrossSourceQuery,
                 ActorSid = userSid,
                 TargetTable = string.Join(",", tables.Select(t => t.EffectiveDataSource).Distinct()),
@@ -840,7 +803,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             }, ct).ConfigureAwait(false);
 
             // F-GOV-14 (FR-9): every key set read is its own record (counts and cache state, never key values).
-            await RecordKeySourceReadsAsync(keySourceReads, userSid, tenantId, correlationId, ct).ConfigureAwait(false);
+            await RecordKeySourceReadsAsync(keySourceReads, userSid, correlationId, ct).ConfigureAwait(false);
         }
         catch (Exception auditEx)
         {
@@ -850,13 +813,12 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     }
 
     private async Task RecordKeySourceReadsAsync(
-        IReadOnlyList<VirtualFilterKeySourceRead> reads, Sid userSid, TenantId tenantId, string correlationId, CancellationToken ct)
+        IReadOnlyList<VirtualFilterKeySourceRead> reads, Sid userSid, string correlationId, CancellationToken ct)
     {
         foreach (var read in reads)
         {
             await _auditLogRepository!.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.WebSqlCrossSourceSourceRead,
                 ActorSid = userSid,
                 TargetTable = read.Table.ToString(),
@@ -892,7 +854,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
     private async Task RecordFailureAuditAsync(
         GovernedSqlQueryRequest request,
-        TenantId tenantId,
         ClaimsPrincipal user,
         Exception ex,
         string correlationId,
@@ -906,7 +867,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             if (unauditedKeySourceReads.Count > 0)
             {
                 // Keys were read but the query was denied before the start record: the reads are still on record (AC-9.1).
-                await RecordKeySourceReadsAsync(unauditedKeySourceReads, ResolveUserSid(user), tenantId, correlationId, CancellationToken.None).ConfigureAwait(false);
+                await RecordKeySourceReadsAsync(unauditedKeySourceReads, ResolveUserSid(user), correlationId, CancellationToken.None).ConfigureAwait(false);
             }
 
             var (redactedOriginalSql, originalSqlHash) = _auditDigester.Anonymize(request.Sql);
@@ -955,7 +916,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             await _auditLogRepository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = eventType,
                 ActorSid = userSid,
                 TargetTable = "cross-source",

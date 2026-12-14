@@ -60,7 +60,7 @@ public sealed class GraphQlProductExistenceOracleSecurityTests
             var decision = tableId == Secrets
                 ? TableAccessDecision.Denied(Secrets, ["Access denied."])
                 : TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase), null, hasUnconstrainedColumnAllow: true);
-            return new ResolvedTableAccess(Table(tableId), decision, new TenantId("T1"), new Sid("S-1-5-21-ALICE"), principal ?? new ClaimsPrincipal());
+            return new ResolvedTableAccess(Table(tableId), decision, new Sid("S-1-5-21-ALICE"), principal ?? new ClaimsPrincipal());
         });
     }
 

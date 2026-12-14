@@ -7,7 +7,6 @@ namespace Autheris.Domain.Connectors;
 
 public sealed record ConnectorSessionContext(
     ClaimsPrincipal Principal,
-    TenantId? Tenant,
     TableAccessDecision AccessDecision,
     IReadOnlyList<string> ProjectedColumns,
     IReadOnlyDictionary<string, object?> Arguments,

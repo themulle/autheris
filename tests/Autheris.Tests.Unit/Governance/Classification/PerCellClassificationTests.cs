@@ -33,7 +33,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class PerCellClassificationTests
 {
-    private static readonly TenantId Tenant = new("tenant-percell");
     private static readonly Sid UserSid = new("S-1-5-21-USER-PC");
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
@@ -78,7 +77,6 @@ public sealed class PerCellClassificationTests
         return new Consent
         {
             Id = id,
-            TenantId = Tenant,
             TableIdentifier = OrdersId,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -132,14 +130,13 @@ public sealed class PerCellClassificationTests
             unmaskResolver: unmask);
 
         var decision = await policy.DecideAsync(
-            new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []),
+            new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []),
             CancellationToken.None);
 
         var ordersIdentity = new TableIdentity("dbo", "orders");
         var catalogEntry = new TableCatalogEntry(
             ordersIdentity,
             meta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-            meta.TenantColumnName,
             1L);
         var catalog = new InMemoryTableCatalog([catalogEntry], "dbo");
         var policyFactory = new GovernancePolicyFactory(
@@ -150,7 +147,6 @@ public sealed class PerCellClassificationTests
         var sqlPolicy = await policyFactory.CreateAsync(
             new GovernedPolicyInput(
                 "sales",
-                Tenant,
                 new Dictionary<TableIdentity, TableAccessDecision> { [ordersIdentity] = decision },
                 new HashSet<TableIdentity>(),
                 GovernedSubqueryStrategy.Correlated)
@@ -215,7 +211,6 @@ public sealed class PerCellClassificationTests
 
         DataClassification Def(string code, short rank) => new()
         {
-            Scope = Tenant.Value,
             Code = code,
             DisplayName = code,
             RestrictionRank = rank,
@@ -225,7 +220,6 @@ public sealed class PerCellClassificationTests
         };
         ClassificationMaskRule Rule(string code, MaskFunction fn, string? paramsJson = null, string? keyRef = null) => new()
         {
-            Scope = Tenant.Value,
             Code = code,
             MaskFunction = fn,
             ParamsJson = paramsJson,
@@ -236,7 +230,6 @@ public sealed class PerCellClassificationTests
         };
 
         var catalog = ClassificationAccessResolver.BuildCatalog(
-            Tenant.Value,
             [Def("TAG_LIGHT", 20), Def("TAG_STRICT", 80)],
             [
                 Rule("TAG_LIGHT", MaskFunction.Partial, "{\"prefix_chars\":1,\"suffix_chars\":1,\"mask_char\":\"*\"}"),
@@ -252,8 +245,8 @@ public sealed class PerCellClassificationTests
             {
                 ["ssn"] =
                 [
-                    new ColumnClassification { TableColumnId = "c1", Scope = Tenant.Value, Code = "TAG_LIGHT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow },
-                    new ColumnClassification { TableColumnId = "c1", Scope = Tenant.Value, Code = "TAG_STRICT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow }
+                    new ColumnClassification { TableColumnId = "c1", Scope = ClassificationScopes.Local, Code = "TAG_LIGHT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow },
+                    new ColumnClassification { TableColumnId = "c1", Scope = ClassificationScopes.Local, Code = "TAG_STRICT", Source = "manual", AssignedBy = "a", AssignedAt = FixedNow }
                 ]
             }
         };
@@ -261,7 +254,7 @@ public sealed class PerCellClassificationTests
         var g1 = ScopedGrant("EU");
         var g2 = ScopedGrant("US");
 
-        var (perGrant, combined) = await resolver.ResolveForTableAsync(metaLight, [g1, g2], Tenant, null, catalog);
+        var (perGrant, combined) = await resolver.ResolveForTableAsync(metaLight, [g1, g2], null, catalog);
 
         perGrant[g1.Id]["ssn"].WinningMaskFunction.ShouldBe(MaskFunction.Hash);
         perGrant[g2.Id]["ssn"].WinningMaskFunction.ShouldBe(MaskFunction.Hash);
@@ -286,7 +279,7 @@ public sealed class PerCellClassificationTests
     private sealed class FixedUnmaskResolver(UnmaskCoverage coverage) : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-            TenantId tenant, IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(coverage);
     }
 }

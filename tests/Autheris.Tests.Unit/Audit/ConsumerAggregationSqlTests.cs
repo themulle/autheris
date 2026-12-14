@@ -14,7 +14,7 @@ public sealed class ConsumerAggregationSqlTests
     [InlineData("PostgreSql")]
     [InlineData("SqlServer")]
     [Trait("Category", "Security")]
-    public void AllDialects_UseOnlyBoundParameters_AndTenantFirstInKey(string dialectName)
+    public void AllDialects_UseOnlyBoundParameters_AndTableFirstInKey(string dialectName)
     {
         var sql = ConsumerAggregationSql.For(Enum.Parse<ConsumerAggregationDialect>(dialectName));
 
@@ -22,11 +22,11 @@ public sealed class ConsumerAggregationSqlTests
         statement.ShouldNotContain("'", customMessage: "SEC-286-3: no string literal in the statement");
         statement.ShouldNotContain("{");
         statement.ShouldNotContain("}");
-        statement.ShouldContain("@tenant_id");
+        statement.ShouldContain("@table_id");
         Regex.Matches(statement, "@\\w+").Select(m => m.Value).Distinct().ShouldAllBe(p => p.Length > 1);
 
-        // tenant_id is the first column of every INSERT column list.
-        Regex.Match(statement, @"INSERT(?: INTO CONSUMER_APP_\w+)?\s*\(\s*(\w+)").Groups[1].Value.ShouldBe("tenant_id");
+        // table_id is the first column of every INSERT column list.
+        Regex.Match(statement, @"INSERT(?: INTO CONSUMER_APP_\w+)?\s*\(\s*(\w+)").Groups[1].Value.ShouldBe("table_id");
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class ConsumerAggregationSqlTests
         var sql = ConsumerAggregationSql.For(ConsumerAggregationDialect.SqlServer);
 
         string queryOn = OnClause(sql.QueryNameUpsert);
-        foreach (string column in new[] { "tenant_id", "table_id", "day", "application", "query_name" })
+        foreach (string column in new[] { "table_id", "day", "application", "query_name" })
         {
             queryOn.ShouldContain($"t.{column} = s.{column}");
         }

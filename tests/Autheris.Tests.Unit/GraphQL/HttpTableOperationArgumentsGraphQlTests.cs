@@ -41,15 +41,12 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
 {
     private static readonly TableIdentifier JobsSqlId = new("jobs", "dbo", "jobs");
     private static readonly TableIdentifier TasksHttpId = new("jobs", "api", "tasks");
-    private static readonly TenantId TenantA = new("tenant-a");
 
-    private static ClaimsPrincipal Caller(string sid = "S-1-5-21-ALICE", string tenant = "tenant-a") =>
+    private static ClaimsPrincipal Caller(string sid = "S-1-5-21-ALICE") =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.NameIdentifier, sid)        ], "TestAuth")));
 
     private static TableMetadata CreateTasksHttpTable(
         bool includeJobIdColumn = true,
@@ -70,7 +67,6 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
         return new TableMetadata
         {
             Identifier = TasksHttpId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 SourceName = "jobs_api",
@@ -100,7 +96,6 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
     private static TableMetadata CreateJobsSqlTable() => new()
     {
         Identifier = JobsSqlId,
-        OwnerTenantId = TenantA.Value,
         Table = new Table
         {
             SourceName = "jobs_db",
@@ -159,14 +154,12 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
             return new ResolvedTableAccess(
                 t,
                 decision,
-                TenantA,
                 new Sid("S-1-5-21-ALICE"),
                 principal);
         });
 
         var options = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { CrossSource = new CrossSourceOptions { Enabled = crossSourceEnabled } },
             DataSources = new SqlDataSourceOptions
             {
@@ -506,7 +499,6 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
         public Task<System.Data.Common.DbTransaction?> InitializeSessionAsync(
             System.Data.Common.DbConnection connection,
             DatabaseDialect dialect,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             bool requireTransaction = true,
@@ -516,7 +508,6 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
         public Task<System.Data.Common.DbTransaction?> InitializeSessionAsync(
             System.Data.Common.DbConnection connection,
             string? provider,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             bool requireTransaction = true,
@@ -527,7 +518,6 @@ public sealed class HttpTableOperationArgumentsGraphQlTests
             System.Data.Common.DbConnection connection,
             System.Data.Common.DbTransaction? tx,
             DatabaseDialect dialect,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             CancellationToken ct = default) =>

@@ -18,7 +18,7 @@ namespace Autheris.Application.Services;
 /// <summary>
 /// the governed table-read executor of SQL data sources. It replaces the former<c>SqlDataSourceExecutor</c>, which
 /// built its own SQL text: the read intent is planned by <see cref="IGovernedTableReadPlanner"/> (Trino text plus client
-/// parameters) and executed through <see cref="IGovernedSqlExecutionService"/>, so tenant, row policy, masks, limits and the audit
+/// parameters) and executed through <see cref="IGovernedSqlExecutionService"/>, so row policy, masks, limits and the audit
 /// digest all come from the single compiler path. No SQL text is built here and no <c>DbCommand</c> is touched.
 /// <para>
 /// Two attestations are reported through <see cref="DataSourceExecutionContext.Attestation"/>: <see cref="ConnectorSecurityAttestation.RlsPushdownExecuted"/>
@@ -84,10 +84,8 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         }
 
         // The same stage the other governed adapters run: the compiler keeps every role claim, so a non-canonical
-        // ClusterAdmin claim must be refused here.
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(context.Principal, metadata.Identifier);
-
-        var tenant = ResolveTenant(context);
+        // GatewayAdmin claim must be refused here.
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(context.Principal, metadata.Identifier);
 
         if (context.Items.TryGetValue("SubtreePlan", out var stObj) && stObj is Autheris.Application.Sql.Federation.Subtrees.SubtreeExecutionPlan subtreePlan)
         {
@@ -99,7 +97,6 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
                     Transport: FederationTransport(SqlTransports.WebSql),
                     PlannedTableRead: true),
                 context.Principal,
-                tenant,
                 ct).ConfigureAwait(false);
 
             context.Attestation = new ConnectorSecurityAttestation(
@@ -143,7 +140,6 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         var result = await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(planned.Sql, planned.Parameters.Count > 0 ? planned.Parameters : null, Transport: intent.Transport, PlannedTableRead: true),
             context.Principal,
-            tenant,
             ct).ConfigureAwait(false);
 
         // Fail closed: a row cap below the requested page must never surface as a short page.
@@ -168,7 +164,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
 
         if (context.Items.TryGetValue(TableQueryItems.CountTotal, out var countRequested) && countRequested is true)
         {
-            context.Items[TableQueryItems.TotalCount] = await CountAsync(service, intent, metadata, decision, context, tenant, ct).ConfigureAwait(false);
+            context.Items[TableQueryItems.TotalCount] = await CountAsync(service, intent, metadata, decision, context, ct).ConfigureAwait(false);
         }
 
         var inDbMaskingExecuted = _options?.Value?.IsColumnMaskingDisabled != true &&
@@ -198,9 +194,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
             throw new SecurityException($"Zero-Trust violation: Access to table '{metadata.Identifier}' denied: {reasons}");
         }
 
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(context.Principal, metadata.Identifier);
-
-        var tenant = ResolveTenant(context);
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(context.Principal, metadata.Identifier);
         var selected = ResolveSelectedColumns(context);
         RejectSpatialColumns(metadata, decision, selected);
 
@@ -244,7 +238,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
             OnSourceStats = s => context.Items[SourceExecutionStatsKey] = s
         };
 
-        await foreach (var source in service.StreamRowsAsync(request, context.Principal, tenant, ct).ConfigureAwait(false))
+        await foreach (var source in service.StreamRowsAsync(request, context.Principal, ct).ConfigureAwait(false))
         {
             var row = new Dictionary<string, object?>(planned.ColumnsToSelect.Count, StringComparer.OrdinalIgnoreCase);
             foreach (var column in planned.ColumnsToSelect)
@@ -276,14 +270,12 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         TableMetadata metadata,
         TableAccessDecision decision,
         DataSourceExecutionContext context,
-        TenantId tenant,
         CancellationToken ct)
     {
         var count = _planner.PlanCount(intent, metadata, decision);
         var result = await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(count.Sql, count.Parameters.Count > 0 ? count.Parameters : null, Transport: intent.Transport, PlannedTableRead: true),
             context.Principal,
-            tenant,
             ct).ConfigureAwait(false);
 
         if (result.Rows.Count == 0)
@@ -294,28 +286,6 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         var first = result.Rows[0];
         var value = first.TryGetValue(GovernedTableReadPlanner.CountColumnAlias, out var named) ? named : first.Values.FirstOrDefault();
         return Convert.ToInt64(value, CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// MISC-13: the gateway-resolved context tenant; callers populate it. The only fallback is the central realm-bound resolver
-    /// (<c>GetTenantId</c>), never a raw claim read in the executor.
-    /// </summary>
-    private static TenantId ResolveTenant(DataSourceExecutionContext context)
-    {
-        if (context.Tenant is { } tenant)
-        {
-            return tenant;
-        }
-
-        try
-        {
-            return context.Principal.GetTenantId();
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            // Fail closed with a generic message (no claim value or resolver detail).
-            throw new GatewayForbiddenException("Invalid tenant identity.");
-        }
     }
 
     /// <summary>The requested columns without the denied ones (an empty request selects every accessible column in the planner).</summary>

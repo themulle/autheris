@@ -16,7 +16,6 @@ public sealed record CdcEvent(
     string EventId,
     TableIdentifier Table,
     CdcOperation Operation,
-    string? TenantId,
     IReadOnlyDictionary<string, object?>? Before,
     IReadOnlyDictionary<string, object?>? After,
     DateTimeOffset Timestamp,
@@ -44,7 +43,6 @@ public sealed record StreamCdcEvent(
     string EventId,
     string Table,
     string Operation,
-    string? TenantId,
     string PayloadJson,
     DateTimeOffset Timestamp
 )
@@ -55,10 +53,9 @@ public sealed record StreamCdcEvent(
         string eventId,
         TableIdentifier table,
         string operation,
-        string? tenantId,
         string payloadJson,
         DateTimeOffset timestamp)
-        : this(eventId, table.ToString(), operation, tenantId, payloadJson, timestamp)
+        : this(eventId, table.ToString(), operation, payloadJson, timestamp)
     {
     }
 }

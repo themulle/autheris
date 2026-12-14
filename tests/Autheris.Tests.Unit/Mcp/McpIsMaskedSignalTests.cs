@@ -30,7 +30,7 @@ public sealed class McpIsMaskedSignalTests
     private const string Clean = """{"data":{"items":[{"id":1,"city":"Berlin"}]}}""";
 
     private static McpSessionContext Session() =>
-        new("sess-1181", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        new("sess-1181", "agent-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
     private static AiDataGuardrailService Guardrail(Func<McpToolDefinition, string> execute, int? maxTokens = null) =>
         new(
@@ -168,7 +168,7 @@ public sealed class McpIsMaskedSignalTests
         DatasetQueryEnvelope? dataset = null,
         ISemanticMetricQueryService? metrics = null) =>
         new(
-            new StubGovernedSqlExecutionService { OnBuffered = (_, _, _, _) => Task.FromResult(sql ?? SqlResult(false)) },
+            new StubGovernedSqlExecutionService { OnBuffered = (_, _, _) => Task.FromResult(sql ?? SqlResult(false)) },
             new FakeDataQueryService(dataset),
             new StubCatalogDiscoveryService(),
             new NotSupportedApiDispatcher(),
@@ -290,7 +290,7 @@ public sealed class McpIsMaskedSignalTests
         var dispatcher = new ApiDispatcherService(
             new FakeDataQueryService(dataset),
             catalogDiscoveryService: null,
-            sqlExecutionService: new StubGovernedSqlExecutionService { OnBuffered = (_, _, _, _) => Task.FromResult(sql ?? SqlResult(false)) });
+            sqlExecutionService: new StubGovernedSqlExecutionService { OnBuffered = (_, _, _) => Task.FromResult(sql ?? SqlResult(false)) });
         using var scope = McpResultMasking.Begin();
         await dispatcher.InvokeApiAsync(endpoint, method, new Dictionary<string, object?> { ["sql"] = "select 1" });
         return scope.Outcome;

@@ -10,7 +10,6 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Application.Catalog.Visibility;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Protection;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Identity;
@@ -78,7 +77,7 @@ public sealed partial class DiscoveryService
             return null;
         }
 
-        if (DiscoveryTenantScope.DropForeignVirtualTables([match], caller.Tenant).Count == 0)
+        if (!DiscoveryScope.IsInScope(match))
         {
             return null;
         }
@@ -97,13 +96,13 @@ public sealed partial class DiscoveryService
         CatalogCaller caller,
         CancellationToken ct)
     {
-        if (!await _visibilityEvaluator.IsInScopeAsync(match, caller.Tenant, _consentRepository, ct).ConfigureAwait(false))
+        if (!await _visibilityEvaluator.IsInScopeAsync(match, _consentRepository, ct).ConfigureAwait(false))
         {
             return null;
         }
 
         var visibility = await _visibilityEvaluator.EvaluateUserHiddenVisibilityAsync(
-            caller.Principal!, caller.Tenant, [match], includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
+            caller.Principal!, [match], includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
         return visibility.CanViewHiddenTable(match) ? match : null;
     }
 
@@ -194,20 +193,20 @@ public sealed partial class DiscoveryService
             _snapshotProvider is null ? schemaFilter : null,
             ct).ConfigureAwait(false);
 
-        if (_snapshotProvider is null && !isUnfilteredQuery && !string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (_snapshotProvider is null && !isUnfilteredQuery)
         {
             var extraTables = new List<TableMetadata>();
-            var tenantSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(caller.Tenant);
+            var domainSchema = Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema();
             if ((_procedureRegistry is not null || _productRepository is not null) &&
                 !Autheris.Application.Products.ProductSource.IsProductSource(domainFilter))
             {
-                var tenantProductTables = await _visibilityEvaluator.LoadActiveTablesAsync(
+                var productTables = await _visibilityEvaluator.LoadActiveTablesAsync(
                     _metadataRepository!,
                     snapshotProvider: null,
                     domainFilter: Autheris.Application.Products.ProductSource.Name,
-                    schemaFilter: tenantSchema,
+                    schemaFilter: domainSchema,
                     ct).ConfigureAwait(false);
-                extraTables.AddRange(tenantProductTables);
+                extraTables.AddRange(productTables);
             }
 
             if ((_semanticCatalog is not null || _productRepository is not null) &&
@@ -217,7 +216,7 @@ public sealed partial class DiscoveryService
                     _metadataRepository!,
                     snapshotProvider: null,
                     domainFilter: Semantic.SemanticVirtualTables.Domain,
-                    schemaFilter: tenantSchema,
+                    schemaFilter: domainSchema,
                     ct).ConfigureAwait(false);
                 extraTables.AddRange(semanticTables);
             }
@@ -248,7 +247,7 @@ public sealed partial class DiscoveryService
 
         // a table of a source that is not enabled is never listed (discovery hides; the transport gate is the enforcement point)
         var virtualFiltered = Autheris.Application.DataSources.TransportDiscoveryFilter.ApplyEnablement(
-            _sourceResolver, DiscoveryTenantScope.DropForeignVirtualTables(allTables, caller.Tenant));
+            _sourceResolver, DiscoveryScope.DropForeignVirtualTables(allTables));
 
         ScopedCatalog result;
         if (_containerVisibility is null)
@@ -262,7 +261,7 @@ public sealed partial class DiscoveryService
         }
 
         // Issue #1753: the caller's semantic models carry their metric texts, so search matches a metric by name, label or synonym.
-        var withMetrics = await Semantic.SemanticMetricSearch.EnrichAsync(result.VisibleTables, _semanticCatalog, caller.Tenant, ct).ConfigureAwait(false);
+        var withMetrics = await Semantic.SemanticMetricSearch.EnrichAsync(result.VisibleTables, _semanticCatalog, ct).ConfigureAwait(false);
         if (!ReferenceEquals(withMetrics, result.VisibleTables))
         {
             result = result with { VisibleTables = withMetrics };
@@ -285,9 +284,9 @@ public sealed partial class DiscoveryService
         CancellationToken ct)
     {
         var inScope = await _visibilityEvaluator.FilterInScopeAsync(
-            virtualFiltered, caller.Tenant, _consentRepository, ct).ConfigureAwait(false);
+            virtualFiltered, _consentRepository, ct).ConfigureAwait(false);
         var visibility = await _visibilityEvaluator.EvaluateUserHiddenVisibilityAsync(
-            caller.Principal!, caller.Tenant, inScope, includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
+            caller.Principal!, inScope, includeHiddenColumns: false, _ownershipRepository, ct).ConfigureAwait(false);
 
         var visible = new List<TableMetadata>(inScope.Count);
         foreach (var table in inScope)
@@ -311,9 +310,7 @@ public sealed partial class DiscoveryService
         {
             return Task.FromResult(new ScopedCatalog([], EmptyTableSet));
         }
-
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_gatewayOptions.Tenancy);
-        var callerScope = CallerScopeResolver.Resolve(caller.Principal, catalogOwner);
+        var callerScope = CallerScopeResolver.Resolve(caller.Principal);
         if (callerScope == CallerScope.None)
         {
             return Task.FromResult(new ScopedCatalog([], EmptyTableSet));
@@ -321,88 +318,18 @@ public sealed partial class DiscoveryService
 
         if (CallerScopeResolver.IsAdminView(callerScope))
         {
-            var sharedTables = DiscoveryTenantScope.ParseSharedTables(_gatewayOptions.Catalog.SharedTables);
-            return ScopeAdminCandidatesWithContainersAsync(candidates, caller, callerScope, catalogOwner, sharedTables, ct);
+            return Task.FromResult(ScopeAdminCandidates(candidates, callerScope));
         }
 
-        return ScopeSubjectCandidatesWithContainersAsync(candidates, caller, sid, callerScope, catalogOwner, ct);
+        return ScopeSubjectCandidatesWithContainersAsync(candidates, caller, sid, callerScope, ct);
     }
 
-    private async Task<ScopedCatalog> ScopeAdminCandidatesWithContainersAsync(
-        IReadOnlyList<TableMetadata> candidates,
-        CatalogCaller caller,
-        CallerScope callerScope,
-        TenantId? catalogOwner,
-        IReadOnlySet<TableIdentifier> sharedTables,
-        CancellationToken ct)
+    private static ScopedCatalog ScopeAdminCandidates(IReadOnlyList<TableMetadata> candidates, CallerScope callerScope)
     {
-        var admitted = new HashSet<TableIdentifier>();
-        var remaining = new List<TableMetadata>();
-
+        var visible = new List<TableMetadata>(candidates.Count);
         foreach (var table in candidates)
         {
-            if (DiscoveryTenantScope.CanSeeHiddenObject(table, callerScope, caller.Tenant, catalogOwner, EmptyTableSet) &&
-                DiscoveryTenantScope.IsInScope(table, caller.Tenant, catalogOwner, sharedTables, EmptyTableSet))
-            {
-                admitted.Add(table.Identifier);
-            }
-            else
-            {
-                remaining.Add(table);
-            }
-        }
-
-        if (remaining.Count > 0)
-        {
-            var needsConsentLookup = _consentRepository is not null &&
-                remaining.Any(t =>
-                    DiscoveryTenantScope.CanSeeHiddenObject(t, callerScope, caller.Tenant, catalogOwner, EmptyTableSet) &&
-                    !DiscoveryTenantScope.IsInScope(t, caller.Tenant, catalogOwner, sharedTables, EmptyTableSet));
-            var tenantAllowConsents = needsConsentLookup
-                ? await _visibilityEvaluator.GetTenantConsentTablesAsync(_consentRepository, caller.Tenant, ct).ConfigureAwait(false)
-                : EmptyTableSet;
-
-            var containerCandidates = new List<TableMetadata>();
-            foreach (var table in remaining)
-            {
-                if (!DiscoveryTenantScope.CanSeeHiddenObject(table, callerScope, caller.Tenant, catalogOwner, EmptyTableSet))
-                {
-                    continue;
-                }
-
-                if (DiscoveryTenantScope.IsInScope(table, caller.Tenant, catalogOwner, sharedTables, tenantAllowConsents))
-                {
-                    admitted.Add(table.Identifier);
-                }
-                else if (!CatalogTenantOwnership.IsOwnedByAnotherTenant(table, caller.Tenant))
-                {
-                    containerCandidates.Add(table);
-                }
-            }
-
-            if (containerCandidates.Count > 0 && _protectionProvider is not null)
-            {
-                var snapshot = await TryGetContainerSnapshotAsync(caller, ct).ConfigureAwait(false);
-                if (snapshot.IsAvailable && HasAnyOwnContainer(snapshot))
-                {
-                    var bounded = BoundContainerCandidates(containerCandidates);
-                    var protections = await ResolveProtectionsAsync(caller.Tenant, bounded, ct).ConfigureAwait(false);
-                    foreach (var table in bounded)
-                    {
-                        if (protections.TryGetValue(table.Identifier, out var prot) &&
-                            snapshot.HasOwnContainer(prot))
-                        {
-                            admitted.Add(table.Identifier);
-                        }
-                    }
-                }
-            }
-        }
-
-        var visible = new List<TableMetadata>(admitted.Count);
-        foreach (var table in candidates)
-        {
-            if (admitted.Contains(table.Identifier))
+            if (DiscoveryScope.CanSeeHiddenObject(table, callerScope, EmptyTableSet) && DiscoveryScope.IsInScope(table))
             {
                 visible.Add(table);
             }
@@ -416,13 +343,12 @@ public sealed partial class DiscoveryService
         CatalogCaller caller,
         Sid sid,
         CallerScope callerScope,
-        TenantId? catalogOwner,
         CancellationToken ct)
     {
         var now = _timeProvider.GetUtcNow();
         var principal = caller.Principal!;
         var snapshot = await TryGetContainerSnapshotAsync(caller, ct).ConfigureAwait(false);
-        var grantCandidates = await LoadSubjectAllowCandidatesAsync(principal, sid, caller.Tenant, now, ct).ConfigureAwait(false);
+        var grantCandidates = await LoadSubjectAllowCandidatesAsync(principal, sid, now, ct).ConfigureAwait(false);
 
         var candidateHasGrant = new bool[candidates.Count];
         var ownershipQueryIds = new List<TableIdentifier>();
@@ -432,7 +358,7 @@ public sealed partial class DiscoveryService
             var hasGrant = grantCandidates.IsCandidate(table);
             candidateHasGrant[i] = hasGrant;
 
-            if (table.Table.DiscoveryHidden || (!hasGrant && !CatalogTenantOwnership.IsOwnedByAnotherTenant(table, caller.Tenant)))
+            if (table.Table.DiscoveryHidden || !hasGrant)
             {
                 ownershipQueryIds.Add(table.Identifier);
             }
@@ -450,16 +376,16 @@ public sealed partial class DiscoveryService
         for (var i = 0; i < candidates.Count; i++)
         {
             var table = candidates[i];
-            if (!DiscoveryTenantScope.CanSeeHiddenObject(table, callerScope, caller.Tenant, catalogOwner, ownedTables))
+            if (!DiscoveryScope.CanSeeHiddenObject(table, callerScope, ownedTables))
             {
                 continue;
             }
 
-            if (candidateHasGrant[i] || (!CatalogTenantOwnership.IsOwnedByAnotherTenant(table, caller.Tenant) && ownedTables.Contains(table.Identifier)))
+            if (candidateHasGrant[i] || ownedTables.Contains(table.Identifier))
             {
                 admitted.Add(table.Identifier);
             }
-            else if (!CatalogTenantOwnership.IsOwnedByAnotherTenant(table, caller.Tenant))
+            else
             {
                 ungrantedCandidates.Add(table);
             }
@@ -471,7 +397,7 @@ public sealed partial class DiscoveryService
             CanAddContainerVisibility(snapshot, _unmaskResolver is not null && snapshot.GroupsComplete))
         {
             var bounded = BoundContainerCandidates(ungrantedCandidates);
-            var protections = await ResolveProtectionsAsync(caller.Tenant, bounded, ct).ConfigureAwait(false);
+            var protections = await ResolveProtectionsAsync(bounded, ct).ConfigureAwait(false);
             var unmaskSubjects = snapshot.GroupsComplete && !GroupResolutionClaims.IsMarkedDegraded(principal)
                 ? new List<Sid>(principal.GetGroupSids()) { sid }
                 : [];
@@ -485,7 +411,7 @@ public sealed partial class DiscoveryService
                 }
 
                 if (snapshot.IsTableVisible(protection, table.Identifier) ||
-                    await HasUnmaskGrantAsync(caller.Tenant, principal, unmaskSubjects, snapshot, protection, table, ct).ConfigureAwait(false))
+                    await HasUnmaskGrantAsync(principal, unmaskSubjects, snapshot, protection, table, ct).ConfigureAwait(false))
                 {
                     admitted.Add(table.Identifier);
                 }
@@ -508,7 +434,7 @@ public sealed partial class DiscoveryService
     {
         try
         {
-            return await _containerVisibility!.GetAsync(caller.Tenant, caller.Principal!, ct).ConfigureAwait(false);
+            return await _containerVisibility!.GetAsync(caller.Principal!, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -520,7 +446,6 @@ public sealed partial class DiscoveryService
     private Task<ReadGrantCandidates> LoadSubjectAllowCandidatesAsync(
         System.Security.Claims.ClaimsPrincipal principal,
         Sid sid,
-        TenantId tenant,
         DateTimeOffset now,
         CancellationToken ct)
     {
@@ -529,7 +454,7 @@ public sealed partial class DiscoveryService
             return Task.FromResult(ReadGrantCandidates.Empty);
         }
 
-        var principalContext = SecurityPrincipalContext.FromPrincipal(principal, tenant, timeProvider: _timeProvider);
+        var principalContext = SecurityPrincipalContext.FromPrincipal(principal, timeProvider: _timeProvider);
         var subjects = principal.GetAllUserSids();
         subjects.Add(sid);
         if (!GroupResolutionClaims.IsMarkedDegraded(principal))
@@ -537,11 +462,10 @@ public sealed partial class DiscoveryService
             subjects.UnionWith(principalContext.GroupSids);
         }
 
-        return ReadGrantCandidates.LoadAsync(_consentRepository, subjects, now, tenant, _grantLimits, ct, includeWriteOnly: true, trackScheduledAllows: false);
+        return ReadGrantCandidates.LoadAsync(_consentRepository, subjects, now, _grantLimits, ct, includeWriteOnly: true, trackScheduledAllows: false);
     }
 
     private async Task<Dictionary<TableIdentifier, EffectiveProtection>> ResolveProtectionsAsync(
-        TenantId tenant,
         IReadOnlyList<TableMetadata> candidates,
         CancellationToken ct)
     {
@@ -551,7 +475,7 @@ public sealed partial class DiscoveryService
         {
             try
             {
-                batch = await _protectionProvider!.ResolveManyAsync(tenant, candidates, ct).ConfigureAwait(false);
+                batch = await _protectionProvider!.ResolveManyAsync(candidates, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -569,7 +493,7 @@ public sealed partial class DiscoveryService
 
             try
             {
-                result[candidate.Identifier] = await _protectionProvider!.GetAsync(tenant, candidate.Identifier, ct).ConfigureAwait(false);
+                result[candidate.Identifier] = await _protectionProvider!.GetAsync(candidate.Identifier, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -581,7 +505,6 @@ public sealed partial class DiscoveryService
     }
 
     private async ValueTask<bool> HasUnmaskGrantAsync(
-        TenantId tenant,
         System.Security.Claims.ClaimsPrincipal principal,
         List<Sid> subjects,
         ContainerVisibilitySnapshot snapshot,
@@ -602,7 +525,7 @@ public sealed partial class DiscoveryService
 
         try
         {
-            var coverage = await _unmaskResolver.ResolveAsync(tenant, subjects, snapshot.GroupsComplete, row.Identifier, ct).ConfigureAwait(false);
+            var coverage = await _unmaskResolver.ResolveAsync(subjects, snapshot.GroupsComplete, row.Identifier, ct).ConfigureAwait(false);
             return !coverage.IsEmpty;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

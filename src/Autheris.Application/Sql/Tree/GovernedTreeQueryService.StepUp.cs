@@ -17,7 +17,6 @@ public sealed partial class GovernedTreeQueryService
 
     private async Task EnforceTreeStepUpAsync(
         ClaimsPrincipal? principal,
-        string tenantId,
         string userSid,
         TreeQueryNode root,
         IReadOnlyDictionary<TableIdentifier, ResolvedTableAccess> resolved,
@@ -54,7 +53,6 @@ public sealed partial class GovernedTreeQueryService
             new HitLStepUpRequest(
                 Surface: "http:graphql",
                 Principal: principal,
-                TenantId: tenantId,
                 RequesterSid: userSid,
                 Tables: targets,
                 SuppliedTicketId: suppliedHeaderTicket,

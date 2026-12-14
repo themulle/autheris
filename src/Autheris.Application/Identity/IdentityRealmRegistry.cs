@@ -4,7 +4,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.Security;
@@ -171,12 +170,6 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
         {
             foreach (var (realmId, config) in realmsOptions.Realms)
             {
-                var binding = config.FixedTenantId != null
-                    ? TenantBindingSpecification.Fixed(new TenantId(config.FixedTenantId))
-                    : (config.TenantClaimName != null && config.TenantClaimMapping != null
-                        ? TenantBindingSpecification.ClaimMapped(config.TenantClaimName, config.TenantClaimMapping.ToDictionary(k => k.Key, v => new TenantId(v.Value)))
-                        : TenantBindingSpecification.Unbound());
-
                 var hasSubjectRoles = config.SubjectRoles is { Count: > 0 };
                 var allowedRoles = new HashSet<GatewayRole>();
                 foreach (var r in config.AllowedGatewayRoles)
@@ -203,7 +196,6 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                     AllowedClientIds: config.AllowedClientIds,
                     UserKeyClaim: config.UserKeyClaim,
                     UpnClaim: config.UpnClaim,
-                    TenantBinding: binding,
                     GroupSource: config.GroupSource,
                     ResolverChain: config.ResolverChain,
                     Provisioning: config.Provisioning,
@@ -212,6 +204,7 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                 )
                 {
                     SubjectRoles = hasSubjectRoles ? BuildSubjectRoles(realmId, config.SubjectRoles) : null,
+                    Admission = BuildAdmission(realmId, config.Admission),
                     AllowPrivilegedSubjectRoles = config.AllowPrivilegedSubjectRoles,
                     ScimSettings = new RealmScimSettings(
                         AllowUpnCorrelation: config.Scim?.AllowUpnCorrelation ?? false,
@@ -223,6 +216,43 @@ public sealed class IdentityRealmRegistry : IIdentityRealmRegistry
                 RegisterRealm(realm);
             }
         }
+    }
+
+    /// <summary>
+    /// Maps the admission options of a realm. No claim name and no values disable the filter; any other incomplete shape fails startup
+    /// instead of silently admitting everyone.
+    /// </summary>
+    private static RealmAdmission? BuildAdmission(string realmId, RealmAdmissionOptions? options)
+    {
+        if (options is null)
+        {
+            return null;
+        }
+
+        var values = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in options.AllowedValues ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new InvalidOperationException($"Realm '{realmId}': Admission:AllowedValues contains an empty value.");
+            }
+
+            values.Add(value);
+        }
+
+        if (string.IsNullOrWhiteSpace(options.ClaimName))
+        {
+            return values.Count == 0
+                ? null
+                : throw new InvalidOperationException($"Realm '{realmId}': Admission:AllowedValues is set without Admission:ClaimName.");
+        }
+
+        if (values.Count == 0)
+        {
+            throw new InvalidOperationException($"Realm '{realmId}': Admission:ClaimName is set but Admission:AllowedValues is empty.");
+        }
+
+        return new RealmAdmission(options.ClaimName.Trim(), values);
     }
 
     private static Dictionary<string, IReadOnlyList<GatewayRole>> BuildSubjectRoles(string realmId, List<SubjectRoleMapping> entries)

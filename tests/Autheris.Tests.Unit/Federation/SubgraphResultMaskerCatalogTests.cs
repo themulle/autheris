@@ -24,19 +24,18 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SubgraphResultMaskerCatalogTests
 {
-    private static readonly ClaimsPrincipal Reader = ReaderFor("tenant-a");
+    private static readonly ClaimsPrincipal Reader = ReaderFor();
 
-    private static ClaimsPrincipal ReaderFor(string tenant) => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.Role, "Reader"), new Claim("tenant_id", tenant)], "TestAuth"));
+    private static ClaimsPrincipal ReaderFor() => new(new ClaimsIdentity(
+        [new Claim(ClaimTypes.Role, "Reader")], "TestAuth"));
 
-    private static IFederatedMaskingCatalog CatalogWith(string tenant, params string[] sensitiveNormalizedNames)
+    private static IFederatedMaskingCatalog CatalogWith(params string[] sensitiveNormalizedNames)
     {
         var catalog = Substitute.For<IFederatedMaskingCatalog>();
-        catalog.GetClassificationsAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        catalog.GetClassificationsAsync(Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 var map = new Dictionary<string, MaskingRule>();
-                if (ci.Arg<TenantId>().Value == tenant)
                 {
                     foreach (var n in sensitiveNormalizedNames)
                     {
@@ -71,7 +70,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     [Fact]
     public async Task MaskResultData_FieldClassifiedSensitiveInCatalog_IsMasked_EvenWithoutNameMatch()
     {
-        var masker = CreateMasker(CatalogWith("tenant-a", "loyaltycode"));
+        var masker = CreateMasker(CatalogWith("loyaltycode"));
         var data = Row(("loyaltyCode", "LC-1"), ("name", "Acme"));
 
         var result = await masker.MaskResultDataAsync(data, Reader, null) as IReadOnlyDictionary<string, object?>;
@@ -84,7 +83,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     [Fact]
     public async Task MaskResultData_UnderscoreCatalogName_MatchesCamelCaseField()
     {
-        var masker = CreateMasker(CatalogWith("tenant-a", FederatedFieldName.Normalize("loyalty_code")));
+        var masker = CreateMasker(CatalogWith(FederatedFieldName.Normalize("loyalty_code")));
 
         var result = await masker.MaskResultDataAsync(Row(("loyaltyCode", "LC-1")), Reader, null) as IReadOnlyDictionary<string, object?>;
 
@@ -94,7 +93,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     [Fact]
     public async Task MaskResultData_HeuristicFieldsRemainMasked_WithCatalogPresent()
     {
-        var masker = CreateMasker(CatalogWith("tenant-a"));
+        var masker = CreateMasker(CatalogWith());
 
         var result = await masker.MaskResultDataAsync(Row(("userEmail", "a@b.c"), ("taxNumber", "12345"), ("passportNo", "X1")), Reader, null) as IReadOnlyDictionary<string, object?>;
 
@@ -116,7 +115,7 @@ public sealed class SubgraphResultMaskerCatalogTests
                 ["crm.Customer.nickname"] = "REDACT"
             }
         };
-        var masker = CreateMasker(CatalogWith("tenant-a"), federation);
+        var masker = CreateMasker(CatalogWith(), federation);
 
         var result = await masker.MaskResultDataAsync(Row(("contactEmail", "a@b.c"), ("nickname", "bob")), Reader, null) as IReadOnlyDictionary<string, object?>;
 
@@ -128,7 +127,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     public async Task CatalogLookupFails_FallsBackToHeuristic()
     {
         var catalog = Substitute.For<IFederatedMaskingCatalog>();
-        catalog.GetClassificationsAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        catalog.GetClassificationsAsync(Arg.Any<CancellationToken>())
             .Returns<ValueTask<IReadOnlyDictionary<string, MaskingRule>>>(_ => throw new InvalidOperationException("catalog down"));
         var federation = new FederationOptions
         {
@@ -148,7 +147,7 @@ public sealed class SubgraphResultMaskerCatalogTests
     public async Task CatalogLookupFails_WithDefaultMaskUnknownScalars_MasksNonIdentifierScalars()
     {
         var catalog = Substitute.For<IFederatedMaskingCatalog>();
-        catalog.GetClassificationsAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        catalog.GetClassificationsAsync(Arg.Any<CancellationToken>())
             .Returns<ValueTask<IReadOnlyDictionary<string, MaskingRule>>>(_ => throw new InvalidOperationException("catalog down"));
         var federation = new FederationOptions { Enabled = true, EnableResultMasking = true, DefaultMaskUnknownSensitiveScalars = true };
         var masker = CreateMasker(catalog, federation);
@@ -163,21 +162,11 @@ public sealed class SubgraphResultMaskerCatalogTests
     }
 
     [Fact]
-    public async Task TenantIsolation_OtherTenantClassificationNotApplied()
-    {
-        var masker = CreateMasker(CatalogWith("tenant-a", "loyaltycode"));
-
-        var result = await masker.MaskResultDataAsync(Row(("loyaltyCode", "LC-1")), ReaderFor("tenant-b"), null) as IReadOnlyDictionary<string, object?>;
-
-        result!["loyaltyCode"].ShouldBe("LC-1");
-    }
-
-    [Fact]
     public async Task Admin_masked_like_every_other_caller()
     {
-        var masker = CreateMasker(CatalogWith("tenant-a", "loyaltycode"));
+        var masker = CreateMasker(CatalogWith("loyaltycode"));
         var admin = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
+            [new Claim(ClaimTypes.Role, "GovernanceAdmin")], "TestAuth"));
 
         var result = await masker.MaskResultDataAsync(Row(("loyaltyCode", "LC-1")), admin, null) as IReadOnlyDictionary<string, object?>;
 
@@ -185,12 +174,11 @@ public sealed class SubgraphResultMaskerCatalogTests
     }
 
     [Fact]
-    public async Task CatalogFederatedMaskingCatalog_MapsSensitiveColumns_AndCachesPerTenant()
+    public async Task CatalogFederatedMaskingCatalog_MapsSensitiveColumns_AndCaches()
     {
         var repo = Substitute.For<ITableMetadataRepository>();
         var table = new TableMetadata
         {
-            OwnerTenantId = "tenant-a",
             Columns =
             [
                 new TableColumn { ColumnName = "loyalty_code" },
@@ -204,8 +192,8 @@ public sealed class SubgraphResultMaskerCatalogTests
         var options = Options.Create(new GatewayOptions { Federation = new FederationOptions { CatalogMaskingCacheSeconds = 60 } });
         var catalog = new CatalogFederatedMaskingCatalog(repo, options);
 
-        var map = await catalog.GetClassificationsAsync(new TenantId("tenant-a"));
-        await catalog.GetClassificationsAsync(new TenantId("tenant-a"));
+        var map = await catalog.GetClassificationsAsync();
+        await catalog.GetClassificationsAsync();
 
         map.ShouldContainKey("loyaltycode");
         map["pin"].RuleType.ShouldBe("NULLIFY");
@@ -214,8 +202,8 @@ public sealed class SubgraphResultMaskerCatalogTests
             Arg.Any<Autheris.Application.Catalog.CatalogTableQuery>(),
             Arg.Any<CancellationToken>());
 
-        await catalog.GetClassificationsAsync(new TenantId("tenant-b"));
-        await repo.Received(2).QueryTablesAsync(
+        await catalog.GetClassificationsAsync();
+        await repo.Received(1).QueryTablesAsync(
             Arg.Any<Autheris.Application.Catalog.CatalogTableQuery>(),
             Arg.Any<CancellationToken>());
     }

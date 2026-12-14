@@ -41,7 +41,6 @@ using Xunit;
 
 public sealed class McpSkillsExtensionTests
 {
-    private const string Tenant = "00000000-0000-0000-0000-000000000001";
 
     [Fact]
     public async Task Initialize_SkillsList_SkillsGet_AndResourcesRead_MatchDigestsThroughGuardrail()
@@ -497,7 +496,6 @@ public sealed class McpSkillsExtensionTests
         {
             new(ClaimTypes.PrimarySid, userSid),
             new(ClaimTypes.NameIdentifier, userSid),
-            new("tenant_id", Tenant),
             new(ClaimTypes.Role, "Analyst")
         };
         if (scope is not null)
@@ -509,7 +507,6 @@ public sealed class McpSkillsExtensionTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         return http;
     }
 
@@ -518,10 +515,9 @@ public sealed class McpSkillsExtensionTests
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, userSid), new Claim("tenant_id", Tenant)],
+                [new Claim(ClaimTypes.PrimarySid, userSid)],
                 "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         return http;
     }
 
@@ -529,8 +525,7 @@ public sealed class McpSkillsExtensionTests
     {
         var http = new DefaultHttpContext();
         http.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] =
-            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { ResolvedTenant = new TenantId(Tenant) };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
+            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { };
         return http;
     }
 
@@ -538,8 +533,7 @@ public sealed class McpSkillsExtensionTests
     {
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
         http.Items[Autheris.Domain.Security.SecurityPrincipalContext.ItemKey] =
-            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { ResolvedTenant = new TenantId(Tenant) };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
+            Autheris.Domain.Security.SecurityPrincipalContext.Anonymous() with { };
         return http;
     }
 

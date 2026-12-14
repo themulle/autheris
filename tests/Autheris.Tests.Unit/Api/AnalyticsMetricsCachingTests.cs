@@ -18,7 +18,7 @@ public sealed class AnalyticsMetricsCachingTests
         {
             ctx.Request.Headers.IfNoneMatch = ifNoneMatch;
         }
-        var result = await AnalyticsEndpoints.HandleListMetricsCachedAsync(ctx, host.Catalog, host.Tenancy, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All());
+        var result = await AnalyticsEndpoints.HandleListMetricsCachedAsync(ctx, host.Catalog, Autheris.Tests.Unit.TestDoubles.DiscoverableObjectsDiscoveryService.All());
         var (status, body) = await Kit.RunAsync(result, ctx);
         return (status, ctx.Response.Headers.ETag.ToString(), body);
     }
@@ -28,13 +28,13 @@ public sealed class AnalyticsMetricsCachingTests
     public async Task Etag_HashesProjectedBodyOnly_DiffersPerVisibility()
     {
         // SEC-1626-14: the filter template is only visible to admins, so the tags must differ and a tag never confirms hidden content.
-        var host = Kit.NewHost(TenancyShape.Multi);
-        var import = Kit.Context(Kit.Principal("tenant-a", "GovernanceAdmin"), Kit.Manifest);
+        var host = Kit.NewHost();
+        var import = Kit.Context(Kit.Principal("GovernanceAdmin"), Kit.Manifest);
         await Kit.RunAsync(await DbtEndpoints.HandleImportSemanticManifestAsync(
-            import, new ModuleRequestContext(), host.Ingestion, host.Tenancy), import);
+            import, new ModuleRequestContext(), host.Ingestion), import);
 
-        var analyst = await ListAsync(host, Kit.Principal("tenant-a", "Analyst"));
-        var admin = await ListAsync(host, Kit.Principal("tenant-a", "GovernanceAdmin"));
+        var analyst = await ListAsync(host, Kit.Principal("Analyst"));
+        var admin = await ListAsync(host, Kit.Principal("GovernanceAdmin"));
 
         analyst.Status.ShouldBe(200);
         analyst.Tag.ShouldStartWith("W/\"");
@@ -43,9 +43,9 @@ public sealed class AnalyticsMetricsCachingTests
         analyst.Tag.ShouldNotBe(admin.Tag);
 
         // The analyst's tag does not produce a 304 for the admin body.
-        (await ListAsync(host, Kit.Principal("tenant-a", "GovernanceAdmin"), analyst.Tag)).Status.ShouldBe(200);
+        (await ListAsync(host, Kit.Principal("GovernanceAdmin"), analyst.Tag)).Status.ShouldBe(200);
         // The same caller can revalidate.
-        var again = await ListAsync(host, Kit.Principal("tenant-a", "Analyst"), analyst.Tag);
+        var again = await ListAsync(host, Kit.Principal("Analyst"), analyst.Tag);
         again.Status.ShouldBe(304);
         again.Body.ShouldBeEmpty();
     }

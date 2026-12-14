@@ -26,7 +26,6 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
 {
     private const string ApproverSid = "S-1-5-21-TOTP-APPROVER";
     private const string RequesterSid = "S-1-5-21-TOTP-REQUESTER";
-    private const string Tenant = "tenant_totp_lockout";
 
     private readonly WebApplicationFactory<Program> _factory;
 
@@ -63,11 +62,7 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", ApproverSid);
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin,GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
-
-        // The ticket decision acts on the request tenant, so a ClusterAdmin names it (#1816).
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", Tenant);
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "GatewayAdmin,GovernanceAdmin");
         return client;
     }
 
@@ -100,7 +95,6 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
         using var cts = new CancellationTokenSource();
         var pendingTask = hitl.RequestStepUpApprovalAsync(
             "query_table",
-            Tenant,
             RequesterSid,
             new TableIdentifier("sales", "dbo", "orders"),
             ct: cts.Token);
@@ -108,11 +102,11 @@ public sealed class TotpLockoutIntegrationTests : IClassFixture<TotpLockoutInteg
         try
         {
             await WaitHelper.WaitUntil(
-                () => hitl.GetPendingTickets(Tenant).Count > 0,
+                () => hitl.GetPendingTickets().Count > 0,
                 WaitHelper.HangGuard,
                 "the HitL step-up ticket was never registered");
 
-            var ticket = hitl.GetPendingTickets(Tenant)[0];
+            var ticket = hitl.GetPendingTickets()[0];
             var approvePath = $"/api/v1/governance/hitl/tickets/{ticket.ApprovalId}/decision";
 
             // 4. Replay the already-consumed code 3 times to reach MaxFailedAttempts and lock the approver out.

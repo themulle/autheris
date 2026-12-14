@@ -120,25 +120,22 @@ public sealed partial class GovernedSqlExecutor
     public async Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
-        await ExecuteCoreAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+        await ExecuteCoreAsync(request, user, rowWriter, ct).ConfigureAwait(false);
     }
 
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -172,7 +169,6 @@ public sealed partial class GovernedSqlExecutor
         await ExecuteCoreAsync(
             request,
             user,
-            tenantId,
             async (reader, info, token) =>
             {
                 columnDescriptions = info.Columns;
@@ -224,12 +220,11 @@ public sealed partial class GovernedSqlExecutor
     public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         return StreamRowsWithExecutorAsync(
-            (writer, token) => ExecuteCoreAsync(request, user, tenantId, writer, token),
+            (writer, token) => ExecuteCoreAsync(request, user, writer, token),
             ct);
     }
 
@@ -317,7 +312,6 @@ public sealed partial class GovernedSqlExecutor
     private async Task<string> ExecuteCoreAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct)
     {
@@ -331,7 +325,7 @@ public sealed partial class GovernedSqlExecutor
             var effectiveRequest = !request.PlannedTableRead && lease.MaxResultRows is > 0
                 ? ClampToLease(request, lease)
                 : request;
-            var (result, denyEntry, denyException) = await ExecuteCoreScopedAsync(effectiveRequest, user, tenantId, rowWriter, scopedCt).ConfigureAwait(false);
+            var (result, denyEntry, denyException) = await ExecuteCoreScopedAsync(effectiveRequest, user, rowWriter, scopedCt).ConfigureAwait(false);
             pendingDenyEntry = denyEntry;
             pendingDenyException = denyException;
             return result ?? string.Empty;
@@ -350,7 +344,6 @@ public sealed partial class GovernedSqlExecutor
     private async Task<(string? Result, AuditLogEntry? DenyEntry, Exception? DenyException)> ExecuteCoreScopedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct)
     {
@@ -367,7 +360,7 @@ public sealed partial class GovernedSqlExecutor
         try
         {
             requestedDs = !string.IsNullOrWhiteSpace(request.DataSourceName)
-                ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId)
+                ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName)
                 : null;
 
             GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
@@ -402,7 +395,6 @@ public sealed partial class GovernedSqlExecutor
                     request.Sql,
                     request.TokenBoundParameters,
                     user,
-                    tenantId,
                     sourceId,
                     transport,
                     maxOffset);
@@ -430,7 +422,7 @@ public sealed partial class GovernedSqlExecutor
             clientValues = BuildClientValues(request, referenced);
             shapes = ClientListParameters.Shapes(clientValues, referenced);
             nullShapes = ClientListParameters.NullShapes(clientValues, referenced);
-            rewrite = await _rewriter.RewriteCoreAsync(sqlForRewrite, user, tenantId, requestedDs, dmlContext, ct, request.RowLimit, probeExtraRow: true, plannedTableRead: request.PlannedTableRead, gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters), clientLists: shapes, clientNulls: nullShapes, page: request.Page, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport,
+            rewrite = await _rewriter.RewriteCoreAsync(sqlForRewrite, user, requestedDs, dmlContext, ct, request.RowLimit, probeExtraRow: true, plannedTableRead: request.PlannedTableRead, gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters), clientLists: shapes, clientNulls: nullShapes, page: request.Page, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport,
                 keysetSeek: request.Keyset is { } k ? new TrinoSqlEngine.KeysetSeek(k.ShapeHash, k.Values) : null,
                 hasNextToken: request.NextToken != null,
                 plannedTableDecisions: request.PlannedTableDecisions,
@@ -454,7 +446,7 @@ public sealed partial class GovernedSqlExecutor
             string reason = DeniedReason(policyEx);
             if (dmlContext.IsDml)
             {
-                await RecordDmlAuditAsync(tenantId, user, auditDs, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled: null, affectedRows: null, reason: reason, synthetic: false, originalSql: request.Sql,
+                await RecordDmlAuditAsync(user, auditDs, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled: null, affectedRows: null, reason: reason, synthetic: false, originalSql: request.Sql,
                     denial: DmlDenyCodes.Classify(policyEx)).ConfigureAwait(false);
                 DmlRejectionAudit.MarkAudited(policyEx);
             }
@@ -488,7 +480,6 @@ public sealed partial class GovernedSqlExecutor
 
                 return (null, new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = AuditEventTypes.WebSqlQueryDenied,
                     ActorSid = userSid,
                     TargetTable = auditDs,
@@ -502,21 +493,20 @@ public sealed partial class GovernedSqlExecutor
 
         request.OnDatasetFacts?.Invoke(rewrite.DatasetFacts ?? []);
 
-        var cachePlan = await PlanResultCacheAsync(request, user, tenantId, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, ct, nullShapes).ConfigureAwait(false);
-        var result = await ExecuteRewrittenAsync(request, user, tenantId, rewrite, dmlContext, clientValues, rowWriter, ct, cachePlan).ConfigureAwait(false);
+        var cachePlan = await PlanResultCacheAsync(request, user, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, ct, nullShapes).ConfigureAwait(false);
+        var result = await ExecuteRewrittenAsync(request, user, rewrite, dmlContext, clientValues, rowWriter, ct, cachePlan).ConfigureAwait(false);
         return (result, null, null);
     }
 
     internal Task<string> ExecuteRewrittenAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         GovernedRewrite rewrite,
         DmlAuditContext dmlContext,
         IReadOnlyDictionary<string, object?> clientValues,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct) =>
-        ExecuteRewrittenAsync(request, user, tenantId, rewrite, dmlContext, clientValues, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteRewrittenAsync(request, user, rewrite, dmlContext, clientValues, (reader, _, token) => rowWriter(reader, token), ct);
 
     /// <summary>
     /// Everything after a successful compile. Separate (and internal) so that the dialect agreement and the fail-closed rules of the
@@ -525,7 +515,6 @@ public sealed partial class GovernedSqlExecutor
     internal async Task<string> ExecuteRewrittenAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         GovernedRewrite rewrite,
         DmlAuditContext dmlContext,
         IReadOnlyDictionary<string, object?> clientValues,
@@ -586,7 +575,7 @@ public sealed partial class GovernedSqlExecutor
                 }
                 if (connOptions?.Databricks is { } db)
                 {
-                    AddDatabricksAuditFields(fields, db, tenantId, _secrets, _environment, _logger);
+                    AddDatabricksAuditFields(fields, db, _secrets, _environment, _logger);
                 }
                 AddCallerAttributeAuditFields(fields, rewrite, compiled);
                 AddCompiledAuditFields(fields, compiled, clientValues);
@@ -601,7 +590,6 @@ public sealed partial class GovernedSqlExecutor
                 }
                 await _auditWriter.RecordAsync(new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = AuditEventTypes.WebSqlQuery,
                     ActorSid = userSid,
                     TargetTable = dsName,
@@ -611,7 +599,7 @@ public sealed partial class GovernedSqlExecutor
                 }, ct).ConfigureAwait(false);
             }
 
-        if (await TryServeResultCacheAsync(request, user, tenantId, rewrite, pageRewrite, cachePlan, cacheFill, rowWriter, ct).ConfigureAwait(false))
+        if (await TryServeResultCacheAsync(request, user, rewrite, pageRewrite, cachePlan, cacheFill, rowWriter, ct).ConfigureAwait(false))
         {
             servedFromCache = true;
             return compiled.Sql;
@@ -630,7 +618,7 @@ public sealed partial class GovernedSqlExecutor
 
             if (dmlContext.IsDml)
             {
-                await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlExecuted, "ALLOW", compiled, affectedRows: 0, reason: null, synthetic: true).ConfigureAwait(false);
+                await RecordDmlAuditAsync(user, dsName, dmlContext, AuditEventTypes.WebSqlDmlExecuted, "ALLOW", compiled, affectedRows: 0, reason: null, synthetic: true).ConfigureAwait(false);
             }
 
             // G-11: only after a successful Compile, and only the compiled text (markers, never a bound value).
@@ -642,7 +630,7 @@ public sealed partial class GovernedSqlExecutor
                 synMasks = ImmutableArray.CreateRange(Enumerable.Repeat(false, syntheticReader.FieldCount));
             }
             await rowWriter(syntheticReader, new GovernedResultInfo(synCols, synMasks), ct).ConfigureAwait(false);
-            NotifyPageOutcome(request, user, tenantId, rewrite, isTruncated: false);
+            NotifyPageOutcome(request, user, rewrite, isTruncated: false);
             return compiled.Sql;
         }
 
@@ -660,14 +648,14 @@ public sealed partial class GovernedSqlExecutor
 
         var binder = CompiledSqlBinders.For(binderDialect);
 
-        await RefuseDmlWithoutTransactionAsync(tenantId, user, dsName, dmlContext, compiled, binderDialect).ConfigureAwait(false);
+        await RefuseDmlWithoutTransactionAsync(user, dsName, dmlContext, compiled, binderDialect).ConfigureAwait(false);
 
         var effectiveConnOptions = ResolveEffectiveConnectionOptions(connOptions, dmlContext.IsDml);
         long effectiveMaxAffectedRows = 0;
 
         if (dmlContext.IsDml)
         {
-            effectiveMaxAffectedRows = await PrepareDmlExecutionLimitsAsync(tenantId, user, rewrite, ct).ConfigureAwait(false);
+            effectiveMaxAffectedRows = await PrepareDmlExecutionLimitsAsync(user, rewrite, ct).ConfigureAwait(false);
 
             // L-2: the audit key is resolved before the statement can write. A key that cannot be read fails the statement closed here,
             // not after the commit (a committed write without its audit record).
@@ -675,11 +663,11 @@ public sealed partial class GovernedSqlExecutor
 
             // Write-ahead: the required intent record (statement fingerprint and target tables, no values) exists before any
             // connection, transaction or statement. A failing audit store refuses the statement.
-            await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlIntent, "ALLOW", compiled, affectedRows: null, reason: null, synthetic: false, clientValues: clientValues).ConfigureAwait(false);
+            await RecordDmlAuditAsync(user, dsName, dmlContext, AuditEventTypes.WebSqlDmlIntent, "ALLOW", compiled, affectedRows: null, reason: null, synthetic: false, clientValues: clientValues).ConfigureAwait(false);
             dmlIntentRecorded = true;
         }
 
-        var leases = await AcquireReadLeasesAsync(user, tenantId, rewrite, ct).ConfigureAwait(false);
+        var leases = await AcquireReadLeasesAsync(user, rewrite, ct).ConfigureAwait(false);
 
         // The overall wall-clock deadline of a read: connection open, execution and the streaming of every row to the caller. The command
         // timeout only bounds each driver call, so a slow client could otherwise keep the source session (and its locks) open indefinitely.
@@ -701,7 +689,6 @@ public sealed partial class GovernedSqlExecutor
                     ? await _sessionInitializer.InitializeSessionAsync(
                         connection,
                         connectionDialect,
-                        tenantId,
                         userSid: sessionSid,
                         purpose: null,
                         requireTransaction: true,
@@ -709,7 +696,6 @@ public sealed partial class GovernedSqlExecutor
                     : await _sessionInitializer.InitializeSessionAsync(
                         connection,
                         connectionDialect,
-                        tenantId,
                         AccessMode.ReadOnly,
                         userSid: sessionSid,
                         purpose: null,
@@ -748,7 +734,7 @@ public sealed partial class GovernedSqlExecutor
                                 compiled,
                                 clientValues,
                                 limits,
-                                (affected, token) => OnBeforeDmlCommitAsync(tenantId, user, dsName, dmlContext, compiled, clientValues, affected, token),
+                                (affected, token) => OnBeforeDmlCommitAsync(user, dsName, dmlContext, compiled, clientValues, affected, token),
                                 execCt),
                             execCt).ConfigureAwait(false);
                         deliveredOrAffectedRows = affectedRows;
@@ -761,7 +747,7 @@ public sealed partial class GovernedSqlExecutor
                         try
                         {
                             await RecordDmlAuditAsync(
-                                tenantId, user, dsName, dmlContext,
+                                user, dsName, dmlContext,
                                 rejected ? AuditEventTypes.WebSqlDmlRejected : AuditEventTypes.WebSqlDmlFailed, "DENY", compiled,
                                 affectedRows: null, reason: rejected ? ErrorCodeOf(dmlEx) : dmlEx.GetType().Name, synthetic: false,
                                 denial: rejected ? DmlDenyCodes.Classify(dmlEx) : null).ConfigureAwait(false);
@@ -830,7 +816,7 @@ public sealed partial class GovernedSqlExecutor
                     execCt).ConfigureAwait(false);
 
                 await CommitResultCacheAsync(cacheFill, dsName, ct).ConfigureAwait(false);
-                NotifyPageOutcome(request, user, tenantId, rewrite, isTruncated, keysetCapture);
+                NotifyPageOutcome(request, user, rewrite, isTruncated, keysetCapture);
                 if (command is Autheris.Application.Usage.ISourceExecutionStatsProvider statsProvider &&
                     statsProvider.LastExecutionStats is { } sourceStats)
                 {
@@ -912,7 +898,6 @@ public sealed partial class GovernedSqlExecutor
                 // Best effort: the statement's own error surface wins over a failing audit store (counted as tier=best_effort).
                 await _auditWriter.RecordBestEffortAsync(new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = AuditEventTypes.QueryExecutionError,
                     ActorSid = userSid,
                     TargetTable = dsName,
@@ -925,7 +910,7 @@ public sealed partial class GovernedSqlExecutor
             {
                 // A DML statement stopped before its checked execution (transport gate, cost admission, write connection, write budget,
                 // provider mapping) is a refusal; after the intent record it is a failure. Either way it has its own record.
-                await RecordUnauditedDmlStopAsync(tenantId, user, dsName, dmlContext, compiled, ex, reported, dmlIntentRecorded).ConfigureAwait(false);
+                await RecordUnauditedDmlStopAsync(user, dsName, dmlContext, compiled, ex, reported, dmlIntentRecorded).ConfigureAwait(false);
             }
 
             if (sanitized is not null)

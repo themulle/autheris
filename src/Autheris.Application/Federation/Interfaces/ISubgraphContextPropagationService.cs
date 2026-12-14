@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-/// Propagates Zero-Trust caller context (User SID, Tenant, Roles, Correlation ID) to downstream federated subgraphs
+/// Propagates Zero-Trust caller context (User SID, Roles, Correlation ID) to downstream federated subgraphs
 /// while enforcing strict outbound security controls (SSRF protection).
 /// </summary>
 public interface ISubgraphContextPropagationService
@@ -18,6 +18,5 @@ public interface ISubgraphContextPropagationService
         HttpRequestMessage request,
         string subgraphName,
         ClaimsPrincipal? principal,
-        string? tenantId,
         CancellationToken ct = default);
 }

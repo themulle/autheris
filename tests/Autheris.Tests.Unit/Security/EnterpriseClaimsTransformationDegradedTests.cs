@@ -21,14 +21,13 @@ public sealed class EnterpriseClaimsTransformationDegradedTests
     private static IdentityRealm ResolverRealm() => new(
         "resolver-realm",
         IdentityRealmKind.EntraWorkforce,
-        new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
         groupSource: RealmGroupSource.Resolver);
 
     private static IIdentityRealmRegistry Registry()
     {
         var registry = Substitute.For<IIdentityRealmRegistry>();
         registry.GetDefaultRealm().Returns(ResolverRealm());
-        registry.GetRealm("resolver-realm").Returns(ResolverRealm()); // DT-A-3: the tenant resolver looks the stamped realm up by id
+        registry.GetRealm("resolver-realm").Returns(ResolverRealm());
         return registry;
     }
 
@@ -41,7 +40,7 @@ public sealed class EnterpriseClaimsTransformationDegradedTests
         var resolver = Substitute.For<IRoleResolver>();
         var transformation = TestIdentityPipeline.Transformation(Registry(), resolver);
 
-        var result = await transformation.TransformAsync(Principal(new Claim("tenant_id", "tenant-a")));
+        var result = await transformation.TransformAsync(Principal());
 
         result.HasClaim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded).ShouldBeTrue();
         await resolver.DidNotReceiveWithAnyArgs().ResolveRolesAsync(default!, default);
@@ -57,7 +56,7 @@ public sealed class EnterpriseClaimsTransformationDegradedTests
             { Status = RoleResolutionStatus.Degraded });
         var transformation = TestIdentityPipeline.Transformation(Registry(), resolver);
 
-        var result = await transformation.TransformAsync(Principal(new Claim("oid", "user-1"), new Claim("tenant_id", "tenant-a")));
+        var result = await transformation.TransformAsync(Principal(new Claim("oid", "user-1")));
 
         result.HasClaim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded).ShouldBeTrue();
     }
@@ -71,7 +70,7 @@ public sealed class EnterpriseClaimsTransformationDegradedTests
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(1), "resolved"));
         var transformation = TestIdentityPipeline.Transformation(Registry(), resolver);
 
-        var result = await transformation.TransformAsync(Principal(new Claim("oid", "user-1"), new Claim("tenant_id", "tenant-a")));
+        var result = await transformation.TransformAsync(Principal(new Claim("oid", "user-1")));
 
         result.Claims.Any(c => c.Type == RoleResolutionClaims.ClaimType).ShouldBeFalse();
     }

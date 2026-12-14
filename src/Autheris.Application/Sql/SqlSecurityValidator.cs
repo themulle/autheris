@@ -108,7 +108,7 @@ public static partial class SqlSecurityValidator
             throw new ArgumentException($"SQL predicate in '{fieldName}' contains prohibited SQL token '@@'.", fieldName);
         }
 
-        // Fast normalization of query parameters (@p0, @tenant_id) to valid identifiers for AST verification
+        // Fast normalization of query parameters (@p0, @region) to valid identifiers for AST verification
         string normalized = predicate.Contains('@', StringComparison.Ordinal)
             ? ParameterTokenRegex().Replace(predicate, "__param_$1")
             : predicate;

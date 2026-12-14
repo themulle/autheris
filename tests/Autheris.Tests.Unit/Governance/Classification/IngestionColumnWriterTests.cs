@@ -24,7 +24,7 @@ public sealed class IngestionColumnWriterTests
         var service = new CapturingService();
         var writer = new IngestionColumnWriter(NullLogger<IngestionColumnWriter>.Instance, service);
 
-        await Should.ThrowAsync<ArgumentException>(() => writer.ApplyAsync(actor, null, Guid.NewGuid(), Edit, false, "dbt table", "t.c", [], CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(() => writer.ApplyAsync(actor, Guid.NewGuid(), Edit, false, "dbt table", "t.c", [], CancellationToken.None));
 
         service.Callers.ShouldBeEmpty();
     }
@@ -35,7 +35,7 @@ public sealed class IngestionColumnWriterTests
         var service = new CapturingService();
         var writer = new IngestionColumnWriter(NullLogger<IngestionColumnWriter>.Instance, service);
 
-        var result = await writer.ApplyAsync("system:dbt-sync", null, Guid.NewGuid(), Edit, false, "dbt table", "t.c", [], CancellationToken.None);
+        var result = await writer.ApplyAsync("system:dbt-sync", Guid.NewGuid(), Edit, false, "dbt table", "t.c", [], CancellationToken.None);
 
         result.Applied.ShouldBeTrue();
         var caller = service.Callers.ShouldHaveSingleItem();

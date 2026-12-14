@@ -19,7 +19,7 @@ public sealed record TableDependency(SqlQualifiedName Name, string Fingerprint);
 
 /// <summary>
 /// Typed governance input of one compile, shared by the security visitor (injection) and the coverage verifier (proof). It
-/// collects the values to bind (tenant, policy, mask), the applied predicate ids and the tables used. One instance per compile.
+/// collects the values to bind (policy, mask), the applied predicate ids and the tables used. One instance per compile.
 /// </summary>
 public sealed class TypedPolicyContext
 {
@@ -34,20 +34,17 @@ public sealed class TypedPolicyContext
         ITableCatalog catalog,
         IPolicyPredicateProvider rowFilters,
         IColumnMaskProvider masks,
-        TenantBinding tenant,
         DialectCapabilities capabilities)
     {
         Catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         RowFilters = rowFilters ?? throw new ArgumentNullException(nameof(rowFilters));
         Masks = masks ?? throw new ArgumentNullException(nameof(masks));
-        Tenant = tenant ?? throw new ArgumentNullException(nameof(tenant));
         Capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
     }
 
     public ITableCatalog Catalog { get; }
     public IPolicyPredicateProvider RowFilters { get; }
     public IColumnMaskProvider Masks { get; }
-    public TenantBinding Tenant { get; }
     public DialectCapabilities Capabilities { get; }
 
     /// <summary>DML guard switches of the request (the verifier proves what they require).</summary>
@@ -55,19 +52,10 @@ public sealed class TypedPolicyContext
     public DmlWritePermit? Write { get; init; }
     public IPerCellColumnProvider PerCellColumns { get; init; } = EmptyPerCellColumnProvider.Instance;
 
-    /// <summary>Values to bind, by parameter name (tenant, policy and mask parameters of every applied table).</summary>
+    /// <summary>Values to bind, by parameter name (policy and mask parameters of every applied table).</summary>
     public IReadOnlyDictionary<string, PolicyValue> PolicyValues => _values;
 
     public ImmutableArray<TableDependency> Dependencies => _dependencies.ToImmutableArray();
-
-    /// <summary>The tenant predicate node for <paramref name="entry"/>, or null for a table without a tenant column.</summary>
-    public Expression? BuildTenantPredicate(TableCatalogEntry entry)
-    {
-        if (entry.TenantColumn is null) return null;
-        AddValue(Tenant.ParameterName, new PolicyValue(Tenant.Value, Tenant.Type));
-        var tenantColumn = entry.Columns.FirstOrDefault(c => string.Equals(c.Name, entry.TenantColumn, StringComparison.OrdinalIgnoreCase));
-        return TenantPredicateFactory.Build(Capabilities, entry.TenantColumn, Tenant.ParameterName, Tenant.Type, tenantColumn?.DataType, tenantColumn?.Collation);
-    }
 
     public void AddValues(IReadOnlyDictionary<string, PolicyValue> values)
     {
@@ -156,16 +144,12 @@ public sealed class TypedPolicyContext
     }
 
     /// <summary>
-    /// Adds the values (tenant, policy, mask) that the current providers hold for <paramref name="entry"/>. A cached template is
+    /// Adds the values (policy, mask) that the current providers hold for <paramref name="entry"/>. A cached template is
     /// value-free; this rebuilds the values of the current request on a hit.
     /// </summary>
     public void AddTableValues(TableCatalogEntry entry)
     {
         var id = entry.Identity;
-        if (entry.TenantColumn != null)
-        {
-            AddValue(Tenant.ParameterName, new PolicyValue(Tenant.Value, Tenant.Type));
-        }
 
         if (RowFilters.ShouldApplyPolicy(id))
         {
@@ -204,7 +188,7 @@ public sealed class TypedPolicyContext
 
     /// <summary>
     /// A verifier whose expectations come from the providers, independent of the injector (plan 3.2): every table needs its
-    /// tenant predicate (when it has a tenant column) and its policy predicate (when the provider says one applies).
+    /// policy predicate (when the provider says one applies).
     /// </summary>
     public SecurityCoverageVerifier CreateVerifier(
         TargetSqlDialect dialect = TargetSqlDialect.SqlServer,
@@ -219,7 +203,6 @@ public sealed class TypedPolicyContext
             dialect,
             maxSecuredTableReferences,
             dml: Dml,
-            tenantParameterName: Tenant.ParameterName,
             capabilities: Capabilities,
             writePermit: Write,
             preExecutionRowCheck: preExecutionRowCheck);
@@ -253,9 +236,7 @@ public sealed class TypedPolicyContext
     private TableCoverageRequirement BuildRequirement(TableCatalogEntry entry)
     {
         var id = entry.Identity;
-        var tenant = entry.TenantColumn is null
-            ? ImmutableArray<SecurityPredicateId>.Empty
-            : ImmutableArray.Create(new SecurityPredicateId(id.ToString(), 0));
+        var none = ImmutableArray<SecurityPredicateId>.Empty;
         var perCellPolicy = PerCellColumns.GetPolicy(id);
         PerCellTableCoverage? perCellCoverage = null;
         bool requiresRowFilterWhere;
@@ -264,8 +245,8 @@ public sealed class TypedPolicyContext
             var decomposed = PerCellFlagDecomposition.Decompose(
                 perCellPolicy,
                 entry,
-                expr => (Expression)new PolicySubqueryTenantRewriter(this).Visit(expr),
-                stmt => (SelectStatement)new PolicySubqueryTenantRewriter(this).Visit(stmt));
+                expr => (Expression)new PolicySubqueryRewriter(this).Visit(expr),
+                stmt => (SelectStatement)new PolicySubqueryRewriter(this).Visit(stmt));
             var colCoverages = ImmutableDictionary.CreateBuilder<string, PerCellColumnCoverage>(StringComparer.OrdinalIgnoreCase);
             foreach (var (colName, rule) in perCellPolicy.Columns)
             {
@@ -289,14 +270,14 @@ public sealed class TypedPolicyContext
             requiresRowFilterWhere = RowFilters.ShouldApplyPolicy(id);
         }
 
-        var root = requiresRowFilterWhere ? tenant.Add(new SecurityPredicateId(id.ToString(), 1)) : tenant;
+        var root = requiresRowFilterWhere ? none.Add(new SecurityPredicateId(id.ToString(), 1)) : none;
         var masked = entry.Columns.Where(c => Masks.HasMask(id, c.Name)).Select(c => c.Name).ToImmutableHashSet(StringComparer.Ordinal);
         var columns = entry.Columns.Select(c => c.Name).ToImmutableHashSet(StringComparer.Ordinal);
         var policyColumns = RowFilters.ShouldApplyPolicy(id)
             ? RowFilters.GetPredicate(id).ReferencedColumns
             : ImmutableHashSet<string>.Empty;
-        return new TableCoverageRequirement(id.ToString(), id.Schema, id.Table, root, tenant, masked, id.Catalog, columns,
-            entry.TenantColumn, policyColumns,
+        return new TableCoverageRequirement(id.ToString(), id.Schema, id.Table, root, none, masked, id.Catalog, columns,
+            policyColumns,
             ColumnTypesOf(entry),
             perCellCoverage,
             IsMetricView: entry.IsMetricView);

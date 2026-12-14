@@ -34,60 +34,27 @@ internal static class EndpointSecurity
         return SecurityContextFactory.CreateFromHttpContext(context);
     }
 
-    /// <summary>
-    /// Resolves the tenant of the current request exactly like the rest of the pipeline:
-    /// <c>SecurityPrincipalContext</c> first, then legacy item keys and claims.
-    /// </summary>
-    public static TenantId GetRequestTenant(HttpContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
+    /// <summary>SEC M-1 / M-4: GatewayAdmin role check (never through ForwardAuth, prefixed role values grant nothing).</summary>
+    public static bool IsGatewayAdmin(ClaimsPrincipal? principal)
+        => Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
 
-        if (context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var item) && item is SecurityPrincipalContext ctx)
-        {
-            return ctx.TenantId;
-        }
-
-        if (context.Items.TryGetValue(SecurityPrincipalContext.TenantIdItemKey, out var itemTenant) && itemTenant is TenantId resolved)
-        {
-            return resolved;
-        }
-
-        // A malformed tenant claim throws SecurityException (fail closed) instead of becoming the legacy tenant.
-        return context.User.GetTenantId();
-    }
-
-    /// <summary>Cluster-wide administrator (may act across tenants).</summary>
-    public static bool IsClusterAdmin(ClaimsPrincipal? principal)
-        => IsCanonicalClusterAdmin(principal);
-
-    /// <summary>SEC M-1 / M-4: Canonical ClusterAdmin role check (strictly global, not mapped from tenant-scoped aliases).</summary>
-    public static bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal)
-        => Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-
-    /// <summary>
-    /// OD-9: global (tenant-independent) administration is reserved to the canonical ClusterAdmin.
-    /// GovernanceAdmin is always tenant-bound, also without a tenant claim (such a token resolves to the default tenant).
-    /// </summary>
-    public static bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal)
-        => IsCanonicalClusterAdmin(principal);
-
-    /// <summary>OD-9: GovernanceAdmin that is not a canonical ClusterAdmin; its reach ends at the caller tenant.</summary>
-    public static bool IsTenantBoundGovernanceAdmin(ClaimsPrincipal? principal)
+    /// <summary>GovernanceAdmin that is not a GatewayAdmin.</summary>
+    public static bool IsGovernanceAdminOnly(ClaimsPrincipal? principal)
         => principal != null
-           && !IsCanonicalClusterAdmin(principal)
+           && !IsGatewayAdmin(principal)
            && GatewayPolicies.HasRole(principal, GatewayRole.GovernanceAdmin);
 
-    /// <summary>GovernanceAdmin that is not a canonical ClusterAdmin, evaluated within the request tenant scope.</summary>
-    public static bool IsRequestTenantBoundGovernanceAdmin(HttpContext context)
+    /// <summary>GovernanceAdmin that is not a GatewayAdmin, evaluated on the request's security context.</summary>
+    public static bool IsRequestGovernanceAdminOnly(HttpContext context)
         => context != null
-           && !IsCanonicalClusterAdmin(context.User)
+           && !IsGatewayAdmin(context.User)
            && GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
 
     /// <summary>Approver role check (GovernanceAdmin).</summary>
     public static bool IsApprover(ClaimsPrincipal? principal)
         => GatewayPolicies.HasRole(principal, GatewayRole.GovernanceAdmin);
 
-    /// <summary>Approver role check (GovernanceAdmin), evaluated within the request tenant scope.</summary>
+    /// <summary>Approver role check (GovernanceAdmin), evaluated on the request's security context.</summary>
     public static bool IsRequestApprover(HttpContext context)
         => GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
 
@@ -234,44 +201,21 @@ internal static class EndpointSecurity
         }
     }
 
-    /// <summary>True when a canonical ClusterAdmin selected the request tenant through the tenant header.</summary>
-    public static bool IsTenantOverride(HttpContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        return GetSecurityContext(context).TenantSelectedByHeader;
-    }
-
     /// <summary>
-    /// A canonical ClusterAdmin calling a route that acts on exactly one tenant must name it in the tenant header; without it the request is
-    /// a 400. Returns null when the caller is not a canonical ClusterAdmin or a valid tenant header was sent.
-    /// </summary>
-    public static IResult? RequireTenantSelectionForClusterAdmin(HttpContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        var security = GetSecurityContext(context);
-        if (security.IsClusterAdmin && IsCanonicalClusterAdmin(context.User) && !security.TenantSelectedByHeader && !security.TenantHeaderSupplied)
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.InvalidTenantId, $"A ClusterAdmin must select the tenant with the {SecurityContextFactory.TenantHeaderName} header.", context);
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Validates a bucket scope query value (not a tenant selector). Returns null when it is allowed: 403 for a caller who is not a canonical
-    /// ClusterAdmin, then 400 for any value other than the exact one or one combined with a tenant override.
+    /// Validates a bucket scope query value. Returns null when it is allowed: 403 for a caller who is not a GatewayAdmin, then 400 for any
+    /// value other than the exact one.
     /// </summary>
     public static IResult? ValidateBucketScope(HttpContext context, string scope, string supportedScope, string forbiddenDetail)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!IsCanonicalClusterAdmin(context.User))
+        if (!IsGatewayAdmin(context.User))
         {
-            return ApiProblems.Forbidden(ApiErrorCodes.CrossTenantAccessForbidden, forbiddenDetail, context);
+            return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, forbiddenDetail, context);
         }
 
-        if (!string.Equals(scope, supportedScope, StringComparison.Ordinal) || IsTenantOverride(context))
+        if (!string.Equals(scope, supportedScope, StringComparison.Ordinal))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, $"Supported scope: {supportedScope} (not combinable with a tenant override).", context);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, $"Supported scope: {supportedScope}.", context);
         }
 
         return null;

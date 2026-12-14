@@ -21,10 +21,9 @@ public sealed class AuthPluginAllowlistSecurityTests
     private static PluginSecurityContext Context() =>
         new()
         {
-            TenantId = new TenantId("tenant-1"),
             UserSid = new Sid("S-1-5-21-1-2-3-1001"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer"
         };

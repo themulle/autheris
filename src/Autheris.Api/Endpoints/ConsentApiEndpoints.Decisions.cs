@@ -62,7 +62,7 @@ public static partial class ConsentApiEndpoints
             return pageProblem!;
         }
 
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, _) = ResolveCaller(context);
         var notFound = ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "Container was not found.", context);
         if (isServicePrincipal || !userSid.HasValue || !ConsentWorkflowSqlMapping.TryParseContainerKind(kind.Replace('-', '_'), out var containerKind))
         {
@@ -94,7 +94,6 @@ public static partial class ConsentApiEndpoints
         var caller = context.GetSecurityContext() ?? SecurityPrincipalContext.FromPrincipal(context.User);
         var page = await inbox.GetContainerGrantsAsync(
             caller,
-            tenantId,
             new ContainerRef(containerKind, id),
             after,
             pageRequest.Limit,
@@ -135,7 +134,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var notFound = ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Catalog grant '{id}' was not found.", context);
-        var (tenantId, userSid, _, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, _) = ResolveCaller(context);
         if (isServicePrincipal || !userSid.HasValue)
         {
             // Catalog grants are revoked by people in a decider capacity; an application identity has none.
@@ -154,16 +153,15 @@ public static partial class ConsentApiEndpoints
         }
 
         var bodyHash = IdempotentResponses.ComputeBodyHash(new { reason });
-        var scopedKey = BuildScopedIdempotencyKey("revoke-catalog-grant", tenantId, userSid.Value.Value, id, idempotencyKey);
+        var scopedKey = BuildScopedIdempotencyKey("revoke-catalog-grant", userSid.Value.Value, id, idempotencyKey);
         var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
         {
             return replayResult!;
         }
 
-        // Only the caller's resolved tenant is read: a grant of another tenant is the same as a missing one.
-        var grant = await catalogGrants.GetByIdAsync(tenantId, id, ct).ConfigureAwait(false);
-        if (grant is null || grant.TenantId != tenantId)
+        var grant = await catalogGrants.GetByIdAsync(id, ct).ConfigureAwait(false);
+        if (grant is null)
         {
             return notFound;
         }
@@ -182,7 +180,6 @@ public static partial class ConsentApiEndpoints
             await auditWriter.RecordBestEffortAsync(
                 new AuditLogEntry
                 {
-                    TenantId = grant.TenantId,
                     EventType = AuditEventTypes.ConsentDenied,
                     ActorSid = userSid.Value,
                     TargetTable = target,
@@ -198,7 +195,6 @@ public static partial class ConsentApiEndpoints
         // without the entry (a failed audit write rolls the revoke back and surfaces as an error).
         var audit = new AuditLogEntry
         {
-            TenantId = grant.TenantId,
             OccurredAt = now,
             EventType = AuditEventTypes.ConsentRevoked,
             ActorSid = userSid.Value,
@@ -214,7 +210,7 @@ public static partial class ConsentApiEndpoints
                 Capacity = verified.ToString()
             })
         };
-        var revoked = await revocationWriter.RevokeWithAuditAsync(grant.TenantId, grant.Id, userSid.Value, reason, now, audit, ct).ConfigureAwait(false);
+        var revoked = await revocationWriter.RevokeWithAuditAsync(grant.Id, userSid.Value, reason, now, audit, ct).ConfigureAwait(false);
         if (!revoked)
         {
             return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Catalog grant '{id}' has already expired or been revoked.", context);

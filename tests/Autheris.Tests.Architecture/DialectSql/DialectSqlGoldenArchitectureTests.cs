@@ -93,19 +93,16 @@ public sealed class DialectSqlGoldenArchitectureTests
         }
     }
 
+    [Trait("Category", "Security")]
     [Theory]
     [MemberData(nameof(DialectNames))]
-    public void TenantScopedStatements_KeepTheirTenantPredicate(string dialect)
+    public void Statements_CarryNoTenantDimension(string dialect)
     {
-        // Documented exemptions (ARCH-MNT-22-SC-04): (a) revoke select/update by consent id under the row lock (the tenant is read from the
-        // locked row), (b) the ITSM outbox, a system queue without tenant filter. The webhook claim/fence statements are id-keyed system queue
-        // statements as before. Everything else asserted below must keep its tenant predicate.
-        var consent = LoadGolden(dialect, "ConsentGrants").Set;
-        consent.Count(f => f.Contains("tenant_id = @t AND is_revoked = 0", StringComparison.Ordinal)).ShouldBe(2);
-
-        var webhook = LoadGolden(dialect, "WebhookOutbox").Set;
-        webhook.ShouldContain(f => f.Contains("owner_tenant_id = @tenant", StringComparison.Ordinal));
-        webhook.ShouldContain(f => f.Contains("owner_tenant_id IS NULL", StringComparison.Ordinal));
+        // #1851: Autheris has a single governance domain; the consent and webhook outbox statements neither read, write nor filter a tenant column.
+        foreach (var area in new[] { "ConsentGrants", "WebhookOutbox" })
+        {
+            LoadGolden(dialect, area).Set.ShouldNotContain(f => f.Contains("tenant", StringComparison.OrdinalIgnoreCase), $"{dialect}.{area}");
+        }
     }
 
     [Trait("Category", "Security")]
@@ -121,27 +118,9 @@ public sealed class DialectSqlGoldenArchitectureTests
     [Trait("Category", "Security")]
     [Theory]
     [MemberData(nameof(DialectNames))]
-    public void ConsentGrants_Revoke_By_Id_Is_Only_TenantFilter_Exemption(string dialect)
-    {
-        // ARCH-MNT-22-T-06 / SC-04: only the revoke-by-id pair is allowed to carry no tenant predicate on CONSENTS.
-        var consentStatements = LoadGolden(dialect, "ConsentGrants").Set
-            .Where(f => f.Contains("CONSENTS", StringComparison.Ordinal) && (f.Contains("SELECT", StringComparison.Ordinal) || f.Contains("UPDATE", StringComparison.Ordinal) || f.Contains("DELETE", StringComparison.Ordinal)))
-            .ToList();
-        var withoutTenant = consentStatements.Where(f => !f.Contains("tenant_id = @", StringComparison.Ordinal)).ToList();
-
-        // Allow-list (a): the revoke select under the row lock and the revoke update, both id-keyed.
-        var (total, byId, update) = (3, 2, 1); // the revoke-target select appears once per engine form: the selecting member inlines both dialect holders
-        withoutTenant.Count(f => f.Contains("c.id = @id", StringComparison.Ordinal)).ShouldBe(byId);
-        withoutTenant.Count(f => f.Contains("UPDATE CONSENTS SET is_revoked = 1", StringComparison.Ordinal)).ShouldBe(update);
-        withoutTenant.Count.ShouldBe(total, "a new CONSENTS statement without a tenant predicate needs a documented exemption (ARCH-MNT-22-SC-04)");
-    }
-
-    [Trait("Category", "Security")]
-    [Theory]
-    [MemberData(nameof(DialectNames))]
     public void Webhook_Outbox_Claim_Is_Exclusive_And_Tenant_Scoped_Unchanged(string dialect)
     {
-        // ARCH-MNT-22-T-08: the claim keeps its exclusive-lock hint per dialect; list dead letters keeps its owner scope.
+        // ARCH-MNT-22-T-08: the claim keeps its exclusive-lock hint per dialect and the fenced update keeps its lease owner check.
         var webhook = LoadGolden(dialect, "WebhookOutbox").Set;
         var hint = dialect switch
         {
@@ -150,8 +129,6 @@ public sealed class DialectSqlGoldenArchitectureTests
             _ => "WHERE id IN ("
         };
         webhook.ShouldContain(f => f.Contains(hint, StringComparison.Ordinal));
-        webhook.ShouldContain(f => f.Contains("owner_tenant_id = @tenant", StringComparison.Ordinal));
-        webhook.ShouldContain(f => f.Contains("owner_tenant_id IS NULL", StringComparison.Ordinal));
         webhook.ShouldContain(f => f.Contains("state = 1 AND lease_owner = @owner", StringComparison.Ordinal));
     }
 
@@ -197,7 +174,7 @@ public sealed class DialectSqlGoldenArchitectureTests
     [MemberData(nameof(DialectNames))]
     public void Revoke_Is_Unified_Across_Dialects(string dialect)
     {
-        // DEF-02/03/04 (replaces ARCH-MNT-22-T-03): one decision literal, one fail-closed tenant resolution, approver check on the transaction.
+        // DEF-02/03/04 (replaces ARCH-MNT-22-T-03): one decision literal, approver check on the transaction.
         foreach (var method in new[] { "RevokeConsentInTransactionAsync", "RevokeSystemConsentAsync" })
         {
             var instructions = Instructions(dialect, method).ToList();
@@ -208,11 +185,8 @@ public sealed class DialectSqlGoldenArchitectureTests
             literals.ShouldContain("REVOKED", $"{dialect}.{method}");
             literals.ShouldNotContain("REVOKE", $"{dialect}.{method}");
 
-            // DEF-02 / DEF-SC-01: ResolveConsentTenant is the only tenant parse; no TryParse, no constructor, no default tenant.
-            calls.Count(c => c.Name == "ResolveConsentTenant").ShouldBe(1, $"{dialect}.{method}");
-            calls.ShouldNotContain(c => c.Name == "TryParse" && c.DeclaringType.Name == "TenantId", $"{dialect}.{method}");
-            calls.ShouldNotContain(c => c.Name == ".ctor" && c.DeclaringType.Name == "TenantId", $"{dialect}.{method}");
-            calls.ShouldNotContain(c => c.Name == "get_LegacySingleTenant", $"{dialect}.{method}");
+            // #1851: the revoke resolves no tenant (single governance domain).
+            calls.ShouldNotContain(c => c.Name.Contains("Tenant", StringComparison.Ordinal), $"{dialect}.{method}");
         }
 
         // DEF-04 / DEF-SC-06: the (pattern) approver check runs on the revoke connection and transaction. #1009 W3-12b: there is no
@@ -246,18 +220,6 @@ public sealed class DialectSqlGoldenArchitectureTests
         {
             Instructions(dialect, method).Where(i => i.OpCode.Code == Code.Ldstr).Select(i => (string)i.Operand).ShouldNotContain("REVOKE", $"{dialect}.{method}");
         }
-    }
-
-    [Trait("Category", "Security")]
-    [Fact]
-    public void IntegrityAuditTenant_Is_Referenced_Only_By_The_Refusal_Audit()
-    {
-        // DEF-SC-04: one named bucket, used by exactly one method (the single replacement point for the default-tenant lane).
-        var module = CecilModuleCache.For(typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly);
-        var users = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody)
-            .Where(m => m.Body.Instructions.Any(i => i.Operand is MethodReference { Name: "get_IntegrityAuditTenant" }))
-            .Select(m => m.DeclaringType.Name + "." + m.Name).ToList();
-        users.ShouldBe(["ConsentTenantRefusalAudit.Build"]);
     }
 
     [Trait("Category", "Security")]

@@ -35,7 +35,6 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
         HttpRequestMessage request,
         string subgraphName,
         ClaimsPrincipal? principal,
-        string? tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -77,25 +76,12 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
             }
         }
 
-        // 4. Propagate Tenant ID
-        // DT-A-3: the tenant comes from the resolved request tenant or the stamped claim; no sentinel. Without one no tenant header is
-        // forwarded (the subgraph then rejects the call fail-closed).
-        var claimTenant = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        var effectiveTenant = tenantId
-            ?? (claimTenant.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claimTenant.Tenant.Value : null);
-
-        if (!string.IsNullOrWhiteSpace(effectiveTenant))
-        {
-            request.Headers.Remove(fedOptions.TenantHeaderName);
-            request.Headers.TryAddWithoutValidation(fedOptions.TenantHeaderName, effectiveTenant);
-        }
-
-        // 5. Propagate Correlation ID for W3C distributed tracing
+        // 4. Propagate Correlation ID for W3C distributed tracing
         var correlationId = Activity.Current?.Id ?? Guid.NewGuid().ToString("N");
         request.Headers.Remove("X-Correlation-ID");
         request.Headers.TryAddWithoutValidation("X-Correlation-ID", correlationId);
 
-        // 6. Sign Zero-Trust Context Headers with HMAC-SHA256
+        // 5. Sign Zero-Trust Context Headers with HMAC-SHA256
         if (fedOptions.SignContextHeaders)
         {
             var isDevelopment = _environment?.IsDevelopment() ?? false;
@@ -153,7 +139,7 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
             }
 
             var payload = FederationContextSignature.BuildCanonicalV2(
-                effectiveTenant ?? string.Empty, userSid, timestamp, nonce, subgraphName, rolesStr, methodStr, pathStr, bodyHash);
+                userSid, timestamp, nonce, subgraphName, rolesStr, methodStr, pathStr, bodyHash);
             var signature = FederationContextSignature.Sign(payload, signingKey);
 
             request.Headers.Remove(FederationContextSignature.VersionHeader);
@@ -169,7 +155,7 @@ public sealed class SubgraphContextPropagationService : ISubgraphContextPropagat
             request.Headers.TryAddWithoutValidation("X-Autheris-Nonce", nonce);
         }
 
-        _logger.LogDebug("Propagated Zero-Trust context to subgraph '{Subgraph}' (Tenant: {Tenant}, Correlation: {Correlation})",
-            subgraphName, effectiveTenant, correlationId);
+        _logger.LogDebug("Propagated Zero-Trust context to subgraph '{Subgraph}' (Correlation: {Correlation})",
+            subgraphName, correlationId);
     }
 }

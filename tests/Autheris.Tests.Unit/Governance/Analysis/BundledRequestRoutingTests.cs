@@ -30,7 +30,7 @@ public sealed class BundledRequestRoutingTests
     {
         var engine = new RecordingPermissionRequestEngine();
         var result = await Service(engine).SubmitBundledRequestAsync(
-            Wp0.User("S-REQ", "tenant-a"),
+            Wp0.User("S-REQ"),
             new BundledConsentRequest([Item(1), Item(2, "secret_col"), Item(3)], "Analytical business reporting", "PR-1"));
 
         var bundle = engine.Bundles.ShouldHaveSingleItem();
@@ -50,7 +50,7 @@ public sealed class BundledRequestRoutingTests
         var service = Service(engine);
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => service.SubmitBundledRequestAsync(
-            Wp0.User("S-REQ", "tenant-a"),
+            Wp0.User("S-REQ"),
             new BundledConsentRequest([Item(1), Item(2), Item(3)], "Analytical business reporting")));
 
         ex.Code.ShouldBe("BUNDLE_LIMIT_EXCEEDED");
@@ -68,7 +68,7 @@ public sealed class BundledRequestRoutingTests
         var service = new BundledConsentRequestService(Wp0.Tables(visible, hidden), Wp0.Consents(), engine: engine);
 
         await Should.ThrowAsync<System.Collections.Generic.KeyNotFoundException>(() => service.SubmitBundledRequestAsync(
-            Wp0.User("S-REQ", "tenant-a"),
+            Wp0.User("S-REQ"),
             new BundledConsentRequest([Item(1), Item(2)], "Analytical business reporting")));
 
         engine.Submissions.ShouldBeEmpty();

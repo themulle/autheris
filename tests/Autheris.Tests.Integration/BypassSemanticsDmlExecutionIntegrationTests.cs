@@ -42,14 +42,17 @@ using Npgsql;
 using Shouldly;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 using Xunit;
 
-/// <summary>WebSQL DML execution, tenant isolation, rollback and affected-row limit verification against real PostgreSQL.</summary>
+/// <summary>
+/// WebSQL DML execution, row-policy scoping (a mandatory virtual filter on <c>tenant_id</c>, an ordinary customer data column),
+/// rollback and affected-row limit verification against real PostgreSQL.
+/// </summary>
 [Trait("Category", "Security")]
 public sealed class BypassSemanticsDmlExecutionIntegrationTests
 {
-    private const string Tenant = "tenant_a";
     private const string WriterRole = "WebSqlWriter";
 
     private sealed class DmlPgFixture(PostgreSqlTestDatabase db, GovernedSqlExecutionService service, List<AuditLogEntry> audit) : IAsyncDisposable
@@ -118,7 +121,6 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
             var writeConsent = new Consent
             {
                 TableIdentifier = orders.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-DML-WRITER"),
                 Effect = ConsentEffect.Allow,
@@ -148,12 +150,13 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
                 consentResolution,
                 consentRepo,
                 NullConsentCacheService.Instance,
+                mandatoryFilters: TenantAVirtualFilter.Instance,
                 typedPolicies: typedPolicies,
                 writeGrantEvaluator: new WriteGrantEvaluator(consentRepo, allowDeleteGrants: true));
 
             var rewriteDeps = new GovernedSqlRewriteDependencies(
                 consentResolution, tableRepo, null, consentRepo, FastSqlEngine.Default, policyFactory, null,
-                NullConsentCacheService.Instance, NullMandatoryRowFilterResolver.Instance, null, null, null, typedPolicies, null, pdp);
+                NullConsentCacheService.Instance, TenantAVirtualFilter.Instance, null, null, null, typedPolicies, null, pdp);
             var execDeps = new GovernedSqlExecutionDependencies(
                 ConnectionFactory: new SqlConnectionFactory(new DevelopmentEnvironment()),
                 TransportGate: AllowingTransportGate.Instance,
@@ -186,7 +189,6 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DML-WRITER"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, WriterRole),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateMarker(),
@@ -198,7 +200,6 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql),
             CreateWriter(),
-            new TenantId(Tenant),
             (_, _) => Task.CompletedTask);
 
     [RequiresContainerRuntimeFact]
@@ -224,7 +225,7 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task DML_UpdateIsTenantScoped_AndDoesNotTouchForeignRows()
+    public async Task DML_UpdateIsScopedByTheVirtualFilter_AndDoesNotTouchRowsOutsideIt()
     {
         await using var fixture = await DmlPgFixture.CreateAsync();
         if (fixture is null) return;
@@ -277,6 +278,26 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         (await fixture.ScalarAsync("SELECT COUNT(*) FROM orders WHERE amount = 0")).ShouldBe(5);
     }
 
+    /// <summary>A mandatory virtual filter <c>tenant_id = 'tenant_a'</c> (typed, bound value): the only row policy of the fixture.</summary>
+    private sealed class TenantAVirtualFilter : IMandatoryRowFilterResolver
+    {
+        public static readonly TenantAVirtualFilter Instance = new();
+
+        public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default)
+        {
+            var expression = new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName([new SqlIdentifier("tenant_id", true)])),
+                BinaryOperator.Equal,
+                new PolicyParameterExpression("__vf_tenant", SqlParameterType.String));
+            var typed = PolicyPredicate.Create(
+                expression,
+                new Dictionary<string, PolicyValue> { ["__vf_tenant"] = new("tenant_a", SqlParameterType.String) });
+            return ValueTask.FromResult(new MandatoryFilterOutcome(false, null, "(\"tenant_id\" = @__vf_tenant)", ["tenant_a_only"]) { TypedPredicate = typed });
+        }
+
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(true);
+    }
+
     private sealed class SingleTableRepo(TableMetadata table) : ITableMetadataRepository
     {
         public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier id, CancellationToken ct = default) =>
@@ -290,8 +311,8 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
 
     private sealed class SingleConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, CancellationToken ct = default) => Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
@@ -324,8 +345,8 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
             return Task.CompletedTask;
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct = default) => RecordAuditEventAsync(entry, ct);
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -334,7 +355,7 @@ public sealed class BypassSemanticsDmlExecutionIntegrationTests
         public ValueTask<ITableCatalog> GetCatalogAsync(GovernedDataSource dataSource, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default)
         {
             var cols = table.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray();
-            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("public", "orders"), cols, "tenant_id", 1)], "public"));
+            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("public", "orders"), cols, 1)], "public"));
         }
     }
 

@@ -71,11 +71,6 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
             try
             {
                 // 1. Session settings + security context on the very same connection.
-                if (!TenantId.TryParse(security.TenantId, out var validatedTenantId))
-                {
-                    throw new GatewayForbiddenException("Invalid tenant identity.");
-                }
-
                 if (dialect == DatabaseDialect.SqlServer)
                 {
                     await using var init = connection.CreateCommand();
@@ -90,7 +85,6 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                         connection,
                         tx: null,
                         dialect,
-                        validatedTenantId,
                         userSid: security.UserSid,
                         purpose: security.Purpose,
                         ct: ct).ConfigureAwait(false);
@@ -100,7 +94,6 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                     transaction = await _sessionInitializer.InitializeSessionAsync(
                         connection,
                         dialect,
-                        validatedTenantId,
                         userSid: security.UserSid,
                         purpose: security.Purpose,
                         requireTransaction: true,
@@ -241,7 +234,6 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
             {
                 string? v = binding.Key switch
                 {
-                    ProcedureContextKey.TenantId => security.TenantId,
                     ProcedureContextKey.UserSid => security.UserSid,
                     ProcedureContextKey.Purpose => security.Purpose,
                     _ => throw new InvalidOperationException($"Unknown context key '{binding.Key}'.")

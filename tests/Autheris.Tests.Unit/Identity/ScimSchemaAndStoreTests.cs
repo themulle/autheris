@@ -86,7 +86,7 @@ public sealed class ScimSchemaAndStoreTests
     }
 
     [Fact]
-    public async Task IdentityStore_CorrelationQueries_BindTenantRealmAndNormalizedUpn()
+    public async Task IdentityStore_CorrelationQueries_BindRealmAndNormalizedUpn()
     {
         var recorded = new List<RecordedCommand>();
         var created = DateTimeOffset.Parse("2026-11-14T10:00:00Z");
@@ -102,9 +102,7 @@ public sealed class ScimSchemaAndStoreTests
             (_, _) => Task.FromResult(new IdentityStoreScope(
                 new FakeDbConnection(recorded, cmd => FakeDbDataReader.SingleRow(row)),
                 () => ValueTask.CompletedTask)));
-
-        var tenant = new TenantId("tenant-a");
-        var user = await store.GetUserByUpnAsync(tenant, "realm-1", "  Alice@Example.COM ");
+        var user = await store.GetUserByUpnAsync("realm-1", "  Alice@Example.COM ");
 
         user.ShouldNotBeNull();
         user!.ObjectSid.ShouldBe(ValidAdSid);
@@ -113,9 +111,8 @@ public sealed class ScimSchemaAndStoreTests
         user.EntraObjectId.ShouldBe(ValidEntraOid);
 
         recorded.Count.ShouldBe(1);
-        recorded[0].CommandText.ShouldContain("tenant_id = @tenantId");
+        recorded[0].CommandText.ShouldNotContain("tenant_id");
         recorded[0].CommandText.ShouldContain("realm_id = @realmId");
-        recorded[0].Parameters["@tenantId"].ShouldBe("tenant-a");
         recorded[0].Parameters["@realmId"].ShouldBe("realm-1");
         recorded[0].Parameters["@upn"].ShouldBe("alice@example.com");
     }
@@ -143,7 +140,7 @@ public sealed class ScimSchemaAndStoreTests
             ObjectSid: ValidAdSid);
 
         var ex = await Should.ThrowAsync<ScimUniquenessConflictException>(() =>
-            store.CreateUserAsync(new TenantId("tenant-a"), "realm-1", user));
+            store.CreateUserAsync("realm-1", user));
 
         ex.AttributeName.ShouldBe("objectSid");
     }
@@ -172,13 +169,13 @@ public sealed class ScimSchemaAndStoreTests
             EntraObjectId: ValidEntraOid);
 
         var ex = await Should.ThrowAsync<ScimUniquenessConflictException>(() =>
-            store.CreateUserAsync(new TenantId("tenant-a"), "realm-1", user));
+            store.CreateUserAsync("realm-1", user));
 
         ex.AttributeName.ShouldBe("entraObjectId");
     }
 
     [Fact]
-    public async Task IdentityStore_GroupNestingAndSyncState_ExecuteTenantScopedSql()
+    public async Task IdentityStore_GroupNestingAndSyncState_ExecuteRealmScopedSql()
     {
         var recorded = new List<RecordedCommand>();
         var contactAt = DateTimeOffset.Parse("2026-11-14T11:00:00Z");
@@ -203,19 +200,17 @@ public sealed class ScimSchemaAndStoreTests
                     return FakeDbDataReader.Empty();
                 }),
                 () => ValueTask.CompletedTask)));
-
-        var tenant = new TenantId("tenant-a");
-        await store.AddGroupNestingEdgeAsync(tenant, "realm-1", "g-parent", "g-child");
-        var edges = await store.ListGroupNestingEdgesAsync(tenant, "realm-1");
+        await store.AddGroupNestingEdgeAsync("realm-1", "g-parent", "g-child");
+        var edges = await store.ListGroupNestingEdgesAsync("realm-1");
         edges.ShouldBe([new ScimGroupNestingEdge("g-parent", "g-child")]);
 
-        await store.DeleteGroupAsync(tenant, "realm-1", "g-parent");
+        await store.DeleteGroupAsync("realm-1", "g-parent");
         recorded.Any(c => c.CommandText.Contains("DELETE FROM IDENTITY_GROUP_NESTING", StringComparison.Ordinal)
                           && c.CommandText.Contains("parent_group_id = @groupId OR child_group_id = @groupId", StringComparison.Ordinal))
             .ShouldBeTrue();
 
-        await store.UpsertRealmSyncStateAsync(tenant, "realm-1", contactAt, writeAt);
-        var state = await store.GetRealmSyncStateAsync(tenant, "realm-1");
+        await store.UpsertRealmSyncStateAsync("realm-1", contactAt, writeAt);
+        var state = await store.GetRealmSyncStateAsync("realm-1");
         state.ShouldNotBeNull();
         state!.LastContactAt.ShouldBe(contactAt);
         state.LastWriteAt.ShouldBe(writeAt);
@@ -223,7 +218,7 @@ public sealed class ScimSchemaAndStoreTests
 
         foreach (var cmd in recorded)
         {
-            cmd.Parameters["@tenantId"].ShouldBe("tenant-a");
+            cmd.Parameters.ShouldNotContainKey("@tenantId");
             cmd.Parameters["@realmId"].ShouldBe("realm-1");
         }
     }

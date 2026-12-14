@@ -58,11 +58,11 @@ public sealed class ScimGroupMembershipValidator
     }
 
     public Task ValidateMembershipChangeAsync(
-        TenantId tenantId, string realmId, string groupId, int currentMemberCount, int membersBeingRemovedCount, CancellationToken ct = default) =>
-        ValidateMembershipChangeAsync(tenantId, realmId, groupId, currentMemberCount, membersBeingRemovedCount, null, null, ct);
+        string realmId, string groupId, int currentMemberCount, int membersBeingRemovedCount, CancellationToken ct = default) =>
+        ValidateMembershipChangeAsync(realmId, groupId, currentMemberCount, membersBeingRemovedCount, null, null, ct);
 
     public async Task ValidateMembershipChangeAsync(
-        TenantId tenantId, string realmId, string groupId, int currentMemberCount, int membersBeingRemovedCount,
+        string realmId, string groupId, int currentMemberCount, int membersBeingRemovedCount,
         string? groupObjectSid, string? previousGroupObjectSid = null, CancellationToken ct = default)
     {
         if (currentMemberCount == 0 || membersBeingRemovedCount == 0)
@@ -83,7 +83,7 @@ public sealed class ScimGroupMembershipValidator
         if (_functionalRightRepository != null)
         {
             var mappings = await _functionalRightRepository.GetApprovedMappingsForGroupsAndRolesAsync(
-                tenantId, realmId, groupKeys.ToArray(), ct).ConfigureAwait(false);
+                realmId, groupKeys.ToArray(), ct).ConfigureAwait(false);
 
             foreach (var m in mappings)
             {
@@ -98,21 +98,21 @@ public sealed class ScimGroupMembershipValidator
         if (!isPrivileged && _domainRepository != null)
         {
             var domainMatches = await PrivilegedGroupLookupHelper.FindMatchingDomainOwnerGroupSidsAsync(
-                tenantId, groupKeys, _domainRepository, stopOnFirst: true, ct).ConfigureAwait(false);
+                groupKeys, _domainRepository, stopOnFirst: true, ct).ConfigureAwait(false);
             isPrivileged = domainMatches.Count > 0;
         }
 
         if (!isPrivileged && _productRepository != null)
         {
             var productMatches = await PrivilegedGroupLookupHelper.FindMatchingProductOwnerGroupSidsAsync(
-                tenantId, groupKeys, _productRepository, stopOnFirst: true, ct).ConfigureAwait(false);
+                groupKeys, _productRepository, stopOnFirst: true, ct).ConfigureAwait(false);
             isPrivileged = productMatches.Count > 0;
         }
 
         if (!isPrivileged)
         {
             var employeeMatches = await PrivilegedGroupLookupHelper.FindMatchingEmployeeGroupSidsAsync(
-                tenantId, groupKeys, _employeeGroupLookup, configuredEmployeeGroupSids: null, stopOnFirst: true, ct).ConfigureAwait(false);
+                groupKeys, _employeeGroupLookup, configuredEmployeeGroupSids: null, stopOnFirst: true, ct).ConfigureAwait(false);
             isPrivileged = employeeMatches.Count > 0;
         }
 
@@ -123,7 +123,6 @@ public sealed class ScimGroupMembershipValidator
             {
                 var entry = new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = "SECURITY_MASS_MEMBERSHIP_REVOCATION_BLOCKED",
                     ActorSid = new Sid("SCIM_PUSH"),
                     TargetTable = "IDENTITY_GROUP_MEMBERS",
@@ -146,7 +145,7 @@ public sealed class ScimGroupMembershipValidator
             if (_changeNotifier != null)
             {
                 await _changeNotifier.NotifyAsync(
-                    GovernanceChangeEvent.ForIdentity(tenantId.Value, realmId, _timeProvider.GetUtcNow(), groupId: groupId),
+                    GovernanceChangeEvent.ForIdentity(realmId, _timeProvider.GetUtcNow(), groupId: groupId),
                     ct).ConfigureAwait(false);
             }
 

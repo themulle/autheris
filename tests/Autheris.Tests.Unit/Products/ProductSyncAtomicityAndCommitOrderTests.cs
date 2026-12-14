@@ -82,10 +82,8 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = ProductHarness.SyncIdentity,
-            TenantId = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductSync"]),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(["DataProductSync"]),
             AuthenticationScheme = "Test"
         };
         if (dryRun)
@@ -139,8 +137,8 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, httpApiSync: httpApiSync));
 
         // Product creation and retirement must remain untouched.
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
-        var existing = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "existing_view"))!;
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
+        var existing = (await _h.Store.GetProductAsync("sales", "existing_view"))!;
         existing.Status.ShouldBe(DataProductStatus.Active);
         existing.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe(Commit1);
         tableRepo.Tables.ShouldBeEmpty();
@@ -190,7 +188,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
         // Both sides must be rolled back cleanly.
         tableRepo.Tables.ShouldBeEmpty();
         tableRepo.DeleteCalls.ShouldBe(2);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductSyncRejected && e.Decision == "ERROR");
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.HttpApiSyncRejected && e.Decision == "ERROR");
 
@@ -199,7 +197,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
         var retryResult = await ProductEndpoints.SyncAsync(CreateEndpointContext(applyBody), productSync, httpApiSync: httpApiSync);
         ((IStatusCodeHttpResult)retryResult).StatusCode.ShouldBe(StatusCodes.Status200OK);
         tableRepo.Tables.Count.ShouldBe(2);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldNotBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldNotBeNull();
     }
 
     [Fact]
@@ -287,14 +285,14 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             new(caller, commit, [file], Repository: "org/main-repo", ExpectedPreviousCommit: expected);
 
         await sync.ApplyAsync(Req(Commit1, string.Empty));
-        var before = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
-        var revisionsBefore = (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id)).Count;
+        var before = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
+        var revisionsBefore = (await _h.Store.GetProductVersionsAsync(before.Id)).Count;
 
         await sync.ApplyAsync(Req(Commit2, Commit1));
 
-        var after = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var after = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         after.Version.ShouldBe(before.Version);
-        (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id)).Count.ShouldBe(revisionsBefore);
+        (await _h.Store.GetProductVersionsAsync(before.Id)).Count.ShouldBe(revisionsBefore);
         after.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe(Commit2);
     }
 
@@ -309,16 +307,16 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
             new(caller, commit, [file], Repository: "org/main-repo", ExpectedPreviousCommit: expected);
 
         await sync.ApplyAsync(Req(Commit1, string.Empty));
-        var before = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
-        var revisionsBefore = (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id)).Count;
+        var before = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
+        var revisionsBefore = (await _h.Store.GetProductVersionsAsync(before.Id)).Count;
 
         _h.Audit.FailOnEventType = AuditEventTypes.ProductSyncApplied;
         await Should.ThrowAsync<InvalidOperationException>(() => sync.ApplyAsync(Req(Commit2, Commit1)));
         _h.Audit.FailOnEventType = null;
 
-        var after = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var after = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         after.Version.ShouldBe(before.Version);
-        (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, before.Id)).Count.ShouldBe(revisionsBefore);
+        (await _h.Store.GetProductVersionsAsync(before.Id)).Count.ShouldBe(revisionsBefore);
         after.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe(Commit1);
 
         (await sync.ApplyAsync(Req(Commit2, Commit1))).Applied.ShouldBeTrue();
@@ -342,7 +340,7 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
                 Repository: "org/main-repo",
                 ExpectedPreviousCommit: "abcdef1")));
         initialMismatch.Reason.ShouldBe(ProductSyncReasons.ExpectedPreviousCommitMismatch);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
 
         // Commit 1 succeeds.
         var t1 = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
@@ -566,16 +564,16 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
         private int _listCalls;
         public int ListCalls => Volatile.Read(ref _listCalls);
 
-        public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default) =>
-            inner.GetProductAsync(tenant, schema, name, ct);
+        public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
+            inner.GetProductAsync(schema, name, ct);
 
-        public Task<DataProduct?> GetProductByIdAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
-            inner.GetProductByIdAsync(tenant, productId, ct);
+        public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
+            inner.GetProductByIdAsync(productId, ct);
 
-        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(TenantId tenant, string? afterKey, int limit, CancellationToken ct = default)
+        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _listCalls);
-            return inner.ListProductsAsync(tenant, afterKey, limit, ct);
+            return inner.ListProductsAsync(afterKey, limit, ct);
         }
 
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
@@ -587,14 +585,14 @@ public sealed class ProductSyncAtomicityAndCommitOrderTests
         public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct product, int expectedVersion, DataProductVersion? definitionRevision, CancellationToken ct = default) =>
             inner.ReplaceProductAsync(product, expectedVersion, definitionRevision, ct);
 
-        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
-            inner.GetProductVersionsAsync(tenant, productId, ct);
+        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>
+            inner.GetProductVersionsAsync(productId, ct);
 
-        public Task<bool> DeleteCreatedProductAsync(TenantId tenant, Guid productId, int expectedVersion, CancellationToken ct = default) =>
-            inner.DeleteCreatedProductAsync(tenant, productId, expectedVersion, ct);
+        public Task<bool> DeleteCreatedProductAsync(Guid productId, int expectedVersion, CancellationToken ct = default) =>
+            inner.DeleteCreatedProductAsync(productId, expectedVersion, ct);
 
-        public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default) =>
-            inner.RevertReplacedProductAsync(tenant, previous, expectedVersion, removeVersion, ct);
+        public Task<bool> RevertReplacedProductAsync(DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default) =>
+            inner.RevertReplacedProductAsync(previous, expectedVersion, removeVersion, ct);
     }
 
     private sealed class GatingAuditWriter(

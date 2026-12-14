@@ -15,7 +15,6 @@ public interface ISubgraphCanaryRouter
         string subgraphName,
         Uri defaultUri,
         ClaimsPrincipal? principal,
-        string? tenantId,
         string? variantHeader,
         CancellationToken ct = default);
 

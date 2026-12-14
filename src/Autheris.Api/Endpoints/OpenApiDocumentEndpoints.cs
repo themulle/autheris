@@ -51,7 +51,7 @@ public static class OpenApiDocumentEndpoints
         CancellationToken ct = default)
     {
         // Authorization first: a non-admin learns nothing about which document names exist.
-        if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User))
+        if (!EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return context.User?.Identity?.IsAuthenticated == true ? ApiProblems.Forbidden(httpContext: context) : Results.Challenge();
         }

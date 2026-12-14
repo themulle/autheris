@@ -27,8 +27,7 @@ public sealed class PostgreSqlGovernanceUpgradeTests : GovernanceUpgradeTestsBas
     protected override string AddProbeColumnSql => "ALTER TABLE consents ADD COLUMN IF NOT EXISTS probe_388 TEXT NULL";
     protected override string ProbeColumnCountSql => "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'consents' AND column_name = 'probe_388'";
     protected override string TriggerCountSql => "SELECT COUNT(*) FROM pg_trigger WHERE tgrelid = 'audit_log_entries'::regclass AND NOT tgisinternal AND tgenabled = 'O'";
-    protected override string TenantDefaultCountSql(string table) => $"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' AND column_name = 'tenant_id' AND column_default IS NOT NULL";
-    protected override string RequestTenantNullableSql => "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'consent_requests' AND column_name = 'tenant_id' AND is_nullable = 'YES'";
+    protected override string TenantColumnCountSql => "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('tenant_id', 'owner_tenant_id', 'tenant_key', 'doc_tenant_id', 'tenant_scope', 'prior_tenant_id', 'event_tenant_id')";
     protected override string AuditHashesSql => "SELECT md5(string_agg(entry_hash, ',' ORDER BY seq)) FROM audit_log_entries";
     protected override string TrueLiteral => "TRUE";
     protected override string HistoryTableCountSql => "SELECT COUNT(*) FROM pg_class WHERE relname = 'autheris_schema_migrations'";

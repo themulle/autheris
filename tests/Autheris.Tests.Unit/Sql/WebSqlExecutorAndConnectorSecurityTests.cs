@@ -49,8 +49,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         Microsoft.Extensions.Hosting.IHostEnvironment env = new TestHostEnvironment("Development");
         return env;
     }
-
-    private const string Tenant = "tenant_a";
     private const string HmacSecretRef = "GQL-HMAC-SECRET-KEY";
     private const string HmacSecretValue = "super-secret-hmac-value-0123456789";
 
@@ -63,7 +61,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER"),
-            new("tenant_id", Tenant),
             new("scp", "Sql.Write")
         };
         foreach (var role in roles)
@@ -92,8 +89,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "name", DataType = "varchar" },
                 new TableColumn { ColumnName = "ssn", DataType = "varchar" },
-                new TableColumn { ColumnName = "region", DataType = "varchar" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
             {
@@ -112,7 +108,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "amount", DataType = "decimal" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ]
         };
     }
@@ -144,7 +140,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         return repo;
@@ -244,7 +239,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var consent = new Consent
         {
             TableIdentifier = ordersMeta.Identifier,
-            TenantId = new TenantId(Tenant),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-WEBSQL-USER"),
             Effect = ConsentEffect.Allow,
@@ -252,8 +246,8 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             WriteRules =
             [
-                new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "amount", "tenant_id"], WriteRowScope.AllRows),
-                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["id", "amount", "tenant_id"], WriteRowScope.AllRows),
+                new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "amount", "region"], WriteRowScope.AllRows),
+                new WriteRule(Guid.NewGuid(), WriteOperation.Update, ["id", "amount", "region"], WriteRowScope.AllRows),
                 new WriteRule(Guid.NewGuid(), WriteOperation.Delete, [], WriteRowScope.AllRows)
             ]
         };
@@ -270,7 +264,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService();
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT query_to_xml('SELECT * FROM hr.salaries', true, false, '')", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT query_to_xml('SELECT * FROM hr.salaries', true, false, '')", CreateUser()));
     }
 
     [Fact]
@@ -279,7 +273,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService();
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT 1", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT 1", CreateUser()));
     }
 
     [Fact]
@@ -288,17 +282,16 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService();
 
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(() =>
-            service.RewriteSqlAsync("SELECT query_to_xml('SELECT * FROM hr.salaries', true, false, ''), id FROM employees", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT query_to_xml('SELECT * FROM hr.salaries', true, false, ''), id FROM employees", CreateUser()));
     }
 
     [Fact]
-    public async Task C01_GovernedTableSelect_StillWorks_WithTenantFilter()
+    public async Task C01_GovernedTableSelect_StillWorks()
     {
         var service = CreateService();
 
-        var compiled = await service.CompileAsync("SELECT id, name FROM employees", CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, name FROM employees", CreateUser());
 
-        compiled.ShouldBindTenant("tenant_a");
         compiled.Sql.ShouldContain("LIMIT 100");
     }
 
@@ -318,7 +311,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService(options: new GatewayOptions());
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser()));
     }
 
     [Fact]
@@ -328,7 +321,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService(consentResolution: consent);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser()));
         ex.Message.ShouldContain("denied");
         ex.Message.ShouldNotContain("no consent");
     }
@@ -339,7 +332,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService(withConsentServices: false);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser()));
     }
 
     [Fact]
@@ -348,11 +341,10 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         // A real consent: the production resolution turns its row filter into a typed policy (a text-only filter would be denied).
         var employees = CreateEmployeesMetadata();
         var consentRepository = Substitute.For<IConsentRepository>();
-        consentRepository.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepository.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([new Consent
             {
                 TableIdentifier = employees.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-WEBSQL-USER"),
                 Effect = ConsentEffect.Allow,
@@ -363,11 +355,10 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             }]));
         var service = CreateService(consentResolution: new Autheris.Application.Services.ConsentResolutionService(), consentRepository: consentRepository);
 
-        var compiled = await service.CompileAsync("SELECT id, name FROM employees", CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, name FROM employees", CreateUser());
 
         compiled.CountOfValue(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy, "EU").ShouldBe(1);
         compiled.Sql.ShouldNotContain("EU");
-        compiled.ShouldBindTenant("tenant_a");
     }
 
     [Fact]
@@ -375,7 +366,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
     {
         var service = CreateService();
 
-        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser());
 
         compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ShouldContain("***");
     }
@@ -388,12 +379,11 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             ["id"] = ColumnAccessLevel.Clear,
             ["name"] = ColumnAccessLevel.Clear,
             ["ssn"] = ColumnAccessLevel.Clear,
-            ["region"] = ColumnAccessLevel.Clear,
-            ["tenant_id"] = ColumnAccessLevel.Clear
+            ["region"] = ColumnAccessLevel.Clear
         }));
         var service = CreateService(consentResolution: consent);
 
-        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser());
 
         compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ShouldBeEmpty();
     }
@@ -404,7 +394,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT * FROM hr_salaries", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT * FROM hr_salaries", CreateUser()));
         ex.Message.ShouldContain("not registered");
     }
 
@@ -417,7 +407,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             service.ExecuteGovernedQueryAsync(
                 new GovernedSqlQueryRequest("SELECT id FROM employees", DataSourceName: "hr_prod"),
                 CreateUser(),
-                new TenantId(Tenant),
                 (_, _) => Task.CompletedTask));
     }
 
@@ -430,7 +419,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         await service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest("SELECT id FROM employees", DataSourceName: "analytics"),
             CreateUser(),
-            new TenantId(Tenant),
             (_, _) =>
             {
                 rowWriterCalled = true;
@@ -447,7 +435,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService(repository: repo);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id FROM employees", CreateUser()));
     }
 
     // =========================================================================
@@ -513,7 +501,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             RequestedFields: ["id", "name"]);
 
         var governed = Substitute.For<Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(default!, default!, default, default)
+        governed.ExecuteQueryBufferedAsync(default!, default!, default)
             .ReturnsForAnyArgs(new Autheris.Application.Sql.Interfaces.GovernedSqlResult("", [], [], 0, 0));
         var executor = new SqlTableReadExecutor(new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), () => governed);
 
@@ -527,7 +515,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var metadata = CreateEmployeesMetadata();
         var session = new ConnectorSessionContext(
             Principal: CreateUser(),
-            Tenant: new TenantId(Tenant),
             AccessDecision: UnconstrainedAllow(metadata.Identifier),
             ProjectedColumns: ["id"],
             Arguments: new Dictionary<string, object?> { ["ssn"] = "123-45-6789" });
@@ -546,7 +533,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         });
         var session = new ConnectorSessionContext(
             Principal: CreateUser(),
-            Tenant: new TenantId(Tenant),
             AccessDecision: decision,
             ProjectedColumns: ["id"],
             Arguments: new Dictionary<string, object?> { ["ssn"] = "123-45-6789" });
@@ -564,7 +550,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var repo = CreateRepository(CreateEmployeesMetadata(hmacRuleType: "HMAC"));
         var service = CreateService(repository: repo, secretProvider: CreateSecretProvider());
 
-        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser());
 
         // PostgreSQL: the HMAC runs in the database with a bound, HKDF-derived key; the key and its reference are never text.
         compiled.Sql.ShouldContain("HMAC(", Case.Insensitive);
@@ -590,7 +576,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         await service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest("SELECT id, ssn FROM employees"),
             CreateUser(),
-            new TenantId(Tenant),
             async (reader, token) =>
             {
                 if (await reader.ReadAsync(token))
@@ -612,7 +597,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var repo = CreateRepository(CreateEmployeesMetadata(hmacRuleType: "HMAC"));
         var service = CreateService(repository: repo, secretProvider: null);
 
-        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, ssn FROM employees", CreateUser());
 
         compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ShouldContain("***");
         compiled.Sql.ShouldNotContain("HMAC(", Case.Insensitive);
@@ -625,18 +610,17 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService(secretProvider: CreateSecretProvider());
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id, '__gql_mk0' FROM employees", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id, '__gql_mk0' FROM employees", CreateUser()));
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
             service.ExecuteGovernedQueryAsync(
                 new GovernedSqlQueryRequest("SELECT id FROM employees", new Dictionary<string, object?> { ["@__gql_mk0"] = "attacker-key" }),
                 CreateUser(),
-                new TenantId(Tenant),
                 (_, _) => Task.CompletedTask));
     }
 
     // =========================================================================
-    // M-20: DML authorization and WITH CHECK against the caller's tenant
+    // M-20: DML authorization
     // =========================================================================
 
     [Fact]
@@ -645,38 +629,15 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         var service = CreateService(options: CreateOptions(allowDml: true), permissiveWrite: false);
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            service.RewriteSqlAsync("DELETE FROM orders WHERE id = 1", CreateUser("WebSqlWriter"), new TenantId(Tenant)));
+            service.RewriteSqlAsync("DELETE FROM orders WHERE id = 1", CreateUser("WebSqlWriter")));
     }
 
     [Fact]
-    public async Task M20_Insert_IntoLibraryDefaultTenant42_IsRejected()
+    public async Task M20_Insert_WithWriteGrant_IsAccepted()
     {
         var service = CreateService(options: CreateOptions(allowDml: true));
 
-        // X1: a literal tenant value that is not the caller's is rejected by the compiler (typed SecurityException, SQL_POLICY_VIOLATION).
-        var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync("INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, '42')", CreateUser("WebSqlWriter"), new TenantId(Tenant)));
-        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
-        mapped.Code.ShouldBe("SQL_POLICY_VIOLATION");
-    }
-
-    [Fact]
-    public async Task M20_Insert_WithoutTenantColumn_IsRejected()
-    {
-        var service = CreateService(options: CreateOptions(allowDml: true));
-
-        var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync("INSERT INTO orders (id, amount) VALUES (1, 10)", CreateUser("WebSqlWriter"), new TenantId(Tenant)));
-        Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
-        mapped.Code.ShouldBe("SQL_POLICY_VIOLATION");
-    }
-
-    [Fact]
-    public async Task M20_Insert_IntoOwnTenant_WithWriterRole_IsAccepted()
-    {
-        var service = CreateService(options: CreateOptions(allowDml: true));
-
-        var compiled = await service.CompileAsync("INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, 'tenant_a')", CreateUser("WebSqlWriter"), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("INSERT INTO orders (id, amount, region) VALUES (1, 10, 'west')", CreateUser("WebSqlWriter"));
 
         compiled.Sql.ShouldContain("INSERT");
         compiled.StatementClass.ShouldBe(TrinoSqlEngine.Ast.Emit.SqlStatementClass.Insert);
@@ -754,13 +715,13 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
 
     private sealed class ThrowingSqlService(Exception toThrow) : IGovernedSqlExecutionService
     {
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
             => Task.FromException(toThrow);
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromException<GovernedSqlResult>(toThrow);
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromException(toThrow);
     }
 
@@ -820,7 +781,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
         await service.ExecuteGovernedQueryAsync(
             request,
             CreateUser(),
-            new TenantId(Tenant),
             async (reader, ct) =>
             {
                 while (await reader.ReadAsync(ct))
@@ -887,7 +847,6 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
             await service.ExecuteGovernedQueryAsync(
                 request,
                 CreateUser(),
-                new TenantId(Tenant),
                 async (reader, ct) =>
                 {
                     if (await reader.ReadAsync(ct))
@@ -1165,48 +1124,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
 
     #endregion
 
-    #region D-6 Tenant Identity Sanitization Tests
-
-    [Fact]
-    public async Task SqlTableReadExecutor_InvalidTenantClaim_ThrowsForbiddenWithGenericMessage()
-    {
-        var executor = new SqlTableReadExecutor(
-            new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(),
-            () => Substitute.For<Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService>());
-
-        var table = new Table
-        {
-            SourceName = "test_ds",
-            SchemaName = "main",
-            TableName = "users",
-            DataSourceType = DataSourceType.Sql,
-            SourceType = "sqlite"
-        };
-        var metadata = new TableMetadata
-        {
-            Table = table,
-            Identifier = table.ToIdentifier("test_ds"),
-            Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
-        };
-
-        var invalidTenantClaim = "malicious_tenant; DROP TABLE users;--";
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("sub", "attacker"),
-            new Claim("tenant_id", invalidTenantClaim)
-        ]));
-
-        var context = new DataSourceExecutionContext(
-            SourceName: "test_ds",
-            Metadata: metadata,
-            Principal: principal,
-            AccessDecision: TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }),
-            Arguments: new Dictionary<string, object?>(),
-            RequestedFields: ["id"]);
-
-        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => executor.ExecuteAsync(context));
-        ex.Message.ShouldBe("Invalid tenant identity.");
-        ex.Message.ShouldNotContain(invalidTenantClaim);
-    }
+    #region Inactive Table Tests
 
     [Fact]
     public async Task WebSql_InactiveTable_IsRejectedAsTableDenied()
@@ -1224,7 +1142,7 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
 
         var service = CreateService(repository: repo);
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM inactive_orders", CreateUser(), new TenantId("default"), CancellationToken.None));
+            service.RewriteSqlAsync("SELECT id FROM inactive_orders", CreateUser(), CancellationToken.None));
 
         ex.Message.ShouldContain("denied or the table is not registered");
     }
@@ -1233,10 +1151,10 @@ public sealed class WebSqlExecutorAndConnectorSecurityTests
 
     private sealed class SingleTableConsentRepository(TableIdentifier targetTable, Consent consent) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(targetTable.Equals(table) ? [consent] : []);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([consent]);
 
         public Task<Consent> CreateConsentAsync(Consent newConsent, CancellationToken ct = default) => Task.FromResult(newConsent);

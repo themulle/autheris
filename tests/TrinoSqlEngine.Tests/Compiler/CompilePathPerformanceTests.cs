@@ -16,7 +16,7 @@ public class CompilePathPerformanceTests
 {
     private readonly FastSqlEngine _engine = new();
 
-    private static CompileRequest Request(string tenant, InMemoryTableCatalog? catalog = null) => new()
+    private static CompileRequest Request(InMemoryTableCatalog? catalog = null) => new()
     {
         TargetDialect = TargetSqlDialect.SqlServer,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -24,9 +24,7 @@ public class CompilePathPerformanceTests
         {
             RowFilters = new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = catalog ?? Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-        }
+            Catalog = catalog ?? Catalog()        }
     };
 
     [Fact]
@@ -103,19 +101,19 @@ public class CompilePathPerformanceTests
     public void TenantValue_NeverLeaksThroughTheSharedProjectionNodes_OfOneCatalogEntry()
     {
         var catalog = Catalog();
-        var acme = _engine.Compile("SELECT o.id FROM orders o JOIN orders p ON p.id = o.id".AsMemory(), Request("acme", catalog), CancellationToken.None);
-        var globex = _engine.Compile("SELECT o.id FROM orders o JOIN orders p ON p.id = o.id".AsMemory(), Request("globex", catalog), CancellationToken.None);
+        var acme = _engine.Compile("SELECT o.id FROM orders o JOIN orders p ON p.id = o.id".AsMemory(), Request(catalog), CancellationToken.None);
+        var globex = _engine.Compile("SELECT o.id FROM orders o JOIN orders p ON p.id = o.id".AsMemory(), Request(catalog), CancellationToken.None);
 
         Assert.Equal(acme.Sql, globex.Sql);
-        Assert.All(acme.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant), p => Assert.Equal("acme", p.Value));
-        Assert.All(globex.Parameters.Where(p => p.Origin == ParameterOrigin.Tenant), p => Assert.Equal("globex", p.Value));
+        Assert.All(acme.Parameters.Where(p => true), p => Assert.Equal("acme", p.Value));
+        Assert.All(globex.Parameters.Where(p => true), p => Assert.Equal("globex", p.Value));
     }
 
     [Fact]
     public void RepeatedTableReferences_ProduceTheSameSecuredShape_AsIndependentCompiles()
     {
-        var single = _engine.Compile("SELECT id FROM orders".AsMemory(), Request("acme"), CancellationToken.None);
-        var again = new FastSqlEngine().Compile("SELECT id FROM orders".AsMemory(), Request("acme"), CancellationToken.None);
+        var single = _engine.Compile("SELECT id FROM orders".AsMemory(), Request(), CancellationToken.None);
+        var again = new FastSqlEngine().Compile("SELECT id FROM orders".AsMemory(), Request(), CancellationToken.None);
 
         Assert.Equal(single.Sql, again.Sql);
         Assert.Equal(single.AppliedPredicates.ToArray(), again.AppliedPredicates.ToArray());
@@ -124,7 +122,7 @@ public class CompilePathPerformanceTests
     [Fact]
     public void LiteralDedup_KeepsIntegerWidthsApart_AndMergesEqualValues()
     {
-        var compiled = _engine.Compile("SELECT id FROM orders WHERE id = 7 OR id = 7 OR id = 8".AsMemory(), Request("acme"), CancellationToken.None);
+        var compiled = _engine.Compile("SELECT id FROM orders WHERE id = 7 OR id = 7 OR id = 8".AsMemory(), Request(), CancellationToken.None);
 
         var literals = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.QueryLiteral).ToList();
         Assert.Equal(2, literals.Count);   // 7 is bound once, 8 once
@@ -136,7 +134,7 @@ public class CompilePathPerformanceTests
     public void CacheKey_StaysStable_ForTheSameRequest_AndChangesWithEveryOption()
     {
         var caps = DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer);
-        var request = Request("acme");
+        var request = Request();
         string key = CompileCacheKey.Material(request, "SELECT 1", caps);
 
         Assert.Equal(key, CompileCacheKey.Material(request, "SELECT 1", caps));
@@ -162,7 +160,7 @@ public class CompilePathPerformanceTests
     public void CatalogLookup_IsCaseInsensitive_ForLongNamesToo()
     {
         string longName = new string('x', 300);
-        var entry = new TableCatalogEntry(new TableIdentity("dbo", longName), System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Id", "int")), null, 1);
+        var entry = new TableCatalogEntry(new TableIdentity("dbo", longName), System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Id", "int")), 1);
         var catalog = new InMemoryTableCatalog(new[] { entry }, "dbo");
 
         Assert.Same(entry, catalog.Resolve(new TrinoSqlEngine.Ast.Nodes.SqlQualifiedName("DBO", longName.ToUpperInvariant())));

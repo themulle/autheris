@@ -31,11 +31,8 @@ public sealed class HttpDelegationContextProvider(IHttpContextAccessor? httpCont
                 token = first["Bearer ".Length..].Trim();
             }
         }
-
-        TenantId? tenantId = null;
         if (context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var secObj) && secObj is SecurityPrincipalContext secCtx)
         {
-            tenantId = secCtx.TenantId;
         }
 
         string correlationId = context.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var corrObj)
@@ -49,7 +46,6 @@ public sealed class HttpDelegationContextProvider(IHttpContextAccessor? httpCont
         return new DelegationContext(
             CallerToken: token,
             Principal: context.User,
-            TenantId: tenantId,
             CorrelationId: correlationId,
             TraceId: traceId);
     }

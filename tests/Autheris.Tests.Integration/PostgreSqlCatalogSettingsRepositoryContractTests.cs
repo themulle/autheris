@@ -91,7 +91,7 @@ public sealed class PostgreSqlCatalogSettingsRepositoryContractTests : CatalogSe
             $"INSERT INTO COLUMN_MASK_OVERRIDES (id, scope, table_column_id, code, mask_function, params_json, updated_by, updated_at) VALUES ('{Guid.NewGuid()}', '*', '{ssn.Id}', NULL, 'NULLIFY', '{{\"deny\":true}}', 'test', CURRENT_TIMESTAMP)");
 
         IReadOnlyList<string> Names(TableMetadata m) => Autheris.Application.Services.CatalogVisibility
-            .FilterForSubject([m], [Autheris.Tests.Unit.Catalog.Wp0.Allow(m.Identifier, "S-X", new TenantId("t"))], new TenantId("t"), null)
+            .FilterForSubject([m], [Autheris.Tests.Unit.Catalog.Wp0.Allow(m.Identifier, "S-X")], null)
             .Single().Columns.Select(c => c.ColumnName).ToList();
 
         // Accepted residual (A-6): within the 30 s cache TTL the freshly denied column name is still part of the Full view of the cached entry.

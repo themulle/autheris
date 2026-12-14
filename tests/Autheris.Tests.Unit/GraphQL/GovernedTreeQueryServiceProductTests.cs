@@ -14,7 +14,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Tests.Common.Fakes;
-using Autheris.Tests.Unit.TestSupport;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -48,9 +47,8 @@ public sealed class GovernedTreeQueryServiceProductTests
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new TenantId("t1"),
         new Sid("S-1-5-21-DAVID"),
-        DefaultTenantCaller.Principal());
+        Caller());
 
     private sealed class CountingGate : ITableReadConcurrencyGate
     {
@@ -98,13 +96,13 @@ public sealed class GovernedTreeQueryServiceProductTests
         public List<GovernedSqlQueryRequest> Requests { get; } = [];
 
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             Requests.Add(request);
             return Task.FromResult(respond(request));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class FakePlanner(DefaultOrderingKind ordering) : IGovernedTableReadPlanner
@@ -130,7 +128,7 @@ public sealed class GovernedTreeQueryServiceProductTests
 
         public string BuildFullTableSelect(TableIdentifier table) => throw new NotSupportedException();
 
-        public PlannedTableRead PlanKeysetStream(BulkTableStreamRequest request, TableMetadata metadata, TableAccessDecision decision, string? tenantId = null, string? callerSid = null) =>
+        public PlannedTableRead PlanKeysetStream(BulkTableStreamRequest request, TableMetadata metadata, TableAccessDecision decision, string? callerSid = null) =>
             throw new NotSupportedException();
     }
 
@@ -198,7 +196,7 @@ public sealed class GovernedTreeQueryServiceProductTests
 
     private static TreeQueryNode ProductRoot() => new(Orders, ["id", "name"]) { OrderBy = [new TreeOrder("id")] };
 
-    private static ClaimsPrincipal Caller() => DefaultTenantCaller.Principal();
+    private static ClaimsPrincipal Caller() => new(new ClaimsIdentity([new Claim("objectSid", "S-1-5-21-DAVID")], "TestAuth"));
 
     [Fact]
     public async Task Product_root_reads_through_governed_sql_with_rest_transport_and_planned_read()
@@ -309,19 +307,28 @@ public sealed class GovernedTreeQueryServiceProductTests
     }
 
     [Fact]
-    public async Task Ungranted_and_foreign_tenant_product_answer_identical_access_denied()
+    public async Task Null_principal_is_denied()
+    {
+        var f = Create();
+
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => f.ExecuteAsync(null, ProductRoot()));
+
+        ex.Message.ShouldBe("Access denied.");
+        f.Sql.Requests.ShouldBeEmpty();
+        f.Factory.Opened.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Ungranted_product_answers_access_denied()
     {
         var ungranted = Create(a => a[Orders] = a[Orders] with { Decision = TableAccessDecision.Denied(Orders, "no consent") });
-        var foreign = Create(a => a[Orders] = a[Orders] with { Decision = TableAccessDecision.Denied(Orders, "other tenant") });
 
-        var first = await Should.ThrowAsync<GatewayForbiddenException>(() => ungranted.ExecuteAsync(Caller(), ProductRoot()));
-        var second = await Should.ThrowAsync<GatewayForbiddenException>(() => foreign.ExecuteAsync(Caller(), ProductRoot()));
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => ungranted.ExecuteAsync(Caller(), ProductRoot()));
 
-        first.Message.ShouldBe("Access denied.");
-        second.Message.ShouldBe(first.Message);
-        second.ErrorCode.ShouldBe(first.ErrorCode);
+        ex.Message.ShouldBe("Access denied.");
+        ex.ErrorCode.ShouldBe("FORBIDDEN");
         ungranted.Sql.Requests.ShouldBeEmpty();
-        foreign.Sql.Requests.ShouldBeEmpty();
+        ungranted.Factory.Opened.ShouldBe(0);
     }
 
     [Fact]
@@ -395,17 +402,6 @@ public sealed class GovernedTreeQueryServiceProductTests
             ex.ErrorCode.ShouldBe("FORBIDDEN");
             ex.InnerException.ShouldBeNull();
         }
-    }
-
-    [Fact]
-    public async Task Null_principal_is_denied()
-    {
-        var f = Create();
-
-        await Should.ThrowAsync<TenantUnresolvedException>(() => f.ExecuteAsync(null, ProductRoot()));
-
-        f.Sql.Requests.ShouldBeEmpty();
-        f.Factory.Opened.ShouldBe(0);
     }
 
     [Fact]

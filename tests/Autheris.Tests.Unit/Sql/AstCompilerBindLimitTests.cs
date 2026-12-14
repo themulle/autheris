@@ -22,14 +22,13 @@ public sealed class AstCompilerBindLimitTests
         ParseConcurrencyLimiter = new SemaphoreSlim(1, 1)
     };
 
-    private static CompileRequest Request(string tenant)
+    private static CompileRequest Request()
     {
         var catalog = new InMemoryTableCatalog(
             [
                 new TableCatalogEntry(
                     Orders,
                     [new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR")],
-                    "TenantId",
                     1)
             ],
             "main");
@@ -42,9 +41,7 @@ public sealed class AstCompilerBindLimitTests
             {
                 RowFilters = policies,
                 Masks = policies,
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 
@@ -54,7 +51,7 @@ public sealed class AstCompilerBindLimitTests
         const int limit = 50;
         var compiler = new GovernedSqlCompiler(UnbudgetedEngine(), new ReducedBindLimit(limit), new CompiledSqlTemplateCache());
         string Sql(int values) => "SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, values)) + ")";
-        var request = Request("acme") with { CompileTimeout = CompileLimits.MaxCompileTimeout };
+        var request = Request() with { CompileTimeout = CompileLimits.MaxCompileTimeout };
 
         compiler.Compile(Sql(10).AsMemory(), request, CancellationToken.None).Parameters.Length.ShouldBeLessThanOrEqualTo(limit);
 
@@ -67,9 +64,9 @@ public sealed class AstCompilerBindLimitTests
     public void BindLimit_AValueListBelowTheProductionLimit_Compiles()
     {
         string sql = "SELECT id FROM orders WHERE id IN (" + string.Join(",", Enumerable.Range(1, 2200)) + ")";
-        var request = Request("acme") with { CompileTimeout = CompileLimits.MaxCompileTimeout };
+        var request = Request() with { CompileTimeout = CompileLimits.MaxCompileTimeout };
 
-        UnbudgetedEngine().Compile(sql.AsMemory(), request, CancellationToken.None).Parameters.Length.ShouldBeGreaterThan(2200);
+        UnbudgetedEngine().Compile(sql.AsMemory(), request, CancellationToken.None).Parameters.Length.ShouldBe(2200);
     }
 
     private sealed class NoOpPolicies : IPolicyPredicateProvider, IColumnMaskProvider

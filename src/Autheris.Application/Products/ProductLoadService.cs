@@ -42,18 +42,18 @@ public sealed class ProductLoadService(
     private static readonly TimeSpan LeaseSlack = TimeSpan.FromSeconds(60);
     private readonly ConcurrentDictionary<TableIdentifier, Lazy<Task<ProductResult>>> _inFlight = new();
     private readonly ConcurrentDictionary<TableIdentifier, DateTimeOffset> _lastAccess = new();
-    private readonly ConcurrentDictionary<TableIdentifier, (TenantId Tenant, string Schema, string Name)> _tracked = new();
+    private readonly ConcurrentDictionary<TableIdentifier, (string Schema, string Name)> _tracked = new();
     private readonly ConcurrentDictionary<TableIdentifier, DateTimeOffset> _lastAttempt = new();
     private readonly ConcurrentDictionary<TableIdentifier, bool> _deactivated = new();
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <summary>True when a load of the product was started within <paramref name="span"/> (successful or not): the schedule worker never retries faster than the interval.</summary>
     public bool AttemptedWithin(DataProduct product, TimeSpan span) =>
-        _lastAttempt.TryGetValue(ProductSource.CacheKey(product.Tenant, product.Schema, product.Name), out var at) && _time.GetUtcNow() - at < span;
+        _lastAttempt.TryGetValue(ProductSource.CacheKey(product.Schema, product.Name), out var at) && _time.GetUtcNow() - at < span;
 
     /// <summary>The load time of the current stage-1 result, or null when the product has none.</summary>
     public DateTimeOffset? LoadedAt(DataProduct product) =>
-        catalog.TryGet(ProductSource.CacheKey(product.Tenant, product.Schema, product.Name), out var meta) && meta is not null ? meta.LastRefreshedAt : null;
+        catalog.TryGet(ProductSource.CacheKey(product.Schema, product.Name), out var meta) && meta is not null ? meta.LastRefreshedAt : null;
 
     /// <summary>
     /// The limits of a load: the product limit lowered to the global cap (a zero means no limit on that side). A product without a runtime
@@ -89,7 +89,7 @@ public sealed class ProductLoadService(
     public async Task<ProductResult> LoadAsync(DataProduct requested, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(requested);
-        var current = await products.GetProductAsync(requested.Tenant, requested.Schema, requested.Name, ct).ConfigureAwait(false);
+        var current = await products.GetProductAsync(requested.Schema, requested.Name, ct).ConfigureAwait(false);
         if (current is null || current.Status == DataProductStatus.Retired || current.Kind != DataProductKind.View)
         {
             throw new ProductLoadException(ProductErrorCodes.Unavailable);
@@ -101,7 +101,7 @@ public sealed class ProductLoadService(
             throw new ProductLoadException(ProductErrorCodes.DefinitionChanged);
         }
 
-        var key = ProductSource.CacheKey(current.Tenant, current.Schema, current.Name);
+        var key = ProductSource.CacheKey(current.Schema, current.Name);
         var limits = EffectiveLimits(current.Limits, Caps);
         var runtime = TimeSpan.FromSeconds(limits.MaxRuntimeSeconds > 0 ? limits.MaxRuntimeSeconds : ProductLoadCaps.FallbackRuntimeSeconds);
         var held = await cluster.TryAcquireLeaseAsync($"product-load:{key}", runtime + LeaseSlack, ct).ConfigureAwait(false)
@@ -124,7 +124,7 @@ public sealed class ProductLoadService(
             await SetStatusAsync(current, DataProductStatus.Active, ct).ConfigureAwait(false);
             var rowsLoaded = catalog.TryGet(key, out var m) ? m?.RowCount : null;
             await audit.RecordRequiredAsync(Entry(AuditEventTypes.ProductLoaded, current, new { rows = rowsLoaded }, started), ct).ConfigureAwait(false);
-            usage?.RecordLoad(current.Tenant, current.Id, true, rowsLoaded ?? 0, (long)(_time.GetUtcNow() - started).TotalMilliseconds);
+            usage?.RecordLoad(current.Id, true, rowsLoaded ?? 0, (long)(_time.GetUtcNow() - started).TotalMilliseconds);
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -139,7 +139,7 @@ public sealed class ProductLoadService(
             // the previous result stays; a product without one is invalid until a load succeeds
             await SetStatusAsync(
                 current, code != ProductErrorCodes.BaseObjectInactive && catalog.TryGet(key, out _) ? DataProductStatus.Stale : DataProductStatus.Invalid, ct).ConfigureAwait(false);
-            usage?.RecordLoad(current.Tenant, current.Id, false, 0, 0);
+            usage?.RecordLoad(current.Id, false, 0, 0);
             await audit.RecordBestEffortAsync(Entry(AuditEventTypes.ProductLoadFailed, current, new { code }, started), ct).ConfigureAwait(false);
             throw ex as ProductLoadException ?? new ProductLoadException(code);
         }
@@ -202,11 +202,11 @@ public sealed class ProductLoadService(
     public async Task<ProductResult> GetResultAsync(DataProduct product, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(product);
-        var key = ProductSource.CacheKey(product.Tenant, product.Schema, product.Name);
+        var key = ProductSource.CacheKey(product.Schema, product.Name);
         _lastAccess[key] = _time.GetUtcNow();
         if (product.Load.Mode == LoadMode.OnDemand)
         {
-            _tracked[key] = (product.Tenant, product.Schema, product.Name);
+            _tracked[key] = (product.Schema, product.Name);
         }
 
         var state = StateOf(product, key, out var loadedAt);
@@ -239,7 +239,7 @@ public sealed class ProductLoadService(
             return;
         }
 
-        var current = await products.GetProductAsync(product.Tenant, product.Schema, product.Name, ct).ConfigureAwait(false);
+        var current = await products.GetProductAsync(product.Schema, product.Name, ct).ConfigureAwait(false);
         if (current is not null && current.Status != DataProductStatus.Retired)
         {
             await SetStatusAsync(current, DataProductStatus.Invalid, ct).ConfigureAwait(false);
@@ -318,7 +318,7 @@ public sealed class ProductLoadService(
 
         var at = meta.LastRefreshedAt;
 
-        var current = await products.GetProductAsync(product.Tenant, product.Schema, product.Name, CancellationToken.None).ConfigureAwait(false);
+        var current = await products.GetProductAsync(product.Schema, product.Name, CancellationToken.None).ConfigureAwait(false);
         if (current is null || current.Status == DataProductStatus.Retired || current.Kind != DataProductKind.View)
         {
             throw new ProductLoadException(ProductErrorCodes.Unavailable);
@@ -346,7 +346,7 @@ public sealed class ProductLoadService(
     }
 
     /// <summary>The <c>onDemand</c> products this process served since its start (the candidates of the idle drop; a result nobody reads here is not tracked).</summary>
-    public IReadOnlyList<(TenantId Tenant, string Schema, string Name)> TrackedOnDemand() => [.. _tracked.Values];
+    public IReadOnlyList<(string Schema, string Name)> TrackedOnDemand() => [.. _tracked.Values];
 
     /// <summary>Drops the results of <c>onDemand</c> products that no read touched for their idle period. Returns the number dropped.</summary>
     public async Task<int> DropIdleAsync(IReadOnlyList<DataProduct> candidates, CancellationToken ct = default)
@@ -355,7 +355,7 @@ public sealed class ProductLoadService(
         var dropped = 0;
         foreach (var product in candidates.Where(static p => p.Load is { Mode: LoadMode.OnDemand, IdleDropMinutes: > 0 }))
         {
-            var key = ProductSource.CacheKey(product.Tenant, product.Schema, product.Name);
+            var key = ProductSource.CacheKey(product.Schema, product.Name);
             var last = _lastAccess.TryGetValue(key, out var t) ? t : (catalog.TryGet(key, out var m) && m is not null ? m.LastRefreshedAt : now);
             if (now - last > TimeSpan.FromMinutes(product.Load.IdleDropMinutes) && catalog.Remove(key))
             {
@@ -408,7 +408,7 @@ public sealed class ProductLoadService(
             return;
         }
 
-        _deactivated.TryRemove(ProductSource.CacheKey(product.Tenant, product.Schema, product.Name), out _);
+        _deactivated.TryRemove(ProductSource.CacheKey(product.Schema, product.Name), out _);
 
         try
         {
@@ -440,7 +440,7 @@ public sealed class ProductLoadService(
         var now = _time.GetUtcNow();
         foreach (var product in candidates)
         {
-            var key = ProductSource.CacheKey(product.Tenant, product.Schema, product.Name);
+            var key = ProductSource.CacheKey(product.Schema, product.Name);
             if (product.Status != DataProductStatus.Stale || ProductFreshness.IsExposable(product, LoadedAt(product), now) || !_deactivated.TryAdd(key, true))
             {
                 continue;
@@ -466,7 +466,6 @@ public sealed class ProductLoadService(
     private AuditLogEntry Entry(string eventType, DataProduct product, object details, DateTimeOffset at) => new()
     {
         EventType = eventType,
-        TenantId = product.Tenant,
         ActorSid = new Sid("system:product-load"),
         TargetTable = $"products.{product.Schema}.{product.Name}",
         Decision = "ALLOW",

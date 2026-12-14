@@ -22,7 +22,6 @@ public sealed class GoldenQueryCallerViewTests
     private static readonly TableIdentifier Orders = new("warehouse", "dbo", "orders");
     private static readonly TableIdentifier Customers = new("warehouse", "dbo", "customers");
     private static readonly TableIdentifier Accounts = new("warehouse", "dbo", "accounts");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     [Fact]
     [Trait("Category", "Security")]
@@ -73,8 +72,8 @@ public sealed class GoldenQueryCallerViewTests
         var open = await BuildView([Orders, Customers], null);
         var restricted = await BuildView([Orders, Customers], new Dictionary<TableIdentifier, string[]> { [Customers] = ["secret"] });
 
-        (await service.GetGoldenQueriesAsync(open.ToContext(Tenant), null, null, CancellationToken.None)).Count.ShouldBe(1);
-        (await service.GetGoldenQueriesAsync(restricted.ToContext(Tenant), null, null, CancellationToken.None)).ShouldBeEmpty();
+        (await service.GetGoldenQueriesAsync(open.ToContext(), null, null, CancellationToken.None)).Count.ShouldBe(1);
+        (await service.GetGoldenQueriesAsync(restricted.ToContext(), null, null, CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Theory]
@@ -92,7 +91,7 @@ public sealed class GoldenQueryCallerViewTests
             (_, _, _, _, _) => Task.FromResult<IReadOnlySet<string>?>(new HashSet<string>()),
             CancellationToken.None);
 
-        (await service.GetGoldenQueriesAsync(view.ToContext(Tenant), null, null, CancellationToken.None)).Count.ShouldBe(expected);
+        (await service.GetGoldenQueriesAsync(view.ToContext(), null, null, CancellationToken.None)).Count.ShouldBe(expected);
     }
 
     [Fact]
@@ -111,14 +110,14 @@ public sealed class GoldenQueryCallerViewTests
         var demo = Substitute.For<IDemoDataSwitch>();
         demo.Enabled.Returns(false);
         var repository = Substitute.For<IGoldenQueryRepository>();
-        repository.GetForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
+        repository.GetAllEntriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
         [
             new GoldenQueryStoreRecord("a", "tbl-0", "warehouse", "dbo", "t0", GoldenQuerySource.Dbt, "k0", "In", null, "{ t0 { id } }", null, new string('a', 64), DateTimeOffset.UtcNow),
             new GoldenQueryStoreRecord("b", "tbl-1", "warehouse", "dbo", "t" + GoldenQueryCallerView.MaxDatasets, GoldenQuerySource.Dbt, "k1", "Out", null, "{ t" + GoldenQueryCallerView.MaxDatasets + " { id } }", null, new string('a', 64), DateTimeOffset.UtcNow)
         ]));
         var service = new GoldenQueryService(Options.Create(new GatewayOptions()), NullLogger<GoldenQueryService>.Instance, demo, repository);
 
-        var served = await service.GetGoldenQueriesAsync(view.ToContext(Tenant), null, null, CancellationToken.None);
+        var served = await service.GetGoldenQueriesAsync(view.ToContext(), null, null, CancellationToken.None);
 
         served.Select(q => q.Id).ShouldBe(["k0"]);
     }
@@ -158,7 +157,7 @@ public sealed class GoldenQueryCallerViewTests
             candidates,
             CancellationToken.None);
 
-        var ctx = view.ToContext(Tenant);
+        var ctx = view.ToContext();
         candidates.All(q => ctx.IsDatasetVisible!(q.Domain, q.TableName)).ShouldBeTrue();
         ctx.ReferencedDatasets!(candidates.First()).ShouldNotBeNull();
         ctx.ReferencedDatasets!(candidates.Last())!.ShouldContain(("warehouse", "accounts"));
@@ -191,7 +190,7 @@ public sealed class GoldenQueryCallerViewTests
                 [entry],
                 CancellationToken.None);
 
-            var ctx = view.ToContext(Tenant);
+            var ctx = view.ToContext();
             var repo = new InMemoryGoldenRepo([new GoldenQueryStoreRecord("1", "t", Orders.Domain, Orders.Schema, Orders.TableName, GoldenQuerySource.Dbt, "q-1", "Test", null, queryText, null, new string('a', 64), DateTimeOffset.UtcNow)]);
             var svc = new GoldenQueryService(Options.Create(new GatewayOptions()), NullLogger<GoldenQueryService>.Instance, new NoDemoSwitch(), repo);
             return await svc.GetGoldenQueriesAsync(ctx, Orders.Domain, Orders.TableName, CancellationToken.None);
@@ -236,7 +235,7 @@ public sealed class GoldenQueryCallerViewTests
 
         var expectedTarget = new TableIdentifier("warehouse", "dbo", "rel_290");
         requestedTargets.ShouldBe([expectedTarget]);
-        var ctx = view.ToContext(Tenant);
+        var ctx = view.ToContext();
         ctx.ReferencedDatasets!(candidate).ShouldBe([("warehouse", "rel_290")]);
     }
 
@@ -246,17 +245,17 @@ public sealed class GoldenQueryCallerViewTests
             Task.FromResult(map.TryGetValue(table, out var entry) ? entry : null);
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(map.TryGetValue(table, out var entry) ? entry.QueryField : null);
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) =>
             Task.FromResult<TableIdentifier?>(null);
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 
     private sealed class InMemoryGoldenRepo(IReadOnlyList<GoldenQueryStoreRecord> rows) : IGoldenQueryRepository
     {
-        public Task ReplaceForTableAsync(TenantId tenant, string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default) =>
+        public Task ReplaceForTableAsync(string tableId, GoldenQuerySource source, IReadOnlyList<GoldenQueryStoreEntry> entries, CancellationToken ct = default) =>
             Task.CompletedTask;
-        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(CancellationToken ct = default) =>
             Task.FromResult(rows);
     }
 
@@ -271,7 +270,7 @@ public sealed class GoldenQueryCallerViewTests
         Dictionary<TableIdentifier, string[]>? hidden = null)
     {
         var view = await BuildView(visible ?? [Orders, Customers, Accounts], hidden);
-        return await NewService(query).GetGoldenQueriesAsync(view.ToContext(Tenant), null, null, CancellationToken.None);
+        return await NewService(query).GetGoldenQueriesAsync(view.ToContext(), null, null, CancellationToken.None);
     }
 
     private static Task<GoldenQueryCallerView> BuildView(TableIdentifier[] visible, Dictionary<TableIdentifier, string[]>? hidden)
@@ -302,7 +301,7 @@ public sealed class GoldenQueryCallerViewTests
             }
         });
         var repository = Substitute.For<IGoldenQueryRepository>();
-        repository.GetForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
+        repository.GetAllEntriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(
             [new GoldenQueryStoreRecord("id-1", "tbl-orders", "warehouse", "dbo", "orders", GoldenQuerySource.Dbt, "q-1", "Example", null, query, null, new string('a', 64), DateTimeOffset.UtcNow)]));
         return new GoldenQueryService(options, NullLogger<GoldenQueryService>.Instance, demo, repository);
     }

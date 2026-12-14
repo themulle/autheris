@@ -71,7 +71,6 @@ public sealed class ConvertTimeZonePolicyTests
     {
         var filter = new VirtualFilter
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Name = "p_tz",
             Source = "erp",
             Sql = $"from erp.main.events e where {Predicate}"

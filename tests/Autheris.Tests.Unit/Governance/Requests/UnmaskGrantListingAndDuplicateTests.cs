@@ -39,12 +39,11 @@ using Xunit;
 
 public sealed class UnmaskGrantListingAndDuplicateTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("pg", "public", "orders");
     private static readonly DateTimeOffset FixedNow = ConsentApiTestHarness.FixedNow;
 
     private static ClaimsPrincipal UserPrincipal(string sid = "S-1-5-21-USER-1", string role = "Developer") =>
-        ConsentApiTestHarness.BuildUserPrincipal(TenantA.Value, sid, role);
+        ConsentApiTestHarness.BuildUserPrincipal(sid, role);
 
     private static Consent NewGrant(
         PermissionGrantKind kind,
@@ -66,7 +65,6 @@ public sealed class UnmaskGrantListingAndDuplicateTests
             ValidFrom = validFrom ?? FixedNow.AddHours(-1),
             ValidTo = validTo ?? FixedNow.AddDays(14),
             IsRevoked = isRevoked,
-            TenantId = TenantA,
             GrantKind = kind,
             TargetColumns = targetColumns
         };
@@ -80,7 +78,7 @@ public sealed class UnmaskGrantListingAndDuplicateTests
         harness.Store.Consents.Add(dataGrant);
         harness.Store.Consents.Add(unmaskGrant);
 
-        var admin = ConsentApiTestHarness.BuildUserPrincipal(TenantA.Value, "S-1-5-21-ADMIN", "GovernanceAdmin");
+        var admin = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-ADMIN", "GovernanceAdmin");
 
         // Unfiltered listing returns both Data and Unmask grants with grantKind and targetColumns
         var allResp = await harness.ListGrantsAsync(admin);

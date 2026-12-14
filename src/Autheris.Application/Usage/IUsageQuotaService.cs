@@ -32,12 +32,12 @@ public sealed record UsageQuotaDecision(
     public static readonly UsageQuotaDecision AllowDecision = new(UsageQuotaDecisionKind.Allow);
 }
 
-/// <summary>Evaluates per-user, per-group, billing-group, and tenant usage quotas against cached DB totals and unflushed counters.</summary>
+/// <summary>Evaluates per-user, per-group, billing-group, and global usage quotas against cached DB totals and unflushed counters.</summary>
 public interface IUsageQuotaService
 {
     /// <summary>Synchronously evaluates applicable quotas for <paramref name="identity"/> without performing blocking I/O.</summary>
     UsageQuotaDecision Evaluate(UsageIdentity identity);
 
-    /// <summary>Refreshes cached usage snapshots from the usage repository for configured quota tenants.</summary>
+    /// <summary>Refreshes cached usage snapshots from the usage repository.</summary>
     Task RefreshAsync(CancellationToken ct = default);
 }

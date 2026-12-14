@@ -26,7 +26,6 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
 {
     private static readonly TableIdentifier ItemsTable = new("erp", "main", "items");
     private static readonly Sid WriterSid = new("S-1-5-21-ODATA-WRITER");
-    private const string Tenant = "erp";
 
     private readonly Fixture _fixture;
     private WebApplicationFactory<Program> _factory => _fixture.Factory;
@@ -55,7 +54,6 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
 
             Factory = _root.WithWebHostBuilder(builder =>
             {
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId", Tenant);
                 builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "5000");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
@@ -121,7 +119,6 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
         var meta = (await repo.GetTableMetadataAsync(ItemsTable))!;
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = new TenantId(Tenant),
             TableId = meta.Table.Id,
             TableIdentifier = ItemsTable,
             Effect = ConsentEffect.Allow,
@@ -141,8 +138,7 @@ public sealed class ODataWriteRejectionTests : IClassFixture<ODataWriteRejection
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", WriterSid.Value);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin,GovernanceAdmin,Reader");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "GatewayAdmin,GovernanceAdmin,Reader");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }

@@ -32,15 +32,12 @@ using Xunit;
 public sealed class UsageAttributionSecurityTests
 {
     private static SecurityPrincipalContext CreateContext(
-        TenantId? tenant,
         IReadOnlySet<Sid>? groupSids = null,
         bool isAuthenticated = true) => new()
     {
         UserSid = new Sid("S-1-5-21-TRUSTED-USER"),
-        ResolvedTenant = tenant,
         GroupSids = groupSids ?? new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = isAuthenticated ? "Bearer" : "Anonymous",
         IsAuthenticated = isAuthenticated
     };
@@ -60,7 +57,6 @@ public sealed class UsageAttributionSecurityTests
             new Claim("sid", "S-1-5-21-SPOOFED-USER")
         ], "Bearer"));
         context.Items[SecurityPrincipalContext.ItemKey] = CreateContext(
-            new TenantId("tenant-trusted"),
             new HashSet<Sid> { trustedGroup });
 
         var middleware = new UsageMeteringMiddleware(_ => Task.CompletedTask);
@@ -82,13 +78,12 @@ public sealed class UsageAttributionSecurityTests
         context.Request.Path = "/api/v1/query";
         context.Request.Headers["X-Tenant-ID"] = "spoofed-header-tenant";
         context.Request.QueryString = new QueryString("?tenant=spoofed-query-tenant");
-        context.Items[SecurityPrincipalContext.ItemKey] = CreateContext(new TenantId("trusted-principal-tenant"));
+        context.Items[SecurityPrincipalContext.ItemKey] = CreateContext();
 
         var middleware = new UsageMeteringMiddleware(_ => Task.CompletedTask);
         await middleware.InvokeAsync(context, aggregator);
 
         var series = aggregator.Swap().Series.ShouldHaveSingleItem();
-        series.Key.Tenant.ShouldBe(new TenantId("trusted-principal-tenant"));
     }
 
     [Fact]
@@ -125,13 +120,8 @@ public sealed class UsageAttributionSecurityTests
         anonCtx.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.Anonymous();
         await middleware.InvokeAsync(anonCtx, aggregator);
 
-        var unresolvedTenantCtx = new DefaultHttpContext();
-        unresolvedTenantCtx.Request.Path = "/api/v1/query";
-        unresolvedTenantCtx.Items[SecurityPrincipalContext.ItemKey] = CreateContext(tenant: null, isAuthenticated: true);
-        await middleware.InvokeAsync(unresolvedTenantCtx, aggregator);
-
         aggregator.Swap().Series.ShouldBeEmpty();
-        Interlocked.Read(ref unattributedIncremented).ShouldBeGreaterThanOrEqualTo(3);
+        Interlocked.Read(ref unattributedIncremented).ShouldBeGreaterThanOrEqualTo(2);
     }
 
     [Fact]
@@ -168,14 +158,13 @@ public sealed class UsageAttributionSecurityTests
         var recorder = new UsageRecorder(aggregator);
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/v1/query";
-        context.Items[SecurityPrincipalContext.ItemKey] = CreateContext(new TenantId("tenant-1"));
+        context.Items[SecurityPrincipalContext.ItemKey] = CreateContext();
 
         bool recordedSync = false;
         var middleware = new UsageMeteringMiddleware(_ =>
         {
             recorder.Record(
                 new UsageFact(new TableIdentifier("sales", "dbo", "orders"), "sales", UsageOutcome.Allow, 5, true, 0, Array.Empty<GrantRef>(), default),
-                new TenantId("tenant-1"),
                 new Sid("S-1-5-21-TRUSTED-USER"));
             recordedSync = true;
             return Task.CompletedTask;

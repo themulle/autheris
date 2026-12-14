@@ -32,7 +32,7 @@ public sealed class CatalogSearchSuggestedGraphQlFieldTests
     private readonly ICatalogSearchEngine _engine = Substitute.For<ICatalogSearchEngine>();
     private readonly GatewayOptions _options = new()
     {
-        Catalog = new DataCatalogOptions { SharedTables = ["fleet-ops.raw_v2.gps_position", "fleet-ops.lake.gps_position_files"] }
+        Catalog = new DataCatalogOptions()
     };
 
     public CatalogSearchSuggestedGraphQlFieldTests()
@@ -48,7 +48,7 @@ public sealed class CatalogSearchSuggestedGraphQlFieldTests
         Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
     };
 
-    private static RequestContext Context() => Wp0.Context(Wp0.User("S-1-USER", "tenant-a", ["GovernanceAdmin"]));
+    private static RequestContext Context() => Wp0.Context(Wp0.User("S-1-USER", ["GovernanceAdmin"]));
 
     private CatalogDiscoveryService Service(bool indexReady)
     {

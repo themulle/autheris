@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public static class DevEndpoints
 {
-    public sealed record Persona(string Username, string Sid, string? Tenant, IReadOnlyList<string> Roles, string LoginUrl);
+    public sealed record Persona(string Username, string Sid, IReadOnlyList<string> Roles, string LoginUrl);
 
     public static IEndpointRouteBuilder MapDevEndpoints(this IEndpointRouteBuilder app, GatewayOptions options)
     {
@@ -53,7 +53,6 @@ public static class DevEndpoints
             .Select(u => new Persona(
                 u.Username,
                 BasicAuthPrincipalFactory.ResolveSid(u),
-                BasicAuthPrincipalFactory.ResolveTenant(u),
                 u.Roles.ToList(),
                 $"{ApiRoutes.Dev}/login/{Uri.EscapeDataString(u.Username)}"))
             .ToList();

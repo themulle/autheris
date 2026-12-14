@@ -261,23 +261,9 @@ internal static class TotpFirstEnrollmentGuard
 
             return;
         }
-
-        TenantId tenant;
-        try
-        {
-            tenant = EndpointSecurity.GetRequestTenant(context);
-        }
-        catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            // A tenant-less principal (ClusterAdmin without default tenant) is recorded in the platform bucket: an audit-only record
-            // (DT-A-6), never a decision. No legacy sentinel.
-            tenant = TenantId.Platform;
-        }
-
         var authenticatedAt = GetAuthenticationTime(context.User);
         var entry = new AuditLogEntry
         {
-            TenantId = tenant,
             EventType = phase == "verify" ? AuditEventTypes.TwoFactorEnrollmentVerified : AuditEventTypes.TwoFactorEnrollmentStarted,
             ActorSid = new Sid(userSid),
             TargetTable = string.Empty,

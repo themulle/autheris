@@ -37,7 +37,7 @@ public sealed class CdcSubscriptionGovernorGql34Tests
         public async IAsyncEnumerable<CdcEvent> SubscribeAsync(string topic, [EnumeratorCancellation] CancellationToken ct = default)
         {
             Topics.Add(topic);
-            yield return new CdcEvent("e1", new TableIdentifier("default", "public", "orders"), CdcOperation.Insert, "tenant-a", null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow);
+            yield return new CdcEvent("e1", new TableIdentifier("default", "public", "orders"), CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow);
             await Autheris.Tests.Common.Hang.UntilCancelledAsync(ct).ConfigureAwait(false);
         }
 
@@ -66,7 +66,7 @@ public sealed class CdcSubscriptionGovernorGql34Tests
             {
                 var table = ci.ArgAt<TableIdentifier>(1);
                 var decision = decide(table) ?? throw new TableNotFoundException(table);
-                return Task.FromResult(new ResolvedTableAccess(new TableMetadata { Identifier = table }, decision, new TenantId("tenant-a"), new Sid("S-1-5-21-SUB"), ci.ArgAt<ClaimsPrincipal?>(0)!));
+                return Task.FromResult(new ResolvedTableAccess(new TableMetadata { Identifier = table }, decision, new Sid("S-1-5-21-SUB"), ci.ArgAt<ClaimsPrincipal?>(0)!));
             });
 
         var audit = Substitute.For<IAuditLogRepository>();
@@ -110,7 +110,7 @@ public sealed class CdcSubscriptionGovernorGql34Tests
     {
         var (services, audit, _) = Create(Allowed);
 
-        var enumerator = new Subscription().SubscribeToTableEventsAsync("cdc_all", null, new OneEventChannel(), AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
+        var enumerator = new Subscription().SubscribeToTableEventsAsync("cdc_all", new OneEventChannel(), AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
 
         var ex = await Should.ThrowAsync<GraphQLException>(async () => await enumerator.MoveNextAsync());
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
@@ -123,7 +123,7 @@ public sealed class CdcSubscriptionGovernorGql34Tests
         var (services, _, _) = Create(Allowed);
         var channel = new OneEventChannel();
 
-        await using var enumerator = new Subscription().SubscribeToTableEventsAsync("cdc_all", null, channel, AllowAll(), services, User("GovernanceAdmin"), CancellationToken.None).GetAsyncEnumerator();
+        await using var enumerator = new Subscription().SubscribeToTableEventsAsync("cdc_all", channel, AllowAll(), services, User("GovernanceAdmin"), CancellationToken.None).GetAsyncEnumerator();
 
         (await enumerator.MoveNextAsync()).ShouldBeTrue();
         channel.Topics.ShouldBe(["cdc_all"]);
@@ -142,7 +142,7 @@ public sealed class CdcSubscriptionGovernorGql34Tests
         });
         var channel = new OneEventChannel();
 
-        var enumerator = new Subscription().SubscribeToTableEventsAsync(table, null, channel, AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
+        var enumerator = new Subscription().SubscribeToTableEventsAsync(table, channel, AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
 
         var ex = await Should.ThrowAsync<GraphQLException>(async () => await enumerator.MoveNextAsync());
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
@@ -157,14 +157,14 @@ public sealed class CdcSubscriptionGovernorGql34Tests
         var channel = new OneEventChannel();
         using var cts = new CancellationTokenSource();
 
-        var enumerator = new Subscription().SubscribeToTableEventsAsync("orders", null, channel, AllowAll(), services, User(), cts.Token).GetAsyncEnumerator(cts.Token);
+        var enumerator = new Subscription().SubscribeToTableEventsAsync("orders", channel, AllowAll(), services, User(), cts.Token).GetAsyncEnumerator(cts.Token);
         (await enumerator.MoveNextAsync()).ShouldBeTrue();
         channel.Topics.ShouldBe(["cdc_orders"]);
-        governor.OpenSubscriptions(new TenantId("tenant-a"), new Sid("S-1-5-21-SUB")).ShouldBe(1);
+        governor.OpenSubscriptions(new Sid("S-1-5-21-SUB")).ShouldBe(1);
 
         await enumerator.DisposeAsync();
 
-        governor.OpenSubscriptions(new TenantId("tenant-a"), new Sid("S-1-5-21-SUB")).ShouldBe(0);
+        governor.OpenSubscriptions(new Sid("S-1-5-21-SUB")).ShouldBe(0);
         await audit.Received(1).RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.EventType == "STREAM_SUBSCRIBE" && e.Decision == "ALLOW"), Arg.Any<CancellationToken>());
         await audit.Received(1).RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.EventType == "STREAM_DELIVERY" && e.DetailsJson.Contains("\"delivered\":1")), Arg.Any<CancellationToken>());
     }
@@ -178,12 +178,12 @@ public sealed class CdcSubscriptionGovernorGql34Tests
         {
             for (var i = 0; i < 2; i++)
             {
-                var e = new Subscription().SubscribeToTableEventsAsync("orders", null, new OneEventChannel(), AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
+                var e = new Subscription().SubscribeToTableEventsAsync("orders", new OneEventChannel(), AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
                 (await e.MoveNextAsync()).ShouldBeTrue();
                 open.Add(e);
             }
 
-            var third = new Subscription().SubscribeToTableEventsAsync("orders", null, new OneEventChannel(), AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
+            var third = new Subscription().SubscribeToTableEventsAsync("orders", new OneEventChannel(), AllowAll(), services, User(), CancellationToken.None).GetAsyncEnumerator();
             var ex = await Should.ThrowAsync<GraphQLException>(async () => await third.MoveNextAsync());
             ex.Errors[0].Code.ShouldBe("TOO_MANY_REQUESTS");
         }

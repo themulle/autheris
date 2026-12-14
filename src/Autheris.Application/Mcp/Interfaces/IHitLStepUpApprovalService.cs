@@ -10,14 +10,13 @@ public interface IHitLStepUpApprovalService
 {
     Task<HitLApprovalResult> RequestStepUpApprovalAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Approves a ticket with full approver context (all identifiers + tenant binding).
+    /// Approves a ticket with full approver context (all identifiers).
     /// Supports optional RFC 6238 TOTP Step-Up 2FA validation.
     /// </summary>
     Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default);
@@ -25,17 +24,16 @@ public interface IHitLStepUpApprovalService
     Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? totpCode, CancellationToken ct = default);
 
     /// <summary>
-    /// Rejects a ticket with full approver context (tenant binding).
+    /// Rejects a ticket with full approver context.
     /// </summary>
     Task<HitLApprovalResult> RejectStepUpRequestAsync(string approvalId, HitLApproverContext approver, string? reason = null, CancellationToken ct = default);
 
     Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default);
 
-    IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null);
+    IReadOnlyList<HitLApprovalTicket> GetPendingTickets();
 
     Task<HitLApprovalTicket> CreateChallengeAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -44,7 +42,6 @@ public interface IHitLStepUpApprovalService
 
     Task<HitLApprovalTicket?> FindApprovedTicketAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -53,7 +50,6 @@ public interface IHitLStepUpApprovalService
 
     Task<HitLApprovalTicket?> FindPendingTicketAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -63,7 +59,6 @@ public interface IHitLStepUpApprovalService
     Task<bool> TryConsumeApprovedTicketAsync(
         string approvalId,
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -87,7 +82,7 @@ public interface IHitLStepUpApprovalService
         {
             var r = requests[i];
             if (!await TryConsumeApprovedTicketAsync(
-                    r.ApprovalId, r.ToolName, r.TenantId, r.RequesterSid, r.TargetTable, r.Justification, ct).ConfigureAwait(false))
+                    r.ApprovalId, r.ToolName, r.RequesterSid, r.TargetTable, r.Justification, ct).ConfigureAwait(false))
             {
                 return false;
             }
@@ -101,7 +96,6 @@ public interface IHitLStepUpApprovalService
 public sealed record HitLTicketConsumeRequest(
     string ApprovalId,
     string ToolName,
-    string TenantId,
     string RequesterSid,
     TableIdentifier TargetTable,
     string? Justification);
@@ -112,10 +106,6 @@ public sealed record HitLTicketConsumeRequest(
 /// <param name="ApproverSid">Primary approver identity (same derivation as the requester: <c>GetUserSid()</c>).</param>
 /// <param name="Identifiers">All user-bound identifiers of the approver (oid, sub, upn, NameIdentifier, PrimarySid ...).
 /// If any of them equals the requester identity the approval is treated as self-approval.</param>
-/// <param name="TenantId">Tenant of the approver. Tickets of other tenants are invisible unless <paramref name="IsCrossTenantAdmin"/> is set.</param>
-/// <param name="IsCrossTenantAdmin">True for cluster-wide administrators that may act across tenants.</param>
 public sealed record HitLApproverContext(
     string ApproverSid,
-    IReadOnlyCollection<string> Identifiers,
-    string? TenantId,
-    bool IsCrossTenantAdmin = false);
+    IReadOnlyCollection<string> Identifiers);

@@ -18,7 +18,6 @@ public static partial class UsageTariffValidation
     public static partial Regex UnitLabelRegex();
 
     public static void ValidateRatesAndMetadata(
-        string? tenantId,
         string? dataSource,
         decimal basePerQuery,
         decimal perRow,
@@ -34,15 +33,6 @@ public static partial class UsageTariffValidation
         string prefix = "")
     {
         ArgumentNullException.ThrowIfNull(failures);
-
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            failures.Add($"{prefix}TenantId is required.");
-        }
-        else if (!string.Equals(tenantId, "*", StringComparison.Ordinal) && !TenantId.TryParse(tenantId, out _))
-        {
-            failures.Add($"{prefix}TenantId '{tenantId}' must be '*' or a valid tenant identifier.");
-        }
 
         if (string.IsNullOrWhiteSpace(dataSource) || dataSource.Length > MaxIdentifierLength)
         {

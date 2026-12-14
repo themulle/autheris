@@ -94,7 +94,7 @@ public sealed class McpUnderlyingTableFourEyesTests
             semanticMetricAccess: semanticMetricAccess);
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["DataAnalyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["DataAnalyst"]);
 
     private static InMemoryProcedureRegistry Procedure(string name, string? resultTable, IReadOnlyList<string>? referencedTables = null)
     {
@@ -267,7 +267,7 @@ public sealed class McpUnderlyingTableFourEyesTests
             Measures: [new DbtMeasure("revenue_sum", "sum", "amount", "Revenue")],
             Dimensions: [new DbtDimension("region", "categorical", "Region")]);
         var catalog = new InMemorySemanticCatalog();
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [Revenue], "1.0"), new TenantId("tenant-a"));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [Revenue], "1.0"));
         return catalog;
     }
 
@@ -289,7 +289,7 @@ public sealed class McpUnderlyingTableFourEyesTests
             "revenue_doubled", "derived", null, null, null, "revenue * 2", ["region"], [], new Dictionary<string, string>(),
             InputMetrics: [new DbtMetricInput("revenue")]);
         var catalog = new InMemorySemanticCatalog();
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [Revenue, orders, ratio, derived], "1.0"), new TenantId("tenant-a"));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [Revenue, orders, ratio, derived], "1.0"));
         return catalog;
     }
 

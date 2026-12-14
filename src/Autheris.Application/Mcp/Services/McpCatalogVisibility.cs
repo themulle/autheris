@@ -1,6 +1,5 @@
 namespace Autheris.Application.Mcp.Services;
 
-using Autheris.Application.Tenancy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -21,7 +20,7 @@ internal static class McpCatalogVisibility
     /// <summary>
     /// SEC M-28: anonymous callers (no principal, no SID, the synthetic MCP anonymous SID) see no tables at all;
     /// only explicit governance roles see the whole catalog; everybody else sees only tables with an active
-    /// Allow consent within the caller's own tenant.
+    /// Allow consent.
     /// </summary>
     public static Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
@@ -31,8 +30,7 @@ internal static class McpCatalogVisibility
         => VisibleTablesAsync(allTables, principal, consentRepo, options: null, ct);
 
     /// <summary>
-    /// Same rule with the deployment tenancy setting: <paramref name="options"/> supplies <c>Gateway:Tenancy:DefaultTenantId</c> and
-    /// <c>Gateway:Catalog:SharedTables</c>. Without options there is no catalog owner (confined view).
+    /// Same rule; <paramref name="options"/> does not change the visibility.
     /// </summary>
     public static async Task<IReadOnlyList<TableMetadata>> VisibleTablesAsync(
         IReadOnlyList<TableMetadata> allTables,
@@ -57,11 +55,7 @@ internal static class McpCatalogVisibility
         return await CatalogVisibility.VisibleTablesAsync(
             allTables,
             principal,
-            SafeTenantId(principal),
             consentRepo,
-            contract: null,
-            TenantResolver.EffectiveDefaultOf(options?.Tenancy),
-            options?.Catalog.SharedTables,
             ct).ConfigureAwait(false);
     }
 
@@ -91,35 +85,8 @@ internal static class McpCatalogVisibility
         }
 
         var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(
-            principal, SafeTenantId(principal), Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp);
+            principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp);
         var visible = await catalogVisibility.FilterVisibleAsync(caller, tables.Select(t => t.Identifier).ToList(), ct).ConfigureAwait(false);
         return tables.Where(t => visible.Contains(t.Identifier)).ToList();
-    }
-
-    /// <summary>The caller's tenant, or <c>null</c> when it cannot be resolved (no platform fallback: such a caller reads no tenant-scoped store entries).</summary>
-    internal static TenantId? TryTenantId(ClaimsPrincipal principal)
-    {
-        try
-        {
-            var tenant = principal.GetTenantId();
-            return string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) ? (TenantId?)null : tenant;
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return null;
-        }
-    }
-
-    // An invalid tenant claim resolves to "no caller" in the resolver; the consent lookup sees the reserved platform tenant, which holds no consents (fail closed).
-    internal static TenantId SafeTenantId(ClaimsPrincipal principal)
-    {
-        try
-        {
-            return principal.GetTenantId();
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return TenantId.Platform;
-        }
     }
 }

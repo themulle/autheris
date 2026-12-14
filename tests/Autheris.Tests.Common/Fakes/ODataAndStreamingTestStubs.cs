@@ -12,7 +12,6 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources;
 using Autheris.Application.Identity.Attributes;
 using Autheris.Application.OData;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -40,8 +39,8 @@ public sealed class DisabledCallerAttributeResolver : ICallerAttributeResolver
 
     public int BindReserve => 0;
 
-    public CallerSubject CreateSubject(ClaimsPrincipal? principal, TenantId tenant, bool longLived = false) =>
-        CallerSubject.NoSubject(tenant);
+    public CallerSubject CreateSubject(ClaimsPrincipal? principal, bool longLived = false) =>
+        CallerSubject.NoSubject();
 
     public ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct) =>
         ValueTask.FromResult(CallerAttributeSet.Empty);
@@ -130,7 +129,6 @@ public static class ODataHandlerTestFactory
         IHostEnvironment? environment = null,
         IMemoryCache? memoryCache = null,
         ICatalogVersionProvider? versionProvider = null,
-        ITenantResolver? tenantResolver = null,
         IDataSourceOptionsResolver? transportResolver = null,
         IIngressTransportContext? ingress = null,
         IODataQueryPolicyEnforcer? policyEnforcer = null) =>
@@ -141,7 +139,6 @@ public static class ODataHandlerTestFactory
             environment ?? new TestHostEnvironment(Environments.Production),
             memoryCache ?? new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 * 1024 * 1024 }),
             versionProvider ?? StaticCatalogVersionProvider.Instance,
-            tenantResolver ?? new TenantResolver(() => new TenancyOptions(), null, NullLogger<TenantResolver>.Instance),
             transportResolver ?? PermissiveDataSourceOptionsResolver.Instance,
             ingress ?? new IngressTransportContext(),
             policyEnforcer ?? DenyAllODataQueryPolicyEnforcer.Instance);

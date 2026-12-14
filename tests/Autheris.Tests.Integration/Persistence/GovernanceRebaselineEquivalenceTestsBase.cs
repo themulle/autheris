@@ -46,8 +46,8 @@ public abstract class GovernanceRebaselineEquivalenceTestsBase
         + $"VALUES ('cp-{firstSurvivingSeq}-{survivingPrevHash}', {firstSurvivingSeq}, '{survivingPrevHash}', {firstSurvivingSeq - 1}, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'sig')";
 
     private string InsertAuditSql(string id, int seq) =>
-        $"INSERT INTO {AuditTable} (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) "
-        + $"VALUES ('{id}', '2026-01-01T00:00:00Z', 'E', 'S-1', 'T', 'Allow', 'trace', '{{}}', 'p', 'h{seq}', 'tenant-a', {seq})";
+        $"INSERT INTO {AuditTable} (id, occurred_at, event_type, actor_sid, target_table, decision, trace_id, details_json, prev_hash, entry_hash, seq) "
+        + $"VALUES ('{id}', '2026-01-01T00:00:00Z', 'E', 'S-1', 'T', 'Allow', 'trace', '{{}}', 'p', 'h{seq}', {seq})";
 
     private async Task WithDbAsync(Func<TestDb, Task> body)
     {

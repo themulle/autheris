@@ -13,29 +13,29 @@ using Microsoft.Data.SqlClient;
 
 public partial class GovernanceRepository : ICloudEventSubscriptionStore
 {
-    // Executed only inside RegisterSubscriptionPgAsync after acquiring the per-tenant pg_advisory_xact_lock
+    // Executed only inside RegisterSubscriptionPgAsync after acquiring the subscription pg_advisory_xact_lock
     // in the same transaction; running the lock as a prior statement ensures READ COMMITTED takes a post-lock snapshot.
     private const string InsertPg = @"
-                INSERT INTO CLOUDEVENT_SUBSCRIPTIONS (id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms)
-                SELECT @id, @tenant, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created
-                 WHERE (SELECT COUNT(*) FROM CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant) < @max
+                INSERT INTO CLOUDEVENT_SUBSCRIPTIONS (id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms)
+                SELECT @id, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created
+                 WHERE (SELECT COUNT(*) FROM CLOUDEVENT_SUBSCRIPTIONS) < @max
                 ON CONFLICT (id) DO NOTHING;";
 
     private const string InsertSs = @"
-            INSERT INTO dbo.CLOUDEVENT_SUBSCRIPTIONS (id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms)
-            SELECT @id, @tenant, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created
+            INSERT INTO dbo.CLOUDEVENT_SUBSCRIPTIONS (id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms)
+            SELECT @id, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created
              WHERE NOT EXISTS (SELECT 1 FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WITH (UPDLOCK, HOLDLOCK) WHERE id = @id)
-               AND (SELECT COUNT(*) FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WITH (UPDLOCK, HOLDLOCK) WHERE tenant_id = @tenant) < @max;";
+               AND (SELECT COUNT(*) FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WITH (UPDLOCK, HOLDLOCK)) < @max;";
 
-    private const string SelectPgAll = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant ORDER BY created_ms, id;";
-    private const string SelectPgEnabled = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND is_enabled = TRUE ORDER BY created_ms, id;";
-    private const string SelectPgById = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND id = @id ORDER BY created_ms, id;";
-    private const string SelectPgByIdEnabled = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND id = @id AND is_enabled = TRUE ORDER BY created_ms, id;";
+    private const string SelectPgAll = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS ORDER BY created_ms, id;";
+    private const string SelectPgEnabled = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE is_enabled = TRUE ORDER BY created_ms, id;";
+    private const string SelectPgById = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE id = @id ORDER BY created_ms, id;";
+    private const string SelectPgByIdEnabled = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM CLOUDEVENT_SUBSCRIPTIONS WHERE id = @id AND is_enabled = TRUE ORDER BY created_ms, id;";
 
-    private const string SelectSsAll = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant ORDER BY created_ms, id;";
-    private const string SelectSsEnabled = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND is_enabled = 1 ORDER BY created_ms, id;";
-    private const string SelectSsById = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND id = @id ORDER BY created_ms, id;";
-    private const string SelectSsByIdEnabled = "SELECT id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND id = @id AND is_enabled = 1 ORDER BY created_ms, id;";
+    private const string SelectSsAll = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS ORDER BY created_ms, id;";
+    private const string SelectSsEnabled = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE is_enabled = 1 ORDER BY created_ms, id;";
+    private const string SelectSsById = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE id = @id ORDER BY created_ms, id;";
+    private const string SelectSsByIdEnabled = "SELECT id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE id = @id AND is_enabled = 1 ORDER BY created_ms, id;";
 
     public async ValueTask RegisterSubscriptionAsync(CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant, CancellationToken ct = default)
     {
@@ -61,7 +61,7 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         {
             lockCmd.Transaction = tx;
             lockCmd.CommandText = "SELECT pg_advisory_xact_lock(hashtext(@key));";
-            lockCmd.AddBound("@key", "cloudevent_subs:" + subscription.TenantId);
+            lockCmd.AddBound("@key", "cloudevent_subs");
             await lockCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -86,7 +86,7 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         probe.AddBound("@id", subscription.Id);
         throw await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null
             ? CloudEventSubscriptionMapping.Duplicate()
-            : CloudEventSubscriptionMapping.QuotaExceeded(subscription.TenantId, maxSubscriptionsPerTenant);
+            : CloudEventSubscriptionMapping.QuotaExceeded(maxSubscriptionsPerTenant);
     }
 
     private async Task RegisterSubscriptionSsAsync(CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant, CancellationToken ct)
@@ -100,7 +100,7 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
             lockCmd.CommandText = "DECLARE @r int; EXEC @r = sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000; SELECT @r;";
             var pRes = lockCmd.CreateParameter();
             pRes.ParameterName = "@res";
-            pRes.Value = "cloudevent_subs:" + subscription.TenantId;
+            pRes.Value = "cloudevent_subs";
             lockCmd.Parameters.Add(pRes);
             await lockCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
@@ -131,13 +131,12 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         probe.AddBound("@id", subscription.Id);
         throw await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null
             ? CloudEventSubscriptionMapping.Duplicate()
-            : CloudEventSubscriptionMapping.QuotaExceeded(subscription.TenantId, maxSubscriptionsPerTenant);
+            : CloudEventSubscriptionMapping.QuotaExceeded(maxSubscriptionsPerTenant);
     }
 
     private static void BindSubscriptionParameters(DbCommand cmd, CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant)
     {
         cmd.AddBound("@id", subscription.Id);
-        cmd.AddBound("@tenant", subscription.TenantId);
         cmd.AddBound("@url", subscription.TargetUrl);
         cmd.AddBound("@filter", subscription.FilterTable);
         cmd.AddBound("@ops", (object?)CloudEventSubscriptionMapping.OperationsJson(subscription.FilterOperations) ?? DBNull.Value);
@@ -151,53 +150,47 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         cmd.AddBound("@max", maxSubscriptionsPerTenant);
     }
 
-    public async ValueTask<bool> RemoveSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public async ValueTask<bool> RemoveSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
         var isPg = _dialect is PostgreSqlGovernanceDialect;
         var sql = isPg
-            ? "DELETE FROM CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND id = @id;"
-            : "DELETE FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE tenant_id = @tenant AND id = @id;";
+            ? "DELETE FROM CLOUDEVENT_SUBSCRIPTIONS WHERE id = @id;"
+            : "DELETE FROM dbo.CLOUDEVENT_SUBSCRIPTIONS WHERE id = @id;";
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        cmd.AddBound("@tenant", tenantId);
         cmd.AddBound("@id", subscriptionId);
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
-    public async ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public async ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
-        var rows = await QuerySubscriptionsAsync(tenantId, subscriptionId, enabledOnly: false, ct).ConfigureAwait(false);
+        var rows = await QuerySubscriptionsAsync(subscriptionId, enabledOnly: false, ct).ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
     }
 
-    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(string tenantId, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        return await QuerySubscriptionsAsync(tenantId, null, enabledOnly: false, ct).ConfigureAwait(false);
+        return await QuerySubscriptionsAsync(null, enabledOnly: false, ct).ConfigureAwait(false);
     }
 
-    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tenantId, string tableName, CdcOperation operation, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tableName, CdcOperation operation, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        var rows = await QuerySubscriptionsAsync(tenantId, null, enabledOnly: true, ct).ConfigureAwait(false);
+        var rows = await QuerySubscriptionsAsync(null, enabledOnly: true, ct).ConfigureAwait(false);
         return CloudEventSubscriptionMapping.Filter(rows, tableName, operation);
     }
 
-    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(string tenantId, TableIdentifier table, CdcOperation operation, CancellationToken ct = default)
+    public async ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(TableIdentifier table, CdcOperation operation, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        var rows = await QuerySubscriptionsAsync(tenantId, null, enabledOnly: true, ct).ConfigureAwait(false);
+        var rows = await QuerySubscriptionsAsync(null, enabledOnly: true, ct).ConfigureAwait(false);
         return CloudEventSubscriptionMapping.Filter(rows, table, operation);
     }
 
-    private async Task<IReadOnlyList<CloudEventWebhookSubscription>> QuerySubscriptionsAsync(string tenantId, string? id, bool enabledOnly, CancellationToken ct)
+    private async Task<IReadOnlyList<CloudEventWebhookSubscription>> QuerySubscriptionsAsync(string? id, bool enabledOnly, CancellationToken ct)
     {
         var isPg = _dialect is PostgreSqlGovernanceDialect;
         string sql;
@@ -225,7 +218,6 @@ public partial class GovernanceRepository : ICloudEventSubscriptionStore
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        cmd.AddBound("@tenant", tenantId);
         if (id is not null)
         {
             cmd.AddBound("@id", id);

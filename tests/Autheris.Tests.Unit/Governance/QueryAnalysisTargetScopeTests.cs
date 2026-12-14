@@ -56,8 +56,7 @@ public sealed class QueryAnalysisTargetScopeTests
             new(ClaimTypes.Name, sid),
             new("sid", sid),
             new(ClaimTypes.Role, role),
-            new("scp", scope),
-            DefaultTenantCaller.Claim
+            new("scp", scope)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -137,14 +136,12 @@ public sealed class QueryAnalysisTargetScopeTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns([new Consent
             {
                 TableIdentifier = tableId,
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("usr-1"),
-                TenantId = TestTenants.Default,
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(5)
             }]);

@@ -28,11 +28,11 @@ public sealed class ConsentRowFilterAttributeValidatorTests
         ColumnName = "cost_center", Operator = op, UserAttribute = name, ValueJson = json, ValueSource = source, FilterType = type
     };
 
-    private static Consent ConsentOf(params ConsentRowFilter[] filters) => ConsentOn(Orders, Tenant, filters);
+    private static Consent ConsentOf(params ConsentRowFilter[] filters) => ConsentOn(Orders, filters);
 
-    private static Consent ConsentOn(TableIdentifier table, TenantId tenant, params ConsentRowFilter[] filters) => new()
+    private static Consent ConsentOn(TableIdentifier table, params ConsentRowFilter[] filters) => new()
     {
-        TableIdentifier = table, TenantId = tenant, GranteeType = GranteeType.Group, GranteeSid = new Sid("analyst"), Effect = ConsentEffect.Allow,
+        TableIdentifier = table, GranteeType = GranteeType.Group, GranteeSid = new Sid("analyst"), Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1), RowFilters = filters
     };
 
@@ -106,7 +106,7 @@ public sealed class ConsentRowFilterAttributeValidatorTests
     [Fact]
     public void Registry_AttributeOfAnotherTenant_IsRefused()
     {
-        var consent = ConsentOn(Orders, new TenantId("tenant_b"), Attr());
+        var consent = ConsentOn(Orders, Attr());
         Should.Throw<InvalidOperationException>(() => Registry(consent));
     }
 
@@ -179,7 +179,7 @@ public sealed class ConsentRowFilterAttributeValidatorTests
     [Fact]
     public void A10_AConsentOnTheAttributeSourceTable_IsRefused_UnlessAllowListed()
     {
-        var consent = ConsentOn(new TableIdentifier("hr_db", "main", "person_attributes"), Tenant);
+        var consent = ConsentOn(new TableIdentifier("hr_db", "main", "person_attributes"));
         ConsentRowFilterAttributeValidator.IsAttributeSource(consent, SnapshotWithSource(), Options()).ShouldBeTrue();
         ConsentRowFilterAttributeValidator.IsAttributeSource(consent, SnapshotWithSource(), new CallerAttributeOptions { Enabled = true, AllowAttributeSourceInCatalog = ["MAIN.PERSON_ATTRIBUTES"] }).ShouldBeFalse();
         ConsentRowFilterAttributeValidator.IsAttributeSource(ConsentOf(), SnapshotWithSource(), Options()).ShouldBeFalse();
@@ -222,14 +222,12 @@ public sealed class ConsentRowFilterAttributeValidatorTests
         var repo = new AttributeValidatingConsentRepository(inner, registry, tables,
             Microsoft.Extensions.Options.Options.Create(new GatewayOptions { CallerAttributes = Options(true) }));
         var seam = (IConsentDescriptionRepository)repo;
-        var updates = new List<ConsentDescriptionUpdate> { new(Guid.NewGuid(), Autheris.Tests.Common.TestTenants.Default, "text") };
+        var updates = new List<ConsentDescriptionUpdate> { new(Guid.NewGuid(), "text") };
 
         var authority = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1"),
-                new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1")            ], "test")));
         await Should.ThrowAsync<InvalidOperationException>(() => seam.ReplaceConsentsAsync([], [ConsentOf(Attr(name: "unknown"))], new Sid("S-1"), "r", authority, null, updates, default));
         await ((IConsentDescriptionRepository)inner).DidNotReceive().ReplaceConsentsAsync(default!, default!, default, default!, default!, default, default, default);
 
@@ -245,9 +243,7 @@ public sealed class ConsentRowFilterAttributeValidatorTests
         var authority = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1"),
-                new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1")            ], "test")));
         await Should.ThrowAsync<InvalidOperationException>(() => repo.ReplaceConsentsAsync([], [ConsentOf(Attr("IN")), ConsentOf(Attr("LT"))], new Sid("S-1"), "r", authority));
         await inner.DidNotReceive().ReplaceConsentsAsync(Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<Sid>(), Arg.Any<string>(), Arg.Any<Autheris.Domain.Security.ConsentRevocationAuthority>(), Arg.Any<IReadOnlyList<AuditLogEntry>?>(), Arg.Any<CancellationToken>());
     }
@@ -256,7 +252,7 @@ public sealed class ConsentRowFilterAttributeValidatorTests
     public async Task Decorator_ConsentOnAnAttributeSourceTable_IsRefused()
     {
         var (repo, inner) = Decorator(SnapshotWithSource());
-        var consent = ConsentOn(new TableIdentifier("hr_db", "main", "person_attributes"), Tenant);
+        var consent = ConsentOn(new TableIdentifier("hr_db", "main", "person_attributes"));
         await Should.ThrowAsync<InvalidOperationException>(() => repo.CreateConsentAsync(consent, default));
         await inner.DidNotReceive().CreateConsentAsync(Arg.Any<Consent>(), Arg.Any<CancellationToken>());
     }

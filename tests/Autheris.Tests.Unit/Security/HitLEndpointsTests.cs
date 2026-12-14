@@ -59,7 +59,7 @@ public class HitLEndpointsTests
             totpSecretStore: _secretStore);
     }
 
-    private static HttpContext CreateHttpContext(string userSid, string role = "GovernanceAdmin", string tenant = "tenant-1")
+    private static HttpContext CreateHttpContext(string userSid, string role = "GovernanceAdmin")
     {
         var context = new DefaultHttpContext();
         var claims = new List<Claim>
@@ -69,7 +69,6 @@ public class HitLEndpointsTests
             new("oid", userSid),
             new(ClaimTypes.Role, role),
             new("roles", role),
-            new("tenant_id", tenant),
             new(ClaimTypes.Email, $"{userSid}@example.com")
         };
         var identity = new ClaimsIdentity(claims, "TestAuth");
@@ -81,7 +80,7 @@ public class HitLEndpointsTests
     public void PendingItem_CarriesCanonicalDatasetId_AndKeepsTargetTable()
     {
         var ticket = new HitLApprovalTicket(
-            "ap-1", "query_table", "tenant-1", "user-alice", TableIdentifier.Parse("sales.orders"), null,
+            "ap-1", "query_table", "user-alice", TableIdentifier.Parse("sales.orders"), null,
             DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(5), HitLApprovalStatus.Pending);
 
         var item = HitLEndpoints.HitLPendingItem.From(ticket);
@@ -101,15 +100,14 @@ public class HitLEndpointsTests
 
         var requestTask = hitlService.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-alice",
             TableIdentifier.Parse("sales.orders"));
 
-        var pending = hitlService.GetPendingTickets("tenant-1");
+        var pending = hitlService.GetPendingTickets();
         pending.Count.ShouldBe(1);
         var ticket = pending[0];
 
-        var context = CreateHttpContext(approverSid, role: "GovernanceAdmin", tenant: "tenant-1");
+        var context = CreateHttpContext(approverSid, role: "GovernanceAdmin");
         var validCode = _totpService.GenerateTotpCode(enrollment.SecretBase32);
 
         // Act: approve via endpoint
@@ -133,14 +131,13 @@ public class HitLEndpointsTests
 
         var requestTask = hitlService.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-alice",
             TableIdentifier.Parse("sales.orders"));
 
-        var pending = hitlService.GetPendingTickets("tenant-1");
+        var pending = hitlService.GetPendingTickets();
         var ticket = pending[0];
 
-        var context = CreateHttpContext(approverSid, role: "GovernanceAdmin", tenant: "tenant-1");
+        var context = CreateHttpContext(approverSid, role: "GovernanceAdmin");
         var approver = HitLEndpoints.BuildApproverContext(context);
         approver.ShouldNotBeNull();
 
@@ -195,15 +192,14 @@ public class HitLEndpointsTests
 
         var requestTask = hitlService.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-alice",
             TableIdentifier.Parse("sales.orders"));
 
-        var pending = hitlService.GetPendingTickets("tenant-1");
+        var pending = hitlService.GetPendingTickets();
         pending.Count.ShouldBe(1);
         var ticket = pending[0];
 
-        var context = CreateHttpContext(approverSid, role: "GovernanceAdmin", tenant: "tenant-1");
+        var context = CreateHttpContext(approverSid, role: "GovernanceAdmin");
         var approver = HitLEndpoints.BuildApproverContext(context);
         approver.ShouldNotBeNull();
 

@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Governance.Declarative;
 [Trait("Category", "Security")]
 public sealed class ManifestProposalDecisionEndpointTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly DateTimeOffset ValidUntil = new(DateTimeOffset.UtcNow.AddDays(30).UtcDateTime.Date, TimeSpan.Zero);
 
     private readonly FakeConsentRepository _consents = new();
@@ -29,7 +28,6 @@ public sealed class ManifestProposalDecisionEndpointTests
     private static ClaimsPrincipal Principal(string sid, params string[] roles) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
             .. roles.Select(r => new Claim(ClaimTypes.Role, r))
@@ -47,8 +45,7 @@ public sealed class ManifestProposalDecisionEndpointTests
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
         context.Features.Set(new AuditContext());
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
 
@@ -83,8 +80,8 @@ public sealed class ManifestProposalDecisionEndpointTests
     public async Task Reject_Requires_GovernanceAdmin_ItAdminForbidden()
     {
         var proposals = Service();
-        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
-        var context = Context(Principal("S-1-5-21-IT-2", "TenantAdmin"), """{"action":"REJECT"}""");
+        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "GatewayAdmin"));
+        var context = Context(Principal("S-1-5-21-IT-2", "GatewayAdmin"), """{"action":"REJECT"}""");
 
         var (status, _) = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(context, id, proposals, CancellationToken.None), context);
 
@@ -98,8 +95,8 @@ public sealed class ManifestProposalDecisionEndpointTests
     {
         // SEC-1621-1
         var proposals = Service();
-        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
-        var context = Context(Principal("S-1-5-21-IT-2", "TenantAdmin"), """{"action":"approve"}""");
+        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "GatewayAdmin"));
+        var context = Context(Principal("S-1-5-21-IT-2", "GatewayAdmin"), """{"action":"approve"}""");
 
         var (status, _) = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(context, id, proposals, CancellationToken.None), context);
 
@@ -131,7 +128,7 @@ public sealed class ManifestProposalDecisionEndpointTests
     {
         // SEC-1621-8: the first decision wins; the second one is refused and leaves no rejection audit.
         var proposals = Service();
-        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
+        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "GatewayAdmin"));
         var approver = Principal("S-1-5-21-DG", "GovernanceAdmin");
 
         var approve = Context(approver, """{"action":"APPROVE"}""");
@@ -151,7 +148,7 @@ public sealed class ManifestProposalDecisionEndpointTests
     public async Task Reject_AuditManifestProposalRejected()
     {
         var proposals = Service();
-        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
+        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "GatewayAdmin"));
         var context = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), """{"action":"REJECT"}""");
 
         await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(context, id, proposals, CancellationToken.None), context);
@@ -167,7 +164,7 @@ public sealed class ManifestProposalDecisionEndpointTests
     public async Task InvalidBody_Returns400_AuditTypeUntouched(string body)
     {
         var proposals = Service();
-        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
+        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "GatewayAdmin"));
         var context = Context(Principal("S-1-5-21-DG", "GovernanceAdmin"), body);
 
         var (status, _) = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(context, id, proposals, CancellationToken.None), context);
@@ -175,35 +172,5 @@ public sealed class ManifestProposalDecisionEndpointTests
         status.ShouldBe(StatusCodes.Status400BadRequest);
         context.Features.Get<AuditContext>()!.EventType.ShouldBeNull();
         _proposals.All.Single().Status.ShouldBe(ManifestProposalStatus.Pending);
-    }
-
-    [Fact]
-    public async Task Foreign_Unknown_Identical_404()
-    {
-        // SEC-1621-7: another tenant's proposal looks exactly like an unknown id.
-        var proposals = Service();
-        var id = await SubmitAsync(proposals, Principal("S-1-5-21-IT", "TenantAdmin"));
-        _proposals.All.Single().TenantId.ShouldBe(new TenantId(Tenant));
-
-        var foreignPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DG-B"),
-            new Claim("tenant_id", "tenant-b"),
-            Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
-            Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
-            new Claim(ClaimTypes.Role, "GovernanceAdmin")
-        ], "Bearer"));
-        var foreign = Context(foreignPrincipal, """{"action":"REJECT"}""");
-        foreign.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-        foreign.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(foreignPrincipal, overrideTenant: new TenantId("tenant-b"));
-        var unknown = Context(foreignPrincipal, """{"action":"REJECT"}""");
-        unknown.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-        unknown.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(foreignPrincipal, overrideTenant: new TenantId("tenant-b"));
-
-        var a = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(foreign, id, proposals, CancellationToken.None), foreign);
-        var b = await ExecuteAsync(await GovernanceEndpoints.DecideManifestProposalAsync(unknown, Guid.NewGuid(), proposals, CancellationToken.None), unknown);
-
-        a.ShouldBe(b);
-        a.Status.ShouldBe(StatusCodes.Status404NotFound);
     }
 }

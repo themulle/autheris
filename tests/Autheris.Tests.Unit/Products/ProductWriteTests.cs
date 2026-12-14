@@ -18,8 +18,7 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductWriteTests
 {
-    private static readonly TenantId Tenant = ProductHarness.Tenant;
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(Tenant, "sales", "post_order");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "post_order");
 
     private const string Yaml = """
         name: post_order
@@ -51,7 +50,7 @@ public sealed class ProductWriteTests
 
     private static ClaimsPrincipal Caller(bool readOnly = false)
     {
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1003"), Autheris.Tests.Unit.TestSupport.DefaultTenantCaller.Claim], "test");
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1003")], "test");
         if (readOnly)
         {
             TokenAccessScope.MarkReadOnly(identity);
@@ -63,7 +62,6 @@ public sealed class ProductWriteTests
     private static Consent Grant(params WriteRule[] rules) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Tenant,
         TableIdentifier = ProductObject,
         GranteeType = GranteeType.User,
         GranteeSid = ProductHarness.Carol,
@@ -83,7 +81,7 @@ public sealed class ProductWriteTests
         _registry.MarkActive(definition.Name, new ProcedureValidationResult(true, [], ["order_id"], ["sales.orders"], new Dictionary<string, string>()));
 
         _product = new DataProduct(
-            Guid.NewGuid(), Tenant, "sales", "post_order", DataProductKind.Procedure, "api.api.usp_PostOrder", "hash-1",
+            Guid.NewGuid(), "sales", "post_order", DataProductKind.Procedure, "api.api.usp_PostOrder", "hash-1",
             [new TableIdentifier("api", "api", "usp_PostOrder")], [], ProductHarness.Admin, ProductCreatorAuthority.DataProductAdmin,
             DataProductStatus.Active, null, LoadSettings.Default, ProductLimits.Default, null, ProductHarness.Bob);
         await _store.CreateProductAsync(_product, new DataProductVersion(_product.Id, 1, "hash-1", _product.Definition, ProductHarness.Admin, _product.Authority, DateTimeOffset.UnixEpoch));
@@ -93,11 +91,10 @@ public sealed class ProductWriteTests
                 ? new TableMetadata
                 {
                     Identifier = ProductObject,
-                    OwnerTenantId = Tenant.Value,
                     Table = new Table { Id = _product.Id, SourceName = ProductSource.Name, SchemaName = ProductObject.Schema, TableName = ProductObject.TableName, IsActive = true }
                 }
                 : null);
-        _consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(consents.ToList());
         _resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
             .Returns(call => readGrant
@@ -137,7 +134,7 @@ public sealed class ProductWriteTests
     private Task<GovernedProcedureResult> RunAsync(GovernedProcedureExecutionService service, ProcedureCallTransport transport = ProcedureCallTransport.Rest, ClaimsPrincipal? user = null, Dictionary<string, object?>? inputs = null)
     {
         using var scope = ProcedureCallScope.Enter(transport);
-        return service.ExecuteAsync("post_order", inputs ?? Inputs(), user ?? Caller(), Tenant);
+        return service.ExecuteAsync("post_order", inputs ?? Inputs(), user ?? Caller());
     }
 
     private Task NeverCalledAsync() => _invoker.DidNotReceiveWithAnyArgs().ExecuteWriteAsync(default!, default!, default!, default);
@@ -271,7 +268,7 @@ public sealed class ProductWriteTests
         await Should.ThrowAsync<ProcedureUnavailableException>(() => RunAsync(unavailable));
         _order.Count(o => o == "CALL").ShouldBe(callsBefore, "a write never runs without a reachable counter");
         callsBefore.ShouldBe(ProductWriteRateLimiter.MaxCallsPerWindow);
-        (await ProductWriteRateLimiter.TryAcquireAsync(null, Tenant, Guid.NewGuid(), DateTimeOffset.UtcNow)).ShouldBeNull();
+        (await ProductWriteRateLimiter.TryAcquireAsync(null, Guid.NewGuid(), DateTimeOffset.UtcNow)).ShouldBeNull();
     }
 
     [Fact]
@@ -294,6 +291,6 @@ public sealed class ProductWriteTests
         await CreateAsync([]);
         var router = new ProductResultRouter(_store, null!, new Autheris.Application.State.Caching.TableCache.TableCacheCatalog());
 
-        await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(Tenant, ProductObject));
+        await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject));
     }
 }

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Periodic background sweep (default every 5 minutes, distributed lock guarded) that sends staged
-/// grant expiry reminders (tenant <c>ReminderDays</c>, each stage at most once), writes immutable EXPIRED ledger entries once grants pass <c>valid_until</c>,
+/// grant expiry reminders (<c>ReminderDays</c>, each stage at most once), writes immutable EXPIRED ledger entries once grants pass <c>valid_until</c>,
 /// and expires stale undecided consent requests past <c>request_timeout_days</c>. The reminder and timeout parts read keyset pages,
 /// at most <see cref="MaxPagesPerSweep"/> per sweep, and resume after the last row read, so every row is reached within a bounded
 /// number of sweeps however many rows are not due yet.
@@ -148,7 +148,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
     private async Task<int> SendDueRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {
         var sent = 0;
-        var reminderCache = new Dictionary<TenantId, IReadOnlyList<int>>();
+        IReadOnlyList<int>? reminderCache = null;
         var cursor = _reminderCursor;
         for (var page = 0; page < MaxPagesPerSweep; page++)
         {
@@ -161,11 +161,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
                     continue;
                 }
 
-                if (!reminderCache.TryGetValue(candidate.Consent.TenantId, out var reminderDays))
-                {
-                    reminderDays = await ResolveReminderDaysAsync(candidate.Consent.TenantId, ct).ConfigureAwait(false);
-                    reminderCache[candidate.Consent.TenantId] = reminderDays;
-                }
+                var reminderDays = reminderCache ??= await ResolveReminderDaysAsync(ct).ConfigureAwait(false);
 
                 var stage = NextReminderStage(now, candidate.Consent.ValidTo, candidate.Consent.ExpiryNoticeStage, reminderDays);
                 if (stage > 0 && await _store.MarkReminderStageSentAsync(candidate, stage, now, ct).ConfigureAwait(false))
@@ -191,7 +187,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
     private async Task<int> ExpireTimedOutRequestsAsync(DateTimeOffset now, CancellationToken ct)
     {
         var expired = 0;
-        var timeoutCache = new Dictionary<(TenantId Tenant, TableIdentifier Table), int>();
+        var timeoutCache = new Dictionary<TableIdentifier, int>();
         var cursor = _requestCursor;
         for (var page = 0; page < MaxPagesPerSweep; page++)
         {
@@ -199,11 +195,10 @@ public sealed class GrantExpiryHostedService : BackgroundService
                 now.AddDays(-MinRequestTimeoutDays), cursor, SweepPageSize, ct).ConfigureAwait(false);
             foreach (var request in requests)
             {
-                var key = (request.TenantId, request.TableIdentifier);
+                var key = request.TableIdentifier;
                 if (!timeoutCache.TryGetValue(key, out var timeoutDays))
                 {
                     var resolution = await _workflowRouter.ResolveForTableAsync(
-                        request.TenantId,
                         request.TableIdentifier,
                         ct).ConfigureAwait(false);
                     timeoutDays = resolution.RequestTimeoutDays;
@@ -238,7 +233,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
 
     private static readonly int[] DefaultReminderDays = [30, 7];
 
-    private async Task<IReadOnlyList<int>> ResolveReminderDaysAsync(TenantId tenant, CancellationToken ct)
+    private async Task<IReadOnlyList<int>> ResolveReminderDaysAsync(CancellationToken ct)
     {
         if (_policyProvider is null)
         {
@@ -247,7 +242,7 @@ public sealed class GrantExpiryHostedService : BackgroundService
 
         try
         {
-            var policy = await _policyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false);
+            var policy = await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false);
             return policy.ReminderDays;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -23,15 +23,12 @@ using Xunit;
 
 public sealed class WebSqlDataSourceMappingTests
 {
-    private const string Tenant = "tenant_finance";
 
     private static ClaimsPrincipal CreateUser() =>
         global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new(new ClaimsIdentity(
                 [
-                    new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                    new Claim("tenant_id", Tenant)
-                ],
+                    new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")                ],
                 "Test")));
 
     private static TableMetadata CreateTable(string table)
@@ -58,7 +55,7 @@ public sealed class WebSqlDataSourceMappingTests
             .Returns(Task.FromResult<TableMetadata?>(tableMeta));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -129,7 +126,7 @@ public sealed class WebSqlDataSourceMappingTests
 
         var request = new GovernedSqlQueryRequest("SELECT id, amount FROM finance.dbo.invoices", null, "finance");
 
-        var result = await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant));
+        var result = await service.ExecuteQueryBufferedAsync(request, CreateUser());
 
         result.ShouldNotBeNull();
         await factory.Received(1).CreateOpenConnectionAsync(
@@ -156,7 +153,7 @@ public sealed class WebSqlDataSourceMappingTests
         var request = new GovernedSqlQueryRequest("SELECT 1", null, "unmapped_datasource");
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            service.ExecuteQueryBufferedAsync(request, CreateUser()));
 
         ex.Message.ShouldContain("data source is not enabled");
     }

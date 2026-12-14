@@ -55,37 +55,4 @@ public sealed record MaskingRule
     /// <summary>R-POL-12: the one definition of a keyed pseudonymization rule (HMAC, HMAC_SHA256 and the HASH alias).</summary>
     [JsonIgnore]
     public bool IsHmac => (RuleType ?? string.Empty).Trim().ToUpperInvariant() is "HMAC" or "HMAC_SHA256" or "HASH";
-
-    /// <summary>
-    /// SEC H-13 / SEC D-3: Creates a tenant-scoped copy of an HMAC masking rule, keyed as {baseKeyId}|tenant:{tenant}.
-    /// Idempotent: a rule that is already scoped to the requested tenant is returned unchanged.
-    /// Rejects rules that are already scoped to a DIFFERENT tenant (prevents cross-tenant correlation).
-    /// </summary>
-    public static MaskingRule CreateTenantScopedHmacRule(MaskingRule rule, string tenant, string? defaultKeyId = null)
-    {
-        ArgumentNullException.ThrowIfNull(rule);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenant);
-
-        var expectedSuffix = $"|tenant:{tenant}";
-        if (rule.HmacKeyId != null)
-        {
-            if (rule.HmacKeyId.EndsWith(expectedSuffix, StringComparison.Ordinal))
-            {
-                return rule;
-            }
-
-            if (rule.HmacKeyId.Contains("|tenant:", StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    $"The masking rule is already bound to another tenant ('{rule.HmacKeyId}'). Cross-tenant use for tenant '{tenant}' is not allowed.");
-            }
-        }
-
-        var baseKeyId = !string.IsNullOrWhiteSpace(rule.HmacKeyId) ? rule.HmacKeyId : (!string.IsNullOrWhiteSpace(defaultKeyId) ? defaultKeyId : "default");
-        return rule with
-        {
-            RuleType = "HMAC_SHA256",
-            HmacKeyId = $"{baseKeyId}{expectedSuffix}"
-        };
-    }
 }

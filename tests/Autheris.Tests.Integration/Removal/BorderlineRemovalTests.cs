@@ -28,7 +28,6 @@ public sealed class BorderlineRemovalTests : IClassFixture<BorderlineRemovalTest
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin,GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         return client;
     }
 

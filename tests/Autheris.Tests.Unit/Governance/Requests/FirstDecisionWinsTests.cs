@@ -30,20 +30,17 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class FirstDecisionWinsTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
 
     private static SecurityPrincipalContext Approver(string sid) => new()
     {
         UserSid = new Sid(sid),
-        TenantId = TenantA,
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
-        Principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value), new(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"))
+        Principal = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"))
     };
 
     private static (PermissionRequestEngine Engine, InMemoryCasApprovalRepo Repo, InMemoryAuditWriter Audit, List<Consent> CreatedConsents) CreateHarness(
@@ -64,7 +61,6 @@ public sealed class FirstDecisionWinsTests
             RequestedAt = Now.AddMinutes(-10),
             RequestedValidFrom = Now,
             RequestedValidTo = Now.AddDays(30),
-            TenantId = TenantA,
             Version = 1,
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data
@@ -79,7 +75,7 @@ public sealed class FirstDecisionWinsTests
             {
                 var c = (Consent)args![1]!;
                 consents.Add(c);
-                return Task.FromResult(new GrantRecord(c.TenantId.Value, consents.Count, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+                return Task.FromResult(new GrantRecord(consents.Count, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
                     c.GrantSource, null, c.GranteeType.ToString(), c.GranteeSid!.Value.Value, OrdersTable.ToString(), "{}", c.ValidFrom, c.ValidTo, "user:requester", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
 
@@ -189,7 +185,7 @@ public sealed class FirstDecisionWinsTests
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(Current);
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
@@ -230,7 +226,6 @@ public sealed class FirstDecisionWinsTests
                 RequestedValidFrom = Current.RequestedValidFrom,
                 RequestedValidTo = decision.ApprovedValidTo,
                 UpdatedAt = decision.DecidedAt,
-                TenantId = Current.TenantId,
                 Version = Current.Version + 1,
                 RequestKind = Current.RequestKind,
                 GrantKind = Current.GrantKind,

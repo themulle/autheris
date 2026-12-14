@@ -45,7 +45,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         return new WebhookDispatcherService(_repo, Options.Create(new GatewayOptions { Webhooks = webhooks }), logger ?? new WebhookCapturingLogger<WebhookDispatcherService>(), env);
     }
 
-    private static WebhooksOptions Config(string secret = Secret, bool? requireSecret = null, string? tenant = null, int maxAttempts = 3, int? maxPayloadBytes = null) => new()
+    private static WebhooksOptions Config(string secret = Secret, bool? requireSecret = null, int maxAttempts = 3, int? maxPayloadBytes = null) => new()
     {
         RequireSecret = requireSecret,
         MaxPayloadBytes = maxPayloadBytes ?? 262144,
@@ -56,15 +56,13 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
                 Id = "s1",
                 TargetUrl = $"https://receiver.internal/webhook?token={UrlToken}",
                 Secret = secret,
-                TenantId = tenant,
-                IsClusterWide = tenant is null,
                 MaxAttempts = maxAttempts
             }
         ]
     };
 
-    private static AccessPlanCreatedEvent Event(string id = "ev-1", string? tenant = null) =>
-        new(EventId: id, PlanId: "p", DatasetId: "d", RequesterSid: "u", GrantCount: 1, Timestamp: DateTimeOffset.UtcNow, TenantId: tenant);
+    private static AccessPlanCreatedEvent Event(string id = "ev-1") =>
+        new(EventId: id, PlanId: "p", DatasetId: "d", RequesterSid: "u", GrantCount: 1, Timestamp: DateTimeOffset.UtcNow);
 
     private string RawRows()
     {
@@ -88,9 +86,9 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
     {
         await Service(Config()).DispatchEventAsync(Event());
         var ce = new CloudEventWebhookSubscription(
-            "ce-1", "tenant-A", $"https://ce.example.com/in?token={UrlToken}", "*", [CdcOperation.Insert], Secret,
+            "ce-1", $"https://ce.example.com/in?token={UrlToken}", "*", [CdcOperation.Insert], Secret,
             CustomHeaders: new Dictionary<string, string> { ["X-Api-Key"] = HeaderValue });
-        var envelope = new CloudEventEnvelope("1.0", "ce-evt", "/autheris/cdc/t", "autheris.cdc.insert", DateTimeOffset.UtcNow, "application/json", "tenant-A", new { id = 1 });
+        var envelope = new CloudEventEnvelope("1.0", "ce-evt", "/autheris/cdc/t", "autheris.cdc.insert", DateTimeOffset.UtcNow, "application/json", new { id = 1 });
         await ((IWebhookOutbox)_repo).EnqueueAsync(CloudEventOutboxMessageFactory.Create(ce, envelope, DateTimeOffset.UtcNow, 5));
 
         (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(2);
@@ -111,12 +109,10 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
     [Fact]
     public async Task Dispatch_EnqueuesOneRowPerMatchingSubscription_WithOwnerAndAttemptBudget()
     {
-        await Service(Config(tenant: "tenant-A", maxAttempts: 7)).DispatchEventAsync(Event(tenant: "tenant-A"));
+        await Service(Config(maxAttempts: 7)).DispatchEventAsync(Event());
 
         var rows = await ((IWebhookOutbox)_repo).ClaimBatchAsync(10, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), "w");
         var row = rows.ShouldHaveSingleItem();
-        row.OwnerTenantId.ShouldBe("tenant-A");
-        row.EventTenantId.ShouldBe("tenant-A");
         row.MaxAttempts.ShouldBe(7);
         row.Source.ShouldBe(WebhookSubscriptionSource.Configured);
         row.PayloadJson.ShouldContain("\"id\":\"ev-1\"");

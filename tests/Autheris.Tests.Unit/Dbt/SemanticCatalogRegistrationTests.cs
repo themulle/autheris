@@ -17,7 +17,7 @@ public sealed class SemanticCatalogRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(Options.Create(new SemanticOptions { PersistManifest = persist }));
-        services.AddSingleton(SemanticCatalogTestKit.Mode(TenancyShape.Multi));
+        services.AddSingleton(SemanticCatalogTestKit.Mode());
         if (withStore)
         {
             services.AddSingleton<ISemanticManifestStore, FakeSemanticManifestStore>();

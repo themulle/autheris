@@ -127,7 +127,7 @@ public interface IDiscoveryService
     ValueTask<IReadOnlyList<DiscoveryObject>> SearchAsync(string text, DiscoverySearchOptions options, CatalogCaller caller, CancellationToken ct = default);
 
     /// <summary>
-    /// The subset of <paramref name="candidates"/> the caller may discover (tenant, consent, container visibility, hidden flag).
+    /// The subset of <paramref name="candidates"/> the caller may discover (consent, container visibility, hidden flag).
     /// Fails closed: the default implementation returns an empty set.
     /// </summary>
     ValueTask<IReadOnlySet<TableIdentifier>> FilterDiscoverableAsync(

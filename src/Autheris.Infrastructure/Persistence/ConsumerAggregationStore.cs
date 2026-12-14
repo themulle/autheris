@@ -19,7 +19,6 @@ internal static class ConsumerAggregationStore
         ConsumerAggregationDialect dialect,
         DbTransaction? tx,
         TableIdentifier tableId,
-        TenantId tenantId,
         string day,
         string application,
         string queryName,
@@ -30,7 +29,6 @@ internal static class ConsumerAggregationStore
 
         var parameters = new (string Name, object? Value)[]
         {
-            ("@tenant_id", tenantId.Value),
             ("@table_id", tableId.ToString()),
             ("@day", ParseDay(day)),
             ("@application", application),

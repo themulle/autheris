@@ -156,15 +156,14 @@ public class TotpVerificationServiceTests
         // Ticket 1: requester is alice
         var requestTask1 = hitlService.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-alice",
             TableIdentifier.Parse("sales.orders"));
 
-        var pending1 = hitlService.GetPendingTickets("tenant-1");
+        var pending1 = hitlService.GetPendingTickets();
         pending1.Count.ShouldBe(1);
         var ticket1 = pending1[0];
 
-        var approverContext = new HitLApproverContext(approverSid, new[] { approverSid }, "tenant-1");
+        var approverContext = new HitLApproverContext(approverSid, new[] { approverSid });
 
         // Attempt 1: Invalid TOTP code
         var invalidResult = await hitlService.ApproveStepUpRequestAsync(ticket1.ApprovalId, approverContext, "000000");
@@ -179,11 +178,10 @@ public class TotpVerificationServiceTests
         // Ticket 2: Requester is bob
         var requestTask2 = hitlService.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-bob",
             TableIdentifier.Parse("sales.customers"));
 
-        var pending2 = hitlService.GetPendingTickets("tenant-1");
+        var pending2 = hitlService.GetPendingTickets();
         pending2.Count.ShouldBe(1);
         var ticket2 = pending2[0];
 

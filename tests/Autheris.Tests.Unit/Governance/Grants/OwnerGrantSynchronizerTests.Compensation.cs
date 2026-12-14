@@ -13,7 +13,7 @@ namespace Autheris.Tests.Unit.Governance.Grants;
 /// <summary>Owner-grant compensation of data product retire and owner change (rollback order, retry, always-invalidate, residual-risk reporting).</summary>
 public sealed partial class OwnerGrantSynchronizerTests
 {
-    private static ProductCaller Admin => new(GovAdminSid, TenantA, IsDataProductAdmin: true);
+    private static ProductCaller Admin => new(GovAdminSid, IsDataProductAdmin: true);
 
     private static Task<DataProduct> CreateOwnedViewAsync(DataProductService svc, Sid owner) =>
         svc.PutAsync(new ProductPutRequest(
@@ -133,7 +133,6 @@ public sealed partial class OwnerGrantSynchronizerTests
         critical.ShouldContain(GroupB.Value);
         critical.ShouldNotContain("consent store down");
         var entry = audit.Entries.Single(e => e.EventType == AuditEventTypes.ProductOwnerGrantReconciliationFailed);
-        entry.TenantId.ShouldBe(TenantA);
         entry.DetailsJson.ShouldContain(created.Id.ToString());
         entry.DetailsJson.ShouldNotContain("consent store down");
     }

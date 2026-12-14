@@ -1,0 +1,1294 @@
+-- phase3: I1851-STEP0004
+-- guard: SELECT COUNT(*) FROM sys.tables WHERE name = N'governance_domain'
+-- Governance schema step 0004 (sqlserver), issue #1851: Autheris has a single governance domain.
+-- The tenant dimension is dropped from every governance table (tenant_id, owner_tenant_id, tenant_key and the related columns), with
+-- its keys, indexes and foreign keys rebuilt without it. The runtime precondition refuses the step (nothing executed) when the database
+-- holds governance data of more than one tenant, when a rebuilt key would collide, or when the audit or grant-record chain does not verify.
+-- 1. FUNCTIONAL_RIGHT_MAPPINGS: ClusterAdmin and TenantAdmin rights become GatewayAdmin (deduplicated).
+-- 2. Classifications: a tenant definition overrides the global one of the same key; tenant scopes become 'local'.
+-- 3. CONSENT_WORKFLOW_ROUTES: the TENANT scope kind becomes GLOBAL.
+-- 4. Per-tenant singleton rows of the reserved platform bucket are removed; the singleton tables get a constant id key.
+-- 5. TENANT_REGISTRY is dropped. governance_domain stores the former tenant id (or 'default'), used only for identities derived from it before the conversion.
+-- 6. legacy_chain_heads receives the verified heads of the legacy audit and grant-record chains (written by the precondition after the
+--    statements); the first start anchors them in the chain rebase genesis entry and records its sequence in genesis_seq.
+UPDATE dbo.FUNCTIONAL_RIGHT_MAPPINGS SET functional_right = 'GatewayAdmin' WHERE functional_right IN ('ClusterAdmin', 'TenantAdmin') AND NOT EXISTS (SELECT 1 FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS x WHERE x.realm_id = dbo.FUNCTIONAL_RIGHT_MAPPINGS.realm_id AND x.group_or_role = dbo.FUNCTIONAL_RIGHT_MAPPINGS.group_or_role AND x.functional_right = 'GatewayAdmin');
+
+-- batch
+DELETE FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS WHERE functional_right IN ('ClusterAdmin', 'TenantAdmin');
+
+-- batch
+DELETE FROM dbo.DATA_CLASSIFICATIONS WHERE scope = '*' AND EXISTS (SELECT 1 FROM dbo.DATA_CLASSIFICATIONS o WHERE o.scope <> '*' AND o.code = dbo.DATA_CLASSIFICATIONS.code);
+
+-- batch
+UPDATE dbo.DATA_CLASSIFICATIONS SET scope = 'local' WHERE scope <> '*';
+
+-- batch
+DELETE FROM dbo.CLASSIFICATION_MASK_RULES WHERE scope = '*' AND EXISTS (SELECT 1 FROM dbo.CLASSIFICATION_MASK_RULES o WHERE o.scope <> '*' AND o.code = dbo.CLASSIFICATION_MASK_RULES.code);
+
+-- batch
+UPDATE dbo.CLASSIFICATION_MASK_RULES SET scope = 'local' WHERE scope <> '*';
+
+-- batch
+UPDATE dbo.COLUMN_CLASSIFICATIONS SET scope = 'local' WHERE scope <> '*';
+
+-- batch
+UPDATE dbo.COLUMN_MASK_OVERRIDES SET scope = 'local' WHERE scope <> '*';
+
+-- batch
+ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES DROP CONSTRAINT ck_consent_workflow_routes_scope_kind;
+
+-- batch
+UPDATE dbo.CONSENT_WORKFLOW_ROUTES SET scope_kind = 'GLOBAL' WHERE scope_kind = 'TENANT';
+
+-- batch
+ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES ADD CONSTRAINT ck_consent_workflow_routes_scope_kind CHECK (scope_kind IN (N'GLOBAL', N'DOMAIN'));
+
+-- batch
+DELETE FROM dbo.ACCESS_POLICY_SETTINGS WHERE tenant_id LIKE '\_%' ESCAPE '\';
+
+-- batch
+DELETE FROM dbo.CONSENT_EVENT_HEADS WHERE tenant_id LIKE '\_%' ESCAPE '\';
+
+-- batch
+DELETE FROM dbo.DOC_TENANT_USAGE WHERE tenant_id LIKE '\_%' ESCAPE '\';
+
+-- batch
+DELETE FROM dbo.GOVERNANCE_EPOCHS WHERE tenant_id LIKE '\_%' ESCAPE '\';
+
+-- batch
+DELETE FROM dbo.GRANT_RECORD_HEADS WHERE tenant_id LIKE '\_%' ESCAPE '\';
+
+-- batch
+DELETE FROM dbo.LINEAGE_GRAPH_STATE WHERE tenant_key LIKE '\_%' ESCAPE '\';
+
+-- batch
+DELETE FROM dbo.SEMANTIC_MANIFESTS WHERE tenant_id LIKE '\_%' ESCAPE '\';
+
+-- batch
+CREATE TABLE dbo.governance_domain (
+    id SMALLINT NOT NULL CONSTRAINT pk_governance_domain PRIMARY KEY CONSTRAINT ck_governance_domain_singleton CHECK (id = 1),
+    legacy_tenant_id NVARCHAR(128) NOT NULL
+);
+
+-- batch
+CREATE TABLE dbo.legacy_chain_heads (
+    chain_label NVARCHAR(160) NOT NULL CONSTRAINT pk_legacy_chain_heads PRIMARY KEY,
+    last_seq BIGINT NOT NULL,
+    last_hash NVARCHAR(160) NOT NULL,
+    genesis_seq BIGINT NULL
+);
+
+-- batch
+INSERT INTO dbo.governance_domain (id, legacy_tenant_id) SELECT 1, COALESCE((SELECT MIN(u.v) FROM (SELECT tenant_id AS v FROM dbo.ACCESS_POLICY_SETTINGS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ASSIGNMENTS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILE_ITEMS UNION SELECT tenant_id AS v FROM dbo.ACCESS_PROFILES UNION SELECT tenant_id AS v FROM dbo.AUDIT_DEAD_LETTER UNION SELECT tenant_id AS v FROM dbo.autheris_cdc_row_images UNION SELECT tenant_id AS v FROM dbo.autheris_cdc_stream_events UNION SELECT tenant_id AS v FROM dbo.CALLER_ATTRIBUTE_SERVICE_SETS UNION SELECT tenant_id AS v FROM dbo.CALLER_ATTRIBUTES UNION SELECT tenant_id AS v FROM dbo.CATALOG_CHANGES UNION SELECT tenant_id AS v FROM dbo.CATALOG_DISCOVERY_ARTIFACTS UNION SELECT tenant_id AS v FROM dbo.CATALOG_OBJECT_VERSIONS UNION SELECT tenant_id AS v FROM dbo.CATALOG_VISIBILITY_GRANTS UNION SELECT tenant_id AS v FROM dbo.CLOUDEVENT_SUBSCRIPTIONS UNION SELECT tenant_id AS v FROM dbo.CONSENT_APPROVING_OWNERS UNION SELECT tenant_id AS v FROM dbo.CONSENT_EVENT_HEADS UNION SELECT tenant_id AS v FROM dbo.CONSENT_EVENTS UNION SELECT tenant_id AS v FROM dbo.CONSENT_REQUESTS UNION SELECT tenant_id AS v FROM dbo.CONSENT_ROW_SCOPES UNION SELECT tenant_id AS v FROM dbo.CONSENT_WORKFLOW_ROUTES UNION SELECT tenant_id AS v FROM dbo.CONSENT_WRITE_RULES UNION SELECT tenant_id AS v FROM dbo.CONSENTS UNION SELECT tenant_id AS v FROM dbo.CONSUMER_APP_QUERYNAME_DAILY UNION SELECT tenant_id AS v FROM dbo.DATA_PRODUCT_VERSIONS UNION SELECT tenant_id AS v FROM dbo.DATA_PRODUCTS UNION SELECT tenant_id AS v FROM dbo.DOC_LINKS UNION SELECT tenant_id AS v FROM dbo.DOC_TENANT_DOCUMENTS UNION SELECT tenant_id AS v FROM dbo.DOC_TENANT_USAGE UNION SELECT tenant_id AS v FROM dbo.EXTERNAL_WORKFLOW_SYSTEMS UNION SELECT tenant_id AS v FROM dbo.FUNCTIONAL_RIGHT_MAPPINGS UNION SELECT tenant_id AS v FROM dbo.GOLDEN_QUERIES UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DEPUTY_RELATIONS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DOMAIN_TABLES UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_DOMAINS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_EPOCHS UNION SELECT tenant_id AS v FROM dbo.GOVERNANCE_MANIFEST_PROPOSALS UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORD_HEADS UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORD_HEADS_ARCHIVE UNION SELECT tenant_id AS v FROM dbo.GRANT_RECORDS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUP_MEMBERS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUP_NESTING UNION SELECT tenant_id AS v FROM dbo.IDENTITY_GROUPS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_LOCKS UNION SELECT tenant_id AS v FROM dbo.IDENTITY_USERS UNION SELECT tenant_id AS v FROM dbo.LINEAGE_NODES UNION SELECT tenant_id AS v FROM dbo.OBJECT_PROTECTION UNION SELECT tenant_id AS v FROM dbo.PROCEDURE_DEFINITIONS UNION SELECT tenant_id AS v FROM dbo.PROFILE_ASSIGNMENT_ITEMS UNION SELECT tenant_id AS v FROM dbo.SCIM_REALM_SYNC_STATE UNION SELECT tenant_id AS v FROM dbo.SEMANTIC_MANIFESTS UNION SELECT tenant_id AS v FROM dbo.TABLE_WRITE_POLICIES UNION SELECT tenant_id AS v FROM dbo.UC_DRIFT_REVERT_INTENTS UNION SELECT tenant_id AS v FROM dbo.UC_GRANT_PROVISIONING UNION SELECT tenant_id AS v FROM dbo.USAGE_DAILY UNION SELECT tenant_id AS v FROM dbo.USAGE_GRANT_DAILY UNION SELECT tenant_id AS v FROM dbo.USAGE_GRANT_REF UNION SELECT tenant_id AS v FROM dbo.USAGE_GROUP_SET UNION SELECT tenant_id AS v FROM dbo.USAGE_TARIFF UNION SELECT tenant_id AS v FROM dbo.VIRTUAL_FILTER_ACCESS_PROFILES UNION SELECT tenant_id AS v FROM dbo.VIRTUAL_FILTERS UNION SELECT owner_tenant_id AS v FROM dbo.WEBHOOK_OUTBOX) u WHERE u.v IS NOT NULL AND u.v <> '' AND u.v <> '*' AND u.v NOT LIKE '\_%' ESCAPE '\'), 'default');
+
+-- batch
+DROP TABLE dbo.TENANT_REGISTRY;
+
+-- batch
+ALTER TABLE dbo.CALLER_ATTRIBUTE_SERVICE_SETS DROP CONSTRAINT uq_caller_attribute_service_sets;
+
+-- batch
+ALTER TABLE dbo.CALLER_ATTRIBUTES DROP CONSTRAINT uq_caller_attributes_tenant_name;
+
+-- batch
+ALTER TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES DROP CONSTRAINT uq_virtual_filter_access_profiles_tenant_name;
+
+-- batch
+ALTER TABLE dbo.VIRTUAL_FILTERS DROP CONSTRAINT uq_virtual_filters_tenant_name;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS DROP CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENTS_PROFILE;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS DROP CONSTRAINT FK_ACCESS_PROFILE_CLASSIFICATION_ACCESS_PROFILE;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ITEMS DROP CONSTRAINT FK_ACCESS_PROFILE_ITEMS_PROFILE;
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DOMAIN_TABLES DROP CONSTRAINT FK_GOVERNANCE_DOMAIN_TABLES_DOMAIN;
+
+-- batch
+DECLARE @v1 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_POLICY_SETTINGS') AND type = 'PK');
+DECLARE @v2 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_POLICY_SETTINGS DROP CONSTRAINT ' + QUOTENAME(@v1); IF @v1 IS NOT NULL EXEC(@v2);
+
+-- batch
+DECLARE @v3 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_POLICY_SETTINGS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.ACCESS_POLICY_SETTINGS'), 'tenant_id', 'ColumnId'));
+DECLARE @v4 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_POLICY_SETTINGS DROP CONSTRAINT ' + QUOTENAME(@v3); IF @v3 IS NOT NULL EXEC(@v4);
+
+-- batch
+ALTER TABLE dbo.ACCESS_POLICY_SETTINGS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.ACCESS_POLICY_SETTINGS ADD id SMALLINT NOT NULL CONSTRAINT df_access_policy_settings_id DEFAULT 1 CONSTRAINT ck_access_policy_settings_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.ACCESS_POLICY_SETTINGS ADD CONSTRAINT PK_ACCESS_POLICY_SETTINGS PRIMARY KEY (id);
+
+-- batch
+DROP INDEX IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT ON dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS;
+
+-- batch
+DECLARE @v5 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS') AND type = 'PK');
+DECLARE @v6 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS DROP CONSTRAINT ' + QUOTENAME(@v5); IF @v5 IS NOT NULL EXEC(@v6);
+
+-- batch
+DECLARE @v7 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS'), 'tenant_id', 'ColumnId'));
+DECLARE @v8 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS DROP CONSTRAINT ' + QUOTENAME(@v7); IF @v7 IS NOT NULL EXEC(@v8);
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS ADD CONSTRAINT PK_ACCESS_PROFILE_ASSIGNMENT_DECISIONS PRIMARY KEY (decision_id);
+
+-- batch
+DROP INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS ON dbo.ACCESS_PROFILE_ASSIGNMENTS;
+
+-- batch
+DROP INDEX IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT ON dbo.ACCESS_PROFILE_ASSIGNMENTS;
+
+-- batch
+DROP INDEX UX_ACCESS_PROFILE_ASSIGNMENTS_ID ON dbo.ACCESS_PROFILE_ASSIGNMENTS;
+
+-- batch
+DECLARE @v9 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_ASSIGNMENTS') AND type = 'PK');
+DECLARE @v10 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS DROP CONSTRAINT ' + QUOTENAME(@v9); IF @v9 IS NOT NULL EXEC(@v10);
+
+-- batch
+DECLARE @v11 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_ASSIGNMENTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.ACCESS_PROFILE_ASSIGNMENTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v12 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS DROP CONSTRAINT ' + QUOTENAME(@v11); IF @v11 IS NOT NULL EXEC(@v12);
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS ADD CONSTRAINT PK_ACCESS_PROFILE_ASSIGNMENTS PRIMARY KEY NONCLUSTERED (profile_id, subject_type, subject_norm);
+
+-- batch
+DECLARE @v13 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS') AND type = 'PK');
+DECLARE @v14 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS DROP CONSTRAINT ' + QUOTENAME(@v13); IF @v13 IS NOT NULL EXEC(@v14);
+
+-- batch
+DECLARE @v15 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS'), 'tenant_id', 'ColumnId'));
+DECLARE @v16 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS DROP CONSTRAINT ' + QUOTENAME(@v15); IF @v15 IS NOT NULL EXEC(@v16);
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS ADD CONSTRAINT PK_ACCESS_PROFILE_CLASSIFICATION_ACCESS PRIMARY KEY (profile_id, code);
+
+-- batch
+DROP INDEX UX_ACCESS_PROFILE_ITEMS_REF ON dbo.ACCESS_PROFILE_ITEMS;
+
+-- batch
+DECLARE @v17 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_ITEMS') AND type = 'PK');
+DECLARE @v18 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_ITEMS DROP CONSTRAINT ' + QUOTENAME(@v17); IF @v17 IS NOT NULL EXEC(@v18);
+
+-- batch
+DECLARE @v19 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILE_ITEMS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.ACCESS_PROFILE_ITEMS'), 'tenant_id', 'ColumnId'));
+DECLARE @v20 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILE_ITEMS DROP CONSTRAINT ' + QUOTENAME(@v19); IF @v19 IS NOT NULL EXEC(@v20);
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ITEMS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ITEMS ADD CONSTRAINT PK_ACCESS_PROFILE_ITEMS PRIMARY KEY (profile_id, item_no);
+
+-- batch
+DECLARE @v21 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILES') AND type = 'PK');
+DECLARE @v22 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILES DROP CONSTRAINT ' + QUOTENAME(@v21); IF @v21 IS NOT NULL EXEC(@v22);
+
+-- batch
+DECLARE @v23 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.ACCESS_PROFILES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.ACCESS_PROFILES'), 'tenant_id', 'ColumnId'));
+DECLARE @v24 NVARCHAR(MAX) = N'ALTER TABLE dbo.ACCESS_PROFILES DROP CONSTRAINT ' + QUOTENAME(@v23); IF @v23 IS NOT NULL EXEC(@v24);
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILES ADD CONSTRAINT PK_ACCESS_PROFILES PRIMARY KEY (profile_id);
+
+-- batch
+DECLARE @v25 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.AUDIT_DEAD_LETTER') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.AUDIT_DEAD_LETTER'), 'tenant_id', 'ColumnId'));
+DECLARE @v26 NVARCHAR(MAX) = N'ALTER TABLE dbo.AUDIT_DEAD_LETTER DROP CONSTRAINT ' + QUOTENAME(@v25); IF @v25 IS NOT NULL EXEC(@v26);
+
+-- batch
+ALTER TABLE dbo.AUDIT_DEAD_LETTER DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX ix_audit_tenant_seq ON dbo.AUDIT_LOG_ENTRIES;
+
+-- batch
+DROP INDEX ix_audit_tenant_target ON dbo.AUDIT_LOG_ENTRIES;
+
+-- batch
+DECLARE @v27 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.AUDIT_LOG_ENTRIES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.AUDIT_LOG_ENTRIES'), 'tenant_id', 'ColumnId'));
+DECLARE @v28 NVARCHAR(MAX) = N'ALTER TABLE dbo.AUDIT_LOG_ENTRIES DROP CONSTRAINT ' + QUOTENAME(@v27); IF @v27 IS NOT NULL EXEC(@v28);
+
+-- batch
+ALTER TABLE dbo.AUDIT_LOG_ENTRIES DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v29 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.autheris_cdc_row_images') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.autheris_cdc_row_images'), 'tenant_scope', 'ColumnId'));
+DECLARE @v30 NVARCHAR(MAX) = N'ALTER TABLE dbo.autheris_cdc_row_images DROP CONSTRAINT ' + QUOTENAME(@v29); IF @v29 IS NOT NULL EXEC(@v30);
+
+-- batch
+ALTER TABLE dbo.autheris_cdc_row_images DROP COLUMN tenant_scope;
+
+-- batch
+DECLARE @v31 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.autheris_cdc_row_images') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.autheris_cdc_row_images'), 'tenant_id', 'ColumnId'));
+DECLARE @v32 NVARCHAR(MAX) = N'ALTER TABLE dbo.autheris_cdc_row_images DROP CONSTRAINT ' + QUOTENAME(@v31); IF @v31 IS NOT NULL EXEC(@v32);
+
+-- batch
+ALTER TABLE dbo.autheris_cdc_row_images DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v33 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.autheris_cdc_stream_events') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.autheris_cdc_stream_events'), 'tenant_scope', 'ColumnId'));
+DECLARE @v34 NVARCHAR(MAX) = N'ALTER TABLE dbo.autheris_cdc_stream_events DROP CONSTRAINT ' + QUOTENAME(@v33); IF @v33 IS NOT NULL EXEC(@v34);
+
+-- batch
+ALTER TABLE dbo.autheris_cdc_stream_events DROP COLUMN tenant_scope;
+
+-- batch
+DECLARE @v35 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.autheris_cdc_stream_events') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.autheris_cdc_stream_events'), 'tenant_id', 'ColumnId'));
+DECLARE @v36 NVARCHAR(MAX) = N'ALTER TABLE dbo.autheris_cdc_stream_events DROP CONSTRAINT ' + QUOTENAME(@v35); IF @v35 IS NOT NULL EXEC(@v36);
+
+-- batch
+ALTER TABLE dbo.autheris_cdc_stream_events DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v37 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.autheris_cdc_stream_events') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.autheris_cdc_stream_events'), 'prior_tenant_id', 'ColumnId'));
+DECLARE @v38 NVARCHAR(MAX) = N'ALTER TABLE dbo.autheris_cdc_stream_events DROP CONSTRAINT ' + QUOTENAME(@v37); IF @v37 IS NOT NULL EXEC(@v38);
+
+-- batch
+ALTER TABLE dbo.autheris_cdc_stream_events DROP COLUMN prior_tenant_id;
+
+-- batch
+DECLARE @v39 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CALLER_ATTRIBUTE_SERVICE_SETS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CALLER_ATTRIBUTE_SERVICE_SETS'), 'tenant_id', 'ColumnId'));
+DECLARE @v40 NVARCHAR(MAX) = N'ALTER TABLE dbo.CALLER_ATTRIBUTE_SERVICE_SETS DROP CONSTRAINT ' + QUOTENAME(@v39); IF @v39 IS NOT NULL EXEC(@v40);
+
+-- batch
+ALTER TABLE dbo.CALLER_ATTRIBUTE_SERVICE_SETS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v41 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CALLER_ATTRIBUTES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CALLER_ATTRIBUTES'), 'tenant_id', 'ColumnId'));
+DECLARE @v42 NVARCHAR(MAX) = N'ALTER TABLE dbo.CALLER_ATTRIBUTES DROP CONSTRAINT ' + QUOTENAME(@v41); IF @v41 IS NOT NULL EXEC(@v42);
+
+-- batch
+ALTER TABLE dbo.CALLER_ATTRIBUTES DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v43 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CATALOG_CHANGES') AND type = 'PK');
+DECLARE @v44 NVARCHAR(MAX) = N'ALTER TABLE dbo.CATALOG_CHANGES DROP CONSTRAINT ' + QUOTENAME(@v43); IF @v43 IS NOT NULL EXEC(@v44);
+
+-- batch
+DECLARE @v45 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CATALOG_CHANGES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CATALOG_CHANGES'), 'tenant_id', 'ColumnId'));
+DECLARE @v46 NVARCHAR(MAX) = N'ALTER TABLE dbo.CATALOG_CHANGES DROP CONSTRAINT ' + QUOTENAME(@v45); IF @v45 IS NOT NULL EXEC(@v46);
+
+-- batch
+ALTER TABLE dbo.CATALOG_CHANGES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CATALOG_CHANGES ADD CONSTRAINT PK_CATALOG_CHANGES PRIMARY KEY (seq);
+
+-- batch
+DECLARE @v47 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CATALOG_DISCOVERY_ARTIFACTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CATALOG_DISCOVERY_ARTIFACTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v48 NVARCHAR(MAX) = N'ALTER TABLE dbo.CATALOG_DISCOVERY_ARTIFACTS DROP CONSTRAINT ' + QUOTENAME(@v47); IF @v47 IS NOT NULL EXEC(@v48);
+
+-- batch
+ALTER TABLE dbo.CATALOG_DISCOVERY_ARTIFACTS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v49 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CATALOG_OBJECT_VERSIONS') AND type = 'PK');
+DECLARE @v50 NVARCHAR(MAX) = N'ALTER TABLE dbo.CATALOG_OBJECT_VERSIONS DROP CONSTRAINT ' + QUOTENAME(@v49); IF @v49 IS NOT NULL EXEC(@v50);
+
+-- batch
+DECLARE @v51 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CATALOG_OBJECT_VERSIONS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CATALOG_OBJECT_VERSIONS'), 'tenant_id', 'ColumnId'));
+DECLARE @v52 NVARCHAR(MAX) = N'ALTER TABLE dbo.CATALOG_OBJECT_VERSIONS DROP CONSTRAINT ' + QUOTENAME(@v51); IF @v51 IS NOT NULL EXEC(@v52);
+
+-- batch
+ALTER TABLE dbo.CATALOG_OBJECT_VERSIONS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CATALOG_OBJECT_VERSIONS ADD CONSTRAINT PK_CATALOG_OBJECT_VERSIONS PRIMARY KEY NONCLUSTERED (object_id);
+
+-- batch
+DROP INDEX IX_CATALOG_VISIBILITY_GRANTS_CONTAINER ON dbo.CATALOG_VISIBILITY_GRANTS;
+
+-- batch
+DROP INDEX IX_CATALOG_VISIBILITY_GRANTS_GRANTEE ON dbo.CATALOG_VISIBILITY_GRANTS;
+
+-- batch
+DECLARE @v53 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CATALOG_VISIBILITY_GRANTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CATALOG_VISIBILITY_GRANTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v54 NVARCHAR(MAX) = N'ALTER TABLE dbo.CATALOG_VISIBILITY_GRANTS DROP CONSTRAINT ' + QUOTENAME(@v53); IF @v53 IS NOT NULL EXEC(@v54);
+
+-- batch
+ALTER TABLE dbo.CATALOG_VISIBILITY_GRANTS DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX ix_cloudevent_subs_tenant ON dbo.CLOUDEVENT_SUBSCRIPTIONS;
+
+-- batch
+DECLARE @v55 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CLOUDEVENT_SUBSCRIPTIONS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CLOUDEVENT_SUBSCRIPTIONS'), 'tenant_id', 'ColumnId'));
+DECLARE @v56 NVARCHAR(MAX) = N'ALTER TABLE dbo.CLOUDEVENT_SUBSCRIPTIONS DROP CONSTRAINT ' + QUOTENAME(@v55); IF @v55 IS NOT NULL EXEC(@v56);
+
+-- batch
+ALTER TABLE dbo.CLOUDEVENT_SUBSCRIPTIONS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v57 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_APPROVING_OWNERS') AND type = 'PK');
+DECLARE @v58 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_APPROVING_OWNERS DROP CONSTRAINT ' + QUOTENAME(@v57); IF @v57 IS NOT NULL EXEC(@v58);
+
+-- batch
+DECLARE @v59 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_APPROVING_OWNERS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_APPROVING_OWNERS'), 'tenant_id', 'ColumnId'));
+DECLARE @v60 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_APPROVING_OWNERS DROP CONSTRAINT ' + QUOTENAME(@v59); IF @v59 IS NOT NULL EXEC(@v60);
+
+-- batch
+ALTER TABLE dbo.CONSENT_APPROVING_OWNERS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CONSENT_APPROVING_OWNERS ADD CONSTRAINT PK_CONSENT_APPROVING_OWNERS PRIMARY KEY NONCLUSTERED (consent_id, owner_sid_norm);
+
+-- batch
+DECLARE @v61 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_EVENT_HEADS') AND type = 'PK');
+DECLARE @v62 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_EVENT_HEADS DROP CONSTRAINT ' + QUOTENAME(@v61); IF @v61 IS NOT NULL EXEC(@v62);
+
+-- batch
+DECLARE @v63 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_EVENT_HEADS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_EVENT_HEADS'), 'tenant_id', 'ColumnId'));
+DECLARE @v64 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_EVENT_HEADS DROP CONSTRAINT ' + QUOTENAME(@v63); IF @v63 IS NOT NULL EXEC(@v64);
+
+-- batch
+ALTER TABLE dbo.CONSENT_EVENT_HEADS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CONSENT_EVENT_HEADS ADD id SMALLINT NOT NULL CONSTRAINT df_consent_event_heads_id DEFAULT 1 CONSTRAINT ck_consent_event_heads_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.CONSENT_EVENT_HEADS ADD CONSTRAINT PK_CONSENT_EVENT_HEADS PRIMARY KEY (id);
+
+-- batch
+DECLARE @v65 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_EVENTS') AND type = 'PK');
+DECLARE @v66 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_EVENTS DROP CONSTRAINT ' + QUOTENAME(@v65); IF @v65 IS NOT NULL EXEC(@v66);
+
+-- batch
+DECLARE @v67 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_EVENTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_EVENTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v68 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_EVENTS DROP CONSTRAINT ' + QUOTENAME(@v67); IF @v67 IS NOT NULL EXEC(@v68);
+
+-- batch
+ALTER TABLE dbo.CONSENT_EVENTS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CONSENT_EVENTS ADD CONSTRAINT PK_CONSENT_EVENTS PRIMARY KEY (seq);
+
+-- batch
+DROP INDEX IX_CONSENT_REQUESTS_BUNDLE ON dbo.CONSENT_REQUESTS;
+
+-- batch
+DROP INDEX IX_CONSENT_REQUESTS_REQUESTER_STATUS ON dbo.CONSENT_REQUESTS;
+
+-- batch
+DROP INDEX ix_consent_requests_status ON dbo.CONSENT_REQUESTS;
+
+-- batch
+DROP INDEX IX_CONSENT_REQUESTS_TENANT_UPDATED ON dbo.CONSENT_REQUESTS;
+
+-- batch
+DROP INDEX ux_consent_requests_external_ref ON dbo.CONSENT_REQUESTS;
+
+-- batch
+DECLARE @v69 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_REQUESTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_REQUESTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v70 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_REQUESTS DROP CONSTRAINT ' + QUOTENAME(@v69); IF @v69 IS NOT NULL EXEC(@v70);
+
+-- batch
+ALTER TABLE dbo.CONSENT_REQUESTS DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX IX_CONSENT_ROW_SCOPES_TENANT_POLICY ON dbo.CONSENT_ROW_SCOPES;
+
+-- batch
+DECLARE @v71 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_ROW_SCOPES') AND type = 'PK');
+DECLARE @v72 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_ROW_SCOPES DROP CONSTRAINT ' + QUOTENAME(@v71); IF @v71 IS NOT NULL EXEC(@v72);
+
+-- batch
+DECLARE @v73 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_ROW_SCOPES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_ROW_SCOPES'), 'tenant_id', 'ColumnId'));
+DECLARE @v74 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_ROW_SCOPES DROP CONSTRAINT ' + QUOTENAME(@v73); IF @v73 IS NOT NULL EXEC(@v74);
+
+-- batch
+ALTER TABLE dbo.CONSENT_ROW_SCOPES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CONSENT_ROW_SCOPES ADD CONSTRAINT PK_CONSENT_ROW_SCOPES PRIMARY KEY (consent_id, entry_no);
+
+-- batch
+DECLARE @v75 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_WORKFLOW_ROUTES') AND type = 'PK');
+DECLARE @v76 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES DROP CONSTRAINT ' + QUOTENAME(@v75); IF @v75 IS NOT NULL EXEC(@v76);
+
+-- batch
+DECLARE @v77 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_WORKFLOW_ROUTES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_WORKFLOW_ROUTES'), 'tenant_id', 'ColumnId'));
+DECLARE @v78 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES DROP CONSTRAINT ' + QUOTENAME(@v77); IF @v77 IS NOT NULL EXEC(@v78);
+
+-- batch
+ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CONSENT_WORKFLOW_ROUTES ADD CONSTRAINT PK_CONSENT_WORKFLOW_ROUTES PRIMARY KEY (scope_kind, scope_ref);
+
+-- batch
+DECLARE @v79 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENT_WRITE_RULES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENT_WRITE_RULES'), 'tenant_id', 'ColumnId'));
+DECLARE @v80 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENT_WRITE_RULES DROP CONSTRAINT ' + QUOTENAME(@v79); IF @v79 IS NOT NULL EXEC(@v80);
+
+-- batch
+ALTER TABLE dbo.CONSENT_WRITE_RULES DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX IX_CONSENTS_GRANT_KIND ON dbo.CONSENTS;
+
+-- batch
+DROP INDEX IX_CONSENTS_PATTERN ON dbo.CONSENTS;
+
+-- batch
+DROP INDEX ix_consents_request ON dbo.CONSENTS;
+
+-- batch
+DROP INDEX IX_CONSENTS_TENANT_GRANT_SOURCE ON dbo.CONSENTS;
+
+-- batch
+DROP INDEX ix_consents_tenant_grantee ON dbo.CONSENTS;
+
+-- batch
+DROP INDEX ix_consents_tenant_id ON dbo.CONSENTS;
+
+-- batch
+DROP INDEX ix_consents_tenant_table ON dbo.CONSENTS;
+
+-- batch
+DECLARE @v81 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSENTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSENTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v82 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSENTS DROP CONSTRAINT ' + QUOTENAME(@v81); IF @v81 IS NOT NULL EXEC(@v82);
+
+-- batch
+ALTER TABLE dbo.CONSENTS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v83 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSUMER_APP_QUERYNAME_DAILY') AND type = 'PK');
+DECLARE @v84 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSUMER_APP_QUERYNAME_DAILY DROP CONSTRAINT ' + QUOTENAME(@v83); IF @v83 IS NOT NULL EXEC(@v84);
+
+-- batch
+DECLARE @v85 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.CONSUMER_APP_QUERYNAME_DAILY') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.CONSUMER_APP_QUERYNAME_DAILY'), 'tenant_id', 'ColumnId'));
+DECLARE @v86 NVARCHAR(MAX) = N'ALTER TABLE dbo.CONSUMER_APP_QUERYNAME_DAILY DROP CONSTRAINT ' + QUOTENAME(@v85); IF @v85 IS NOT NULL EXEC(@v86);
+
+-- batch
+ALTER TABLE dbo.CONSUMER_APP_QUERYNAME_DAILY DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.CONSUMER_APP_QUERYNAME_DAILY ADD CONSTRAINT PK_CONSUMER_APP_QUERYNAME_DAILY PRIMARY KEY (table_id, day, application, query_name);
+
+-- batch
+DECLARE @v87 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DATA_PRODUCT_VERSIONS') AND type = 'PK');
+DECLARE @v88 NVARCHAR(MAX) = N'ALTER TABLE dbo.DATA_PRODUCT_VERSIONS DROP CONSTRAINT ' + QUOTENAME(@v87); IF @v87 IS NOT NULL EXEC(@v88);
+
+-- batch
+DECLARE @v89 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DATA_PRODUCT_VERSIONS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.DATA_PRODUCT_VERSIONS'), 'tenant_id', 'ColumnId'));
+DECLARE @v90 NVARCHAR(MAX) = N'ALTER TABLE dbo.DATA_PRODUCT_VERSIONS DROP CONSTRAINT ' + QUOTENAME(@v89); IF @v89 IS NOT NULL EXEC(@v90);
+
+-- batch
+ALTER TABLE dbo.DATA_PRODUCT_VERSIONS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.DATA_PRODUCT_VERSIONS ADD CONSTRAINT PK_DATA_PRODUCT_VERSIONS PRIMARY KEY (product_id, version);
+
+-- batch
+DROP INDEX uq_data_products_tenant_id ON dbo.DATA_PRODUCTS;
+
+-- batch
+DECLARE @v91 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DATA_PRODUCTS') AND type = 'PK');
+DECLARE @v92 NVARCHAR(MAX) = N'ALTER TABLE dbo.DATA_PRODUCTS DROP CONSTRAINT ' + QUOTENAME(@v91); IF @v91 IS NOT NULL EXEC(@v92);
+
+-- batch
+DECLARE @v93 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DATA_PRODUCTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.DATA_PRODUCTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v94 NVARCHAR(MAX) = N'ALTER TABLE dbo.DATA_PRODUCTS DROP CONSTRAINT ' + QUOTENAME(@v93); IF @v93 IS NOT NULL EXEC(@v94);
+
+-- batch
+ALTER TABLE dbo.DATA_PRODUCTS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.DATA_PRODUCTS ADD CONSTRAINT PK_DATA_PRODUCTS PRIMARY KEY (product_schema, product_name);
+
+-- batch
+DROP INDEX idx_doc_links_source ON dbo.DOC_LINKS;
+
+-- batch
+DROP INDEX idx_doc_links_target ON dbo.DOC_LINKS;
+
+-- batch
+DROP INDEX ux_doc_links_source_target ON dbo.DOC_LINKS;
+
+-- batch
+DECLARE @v95 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DOC_LINKS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.DOC_LINKS'), 'tenant_id', 'ColumnId'));
+DECLARE @v96 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_LINKS DROP CONSTRAINT ' + QUOTENAME(@v95); IF @v95 IS NOT NULL EXEC(@v96);
+
+-- batch
+ALTER TABLE dbo.DOC_LINKS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v97 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DOC_LINKS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.DOC_LINKS'), 'doc_tenant_id', 'ColumnId'));
+DECLARE @v98 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_LINKS DROP CONSTRAINT ' + QUOTENAME(@v97); IF @v97 IS NOT NULL EXEC(@v98);
+
+-- batch
+ALTER TABLE dbo.DOC_LINKS DROP COLUMN doc_tenant_id;
+
+-- batch
+DECLARE @v99 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DOC_TENANT_DOCUMENTS') AND type = 'PK');
+DECLARE @v100 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_TENANT_DOCUMENTS DROP CONSTRAINT ' + QUOTENAME(@v99); IF @v99 IS NOT NULL EXEC(@v100);
+
+-- batch
+DECLARE @v101 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DOC_TENANT_DOCUMENTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.DOC_TENANT_DOCUMENTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v102 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_TENANT_DOCUMENTS DROP CONSTRAINT ' + QUOTENAME(@v101); IF @v101 IS NOT NULL EXEC(@v102);
+
+-- batch
+ALTER TABLE dbo.DOC_TENANT_DOCUMENTS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.DOC_TENANT_DOCUMENTS ADD CONSTRAINT PK_DOC_TENANT_DOCUMENTS PRIMARY KEY (app_id, category, doc_id);
+
+-- batch
+DECLARE @v103 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DOC_TENANT_USAGE') AND type = 'PK');
+DECLARE @v104 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_TENANT_USAGE DROP CONSTRAINT ' + QUOTENAME(@v103); IF @v103 IS NOT NULL EXEC(@v104);
+
+-- batch
+DECLARE @v105 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.DOC_TENANT_USAGE') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.DOC_TENANT_USAGE'), 'tenant_id', 'ColumnId'));
+DECLARE @v106 NVARCHAR(MAX) = N'ALTER TABLE dbo.DOC_TENANT_USAGE DROP CONSTRAINT ' + QUOTENAME(@v105); IF @v105 IS NOT NULL EXEC(@v106);
+
+-- batch
+ALTER TABLE dbo.DOC_TENANT_USAGE DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.DOC_TENANT_USAGE ADD id SMALLINT NOT NULL CONSTRAINT df_doc_tenant_usage_id DEFAULT 1 CONSTRAINT ck_doc_tenant_usage_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.DOC_TENANT_USAGE ADD CONSTRAINT PK_DOC_TENANT_USAGE PRIMARY KEY (id);
+
+-- batch
+DROP INDEX IX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_ROLE ON dbo.EXTERNAL_WORKFLOW_SYSTEMS;
+
+-- batch
+DROP INDEX UX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_CLIENT ON dbo.EXTERNAL_WORKFLOW_SYSTEMS;
+
+-- batch
+DECLARE @v107 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.EXTERNAL_WORKFLOW_SYSTEMS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.EXTERNAL_WORKFLOW_SYSTEMS'), 'tenant_id', 'ColumnId'));
+DECLARE @v108 NVARCHAR(MAX) = N'ALTER TABLE dbo.EXTERNAL_WORKFLOW_SYSTEMS DROP CONSTRAINT ' + QUOTENAME(@v107); IF @v107 IS NOT NULL EXEC(@v108);
+
+-- batch
+ALTER TABLE dbo.EXTERNAL_WORKFLOW_SYSTEMS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v109 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.FUNCTIONAL_RIGHT_MAPPINGS') AND type = 'PK');
+DECLARE @v110 NVARCHAR(MAX) = N'ALTER TABLE dbo.FUNCTIONAL_RIGHT_MAPPINGS DROP CONSTRAINT ' + QUOTENAME(@v109); IF @v109 IS NOT NULL EXEC(@v110);
+
+-- batch
+DECLARE @v111 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.FUNCTIONAL_RIGHT_MAPPINGS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.FUNCTIONAL_RIGHT_MAPPINGS'), 'tenant_id', 'ColumnId'));
+DECLARE @v112 NVARCHAR(MAX) = N'ALTER TABLE dbo.FUNCTIONAL_RIGHT_MAPPINGS DROP CONSTRAINT ' + QUOTENAME(@v111); IF @v111 IS NOT NULL EXEC(@v112);
+
+-- batch
+ALTER TABLE dbo.FUNCTIONAL_RIGHT_MAPPINGS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.FUNCTIONAL_RIGHT_MAPPINGS ADD CONSTRAINT PK_FUNCTIONAL_RIGHT_MAPPINGS PRIMARY KEY (realm_id, group_or_role, functional_right);
+
+-- batch
+DROP INDEX UX_GOLDEN_QUERIES_KEY ON dbo.GOLDEN_QUERIES;
+
+-- batch
+DECLARE @v113 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOLDEN_QUERIES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GOLDEN_QUERIES'), 'tenant_id', 'ColumnId'));
+DECLARE @v114 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOLDEN_QUERIES DROP CONSTRAINT ' + QUOTENAME(@v113); IF @v113 IS NOT NULL EXEC(@v114);
+
+-- batch
+ALTER TABLE dbo.GOLDEN_QUERIES DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY ON dbo.GOVERNANCE_DEPUTY_RELATIONS;
+
+-- batch
+DROP INDEX IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY_ALT ON dbo.GOVERNANCE_DEPUTY_RELATIONS;
+
+-- batch
+DROP INDEX IX_GOVERNANCE_DEPUTY_RELATIONS_PRINCIPAL ON dbo.GOVERNANCE_DEPUTY_RELATIONS;
+
+-- batch
+DROP INDEX UX_GOVERNANCE_DEPUTY_RELATIONS_EXTERNAL ON dbo.GOVERNANCE_DEPUTY_RELATIONS;
+
+-- batch
+DECLARE @v115 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_DEPUTY_RELATIONS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GOVERNANCE_DEPUTY_RELATIONS'), 'tenant_id', 'ColumnId'));
+DECLARE @v116 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_DEPUTY_RELATIONS DROP CONSTRAINT ' + QUOTENAME(@v115); IF @v115 IS NOT NULL EXEC(@v116);
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DEPUTY_RELATIONS DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX IX_GOVERNANCE_DOMAIN_TABLES_DOMAIN ON dbo.GOVERNANCE_DOMAIN_TABLES;
+
+-- batch
+DECLARE @v117 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_DOMAIN_TABLES') AND type = 'PK');
+DECLARE @v118 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_DOMAIN_TABLES DROP CONSTRAINT ' + QUOTENAME(@v117); IF @v117 IS NOT NULL EXEC(@v118);
+
+-- batch
+DECLARE @v119 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_DOMAIN_TABLES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GOVERNANCE_DOMAIN_TABLES'), 'tenant_id', 'ColumnId'));
+DECLARE @v120 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_DOMAIN_TABLES DROP CONSTRAINT ' + QUOTENAME(@v119); IF @v119 IS NOT NULL EXEC(@v120);
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DOMAIN_TABLES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DOMAIN_TABLES ADD CONSTRAINT PK_GOVERNANCE_DOMAIN_TABLES PRIMARY KEY (table_id);
+
+-- batch
+DROP INDEX UX_GOVERNANCE_DOMAINS_NAME ON dbo.GOVERNANCE_DOMAINS;
+
+-- batch
+DECLARE @v121 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_DOMAINS') AND type = 'PK');
+DECLARE @v122 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_DOMAINS DROP CONSTRAINT ' + QUOTENAME(@v121); IF @v121 IS NOT NULL EXEC(@v122);
+
+-- batch
+DECLARE @v123 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_DOMAINS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GOVERNANCE_DOMAINS'), 'tenant_id', 'ColumnId'));
+DECLARE @v124 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_DOMAINS DROP CONSTRAINT ' + QUOTENAME(@v123); IF @v123 IS NOT NULL EXEC(@v124);
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DOMAINS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DOMAINS ADD CONSTRAINT PK_GOVERNANCE_DOMAINS PRIMARY KEY (id);
+
+-- batch
+DECLARE @v125 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_EPOCHS') AND type = 'PK');
+DECLARE @v126 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_EPOCHS DROP CONSTRAINT ' + QUOTENAME(@v125); IF @v125 IS NOT NULL EXEC(@v126);
+
+-- batch
+DECLARE @v127 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_EPOCHS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GOVERNANCE_EPOCHS'), 'tenant_id', 'ColumnId'));
+DECLARE @v128 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_EPOCHS DROP CONSTRAINT ' + QUOTENAME(@v127); IF @v127 IS NOT NULL EXEC(@v128);
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_EPOCHS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_EPOCHS ADD id SMALLINT NOT NULL CONSTRAINT df_governance_epochs_id DEFAULT 1 CONSTRAINT ck_governance_epochs_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_EPOCHS ADD CONSTRAINT PK_GOVERNANCE_EPOCHS PRIMARY KEY (id);
+
+-- batch
+DROP INDEX IX_GOVERNANCE_MANIFEST_PROPOSALS_SCOPE ON dbo.GOVERNANCE_MANIFEST_PROPOSALS;
+
+-- batch
+DECLARE @v129 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GOVERNANCE_MANIFEST_PROPOSALS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GOVERNANCE_MANIFEST_PROPOSALS'), 'tenant_id', 'ColumnId'));
+DECLARE @v130 NVARCHAR(MAX) = N'ALTER TABLE dbo.GOVERNANCE_MANIFEST_PROPOSALS DROP CONSTRAINT ' + QUOTENAME(@v129); IF @v129 IS NOT NULL EXEC(@v130);
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_MANIFEST_PROPOSALS DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v131 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORD_HEADS') AND type = 'PK');
+DECLARE @v132 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORD_HEADS DROP CONSTRAINT ' + QUOTENAME(@v131); IF @v131 IS NOT NULL EXEC(@v132);
+
+-- batch
+DECLARE @v133 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORD_HEADS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GRANT_RECORD_HEADS'), 'tenant_id', 'ColumnId'));
+DECLARE @v134 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORD_HEADS DROP CONSTRAINT ' + QUOTENAME(@v133); IF @v133 IS NOT NULL EXEC(@v134);
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORD_HEADS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORD_HEADS ADD id SMALLINT NOT NULL CONSTRAINT df_grant_record_heads_id DEFAULT 1 CONSTRAINT ck_grant_record_heads_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORD_HEADS ADD CONSTRAINT pk_grant_record_heads PRIMARY KEY (id);
+
+-- batch
+DECLARE @v135 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORD_HEADS_ARCHIVE') AND type = 'PK');
+DECLARE @v136 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORD_HEADS_ARCHIVE DROP CONSTRAINT ' + QUOTENAME(@v135); IF @v135 IS NOT NULL EXEC(@v136);
+
+-- batch
+DECLARE @v137 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORD_HEADS_ARCHIVE') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GRANT_RECORD_HEADS_ARCHIVE'), 'tenant_id', 'ColumnId'));
+DECLARE @v138 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORD_HEADS_ARCHIVE DROP CONSTRAINT ' + QUOTENAME(@v137); IF @v137 IS NOT NULL EXEC(@v138);
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORD_HEADS_ARCHIVE DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORD_HEADS_ARCHIVE ADD CONSTRAINT PK_GRANT_RECORD_HEADS_ARCHIVE PRIMARY KEY (step);
+
+-- batch
+DROP INDEX ix_grant_records_consent ON dbo.GRANT_RECORDS;
+
+-- batch
+DECLARE @v139 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORDS') AND type = 'PK');
+DECLARE @v140 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORDS DROP CONSTRAINT ' + QUOTENAME(@v139); IF @v139 IS NOT NULL EXEC(@v140);
+
+-- batch
+DECLARE @v141 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.GRANT_RECORDS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.GRANT_RECORDS'), 'tenant_id', 'ColumnId'));
+DECLARE @v142 NVARCHAR(MAX) = N'ALTER TABLE dbo.GRANT_RECORDS DROP CONSTRAINT ' + QUOTENAME(@v141); IF @v141 IS NOT NULL EXEC(@v142);
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORDS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.GRANT_RECORDS ADD CONSTRAINT PK_GRANT_RECORDS PRIMARY KEY (seq);
+
+-- batch
+DROP INDEX IX_IDENTITY_GROUP_MEMBERS_USER ON dbo.IDENTITY_GROUP_MEMBERS;
+
+-- batch
+DECLARE @v143 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_GROUP_MEMBERS') AND type = 'PK');
+DECLARE @v144 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUP_MEMBERS DROP CONSTRAINT ' + QUOTENAME(@v143); IF @v143 IS NOT NULL EXEC(@v144);
+
+-- batch
+DECLARE @v145 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_GROUP_MEMBERS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.IDENTITY_GROUP_MEMBERS'), 'tenant_id', 'ColumnId'));
+DECLARE @v146 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUP_MEMBERS DROP CONSTRAINT ' + QUOTENAME(@v145); IF @v145 IS NOT NULL EXEC(@v146);
+
+-- batch
+ALTER TABLE dbo.IDENTITY_GROUP_MEMBERS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.IDENTITY_GROUP_MEMBERS ADD CONSTRAINT PK_IDENTITY_GROUP_MEMBERS PRIMARY KEY (realm_id, group_id, user_key);
+
+-- batch
+DROP INDEX ix_identity_group_nesting_child ON dbo.IDENTITY_GROUP_NESTING;
+
+-- batch
+DECLARE @v147 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_GROUP_NESTING') AND type = 'PK');
+DECLARE @v148 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUP_NESTING DROP CONSTRAINT ' + QUOTENAME(@v147); IF @v147 IS NOT NULL EXEC(@v148);
+
+-- batch
+DECLARE @v149 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_GROUP_NESTING') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.IDENTITY_GROUP_NESTING'), 'tenant_id', 'ColumnId'));
+DECLARE @v150 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUP_NESTING DROP CONSTRAINT ' + QUOTENAME(@v149); IF @v149 IS NOT NULL EXEC(@v150);
+
+-- batch
+ALTER TABLE dbo.IDENTITY_GROUP_NESTING DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.IDENTITY_GROUP_NESTING ADD CONSTRAINT pk_identity_group_nesting PRIMARY KEY NONCLUSTERED (realm_id, parent_group_id, child_group_id);
+
+-- batch
+DROP INDEX ix_identity_groups_tenant_realm_object_sid ON dbo.IDENTITY_GROUPS;
+
+-- batch
+DROP INDEX UX_IDENTITY_GROUPS_EXT ON dbo.IDENTITY_GROUPS;
+
+-- batch
+DECLARE @v151 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_GROUPS') AND type = 'PK');
+DECLARE @v152 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUPS DROP CONSTRAINT ' + QUOTENAME(@v151); IF @v151 IS NOT NULL EXEC(@v152);
+
+-- batch
+DECLARE @v153 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_GROUPS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.IDENTITY_GROUPS'), 'tenant_id', 'ColumnId'));
+DECLARE @v154 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_GROUPS DROP CONSTRAINT ' + QUOTENAME(@v153); IF @v153 IS NOT NULL EXEC(@v154);
+
+-- batch
+ALTER TABLE dbo.IDENTITY_GROUPS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.IDENTITY_GROUPS ADD CONSTRAINT PK_IDENTITY_GROUPS PRIMARY KEY (realm_id, group_id);
+
+-- batch
+DECLARE @v155 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_LOCKS') AND type = 'PK');
+DECLARE @v156 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_LOCKS DROP CONSTRAINT ' + QUOTENAME(@v155); IF @v155 IS NOT NULL EXEC(@v156);
+
+-- batch
+DECLARE @v157 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_LOCKS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.IDENTITY_LOCKS'), 'tenant_id', 'ColumnId'));
+DECLARE @v158 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_LOCKS DROP CONSTRAINT ' + QUOTENAME(@v157); IF @v157 IS NOT NULL EXEC(@v158);
+
+-- batch
+ALTER TABLE dbo.IDENTITY_LOCKS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.IDENTITY_LOCKS ADD CONSTRAINT PK_IDENTITY_LOCKS PRIMARY KEY (realm_id, user_key);
+
+-- batch
+DROP INDEX ix_identity_users_tenant_realm_entra_oid ON dbo.IDENTITY_USERS;
+
+-- batch
+DROP INDEX ix_identity_users_tenant_realm_immutable_id ON dbo.IDENTITY_USERS;
+
+-- batch
+DROP INDEX ix_identity_users_tenant_realm_object_sid ON dbo.IDENTITY_USERS;
+
+-- batch
+DROP INDEX ix_identity_users_tenant_realm_upn ON dbo.IDENTITY_USERS;
+
+-- batch
+DROP INDEX UX_IDENTITY_USERS_EXT ON dbo.IDENTITY_USERS;
+
+-- batch
+DECLARE @v159 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_USERS') AND type = 'PK');
+DECLARE @v160 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_USERS DROP CONSTRAINT ' + QUOTENAME(@v159); IF @v159 IS NOT NULL EXEC(@v160);
+
+-- batch
+DECLARE @v161 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.IDENTITY_USERS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.IDENTITY_USERS'), 'tenant_id', 'ColumnId'));
+DECLARE @v162 NVARCHAR(MAX) = N'ALTER TABLE dbo.IDENTITY_USERS DROP CONSTRAINT ' + QUOTENAME(@v161); IF @v161 IS NOT NULL EXEC(@v162);
+
+-- batch
+ALTER TABLE dbo.IDENTITY_USERS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.IDENTITY_USERS ADD CONSTRAINT PK_IDENTITY_USERS PRIMARY KEY (realm_id, user_key);
+
+-- batch
+DECLARE @v163 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.LINEAGE_GRAPH_STATE') AND type = 'PK');
+DECLARE @v164 NVARCHAR(MAX) = N'ALTER TABLE dbo.LINEAGE_GRAPH_STATE DROP CONSTRAINT ' + QUOTENAME(@v163); IF @v163 IS NOT NULL EXEC(@v164);
+
+-- batch
+DECLARE @v165 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.LINEAGE_GRAPH_STATE') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.LINEAGE_GRAPH_STATE'), 'tenant_key', 'ColumnId'));
+DECLARE @v166 NVARCHAR(MAX) = N'ALTER TABLE dbo.LINEAGE_GRAPH_STATE DROP CONSTRAINT ' + QUOTENAME(@v165); IF @v165 IS NOT NULL EXEC(@v166);
+
+-- batch
+ALTER TABLE dbo.LINEAGE_GRAPH_STATE DROP COLUMN tenant_key;
+
+-- batch
+ALTER TABLE dbo.LINEAGE_GRAPH_STATE ADD id SMALLINT NOT NULL CONSTRAINT df_lineage_graph_state_id DEFAULT 1 CONSTRAINT ck_lineage_graph_state_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.LINEAGE_GRAPH_STATE ADD CONSTRAINT PK_LINEAGE_GRAPH_STATE PRIMARY KEY (id);
+
+-- batch
+DECLARE @v167 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.LINEAGE_NODES') AND type = 'PK');
+DECLARE @v168 NVARCHAR(MAX) = N'ALTER TABLE dbo.LINEAGE_NODES DROP CONSTRAINT ' + QUOTENAME(@v167); IF @v167 IS NOT NULL EXEC(@v168);
+
+-- batch
+DECLARE @v169 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.LINEAGE_NODES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.LINEAGE_NODES'), 'tenant_key', 'ColumnId'));
+DECLARE @v170 NVARCHAR(MAX) = N'ALTER TABLE dbo.LINEAGE_NODES DROP CONSTRAINT ' + QUOTENAME(@v169); IF @v169 IS NOT NULL EXEC(@v170);
+
+-- batch
+ALTER TABLE dbo.LINEAGE_NODES DROP COLUMN tenant_key;
+
+-- batch
+DECLARE @v171 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.LINEAGE_NODES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.LINEAGE_NODES'), 'tenant_id', 'ColumnId'));
+DECLARE @v172 NVARCHAR(MAX) = N'ALTER TABLE dbo.LINEAGE_NODES DROP CONSTRAINT ' + QUOTENAME(@v171); IF @v171 IS NOT NULL EXEC(@v172);
+
+-- batch
+ALTER TABLE dbo.LINEAGE_NODES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.LINEAGE_NODES ADD CONSTRAINT PK_LINEAGE_NODES PRIMARY KEY NONCLUSTERED (node_id);
+
+-- batch
+DECLARE @v173 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.OBJECT_PROTECTION') AND type = 'PK');
+DECLARE @v174 NVARCHAR(MAX) = N'ALTER TABLE dbo.OBJECT_PROTECTION DROP CONSTRAINT ' + QUOTENAME(@v173); IF @v173 IS NOT NULL EXEC(@v174);
+
+-- batch
+DECLARE @v175 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.OBJECT_PROTECTION') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.OBJECT_PROTECTION'), 'tenant_id', 'ColumnId'));
+DECLARE @v176 NVARCHAR(MAX) = N'ALTER TABLE dbo.OBJECT_PROTECTION DROP CONSTRAINT ' + QUOTENAME(@v175); IF @v175 IS NOT NULL EXEC(@v176);
+
+-- batch
+ALTER TABLE dbo.OBJECT_PROTECTION DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.OBJECT_PROTECTION ADD CONSTRAINT PK_OBJECT_PROTECTION PRIMARY KEY NONCLUSTERED (table_id, column_name);
+
+-- batch
+DROP INDEX IX_PROCEDURE_DEFINITIONS_PRODUCT ON dbo.PROCEDURE_DEFINITIONS;
+
+-- batch
+DECLARE @v177 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.PROCEDURE_DEFINITIONS') AND type = 'PK');
+DECLARE @v178 NVARCHAR(MAX) = N'ALTER TABLE dbo.PROCEDURE_DEFINITIONS DROP CONSTRAINT ' + QUOTENAME(@v177); IF @v177 IS NOT NULL EXEC(@v178);
+
+-- batch
+DECLARE @v179 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.PROCEDURE_DEFINITIONS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.PROCEDURE_DEFINITIONS'), 'tenant_id', 'ColumnId'));
+DECLARE @v180 NVARCHAR(MAX) = N'ALTER TABLE dbo.PROCEDURE_DEFINITIONS DROP CONSTRAINT ' + QUOTENAME(@v179); IF @v179 IS NOT NULL EXEC(@v180);
+
+-- batch
+ALTER TABLE dbo.PROCEDURE_DEFINITIONS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.PROCEDURE_DEFINITIONS ADD CONSTRAINT PK_PROCEDURE_DEFINITIONS PRIMARY KEY (name);
+
+-- batch
+DECLARE @v181 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.PROFILE_ASSIGNMENT_ITEMS') AND type = 'PK');
+DECLARE @v182 NVARCHAR(MAX) = N'ALTER TABLE dbo.PROFILE_ASSIGNMENT_ITEMS DROP CONSTRAINT ' + QUOTENAME(@v181); IF @v181 IS NOT NULL EXEC(@v182);
+
+-- batch
+DECLARE @v183 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.PROFILE_ASSIGNMENT_ITEMS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.PROFILE_ASSIGNMENT_ITEMS'), 'tenant_id', 'ColumnId'));
+DECLARE @v184 NVARCHAR(MAX) = N'ALTER TABLE dbo.PROFILE_ASSIGNMENT_ITEMS DROP CONSTRAINT ' + QUOTENAME(@v183); IF @v183 IS NOT NULL EXEC(@v184);
+
+-- batch
+ALTER TABLE dbo.PROFILE_ASSIGNMENT_ITEMS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.PROFILE_ASSIGNMENT_ITEMS ADD CONSTRAINT PK_PROFILE_ASSIGNMENT_ITEMS PRIMARY KEY (request_id, item_no, owner_sid);
+
+-- batch
+DECLARE @v185 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.SCIM_REALM_SYNC_STATE') AND type = 'PK');
+DECLARE @v186 NVARCHAR(MAX) = N'ALTER TABLE dbo.SCIM_REALM_SYNC_STATE DROP CONSTRAINT ' + QUOTENAME(@v185); IF @v185 IS NOT NULL EXEC(@v186);
+
+-- batch
+DECLARE @v187 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.SCIM_REALM_SYNC_STATE') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.SCIM_REALM_SYNC_STATE'), 'tenant_id', 'ColumnId'));
+DECLARE @v188 NVARCHAR(MAX) = N'ALTER TABLE dbo.SCIM_REALM_SYNC_STATE DROP CONSTRAINT ' + QUOTENAME(@v187); IF @v187 IS NOT NULL EXEC(@v188);
+
+-- batch
+ALTER TABLE dbo.SCIM_REALM_SYNC_STATE DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.SCIM_REALM_SYNC_STATE ADD CONSTRAINT pk_scim_realm_sync_state PRIMARY KEY (realm_id);
+
+-- batch
+DECLARE @v189 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.SEMANTIC_MANIFESTS') AND type = 'PK');
+DECLARE @v190 NVARCHAR(MAX) = N'ALTER TABLE dbo.SEMANTIC_MANIFESTS DROP CONSTRAINT ' + QUOTENAME(@v189); IF @v189 IS NOT NULL EXEC(@v190);
+
+-- batch
+DECLARE @v191 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.SEMANTIC_MANIFESTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.SEMANTIC_MANIFESTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v192 NVARCHAR(MAX) = N'ALTER TABLE dbo.SEMANTIC_MANIFESTS DROP CONSTRAINT ' + QUOTENAME(@v191); IF @v191 IS NOT NULL EXEC(@v192);
+
+-- batch
+ALTER TABLE dbo.SEMANTIC_MANIFESTS DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.SEMANTIC_MANIFESTS ADD id SMALLINT NOT NULL CONSTRAINT df_semantic_manifests_id DEFAULT 1 CONSTRAINT ck_semantic_manifests_singleton CHECK (id = 1);
+
+-- batch
+ALTER TABLE dbo.SEMANTIC_MANIFESTS ADD CONSTRAINT pk_semantic_manifests PRIMARY KEY (id);
+
+-- batch
+DROP INDEX IX_TABLE_WRITE_POLICIES_TENANT_MODE ON dbo.TABLE_WRITE_POLICIES;
+
+-- batch
+DECLARE @v193 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.TABLE_WRITE_POLICIES') AND type = 'PK');
+DECLARE @v194 NVARCHAR(MAX) = N'ALTER TABLE dbo.TABLE_WRITE_POLICIES DROP CONSTRAINT ' + QUOTENAME(@v193); IF @v193 IS NOT NULL EXEC(@v194);
+
+-- batch
+DECLARE @v195 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.TABLE_WRITE_POLICIES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.TABLE_WRITE_POLICIES'), 'tenant_id', 'ColumnId'));
+DECLARE @v196 NVARCHAR(MAX) = N'ALTER TABLE dbo.TABLE_WRITE_POLICIES DROP CONSTRAINT ' + QUOTENAME(@v195); IF @v195 IS NOT NULL EXEC(@v196);
+
+-- batch
+ALTER TABLE dbo.TABLE_WRITE_POLICIES DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.TABLE_WRITE_POLICIES ADD CONSTRAINT PK_TABLE_WRITE_POLICIES PRIMARY KEY (table_id);
+
+-- batch
+DECLARE @v197 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.UC_DRIFT_REVERT_INTENTS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.UC_DRIFT_REVERT_INTENTS'), 'tenant_id', 'ColumnId'));
+DECLARE @v198 NVARCHAR(MAX) = N'ALTER TABLE dbo.UC_DRIFT_REVERT_INTENTS DROP CONSTRAINT ' + QUOTENAME(@v197); IF @v197 IS NOT NULL EXEC(@v198);
+
+-- batch
+ALTER TABLE dbo.UC_DRIFT_REVERT_INTENTS DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX IX_UC_GRANT_PROVISIONING_SOURCE ON dbo.UC_GRANT_PROVISIONING;
+
+-- batch
+DECLARE @v199 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.UC_GRANT_PROVISIONING') AND type = 'PK');
+DECLARE @v200 NVARCHAR(MAX) = N'ALTER TABLE dbo.UC_GRANT_PROVISIONING DROP CONSTRAINT ' + QUOTENAME(@v199); IF @v199 IS NOT NULL EXEC(@v200);
+
+-- batch
+DECLARE @v201 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.UC_GRANT_PROVISIONING') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.UC_GRANT_PROVISIONING'), 'tenant_id', 'ColumnId'));
+DECLARE @v202 NVARCHAR(MAX) = N'ALTER TABLE dbo.UC_GRANT_PROVISIONING DROP CONSTRAINT ' + QUOTENAME(@v201); IF @v201 IS NOT NULL EXEC(@v202);
+
+-- batch
+ALTER TABLE dbo.UC_GRANT_PROVISIONING DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.UC_GRANT_PROVISIONING ADD CONSTRAINT PK_UC_GRANT_PROVISIONING PRIMARY KEY (consent_id);
+
+-- batch
+DROP INDEX IX_USAGE_DAILY_TENANT_DAY ON dbo.USAGE_DAILY;
+
+-- batch
+DROP INDEX IX_USAGE_DAILY_TENANT_GROUP_SET_DAY ON dbo.USAGE_DAILY;
+
+-- batch
+DROP INDEX IX_USAGE_DAILY_TENANT_SOURCE_DAY ON dbo.USAGE_DAILY;
+
+-- batch
+DROP INDEX IX_USAGE_DAILY_TENANT_TABLE_DAY ON dbo.USAGE_DAILY;
+
+-- batch
+DROP INDEX IX_USAGE_DAILY_TENANT_USER_DAY ON dbo.USAGE_DAILY;
+
+-- batch
+DECLARE @v203 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_DAILY') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.USAGE_DAILY'), 'tenant_id', 'ColumnId'));
+DECLARE @v204 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_DAILY DROP CONSTRAINT ' + QUOTENAME(@v203); IF @v203 IS NOT NULL EXEC(@v204);
+
+-- batch
+ALTER TABLE dbo.USAGE_DAILY DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX IX_USAGE_GRANT_DAILY_TENANT_GRANT_DAY ON dbo.USAGE_GRANT_DAILY;
+
+-- batch
+DECLARE @v205 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_GRANT_DAILY') AND type = 'PK');
+DECLARE @v206 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_GRANT_DAILY DROP CONSTRAINT ' + QUOTENAME(@v205); IF @v205 IS NOT NULL EXEC(@v206);
+
+-- batch
+DECLARE @v207 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_GRANT_DAILY') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.USAGE_GRANT_DAILY'), 'tenant_id', 'ColumnId'));
+DECLARE @v208 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_GRANT_DAILY DROP CONSTRAINT ' + QUOTENAME(@v207); IF @v207 IS NOT NULL EXEC(@v208);
+
+-- batch
+ALTER TABLE dbo.USAGE_GRANT_DAILY DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.USAGE_GRANT_DAILY ADD CONSTRAINT PK_USAGE_GRANT_DAILY PRIMARY KEY (day, grant_id, data_source, table_id);
+
+-- batch
+DECLARE @v209 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_GRANT_REF') AND type = 'PK');
+DECLARE @v210 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_GRANT_REF DROP CONSTRAINT ' + QUOTENAME(@v209); IF @v209 IS NOT NULL EXEC(@v210);
+
+-- batch
+DECLARE @v211 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_GRANT_REF') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.USAGE_GRANT_REF'), 'tenant_id', 'ColumnId'));
+DECLARE @v212 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_GRANT_REF DROP CONSTRAINT ' + QUOTENAME(@v211); IF @v211 IS NOT NULL EXEC(@v212);
+
+-- batch
+ALTER TABLE dbo.USAGE_GRANT_REF DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.USAGE_GRANT_REF ADD CONSTRAINT PK_USAGE_GRANT_REF PRIMARY KEY (grant_id);
+
+-- batch
+DROP INDEX IX_USAGE_GROUP_SET_TENANT_SID ON dbo.USAGE_GROUP_SET;
+
+-- batch
+DECLARE @v213 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_GROUP_SET') AND type = 'PK');
+DECLARE @v214 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_GROUP_SET DROP CONSTRAINT ' + QUOTENAME(@v213); IF @v213 IS NOT NULL EXEC(@v214);
+
+-- batch
+DECLARE @v215 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_GROUP_SET') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.USAGE_GROUP_SET'), 'tenant_id', 'ColumnId'));
+DECLARE @v216 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_GROUP_SET DROP CONSTRAINT ' + QUOTENAME(@v215); IF @v215 IS NOT NULL EXEC(@v216);
+
+-- batch
+ALTER TABLE dbo.USAGE_GROUP_SET DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.USAGE_GROUP_SET ADD CONSTRAINT PK_USAGE_GROUP_SET PRIMARY KEY (group_set_id, group_sid);
+
+-- batch
+DECLARE @v217 sysname = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_TARIFF') AND type = 'PK');
+DECLARE @v218 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_TARIFF DROP CONSTRAINT ' + QUOTENAME(@v217); IF @v217 IS NOT NULL EXEC(@v218);
+
+-- batch
+DECLARE @v219 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.USAGE_TARIFF') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.USAGE_TARIFF'), 'tenant_id', 'ColumnId'));
+DECLARE @v220 NVARCHAR(MAX) = N'ALTER TABLE dbo.USAGE_TARIFF DROP CONSTRAINT ' + QUOTENAME(@v219); IF @v219 IS NOT NULL EXEC(@v220);
+
+-- batch
+ALTER TABLE dbo.USAGE_TARIFF DROP COLUMN tenant_id;
+
+-- batch
+ALTER TABLE dbo.USAGE_TARIFF ADD CONSTRAINT PK_USAGE_TARIFF PRIMARY KEY (data_source, version);
+
+-- batch
+DECLARE @v221 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.VIRTUAL_FILTER_ACCESS_PROFILES') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.VIRTUAL_FILTER_ACCESS_PROFILES'), 'tenant_id', 'ColumnId'));
+DECLARE @v222 NVARCHAR(MAX) = N'ALTER TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES DROP CONSTRAINT ' + QUOTENAME(@v221); IF @v221 IS NOT NULL EXEC(@v222);
+
+-- batch
+ALTER TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES DROP COLUMN tenant_id;
+
+-- batch
+DECLARE @v223 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.VIRTUAL_FILTERS') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.VIRTUAL_FILTERS'), 'tenant_id', 'ColumnId'));
+DECLARE @v224 NVARCHAR(MAX) = N'ALTER TABLE dbo.VIRTUAL_FILTERS DROP CONSTRAINT ' + QUOTENAME(@v223); IF @v223 IS NOT NULL EXEC(@v224);
+
+-- batch
+ALTER TABLE dbo.VIRTUAL_FILTERS DROP COLUMN tenant_id;
+
+-- batch
+DROP INDEX ix_webhook_outbox_owner ON dbo.WEBHOOK_OUTBOX;
+
+-- batch
+DECLARE @v225 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.WEBHOOK_OUTBOX') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.WEBHOOK_OUTBOX'), 'owner_tenant_id', 'ColumnId'));
+DECLARE @v226 NVARCHAR(MAX) = N'ALTER TABLE dbo.WEBHOOK_OUTBOX DROP CONSTRAINT ' + QUOTENAME(@v225); IF @v225 IS NOT NULL EXEC(@v226);
+
+-- batch
+ALTER TABLE dbo.WEBHOOK_OUTBOX DROP COLUMN owner_tenant_id;
+
+-- batch
+DECLARE @v227 sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.WEBHOOK_OUTBOX') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.WEBHOOK_OUTBOX'), 'event_tenant_id', 'ColumnId'));
+DECLARE @v228 NVARCHAR(MAX) = N'ALTER TABLE dbo.WEBHOOK_OUTBOX DROP CONSTRAINT ' + QUOTENAME(@v227); IF @v227 IS NOT NULL EXEC(@v228);
+
+-- batch
+ALTER TABLE dbo.WEBHOOK_OUTBOX DROP COLUMN event_tenant_id;
+
+-- batch
+CREATE INDEX ix_access_profile_assignment_decisions_assignment_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENT_DECISIONS (assignment_id, decided_at);
+
+-- batch
+CREATE INDEX ix_access_profile_assignments_status_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (status);
+
+-- batch
+CREATE INDEX ix_access_profile_assignments_subject_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (subject_type, subject_norm);
+
+-- batch
+CREATE UNIQUE INDEX ux_access_profile_assignments_id_v4 ON dbo.ACCESS_PROFILE_ASSIGNMENTS (assignment_id);
+
+-- batch
+CREATE UNIQUE INDEX ux_access_profile_items_ref_v4 ON dbo.ACCESS_PROFILE_ITEMS (profile_id, object_ref);
+
+-- batch
+CREATE INDEX ix_audit_target ON dbo.AUDIT_LOG_ENTRIES (target_table_lc, seq);
+
+-- batch
+CREATE INDEX ix_catalog_visibility_grants_container_v4 ON dbo.CATALOG_VISIBILITY_GRANTS (container_kind, container_id, is_revoked);
+
+-- batch
+CREATE INDEX ix_catalog_visibility_grants_grantee_v4 ON dbo.CATALOG_VISIBILITY_GRANTS (grantee_sid_norm, is_revoked);
+
+-- batch
+CREATE INDEX ix_cloudevent_subs ON dbo.CLOUDEVENT_SUBSCRIPTIONS (is_enabled);
+
+-- batch
+CREATE INDEX ix_consent_requests_bundle_v4 ON dbo.CONSENT_REQUESTS (bundle_id);
+
+-- batch
+CREATE INDEX ix_consent_requests_requester_status_v4 ON dbo.CONSENT_REQUESTS (requester_sid, status);
+
+-- batch
+CREATE INDEX ix_consent_requests_status_v4 ON dbo.CONSENT_REQUESTS (status);
+
+-- batch
+CREATE INDEX ix_consent_requests_updated ON dbo.CONSENT_REQUESTS (updated_at, id);
+
+-- batch
+CREATE UNIQUE INDEX ux_consent_requests_external_ref_v4 ON dbo.CONSENT_REQUESTS (external_system_id, external_reference) WHERE ([external_reference] IS NOT NULL);
+
+-- batch
+CREATE INDEX ix_consent_row_scopes_policy ON dbo.CONSENT_ROW_SCOPES (policy_name);
+
+-- batch
+CREATE INDEX ix_consents_grant_kind_v4 ON dbo.CONSENTS (grant_kind, is_revoked);
+
+-- batch
+CREATE INDEX ix_consents_pattern_v4 ON dbo.CONSENTS (data_source) WHERE ([object_pattern] IS NOT NULL);
+
+-- batch
+CREATE INDEX ix_consents_request_v4 ON dbo.CONSENTS (consent_request_id);
+
+-- batch
+CREATE INDEX ix_consents_grant_source ON dbo.CONSENTS (grant_source);
+
+-- batch
+CREATE INDEX ix_consents_grantee ON dbo.CONSENTS (grantee_sid_norm, is_revoked);
+
+-- batch
+CREATE INDEX ix_consents_table ON dbo.CONSENTS (table_id, is_revoked);
+
+-- batch
+CREATE UNIQUE INDEX ux_data_products_id ON dbo.DATA_PRODUCTS (id);
+
+-- batch
+CREATE INDEX ix_doc_links_source_v4 ON dbo.DOC_LINKS (source_kind, app_id, category, doc_id);
+
+-- batch
+CREATE INDEX ix_doc_links_target_v4 ON dbo.DOC_LINKS (target_domain, target_schema);
+
+-- batch
+CREATE UNIQUE INDEX ux_doc_links_source_target_v4 ON dbo.DOC_LINKS (link_digest);
+
+-- batch
+CREATE INDEX ix_external_workflow_systems_role ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (system_role, enabled);
+
+-- batch
+CREATE UNIQUE INDEX ux_external_workflow_systems_client ON dbo.EXTERNAL_WORKFLOW_SYSTEMS (client_id);
+
+-- batch
+CREATE UNIQUE INDEX ux_golden_queries_key_v4 ON dbo.GOLDEN_QUERIES (table_id, source, source_key);
+
+-- batch
+CREATE INDEX ix_governance_deputy_relations_deputy_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (deputy_lookup, valid_to);
+
+-- batch
+CREATE INDEX ix_governance_deputy_relations_deputy_alt_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (deputy_alt_lookup, valid_to);
+
+-- batch
+CREATE INDEX ix_governance_deputy_relations_principal_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (principal_lookup);
+
+-- batch
+CREATE UNIQUE INDEX ux_governance_deputy_relations_external_v4 ON dbo.GOVERNANCE_DEPUTY_RELATIONS (source, external_id);
+
+-- batch
+CREATE INDEX ix_governance_domain_tables_domain_v4 ON dbo.GOVERNANCE_DOMAIN_TABLES (domain_id);
+
+-- batch
+CREATE UNIQUE INDEX ux_governance_domains_name_v4 ON dbo.GOVERNANCE_DOMAINS (name);
+
+-- batch
+CREATE INDEX ix_governance_manifest_proposals_scope_v4 ON dbo.GOVERNANCE_MANIFEST_PROPOSALS (scope_name, status);
+
+-- batch
+CREATE INDEX ix_grant_records_consent_v4 ON dbo.GRANT_RECORDS (consent_id, record_type);
+
+-- batch
+CREATE INDEX ix_identity_group_members_user_v4 ON dbo.IDENTITY_GROUP_MEMBERS (realm_id, user_key);
+
+-- batch
+CREATE INDEX ix_identity_group_nesting_child_v4 ON dbo.IDENTITY_GROUP_NESTING (realm_id, child_group_id);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_groups_realm_object_sid ON dbo.IDENTITY_GROUPS (realm_id, object_sid) WHERE ([object_sid] IS NOT NULL);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_groups_ext_v4 ON dbo.IDENTITY_GROUPS (realm_id, external_id);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_users_realm_entra_oid ON dbo.IDENTITY_USERS (realm_id, entra_object_id) WHERE ([entra_object_id] IS NOT NULL);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_users_realm_immutable_id ON dbo.IDENTITY_USERS (realm_id, immutable_id) WHERE ([immutable_id] IS NOT NULL);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_users_realm_object_sid ON dbo.IDENTITY_USERS (realm_id, object_sid) WHERE ([object_sid] IS NOT NULL);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_users_realm_upn ON dbo.IDENTITY_USERS (realm_id, upn) WHERE ([upn] IS NOT NULL);
+
+-- batch
+CREATE UNIQUE INDEX ux_identity_users_ext_v4 ON dbo.IDENTITY_USERS (realm_id, external_id);
+
+-- batch
+CREATE INDEX ix_procedure_definitions_product_v4 ON dbo.PROCEDURE_DEFINITIONS (product_schema, product_name);
+
+-- batch
+CREATE INDEX ix_table_write_policies_mode ON dbo.TABLE_WRITE_POLICIES (mode);
+
+-- batch
+CREATE INDEX ix_uc_grant_provisioning_source_v4 ON dbo.UC_GRANT_PROVISIONING (data_source, state);
+
+-- batch
+CREATE INDEX ix_usage_daily_day ON dbo.USAGE_DAILY (day);
+
+-- batch
+CREATE INDEX ix_usage_daily_group_set_day ON dbo.USAGE_DAILY (group_set_id, day);
+
+-- batch
+CREATE INDEX ix_usage_daily_source_day ON dbo.USAGE_DAILY (data_source, day);
+
+-- batch
+CREATE INDEX ix_usage_daily_table_day ON dbo.USAGE_DAILY (table_id, day);
+
+-- batch
+CREATE INDEX ix_usage_daily_user_day ON dbo.USAGE_DAILY (user_key, day);
+
+-- batch
+CREATE INDEX ix_usage_grant_daily_grant_day ON dbo.USAGE_GRANT_DAILY (grant_id, day);
+
+-- batch
+CREATE INDEX ix_usage_group_set_sid ON dbo.USAGE_GROUP_SET (group_sid);
+
+-- batch
+CREATE INDEX ix_webhook_outbox_owner_v4 ON dbo.WEBHOOK_OUTBOX (state);
+
+-- batch
+ALTER TABLE dbo.CALLER_ATTRIBUTE_SERVICE_SETS ADD CONSTRAINT uq_caller_attribute_service_sets UNIQUE (application_id, attribute_name);
+
+-- batch
+ALTER TABLE dbo.CALLER_ATTRIBUTES ADD CONSTRAINT ux_caller_attributes_name UNIQUE (name);
+
+-- batch
+ALTER TABLE dbo.VIRTUAL_FILTER_ACCESS_PROFILES ADD CONSTRAINT ux_virtual_filter_access_profiles_name UNIQUE (name);
+
+-- batch
+ALTER TABLE dbo.VIRTUAL_FILTERS ADD CONSTRAINT ux_virtual_filters_name UNIQUE (name);
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ASSIGNMENTS ADD CONSTRAINT FK_ACCESS_PROFILE_ASSIGNMENTS_PROFILE FOREIGN KEY (profile_id) REFERENCES dbo.ACCESS_PROFILES (profile_id) ON DELETE CASCADE;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_CLASSIFICATION_ACCESS ADD CONSTRAINT FK_ACCESS_PROFILE_CLASSIFICATION_ACCESS_PROFILE FOREIGN KEY (profile_id) REFERENCES dbo.ACCESS_PROFILES (profile_id) ON DELETE CASCADE;
+
+-- batch
+ALTER TABLE dbo.ACCESS_PROFILE_ITEMS ADD CONSTRAINT FK_ACCESS_PROFILE_ITEMS_PROFILE FOREIGN KEY (profile_id) REFERENCES dbo.ACCESS_PROFILES (profile_id) ON DELETE CASCADE;
+
+-- batch
+ALTER TABLE dbo.GOVERNANCE_DOMAIN_TABLES ADD CONSTRAINT FK_GOVERNANCE_DOMAIN_TABLES_DOMAIN FOREIGN KEY (domain_id) REFERENCES dbo.GOVERNANCE_DOMAINS (id);

@@ -11,7 +11,6 @@ public interface IGatewayEvent
     string EventId { get; }
     string EventType { get; }
     DateTimeOffset Timestamp { get; }
-    string? TenantId { get; }
     string? CorrelationId { get; }
 }
 
@@ -26,7 +25,6 @@ public sealed record GatewayCloudEvent(
     string? Subject,
     string? DataContentType,
     object? Data,
-    string? TenantId = null,
     string? CorrelationId = null
 );
 
@@ -41,7 +39,6 @@ public sealed record AccessPlanCreatedEvent(
     string RequesterSid,
     int GrantCount,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -55,7 +52,6 @@ public sealed record AccessPlanAppliedEvent(
     string ApproverSid,
     int AppliedGrantCount,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -70,7 +66,6 @@ public sealed record ConsentDecidedEvent(
     string Decision, // "APPROVED" | "DENIED" | "REVOKED"
     string DecidedBySid,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -89,7 +84,6 @@ public sealed record DatasetStateChangedEvent(
     string ChangedBySid,
     string? Reason,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -101,7 +95,6 @@ public sealed record SchemaDriftDetectedEvent(
     string DatasetId,
     string DriftSummary,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -119,7 +112,6 @@ public sealed record PolicyDeniedEvent(
     string Resource,
     string Reason,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null,
     string ReasonCode = PolicyDeniedEvent.DefaultReasonCode,
     string? PolicyId = null
@@ -142,7 +134,6 @@ public sealed record SecurityAlertEvent(
     string? SourceIp,
     string? UserSid,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -161,7 +152,6 @@ public sealed record DocumentDepositedEvent(
     string Title,
     string RelativePath,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {
@@ -179,7 +169,6 @@ public sealed record QueryExecutedEvent(
     bool WasMasked,
     string? UserSid,
     DateTimeOffset Timestamp,
-    string? TenantId = null,
     string? CorrelationId = null
 ) : IGatewayEvent
 {

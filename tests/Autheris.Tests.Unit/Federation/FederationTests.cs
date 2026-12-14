@@ -37,7 +37,6 @@ public sealed class FederationTests
                 EnableZeroTrustContextForwarding = true,
                 SigningKey = "test-federation-signing-key-32bytes!!",
                 SubjectHeaderName = "X-Gateway-Subject",
-                TenantHeaderName = "X-Tenant-ID",
                 RolesHeaderName = "X-Gateway-Roles"
             }
         });
@@ -52,13 +51,12 @@ public sealed class FederationTests
             new Claim(ClaimTypes.Role, "Auditor")
         ], "TestAuth"));
 
-        await service.ApplySecurityHeadersAsync(request, "FinanceSubgraph", principal, "tenant-alpha");
+        await service.ApplySecurityHeadersAsync(request, "FinanceSubgraph", principal);
 
         request.Headers.Contains("X-Gateway-Subject").ShouldBeTrue();
         request.Headers.GetValues("X-Gateway-Subject").ShouldContain("S-1-5-21-USER-123");
 
-        request.Headers.Contains("X-Tenant-ID").ShouldBeTrue();
-        request.Headers.GetValues("X-Tenant-ID").ShouldContain("tenant-alpha");
+        request.Headers.Contains("X-Tenant-ID").ShouldBeFalse();
 
         request.Headers.Contains("X-Gateway-Roles").ShouldBeTrue();
         var rolesVal = string.Join(",", request.Headers.GetValues("X-Gateway-Roles"));
@@ -81,7 +79,7 @@ public sealed class FederationTests
 
         await Should.ThrowAsync<SecurityException>(async () =>
         {
-            await service.ApplySecurityHeadersAsync(request, "LocalExploit", null, null);
+            await service.ApplySecurityHeadersAsync(request, "LocalExploit", null);
         });
     }
 
@@ -149,7 +147,7 @@ public sealed class FederationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public Task SubgraphResultMasker_masks_classified_field_for_ClusterAdmin() => AssertAdminRoleIsMaskedLikeConsumerAsync("ClusterAdmin");
+    public Task SubgraphResultMasker_masks_classified_field_for_GatewayAdmin() => AssertAdminRoleIsMaskedLikeConsumerAsync("GatewayAdmin");
 
     [Fact]
     [Trait("Category", "Security")]
@@ -186,7 +184,6 @@ public sealed class FederationTests
         var httpContext = new DefaultHttpContext();
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-TEST")], "Bearer"));
         httpContext.User = principal;
-        httpContext.Items["TenantId"] = "tenant-xyz";
         httpContext.Request.Headers["Authorization"] = "Bearer test-jwt-token-123";
         httpContextAccessor.HttpContext.Returns(httpContext);
 
@@ -218,7 +215,6 @@ public sealed class FederationTests
             Arg.Any<HttpRequestMessage>(),
             "InventorySubgraph",
             principal,
-            "tenant-xyz",
             Arg.Any<CancellationToken>());
 
         innerHandler.LastRequest.ShouldNotBeNull();

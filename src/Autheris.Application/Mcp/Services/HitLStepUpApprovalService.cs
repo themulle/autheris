@@ -101,7 +101,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
     {
         var approvalId = ticket.ApprovalId ?? string.Empty;
         var toolName = ticket.ToolName ?? string.Empty;
-        var tenantId = ticket.TenantId ?? string.Empty;
         var requesterSid = ticket.RequesterSid ?? string.Empty;
         var targetTable = ticket.TargetTable.ToString();
         var status = ticket.Status.ToString();
@@ -110,7 +109,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         var justification = ticket.Justification ?? string.Empty;
         var payload = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"hitl-ticket-v2:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{tenantId.Length}:{tenantId}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
+            $"hitl-ticket-v3:{approvalId.Length}:{approvalId}:{toolName.Length}:{toolName}:{requesterSid.Length}:{requesterSid}:{targetTable.Length}:{targetTable}:{status.Length}:{status}:{approverSid.Length}:{approverSid}:{hasJustification}:{justification.Length}:{justification}:{ticket.CreatedAt.ToUnixTimeSeconds()}:{ticket.ExpiresAt.ToUnixTimeSeconds()}");
         using var hmac = new System.Security.Cryptography.HMACSHA256(key);
         var hash = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload));
         return Convert.ToHexString(hash);
@@ -187,7 +186,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
 
     public async Task<HitLApprovalResult> RequestStepUpApprovalAsync(
         string toolName,
-        string tenantId,
         string requesterSid,
         TableIdentifier targetTable,
         string? justification = null,
@@ -203,7 +201,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         var ticket = new HitLApprovalTicket(
             ApprovalId: approvalId,
             ToolName: toolName,
-            TenantId: tenantId,
             RequesterSid: requesterSid,
             TargetTable: targetTable,
             Justification: justification,
@@ -386,7 +383,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         if (string.IsNullOrWhiteSpace(approver.ApproverSid))
             throw new ArgumentException("Approver SID cannot be null or whitespace.", nameof(approver));
 
-        var entry = await GetEntryForApproverAsync(approvalId, approver, ct).ConfigureAwait(false);
+        var entry = await GetEntryAsync(approvalId, ct).ConfigureAwait(false);
         if (entry == null)
         {
             return NotFoundResult(approvalId);
@@ -551,7 +548,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         if (string.IsNullOrWhiteSpace(approver.ApproverSid))
             throw new ArgumentException("Approver SID cannot be null or whitespace.", nameof(approver));
 
-        var entry = await GetEntryForApproverAsync(approvalId, approver, ct).ConfigureAwait(false);
+        var entry = await GetEntryAsync(approvalId, ct).ConfigureAwait(false);
         if (entry == null)
         {
             return NotFoundResult(approvalId);
@@ -670,10 +667,8 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         }
     }
 
-    /// <summary>
-    /// SEC C-05: Tickets of foreign tenants are reported as "not found" (no existence oracle) unless the approver is a cross-tenant admin.
-    /// </summary>
-    private async Task<TicketEntry?> GetEntryForApproverAsync(string approvalId, HitLApproverContext approver, CancellationToken ct)
+    /// <summary>The ticket, also from the cluster state when it is not held locally; an unknown or unverified ticket is <c>null</c>.</summary>
+    private async Task<TicketEntry?> GetEntryAsync(string approvalId, CancellationToken ct)
     {
         PurgeStaleTickets(_timeProvider.GetUtcNow());
 
@@ -710,18 +705,6 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
             return null;
         }
 
-        if (!approver.IsCrossTenantAdmin &&
-            (string.IsNullOrWhiteSpace(approver.TenantId) ||
-             !string.Equals(entry.Ticket.TenantId, approver.TenantId, StringComparison.OrdinalIgnoreCase)))
-        {
-            var safeApproverSidForLog = (approver.ApproverSid ?? string.Empty).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-            var safeTenantForLog = (approver.TenantId ?? "none").Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-            var safeBlockedApprovalId = approvalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-            _logger.LogWarning("Cross-tenant HitL decision blocked: approver '{ApproverSid}' (tenant '{ApproverTenant}') attempted to act on ticket '{ApprovalId}' of another tenant.",
-                safeApproverSidForLog, safeTenantForLog, safeBlockedApprovalId);
-            return null;
-        }
-
         return entry;
     }
 
@@ -754,7 +737,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
     {
         return new HitLApprovalResult(
             false,
-            new HitLApprovalTicket(approvalId, "Unknown", "Unknown", "Unknown", TableIdentifier.Parse("public.unknown"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HitLApprovalStatus.Rejected),
+            new HitLApprovalTicket(approvalId, "Unknown", "Unknown", TableIdentifier.Parse("public.unknown"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HitLApprovalStatus.Rejected),
             "Approval ticket not found.",
             HitLDecisionOutcome.NotFound
         );
@@ -799,7 +782,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
         return null;
     }
 
-    public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null)
+    public IReadOnlyList<HitLApprovalTicket> GetPendingTickets()
     {
         var now = _timeProvider.GetUtcNow();
         PurgeStaleTickets(now);
@@ -814,8 +797,7 @@ public sealed partial class HitLStepUpApprovalService : IHitLStepUpApprovalServi
                 ticket = entry.Ticket;
             }
 
-            if (ticket.Status == HitLApprovalStatus.Pending &&
-                (string.IsNullOrWhiteSpace(tenantId) || string.Equals(ticket.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)))
+            if (ticket.Status == HitLApprovalStatus.Pending)
             {
                 result.Add(ticket);
             }

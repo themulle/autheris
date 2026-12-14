@@ -25,11 +25,11 @@ public sealed class ObserverEndpointSecurityTests
     private static async Task<(ConsentApiTestHarness Harness, ConsentRequest Routed, System.Guid InternalId)> SeedAsync()
     {
         var harness = ConsentApiTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", ObserverClient, enabled: true, ExternalWorkflowSystemRole.Observer);
+        harness.RegisterExternalSystem(ObserverClient, enabled: true, ExternalWorkflowSystemRole.Observer);
 
         // One request routed to the registered workflow system and one internal request submitted by a person.
-        var routed = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-observer-1");
-        var user = ConsentApiTestHarness.BuildUserPrincipal("tenant-a", "S-1-5-21-USER-1", "Developer");
+        var routed = harness.SeedExternalRequest(harness.RegisteredSystemId, "ext-observer-1");
+        var user = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-USER-1", "Developer");
         var created = await harness.CreateRequestAsync(
             user, new CreateConsentRequestBody("pg", "public", "orders", Justification: "Quarterly revenue report", DurationDays: 7));
         created.StatusCode.ShouldBe(StatusCodes.Status201Created);
@@ -37,7 +37,7 @@ public sealed class ObserverEndpointSecurityTests
     }
 
     private static System.Security.Claims.ClaimsPrincipal Observer(params string[] roles) =>
-        ConsentApiTestHarness.BuildAppPrincipal("tenant-a", ObserverClient, roles);
+        ConsentApiTestHarness.BuildAppPrincipal(ObserverClient, roles);
 
     [Fact]
     public async Task Authorized_observer_lists_and_reads_every_request_of_its_tenant()
@@ -61,7 +61,7 @@ public sealed class ObserverEndpointSecurityTests
     {
         var (harness, routed, internalId) = await SeedAsync();
         await using var _ = harness;
-        harness.Store.AddEvent("tenant-a", 1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
+        harness.Store.AddEvent(1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
         var observer = Observer(ExternalApiPermissions.ConsentRead);
 
         var list = await harness.ListRequestsAsync(observer);
@@ -81,9 +81,9 @@ public sealed class ObserverEndpointSecurityTests
         // Issue #1284: the feed is for registered external systems only; a person saw every event of the tenant.
         var (harness, _, internalId) = await SeedAsync();
         await using var __ = harness;
-        harness.Store.AddEvent("tenant-a", 1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
+        harness.Store.AddEvent(1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
 
-        var other = ConsentApiTestHarness.BuildUserPrincipal("tenant-a", "S-1-5-21-USER-2", role);
+        var other = ConsentApiTestHarness.BuildUserPrincipal("S-1-5-21-USER-2", role);
         var feed = await harness.GetEventsAsync(other);
 
         feed.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
@@ -95,9 +95,9 @@ public sealed class ObserverEndpointSecurityTests
     {
         var (harness, _, internalId) = await SeedAsync();
         await using var __ = harness;
-        harness.Store.AddEvent("tenant-a", 1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
+        harness.Store.AddEvent(1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
 
-        var feed = await harness.GetEventsAsync(ConsentApiTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-USER-2", "access_as_user"));
+        var feed = await harness.GetEventsAsync(ConsentApiTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-USER-2", "access_as_user"));
 
         feed.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
         feed.Body.ShouldNotContain(internalId.ToString("D"));
@@ -109,9 +109,9 @@ public sealed class ObserverEndpointSecurityTests
         // The app registration of an observer can also serve person sign-in: its delegated tokens carry the same azp.
         var (harness, _, internalId) = await SeedAsync();
         await using var __ = harness;
-        harness.Store.AddEvent("tenant-a", 1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
+        harness.Store.AddEvent(1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
         var person = ConsentApiTestHarness.BuildDelegatedUserPrincipal(
-            "tenant-a", "S-1-5-21-USER-2", "access_as_user", $"{ExternalApiPermissions.ConsentRead} {ExternalApiPermissions.ConsentObserve}");
+"S-1-5-21-USER-2", "access_as_user", $"{ExternalApiPermissions.ConsentRead} {ExternalApiPermissions.ConsentObserve}");
         ((System.Security.Claims.ClaimsIdentity)person.Identity!).AddClaim(new System.Security.Claims.Claim("azp", ObserverClient));
 
         var feed = await harness.GetEventsAsync(person);
@@ -125,7 +125,7 @@ public sealed class ObserverEndpointSecurityTests
     {
         var (harness, _, internalId) = await SeedAsync();
         await using var __ = harness;
-        harness.Store.AddEvent("tenant-a", 1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
+        harness.Store.AddEvent(1, ConsentEventTypes.RequestCreated, internalId.ToString("D"), "{}", ConsentApiTestHarness.FixedNow);
 
         var feed = await harness.GetEventsAsync(Observer(ExternalApiPermissions.ConsentRead, ExternalApiPermissions.ConsentObserve));
         feed.StatusCode.ShouldBe(StatusCodes.Status200OK);
@@ -149,9 +149,9 @@ public sealed class ObserverEndpointSecurityTests
     public async Task Observer_never_revokes_even_with_the_revoke_role()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", ObserverClient, enabled: true, ExternalWorkflowSystemRole.Observer);
-        var req = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-observer-revoke");
-        var decideClient = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
+        harness.RegisterExternalSystem(ObserverClient, enabled: true, ExternalWorkflowSystemRole.Observer);
+        var req = harness.SeedExternalRequest(harness.RegisteredSystemId, "ext-observer-revoke");
+        var decideClient = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.ConsentDecide);
         var decided = await harness.DecideAsync(decideClient, req.Id, "APPROVE", "idem-observer-grant", "\"r1\"", approverSid: "S-1-5-21-APPR-1");
         decided.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var grantId = decided.ReadJson().GetProperty("activatedGrant").GetProperty("id").GetGuid();
@@ -169,7 +169,7 @@ public sealed class ObserverEndpointSecurityTests
         var (harness, routed, internalId) = await SeedAsync();
         await using var _ = harness;
         var workflow = ConsentApiTestHarness.BuildAppPrincipal(
-            "tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentRead, ExternalApiPermissions.ConsentObserve);
+harness.RegisteredClientId, ExternalApiPermissions.ConsentRead, ExternalApiPermissions.ConsentObserve);
 
         var ids = (await harness.ListRequestsAsync(workflow)).ReadJson().GetProperty("items").EnumerateArray()
             .Select(i => i.GetProperty("id").GetGuid()).ToList();
@@ -181,8 +181,8 @@ public sealed class ObserverEndpointSecurityTests
     public async Task Disabled_observer_reads_nothing()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", ObserverClient, enabled: false, ExternalWorkflowSystemRole.Observer);
-        var routed = harness.SeedExternalRequest("tenant-a", harness.RegisteredSystemId, "ext-observer-off");
+        harness.RegisterExternalSystem(ObserverClient, enabled: false, ExternalWorkflowSystemRole.Observer);
+        var routed = harness.SeedExternalRequest(harness.RegisteredSystemId, "ext-observer-off");
         var observer = Observer(ExternalApiPermissions.ConsentRead, ExternalApiPermissions.ConsentObserve);
 
         (await harness.ListRequestsAsync(observer)).ReadJson().GetProperty("items").GetArrayLength().ShouldBe(0);

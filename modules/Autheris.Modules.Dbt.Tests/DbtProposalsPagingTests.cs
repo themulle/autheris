@@ -29,7 +29,6 @@ using Xunit;
 /// </summary>
 public sealed class DbtProposalsPagingTests
 {
-    private const string Tenant = "tenant-a";
     private const string CallerSid = "S-1-5-21-700-1001";
 
     private static readonly ListCursorCodec Codec = new(
@@ -50,15 +49,14 @@ public sealed class DbtProposalsPagingTests
     private static DefaultHttpContext Ctx(string role, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, CallerSid), new("tenant_id", Tenant), new(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, CallerSid), new(ClaimTypes.Role, role) };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant)) with
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         context.Request.Query = new QueryCollection(query.ToDictionary(static q => q.Name, static q => new StringValues(q.Value)));
         context.Response.Body = new MemoryStream();
         return context;
@@ -90,7 +88,7 @@ public sealed class DbtProposalsPagingTests
     {
         Seed(3, 0);
 
-        (await ListAsync(Ctx("ClusterAdmin"))).Status.ShouldBe(StatusCodes.Status200OK);
+        (await ListAsync(Ctx("GatewayAdmin"))).Status.ShouldBe(StatusCodes.Status200OK);
 
         await _service.Received(1).GetPendingProposalsAsync(
             Arg.Any<TableIdentifier?>(), Autheris.Modules.Abstractions.ModuleListPage.RowCeiling + 1, Arg.Any<CancellationToken>());
@@ -101,13 +99,13 @@ public sealed class DbtProposalsPagingTests
     {
         Seed(5, 0);
 
-        var first = await ListAsync(Ctx("ClusterAdmin", ("limit", "2")));
+        var first = await ListAsync(Ctx("GatewayAdmin", ("limit", "2")));
         first.Status.ShouldBe(StatusCodes.Status200OK, first.Body);
         var cursor = NextCursor(first.Body).ShouldNotBeNull();
-        var second = await ListAsync(Ctx("ClusterAdmin", ("limit", "2"), ("cursor", cursor)));
+        var second = await ListAsync(Ctx("GatewayAdmin", ("limit", "2"), ("cursor", cursor)));
         Ids(second.Body).Intersect(Ids(first.Body)).ShouldBeEmpty();
 
-        var last = await ListAsync(Ctx("ClusterAdmin", ("limit", "2"), ("cursor", NextCursor(second.Body)!)));
+        var last = await ListAsync(Ctx("GatewayAdmin", ("limit", "2"), ("cursor", NextCursor(second.Body)!)));
         Ids(last.Body).Count.ShouldBe(1);
         NextCursor(last.Body).ShouldBeNull();
     }
@@ -132,10 +130,10 @@ public sealed class DbtProposalsPagingTests
         Seed(5, 3);
 
         // the count follows the same table filter that produces the items
-        var filtered = await ListAsync(Ctx("ClusterAdmin", ("limit", "2"), ("database", "sales"), ("schema", "dbo"), ("table", "customers")));
+        var filtered = await ListAsync(Ctx("GatewayAdmin", ("limit", "2"), ("database", "sales"), ("schema", "dbo"), ("table", "customers")));
 
         JsonDocument.Parse(filtered.Body).RootElement.GetProperty("totalCount").GetInt32().ShouldBe(3);
-        var all = await ListAsync(Ctx("ClusterAdmin", ("limit", "2")));
+        var all = await ListAsync(Ctx("GatewayAdmin", ("limit", "2")));
         JsonDocument.Parse(all.Body).RootElement.GetProperty("totalCount").GetInt32().ShouldBe(8);
     }
 
@@ -144,10 +142,10 @@ public sealed class DbtProposalsPagingTests
     public async Task Cursor_Replay_Across_Routes_Rejected()
     {
         Seed(5, 3);
-        var cursor = NextCursor((await ListAsync(Ctx("ClusterAdmin", ("limit", "2")))).Body)!;
+        var cursor = NextCursor((await ListAsync(Ctx("GatewayAdmin", ("limit", "2")))).Body)!;
 
         // another filter and another caller bind a different cursor
-        var otherFilter = await ListAsync(Ctx("ClusterAdmin", ("limit", "2"), ("cursor", cursor), ("database", "sales"), ("schema", "dbo"), ("table", "customers")));
+        var otherFilter = await ListAsync(Ctx("GatewayAdmin", ("limit", "2"), ("cursor", cursor), ("database", "sales"), ("schema", "dbo"), ("table", "customers")));
 
         otherFilter.Status.ShouldBe(StatusCodes.Status400BadRequest);
         otherFilter.Body.ShouldContain("INVALID_CURSOR");
@@ -163,7 +161,7 @@ public sealed class DbtProposalsPagingTests
     {
         Seed(2, 0);
 
-        var reply = await ListAsync(Ctx("ClusterAdmin", (name, "7")));
+        var reply = await ListAsync(Ctx("GatewayAdmin", (name, "7")));
 
         reply.Status.ShouldBe(StatusCodes.Status400BadRequest);
         reply.Body.ShouldContain("INVALID_QUERY");
@@ -175,7 +173,7 @@ public sealed class DbtProposalsPagingTests
     {
         Seed(10_001, 0);
 
-        var reply = await ListAsync(Ctx("ClusterAdmin", ("limit", "2")));
+        var reply = await ListAsync(Ctx("GatewayAdmin", ("limit", "2")));
 
         reply.Status.ShouldBe(StatusCodes.Status400BadRequest);
         reply.Body.ShouldContain("INVALID_QUERY");

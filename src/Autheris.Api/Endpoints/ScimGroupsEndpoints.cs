@@ -35,10 +35,8 @@ public static class ScimGroupsEndpoints
             {
                 return rejected;
             }
-
-            var tenantId = httpContext.User.GetTenantId();
             var result = await scimService.ListGroupsAsync(
-                tenantId, realmId, startIndex ?? 1, count ?? 100, filter, ct).ConfigureAwait(false);
+realmId, startIndex ?? 1, count ?? 100, filter, ct).ConfigureAwait(false);
             return Results.Ok(result);
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -49,8 +47,7 @@ public static class ScimGroupsEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
-            var grp = await scimService.GetGroupAsync(tenantId, realmId, id, ct).ConfigureAwait(false);
+            var grp = await scimService.GetGroupAsync(realmId, id, ct).ConfigureAwait(false);
             return grp != null ? Results.Ok(grp) : Results.NotFound();
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -61,10 +58,9 @@ public static class ScimGroupsEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var created = await scimService.CreateGroupAsync(tenantId, realmId, groupModel, ct).ConfigureAwait(false);
+                var created = await scimService.CreateGroupAsync(realmId, groupModel, ct).ConfigureAwait(false);
                 return Results.Created($"/scim/v2/{realmId}/Groups/{created.GroupId}", created);
             }
             catch (ScimTooManyException)
@@ -89,10 +85,9 @@ public static class ScimGroupsEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var updated = await scimService.UpdateGroupAsync(tenantId, realmId, id, groupModel, ct).ConfigureAwait(false);
+                var updated = await scimService.UpdateGroupAsync(realmId, id, groupModel, ct).ConfigureAwait(false);
                 return updated != null ? Results.Ok(updated) : Results.NotFound();
             }
             catch (ScimTooManyException)
@@ -121,10 +116,9 @@ public static class ScimGroupsEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var patched = await scimService.PatchGroupAsync(tenantId, realmId, id, patch, ct).ConfigureAwait(false);
+                var patched = await scimService.PatchGroupAsync(realmId, id, patch, ct).ConfigureAwait(false);
                 return patched != null ? Results.Ok(patched) : Results.NotFound();
             }
             catch (ScimTooManyException)
@@ -152,8 +146,7 @@ public static class ScimGroupsEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
-            var deleted = await scimService.DeleteGroupAsync(tenantId, realmId, id, ct).ConfigureAwait(false);
+            var deleted = await scimService.DeleteGroupAsync(realmId, id, ct).ConfigureAwait(false);
             return deleted ? Results.NoContent() : Results.NotFound();
         }).WithAudit(AuditLevel.Full, AuditEventTypes.ScimGroupDeleted);
 

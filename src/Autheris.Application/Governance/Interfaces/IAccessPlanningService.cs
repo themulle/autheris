@@ -17,7 +17,6 @@ public interface IAccessPlanningService
     Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        string? tenantId = null,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default);
 
@@ -36,7 +35,6 @@ public interface IAccessPlanningService
     Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        TenantId tenantId,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default);
 
@@ -50,12 +48,11 @@ public interface IAccessPlanningService
         string target,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default);
 
     /// <summary>
     /// Verifies and consumes (once, cluster-wide) the confirmation token of a <see cref="PlanAdminOperationAsync"/> plan with the checks of
-    /// every apply (plan kind, expiry, administrator, tenant, token). Throws <see cref="System.Security.SecurityException"/> when any check
+    /// every apply (plan kind, expiry, administrator, token). Throws <see cref="System.Security.SecurityException"/> when any check
     /// fails or when the plan was made for another operation or other arguments; the caller runs the operation only after this returns.
     /// </summary>
     Task ConsumeAdminOperationAsync(
@@ -63,7 +60,6 @@ public interface IAccessPlanningService
         string operation,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default);
 
     /// <summary>
@@ -72,8 +68,6 @@ public interface IAccessPlanningService
     Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        string? tenantId = null,
-        bool isClusterAdmin = false,
         CancellationToken ct = default);
 
     /// <summary>

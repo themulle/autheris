@@ -37,7 +37,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ArrowExportDecisionPointTests
 {
-    private const string Tenant = "tenant-1";
     private const string User = "alice";
 
     private sealed record Setup(IServiceProvider Services, IAccessDecisionPoint Pdp, List<AccessRequest> Requests);
@@ -70,7 +69,7 @@ public sealed class ArrowExportDecisionPointTests
     private static DefaultHttpContext CreateContext(IServiceProvider services, string body)
     {
         var context = new DefaultHttpContext { RequestServices = services };
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, User), new Claim("tenant_id", Tenant)], "TestAuth"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, User)], "TestAuth"));
         context.Request.Method = "POST";
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
@@ -94,7 +93,7 @@ public sealed class ArrowExportDecisionPointTests
         var result = await RunAsync(context, setup.Services, sql);
 
         result.ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
         setup.Requests.ShouldHaveSingleItem().Transport.ShouldBe(AccessTransport.ArrowExport);
     }
 
@@ -104,7 +103,7 @@ public sealed class ArrowExportDecisionPointTests
         var setup = CreateServices(true, "sales.public.orders");
         var context = CreateContext(setup.Services, "{\"table\":\"sales.public.orders\"}");
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", ["id"], [new Dictionary<string, object?> { ["id"] = 1 }], 1, 1));
 
         var result = await RunAsync(context, setup.Services, sql);
@@ -122,7 +121,7 @@ public sealed class ArrowExportDecisionPointTests
         var context = CreateContext(setup.Services, "{\"table\":\"hr.public.salaries\"}");
         context.Request.QueryString = new QueryString("?table=sales.public.orders");
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", ["id"], [], 0, 1));
 
         var result = await RunAsync(context, setup.Services, sql);
@@ -141,7 +140,7 @@ public sealed class ArrowExportDecisionPointTests
         var result = await RunAsync(context, setup.Services, sql);
 
         result.ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -150,14 +149,14 @@ public sealed class ArrowExportDecisionPointTests
         var setup = CreateServices(true, "sales.public.orders");
         var context = CreateContext(setup.Services, "{\"sql\":\"SELECT id FROM sales.public.orders\"}");
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", ["id"], [new Dictionary<string, object?> { ["id"] = 1 }], 1, 1));
 
         var result = await RunAsync(context, setup.Services, sql);
 
         result.ShouldNotBeOfType<ProblemHttpResult>();
         await sql.Received(1).ExecuteQueryBufferedAsync(
-            Arg.Is<GovernedSqlQueryRequest>(r => r.Sql == "SELECT id FROM sales.public.orders"), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+            Arg.Is<GovernedSqlQueryRequest>(r => r.Sql == "SELECT id FROM sales.public.orders"), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -172,7 +171,7 @@ public sealed class ArrowExportDecisionPointTests
         var result = await RunAsync(context, setup.Services, sql);
 
         result.ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
         setup.Requests.ShouldBeEmpty();
     }
 
@@ -188,7 +187,7 @@ public sealed class ArrowExportDecisionPointTests
         var result = await RunAsync(context, setup.Services, sql);
 
         result.ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -201,7 +200,7 @@ public sealed class ArrowExportDecisionPointTests
         var result = await RunAsync(context, setup.Services, sql);
 
         result.ShouldBeOfType<ProblemHttpResult>().StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -216,7 +215,7 @@ public sealed class ArrowExportDecisionPointTests
         var problem = result.ShouldBeOfType<ProblemHttpResult>();
         problem.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         problem.ProblemDetails.Detail.ShouldNotBeNull().ShouldContain("Duplicate");
-        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await sql.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     [Fact]
@@ -233,7 +232,7 @@ public sealed class ArrowExportDecisionPointTests
 
         var context = CreateContext(sp, "{\"table\":\"sales.public.orders\"}");
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<GovernedSqlResult>(new Autheris.Application.Sql.WebSqlPolicyException("Sensitive internal table structure revealed")));
 
         var result = await ArrowExportEndpoints.HandleArrowExportAsync(

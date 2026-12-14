@@ -28,10 +28,9 @@ public sealed class ProductScheduleTests
         return new ProductScheduleJob(_h.Store, loader, NullLogger<ProductScheduleJob>.Instance, _time);
     }
 
-    private async Task<DataProduct> CreateAsync(string name, TimeSpan? interval, TenantId? tenant = null)
+    private async Task<DataProduct> CreateAsync(string name, TimeSpan? interval)
     {
-        var t = tenant ?? ProductHarness.Tenant;
-        var admin = new ProductCaller(ProductHarness.Admin, t, true, false, true);
+        var admin = new ProductCaller(ProductHarness.Admin, true, false, true);
         return await _h.Service.PutAsync(new ProductPutRequest(admin, "sales", name, DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob,
             new LoadSettings(LoadMode.Schedule, Interval: interval)));
     }
@@ -54,7 +53,7 @@ public sealed class ProductScheduleTests
     public async Task A_tick_loads_due_views_of_every_tenant_and_not_the_others()
     {
         await CreateAsync("view_a", TimeSpan.FromMinutes(10));
-        await CreateAsync("view_b", TimeSpan.FromMinutes(10), new TenantId("tenant-b"));
+        await CreateAsync("view_b", TimeSpan.FromMinutes(10));
         var job = Job(out var loader);
 
         await job.ExecuteAsync(Context(), CancellationToken.None);
@@ -66,7 +65,7 @@ public sealed class ProductScheduleTests
         _time.Advance(TimeSpan.FromMinutes(11));
         await job.ExecuteAsync(Context(), CancellationToken.None);
         _runner.Calls.ShouldBe(4);
-        loader.LoadedAt((await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "view_a"))!).ShouldNotBeNull();
+        loader.LoadedAt((await _h.Store.GetProductAsync("sales", "view_a"))!).ShouldNotBeNull();
     }
 
     [Fact]

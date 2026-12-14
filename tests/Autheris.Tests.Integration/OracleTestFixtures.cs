@@ -49,59 +49,58 @@ public sealed class AstCompilerOracleFixture : IAsyncLifetime
             $"""
             CREATE TABLE {AppUser}.ORDERS (
                 ID NUMBER(10) PRIMARY KEY,
-                TENANT_ID VARCHAR2(64) NOT NULL,
                 REGION VARCHAR2(20) NOT NULL,
                 STATUS VARCHAR2(20) NOT NULL,
                 AMOUNT NUMBER(18,2) NOT NULL,
                 EMAIL VARCHAR2(200))
             """,
-            $"CREATE TABLE {AppUser}.ENTITLEMENTS (ID NUMBER(10) PRIMARY KEY, TENANT_ID VARCHAR2(64) NOT NULL, ORDER_ID NUMBER(10) NOT NULL)",
+            $"CREATE TABLE {AppUser}.ENTITLEMENTS (ID NUMBER(10) PRIMARY KEY, ORDER_ID NUMBER(10) NOT NULL)",
             $"""
             INSERT ALL
-                INTO {AppUser}.ORDERS VALUES (1, 'acme',  'EU', 'open',   10.50, 'alice.smith@acme.example')
-                INTO {AppUser}.ORDERS VALUES (2, 'acme',  'US', 'open',   20.00, 'bob.jones@acme.example')
-                INTO {AppUser}.ORDERS VALUES (3, 'ACME',  'EU', 'open',   30.00, 'upper.case@ACME.example')
-                INTO {AppUser}.ORDERS VALUES (4, 'ACME',  'US', 'closed', 40.00, 'upper.us@ACME.example')
-                INTO {AppUser}.ORDERS VALUES (5, 'other', 'EU', 'open',   50.00, 'carol@other.example')
-                INTO {AppUser}.ORDERS VALUES (6, 'acme',  'EU', 'closed', 60.00, NULL)
+                INTO {AppUser}.ORDERS VALUES (1, 'EU', 'open',   10.50, 'alice.smith@acme.example')
+                INTO {AppUser}.ORDERS VALUES (2, 'US', 'open',   20.00, 'bob.jones@acme.example')
+                INTO {AppUser}.ORDERS VALUES (3, 'EU', 'open',   30.00, 'upper.case@ACME.example')
+                INTO {AppUser}.ORDERS VALUES (4, 'US', 'closed', 40.00, 'upper.us@ACME.example')
+                INTO {AppUser}.ORDERS VALUES (5, 'EU', 'open',   50.00, 'carol@other.example')
+                INTO {AppUser}.ORDERS VALUES (6, 'EU', 'closed', 60.00, NULL)
             SELECT 1 FROM DUAL
             """,
             $"""
             INSERT ALL
-                INTO {AppUser}.ENTITLEMENTS VALUES (1, 'acme', 1)
-                INTO {AppUser}.ENTITLEMENTS VALUES (2, 'other', 2)
-                INTO {AppUser}.ENTITLEMENTS VALUES (3, 'acme', 6)
-                INTO {AppUser}.ENTITLEMENTS VALUES (4, 'ACME', 3)
+                INTO {AppUser}.ENTITLEMENTS VALUES (1, 1)
+                INTO {AppUser}.ENTITLEMENTS VALUES (2, 2)
+                INTO {AppUser}.ENTITLEMENTS VALUES (3, 6)
+                INTO {AppUser}.ENTITLEMENTS VALUES (4, 3)
             SELECT 1 FROM DUAL
             """,
             // Issue #277: a hierarchy (ORG) and a cyclic parent chain (CYC) for the recursive CTE tests.
-            $"CREATE TABLE {AppUser}.ORG (ID NUMBER(10) PRIMARY KEY, TENANT_ID VARCHAR2(64) NOT NULL, PARENT_ID NUMBER(10))",
+            $"CREATE TABLE {AppUser}.ORG (ID NUMBER(10) PRIMARY KEY, PARENT_ID NUMBER(10))",
             $"""
             INSERT ALL
-                INTO {AppUser}.ORG VALUES (1, 'acme', NULL)
-                INTO {AppUser}.ORG VALUES (2, 'acme', 1)
-                INTO {AppUser}.ORG VALUES (3, 'acme', 1)
-                INTO {AppUser}.ORG VALUES (4, 'acme', 2)
-                INTO {AppUser}.ORG VALUES (5, 'other', NULL)
-                INTO {AppUser}.ORG VALUES (6, 'other', 5)
+                INTO {AppUser}.ORG VALUES (1, NULL)
+                INTO {AppUser}.ORG VALUES (2, 1)
+                INTO {AppUser}.ORG VALUES (3, 1)
+                INTO {AppUser}.ORG VALUES (4, 2)
+                INTO {AppUser}.ORG VALUES (5, NULL)
+                INTO {AppUser}.ORG VALUES (6, 5)
             SELECT 1 FROM DUAL
             """,
-            $"CREATE TABLE {AppUser}.CYC (ID NUMBER(10) PRIMARY KEY, TENANT_ID VARCHAR2(64) NOT NULL, PARENT_ID NUMBER(10))",
+            $"CREATE TABLE {AppUser}.CYC (ID NUMBER(10) PRIMARY KEY, PARENT_ID NUMBER(10))",
             $"""
             INSERT ALL
-                INTO {AppUser}.CYC VALUES (1, 'acme', 2)
-                INTO {AppUser}.CYC VALUES (2, 'acme', 1)
+                INTO {AppUser}.CYC VALUES (1, 2)
+                INTO {AppUser}.CYC VALUES (2, 1)
             SELECT 1 FROM DUAL
             """,
             // X1: the dialect end-to-end scenarios (GovernedDialectEndToEndTests) run DML, so they own a table.
-            $"CREATE TABLE {AppUser}.X1_ORDERS (ID NUMBER(10) PRIMARY KEY, TENANT_ID VARCHAR2(64) NOT NULL, REGION VARCHAR2(20) NOT NULL, EMAIL VARCHAR2(200))",
+            $"CREATE TABLE {AppUser}.X1_ORDERS (ID NUMBER(10) PRIMARY KEY, REGION VARCHAR2(20) NOT NULL, EMAIL VARCHAR2(200))",
             $"""
             INSERT ALL
-                INTO {AppUser}.X1_ORDERS VALUES (1, 'acme', 'EU', 'alice@x.example')
-                INTO {AppUser}.X1_ORDERS VALUES (2, 'acme', 'US', 'bob@x.example')
-                INTO {AppUser}.X1_ORDERS VALUES (3, 'acme', 'EU', 'cara@x.example')
-                INTO {AppUser}.X1_ORDERS VALUES (5, 'other', 'EU', 'dan@x.example')
-                INTO {AppUser}.X1_ORDERS VALUES (6, 'ACME', 'EU', 'eve@x.example')
+                INTO {AppUser}.X1_ORDERS VALUES (1, 'EU', 'alice@x.example')
+                INTO {AppUser}.X1_ORDERS VALUES (2, 'US', 'bob@x.example')
+                INTO {AppUser}.X1_ORDERS VALUES (3, 'EU', 'cara@x.example')
+                INTO {AppUser}.X1_ORDERS VALUES (5, 'EU', 'dan@x.example')
+                INTO {AppUser}.X1_ORDERS VALUES (6, 'EU', 'eve@x.example')
             SELECT 1 FROM DUAL
             """,
             "COMMIT"

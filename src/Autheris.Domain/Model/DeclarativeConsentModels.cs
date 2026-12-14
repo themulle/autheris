@@ -6,13 +6,12 @@ using System.Text.Json.Serialization;
 
 /// <summary>
 /// Issue #40: Declarative GitOps policy synchronization manifest and rule models.
-/// <c>Name</c> is the manifest scope: a newer proposal for the same tenant and name supersedes a pending one (Amendment 6).
+/// <c>Name</c> is the manifest scope: a newer proposal for the same name supersedes a pending one (Amendment 6).
 /// </summary>
 public sealed record DeclarativeConsentManifest(
     string Version,
     IReadOnlyList<DeclarativeConsentPolicy> Policies,
     IReadOnlyList<DeclarativeDatasetCatalog>? Datasets = null,
-    string? TenantId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null);
 
 /// <summary>
@@ -23,8 +22,7 @@ public sealed record DeclarativeDatasetCatalog(
     string Domain,
     string Schema,
     string TableName,
-    IReadOnlyList<string>? Tags = null,
-    string? TenantId = null);
+    IReadOnlyList<string>? Tags = null);
 
 /// <remarks>
 /// <c>ValidUntil</c> is an absolute expiry and is mandatory for every policy (bounded by the declarative maximum); role grantees
@@ -42,8 +40,7 @@ public sealed record DeclarativeConsentPolicy(
     IReadOnlyList<DeclarativeRowFilter>? RowFilters = null,
     int? ValidityDays = null,
     string? Description = null,
-    DateTimeOffset? ValidUntil = null,
-    string? TenantId = null);
+    DateTimeOffset? ValidUntil = null);
 
 public sealed record DeclarativeColumnRule(
     string ColumnName,

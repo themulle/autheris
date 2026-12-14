@@ -27,7 +27,7 @@ public sealed class WebSqlRefusalHintTests
     private static SqlErrorMapping? Refusal(string sql, TargetSqlDialect dialect = TargetSqlDialect.PostgreSql, bool allowRecursion = false)
     {
         var catalog = new InMemoryTableCatalog(
-            [new TableCatalogEntry(T, [new CatalogColumn("x", "INTEGER"), new CatalogColumn("where", "INTEGER"), new CatalogColumn("Label", "VARCHAR")], null, 1)],
+            [new TableCatalogEntry(T, [new CatalogColumn("x", "INTEGER"), new CatalogColumn("where", "INTEGER"), new CatalogColumn("Label", "VARCHAR")], 1)],
             "main");
         var none = new NoPolicies();
         try
@@ -42,8 +42,7 @@ public sealed class WebSqlRefusalHintTests
                     AllowedFunctions = SqlFunctionAllowlists.EffectiveWebSql(dialect, null),
                     Policy = new GovernancePolicy
                     {
-                        RowFilters = none, Masks = none, Catalog = catalog, Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
-                    },
+                        RowFilters = none, Masks = none, Catalog = catalog,                     },
                 },
                 CancellationToken.None);
             return null;

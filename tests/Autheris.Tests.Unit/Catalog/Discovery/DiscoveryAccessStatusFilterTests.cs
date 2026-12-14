@@ -79,7 +79,7 @@ public sealed class DiscoveryAccessStatusFilterTests
 
     private static Consent Allow(string sid, TableIdentifier table) => Grant(table, sid);
 
-    private static CatalogCaller CallerOf(string sid) => DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid, "tenant-a"));
+    private static CatalogCaller CallerOf(string sid) => DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     [Fact]
     public async Task List_Granted_CountsAndPagesTheFilteredSet()
@@ -216,7 +216,6 @@ public sealed class DiscoveryAccessStatusFilterTests
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(Caller),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(30)
         });
@@ -282,7 +281,7 @@ public sealed class DiscoveryAccessStatusFilterTests
         var service = new DiscoveryService(
             CopyOf(f.Tables), f.Pdp, f.Consents, new FakeDiscoveryApprovalRepository(), new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(), new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: engine);
         engine.IsIndexReady.ShouldBeTrue();
@@ -329,7 +328,6 @@ public sealed class DiscoveryAccessStatusFilterTests
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(Caller),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(30)
         });
@@ -337,7 +335,7 @@ public sealed class DiscoveryAccessStatusFilterTests
         var approvals = new FakeDiscoveryApprovalRepository();
         approvals.Requests.Add(new ConsentRequest { Id = Guid.NewGuid(), TableIdentifier = Id("pending"), RequesterSid = new Sid(Caller), Status = "PENDING" });
 
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var options = Options.Create(new GatewayOptions { });
         var pdp = new AccessDecisionPoint(options, new ConsentResolutionService(), consents);
         var service = new DiscoveryService(
             repo, pdp, consents, approvals, new FakeDiscoveryOwnershipRepository(), new FakeDiscoveryArtifactStore(), new FakeAuditWriter(),
@@ -400,14 +398,13 @@ public sealed class DiscoveryAccessStatusFilterTests
         Effect = effect,
         GranteeType = type,
         GranteeSid = new Sid(grantee),
-        TenantId = new TenantId("tenant-a"),
         ValidFrom = validFrom ?? DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(30)
     };
 
     private static CatalogCaller GroupMemberCaller()
     {
-        var principal = DiscoveryTestBuilder.User(Caller, "tenant-a");
+        var principal = DiscoveryTestBuilder.User(Caller);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
         return DiscoveryTestBuilder.Caller(principal);
     }

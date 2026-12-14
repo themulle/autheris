@@ -52,11 +52,10 @@ public sealed partial class McpQuerySqlPagingTests
     private static McpToolDefinition QuerySqlTool =>
         McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.QuerySql);
 
-    private static McpSessionContext CreateSession(string userSid = "S-1-5-21-1055-1", string tenantId = "tenant-1") =>
+    private static McpSessionContext CreateSession(string userSid = "S-1-5-21-1055-1") =>
         new(
             SessionId: "mcp-sess-1055",
             ServicePrincipalId: "agent-client",
-            TenantId: tenantId,
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: userSid,
@@ -428,7 +427,7 @@ public sealed partial class McpQuerySqlPagingTests
     public async Task QuerySql_TamperedExpiredCrossIdentityAndChangedSqlCursors_FailClosed()
     {
         var (handler, time, _) = CreatePipeline(maxResultRows: 2);
-        var ownerSession = CreateSession("S-1-5-21-1055-OWNER", "tenant-1");
+        var ownerSession = CreateSession("S-1-5-21-1055-OWNER");
         const string sql = "SELECT id, name FROM sales.public.orders ORDER BY id";
 
         var firstJson = await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql }), ownerSession);
@@ -440,12 +439,8 @@ public sealed partial class McpQuerySqlPagingTests
         AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql, next = tamperedCursor }), ownerSession));
 
         // Wrong user
-        var otherUser = CreateSession("S-1-5-21-1055-OTHER", "tenant-1");
+        var otherUser = CreateSession("S-1-5-21-1055-OTHER");
         AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql, next = cursor }), otherUser));
-
-        // Wrong tenant
-        var otherTenant = CreateSession("S-1-5-21-1055-OWNER", "tenant-2");
-        AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql, next = cursor }), otherTenant));
 
         // Modified SQL text
         const string alteredSql = "SELECT id, name FROM sales.public.orders ORDER BY id DESC";
@@ -466,7 +461,7 @@ public sealed partial class McpQuerySqlPagingTests
     public async Task Cursor_Between512And1024_ReachesTokenVerification()
     {
         var (handler, _, _) = CreatePipeline(maxResultRows: 2);
-        var session = CreateSession("S-1-5-21-1055-OWNER", "tenant-1");
+        var session = CreateSession("S-1-5-21-1055-OWNER");
         const string sql = "SELECT id, name FROM sales.public.orders ORDER BY id";
 
         foreach (int length in new[] { 513, 600, 1024 })
@@ -480,7 +475,7 @@ public sealed partial class McpQuerySqlPagingTests
     public async Task Cursor_Over1024_InvalidParams()
     {
         var (handler, _, _) = CreatePipeline(maxResultRows: 2);
-        var session = CreateSession("S-1-5-21-1055-OWNER", "tenant-1");
+        var session = CreateSession("S-1-5-21-1055-OWNER");
         const string sql = "SELECT id, name FROM sales.public.orders ORDER BY id";
 
         AssertPagingTokenInvalid(await handler.ExecuteToolAsync(QuerySqlTool, JsonSerializer.Serialize(new { sql, next = new string('x', 1025) }), session));
@@ -581,18 +576,15 @@ public sealed partial class McpQuerySqlPagingTests
                 NullLogger<FederatedStagingService>.Instance),
             new DuckDbOlapEngine(fedOptions.DuckDbOlap, NullLogger<DuckDbOlapEngine>.Instance));
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1055-1")], "Test"));
-        var tenant = new TenantId("tenant-1");
 
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.SqlPagingUnsupportedException>(() =>
             federatedService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT 1", Transport: SqlTransports.Mcp, NextToken: "tok"),
-                principal,
-                tenant));
+                principal));
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.SqlPagingUnsupportedException>(() =>
             federatedService.ExecuteGovernedQueryAsync(
                 new GovernedSqlQueryRequest("SELECT 1", Transport: SqlTransports.Mcp, Page: new SqlPageWindow(2, 2, 1)),
                 principal,
-                tenant,
                 (_, _) => Task.CompletedTask));
     }
 

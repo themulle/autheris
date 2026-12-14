@@ -36,7 +36,6 @@ using Xunit;
 /// </summary>
 public sealed class McpGraphQlFieldLookupTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier OrdersId = new("sales", "public", "orders");
     private static readonly TableIdentifier SecretId = new("hr", "private", "salaries");
     private const string OrdersField = "sales_public_orders";
@@ -45,7 +44,6 @@ public sealed class McpGraphQlFieldLookupTests
     private static readonly McpSessionContext Session = new(
         "s1",
         "agent",
-        Tenant,
         DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow,
         UserSid: "S-1-USER");
@@ -73,8 +71,8 @@ public sealed class McpGraphQlFieldLookupTests
     private static IGraphQlCatalogMap MakeMap()
     {
         var map = Substitute.For<IGraphQlCatalogMap>();
-        map.ResolveRootFieldAsync(OrdersField, Arg.Any<Autheris.Domain.Common.TenantId>(), Arg.Any<CancellationToken>()).Returns(OrdersId);
-        map.ResolveRootFieldAsync(SecretField, Arg.Any<Autheris.Domain.Common.TenantId>(), Arg.Any<CancellationToken>()).Returns(SecretId);
+        map.ResolveRootFieldAsync(OrdersField, Arg.Any<CancellationToken>()).Returns(OrdersId);
+        map.ResolveRootFieldAsync(SecretField, Arg.Any<CancellationToken>()).Returns(SecretId);
         map.GetRootFieldAsync(OrdersId, Arg.Any<CancellationToken>()).Returns(OrdersField);
         map.GetRootFieldAsync(SecretId, Arg.Any<CancellationToken>()).Returns(SecretField);
         map.GetTableAsync(OrdersId, Arg.Any<CancellationToken>()).Returns(
@@ -109,11 +107,9 @@ public sealed class McpGraphQlFieldLookupTests
 
         var consentRepo = Substitute.For<IConsentRepository>();
         var userSid = new Sid("S-1-USER");
-        var tenantId = new TenantId(Tenant);
         var grant = new Consent
         {
             TableIdentifier = OrdersId,
-            TenantId = tenantId,
             Effect = ConsentEffect.Allow,
             GranteeSid = userSid,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -126,13 +122,13 @@ public sealed class McpGraphQlFieldLookupTests
         };
 
         consentRepo.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([grant]));
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IReadOnlyCollection<Sid>>(), OrdersId, Arg.Any<DateTimeOffset>(), tenantId, Arg.Any<CancellationToken>())
+                Arg.Any<IReadOnlyCollection<Sid>>(), OrdersId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([grant]));
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IReadOnlyCollection<Sid>>(), SecretId, Arg.Any<DateTimeOffset>(), tenantId, Arg.Any<CancellationToken>())
+                Arg.Any<IReadOnlyCollection<Sid>>(), SecretId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
 
         var resolution = new ConsentResolutionService();
@@ -141,7 +137,6 @@ public sealed class McpGraphQlFieldLookupTests
             consentRepo,
             resolution,
             ownershipRepository: null,
-            Options.Create(new GatewayOptions()),
             traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 
         IDiscoveryService? discovery = null;

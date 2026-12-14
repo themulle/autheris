@@ -68,11 +68,11 @@ public sealed class GovernedAggregationTotalsTests
 
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
-            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -93,7 +93,7 @@ public sealed class GovernedAggregationTotalsTests
         var metaRepo = Substitute.For<ITableMetadataRepository>();
         metaRepo.GetTableMetadataAsync(TableId, Arg.Any<CancellationToken>()).Returns(Metadata());
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("select", [], sqlRows, sqlRows.Length, 1));
         var service = new GovernedAggregationService(
             metaRepo,

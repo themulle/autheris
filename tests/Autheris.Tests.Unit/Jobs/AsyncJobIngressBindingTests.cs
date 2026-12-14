@@ -58,7 +58,7 @@ public sealed class AsyncJobIngressBindingTests : IDisposable
         {
             var context = sp.GetRequiredService<IIngressTransportContext>();
             var sql = Substitute.For<IGovernedSqlExecutionService>();
-            sql.ExecuteQueryBufferedAsync(default!, default!, default, default).ReturnsForAnyArgs(_ =>
+            sql.ExecuteQueryBufferedAsync(default!, default!, default).ReturnsForAnyArgs(_ =>
             {
                 seen = context.Current;
                 return Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1));
@@ -70,8 +70,8 @@ public sealed class AsyncJobIngressBindingTests : IDisposable
             NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
 
         var job = submittedWith is { } ingress
-            ? await manager.SubmitJobAsync(new Autheris.Domain.Model.AsyncQueryJobRequest("SELECT 1"), User(), new TenantId("t"), ingress)
-            : await manager.SubmitJobAsync(new Autheris.Domain.Model.AsyncQueryJobRequest("SELECT 1"), User(), new TenantId("t"));
+            ? await manager.SubmitJobAsync(new Autheris.Domain.Model.AsyncQueryJobRequest("SELECT 1"), User(), ingress)
+            : await manager.SubmitJobAsync(new Autheris.Domain.Model.AsyncQueryJobRequest("SELECT 1"), User());
         await worker.StartAsync(CancellationToken.None);
         await WaitHelper.WaitUntil(() => seen is not null, TimeSpan.FromSeconds(10));
         await worker.StopAsync(CancellationToken.None);

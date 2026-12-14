@@ -122,7 +122,7 @@ public sealed class SyntheticDataAndExceptionHandlingTests
         var request = new GovernedSqlQueryRequest("SELECT id, name FROM dbo.customers", DataSourceName: "crm_db");
 
         await Assert.ThrowsAsync<GatewayNotImplementedException>(() =>
-            service.ExecuteGovernedQueryAsync(request, principal, new TenantId("tenant-1"), (reader, ct) => Task.CompletedTask));
+            service.ExecuteGovernedQueryAsync(request, principal, (reader, ct) => Task.CompletedTask));
     }
 
     [Fact]

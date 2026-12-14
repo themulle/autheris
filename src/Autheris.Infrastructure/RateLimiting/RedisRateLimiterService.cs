@@ -271,7 +271,7 @@ public sealed class RedisRateLimiterService : IRateLimiterService
         try
         {
             var sanitizedKey = key.Replace("{", "_", StringComparison.Ordinal).Replace("}", "_", StringComparison.Ordinal);
-            var redisKey = (RedisKey)$"{_prefix}ratelimit:quota:{sanitizedKey}";
+            var redisKey = (RedisKey)$"{_prefix}ratelimit:quota:v2:{sanitizedKey}";
             var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             var ttlSeconds = 600;
 
@@ -326,7 +326,7 @@ public sealed class RedisRateLimiterService : IRateLimiterService
         try
         {
             var sanitizedKey = key.Replace("{", "_", StringComparison.Ordinal).Replace("}", "_", StringComparison.Ordinal);
-            var redisKey = (RedisKey)$"{_prefix}ratelimit:quota:{sanitizedKey}";
+            var redisKey = (RedisKey)$"{_prefix}ratelimit:quota:v2:{sanitizedKey}";
             var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             var ttlSeconds = 600;
 
@@ -382,7 +382,7 @@ public sealed class RedisRateLimiterService : IRateLimiterService
         try
         {
             var sanitizedKey = key.Replace("{", "_", StringComparison.Ordinal).Replace("}", "_", StringComparison.Ordinal);
-            var redisKey = (RedisKey)$"{_prefix}ratelimit:quota:{sanitizedKey}";
+            var redisKey = (RedisKey)$"{_prefix}ratelimit:quota:v2:{sanitizedKey}";
 
             var data = await _db.HashGetAsync(redisKey, [(RedisValue)"tokens", (RedisValue)"last_refill"]).ConfigureAwait(false);
 

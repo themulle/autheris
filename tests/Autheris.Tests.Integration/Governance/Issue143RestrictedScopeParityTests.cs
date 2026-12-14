@@ -61,7 +61,6 @@ public sealed class Issue143RestrictedScopeParityTests : IClassFixture<Issue143R
             {
                 TableId = air1.Table.Id,
                 TableIdentifier = Air1Id,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(DavidSid),

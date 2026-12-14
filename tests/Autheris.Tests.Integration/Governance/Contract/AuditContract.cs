@@ -23,7 +23,6 @@ public abstract class AuditContract : GovernanceContractBase
     private static readonly Sid ActorB = new("S-1-5-21-800-2");
 
     private static AuditLogEntry NewAuditEntry(
-        TenantId tenant,
         Sid? actor = null,
         string targetTable = "sales.dbo.orders",
         string eventType = "QueryExecuted",
@@ -36,55 +35,53 @@ public abstract class AuditContract : GovernanceContractBase
             ActorSid = actor ?? ActorA,
             TargetTable = targetTable,
             Decision = "ALLOW",
-            DetailsJson = "{\"contract\":true}",
-            TenantId = tenant
+            DetailsJson = "{\"contract\":true}"
         };
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: filtered reads return only the rows their filter addresses.
         if (!Store.IsAvailable) return;
 
-        var entryA = NewAuditEntry(Store.TenantA, ActorA, "sales.dbo.tenant_a");
-        var entryB = NewAuditEntry(Store.TenantB, ActorB, "sales.dbo.tenant_b");
+        var entryA = NewAuditEntry(ActorA, "sales.dbo.filtered_a");
+        var entryB = NewAuditEntry(ActorB, "sales.dbo.filtered_b");
         await Store.AuditLogs.RecordAuditEventAsync(entryA);
         await Store.AuditLogs.RecordAuditEventAsync(entryB);
 
-        var recentA = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50, tenantId: Store.TenantA);
-        recentA.Select(e => e.Id).Should().Contain(entryA.Id).And.NotContain(entryB.Id);
-        recentA.Should().OnlyContain(e => e.TenantId == Store.TenantA);
+        var recent = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50);
+        recent.Select(e => e.Id).Should().Contain(entryA.Id).And.Contain(entryB.Id);
 
         var queriedA = await Store.AuditLogs.QueryAuditLogsAsync(
-            targetTable: "sales.dbo.tenant_a",
+            targetTable: "sales.dbo.filtered_a",
             actorSid: ActorA,
-            limit: 50,
-            tenantId: Store.TenantA);
+            limit: 50);
         queriedA.Select(e => e.Id).Should().ContainSingle().Which.Should().Be(entryA.Id);
 
-        var crossQuery = await Store.AuditLogs.QueryAuditLogsAsync(
-            targetTable: "sales.dbo.tenant_b",
-            limit: 50,
-            tenantId: Store.TenantA);
-        crossQuery.Should().BeEmpty();
+        var mismatchedQuery = await Store.AuditLogs.QueryAuditLogsAsync(
+            targetTable: "sales.dbo.filtered_b",
+            actorSid: ActorA,
+            limit: 50);
+        mismatchedQuery.Should().BeEmpty();
 
-        var pageA = await Store.AuditLogs.QueryAuditLogPageAsync(new AuditLogPageQuery(Store.TenantA));
+        var pageA = await Store.AuditLogs.QueryAuditLogPageAsync(new AuditLogPageQuery(TargetTable: "sales.dbo.filtered_a"));
         pageA.Items.Select(e => e.Id).Should().Contain(entryA.Id).And.NotContain(entryB.Id);
-        pageA.Items.Should().OnlyContain(e => e.TenantId == Store.TenantA);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: audit rows stay immutable, so no write can rebind or remove a stored row.
         if (!Store.IsAvailable) return;
 
-        var entryA = NewAuditEntry(Store.TenantA, ActorA, "sales.dbo.immutable");
+        var entryA = NewAuditEntry(ActorA, "sales.dbo.immutable");
         await Store.AuditLogs.RecordAuditEventAsync(entryA);
 
         var hijackAct = () => Store.ExecuteNonQueryAsync(
-            "UPDATE AUDIT_LOG_ENTRIES SET tenant_id = @tenantB WHERE id = @id",
-            ("@tenantB", Store.TenantB.Value),
+            "UPDATE AUDIT_LOG_ENTRIES SET actor_sid = @actor WHERE id = @id",
+            ("@actor", ActorB.Value),
             ("@id", entryA.Id.ToString()));
         await hijackAct.Should().ThrowAsync<Exception>();
 
@@ -93,20 +90,18 @@ public abstract class AuditContract : GovernanceContractBase
             ("@id", entryA.Id.ToString()));
         await deleteAct.Should().ThrowAsync<Exception>();
 
-        var entriesB = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50, tenantId: Store.TenantB);
-        entriesB.Select(e => e.Id).Should().NotContain(entryA.Id);
+        var entries = await Store.AuditLogs.QueryAuditLogsAsync(targetTable: "sales.dbo.immutable", limit: 50);
+        entries.Should().ContainSingle(e => e.Id == entryA.Id).Which.ActorSid.Should().Be(ActorA);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; a missing batch is refused instead.
         if (!Store.IsAvailable) return;
 
-        var missingSingleAct = () => Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(default));
-        await missingSingleAct.Should().ThrowAsync<ArgumentException>();
-
-        var missingBatchAct = () => Store.AuditLogs.RecordAuditEventsAsync([NewAuditEntry(Store.TenantA), NewAuditEntry(default)]);
+        var missingBatchAct = () => Store.AuditLogs.RecordAuditEventsAsync(null!);
         await missingBatchAct.Should().ThrowAsync<ArgumentException>();
     }
 
@@ -115,7 +110,7 @@ public abstract class AuditContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var entry = NewAuditEntry(Store.TenantA, ActorA, "sales.dbo.idem");
+        var entry = NewAuditEntry(ActorA, "sales.dbo.idem");
         await Store.AuditLogs.RecordAuditEventAsync(entry);
         var anchorBefore = Store.AuditExport.GetVerifiedChainAnchor();
         anchorBefore.Should().NotBeNull();
@@ -133,7 +128,7 @@ public abstract class AuditContract : GovernanceContractBase
         var baseTime = DateTimeOffset.UtcNow.AddDays(-30);
         for (int i = 1; i <= 4; i++)
         {
-            await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(Store.TenantA, occurredAt: baseTime.AddDays(i)));
+            await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(occurredAt: baseTime.AddDays(i)));
         }
 
         var threshold = baseTime.AddDays(2.5);
@@ -167,19 +162,19 @@ public abstract class AuditContract : GovernanceContractBase
         var expectedIds = new List<Guid>();
         for (int i = 0; i < 5; i++)
         {
-            var e = NewAuditEntry(Store.TenantA, ActorA, "sales.dbo.paged", occurredAt: baseTime.AddSeconds(i));
+            var e = NewAuditEntry(ActorA, "sales.dbo.paged", occurredAt: baseTime.AddSeconds(i));
             await Store.AuditLogs.RecordAuditEventAsync(e);
             expectedIds.Add(e.Id);
         }
 
-        await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(Store.TenantB, ActorB, "sales.dbo.paged", occurredAt: baseTime.AddSeconds(10)));
+        await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(ActorB, "sales.dbo.paged_other", occurredAt: baseTime.AddSeconds(10)));
 
         var collected = new List<AuditLogEntry>();
         long? beforeSeq = null;
         while (true)
         {
             var page = await Store.AuditLogs.QueryAuditLogPageAsync(
-                new AuditLogPageQuery(Store.TenantA, TargetTable: "sales.dbo.paged", BeforeSequence: beforeSeq, PageSize: 2));
+                new AuditLogPageQuery(TargetTable: "sales.dbo.paged", BeforeSequence: beforeSeq, PageSize: 2));
             collected.AddRange(page.Items);
             if (page.NextBeforeSequence is null)
             {
@@ -207,12 +202,12 @@ public abstract class AuditContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry(Store.TenantA));
+        await Store.AuditLogs.RecordAuditEventAsync(NewAuditEntry());
 
-        var overCap = new AuditLogPageQuery(Store.TenantA, PageSize: AuditLogPageQuery.MaxPageSize + 9_000);
+        var overCap = new AuditLogPageQuery(PageSize: AuditLogPageQuery.MaxPageSize + 9_000);
         overCap.EffectivePageSize.Should().Be(AuditLogPageQuery.MaxPageSize);
 
-        var underCap = new AuditLogPageQuery(Store.TenantA, PageSize: -5);
+        var underCap = new AuditLogPageQuery(PageSize: -5);
         underCap.EffectivePageSize.Should().Be(1);
 
         var page = await Store.AuditLogs.QueryAuditLogPageAsync(overCap);
@@ -230,7 +225,7 @@ public abstract class AuditContract : GovernanceContractBase
         var survivingIds = new List<Guid>();
         for (int i = 1; i <= 6; i++)
         {
-            var e = NewAuditEntry(Store.TenantA, ActorA, "sales.dbo.purge_test", occurredAt: baseTime.AddDays(i));
+            var e = NewAuditEntry(ActorA, "sales.dbo.purge_test", occurredAt: baseTime.AddDays(i));
             await Store.AuditLogs.RecordAuditEventAsync(e);
             if (i <= 3)
             {
@@ -264,7 +259,7 @@ public abstract class AuditContract : GovernanceContractBase
         var deletedCount = await Store.AuditLogs.ExecutePurgeBatchAsync(plan.Value.MaxEligibleSequence, batchSize: 50);
         deletedCount.Should().BeGreaterOrEqualTo(3);
 
-        var remaining = await Store.AuditLogs.QueryAuditLogsAsync(targetTable: "sales.dbo.purge_test", tenantId: Store.TenantA);
+        var remaining = await Store.AuditLogs.QueryAuditLogsAsync(targetTable: "sales.dbo.purge_test");
         remaining.Select(e => e.Id).Should().BeEquivalentTo(survivingIds);
         remaining.Select(e => e.Id).Should().NotContain(purgedIds);
 
@@ -278,7 +273,7 @@ public abstract class AuditContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var entry = NewAuditEntry(Store.TenantA, ActorA, "sales.dbo.worm_target");
+        var entry = NewAuditEntry(ActorA, "sales.dbo.worm_target");
         await Store.AuditLogs.RecordAuditEventAsync(entry);
 
         var updateAct = () => Store.ExecuteNonQueryAsync(
@@ -308,7 +303,7 @@ public abstract class AuditContract : GovernanceContractBase
         var orderedIds = new List<Guid>();
         for (int i = 0; i < 6; i++)
         {
-            var e = NewAuditEntry(Store.TenantA, ActorA, $"sales.dbo.seq_{i}");
+            var e = NewAuditEntry(ActorA, $"sales.dbo.seq_{i}");
             var targetStore = (i % 2 == 0) ? Store : store2;
             await targetStore.AuditLogs.RecordAuditEventAsync(e);
             orderedIds.Add(e.Id);
@@ -317,7 +312,7 @@ public abstract class AuditContract : GovernanceContractBase
         (await Store.AuditLogs.VerifyAuditHashChainAsync()).Should().BeTrue();
         (await store2.AuditLogs.VerifyAuditHashChainAsync()).Should().BeTrue();
 
-        var entries = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50, tenantId: Store.TenantA);
+        var entries = await Store.AuditLogs.GetAuditLogEntriesAsync(limit: 50);
         var byInsert = orderedIds
             .Select(id => entries.Single(e => e.Id == id))
             .ToList();
@@ -341,14 +336,14 @@ public abstract class AuditContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var batch = Enumerable.Range(0, 25)
-            .Select(i => NewAuditEntry(Store.TenantA, ActorA, $"sales.dbo.batch_{i}"))
+            .Select(i => NewAuditEntry(ActorA, $"sales.dbo.batch_{i}"))
             .ToList();
 
         await Store.AuditLogs.RecordAuditEventsAsync(batch);
 
         (await Store.AuditLogs.VerifyAuditHashChainAsync()).Should().BeTrue();
 
-        var storedPage = await Store.AuditLogs.QueryAuditLogPageAsync(new AuditLogPageQuery(Store.TenantA, PageSize: 100));
+        var storedPage = await Store.AuditLogs.QueryAuditLogPageAsync(new AuditLogPageQuery(PageSize: 100));
         var matched = batch.Select(b => storedPage.Items.Single(s => s.Id == b.Id)).ToList();
         matched.Should().HaveCount(25);
 

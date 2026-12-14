@@ -52,7 +52,6 @@ public sealed class HitLClusterPartitionTests
         {
             await service.RequestStepUpApprovalAsync(
                 "query_sql",
-                "tenant-a",
                 "user:alice",
                 tableId);
         });
@@ -88,7 +87,6 @@ public sealed class HitLClusterPartitionTests
         // Act: Should timeout instead of throwing on ticket creation
         var result = await service.RequestStepUpApprovalAsync(
             "query_sql",
-            "tenant-a",
             "user:alice",
             tableId);
 
@@ -124,9 +122,9 @@ public sealed class HitLClusterPartitionTests
             clusterState: clusterState);
 
         var tableId = new TableIdentifier("sales", "dbo", "orders");
-        _ = service.RequestStepUpApprovalAsync("query_sql", "tenant-a", "user:alice", tableId);
+        _ = service.RequestStepUpApprovalAsync("query_sql", "user:alice", tableId);
 
-        var ticket = service.GetPendingTickets("tenant-a")[0];
+        var ticket = service.GetPendingTickets()[0];
         return (service, callback!, ticket);
     }
 
@@ -227,7 +225,6 @@ public sealed class HitLClusterPartitionTests
         var ticket = new HitLApprovalTicket(
             ApprovalId: "hitl-test-1",
             ToolName: "query_sql",
-            TenantId: "tenant-a",
             RequesterSid: "S-1-5-21-REQ",
             TargetTable: new TableIdentifier("hr", "dbo", "salaries"),
             Justification: "stepup:v1:digest-a",
@@ -259,10 +256,10 @@ public sealed class HitLClusterPartitionTests
         var table = new TableIdentifier("hr", "dbo", "salaries");
         const string justification = "stepup:v1:exact-query";
 
-        var challenge = await nodeA.CreateChallengeAsync("query_sql", "tenant-a", "S-1-5-21-REQ", table, justification);
+        var challenge = await nodeA.CreateChallengeAsync("query_sql", "S-1-5-21-REQ", table, justification);
         var approval = await nodeA.ApproveStepUpRequestAsync(
             challenge.ApprovalId,
-            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"]));
         approval.IsApproved.ShouldBeTrue();
 
         var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -276,7 +273,6 @@ public sealed class HitLClusterPartitionTests
                 return await svc.TryConsumeApprovedTicketAsync(
                     challenge.ApprovalId,
                     "query_sql",
-                    "tenant-a",
                     "S-1-5-21-REQ",
                     table,
                     justification).ConfigureAwait(false);
@@ -307,20 +303,20 @@ public sealed class HitLClusterPartitionTests
         const string justification = "stepup:v1:partition-check";
 
         partitionDown = false;
-        var challenge = await failClosedNode.CreateChallengeAsync("query_sql", "tenant-a", "S-1-5-21-REQ", table, justification);
+        var challenge = await failClosedNode.CreateChallengeAsync("query_sql", "S-1-5-21-REQ", table, justification);
         var approval = await failClosedNode.ApproveStepUpRequestAsync(
             challenge.ApprovalId,
-            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"]));
         approval.IsApproved.ShouldBeTrue();
 
         partitionDown = true;
         (await failClosedNode.TryConsumeApprovedTicketAsync(
-            challenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
+            challenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
 
         // Cluster recovers: ticket was NOT marked consumed locally during the fail-closed denial, so one consumption succeeds.
         partitionDown = false;
         (await failClosedNode.TryConsumeApprovedTicketAsync(
-            challenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeTrue();
+            challenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, justification)).ShouldBeTrue();
 
         // FailClosedOnClusterPartition = false allows local fallback during partition.
         var failOpenStub = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
@@ -332,15 +328,15 @@ public sealed class HitLClusterPartitionTests
         };
         var failOpenNode = CreateNodeService(failOpenStub, secret, failClosedOnPartition: false);
         partitionDown = false;
-        var openChallenge = await failOpenNode.CreateChallengeAsync("query_sql", "tenant-a", "S-1-5-21-REQ", table, justification);
+        var openChallenge = await failOpenNode.CreateChallengeAsync("query_sql", "S-1-5-21-REQ", table, justification);
         await failOpenNode.ApproveStepUpRequestAsync(
             openChallenge.ApprovalId,
-            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"]));
         partitionDown = true;
         (await failOpenNode.TryConsumeApprovedTicketAsync(
-            openChallenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeTrue();
+            openChallenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, justification)).ShouldBeTrue();
         (await failOpenNode.TryConsumeApprovedTicketAsync(
-            openChallenge.ApprovalId, "query_sql", "tenant-a", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
+            openChallenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
     }
 
     private static readonly TableIdentifier RaceTable = new("hr", "dbo", "salaries");
@@ -350,20 +346,20 @@ public sealed class HitLClusterPartitionTests
 
     private static async Task<string> CreateApprovedAsync(HitLStepUpApprovalService node, string justification = RaceJustification)
     {
-        var challenge = await node.CreateChallengeAsync("query_sql", "tenant-a", RaceRequester, RaceTable, justification);
+        var challenge = await node.CreateChallengeAsync("query_sql", RaceRequester, RaceTable, justification);
         var approval = await node.ApproveStepUpRequestAsync(
             challenge.ApprovalId,
-            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"], "tenant-a"));
+            new HitLApproverContext("S-1-5-21-APP", ["S-1-5-21-APP"]));
         approval.IsApproved.ShouldBeTrue();
         return challenge.ApprovalId;
     }
 
     private static Task<bool> ConsumeAsync(HitLStepUpApprovalService node, string id) =>
-        node.TryConsumeApprovedTicketAsync(id, "query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification);
+        node.TryConsumeApprovedTicketAsync(id, "query_sql", RaceRequester, RaceTable, RaceJustification);
 
     private static Task<bool> ConsumeBatchAsync(HitLStepUpApprovalService node, params string[] ids) =>
         node.TryConsumeApprovedTicketsAsync(
-            ids.Select(static id => new HitLTicketConsumeRequest(id, "query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification)).ToList());
+            ids.Select(static id => new HitLTicketConsumeRequest(id, "query_sql", RaceRequester, RaceTable, RaceJustification)).ToList());
 
     private static ClusterStateUnavailableException Unavailable() =>
         new("set_if_not_exists", "k", new InvalidOperationException("redis down"));
@@ -435,7 +431,7 @@ public sealed class HitLClusterPartitionTests
         (await stub.SetIfNotExistsAsync(ConsumedKeyPrefix + id, true, TimeSpan.FromMinutes(5))).ShouldBeTrue();
 
         (await ConsumeAsync(node, id)).ShouldBeFalse();
-        (await node.FindApprovedTicketAsync("query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification)).ShouldBeNull();
+        (await node.FindApprovedTicketAsync("query_sql", RaceRequester, RaceTable, RaceJustification)).ShouldBeNull();
         (await ConsumeAsync(node, id)).ShouldBeFalse();
     }
 
@@ -455,7 +451,7 @@ public sealed class HitLClusterPartitionTests
         var id = await CreateApprovedAsync(node);
 
         (await ConsumeAsync(node, id)).ShouldBeFalse();
-        (await node.FindApprovedTicketAsync("query_sql", "tenant-a", RaceRequester, RaceTable, RaceJustification)).ShouldNotBeNull();
+        (await node.FindApprovedTicketAsync("query_sql", RaceRequester, RaceTable, RaceJustification)).ShouldNotBeNull();
 
         (await ConsumeAsync(node, id)).ShouldBeTrue();
     }

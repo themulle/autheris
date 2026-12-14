@@ -72,7 +72,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             _sync.ApplyAsync(Request(Commit2, [])));
         applyEx.Reason.ShouldBe(ProductSyncReasons.EmptyCommit);
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
         _h.Audit.Entries.ShouldContain(e =>
             e.EventType == AuditEventTypes.ProductSyncRejected &&
             e.Decision == "DENY" &&
@@ -87,7 +87,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         var allowApply = await _sync.ApplyAsync(Request(Commit2, [], allowEmpty: true, planHash: allowPlan.PlanHash));
         allowApply.Applied.ShouldBeTrue();
         allowApply.Items.ShouldBeEmpty();
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
 
         // removeAll without repository is rejected with REPOSITORY_REQUIRED
         var noRepoEx = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
@@ -112,10 +112,10 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             repository: "org/finance-repo"));
 
         // Verify git_repository and git_commit persisted in Product.SourceMeta and projected Table.SourceMeta
-        var salesOrders = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var salesOrders = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         salesOrders.SourceMeta![ProductSyncService.GitRepositoryMetaKey].ShouldBe("org/sales-repo");
         salesOrders.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe(Commit1);
-        _h.CatalogObjects.Objects[ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view")]
+        _h.CatalogObjects.Objects[ProductSource.ObjectOf("sales", "orders_view")]
             .Table.SourceMeta![ProductSyncService.GitRepositoryMetaKey].ShouldBe("org/sales-repo");
 
         // Legacy Git-managed product without git_repository metadata
@@ -142,10 +142,10 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             repository: "org/sales-repo",
             planHash: dropPlan.PlanHash));
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "customers_view"))!.Status.ShouldBe(DataProductStatus.Retired);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "finance", "billing_view"))!.Status.ShouldBe(DataProductStatus.Active);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "legacy", "legacy_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "customers_view"))!.Status.ShouldBe(DataProductStatus.Retired);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("finance", "billing_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("legacy", "legacy_view"))!.Status.ShouldBe(DataProductStatus.Active);
 
         // Declaring finance.billing_view from org/sales-repo reports Drift REPOSITORY_DIFFERS and never overwrites it
         var driftPlan = await _sync.PlanAsync(Request(
@@ -196,23 +196,23 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         var wrongHashEx = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
             _sync.ApplyAsync(Request(Commit2, [], repository: "org/sales-repo", retire: ["org/sales-repo"], planHash: new string('b', 64))));
         wrongHashEx.Reason.ShouldBe(ProductSyncReasons.PlanHashMismatch);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "customers_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "customers_view"))!.Status.ShouldBe(DataProductStatus.Active);
 
         // Matching planHash retires only org/sales-repo products; org/finance-repo remains Active
         var applied = await _sync.ApplyAsync(Request(Commit2, [], repository: "org/sales-repo", retire: ["org/sales-repo"], planHash: retirePlan.PlanHash));
         applied.Applied.ShouldBeTrue();
         applied.Count(ProductSyncAction.Retire).ShouldBe(2);
         applied.PlanHash.ShouldBe(retirePlan.PlanHash);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Retired);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "customers_view"))!.Status.ShouldBe(DataProductStatus.Retired);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "finance", "billing_view"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Retired);
+        (await _h.Store.GetProductAsync("sales", "customers_view"))!.Status.ShouldBe(DataProductStatus.Retired);
+        (await _h.Store.GetProductAsync("finance", "billing_view"))!.Status.ShouldBe(DataProductStatus.Active);
 
         // Explicit removeAll for org/finance-repo with planHash retires finance.billing_view cleanly
         var removeAllPlan = await _sync.PlanAsync(Request(Commit2, [], repository: "org/finance-repo", removeAll: true));
         removeAllPlan.Count(ProductSyncAction.Retire).ShouldBe(1);
         await _sync.ApplyAsync(Request(Commit2, [], repository: "org/finance-repo", removeAll: true, planHash: removeAllPlan.PlanHash));
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "finance", "billing_view"))!.Status.ShouldBe(DataProductStatus.Retired);
+        (await _h.Store.GetProductAsync("finance", "billing_view"))!.Status.ShouldBe(DataProductStatus.Retired);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
             auth:
               type: apiKey
               headerName: X-Api-Key
-              secretRef: datasource:tenant-a:_gitsync:crm:api_key
+              secretRef: datasource:default:_gitsync:crm:api_key
             """;
 
         var files = new[]
@@ -251,28 +251,28 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         var planJson = JsonSerializer.SerializeToElement(((IValueHttpResult)planResult).Value!);
         var combinedPlanHash = planJson.GetProperty("planHash").GetString();
         combinedPlanHash.ShouldNotBeNullOrWhiteSpace();
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         tableRepo.Tables.ShouldBeEmpty();
 
         // Apply without planHash -> 422 and neither side is mutated
         var missingHashApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(planBody), _sync, httpApiSync: httpApiSync);
         StatusOf(missingHashApply).ShouldBe(StatusCodes.Status422UnprocessableEntity);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         tableRepo.Tables.ShouldBeEmpty();
 
         // Apply with wrong planHash -> 422 and neither side is mutated
         var wrongBody = JsonSerializer.Serialize(new { commit = Commit1, repository = "org/mixed", planHash = new string('c', 64), files });
         var wrongApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(wrongBody), _sync, httpApiSync: httpApiSync);
         StatusOf(wrongApply).ShouldBe(StatusCodes.Status422UnprocessableEntity);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         tableRepo.Tables.ShouldBeEmpty();
 
         // Apply with exact combined planHash -> 200 and both sides applied
         var exactBody = JsonSerializer.Serialize(new { commit = Commit1, repository = "org/mixed", planHash = combinedPlanHash, files });
         var okApply = await ProductEndpoints.SyncAsync(CreateEndpointContext(exactBody), _sync, httpApiSync: httpApiSync);
         StatusOf(okApply).ShouldBe(StatusCodes.Status200OK);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldNotBeNull();
-        tableRepo.Tables.ShouldContainKey(new TableIdentifier("tenant-a", "crm", "customer"));
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldNotBeNull();
+        tableRepo.Tables.ShouldContainKey(new TableIdentifier("default", "crm", "customer"));
 
         // Empty commit on mixed endpoint without allowEmpty -> 422
         var emptyBody = JsonSerializer.Serialize(new { commit = Commit2, files = Array.Empty<object>() });
@@ -287,10 +287,8 @@ public sealed class ProductSyncEmptyAndRepoScopeTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = ProductHarness.SyncIdentity,
-            TenantId = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductSync"]),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(["DataProductSync"]),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

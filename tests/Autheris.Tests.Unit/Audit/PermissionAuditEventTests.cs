@@ -28,7 +28,6 @@ namespace Autheris.Tests.Unit.Audit;
 [Trait("Category", "Security")]
 public sealed class PermissionAuditEventTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
 
@@ -80,7 +79,6 @@ public sealed class PermissionAuditEventTests
             RequestedAt = Now.AddMinutes(-5),
             RequestedValidFrom = Now,
             RequestedValidTo = Now.AddDays(30),
-            TenantId = TenantA,
             Version = 1,
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data
@@ -120,18 +118,15 @@ public sealed class PermissionAuditEventTests
             new(ClaimTypes.PrimarySid, "sp:worker-approver"),
             new("appid", "worker-approver"),
             new("idtyp", "app"),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
 
         var spContext = new SecurityPrincipalContext
         {
             UserSid = new Sid("sp:worker-approver"),
-            TenantId = TenantA,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = spPrincipal
         };

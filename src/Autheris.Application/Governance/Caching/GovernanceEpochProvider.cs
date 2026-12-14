@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
@@ -6,21 +5,20 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Application.Governance.Caching;
 
 /// <summary>
-/// Caches per-tenant governance epochs bounded by <see cref="GovernanceCacheSettings.EpochPollSeconds"/>
+/// Caches the governance epoch bounded by <see cref="GovernanceCacheSettings.EpochPollSeconds"/>
 /// and invalidates local protection caches immediately on change notifications or epoch advances.
 /// </summary>
 public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisposable
 {
-    private readonly record struct CachedEpoch(long Epoch, long CachedAtTimestamp);
+    private sealed record CachedEpoch(long Epoch, long CachedAtTimestamp);
 
     private readonly IGovernanceEpochStore _epochStore;
     private readonly TimeSpan _pollInterval;
     private readonly TimeProvider _time;
     private readonly IDisposable? _subscription;
-    private readonly ConcurrentDictionary<string, CachedEpoch> _epochs = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, long> _tenantGenerations = new(StringComparer.Ordinal);
+    private CachedEpoch? _cached;
     private readonly Lock _callbackLock = new();
-    private readonly List<Action<string>> _tenantAdvancedCallbacks = [];
+    private readonly List<Action> _advancedCallbacks = [];
     private long _globalGeneration;
     private int _disposed;
 
@@ -37,119 +35,86 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
         _pollInterval = TimeSpan.FromSeconds(settings.EpochPollSeconds);
         _time = timeProvider ?? TimeProvider.System;
-        _subscription = changeNotifier?.Subscribe(OnChange);
+        _subscription = changeNotifier?.Subscribe(_ => InvalidateAll());
     }
 
-    public IDisposable OnTenantEpochAdvanced(Action<string> callback)
+    public IDisposable OnEpochAdvanced(Action callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
         lock (_callbackLock)
         {
-            _tenantAdvancedCallbacks.Add(callback);
+            _advancedCallbacks.Add(callback);
         }
 
         return new CallbackToken(this, callback);
     }
 
-    public async ValueTask<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default)
+    public async ValueTask<long> GetEpochAsync(CancellationToken ct = default)
     {
-        var tenantKey = RequireValidTenant(tenant);
-        if (_epochs.TryGetValue(tenantKey, out var cached)
+        if (Volatile.Read(ref _cached) is { } cached
             && _time.GetElapsedTime(cached.CachedAtTimestamp) < _pollInterval)
         {
             return cached.Epoch;
         }
 
         var startGlobalGen = Volatile.Read(ref _globalGeneration);
-        var startTenantGen = _tenantGenerations.GetValueOrDefault(tenantKey);
 
-        var latest = await _epochStore.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+        var latest = await _epochStore.GetEpochAsync(ct).ConfigureAwait(false);
         if (latest < 0)
         {
             throw new InvalidOperationException("Governance epoch cannot be negative.");
         }
 
         var advanced = false;
-        if (_epochs.TryGetValue(tenantKey, out var prior) && latest != prior.Epoch)
+        if (Volatile.Read(ref _cached) is { } prior && latest != prior.Epoch)
         {
             advanced = true;
         }
 
         // Only cache the read epoch if no invalidation occurred while the DB call was in flight.
-        if (Volatile.Read(ref _globalGeneration) == startGlobalGen
-            && _tenantGenerations.GetValueOrDefault(tenantKey) == startTenantGen)
+        if (Volatile.Read(ref _globalGeneration) == startGlobalGen)
         {
-            _epochs[tenantKey] = new CachedEpoch(latest, _time.GetTimestamp());
+            Volatile.Write(ref _cached, new CachedEpoch(latest, _time.GetTimestamp()));
         }
         else
         {
-            _epochs.TryRemove(tenantKey, out _);
+            Volatile.Write(ref _cached, null);
             advanced = true;
         }
 
         if (advanced)
         {
-            NotifyEpochAdvanced(tenantKey);
+            NotifyEpochAdvanced();
         }
 
         return latest;
     }
 
-    public void InvalidateTenant(string tenantId)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        _tenantGenerations.AddOrUpdate(tenantId, 1, static (_, g) => g + 1);
-        _epochs.TryRemove(tenantId, out _);
-        NotifyEpochAdvanced(tenantId);
-    }
-
     public void InvalidateAll()
     {
         Interlocked.Increment(ref _globalGeneration);
-        _epochs.Clear();
-        NotifyEpochAdvanced(string.Empty);
+        Volatile.Write(ref _cached, null);
+        NotifyEpochAdvanced();
     }
 
-    private void OnChange(GovernanceChangeEvent change)
+    private void NotifyEpochAdvanced()
     {
-        if (change.IsFullInvalidation)
-        {
-            InvalidateAll();
-        }
-        else
-        {
-            InvalidateTenant(change.TenantId);
-        }
-    }
-
-    private void NotifyEpochAdvanced(string tenantId)
-    {
-        Action<string>[] snapshot;
+        Action[] snapshot;
         lock (_callbackLock)
         {
-            if (_tenantAdvancedCallbacks.Count == 0)
+            if (_advancedCallbacks.Count == 0)
             {
                 return;
             }
 
-            snapshot = _tenantAdvancedCallbacks.ToArray();
+            snapshot = _advancedCallbacks.ToArray();
         }
 
         foreach (var callback in snapshot)
         {
-            callback(tenantId);
+            callback();
         }
     }
-
-    private static string RequireValidTenant(TenantId tenant) =>
-        !string.IsNullOrWhiteSpace(tenant.Value) && TenantId.TryParse(tenant.Value, out _)
-            ? tenant.Value
-            : throw new ArgumentException("A valid non-reserved TenantId is required.", nameof(tenant));
 
     public void Dispose()
     {
@@ -161,13 +126,13 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
         _subscription?.Dispose();
         lock (_callbackLock)
         {
-            _tenantAdvancedCallbacks.Clear();
+            _advancedCallbacks.Clear();
         }
     }
 
-    private sealed class CallbackToken(GovernanceEpochProvider owner, Action<string> callback) : IDisposable
+    private sealed class CallbackToken(GovernanceEpochProvider owner, Action callback) : IDisposable
     {
-        private Action<string>? _callback = callback;
+        private Action? _callback = callback;
 
         public void Dispose()
         {
@@ -179,7 +144,7 @@ public sealed class GovernanceEpochProvider : IGovernanceCacheInvalidator, IDisp
 
             lock (owner._callbackLock)
             {
-                owner._tenantAdvancedCallbacks.Remove(cb);
+                owner._advancedCallbacks.Remove(cb);
             }
         }
     }

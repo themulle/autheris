@@ -35,32 +35,30 @@ public sealed partial class GovernedProcedureExecutionService
         ProcedureDefinition definition,
         ClaimsPrincipal user,
         Sid userSid,
-        TenantId tenantId,
         bool consentBypassed,
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
-        if (_products == null || (_tableRepository == null && knownTables == null) || definition.DeclaredOutputs.Count == 0 || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (_products == null || (_tableRepository == null && knownTables == null) || definition.DeclaredOutputs.Count == 0)
         {
             return ProcedureVisibility.Hidden("product");
         }
 
         var schema = definition.ProductSchema!.Trim().ToLowerInvariant();
         var name = definition.Name.ToLowerInvariant();
-        var product = await _products.GetProductAsync(tenantId, schema, name, ct).ConfigureAwait(false);
+        var product = await _products.GetProductAsync(schema, name, ct).ConfigureAwait(false);
         if (product is null || product.Kind != DataProductKind.Procedure || product.Status != DataProductStatus.Active)
         {
             return ProcedureVisibility.Hidden("product");
         }
 
-        var objectId = ProductSource.ObjectOf(tenantId, schema, name);
+        var objectId = ProductSource.ObjectOf(schema, name);
         var stored = knownTables is not null && knownTables.TryGetValue(objectId, out var known)
             ? known
             : _tableRepository is not null
                 ? await _tableRepository.GetTableMetadataAsync(objectId, ct).ConfigureAwait(false)
                 : null;
-        if (stored is null || !stored.Table.IsActive ||
-            (!string.IsNullOrEmpty(stored.OwnerTenantId) && !string.Equals(stored.OwnerTenantId, tenantId.Value, StringComparison.Ordinal)))
+        if (stored is null || !stored.Table.IsActive)
         {
             return ProcedureVisibility.Hidden("product");
         }
@@ -75,7 +73,7 @@ public sealed partial class GovernedProcedureExecutionService
                 columns.Where(c => classes[c.ColumnName] != ProductColumnClass.NonPii), Autheris.Domain.Model.ClassificationSource.Product)
         };
 
-        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: ResolveClientIp(user));
+        var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: ResolveClientIp(user));
         var request = new AccessRequest(secContext, meta, definition.Mode == ProcedureMode.Write ? AccessOperation.ExecuteWrite : AccessOperation.Execute, AccessTransport.Procedure);
         var decision = await _accessDecisionPoint!.DecideAsync(request, ct).ConfigureAwait(false);
         if (!decision.IsAllowed || !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
@@ -104,8 +102,7 @@ public sealed partial class GovernedProcedureExecutionService
     private GovernedProcedureOutput GovernProductResult(
         ProcedureDefinition definition,
         RawProcedureResult raw,
-        Dictionary<string, TableDecision> decisions,
-        TenantId tenantId)
+        Dictionary<string, TableDecision> decisions)
     {
         var (decision, meta, _) = decisions.Values.Single();
         var hasOwnerGrant = decision.Grants.Any(static g => g.Source == GrantSourceKind.Owner);
@@ -144,8 +141,8 @@ public sealed partial class GovernedProcedureExecutionService
             {
                 meta.ColumnMaskingRules.TryGetValue(column, out rule);
                 rule ??= new MaskingRule { RuleType = "REDACT" };
-                rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
-                    rule, tenantId.Value, _options.Value.DataMasking?.HmacKeyId);
+                rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
+                    rule, _options.Value.DataMasking?.HmacKeyId);
             }
 
             plan.Add((i, column, level, rule));
@@ -191,7 +188,6 @@ public sealed partial class GovernedProcedureExecutionService
         Dictionary<string, object?> values,
         ProcedureVisibility visibility,
         ProcedureSecurityContext context,
-        TenantId tenantId,
         Sid userSid,
         string traceId,
         System.Diagnostics.Stopwatch sw,
@@ -204,24 +200,24 @@ public sealed partial class GovernedProcedureExecutionService
             throw new ArgumentException("Invalid parameter.");
         }
 
-        var acquired = await ProductWriteRateLimiter.TryAcquireAsync(_clusterState, tenantId, product.Id, TimeProvider.System.GetUtcNow(), ct).ConfigureAwait(false);
+        var acquired = await ProductWriteRateLimiter.TryAcquireAsync(_clusterState, product.Id, TimeProvider.System.GetUtcNow(), ct).ConfigureAwait(false);
         if (acquired is null)
         {
             // fail closed: without a shared counter no write runs
-            RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
-            await AuditAsync("PROCEDURE_THROTTLED", "DENY", definition, tenantId, userSid, new { reason = "write-rate-unavailable", productId = product.Id }, traceId, ct).ConfigureAwait(false);
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
+            await AuditAsync("PROCEDURE_THROTTLED", "DENY", definition, userSid, new { reason = "write-rate-unavailable", productId = product.Id }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureUnavailableException(UnavailableMessage);
         }
 
         if (!acquired.Value)
         {
-            RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyRateLimit, 0, false);
-            await AuditAsync("PROCEDURE_THROTTLED", "DENY", definition, tenantId, userSid, new { reason = "write-rate", productId = product.Id }, traceId, ct).ConfigureAwait(false);
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyRateLimit, 0, false);
+            await AuditAsync("PROCEDURE_THROTTLED", "DENY", definition, userSid, new { reason = "write-rate", productId = product.Id }, traceId, ct).ConfigureAwait(false);
             throw new Autheris.Domain.Exceptions.GatewayThrottledException(ProductWriteRateLimiter.WindowSeconds);
         }
 
         var names = values.Keys.Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        await AuditAsync("PROCEDURE_WRITE_INTENT", "ALLOW", definition, tenantId, userSid,
+        await AuditAsync("PROCEDURE_WRITE_INTENT", "ALLOW", definition, userSid,
             new { productId = product.Id, definitionHash = product.DefinitionHash, parameterNames = names, parameterCount = names.Length }, traceId, ct).ConfigureAwait(false);
 
         ProcedureWriteOutcome outcome;
@@ -233,22 +229,22 @@ public sealed partial class GovernedProcedureExecutionService
         {
             var mapped = definition.ErrorCodes.FirstOrDefault(e =>
                 (e.Number is not null && e.Number == bex.ErrorNumber) || (e.SqlState is not null && e.SqlState == bex.SqlState));
-            RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
-            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, tenantId, userSid,
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.DenyOther, 0, false);
+            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, userSid,
                 new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "rejected", mappedCode = mapped?.Code }, traceId, ct).ConfigureAwait(false);
             throw new ProcedureBusinessException(bex.ErrorNumber, bex.SqlState, traceId, mapped?.Code, mapped?.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.LogError("Write procedure '{Procedure}' failed with {ExceptionType} (trace {TraceId}).", definition.ProcedureName, ex.GetType().Name, traceId);
-            RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
-            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, tenantId, userSid,
+            RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Error, 0, false);
+            await AuditAsync("PROCEDURE_WRITE_OUTCOME", "DENY", definition, userSid,
                 new { productId = product.Id, definitionHash = product.DefinitionHash, outcome = "failed", reason = ex.GetType().Name }, traceId, ct).ConfigureAwait(false);
             throw;
         }
 
         var affected = (int)Math.Clamp(outcome.RowsAffected ?? 0, 0, int.MaxValue);
-        await AuditAsync("PROCEDURE_WRITE_OUTCOME", "ALLOW", definition, tenantId, userSid,
+        await AuditAsync("PROCEDURE_WRITE_OUTCOME", "ALLOW", definition, userSid,
             new
             {
                 productId = product.Id,
@@ -258,7 +254,7 @@ public sealed partial class GovernedProcedureExecutionService
                 durationMs = sw.ElapsedMilliseconds,
                 parameterCount = names.Length
             }, traceId, ct).ConfigureAwait(false);
-        RecordProcedureUsage(definition, tenantId, userSid, Autheris.Application.Usage.UsageOutcome.Allow, affected, true,
+        RecordProcedureUsage(definition, userSid, Autheris.Application.Usage.UsageOutcome.Allow, affected, true,
             ExtractDecisionGrants(visibility.Decisions.Values.Select(d => d.Decision)));
         return new GovernedProcedureResult(
             [],

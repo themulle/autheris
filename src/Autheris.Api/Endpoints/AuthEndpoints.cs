@@ -78,7 +78,6 @@ public static class AuthEndpoints
             authenticated = true,
             user = principal.Identity?.Name,
             sid = principal.GetUserSid()?.Value,
-            tenant = principal.FindFirst("tenant_id")?.Value,
             roles = principal.GetUserRoles().ToList(),
             groups = principal.GetGroupSids().Select(g => g.Value).ToList(),
             authenticationType = principal.Identity?.AuthenticationType,

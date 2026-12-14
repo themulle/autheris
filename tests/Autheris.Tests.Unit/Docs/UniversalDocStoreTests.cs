@@ -16,8 +16,8 @@ using Xunit;
 
 public sealed class UniversalDocStoreTests
 {
-    private static readonly DocWriter OfficialWriter = new(null, "cluster-admin");
-    private static readonly DocWriter TenantAWriter = new("tenant-a", "user-a");
+    private static readonly DocWriter OfficialWriter = new(IsOfficial: true, "gateway-admin");
+    private static readonly DocWriter UserWriter = new(IsOfficial: false, "user-a");
 
     private readonly InMemoryDocumentRepository _repository;
     private readonly InMemoryDocSearchService _searchService;
@@ -63,7 +63,7 @@ public sealed class UniversalDocStoreTests
         result.Success.ShouldBeTrue();
         result.Version.ShouldBe(1);
 
-        var persisted = await _repository.GetAsync(new DocKey(null, "billing-service", DocCategory.Runbook, "payment-gw-timeout"));
+        var persisted = await _repository.GetAsync(new DocKey(false, "billing-service", DocCategory.Runbook, "payment-gw-timeout"));
         persisted.ShouldNotBeNull();
 
         var searchHits = await _searchService.SearchAsync("PAY_TIMEOUT_504");
@@ -88,31 +88,31 @@ public sealed class UniversalDocStoreTests
             Content: "# Failover Runbook\n\n## LegacyStep\nUse old script.",
             DocId: "failover");
 
-        var created = await _docStore.CreateAsync(TenantAWriter, request);
+        var created = await _docStore.CreateAsync(UserWriter, request);
         created.Success.ShouldBeTrue();
         created.Version.ShouldBe(1);
 
         var wrongVersion = await _docStore.ReplaceAsync(
-            TenantAWriter,
+            UserWriter,
             request with { Content = "# Failover Runbook\n\n## NewStep\nUse new script." },
             expectedVersion: 99);
         wrongVersion.Success.ShouldBeFalse();
         wrongVersion.ErrorCode.ShouldBe("PRECONDITION_FAILED");
 
         var replaced = await _docStore.ReplaceAsync(
-            TenantAWriter,
+            UserWriter,
             request with { Content = "# Failover Runbook\n\n## NewStep\nUse new script." },
             expectedVersion: 1);
         replaced.Success.ShouldBeTrue();
         replaced.Version.ShouldBe(2);
 
-        var scopeA = DocAccessScope.ForTenant("tenant-a");
-        (await _searchService.SearchAsync("LegacyStep", scopeA)).ShouldBeEmpty();
-        (await _searchService.SearchAsync("NewStep", scopeA)).Count.ShouldBe(1);
+        var scope = DocAccessScope.ForUser();
+        (await _searchService.SearchAsync("LegacyStep", scope)).ShouldBeEmpty();
+        (await _searchService.SearchAsync("NewStep", scope)).Count.ShouldBe(1);
 
-        (await _docStore.DeleteAsync(new DocWriter("tenant-b", "user-b"), new DocKey("tenant-a", "billing-service", DocCategory.Runbook, "failover"))).ShouldBeFalse();
-        (await _docStore.DeleteAsync(TenantAWriter, new DocKey("tenant-a", "billing-service", DocCategory.Runbook, "failover"))).ShouldBeTrue();
-        (await _searchService.SearchAsync("NewStep", scopeA)).ShouldBeEmpty();
+        (await _docStore.DeleteAsync(OfficialWriter, new DocKey(true, "billing-service", DocCategory.Runbook, "failover"))).ShouldBeFalse();
+        (await _docStore.DeleteAsync(UserWriter, new DocKey(true, "billing-service", DocCategory.Runbook, "failover"))).ShouldBeTrue();
+        (await _searchService.SearchAsync("NewStep", scope)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -244,10 +244,10 @@ public sealed class UniversalDocStoreTests
         }
         """;
 
-        var depositJson = await McpDocTools.ExecuteDepositDocumentationAsync(_docStore, depositArgs, DocSession("ClusterAdmin"));
+        var depositJson = await McpDocTools.ExecuteDepositDocumentationAsync(_docStore, depositArgs, DocSession("GatewayAdmin"));
         depositJson.ShouldContain("\"success\": true");
 
-        var listJson = await McpDocTools.ExecuteListApplicationsAsync(_docStore, null, DocSession("ClusterAdmin"));
+        var listJson = await McpDocTools.ExecuteListApplicationsAsync(_docStore, null, DocSession("GatewayAdmin"));
         listJson.ShouldContain("\"total\": 1");
         listJson.ShouldContain("crm-system");
     }
@@ -256,7 +256,6 @@ public sealed class UniversalDocStoreTests
     public async Task RefreshIndexAsync_ReloadsPersistedDocumentsIntoFreshSearchService()
     {
         await _repository.CreateAsync(new DocRecord(
-            TenantId: null,
             AppId: "inventory-service",
             Category: DocCategory.Runbook,
             DocId: "stock-alert",
@@ -268,7 +267,7 @@ public sealed class UniversalDocStoreTests
             ErrorCode: "ERR_STOCK_LOW",
             AuthorSid: "S-1",
             Version: 1,
-            UpdatedAt: DateTimeOffset.UnixEpoch), new DocQuota(100, 1024 * 1024));
+            UpdatedAt: DateTimeOffset.UnixEpoch) { IsUserContent = false }, new DocQuota(100, 1024 * 1024));
 
         var freshSearchService = new InMemoryDocSearchService();
         var freshStore = new GovernanceDocStore(
@@ -285,24 +284,11 @@ public sealed class UniversalDocStoreTests
         searchHits.ShouldContain(h => h.AppId == "inventory-service" && h.Id.DocId == "stock-alert" && h.Summary.Contains("ERR_STOCK_LOW"));
     }
 
-    [Fact]
-    public async Task PurgeTenantAsync_RemovesTenantDocumentsAndSearchEntries()
-    {
-        await _docStore.CreateAsync(TenantAWriter, new DepositDocRequest("app-1", DocCategory.Runbook, "A1", "# Tenant A\n\nQuorum purge sentinel", DocId: "a1"));
-        await _docStore.CreateAsync(OfficialWriter, new DepositDocRequest("app-1", DocCategory.Runbook, "O1", "# Official\n\nOfficial purge sentinel", DocId: "o1"));
-
-        var purged = await _docStore.PurgeTenantAsync("tenant-a");
-
-        purged.ShouldBe(1);
-        (await _searchService.SearchAsync("Quorum", DocAccessScope.ForTenant("tenant-a"))).ShouldBeEmpty();
-        (await _searchService.SearchAsync("Official", DocAccessScope.ForTenant("tenant-a"))).Count.ShouldBe(1);
-    }
-
     private static McpSessionContext DocSession(string role) =>
-        new("s1", "user-1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-1", Roles: [role]);
+        new("s1", "user-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-1", Roles: [role]);
 
     [Fact]
-    public async Task McpDeposit_ExistingDocWithoutReplaceVersion_IsRejected_WithReplaceVersionClusterAdminReplaces()
+    public async Task McpDeposit_ExistingDocWithoutReplaceVersion_IsRejected_WithReplaceVersionGatewayAdminReplaces()
     {
         await _docStore.CreateAsync(OfficialWriter, new DepositDocRequest("billing-service", DocCategory.Runbook, "Runbook", "# Original", DocId: "runbook"));
         var overwrite = """{"appId":"billing-service","category":"Runbook","docId":"runbook","title":"Runbook","content":"# Replaced"}""";
@@ -311,24 +297,24 @@ public sealed class UniversalDocStoreTests
         denied.ShouldContain("DOC_ID_RESERVED");
 
         var replaceArgs = """{"appId":"billing-service","category":"Runbook","docId":"runbook","title":"Runbook","content":"# Replaced","replaceVersion":1}""";
-        var allowed = await McpDocTools.ExecuteDepositDocumentationAsync(_docStore, replaceArgs, DocSession("ClusterAdmin"));
+        var allowed = await McpDocTools.ExecuteDepositDocumentationAsync(_docStore, replaceArgs, DocSession("GatewayAdmin"));
 
         allowed.ShouldContain("\"success\": true");
-        var stored = await _repository.GetAsync(new DocKey(null, "billing-service", DocCategory.Runbook, "runbook"));
+        var stored = await _repository.GetAsync(new DocKey(false, "billing-service", DocCategory.Runbook, "runbook"));
         stored.ShouldNotBeNull();
         stored.Content.ShouldBe("# Replaced");
         stored.Version.ShouldBe(2);
     }
 
     [Fact]
-    public async Task McpDeposit_TenantGovernanceAdmin_MayAddANewDocument()
+    public async Task McpDeposit_GovernanceAdmin_MayAddANewDocument()
     {
         var args = """{"appId":"billing-service","category":"Runbook","docId":"new-runbook","title":"New","content":"# New"}""";
 
         var result = await McpDocTools.ExecuteDepositDocumentationAsync(_docStore, args, DocSession("GovernanceAdmin"));
 
         result.ShouldContain("\"success\": true");
-        var stored = await _repository.GetAsync(new DocKey("tenant-a", "billing-service", DocCategory.Runbook, "new-runbook"));
+        var stored = await _repository.GetAsync(new DocKey(true, "billing-service", DocCategory.Runbook, "new-runbook"));
         stored.ShouldNotBeNull();
     }
 }

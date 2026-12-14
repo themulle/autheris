@@ -32,7 +32,6 @@ public sealed class SubgraphFederationSecurityTests
                 EnableZeroTrustContextForwarding = true,
                 SignContextHeaders = true,
                 SigningKey = Secret,
-                TenantHeaderName = "X-Tenant-ID",
                 SubjectHeaderName = "X-Gateway-Subject"
             }
         };
@@ -44,7 +43,7 @@ public sealed class SubgraphFederationSecurityTests
         var request = new HttpRequestMessage(HttpMethod.Post, "https://subgraph.internal/graphql");
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-USER")], "Test"));
 
-        await service.ApplySecurityHeadersAsync(request, "products", user, "tenant_alpha");
+        await service.ApplySecurityHeadersAsync(request, "products", user);
 
         // Verify outbound Zero-Trust headers and canonical v2 HMAC signature
         request.Headers.Contains("X-Autheris-Signature").ShouldBeTrue();
@@ -58,7 +57,6 @@ public sealed class SubgraphFederationSecurityTests
         var bodyHash = request.Headers.GetValues("X-Autheris-Body-Sha256").First();
 
         var expectedCanonical = FederationContextSignature.BuildCanonicalV2(
-            "tenant_alpha",
             "S-1-5-21-FED-USER",
             ts,
             nonce,
@@ -80,7 +78,7 @@ public sealed class SubgraphFederationSecurityTests
         var request = new HttpRequestMessage(HttpMethod.Post, "https://subgraph.internal/graphql") { Content = content };
         var user = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.PrimarySid, "S-1"), new Claim(ClaimTypes.Role, roleA), new Claim(ClaimTypes.Role, roleB)], "Test"));
-        await service.ApplySecurityHeadersAsync(request, "products", user, "tenant_alpha");
+        await service.ApplySecurityHeadersAsync(request, "products", user);
         var sig = request.Headers.GetValues("X-Autheris-Signature").First();
         var ts = request.Headers.GetValues("X-Autheris-Timestamp").First();
         var nonce = request.Headers.GetValues("X-Autheris-Nonce").First();
@@ -97,12 +95,12 @@ public sealed class SubgraphFederationSecurityTests
         var roles = string.Join(",", request.Headers.GetValues("X-Gateway-Roles"));
 
         var genuineCanonical = FederationContextSignature.BuildCanonicalV2(
-            "tenant_alpha", "S-1", ts, nonce, "products", roles, "POST", "/graphql", bodyHash);
+"S-1", ts, nonce, "products", roles, "POST", "/graphql", bodyHash);
         sig.ShouldBe(FederationContextSignature.Sign(genuineCanonical, Secret));
 
         var tamperedHash = FederationContextSignature.HashBody(System.Text.Encoding.UTF8.GetBytes("{\"query\":\"{evil}\"}"));
         var tamperedCanonical = FederationContextSignature.BuildCanonicalV2(
-            "tenant_alpha", "S-1", ts, nonce, "products", roles, "POST", "/graphql", tamperedHash);
+"S-1", ts, nonce, "products", roles, "POST", "/graphql", tamperedHash);
         sig.ShouldNotBe(FederationContextSignature.Sign(tamperedCanonical, Secret));
     }
 
@@ -115,15 +113,15 @@ public sealed class SubgraphFederationSecurityTests
         request.Headers.GetValues(FederationContextSignature.VersionHeader).Single().ShouldBe("v2");
 
         var canonical = FederationContextSignature.BuildCanonicalV2(
-            "tenant_alpha", "S-1", ts, nonce, "products", roles, "POST", "/graphql", bodyHash);
+"S-1", ts, nonce, "products", roles, "POST", "/graphql", bodyHash);
         sig.ShouldBe(FederationContextSignature.Sign(canonical, Secret));
     }
 
     [Fact]
     public void SR_M_18_CanonicalForm_IsUnambiguous()
     {
-        var a = FederationContextSignature.BuildCanonicalV2("t:u", "x", "1", "n", "s", "", "POST", "/p", "h");
-        var b = FederationContextSignature.BuildCanonicalV2("t", "u:x", "1", "n", "s", "", "POST", "/p", "h");
+        var a = FederationContextSignature.BuildCanonicalV2("x", "1", "n", "s", "", "POST", "/p", "h");
+        var b = FederationContextSignature.BuildCanonicalV2("u:x", "1", "n", "s", "", "POST", "/p", "h");
         a.ShouldNotBe(b);
     }
 
@@ -288,7 +286,7 @@ public sealed class SubgraphFederationSecurityTests
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-USER")], "Test"));
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.ApplySecurityHeadersAsync(request, "products", user, "tenant_alpha"));
+            service.ApplySecurityHeadersAsync(request, "products", user));
         ex.Message.ShouldContain("prohibited outside the Development environment");
     }
 
@@ -317,7 +315,7 @@ public sealed class SubgraphFederationSecurityTests
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FED-USER")], "Test"));
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.ApplySecurityHeadersAsync(request, "products", user, "tenant_alpha"));
+            service.ApplySecurityHeadersAsync(request, "products", user));
         ex.Message.ShouldContain("must be at least 32 bytes long");
     }
 

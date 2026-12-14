@@ -5,10 +5,10 @@ using System.Collections.Generic;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Issue #1043: the persisted column classifications and column mask overrides of a set of tables, read for one tenant in a few
+/// Issue #1043: the persisted column classifications and column mask overrides of a set of tables, read in a few
 /// set-based statements before a batch of access decisions (<c>IAccessDecisionPoint.DecideManyAsync</c>), so each decision does not
 /// read them again per table. It holds exactly the rows the per-table reads of <see cref="ClassificationAccessResolver"/> return for
-/// the covered columns; a column it does not cover, another tenant, or a decision more than <see cref="Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge"/>
+/// the covered columns; a column it does not cover or a decision more than <see cref="Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge"/>
 /// after <see cref="ReadAt"/> is read as before. It lives for one batch of decisions only.
 /// </summary>
 public sealed class ColumnPolicyRowPrefetch
@@ -22,16 +22,13 @@ public sealed class ColumnPolicyRowPrefetch
     private readonly ClassificationPolicyCatalog? _catalog;
 
     public ColumnPolicyRowPrefetch(
-        string tenantId,
         DateTimeOffset readAt,
         IReadOnlyCollection<string> coveredColumnIds,
         IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>> classifications,
         IReadOnlyDictionary<string, IReadOnlyList<ColumnMaskOverride>> overrides,
         ClassificationPolicyCatalog? catalog = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentNullException.ThrowIfNull(coveredColumnIds);
-        TenantId = tenantId;
         ReadAt = readAt;
         _covered = new HashSet<string>(coveredColumnIds, StringComparer.OrdinalIgnoreCase);
         _classifications = classifications ?? throw new ArgumentNullException(nameof(classifications));
@@ -39,23 +36,19 @@ public sealed class ColumnPolicyRowPrefetch
         _catalog = catalog;
     }
 
-    public string TenantId { get; }
-
     public DateTimeOffset ReadAt { get; }
 
-    /// <summary>Returns the tenant classification catalog captured for this prefetch while it covers <paramref name="tenantId"/> and is fresh at <paramref name="now"/>.</summary>
-    public ClassificationPolicyCatalog? CatalogFor(string tenantId, DateTimeOffset now) =>
+    /// <summary>Returns the classification catalog captured for this prefetch while it is fresh at <paramref name="now"/>.</summary>
+    public ClassificationPolicyCatalog? CatalogFor(DateTimeOffset now) =>
         _catalog is not null &&
-        string.Equals(TenantId, tenantId, StringComparison.Ordinal) &&
         now >= ReadAt && now - ReadAt <= Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge
             ? _catalog
             : null;
 
-    /// <summary>True when the prefetch was read for <paramref name="tenantId"/>, is fresh at <paramref name="now"/> and covers every one of <paramref name="columnIds"/>.</summary>
-    public bool Covers(string tenantId, IReadOnlyCollection<string> columnIds, DateTimeOffset now)
+    /// <summary>True when the prefetch is fresh at <paramref name="now"/> and covers every one of <paramref name="columnIds"/>.</summary>
+    public bool Covers(IReadOnlyCollection<string> columnIds, DateTimeOffset now)
     {
-        if (!string.Equals(TenantId, tenantId, StringComparison.Ordinal) ||
-            now < ReadAt || now - ReadAt > Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge)
+        if (now < ReadAt || now - ReadAt > Autheris.Application.Policy.ConsentBatchPrefetch.MaxAge)
         {
             return false;
         }

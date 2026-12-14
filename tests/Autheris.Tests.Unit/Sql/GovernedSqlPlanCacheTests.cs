@@ -23,14 +23,11 @@ using Xunit;
 
 public sealed class GovernedSqlPlanCacheTests
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal CreateUser() =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-R4-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-R4-USER")            ],
             "Test"));
 
     private static TableMetadata CreateTable(string tableName, string sourceType = "PostgreSQL") => new()
@@ -73,7 +70,6 @@ public sealed class GovernedSqlPlanCacheTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
@@ -122,9 +118,8 @@ public sealed class GovernedSqlPlanCacheTests
         var service = CreateService(CreateRepository());
 
         var user = CreateUser();
-        var tenantId = new TenantId(Tenant);
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id, name FROM orders", user, tenantId));
+            service.RewriteSqlAsync("SELECT id, name FROM orders", user));
     }
 }

@@ -31,7 +31,6 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
 {
     private const string CommitSha = "0123456789abcdef";
     private static readonly Sid SyncSid = new("S-1-5-21-9000-SYNC");
-    private static readonly TenantId AcmeTenant = new("acme");
 
     [Fact]
     public async Task OpenApiIngestion_ParsesPaginationAndJsonRootPathExtensions_AndEmitsDryRunHintsOnly()
@@ -354,7 +353,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
 
         var repo = new InMemoryTableMetadataRepository();
         var sync = new HttpApiSyncService(repo, new InMemoryAuditWriter());
-        var caller = new HttpApiSyncCaller(SyncSid, AcmeTenant, IsClusterAdmin: false, ViaSyncPath: true);
+        var caller = new HttpApiSyncCaller(SyncSid, ViaSyncPath: true);
 
         var applied = await sync.ApplyAsync(new HttpApiSyncRequest(
             caller,
@@ -367,21 +366,21 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
         applied.Warnings.ShouldContain(w => w.Contains("unknown_table", StringComparison.Ordinal));
         applied.Count(HttpApiSyncAction.Create).ShouldBe(3);
 
-        var customer = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "customer"));
+        var customer = await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "customer"));
         customer!.Table.HttpEndpoint!.JsonRootPath.ShouldBe("data.customers");
         customer.Table.HttpEndpoint.Pagination!.Strategy.ShouldBe(HttpPaginationStrategy.OffsetLimit);
         customer.Table.HttpEndpoint.Pagination.PageParamName.ShouldBe("resultOffset");
         customer.Table.HttpEndpoint.Pagination.SizeParamName.ShouldBe("resultLimit");
         customer.Table.HttpEndpoint.Pagination.ZeroIndexedPage.ShouldBeTrue();
 
-        var order = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "order"));
+        var order = await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "order"));
         order!.Table.HttpEndpoint!.JsonRootPath.ShouldBe("data.orders");
         order.Table.HttpEndpoint.Pagination!.Strategy.ShouldBe(HttpPaginationStrategy.PageNumber);
         order.Table.HttpEndpoint.Pagination.PageParamName.ShouldBe("page");
         order.Table.HttpEndpoint.Pagination.SizeParamName.ShouldBe("pageSize");
 
         // strategy: none overrides source defaultPagination so Event is unpaged.
-        var evt = await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "event"));
+        var evt = await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "event"));
         evt!.Table.HttpEndpoint!.Pagination.ShouldBeNull();
 
         // Changing jsonRootPath must trigger an Update (EndpointsEqual covers JsonRootPath).
@@ -396,7 +395,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
 
         diff.Items.Single(i => i.Name == "order").Action.ShouldBe(HttpApiSyncAction.Update);
         diff.Items.Single(i => i.Name == "customer").Action.ShouldBe(HttpApiSyncAction.Unchanged);
-        (await repo.GetTableMetadataAsync(new TableIdentifier("acme", "billing", "order")))!
+        (await repo.GetTableMetadataAsync(new TableIdentifier("default", "billing", "order")))!
             .Table.HttpEndpoint!.JsonRootPath.ShouldBe("payload.orders");
     }
 
@@ -494,14 +493,14 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
         var discovery = new CatalogDiscoveryService(
             repo,
             new InMemoryAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             visibilityService: null,
             secretProvider: new InMemoryKeyVaultSecretProvider(),
             openApiIngestionService: ingestion,
             searchEngine: null,
             logger: NullLogger<CatalogDiscoveryService>.Instance);
 
-        var context = new RequestContext(AcmeTenant, new Sid("S-1-ADMIN"), ["GovernanceAdmin"]);
+        var context = new RequestContext(new Sid("S-1-ADMIN"), ["GovernanceAdmin"]);
         var validReq = new DatasourceRegistrationRequest(
             Name: "regapi",
             Domain: "acme",
@@ -520,7 +519,7 @@ public sealed class HttpEndpointPerTableConfigAndOpenApiTests
         var invalidReq = validReq with { JsonRootPath = "$.bad[*]" };
         var httpContext = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", "acme")], "Test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "Test"))
         };
         var handlerResult = await CatalogApiEndpoints.RegisterDatasourceHandler(invalidReq, discovery, httpContext, CancellationToken.None);
         ((IStatusCodeHttpResult)handlerResult).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);

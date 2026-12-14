@@ -48,7 +48,7 @@ public sealed class GovernedSqlStage1CacheTests
 
         for (var i = 0; i < 3; i++)
         {
-            await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.c", User(), new TenantId("t1")));
+            await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.c", User()));
         }
 
         calls().ShouldBe(1);
@@ -59,8 +59,8 @@ public sealed class GovernedSqlStage1CacheTests
     {
         var (rewriter, calls) = Create();
 
-        await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.c", User(), new TenantId("t1")));
-        await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.d", User(), new TenantId("t1")));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.c", User()));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.d", User()));
 
         calls().ShouldBe(2);
     }
@@ -72,7 +72,7 @@ public sealed class GovernedSqlStage1CacheTests
 
         for (var i = 0; i < 2; i++)
         {
-            await Should.ThrowAsync<Exception>(() => rewriter.ValidateAsync("SELECT FROM WHERE ((", User(), new TenantId("t1")));
+            await Should.ThrowAsync<Exception>(() => rewriter.ValidateAsync("SELECT FROM WHERE ((", User()));
         }
 
         calls().ShouldBe(2);
@@ -97,7 +97,7 @@ public sealed class GovernedSqlStage1CacheTests
             deps.AnalysisCache.ShouldBeSameAs(provider.GetRequiredService<SqlStage1AnalysisCache>());
             var rewriter = new GovernedSqlRewriter(options, sqlEngine: deps.SqlEngine, analysisCache: deps.AnalysisCache);
 
-            await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.c", User(), new TenantId("t1")));
+            await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync("DROP TABLE a.b.c", User()));
         }
 
         calls().ShouldBe(1);

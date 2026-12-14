@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpSemanticResourceSecurityTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableIdentifier Payroll = new("hr", "public", "payroll");
 
@@ -39,13 +38,13 @@ public sealed class McpSemanticResourceSecurityTests
     };
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")], "MCP"));
 
     private static IConsentRepository AllowAll(IEnumerable<TableIdentifier> tables)
     {
-        var consents = tables.Select(t => new Consent { TableIdentifier = t, Effect = ConsentEffect.Allow, TenantId = new TenantId(Tenant) }).ToList();
+        var consents = tables.Select(t => new Consent { TableIdentifier = t, Effect = ConsentEffect.Allow}).ToList();
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return repo;
     }
@@ -108,7 +107,7 @@ public sealed class McpSemanticResourceSecurityTests
             goldenQueryService: golden,
             consentRepository: AllowAll([Orders]),
             catalogVisibility: VisibleOnly(), decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
-        var session = new McpSessionContext("s1", "sp", Tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-MCP-USER", Roles: ["AiAgent"], GroupSids: []);
+        var session = new McpSessionContext("s1", "sp", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-MCP-USER", Roles: ["AiAgent"], GroupSids: []);
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", session.SessionId), session);
 
@@ -189,7 +188,7 @@ public sealed class McpSemanticResourceSecurityTests
             .Returns(Task.FromResult<IReadOnlyList<CatalogDatasetSummary>>(
                 [new CatalogDatasetSummary("sales.public.orders", "sales", "public", "orders", "Sql", "Internal", "x | injected\n| fake | row |", true)]));
         var provider = new McpResourceProvider(discovery, Substitute.For<IApiDispatcherService>());
-        var session = new McpSessionContext("s1", "agent", Tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
         var content = await provider.ReadAsync("autheris://catalog/summary", session);
 

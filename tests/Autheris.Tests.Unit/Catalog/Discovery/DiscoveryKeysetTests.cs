@@ -19,8 +19,8 @@ using Xunit;
 
 public sealed class DiscoveryKeysetTests
 {
-    private static CatalogCaller Caller(string sid = "S-USER", string tenant = "tenant-a") =>
-        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid, tenant), new TenantId(tenant));
+    private static CatalogCaller Caller(string sid = "S-USER") =>
+        DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid));
 
     [Fact]
     public async Task ListKeyset_SortsCaseInsensitivelyWithOrdinalTieBreak_AndPagesCompletely()
@@ -206,9 +206,9 @@ public sealed class DiscoveryKeysetTests
         var visibleBase = DiscoveryTestBuilder.MakeTable("erp", "orders", schema: "dbo");
         repo.Tables.AddRange([hiddenBase, visibleBase]);
         await OriginVisibilityTestSupport.AddViewProductAsync(
-            products, repo, new TenantId("tenant-a"), "reports", "ledger_view", hiddenBase.Identifier);
+            products, repo, "reports", "ledger_view", hiddenBase.Identifier);
         var (_, visibleView) = await OriginVisibilityTestSupport.AddViewProductAsync(
-            products, repo, new TenantId("tenant-a"), "reports", "orders_view", visibleBase.Identifier);
+            products, repo, "reports", "orders_view", visibleBase.Identifier);
         var service = OriginVisibilityTestSupport.CreateService(repo, products);
 
         var hiddenDomain = await service.ListKeysetAsync(new DiscoveryKeysetQuery(Domain: "secret_fin"), Caller());

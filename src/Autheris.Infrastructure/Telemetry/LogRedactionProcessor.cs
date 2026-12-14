@@ -12,17 +12,9 @@ using OpenTelemetry.Logs;
 /// - Strips query strings from URI attributes and scope values.
 /// - Redacts sensitive keywords from unapproved attribute keys.
 /// - Enforces 1024-character length truncation on string attributes.
-/// - Injects authenticated ambient tenant context.
 /// </summary>
 public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
 {
-    private readonly bool _includeTenant;
-
-    public LogRedactionProcessor(bool includeTenant = true)
-    {
-        _includeTenant = includeTenant;
-    }
-
     public override void OnEnd(LogRecord data)
     {
         if (data == null)
@@ -37,7 +29,7 @@ public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
 
         if (data.Attributes != null)
         {
-            var modified = new List<KeyValuePair<string, object?>>(data.Attributes.Count + 1);
+            var modified = new List<KeyValuePair<string, object?>>(data.Attributes.Count);
             foreach (var kvp in data.Attributes)
             {
                 var key = kvp.Key;
@@ -64,15 +56,6 @@ public sealed class LogRedactionProcessor : BaseProcessor<LogRecord>
                 }
 
                 modified.Add(new KeyValuePair<string, object?>(key, val));
-            }
-
-            if (_includeTenant)
-            {
-                var tenantId = TelemetryTenantContext.CurrentTenantId;
-                if (!string.IsNullOrWhiteSpace(tenantId))
-                {
-                    modified.Add(new KeyValuePair<string, object?>(TelemetryAttributes.AutherisTenantId, tenantId));
-                }
             }
 
             data.Attributes = modified;

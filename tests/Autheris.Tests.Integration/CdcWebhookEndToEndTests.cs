@@ -38,7 +38,6 @@ using Autheris.Tests.Integration.Governance;
 /// </summary>
 public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTests.HostFixture>, IDisposable
 {
-    private const string Tenant = "tenant_e2e";
     private const string AdminSid = "S-1-5-E2E-ADMIN";
     private const string AdminGroupSid = "S-1-5-21-1-2-3-9001";
     private static readonly string Secret = new('k', 40);
@@ -187,7 +186,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         c.DefaultRequestHeaders.Add("X-Test-Roles", roles);
         c.DefaultRequestHeaders.Add("X-Test-Group-Sids", AdminGroupSid);
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         return c;
     }
 
@@ -195,7 +193,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
     {
         using var scope = host.Services.CreateScope();
         var identityStore = scope.ServiceProvider.GetRequiredService<IIdentityStoreRepository>();
-        var tenantId = new TenantId(Tenant);
         var seededAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         // CDC webhook delivery enforces live creator liveness against IIdentityStoreRepository (#1437 #4).
@@ -210,7 +207,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
                 DeactivatedAt: null,
                 CreatedAt: seededAt,
                 UpdatedAt: seededAt),
-            tenantId,
             "default");
         await identityStore.UpsertGroupAsync(
             new ScimGroup(
@@ -221,9 +217,8 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
                 CreatedAt: seededAt,
                 UpdatedAt: seededAt,
                 ObjectSid: AdminGroupSid),
-            tenantId,
             "default");
-        await identityStore.AddGroupMemberAsync(tenantId, "default", AdminGroupSid, AdminSid);
+        await identityStore.AddGroupMemberAsync("default", AdminGroupSid, AdminSid);
     }
 
     private static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host)
@@ -248,7 +243,6 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var body = JsonSerializer.Serialize(new
         {
             id = "client-chosen",
-            tenantId = "other-tenant",
             targetUrl = url,
             filterTable = "salesdb.crm.customers",
             filterOperations = Array.Empty<int>(),
@@ -261,7 +255,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         json.ShouldNotContain(Secret);
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("id").GetString().ShouldNotBe("client-chosen");
-        doc.RootElement.GetProperty("tenantId").GetString().ShouldBe(Tenant);
+        doc.RootElement.TryGetProperty("tenantId", out _).ShouldBeFalse();
         return doc.RootElement.GetProperty("id").GetString()!;
     }
 
@@ -269,7 +263,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
     {
         var payload = $$$"""
         {"op":"c","source":{"schema":"crm","table":"customers","name":"salesdb","ts_ms":{{{EventMs}}}},
-         "after":{"id":1,"name":"{{{name}}}","ssn":"123-45-6789","tenant_id":"{{{Tenant}}}"}}
+         "after":{"id":1,"name":"{{{name}}}","ssn":"123-45-6789"}}
         """;
         var response = await ingest.PostAsync("/api/v1/cdc/events", new StringContent(payload, Encoding.UTF8, "application/json"));
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
@@ -287,7 +281,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         var admin = Client(host, "GovernanceAdmin", AdminSid);
         await CreateSubscriptionAsync(admin, receiver.Url);
 
-        await IngestAsync(Client(host, "ClusterAdmin", "S-1-5-E2E-INGEST"));
+        await IngestAsync(Client(host, "GatewayAdmin", "S-1-5-E2E-INGEST"));
 
         (await receiver.WaitForAsync(1, TimeSpan.FromSeconds(30))).ShouldBeTrue("no webhook delivery received");
         var delivery = receiver.Received.First();
@@ -299,7 +293,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         delivery.Body.ShouldNotContain("ssn");
         using var doc = JsonDocument.Parse(delivery.Body);
         doc.RootElement.GetProperty("type").GetString().ShouldBe("autheris.cdc.insert");
-        doc.RootElement.GetProperty("tenantid").GetString().ShouldBe(Tenant);
+        doc.RootElement.TryGetProperty("tenantid", out _).ShouldBeFalse();
         doc.RootElement.GetProperty("id").GetString()!.ShouldStartWith("cdc-");
         delivery.Headers["ce-id"].ShouldBe(doc.RootElement.GetProperty("id").GetString());
     }
@@ -312,7 +306,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
         await RegisterCatalogAsync(host);
         await SeedCreatorIdentityAsync(host);
         await CreateSubscriptionAsync(Client(host, "GovernanceAdmin", AdminSid), receiver.Url);
-        var ingest = Client(host, "ClusterAdmin", "S-1-5-E2E-INGEST");
+        var ingest = Client(host, "GatewayAdmin", "S-1-5-E2E-INGEST");
 
         await IngestAsync(ingest);
         await IngestAsync(ingest);
@@ -337,7 +331,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
 
         var second = NewHost(db);
         await RegisterCatalogAsync(second);
-        await IngestAsync(Client(second, "ClusterAdmin", "S-1-5-E2E-INGEST"));
+        await IngestAsync(Client(second, "GatewayAdmin", "S-1-5-E2E-INGEST"));
 
         (await receiver.WaitForAsync(1, TimeSpan.FromSeconds(30))).ShouldBeTrue("subscription must be loaded from the durable store after a restart");
         var delivery = receiver.Received.First();
@@ -358,7 +352,7 @@ public sealed class CdcWebhookEndToEndTests : IClassFixture<CdcWebhookEndToEndTe
 
         (await admin.DeleteAsync($"/api/v1/cdc/subscriptions/{id}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await Task.Delay(TimeSpan.FromSeconds(2)); // subscription cache TTL
-        await IngestAsync(Client(host, "ClusterAdmin", "S-1-5-E2E-INGEST"));
+        await IngestAsync(Client(host, "GatewayAdmin", "S-1-5-E2E-INGEST"));
 
         (await receiver.WaitForAsync(1, TimeSpan.FromSeconds(6))).ShouldBeFalse("a deleted subscription must not receive events");
     }

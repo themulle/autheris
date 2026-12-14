@@ -50,7 +50,6 @@ public sealed class AdminPathVariantRejectionTests : IClassFixture<AdminPathVari
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-caller");
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
             if (scope is not null)
             {
                 client.DefaultRequestHeaders.Add("X-Test-Scope", scope);
@@ -96,7 +95,6 @@ public sealed class AdminPathVariantRejectionTests : IClassFixture<AdminPathVari
         using var nonAdmin = _factory.CreateClient();
         nonAdmin.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-user");
         nonAdmin.DefaultRequestHeaders.Add("X-Test-Roles", "User");
-        nonAdmin.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
         foreach (var client in new[] { anonymous, nonAdmin })
         {

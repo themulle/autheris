@@ -36,7 +36,6 @@ public sealed class FunctionalRightMapperTests
     private static IdentityRealm WorkforceRealm(string realmId, params GatewayRole[] allowed) => new(
         realmId,
         IdentityRealmKind.EntraWorkforce,
-        new TenantBindingSpecification(TenantBindingKind.Fixed, "tenant-1"),
         RealmGroupSource.Resolver,
         RealmProvisioningMode.Scim,
         issuers: ["https://sts.windows.net/test"],
@@ -48,12 +47,11 @@ public sealed class FunctionalRightMapperTests
     [Fact]
     public async Task Save_is_the_approval_and_the_mapping_is_effective_immediately()
     {
-        var tenantId = new TenantId("tenant-1");
         _realmRegistry.GetRealm("workforce-entra").Returns(WorkforceRealm("workforce-entra"));
         FunctionalRightMapping? captured = null;
         await _repository.CreateMappingAsync(Arg.Do<FunctionalRightMapping>(m => captured = m), Arg.Any<CancellationToken>());
 
-        var saved = await _sut.SaveMappingAsync(tenantId, "workforce-entra", "engineers", FunctionalRight.DataExport, "", Writer());
+        var saved = await _sut.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.DataExport, "", Writer());
 
         captured.ShouldNotBeNull();
         captured.ApprovedBy.ShouldBe("user-alice");
@@ -66,8 +64,7 @@ public sealed class FunctionalRightMapperTests
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("ClusterAdmin")]
-    [InlineData("TenantAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("GovernanceAdmin")]
     [InlineData("Governance.Approve")]
     [InlineData("Governance.Admin")]
@@ -75,49 +72,47 @@ public sealed class FunctionalRightMapperTests
     [InlineData("DataProduct.Admin")]
     public async Task Mapping_never_confers_it_or_governance(string right)
     {
-        var tenantId = new TenantId("tenant-1");
         var everyRole = Enum.GetValues<GatewayRole>();
         _realmRegistry.GetRealm("workforce-entra").Returns(WorkforceRealm("workforce-entra", everyRole));
 
         // Never saved, even in a realm that allows every gateway role.
         await Should.ThrowAsync<SecurityException>(() =>
-            _sut.SaveMappingAsync(tenantId, "workforce-entra", "engineers", new FunctionalRight(right), "Privileged", Writer()));
+            _sut.SaveMappingAsync("workforce-entra", "engineers", new FunctionalRight(right), "Privileged", Writer()));
         await _repository.DidNotReceiveWithAnyArgs().CreateMappingAsync(default!, default);
 
         // A legacy row that confers a capacity is ignored at read time.
-        var legacy = new FunctionalRightMapping(tenantId, "workforce-entra", "engineers", new FunctionalRight(right),
+        var legacy = new FunctionalRightMapping("workforce-entra", "engineers", new FunctionalRight(right),
             ApprovedBy: "approver-bob", ApprovedAt: DateTimeOffset.UtcNow, RecertClass: "Privileged", CreatedBy: "creator-alice", CreatedAt: DateTimeOffset.UtcNow);
-        _repository.GetApprovedMappingsForGroupsAndRolesAsync(tenantId, "workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        _repository.GetApprovedMappingsForGroupsAndRolesAsync("workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([legacy]);
 
-        (await _sut.GetRightsForGroupsAndRolesAsync(tenantId, "workforce-entra", ["engineers"])).ShouldBeEmpty();
+        (await _sut.GetRightsForGroupsAndRolesAsync("workforce-entra", ["engineers"])).ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task Mapping_cannot_confer_role_outside_realm()
     {
-        var tenantId = new TenantId("tenant-1");
         _realmRegistry.GetRealm("workforce-entra").Returns(WorkforceRealm("workforce-entra", GatewayRole.Consumer));
 
         // Inside the realm's allowed roles: saved and effective.
-        var allowed = await _sut.SaveMappingAsync(tenantId, "workforce-entra", "engineers", FunctionalRight.Consumer, "Standard", Writer());
+        var allowed = await _sut.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.Consumer, "Standard", Writer());
         allowed.FunctionalRight.ShouldBe(FunctionalRight.Consumer);
 
         // Outside the realm's allowed roles, or in an unknown realm: refused (fail closed).
         await Should.ThrowAsync<SecurityException>(() =>
-            _sut.SaveMappingAsync(tenantId, "workforce-entra", "engineers", FunctionalRight.SchemaPublisher, "Standard", Writer()));
+            _sut.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.SchemaPublisher, "Standard", Writer()));
         await Should.ThrowAsync<SecurityException>(() =>
-            _sut.SaveMappingAsync(tenantId, "unknown-realm", "engineers", FunctionalRight.Consumer, "Standard", Writer()));
+            _sut.SaveMappingAsync("unknown-realm", "engineers", FunctionalRight.Consumer, "Standard", Writer()));
         await _repository.Received(1).CreateMappingAsync(Arg.Any<FunctionalRightMapping>(), Arg.Any<CancellationToken>());
 
         // A legacy row outside the realm's roles confers nothing; a right that names no role is not bounded by the realm.
-        FunctionalRightMapping Row(FunctionalRight right) => new(tenantId, "workforce-entra", "engineers", right,
+        FunctionalRightMapping Row(FunctionalRight right) => new("workforce-entra", "engineers", right,
             ApprovedBy: "approver-bob", ApprovedAt: DateTimeOffset.UtcNow, RecertClass: "Standard", CreatedBy: "creator-alice", CreatedAt: DateTimeOffset.UtcNow);
-        _repository.GetApprovedMappingsForGroupsAndRolesAsync(tenantId, "workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        _repository.GetApprovedMappingsForGroupsAndRolesAsync("workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([Row(FunctionalRight.Consumer), Row(FunctionalRight.SchemaPublisher), Row(FunctionalRight.DataExport)]);
 
-        var rights = await _sut.GetRightsForGroupsAndRolesAsync(tenantId, "workforce-entra", ["engineers"]);
+        var rights = await _sut.GetRightsForGroupsAndRolesAsync("workforce-entra", ["engineers"]);
 
         rights.ShouldBe([FunctionalRight.Consumer, FunctionalRight.DataExport], ignoreOrder: true);
     }
@@ -134,7 +129,7 @@ public sealed class FunctionalRightMapperTests
         var writer = Writer(groups: ["grp-alice", "DataSteward"]);
 
         var ex = await Should.ThrowAsync<SingleApprovalRefusedException>(() =>
-            _sut.SaveMappingAsync(new TenantId("tenant-1"), "workforce-entra", groupOrRole, FunctionalRight.DataExport, "Standard", writer));
+            _sut.SaveMappingAsync("workforce-entra", groupOrRole, FunctionalRight.DataExport, "Standard", writer));
 
         ex.Code.ShouldBe("SelfWidening");
         await _repository.DidNotReceiveWithAnyArgs().CreateMappingAsync(default!, default);
@@ -145,12 +140,11 @@ public sealed class FunctionalRightMapperTests
     [Trait("Category", "Security")]
     public async Task Save_audits_before_and_after_hash_without_values_and_fails_closed()
     {
-        var tenantId = new TenantId("tenant-1");
         _realmRegistry.GetRealm("workforce-entra").Returns(WorkforceRealm("workforce-entra"));
         AuditLogEntry? entry = null;
         await _auditWriter.RecordRequiredAsync(Arg.Do<AuditLogEntry>(e => entry = e), Arg.Any<CancellationToken>());
 
-        await _sut.SaveMappingAsync(tenantId, "workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer());
+        await _sut.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer());
 
         entry.ShouldNotBeNull();
         entry.EventType.ShouldBe("SECURITY_FUNCTIONAL_MAPPING_SAVED");
@@ -165,14 +159,14 @@ public sealed class FunctionalRightMapperTests
         _auditWriter.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("audit down")));
         var ex = await Should.ThrowAsync<SingleApprovalRefusedException>(() =>
-            _sut.SaveMappingAsync(tenantId, "workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer()));
+            _sut.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer()));
         ex.Code.ShouldBe("AuditFailed");
         await _repository.DidNotReceiveWithAnyArgs().CreateMappingAsync(default!, default);
 
         // Without an audit writer nothing is written either.
         var unaudited = new FunctionalRightMapper(_repository, _realmRegistry);
         (await Should.ThrowAsync<SingleApprovalRefusedException>(() =>
-            unaudited.SaveMappingAsync(tenantId, "workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer()))).Code.ShouldBe("AuditFailed");
+            unaudited.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer()))).Code.ShouldBe("AuditFailed");
         await _repository.DidNotReceiveWithAnyArgs().CreateMappingAsync(default!, default);
     }
 
@@ -185,29 +179,28 @@ public sealed class FunctionalRightMapperTests
         var realm = new IdentityRealm(
             "ext-realm",
             kind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, "t1"),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim,
             issuers: ["https://ext.example.com"]);
 
         var privilegedMapping = new FunctionalRightMapping(
-            "t1", "ext-realm", "external-users", FunctionalRight.SecurityAdmin,
+"ext-realm", "external-users", FunctionalRight.SecurityAdmin,
             ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
             CreatedBy: "admin", CreatedAt: DateTimeOffset.UtcNow);
 
         Should.Throw<SecurityException>(() =>
             Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(privilegedMapping, realm));
 
-        var tenantAdminMapping = new FunctionalRightMapping(
-            "t1", "ext-realm", "external-users", FunctionalRight.TenantAdmin,
+        var gatewayAdminMapping = new FunctionalRightMapping(
+"ext-realm", "external-users", FunctionalRight.GatewayAdmin,
             ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
             CreatedBy: "admin", CreatedAt: DateTimeOffset.UtcNow);
 
         Should.Throw<SecurityException>(() =>
-            Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(tenantAdminMapping, realm));
+            Autheris.Application.Governance.Rights.Validators.FunctionalRightMappingValidator.ValidateCreation(gatewayAdminMapping, realm));
 
         var govAdminMapping = new FunctionalRightMapping(
-            "t1", "ext-realm", "external-users", FunctionalRight.GovernanceAdmin,
+"ext-realm", "external-users", FunctionalRight.GovernanceAdmin,
             ApprovedBy: null, ApprovedAt: null, RecertClass: "Privileged",
             CreatedBy: "admin", CreatedAt: DateTimeOffset.UtcNow);
 
@@ -218,7 +211,6 @@ public sealed class FunctionalRightMapperTests
     [Fact]
     public async Task FunctionalRightMapper_GetRightsForCallerAsync_ResolvesApprovedRights()
     {
-        var tenantId = new TenantId("tenant-1");
         var realmId = "workforce-entra";
 
         var claims = new[]
@@ -231,111 +223,107 @@ public sealed class FunctionalRightMapperTests
             new System.Security.Claims.ClaimsIdentity(claims, "TestAuth"));
 
         var mapping = new FunctionalRightMapping(
-            tenantId.Value, realmId, "eng-group", FunctionalRight.DataExport,
+realmId, "eng-group", FunctionalRight.DataExport,
             ApprovedBy: "approver-bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Standard", CreatedBy: "creator-alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([mapping]);
 
-        var rights = await _sut.GetRightsForCallerAsync(principal, tenantId, realmId);
+        var rights = await _sut.GetRightsForCallerAsync(principal, realmId);
 
         rights.ShouldContain(FunctionalRight.DataExport);
         rights.ShouldNotContain(new FunctionalRight("Consumer")); // NL-SC-01: the role claim alone grants nothing
         rights.Count.ShouldBe(1);
 
-        var hasExport = await _sut.HasRightAsync(principal, tenantId, realmId, FunctionalRight.DataExport);
+        var hasExport = await _sut.HasRightAsync(principal, realmId, FunctionalRight.DataExport);
         hasExport.ShouldBeTrue();
 
-        var hasTenantAdmin = await _sut.HasRightAsync(principal, tenantId, realmId, FunctionalRight.TenantAdmin);
-        hasTenantAdmin.ShouldBeFalse();
+        var hasGatewayAdmin = await _sut.HasRightAsync(principal, realmId, FunctionalRight.GatewayAdmin);
+        hasGatewayAdmin.ShouldBeFalse();
     }
 
     [Fact]
     public async Task FunctionalRightMapper_GetRightsForGroupsAndRoles_CustomerRealm_CeilingApplied()
     {
-        var tenantId = new TenantId("tenant-1");
         var customerRealmId = "customer-b2c";
 
         var customerRealm = new IdentityRealm(
             customerRealmId,
             IdentityRealmKind.AzureAdB2C,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, tenantId.Value),
             RealmGroupSource.Token,
             RealmProvisioningMode.None);
 
         _realmRegistry.GetRealm(customerRealmId).Returns(customerRealm);
 
         var validExportMapping = new FunctionalRightMapping(
-            tenantId.Value, customerRealmId, "b2c-users", FunctionalRight.DataExport,
+customerRealmId, "b2c-users", FunctionalRight.DataExport,
             ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Standard", CreatedBy: "alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
         var escalatedAdminMapping = new FunctionalRightMapping(
-            tenantId.Value, customerRealmId, "b2c-users", FunctionalRight.TenantAdmin,
+customerRealmId, "b2c-users", FunctionalRight.GatewayAdmin,
             ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Privileged", CreatedBy: "alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, customerRealmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+customerRealmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([validExportMapping, escalatedAdminMapping]);
 
         var rights = await _sut.GetRightsForGroupsAndRolesAsync(
-            tenantId, customerRealmId, ["b2c-users"]);
+customerRealmId, ["b2c-users"]);
 
-        // DataExport is allowed; TenantAdmin is filtered by customer realm ceiling
+        // DataExport is allowed; GatewayAdmin is filtered by customer realm ceiling
         rights.ShouldContain(FunctionalRight.DataExport);
-        rights.ShouldNotContain(FunctionalRight.TenantAdmin);
+        rights.ShouldNotContain(FunctionalRight.GatewayAdmin);
     }
 
     [Fact]
     public async Task FunctionalRightMapper_GetRightsForGroupsAndRoles_UnapprovedOrPrivileged_FilteredFailClosed()
     {
-        var tenantId = new TenantId("tenant-1");
         var realmId = "workforce-entra";
 
         var privileged = new FunctionalRightMapping(
-            tenantId.Value, realmId, "devs", FunctionalRight.SecurityAdmin,
+realmId, "devs", FunctionalRight.SecurityAdmin,
             ApprovedBy: "bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Privileged", CreatedBy: "alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
         var unapprovedStandard = new FunctionalRightMapping(
-            tenantId.Value, realmId, "devs", FunctionalRight.DataExport,
+realmId, "devs", FunctionalRight.DataExport,
             ApprovedBy: null, ApprovedAt: null, // Unapproved!
             RecertClass: "Standard", CreatedBy: "alice",
             CreatedAt: DateTimeOffset.UtcNow);
 
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([privileged, unapprovedStandard]);
 
-        var rights = await _sut.GetRightsForGroupsAndRolesAsync(tenantId, realmId, ["devs"]);
+        var rights = await _sut.GetRightsForGroupsAndRolesAsync(realmId, ["devs"]);
 
         rights.ShouldBeEmpty();
 
-        var emptyCall = await _sut.GetRightsForGroupsAndRolesAsync(tenantId, realmId, []);
+        var emptyCall = await _sut.GetRightsForGroupsAndRolesAsync(realmId, []);
         emptyCall.ShouldBeEmpty();
     }
 
     [Theory]
-    [InlineData("otherTenant:ClusterAdmin")]
+    [InlineData("other:GatewayAdmin")]
     [InlineData(":GovernanceAdmin")]
-    public async Task FunctionalRightMapper_GetRightsForCallerAsync_TenantPrefixedLegacyRole_IsNotMapped_GOV13(string role)
+    public async Task FunctionalRightMapper_GetRightsForCallerAsync_PrefixedLegacyRole_IsNotMapped_GOV13(string role)
     {
-        var tenantId = new TenantId("tenant-1");
         var claims = new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role) };
         var principal = new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(claims, "TestAuth"));
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, "workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+"workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
-        var rights = await _sut.GetRightsForCallerAsync(principal, tenantId, "workforce-entra");
+        var rights = await _sut.GetRightsForCallerAsync(principal, "workforce-entra");
 
         rights.ShouldBeEmpty();
     }
@@ -344,16 +332,15 @@ public sealed class FunctionalRightMapperTests
     [Trait("Category", "Security")]
     public async Task Gateway_Role_Claim_Alone_Grants_No_Functional_Right()
     {
-        var tenantId = new TenantId("tenant-1");
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, "workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+"workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         var roleNames = Enum.GetValues<Autheris.Domain.Security.GatewayRole>().Select(r => r.ToString()).Append("NoSuchRole");
         foreach (var role in roleNames)
         {
             var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "TestAuth"));
-            var rights = await _sut.GetRightsForCallerAsync(principal, tenantId, "workforce-entra");
+            var rights = await _sut.GetRightsForCallerAsync(principal, "workforce-entra");
             rights.ShouldBeEmpty(role);
         }
     }
@@ -362,18 +349,17 @@ public sealed class FunctionalRightMapperTests
     [Trait("Category", "Security")]
     public async Task Configured_Role_Right_Assignment_Still_Grants_Right()
     {
-        var tenantId = new TenantId("tenant-1");
         var mapping = new FunctionalRightMapping(
-            tenantId.Value, "workforce-entra", "DataSteward", FunctionalRight.DataExport,
+"workforce-entra", "DataSteward", FunctionalRight.DataExport,
             ApprovedBy: "approver-bob", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Standard", CreatedBy: "creator-alice", CreatedAt: DateTimeOffset.UtcNow);
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, "workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+"workforce-entra", Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([mapping]);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "DataSteward"), new Claim(ClaimTypes.Role, "ClusterAdmin")], "TestAuth"));
+            [new Claim(ClaimTypes.Role, "DataSteward"), new Claim(ClaimTypes.Role, "GatewayAdmin")], "TestAuth"));
 
-        var rights = await _sut.GetRightsForCallerAsync(principal, tenantId, "workforce-entra");
+        var rights = await _sut.GetRightsForCallerAsync(principal, "workforce-entra");
 
         rights.ShouldBe([FunctionalRight.DataExport], ignoreOrder: true);
     }
@@ -381,7 +367,6 @@ public sealed class FunctionalRightMapperTests
     [Fact]
     public async Task FunctionalRightMapper_GetRightsForCallerAsync_ReadsRolesAndPipelineGroupSidsOnly()
     {
-        var tenantId = new TenantId("tenant-claims");
         var realmId = "workforce-entra";
 
         var claims = new[]
@@ -397,16 +382,16 @@ public sealed class FunctionalRightMapperTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
 
         var mapping1 = new FunctionalRightMapping(
-            tenantId.Value, realmId, "role-4", FunctionalRight.McpUse,
+realmId, "role-4", FunctionalRight.McpUse,
             ApprovedBy: "admin", ApprovedAt: DateTimeOffset.UtcNow,
             RecertClass: "Standard", CreatedBy: "admin",
             CreatedAt: DateTimeOffset.UtcNow);
 
         _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+realmId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var inputGrps = callInfo.ArgAt<IReadOnlyCollection<string>>(2);
+                var inputGrps = callInfo.ArgAt<IReadOnlyCollection<string>>(1);
                 inputGrps.ShouldNotContain("grp-1");
                 inputGrps.ShouldNotContain("grp-2");
                 inputGrps.ShouldContain("role-3");
@@ -416,19 +401,18 @@ public sealed class FunctionalRightMapperTests
                 return [mapping1];
             });
 
-        var rights = await _sut.GetRightsForCallerAsync(principal, tenantId, realmId);
+        var rights = await _sut.GetRightsForCallerAsync(principal, realmId);
         rights.ShouldContain(FunctionalRight.McpUse);
     }
 
     [Fact]
     public async Task FunctionalRightMapper_DeleteMappingAsync_AuditsDeletion()
     {
-        var tenantId = new TenantId("tenant-1");
         var realmId = "workforce-entra";
 
-        await _sut.DeleteMappingAsync(tenantId, realmId, "dev-group", FunctionalRight.DataExport, SingleApprovalWriter.Of("deleter-1"));
+        await _sut.DeleteMappingAsync(realmId, "dev-group", FunctionalRight.DataExport, SingleApprovalWriter.Of("deleter-1"));
 
-        await _repository.Received(1).DeleteMappingAsync(tenantId, realmId, "dev-group", FunctionalRight.DataExport, Arg.Any<CancellationToken>());
+        await _repository.Received(1).DeleteMappingAsync(realmId, "dev-group", FunctionalRight.DataExport, Arg.Any<CancellationToken>());
         await _auditWriter.Received(1).RecordRequiredAsync(
             Arg.Is<AuditLogEntry>(e =>
                 e.EventType == "SECURITY_FUNCTIONAL_MAPPING_DELETED" &&

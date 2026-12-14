@@ -34,7 +34,7 @@ public class PostgreSqlCapabilityTests
         Assert.True(Caps.SupportsLateral);
         Assert.True(Caps.LimitGuaranteed);
         Assert.True(Caps.InDbHmac);                                  // pgcrypto hmac(); a missing extension fails at execution (closed)
-        Assert.Equal(TenantComparisonStyle.TextSendBytea, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.TextSendBytea, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 }
@@ -125,21 +125,23 @@ public class PostgreSqlGeneratorTests
             null, null, null, null), null, null), caps);
     }
 
-    // ---- tenant predicate ----
+    // ---- exact string equality ----
 
     [Fact]
-    public void TenantPredicate_ComparesTheRawBytes_UnderAnyCollation()
+    public void ExactEquality_ComparesTheRawBytes_UnderAnyCollation()
     {
-        var expr = TrinoSqlEngine.Ast.Security.TenantPredicateFactory.Build(
-            DialectCapabilityTable.Default.Get(TargetSqlDialect.PostgreSql), "tenantid", "__t", SqlParameterType.String);
+        var expr = TrinoSqlEngine.Ast.Security.ExactEqualityPredicateFactory.ExactEquals(
+            DialectCapabilityTable.Default.Get(TargetSqlDialect.PostgreSql),
+            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("code", true) })),
+            new PolicyParameterExpression("__t", SqlParameterType.String));
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("public.t", 0), SecurityScope.Root), null, null), null, null);
         var c = SqlDialectGeneratorFactory.GetGenerator(TargetSqlDialect.PostgreSql)
             .Generate(stmt, new ParameterSource(new Dictionary<string, PolicyValue> { ["__t"] = new("acme", SqlParameterType.String) }.ToFrozenDictionary(), new Dictionary<string, object?>()), CancellationToken.None);
 
-        Assert.Contains("\"tenantid\" = $1", c.Sql);
-        Assert.Contains("TEXTSEND(CAST(\"tenantid\" AS text)) = TEXTSEND(CAST($1 AS text))", c.Sql);
+        Assert.Contains("\"code\" = $1", c.Sql);
+        Assert.Contains("TEXTSEND(CAST(\"code\" AS text)) = TEXTSEND(CAST($1 AS text))", c.Sql);
         Assert.Single(c.Parameters);
     }
 
@@ -217,7 +219,7 @@ public class PostgreSqlGeneratorTests
         Assert.False(binder.CanBind(TargetSqlDialect.DuckDb));
 
         var compiled = new CompiledSql("SELECT $1, $2", ImmutableArray.Create(
-                new BoundParameter("$1", "1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t"),
+                new BoundParameter("$1", "1", 0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "t"),
                 new BoundParameter("$2", "2", 1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo")),
             TargetSqlDialect.PostgreSql, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();

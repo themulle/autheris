@@ -20,7 +20,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     private static readonly TableIdentifier Invoices = new("sales", "public", "invoices");
 
     private static CdcEvent EventOf(TableIdentifier table, string eventId) =>
-        new(eventId, table, CdcOperation.Insert, "tenant-a", null,
+        new(eventId, table, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 7, ["name"] = "visible", ["ssn"] = "123-45-6789" }, Now);
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         f.Outbox.Rows.ShouldBeEmpty();
         // Dropped before the creator principal and the payload are built.
         f.Enforcer.Principals.ShouldBeEmpty();
-        f.StepUp.Calls.ShouldHaveSingleItem().ShouldBe((Orders, "tenant-a"));
+        f.StepUp.Calls.ShouldHaveSingleItem().ShouldBe(Orders);
     }
 
     [Fact]
@@ -201,14 +201,14 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     {
         public HashSet<TableIdentifier> StepUpTables { get; } = [];
         public Exception? Throw { get; set; }
-        public List<(TableIdentifier Table, string? Tenant)> Calls { get; } = [];
+        public List<TableIdentifier> Calls { get; } = [];
 
         public ValueTask<bool> IsTableStepUpRestrictedAsync(
-            TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, string? tenantId, CancellationToken ct = default)
+            TableIdentifier table, TableAccessDecision? decision, TableMetadata? metadata, CancellationToken ct = default)
         {
             lock (Calls)
             {
-                Calls.Add((table, tenantId));
+                Calls.Add(table);
             }
 
             return Throw is { } ex ? throw ex : ValueTask.FromResult(StepUpTables.Contains(table));

@@ -24,8 +24,7 @@ public static class PolicyParserSetup
 
     public static TableCatalogEntry ToCatalogEntry(TableMetadata table) => new(
         new TableIdentity(table.Table.SchemaName, table.Table.TableName),
-        table.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-        TenantColumn: null);
+        table.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray());
 
     /// <summary>The parse context of <paramref name="table"/>.</summary>
     /// <returns>False when the table's dialect is unknown or has no target dialect (the table is denied).</returns>

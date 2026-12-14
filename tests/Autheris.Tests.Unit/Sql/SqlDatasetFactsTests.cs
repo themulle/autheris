@@ -29,7 +29,7 @@ public sealed class SqlDatasetFactsTests
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableIdentifier Customers = new("sales", "public", "customers");
     private static readonly TableIdentifier Secret = new("hr", "public", "salaries");
-    private static readonly CatalogCaller Caller = new(new ClaimsPrincipal(new ClaimsIdentity()), new TenantId("t1"), CatalogChannel.Rest);
+    private static readonly CatalogCaller Caller = new(new ClaimsPrincipal(new ClaimsIdentity()), CatalogChannel.Rest);
 
     private sealed class VisibilityStub(params TableMetadata[] visible) : ICatalogVisibilityService
     {
@@ -139,7 +139,7 @@ public sealed class SqlDatasetFactsTests
         public readonly List<TableIdentifier> RequestedGetTables = [];
         public readonly List<TableIdentifier> RequestedBatchTables = [];
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             RequestedGetTables.Add(table);
             if (throwSingle)
@@ -156,7 +156,7 @@ public sealed class SqlDatasetFactsTests
         }
 
         public ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>> ResolveManyAsync(
-            TenantId tenant, IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
+IReadOnlyList<TableMetadata> tables, CancellationToken ct = default)
         {
             RequestedBatchTables.AddRange(tables.Select(t => t.Identifier));
             if (throwBatch)
@@ -168,7 +168,6 @@ public sealed class SqlDatasetFactsTests
                 batch ?? new Dictionary<TableIdentifier, EffectiveProtection>());
         }
 
-        public void InvalidateTenant(string tenantId) { }
         public void InvalidateAll() { }
     }
 
@@ -278,8 +277,8 @@ public sealed class SqlDatasetFactsTests
     {
         var domainId = Guid.NewGuid();
         var prodId = Guid.NewGuid();
-        var procObj = ProductSource.ObjectOf(Caller.Tenant, "sales", "hidden_proc");
-        var semanticObj = SemanticVirtualTables.IdentifierFor(Caller.Tenant, "hidden_model");
+        var procObj = ProductSource.ObjectOf("sales", "hidden_proc");
+        var semanticObj = SemanticVirtualTables.IdentifierFor("hidden_model");
         var visibility = new VisibilityStub(Meta(Orders));
         var protection = new StubProtectionProvider(single: new Dictionary<TableIdentifier, EffectiveProtection>
         {
@@ -314,23 +313,23 @@ public sealed class SqlDatasetFactsTests
         var singleViewId = Guid.NewGuid();
         var multiViewId = Guid.NewGuid();
 
-        var procObj = ProductSource.ObjectOf(Caller.Tenant, "sales", "orders_in_region");
-        var singleViewObj = ProductSource.ObjectOf(Caller.Tenant, "sales", "single_orders_view");
-        var multiViewObj = ProductSource.ObjectOf(Caller.Tenant, "finance", "multi_orders_view");
+        var procObj = ProductSource.ObjectOf("sales", "orders_in_region");
+        var singleViewObj = ProductSource.ObjectOf("sales", "single_orders_view");
+        var multiViewObj = ProductSource.ObjectOf("finance", "multi_orders_view");
 
         var products = new InMemoryDataProductRepository();
         var procProduct = new DataProduct(
-            procProductId, Caller.Tenant, "sales", "orders_in_region", DataProductKind.Procedure,
+            procProductId, "sales", "orders_in_region", DataProductKind.Procedure,
             "erp.dbo.usp_OrdersInRegion", "h1", [new TableIdentifier("erp", "dbo", "usp_OrdersInRegion")],
             [], new Sid("owner"), ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
             null, LoadSettings.Default, ProductLimits.Default, null, new Sid("owner"));
         var singleViewProduct = new DataProduct(
-            singleViewId, Caller.Tenant, "sales", "single_orders_view", DataProductKind.View,
+            singleViewId, "sales", "single_orders_view", DataProductKind.View,
             "SELECT * FROM erp.dbo.orders", "h2", [new TableIdentifier("erp", "dbo", "orders")],
             [], new Sid("owner"), ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
             null, LoadSettings.Default, ProductLimits.Default, null, new Sid("owner"));
         var multiViewProduct = new DataProduct(
-            multiViewId, Caller.Tenant, "finance", "multi_orders_view", DataProductKind.View,
+            multiViewId, "finance", "multi_orders_view", DataProductKind.View,
             "SELECT * FROM billing.rev.invoices JOIN crm.sales.customers ON 1=1", "h3",
             [new TableIdentifier("billing", "rev", "invoices"), new TableIdentifier("crm", "sales", "customers")],
             [], new Sid("owner"), ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
@@ -345,9 +344,7 @@ public sealed class SqlDatasetFactsTests
             "orders_in_region", "Orders", "dbo.usp_OrdersInRegion", ProcedureMode.Read, "erp",
             [], [], ProcedureRlsMode.SessionContext, "dbo.orders", [], [], 30, ["id"])
         {
-            ProductSchema = "sales",
-            TenantId = Caller.Tenant.Value
-        };
+            ProductSchema = "sales"        };
         var registry = new InMemoryProcedureRegistry();
         registry.Register(procDef);
         registry.MarkActive(procDef.Name, new ProcedureValidationResult(true, [], ["id"], ["dbo.orders"], new Dictionary<string, string>()));
@@ -406,10 +403,10 @@ public sealed class SqlDatasetFactsTests
     public async Task SemanticModel_EmitsDataProductContainerAndOrigin_AndOriginFailureIsNonFatal()
     {
         var semProductId = Guid.NewGuid();
-        var semId = SemanticVirtualTables.IdentifierFor(Caller.Tenant, "orders");
+        var semId = SemanticVirtualTables.IdentifierFor("orders");
         var products = new InMemoryDataProductRepository();
         var semProduct = new DataProduct(
-            semProductId, Caller.Tenant, SemanticVirtualTables.Domain, "orders", DataProductKind.SemanticModel,
+            semProductId, SemanticVirtualTables.Domain, "orders", DataProductKind.SemanticModel,
             "{}", "h-sem", [new TableIdentifier("analytics", "public", "orders")],
             [], new Sid("owner"), ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
             null, LoadSettings.Default, ProductLimits.Default, null, new Sid("owner"));
@@ -418,7 +415,6 @@ public sealed class SqlDatasetFactsTests
         var semMeta = new TableMetadata
         {
             Identifier = semId,
-            OwnerTenantId = Caller.Tenant.Value,
             CatalogTags = ["semantic_model"],
             Table = new Table
             {
@@ -465,11 +461,11 @@ public sealed class SqlDatasetFactsTests
 
     private sealed class ThrowingDataProductRepository : IDataProductRepository
     {
-        public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default) =>
+        public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
             throw new InvalidOperationException("origin-store-down");
-        public Task<DataProduct?> GetProductByIdAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
+        public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
             throw new InvalidOperationException("origin-store-down");
-        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(TenantId tenant, string? afterKey, int limit, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
             throw new InvalidOperationException("origin-store-down");
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             throw new NotSupportedException();
@@ -477,7 +473,7 @@ public sealed class SqlDatasetFactsTests
             throw new NotSupportedException();
         public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct product, int expectedVersion, DataProductVersion? definitionRevision, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

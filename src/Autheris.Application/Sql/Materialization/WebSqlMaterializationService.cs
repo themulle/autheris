@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Governed WebSQL result materialization in DuckDB (#1172): executes a governed statement once against
-/// an opted-in source, stores the caller- and tenant-isolated result in a node-local LRU store with
+/// an opted-in source, stores the caller-isolated result in a node-local LRU store with
 /// idle + absolute TTL and live epoch invalidation, and serves interactive filter/sort/group/page
 /// follow-up queries in-process via <see cref="IDuckDbOlapEngine"/>.
 /// </summary>
@@ -71,7 +71,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
     public async Task<WebSqlMaterializationCreated> MaterializeAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -144,11 +143,10 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         await _sqlService.ExecuteGovernedQueryAsync(
             execRequest,
             user,
-            tenantId,
             async (reader, info, token) =>
             {
                 // Validate governed source allowlist and capture authoritative epoch before streaming any rows.
-                epochSnapshot = await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, tenantId, token).ConfigureAwait(false);
+                epochSnapshot = await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, token).ConfigureAwait(false);
 
                 columnDescriptions = info.Columns.Count > 0 ? info.Columns : SqlResultColumns.Describe(reader);
                 var colNames = new string[reader.FieldCount];
@@ -193,7 +191,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
             },
             ct).ConfigureAwait(false);
 
-        epochSnapshot ??= await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, tenantId, ct).ConfigureAwait(false);
+        epochSnapshot ??= await ValidateSourcesAndCaptureEpochAsync(accessedTables, connOpts, ct).ConfigureAwait(false);
 
         var columns = BuildColumnInfos(columnDescriptions);
         var stagingMeta = BuildStagingMetadata(columns);
@@ -208,7 +206,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         var entry = new WebSqlMaterializedEntry
         {
             MaterializationId = materializationId,
-            TenantId = tenantId.Value,
             UserSid = userSid,
             PrincipalCacheKey = principalKey,
             SourceStatementDigest = digest,
@@ -228,10 +225,9 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
         _store.Put(entry, maxCopiesPerUser, maxTotalBytes);
 
-        var handle = _handleCodec.Encode(materializationId, entry.AbsoluteExpiresAt, tenantId, userSid);
+        var handle = _handleCodec.Encode(materializationId, entry.AbsoluteExpiresAt, userSid);
         await AuditEventAsync(
             AuditEventTypes.WebSqlQuery,
-            tenantId,
             userSid,
             outcome: "SUCCESS",
             metadata: new Dictionary<string, object?>
@@ -256,10 +252,9 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
     public async Task<WebSqlMaterializationStatus> GetStatusAsync(
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
-        var entry = await ValidateAndResolveAsync(handle, user, tenantId, "status", ct).ConfigureAwait(false);
+        var entry = await ValidateAndResolveAsync(handle, user, "status", ct).ConfigureAwait(false);
         return new WebSqlMaterializationStatus(
             ExpiresAt: entry.EffectiveExpiresAt,
             RowCount: entry.Rows.Count,
@@ -271,13 +266,12 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         string rewrittenDuckDbSql,
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         int? limit = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rewrittenDuckDbSql);
 
-        var entry = await ValidateAndResolveAsync(handle, user, tenantId, "follow_up", ct).ConfigureAwait(false);
+        var entry = await ValidateAndResolveAsync(handle, user, "follow_up", ct).ConfigureAwait(false);
         var userSid = user.GetUserSid()?.Value ?? "unknown";
 
         var webSql = _options.Value.WebSql ?? new WebSqlOptions();
@@ -301,7 +295,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
         await AuditEventAsync(
             AuditEventTypes.WebSqlQuery,
-            tenantId,
             userSid,
             outcome: "SUCCESS",
             metadata: new Dictionary<string, object?>
@@ -326,7 +319,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
     private async Task<ResultCacheEpochSnapshot> ValidateSourcesAndCaptureEpochAsync(
         IReadOnlyList<TableIdentifier>? accessedTables,
         DataSourceConnectionOptions connOpts,
-        TenantId tenantId,
         CancellationToken ct)
     {
         if (accessedTables is null || accessedTables.Count == 0)
@@ -348,7 +340,7 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
         // Fail closed when epoch state is not authoritative.
         var epochSnapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(
-            _governanceEpochs, _tableEpochs, tenantId, accessedTables, ct).ConfigureAwait(false);
+            _governanceEpochs, _tableEpochs, accessedTables, ct).ConfigureAwait(false);
         if (epochSnapshot is null)
         {
             throw new WebSqlPolicyException("Result materialization is unavailable because governance epoch state is not authoritative.");
@@ -360,7 +352,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
     private async Task<WebSqlMaterializedEntry> ValidateAndResolveAsync(
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string operation,
         CancellationToken ct)
     {
@@ -369,47 +360,46 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
         if (string.IsNullOrWhiteSpace(userSid) ||
             string.IsNullOrEmpty(principalKey) ||
-            !_handleCodec.TryDecode(handle, tenantId, userSid, out var materializationId, out var handleAbsoluteExpiry))
+            !_handleCodec.TryDecode(handle, userSid, out var materializationId, out var handleAbsoluteExpiry))
         {
-            await AuditExpiredAsync(tenantId, userSid ?? "unknown", operation, WebSqlMaterializationExpiredReasons.Unavailable, ct).ConfigureAwait(false);
+            await AuditExpiredAsync(userSid ?? "unknown", operation, WebSqlMaterializationExpiredReasons.Unavailable, ct).ConfigureAwait(false);
             throw new WebSqlMaterializationExpiredException(WebSqlMaterializationExpiredReasons.Unavailable);
         }
 
-        if (!_store.TryGet(materializationId, tenantId, userSid, out var entry, out var expiredReason) || entry is null)
+        if (!_store.TryGet(materializationId, userSid, out var entry, out var expiredReason) || entry is null)
         {
             var reason = expiredReason ?? (_time.GetUtcNow() >= handleAbsoluteExpiry
                 ? WebSqlMaterializationExpiredReasons.Ttl
                 : WebSqlMaterializationExpiredReasons.Unavailable);
-            await AuditExpiredAsync(tenantId, userSid, operation, reason, ct).ConfigureAwait(false);
+            await AuditExpiredAsync(userSid, operation, reason, ct).ConfigureAwait(false);
             throw new WebSqlMaterializationExpiredException(reason);
         }
 
         // Governance fingerprint check + live authoritative epoch validation (fail-closed).
         if (!string.Equals(entry.PrincipalCacheKey, principalKey, StringComparison.Ordinal))
         {
-            _store.InvalidateForGovernance(materializationId, tenantId, userSid);
-            await AuditExpiredAsync(tenantId, userSid, operation, WebSqlMaterializationExpiredReasons.GovernanceChanged, ct).ConfigureAwait(false);
+            _store.InvalidateForGovernance(materializationId, userSid);
+            await AuditExpiredAsync(userSid, operation, WebSqlMaterializationExpiredReasons.GovernanceChanged, ct).ConfigureAwait(false);
             throw new WebSqlMaterializationExpiredException(WebSqlMaterializationExpiredReasons.GovernanceChanged);
         }
 
         var currentEpoch = await ResultCacheEpochSnapshot.TryCaptureAsync(
-            _governanceEpochs, _tableEpochs, tenantId, entry.AccessedTables, ct).ConfigureAwait(false);
+            _governanceEpochs, _tableEpochs, entry.AccessedTables, ct).ConfigureAwait(false);
         if (currentEpoch is null ||
             _tableEpochs is null ||
             ResultCacheEpochSnapshot.FindInvalidation(entry.EpochSnapshot, currentEpoch, _tableEpochs, entry.AccessedTables) is not null)
         {
-            _store.InvalidateForGovernance(materializationId, tenantId, userSid);
-            await AuditExpiredAsync(tenantId, userSid, operation, WebSqlMaterializationExpiredReasons.GovernanceChanged, ct).ConfigureAwait(false);
+            _store.InvalidateForGovernance(materializationId, userSid);
+            await AuditExpiredAsync(userSid, operation, WebSqlMaterializationExpiredReasons.GovernanceChanged, ct).ConfigureAwait(false);
             throw new WebSqlMaterializationExpiredException(WebSqlMaterializationExpiredReasons.GovernanceChanged);
         }
 
         return entry;
     }
 
-    private Task AuditExpiredAsync(TenantId tenantId, string userSid, string operation, string reason, CancellationToken ct) =>
+    private Task AuditExpiredAsync(string userSid, string operation, string reason, CancellationToken ct) =>
         AuditEventAsync(
             AuditEventTypes.WebSqlQueryDenied,
-            tenantId,
             userSid,
             outcome: "DENIED",
             metadata: new Dictionary<string, object?>
@@ -423,7 +413,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
 
     private Task AuditEventAsync(
         string eventType,
-        TenantId tenantId,
         string userSid,
         string outcome,
         Dictionary<string, object?> metadata,
@@ -433,7 +422,6 @@ public sealed class WebSqlMaterializationService : IWebSqlMaterializationService
         {
             Id = Guid.NewGuid(),
             OccurredAt = _time.GetUtcNow(),
-            TenantId = tenantId,
             ActorSid = new Sid(string.IsNullOrWhiteSpace(userSid) ? "unknown" : userSid),
             EventType = eventType,
             TargetTable = "websql.materialization",

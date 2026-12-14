@@ -269,110 +269,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
     }
 
     // =========================================================================
-    // 3. GHSA-jfrx-2mgc-pfh5
-    // =========================================================================
-
-    [Fact]
-    public async Task Ghsa_jfrx_pfh5_regression()
-    {
-        await Case_jfrx_pfh5_1();
-        await Case_jfrx_pfh5_2();
-    }
-
-    private async Task Case_jfrx_pfh5_1()
-    {
-        var client = Substitute.For<IOpenMetadataClient>();
-        var consentRepo = new InMemoryConsentRepository();
-        var epochRepo = new InMemoryPolicyEpochRepository();
-
-        var tableId = new TableIdentifier("sales", "public", "orders");
-        var existingTable = new TableMetadata
-        {
-            Identifier = tableId,
-            OwnerTenantId = "tenant-a",
-            Table = new Table { TableName = "orders", SourceType = "PostgreSQL" }
-        };
-        var metadataRepo = new InMemoryTableMetadataRepository(existingTable);
-
-        // OpenMetadata table whose identity resolves to tenant-b (via DefaultTenantId: tenant-b)
-        var omTable = new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = "orders",
-            FullyQualifiedName = "sales.public.orders",
-            Service = new OpenMetadataEntityReference { Name = "sales" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "public" },
-            Columns = [new OpenMetadataColumn { Name = "id", DataType = "INT" }]
-        };
-        client.GetTablesAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([omTable]);
-
-        var options = Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions
-            {
-                Enabled = true,
-                DefaultTenantId = "tenant-b"
-            }
-        });
-
-        var syncService = new OpenMetadataSyncService(
-            client, metadataRepo, consentRepo, epochRepo, options, NullLogger<OpenMetadataSyncService>.Instance);
-
-        var result = await syncService.SyncPermissionsAsync(dryRun: false);
-
-        result.SyncedTables.ShouldBe(0);
-        result.InvalidationTables.ShouldNotContain(tableId);
-        result.Warnings.ShouldContain(w =>
-            w.Contains("Cross-tenant overwrite prevented") &&
-            w.Contains("tenant-a") &&
-            w.Contains("tenant-b"));
-        metadataRepo.UpsertCalls.ShouldBe(0);
-    }
-
-    private async Task Case_jfrx_pfh5_2()
-    {
-        var client = Substitute.For<IDataCatalogClient>();
-        client.ProviderType.Returns(DataCatalogProviderType.OpenMetadata);
-
-        var tableId = new TableIdentifier("finance", "dbo", "invoices");
-        var tableAsset = new CatalogTableAsset
-        {
-            Identifier = tableId,
-            CustomProperties = new Dictionary<string, string> { ["tenant_id"] = "tenant-b" }
-        };
-        client.GetTablesAsync(null, Arg.Any<CancellationToken>()).Returns([tableAsset]);
-
-        var existingMeta = new TableMetadata
-        {
-            Identifier = tableId,
-            OwnerTenantId = "tenant-a",
-            Table = new Table { TableName = "invoices", IsActive = true }
-        };
-        var metadataRepo = new InMemoryTableMetadataRepository(existingMeta);
-
-        var epochService = new FakeEpochValidationService();
-        var options = Options.Create(new GatewayOptions());
-
-        var syncService = new DataCatalogSyncService(
-            client,
-            metadataRepo,
-            epochService,
-            options,
-            new InMemoryAuditWriter(),
-            NullLogger<DataCatalogSyncService>.Instance);
-
-        var result = await syncService.SyncCatalogAsync(dryRun: false);
-
-        result.SyncedTablesCount.ShouldBe(0);
-        result.AffectedTables.ShouldNotContain(tableId);
-        result.Warnings.ShouldContain(w =>
-            w.Contains("Cross-tenant overwrite prevented") &&
-            w.Contains("tenant-a") &&
-            w.Contains("tenant-b"));
-        metadataRepo.UpsertCalls.ShouldBe(0);
-    }
-
-    // =========================================================================
     // 4. GHSA-547h-29x4-m4ch
     // =========================================================================
 
@@ -407,7 +303,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
         });
 
         var callerSid = new Sid("user-dataowner-unauthorized");
@@ -453,8 +348,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(callerSid, IsSync: false, null),
-            new TenantId("postgres"),
-            IsClusterAdmin: false,
             IsGovernanceAdmin: false,
             IsDataOwner: true); // Has DataOwner role, but lacks table owner standing
 
@@ -508,7 +401,6 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var realm = new IdentityRealm(
             "realm-entra",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
             groupSource: RealmGroupSource.Resolver,
             allowedClientIds: ["authorized-client-1", "authorized-client-2"]);
 
@@ -600,8 +492,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var realmRegistry = Substitute.For<IIdentityRealmRegistry>();
         var nonDefaultRealm = new IdentityRealm(
             "corp-realm",
-            IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")));
+            IdentityRealmKind.EntraWorkforce);
         realmRegistry.GetAllRealms().Returns([nonDefaultRealm]);
 
         var identityStore = Substitute.For<IIdentityStoreRepository>();
@@ -623,7 +514,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
 
         const string creatorSid = "S-1-5-21-LOCKED-CREATOR";
         var subscription = new CloudEventWebhookSubscription(
-            "sub-1", "tenant-a", "https://example.test/webhook", "*", [], "enc:v1:secret",
+            "sub-1", "https://example.test/webhook", "*", [], "enc:v1:secret",
             CreatedBySid: creatorSid,
             CreatedByGroupSids: ["G-1"],
             CreatedByRoles: ["Analyst"],
@@ -631,26 +522,26 @@ public sealed class Batch5SecurityTestsB : IDisposable
         await store.RegisterSubscriptionAsync(subscription);
 
         var cdcEvent = new CdcEvent(
-            "evt-1", new TableIdentifier("sales", "public", "orders"), CdcOperation.Insert, "tenant-a", null,
+            "evt-1", new TableIdentifier("sales", "public", "orders"), CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 42, ["amount"] = 100 }, now);
 
         // Case 1: Subject is locked in non-default realm ('corp-realm')
-        identityStore.IsSubjectLockedAsync(new TenantId("tenant-a"), "default", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
-        identityStore.IsSubjectLockedAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(true);
+        identityStore.IsSubjectLockedAsync("default", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
+        identityStore.IsSubjectLockedAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(true);
 
         await deliveryService.ProcessEventAsync(cdcEvent, CancellationToken.None);
         outbox.Rows.ShouldBeEmpty();
 
         // Case 2: Subject is inactive in non-default realm ('corp-realm')
-        identityStore.IsSubjectLockedAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
-        identityStore.GetUserAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>())
+        identityStore.IsSubjectLockedAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>()).Returns(false);
+        identityStore.GetUserAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>())
             .Returns(new ScimUser(creatorSid, null, "user-1", "User 1", null, Active: false, null, null, null));
 
         await deliveryService.ProcessEventAsync(cdcEvent, CancellationToken.None);
         outbox.Rows.ShouldBeEmpty();
 
         // Case 3: Subject is active and not locked -> Event is delivered
-        identityStore.GetUserAsync(new TenantId("tenant-a"), "corp-realm", creatorSid, Arg.Any<CancellationToken>())
+        identityStore.GetUserAsync("corp-realm", creatorSid, Arg.Any<CancellationToken>())
             .Returns(new ScimUser(creatorSid, null, "user-1", "User 1", null, Active: true, null, null, null));
 
         await deliveryService.ProcessEventAsync(cdcEvent, CancellationToken.None);
@@ -670,8 +561,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var restrictedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-RESTRICTED"),
-                new Claim(ClaimTypes.Role, "TenantAdmin"),
-                new Claim("tenant_id", "tenant-a"),
+                new Claim(ClaimTypes.Role, "GatewayAdmin"),
                 new Claim("scp", "restricted-analytics")
             ],
             "TestAuth"));
@@ -685,7 +575,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var store = Substitute.For<ICloudEventSubscriptionStore>();
         var protector = Substitute.For<IWebhookSecretProtector>();
         protector.IsAvailable.Returns(true);
-        protector.Protect(default!, default!, default!).ReturnsForAnyArgs("enc:v1:test");
+        protector.Protect(default!, default!).ReturnsForAnyArgs("enc:v1:test");
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -698,7 +588,7 @@ public sealed class Batch5SecurityTestsB : IDisposable
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         context.User = restrictedPrincipal;
 
-        var sub = new CloudEventWebhookSubscription("sub-2", "tenant-a", "https://93.184.216.34/hook", "public.orders", [], new string('s', 40));
+        var sub = new CloudEventWebhookSubscription("sub-2", "https://93.184.216.34/hook", "public.orders", [], new string('s', 40));
         var result = await StreamingCdcEndpoints.CreateSubscriptionAsync(context, sub);
 
         var problem = result.ShouldBeOfType<ProblemHttpResult>();

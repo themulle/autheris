@@ -86,7 +86,7 @@ public sealed class CatalogVisibilityCompositionTests
     {
         var table = Wp0.Table("sales", "orders", "Orders", ["id"]) with { CatalogView = CatalogView.Granted };
         var options = new GatewayOptions();
-        var user = Wp0.User("S-USER", "tenant-a");
+        var user = Wp0.User("S-USER");
         var accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(new DefaultHttpContext { User = user });
         var services = new ServiceCollection();
@@ -94,7 +94,7 @@ public sealed class CatalogVisibilityCompositionTests
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSingleton(Substitute.For<IAuditLogRepository>());
         services.AddSingleton(Wp0.Tables(table));
-        services.AddSingleton(Wp0.Consents(Wp0.Allow(table.Identifier, "S-USER", Wp0.TenantA, "id")));
+        services.AddSingleton(Wp0.Consents(Wp0.Allow(table.Identifier, "S-USER", "id")));
         services.AddSingleton(Substitute.For<IConsentApprovalRepository>());
         services.AddSingleton(Substitute.For<IContainerOwnership>());
         services.AddSingleton(accessor);

@@ -33,7 +33,6 @@ internal static class FederatedServiceHarness
     internal static Consent Allow(TableIdentifier table, params ConsentRowFilter[] filters) => new()
     {
         TableIdentifier = table,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(AliceSid),
         Effect = ConsentEffect.Allow,
@@ -45,7 +44,7 @@ internal static class FederatedServiceHarness
     internal static IConsentRepository Consents(params Consent[] consents)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TableIdentifier == ci.ArgAt<TableIdentifier>(1)).ToList()));
         return repo;
     }
@@ -53,10 +52,9 @@ internal static class FederatedServiceHarness
     /// <summary>A profile of Alice with one binding of <paramref name="filterName"/> (cross-source, key client_id -> id).</summary>
     internal static VirtualFilterSnapshot AliceSnapshot(string scope, string targetPattern, string filterName = "vf_customers")
     {
-        var filter = VirtualFilterModelTests.DavidFilter(filterName) with { TenantId = Tenant };
+        var filter = VirtualFilterModelTests.DavidFilter(filterName) with { };
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "alice",
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(AliceSid),
@@ -90,7 +88,7 @@ internal static class FederatedServiceHarness
         public Task<GovernedSqlResult> RunFullAsync(string sql) => RunAsAsync(User(AliceSid), sql);
 
         public Task<GovernedSqlResult> RunAsAsync(System.Security.Claims.ClaimsPrincipal user, string sql) =>
-            Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: "WebSql"), user, Tenant);
+            Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: "WebSql"), user);
     }
 
     internal static Pipeline Build(

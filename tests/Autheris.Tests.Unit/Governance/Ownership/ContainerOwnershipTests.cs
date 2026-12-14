@@ -24,7 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ContainerOwnershipTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly Sid OwnerGroup = new("S-1-5-21-1-2-3-500");
     private static readonly Sid Member = new("S-1-5-21-1-2-3-1001");
@@ -33,23 +32,20 @@ public sealed class ContainerOwnershipTests
     {
         public ContainerDefaults Container { get; set; } = ContainerDefaults.Unassigned;
         public bool Throw { get; set; }
-        public TenantId? SeenTenant { get; private set; }
 
         public int SingleCalls { get; private set; }
         public int BatchCalls { get; private set; }
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
             SingleCalls++;
-            SeenTenant = tenant;
             return Throw ? throw new InvalidOperationException("store down") : Task.FromResult(Container);
         }
 
         public Task<IReadOnlyDictionary<Guid, ContainerDefaults>> GetContainersForTablesAsync(
-            TenantId tenant, IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
+IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
         {
             BatchCalls++;
-            SeenTenant = tenant;
             if (Throw)
             {
                 throw new InvalidOperationException("store down");
@@ -61,31 +57,30 @@ public sealed class ContainerOwnershipTests
 
         public GovernanceDomain? Domain { get; set; }
 
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(Domain is { } d && d.Id == domainId && d.Tenant == tenant ? d : null);
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(Domain is { } d && d.Id == domainId ? d : null);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant, Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
+Guid tableId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task SetTableProtectionAsync(
-            TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
-    private static TableMetadata Meta(string? ownerTenant = "tenant-a", bool active = true) => new()
+    private static TableMetadata Meta(bool active = true) => new()
     {
         Identifier = Orders,
-        OwnerTenantId = ownerTenant,
         Table = new Table { TableName = "orders", SchemaName = "public", IsActive = active }
     };
 
@@ -95,7 +90,7 @@ public sealed class ContainerOwnershipTests
     private static IScimGroupStore GroupsOf(params string[] groupSids)
     {
         var store = Substitute.For<IScimGroupStore>();
-        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new EffectiveScimGroupsResult(new HashSet<string>(groupSids), false));
         return store;
     }
@@ -103,7 +98,7 @@ public sealed class ContainerOwnershipTests
     private static IIdentityRealmRegistry Realms(params string[] realmIds)
     {
         var registry = Substitute.For<IIdentityRealmRegistry>();
-        registry.GetAllRealms().Returns(realmIds.Select(id => new IdentityRealm(id, IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(Tenant))).ToList());
+        registry.GetAllRealms().Returns(realmIds.Select(id => new IdentityRealm(id, IdentityRealmKind.EntraWorkforce)).ToList());
         return registry;
     }
 
@@ -154,7 +149,7 @@ public sealed class ContainerOwnershipTests
     {
         var domains = new StubDomains { Container = Assigned(OwnerGroup) };
         var store = Substitute.For<IScimGroupStore>();
-        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new EffectiveScimGroupsResult(new HashSet<string> { OwnerGroup.Value }, MaxDepthExceeded: true));
         var sut = Create(domains, Meta(), store);
 
@@ -166,7 +161,7 @@ public sealed class ContainerOwnershipTests
     {
         var domains = new StubDomains { Container = Assigned(OwnerGroup) };
         var store = Substitute.For<IScimGroupStore>();
-        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns<EffectiveScimGroupsResult>(_ => throw new InvalidOperationException("down"));
         var sut = Create(domains, Meta(), store);
 
@@ -209,68 +204,9 @@ public sealed class ContainerOwnershipTests
     public async Task Tenant_comes_from_the_target_table()
     {
         var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = Create(domains, Meta(ownerTenant: "tenant-b"), GroupsOf(OwnerGroup.Value));
+        var sut = Create(domains, Meta(), GroupsOf(OwnerGroup.Value));
 
         (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        domains.SeenTenant.ShouldBe(new TenantId("tenant-b"));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Table_without_an_owner_tenant_has_no_owner_when_no_catalog_owner_is_configured(string? ownerTenant)
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = Create(domains, Meta(ownerTenant: ownerTenant), GroupsOf(OwnerGroup.Value));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, OwnerGroup)).ShouldBeFalse();
-        (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
-        domains.SeenTenant.ShouldBeNull("no container is read without an owner tenant or a configured catalog owner");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Table_without_an_owner_tenant_belongs_to_the_configured_catalog_owner_tenant(string? ownerTenant)
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = new ContainerOwnership(
-            new InMemoryTableMetadataRepository(Meta(ownerTenant: ownerTenant)), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"),
-            catalogOwnerTenant: new TenantId("catalog-owner"));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        domains.SeenTenant.ShouldBe(new TenantId("catalog-owner"));
-    }
-
-    [Fact]
-    public async Task Table_with_an_owner_tenant_never_uses_the_catalog_owner_tenant()
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = new ContainerOwnership(
-            new InMemoryTableMetadataRepository(Meta(ownerTenant: "tenant-b")), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"),
-            catalogOwnerTenant: new TenantId("catalog-owner"));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        domains.SeenTenant.ShouldBe(new TenantId("tenant-b"));
-    }
-
-    [Theory]
-    [InlineData("bad tenant/../x")]
-    [InlineData("_reserved")]
-    public async Task Table_with_an_invalid_owner_tenant_has_no_owner_and_never_falls_back(string ownerTenant)
-    {
-        var domains = new StubDomains { Container = Assigned(OwnerGroup) };
-        var sut = new ContainerOwnership(
-            new InMemoryTableMetadataRepository(Meta(ownerTenant: ownerTenant)), domains, GroupsOf(OwnerGroup.Value), Realms("realm-1"),
-            catalogOwnerTenant: new TenantId("catalog-owner"));
-
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
-        (await sut.IsAuthorizedApproverForTableAsync(Orders, OwnerGroup)).ShouldBeFalse();
-        (await sut.GetDataOwnersForTableAsync(Orders)).ShouldBeEmpty();
-        domains.SeenTenant.ShouldBeNull("no container is read for a table without a valid owner tenant");
     }
 
     [Fact]
@@ -280,18 +216,18 @@ public sealed class ContainerOwnershipTests
         var store = GroupsOf(OwnerGroup.Value);
 
         (await Create(domains, Meta(), store, Realms("realm-1")).IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeTrue();
-        await store.Received().GetEffectiveGroupSidsForUserAsync(Tenant, "realm-1", Member.Value, Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await store.Received().GetEffectiveGroupSidsForUserAsync("realm-1", Member.Value, Arg.Any<int>(), Arg.Any<CancellationToken>());
 
         // Several realms (or none): an unqualified identifier is ambiguous and is never a member; no default realm is assumed.
         var ambiguous = GroupsOf(OwnerGroup.Value);
         (await Create(domains, Meta(), ambiguous, Realms("realm-1", "realm-2")).IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
         (await Create(domains, Meta(), ambiguous, Realms()).IsAuthorizedApproverForTableAsync(Orders, Member)).ShouldBeFalse();
-        await ambiguous.DidNotReceiveWithAnyArgs().GetEffectiveGroupSidsForUserAsync(default, default!, default!, default, default);
+        await ambiguous.DidNotReceiveWithAnyArgs().GetEffectiveGroupSidsForUserAsync(default!, default!, default, default);
 
         // A realm-qualified identifier names its realm.
         var qualified = GroupsOf(OwnerGroup.Value);
         (await Create(domains, Meta(), qualified, Realms("realm-1", "realm-2")).IsAuthorizedApproverForTableAsync(Orders, new Sid("realm-2|" + Member.Value))).ShouldBeTrue();
-        await qualified.Received().GetEffectiveGroupSidsForUserAsync(Tenant, "realm-2", Member.Value, Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await qualified.Received().GetEffectiveGroupSidsForUserAsync("realm-2", Member.Value, Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -302,7 +238,6 @@ public sealed class ContainerOwnershipTests
         var metas = new InMemoryTableMetadataRepository(Meta(), new TableMetadata
         {
             Identifier = other,
-            OwnerTenantId = "tenant-a",
             Table = new Table { TableName = "returns", SchemaName = "public", IsActive = true }
         });
         var domains = new StubDomains { Container = Assigned(OwnerGroup) };
@@ -317,7 +252,7 @@ public sealed class ContainerOwnershipTests
         owners[third].ShouldBeEmpty();
         domains.BatchCalls.ShouldBe(2, "one set-based container read per batch call");
         domains.SingleCalls.ShouldBe(0, "no per-table container read");
-        await store.Received(1).GetEffectiveGroupSidsForUserAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await store.Received(1).GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -365,7 +300,7 @@ public sealed class ContainerOwnershipTests
     {
         var productId = Guid.NewGuid();
         var product = new DataProduct(
-            productId, Tenant, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
+            productId, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
             [Orders], [], Member, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
             null, LoadSettings.Default, ProductLimits.Default, null, productOwner);
         var repo = new InMemoryDataProductRepository();
@@ -373,7 +308,6 @@ public sealed class ContainerOwnershipTests
         var meta = new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = Tenant.Value,
             Table = new Table { Id = productId, TableName = "orders", SchemaName = "public", IsActive = true, SourceName = ProductSource.Name }
         };
         var sut = new ContainerOwnership(new InMemoryTableMetadataRepository(meta), domains, groups, Realms("realm-1"), products: repo);
@@ -404,7 +338,7 @@ public sealed class ContainerOwnershipTests
     public async Task Product_owner_group_known_to_scim_shows_its_name()
     {
         var groups = GroupsOf();
-        groups.GetGroupDisplayNameBySidAsync(Tenant, ProductGroup, Arg.Any<CancellationToken>()).Returns("  Sales Team ");
+        groups.GetGroupDisplayNameBySidAsync(ProductGroup, Arg.Any<CancellationToken>()).Returns("  Sales Team ");
         var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
 
         var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
@@ -440,7 +374,7 @@ public sealed class ContainerOwnershipTests
     public async Task Domain_owner_without_contact_shows_group_name_and_domain_contact_stays_unchanged()
     {
         var groups = GroupsOf();
-        groups.GetGroupDisplayNameBySidAsync(Tenant, OwnerGroup, Arg.Any<CancellationToken>()).Returns("Finance");
+        groups.GetGroupDisplayNameBySidAsync(OwnerGroup, Arg.Any<CancellationToken>()).Returns("Finance");
         var sut = Create(new StubDomains { Container = Assigned(OwnerGroup) }, Meta(), groups);
 
         (await sut.GetDataOwnersForTableAsync(Orders)).Single().DisplayName.ShouldBe("Finance");
@@ -451,7 +385,7 @@ public sealed class ContainerOwnershipTests
     {
         var (unknown, _) = await ProductSetupAsync(ProductGroup, GroupsOf(), new StubDomains());
         var throwing = GroupsOf();
-        throwing.GetGroupDisplayNameBySidAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
+        throwing.GetGroupDisplayNameBySidAsync(Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns<string?>(_ => throw new InvalidOperationException("down"));
         var (failing, _) = await ProductSetupAsync(ProductGroup, throwing, new StubDomains());
         var (noStore, _) = await ProductSetupAsync(ProductGroup, null, new StubDomains());
@@ -468,7 +402,7 @@ public sealed class ContainerOwnershipTests
     public async Task GroupNameLookupFailure_YieldsEmptyDisplayNameWithId()
     {
         var groups = GroupsOf();
-        groups.GetGroupDisplayNameBySidAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
+        groups.GetGroupDisplayNameBySidAsync(Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns<string?>(_ => throw new InvalidOperationException("scim down"));
         var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
 
@@ -476,18 +410,6 @@ public sealed class ContainerOwnershipTests
 
         owner.DisplayName.ShouldBeEmpty();
         owner.AdSid.ShouldBe(ProductGroup);
-    }
-
-    [Fact]
-    public async Task GroupNameLookup_UsesOwnerTenant()
-    {
-        var groups = GroupsOf();
-        var (sut, _) = await ProductSetupAsync(ProductGroup, groups, new StubDomains());
-
-        await sut.GetDataOwnersForTableAsync(Orders, new TenantId("tenant-a"));
-
-        await groups.Received(1).GetGroupDisplayNameBySidAsync(Tenant, ProductGroup, Arg.Any<CancellationToken>());
-        await groups.DidNotReceive().GetGroupDisplayNameBySidAsync(Arg.Is<TenantId>(t => t != Tenant), Arg.Any<Sid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -504,7 +426,7 @@ public sealed class ContainerOwnershipTests
         var productId = Guid.NewGuid();
         var baseTable = new TableIdentifier("sales", "public", "order_lines");
         var product = new DataProduct(
-            productId, Tenant, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
+            productId, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
             [baseTable], [], Member, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
             null, LoadSettings.Default, ProductLimits.Default, null, productOwner);
         var repo = new InMemoryDataProductRepository();
@@ -512,13 +434,11 @@ public sealed class ContainerOwnershipTests
         var productMeta = new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = Tenant.Value,
             Table = new Table { Id = productId, TableName = "orders", SchemaName = "public", IsActive = true, SourceName = ProductSource.Name }
         };
         var baseMeta = new TableMetadata
         {
             Identifier = baseTable,
-            OwnerTenantId = Tenant.Value,
             Table = new Table { Id = Guid.NewGuid(), TableName = "order_lines", SchemaName = "public", IsActive = true }
         };
         return new ContainerOwnership(new InMemoryTableMetadataRepository(productMeta, baseMeta), domains, groups ?? GroupsOf(), Realms("realm-1"), products: repo);
@@ -528,7 +448,7 @@ public sealed class ContainerOwnershipTests
     {
         var container = Assigned(owner);
         var domain = new GovernanceDomain(
-            container.Container.Id, Tenant, "sales", null, contact, owner, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1,
+            container.Container.Id, "sales", null, contact, owner, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1,
             DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
         return (new StubDomains { Container = container, Domain = domain }, domain);
     }
@@ -565,7 +485,7 @@ public sealed class ContainerOwnershipTests
     {
         var (domains, _) = DomainOwnedBy(OwnerGroup, "Other Team");
         var groups = GroupsOf();
-        groups.GetGroupDisplayNameBySidAsync(Tenant, ProductGroup, Arg.Any<CancellationToken>()).Returns("Sales Team");
+        groups.GetGroupDisplayNameBySidAsync(ProductGroup, Arg.Any<CancellationToken>()).Returns("Sales Team");
         var sut = await ProductOverDomainTableAsync(ProductGroup, domains, groups);
 
         (await sut.GetDataOwnersForTableAsync(Orders)).Single().DisplayName.ShouldBe("Sales Team");

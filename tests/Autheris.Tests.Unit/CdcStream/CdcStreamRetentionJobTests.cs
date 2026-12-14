@@ -38,7 +38,7 @@ public sealed class CdcStreamRetentionJobTests
     {
         for (var i = 1; i <= count; i++)
         {
-            _store.Add(new CdcStreamEventRecord(Id, i, i, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null,
+            _store.Add(new CdcStreamEventRecord(Id, i, i, CdcStreamEventKind.Change, CdcOperation.Insert,
                 new CdcProtectedBlob("d1", new byte[30]), _time.GetUtcNow() - (count - i) * spacing));
         }
     }

@@ -29,7 +29,7 @@ public sealed class IcebergRestCatalogSecurityTests
 {
     private readonly IIcebergMetadataReader _metadataReader = Substitute.For<IIcebergMetadataReader>();
     private readonly ITableMetadataRepository _metadataRepo = Substitute.For<ITableMetadataRepository>();
-    private readonly IOptions<GatewayOptions> _options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+    private readonly IOptions<GatewayOptions> _options = Options.Create(new GatewayOptions { });
     private readonly IDataSourceTransportGate _transportGate = Substitute.For<IDataSourceTransportGate>();
 
     private static readonly TableIdentifier OrdersId = new("tenant-1", "raw", "orders");
@@ -45,11 +45,10 @@ public sealed class IcebergRestCatalogSecurityTests
         Columns = columns.Select(c => new TableColumn { ColumnName = c }).ToList()
     };
 
-    private static Consent AllowFor(string sid, string tenant = "tenant-1", DateTimeOffset? validTo = null,
+    private static Consent AllowFor(string sid, DateTimeOffset? validTo = null,
         IReadOnlyList<ConsentColumnRule>? rules = null) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = new TenantId(tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
         Effect = ConsentEffect.Allow,
@@ -94,7 +93,7 @@ public sealed class IcebergRestCatalogSecurityTests
         _metadataRepo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableMetadata?>(meta));
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return CreateService(consentService: new ConsentResolutionService(), consentRepo: repo);
     }
@@ -172,7 +171,7 @@ public sealed class IcebergRestCatalogSecurityTests
         _metadataRepo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableMetadata?>(Orders("id")));
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(new[] { AllowFor("analyst@corp.com") }));
         var service = CreateService(auditRepository: audit, consentService: new ConsentResolutionService(), consentRepo: repo);
 
@@ -208,7 +207,7 @@ public sealed class IcebergRestCatalogSecurityTests
         _metadataRepo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableMetadata?>(Orders("id")));
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var service = CreateService(auditRepository: audit, consentService: new ConsentResolutionService(), consentRepo: repo);
 
@@ -241,14 +240,6 @@ public sealed class IcebergRestCatalogSecurityTests
         var response = await service.LoadTableAsync("tenant-1", "raw", "orders", Analyst());
 
         response.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task LoadTable_WithConsentOfOtherTenant_IsDenied()
-    {
-        var service = ServiceWith(Orders("id"), AllowFor("analyst@corp.com", tenant: "tenant-2"));
-
-        await Should.ThrowAsync<SecurityException>(() => service.LoadTableAsync("tenant-1", "raw", "orders", Analyst()).AsTask());
     }
 
     [Fact]
@@ -393,7 +384,7 @@ public sealed class IcebergRestCatalogSecurityTests
         _metadataRepo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableMetadata?>(meta));
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([AllowFor("analyst@corp.com")]));
 
         var service = CreateService(
@@ -408,8 +399,7 @@ public sealed class IcebergRestCatalogSecurityTests
             Arg.Is<AuditLogEntry>(e =>
                 e.EventType == "Iceberg.LoadTable" &&
                 e.Decision == "ALLOW" &&
-                e.TargetTable == "tenant-1.raw.orders" &&
-                e.TenantId.Value == "tenant-1"),
+                e.TargetTable == "tenant-1.raw.orders"),
             Arg.Any<CancellationToken>());
     }
 }

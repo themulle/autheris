@@ -19,7 +19,7 @@ public class DateAddCompileConsistencyTests
     private static readonly InMemoryTableCatalog Catalog = new(new[]
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Ts", "datetime2")), "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Ts", "datetime2")), 1)
     }, "dbo");
 
     [Theory]
@@ -38,9 +38,7 @@ public class DateAddCompileConsistencyTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog            }
         }, CancellationToken.None);
         Assert.NotNull(compiled.Sql);
     }

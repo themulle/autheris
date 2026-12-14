@@ -23,7 +23,6 @@ public sealed partial class GovernanceDomainService
     /// <summary>A validated, authorized, not yet written table protection change (see <see cref="PlanTableProtectionAsync"/>).</summary>
     internal sealed record TableProtectionPlan(
         ColumnClassificationCaller Caller,
-        TenantId Tenant,
         TableMetadata Meta,
         ContainerDefaults Container,
         EffectiveProtection BeforeEffective,
@@ -39,14 +38,13 @@ public sealed partial class GovernanceDomainService
     /// </summary>
     public async Task<DomainServiceResult<ProtectionWriteOutcome>> SetTableProtectionAsync(
         ColumnClassificationCaller caller,
-        TenantId tenant,
         string datasetId,
         ProtectionClass? requestedClass,
         string? requestedMaskCategory,
         bool dryRun = false,
         CancellationToken ct = default)
     {
-        var planned = await PlanTableProtectionAsync(caller, tenant, datasetId, requestedClass, requestedMaskCategory, dryRun, ct).ConfigureAwait(false);
+        var planned = await PlanTableProtectionAsync(caller, datasetId, requestedClass, requestedMaskCategory, dryRun, ct).ConfigureAwait(false);
         if (planned.Status != DomainServiceStatus.Ok)
         {
             return new DomainServiceResult<ProtectionWriteOutcome>(planned.Status, default, planned.ErrorCode, planned.ErrorMessage);
@@ -80,7 +78,7 @@ public sealed partial class GovernanceDomainService
 
         if (result.Outcome == ColumnWriteOutcome.Applied && !dryRun)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         }
 
         return Ok(ToProtectionOutcome(plan, result));
@@ -104,7 +102,7 @@ public sealed partial class GovernanceDomainService
     /// <summary>Writes the required audit entries of an applied table protection write (called inside the atomic scope of the write).</summary>
     internal Task AuditTableProtectionAppliedAsync(TableProtectionPlan plan, TableProtectionWriteResult result, CancellationToken ct) =>
         AuditTableProtectionChangeAsync(
-            plan.Tenant, plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffective(plan, result), plan.Change, plan.Caller.Source, result, ct);
+            plan.Caller.Actor, plan.Meta, plan.Container, plan.BeforeEffective, AfterEffective(plan, result), plan.Change, plan.Caller.Source, result, ct);
 
     /// <summary>
     /// Resolves, authorizes and validates one table protection change without writing anything: the caller kind rules, classify authority,
@@ -112,7 +110,6 @@ public sealed partial class GovernanceDomainService
     /// </summary>
     internal async Task<DomainServiceResult<TableProtectionPlan>> PlanTableProtectionAsync(
         ColumnClassificationCaller caller,
-        TenantId tenant,
         string datasetId,
         ProtectionClass? requestedClass,
         string? requestedMaskCategory,
@@ -125,16 +122,16 @@ public sealed partial class GovernanceDomainService
             throw new ArgumentException("The product writer does not write table protection.", nameof(caller));
         }
 
-        var meta = await ResolveTenantTableAsync(tenant, datasetId, ct).ConfigureAwait(false);
+        var meta = await ResolveTenantTableAsync(datasetId, ct).ConfigureAwait(false);
         if (meta is null)
         {
             return NotFound<TableProtectionPlan>("RESOURCE_NOT_FOUND", "Dataset was not found.");
         }
 
-        var container = await ResolveContainerForTableAsync(tenant, meta, ct).ConfigureAwait(false);
+        var container = await ResolveContainerForTableAsync(meta, ct).ConfigureAwait(false);
         var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
         if (caller.RequiresAuthorization &&
-            (caller.Principal is not { } principal || !await _capabilities.CanClassifyAsync(principal, containerRef, tenant, ct).ConfigureAwait(false)))
+            (caller.Principal is not { } principal || !await _capabilities.CanClassifyAsync(principal, containerRef, ct).ConfigureAwait(false)))
         {
             return Forbidden<TableProtectionPlan>("Only Data Governance or owner members can update object protection.");
         }
@@ -144,7 +141,7 @@ public sealed partial class GovernanceDomainService
             return Invalid<TableProtectionPlan>(ProtectionWriteUnavailableCode, "Table protection writes are not available.");
         }
 
-        var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+        var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(meta.Table.Id, ct).ConfigureAwait(false);
         var colNames = meta.Columns.Select(c => c.ColumnName).ToList();
         var beforeEffective = EffectiveProtectionResolver.Resolve(container, beforeTable, beforeCols, colNames);
 
@@ -174,7 +171,6 @@ public sealed partial class GovernanceDomainService
 
         var declared = (tableChange.NormalizedTableProtection.Class ?? container.DefaultClass ?? ProtectionClass.Confidential).NormalizeOrConfidential();
         var write = new TableProtectionWrite(
-            tenant,
             meta.Table.Id,
             tableChange.NormalizedTableProtection,
             declared,
@@ -183,7 +179,7 @@ public sealed partial class GovernanceDomainService
             caller.OwnSourceRemovalsOnly,
             dryRun,
             _time.GetUtcNow());
-        return Ok(new TableProtectionPlan(caller, tenant, meta, container, beforeEffective, beforeCols, colNames, tableChange, write));
+        return Ok(new TableProtectionPlan(caller, meta, container, beforeEffective, beforeCols, colNames, tableChange, write));
     }
 
     /// <summary>Validated, not yet written column protection change: the normalized value plus the effective protection before and after.</summary>
@@ -198,7 +194,6 @@ public sealed partial class GovernanceDomainService
     /// and the number of covering table grants a table roll-up would affect. <paramref name="clear"/> removes the column override.
     /// </summary>
     internal async Task<DomainServiceResult<ColumnProtectionPlan>> PlanColumnProtectionAsync(
-        TenantId tenant,
         TableMetadata meta,
         ContainerDefaults container,
         string canonicalColumn,
@@ -208,7 +203,7 @@ public sealed partial class GovernanceDomainService
         bool forbidSecretLowering,
         CancellationToken ct)
     {
-        var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+        var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(meta.Table.Id, ct).ConfigureAwait(false);
         var colNames = meta.Columns.Select(c => c.ColumnName).ToList();
         var beforeEffective = EffectiveProtectionResolver.Resolve(container, beforeTable, beforeCols, colNames);
 
@@ -242,17 +237,17 @@ public sealed partial class GovernanceDomainService
         }
 
         var coveringGrants = afterEffective.TableClass > beforeEffective.TableClass
-            ? await CountCoveringTableGrantsAsync(tenant, meta.Identifier, canonicalColumn, ct).ConfigureAwait(false)
+            ? await CountCoveringTableGrantsAsync(meta.Identifier, canonicalColumn, ct).ConfigureAwait(false)
             : 0;
         return Ok(new ColumnProtectionPlan(validation, beforeEffective, afterEffective, coveringGrants));
     }
 
-    internal async Task<ContainerDefaults> ResolveContainerForTableAsync(TenantId tenant, TableMetadata meta, CancellationToken ct)
+    internal async Task<ContainerDefaults> ResolveContainerForTableAsync(TableMetadata meta, CancellationToken ct)
     {
         if (_products is not null &&
             SemanticModelProductLookup.IsProductBackedTable(meta))
         {
-            var product = await SemanticModelProductLookup.ResolveAsync(_products, tenant, meta, ct).ConfigureAwait(false);
+            var product = await SemanticModelProductLookup.ResolveAsync(_products, meta, ct).ConfigureAwait(false);
             if (product is not null)
             {
                 return new ContainerDefaults(
@@ -264,10 +259,10 @@ public sealed partial class GovernanceDomainService
             }
         }
 
-        return await _domains.GetContainerForTableAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+        return await _domains.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
     }
 
-    internal async Task<TableMetadata?> ResolveTenantTableAsync(TenantId tenant, string datasetId, CancellationToken ct)
+    internal async Task<TableMetadata?> ResolveTenantTableAsync(string datasetId, CancellationToken ct)
     {
         // One strict parser: malformed input (padding, slash form, extra parts) never reaches a lookup.
         if (!DatasetId.TryParse(datasetId, out var tableIdentifier))
@@ -276,13 +271,13 @@ public sealed partial class GovernanceDomainService
         }
 
         var meta = await _tables.GetTableMetadataAsync(tableIdentifier, ct).ConfigureAwait(false);
-        return meta is not null && IsVisibleInTenant(meta, tenant) ? meta : null;
+        return meta is not null && IsVisibleInTenant(meta) ? meta : null;
     }
 
-    private static bool IsVisibleInTenant(TableMetadata meta, TenantId tenant) =>
-        CatalogTenantOwnership.IsEligibleTargetInTenant(meta, tenant, allowDiscoveryHidden: true);
+    private static bool IsVisibleInTenant(TableMetadata meta) =>
+        CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true);
 
-    private async Task<int> CountCoveringTableGrantsAsync(TenantId tenant, TableIdentifier table, string column, CancellationToken ct)
+    private async Task<int> CountCoveringTableGrantsAsync(TableIdentifier table, string column, CancellationToken ct)
     {
         var now = _time.GetUtcNow();
         var count = 0;
@@ -291,7 +286,7 @@ public sealed partial class GovernanceDomainService
         for (var pageIdx = 0; pageIdx < 20; pageIdx++)
         {
             var page = await _consents.GetConsentPageAsync(
-                new ConsentPageQuery(tenant, Table: table, IncludeInactive: false, AfterId: afterId, PageSize: ConsentPageQuery.MaxPageSize),
+                new ConsentPageQuery(Table: table, IncludeInactive: false, AfterId: afterId, PageSize: ConsentPageQuery.MaxPageSize),
                 ct).ConfigureAwait(false);
             if (page is null)
             {
@@ -326,7 +321,6 @@ public sealed partial class GovernanceDomainService
     }
 
     private async Task AuditTableProtectionChangeAsync(
-        TenantId tenant,
         Sid actor,
         TableMetadata meta,
         ContainerDefaults container,
@@ -342,7 +336,7 @@ public sealed partial class GovernanceDomainService
         if (before.DeclaredTableClass != after.DeclaredTableClass || before.TableClass != after.TableClass || change.IsLooserThanContainer || sourceChanged || written.ClearedColumns.Count > 0)
         {
             wroteClassAudit = true;
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), null, new
+            await RecordAuditAsync(actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), null, new
             {
                 datasetId = meta.Identifier.ToString(),
                 tableId = meta.Table.Id,
@@ -363,7 +357,7 @@ public sealed partial class GovernanceDomainService
 
         if (!string.Equals(before.TableMaskCategory, after.TableMaskCategory, StringComparison.Ordinal))
         {
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.MaskCategoryChanged, meta.Identifier.ToString(), null, new
+            await RecordAuditAsync(actor, AuditEventTypes.MaskCategoryChanged, meta.Identifier.ToString(), null, new
             {
                 datasetId = meta.Identifier.ToString(),
                 tableId = meta.Table.Id,
@@ -374,7 +368,7 @@ public sealed partial class GovernanceDomainService
         }
         else if (!wroteClassAudit)
         {
-            await RecordAuditAsync(tenant, actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), null, new
+            await RecordAuditAsync(actor, AuditEventTypes.ProtectionClassChanged, meta.Identifier.ToString(), null, new
             {
                 datasetId = meta.Identifier.ToString(),
                 tableId = meta.Table.Id,
@@ -420,7 +414,6 @@ public sealed partial class GovernanceDomainService
 
     public async Task<DomainServiceResult<bool>> PurgeImportSamplesAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         string datasetId,
         Autheris.Application.Catalog.Discovery.IDiscoveryArtifactStore artifactStore,
         CancellationToken ct = default)
@@ -428,12 +421,12 @@ public sealed partial class GovernanceDomainService
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(artifactStore);
 
-        if (!_capabilities.IsGovernance(caller.Principal, tenant))
+        if (!_capabilities.IsGovernance(caller.Principal))
         {
             return Forbidden<bool>("Only Data Governance administrators can purge imported samples.");
         }
 
-        var meta = await ResolveTenantTableAsync(tenant, datasetId, ct).ConfigureAwait(false);
+        var meta = await ResolveTenantTableAsync(datasetId, ct).ConfigureAwait(false);
         if (meta is null)
         {
             return NotFound<bool>("RESOURCE_NOT_FOUND", "Dataset was not found.");
@@ -448,7 +441,7 @@ public sealed partial class GovernanceDomainService
         await artifactStore.DeleteAsync(meta.Table.Id, ArtifactProvenance.Import, caller.UserSid, ct).ConfigureAwait(false);
         try
         {
-            await RecordAuditAsync(tenant, caller.UserSid, AuditEventTypes.ImportSamplesPurged, meta.Identifier.ToString(), null, new
+            await RecordAuditAsync(caller.UserSid, AuditEventTypes.ImportSamplesPurged, meta.Identifier.ToString(), null, new
             {
                 datasetId = meta.Identifier.ToString(),
                 tableId = meta.Table.Id,
@@ -510,14 +503,13 @@ public sealed partial class GovernanceDomainService
     }
 
     private async Task<DomainServiceResult<GovernanceDomain>?> ValidateDelegatedDomainUpdateAsync(
-        TenantId tenant,
         GovernanceDomain updatedDomain,
         CancellationToken ct)
     {
         var delegatedTables = await CatalogTablePageReader.ReadAllAsync(
             _tables,
             new CatalogTableQuery(IncludeInactive: true),
-            t => IsVisibleInTenant(t, tenant) && ResolveEffectiveEnforcementMode(t) == Autheris.Domain.Options.EnforcementMode.Delegated,
+            t => IsVisibleInTenant(t) && ResolveEffectiveEnforcementMode(t) == Autheris.Domain.Options.EnforcementMode.Delegated,
             ct: ct).ConfigureAwait(false);
         if (delegatedTables.Count == 0)
         {
@@ -533,7 +525,7 @@ public sealed partial class GovernanceDomainService
 
         foreach (var meta in delegatedTables)
         {
-            var currentContainer = await _domains.GetContainerForTableAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+            var currentContainer = await _domains.GetContainerForTableAsync(meta.Table.Id, ct).ConfigureAwait(false);
             if (!currentContainer.IsValid ||
                 currentContainer.Container.Kind != ContainerKind.Domain ||
                 currentContainer.Container.Id != updatedDomain.Id)
@@ -541,7 +533,7 @@ public sealed partial class GovernanceDomainService
                 continue;
             }
 
-            var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+            var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(meta.Table.Id, ct).ConfigureAwait(false);
             var colNames = meta.Columns.Select(static c => c.ColumnName).ToList();
             var effective = EffectiveProtectionResolver.Resolve(containerAfter, beforeTable, beforeCols, colNames);
             try
@@ -558,7 +550,6 @@ public sealed partial class GovernanceDomainService
     }
 
     private async Task<DomainServiceResult<int>?> ValidateDelegatedTableAssignmentsAsync(
-        TenantId tenant,
         GovernanceDomain domain,
         IReadOnlyList<TableMetadata> matchedTables,
         CancellationToken ct)
@@ -577,7 +568,7 @@ public sealed partial class GovernanceDomainService
                 continue;
             }
 
-            var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+            var (beforeTable, beforeCols) = await _domains.GetProtectionAsync(meta.Table.Id, ct).ConfigureAwait(false);
             var colNames = meta.Columns.Select(static c => c.ColumnName).ToList();
             var effective = EffectiveProtectionResolver.Resolve(containerAfter, beforeTable, beforeCols, colNames);
             try

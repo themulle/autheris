@@ -8,8 +8,8 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Resolves the backing <see cref="DataProduct"/> for product catalog entries and tenant-owned semantic model virtual tables.
-/// Never resolves a foreign tenant's semantic virtual table (fail closed).
+/// Resolves the backing <see cref="DataProduct"/> for product catalog entries and semantic model virtual tables
+/// of the domain schema. Never resolves a semantic virtual table outside it (fail closed).
 /// </summary>
 internal static class SemanticModelProductLookup
 {
@@ -20,11 +20,10 @@ internal static class SemanticModelProductLookup
 
     public static async ValueTask<DataProduct?> ResolveAsync(
         IDataProductRepository? products,
-        TenantId tenant,
         TableMetadata meta,
         CancellationToken ct = default)
     {
-        if (products is null || string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (products is null)
         {
             return null;
         }
@@ -32,15 +31,15 @@ internal static class SemanticModelProductLookup
         if (string.Equals(meta.Table.SourceName, ProductSource.Name, StringComparison.OrdinalIgnoreCase))
         {
             var prod = meta.Table.Id != Guid.Empty
-                ? await products.GetProductByIdAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false)
+                ? await products.GetProductByIdAsync(meta.Table.Id, ct).ConfigureAwait(false)
                 : null;
             if (prod is not null)
             {
                 return prod;
             }
 
-            return ProductSource.TryParse(meta.Identifier, tenant, out var prodSchema, out var prodName)
-                ? await products.GetProductAsync(tenant, prodSchema, prodName, ct).ConfigureAwait(false)
+            return ProductSource.TryParse(meta.Identifier, out var prodSchema, out var prodName)
+                ? await products.GetProductAsync(prodSchema, prodName, ct).ConfigureAwait(false)
                 : null;
         }
 
@@ -51,14 +50,14 @@ internal static class SemanticModelProductLookup
         }
 
         if (SemanticVirtualTables.IsInSemanticDomain(meta.Identifier) &&
-            !SemanticVirtualTables.BelongsToTenant(meta, tenant))
+            !SemanticVirtualTables.BelongsToDomain(meta))
         {
             return null;
         }
 
         if (meta.Table.Id != Guid.Empty)
         {
-            var byId = await products.GetProductByIdAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false);
+            var byId = await products.GetProductByIdAsync(meta.Table.Id, ct).ConfigureAwait(false);
             if (byId is { Kind: DataProductKind.SemanticModel })
             {
                 return byId;
@@ -66,7 +65,7 @@ internal static class SemanticModelProductLookup
         }
 
         var modelName = meta.Identifier.TableName.Trim().ToLowerInvariant();
-        var byKey = await products.GetProductAsync(tenant, SemanticVirtualTables.Domain, modelName, ct).ConfigureAwait(false);
+        var byKey = await products.GetProductAsync(SemanticVirtualTables.Domain, modelName, ct).ConfigureAwait(false);
         return byKey is { Kind: DataProductKind.SemanticModel } ? byKey : null;
     }
 }

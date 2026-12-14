@@ -63,7 +63,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1097RuntimeAuthAndAtomicityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid AliceSid = new("S-1-5-21-1097-ALICE");
     private static readonly DateTimeOffset T0 = new(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
 
@@ -89,7 +88,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var tables = new InMemoryTableMetadataRepository(new TableMetadata
             {
                 Identifier = expectedId,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = expectedDomain, SchemaName = expectedSchema, TableName = expectedTable, IsActive = true },
                 Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
             });
@@ -111,14 +109,14 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
             var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(gatewayOptions));
             var user = CompletePrincipal(AliceSid.Value);
-            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest(query, Format: "json"), user, TenantA);
-            var path = CreateCompletedFile(tempDir, TenantA.Value, job.JobId, "[{\"id\":1}]");
+            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest(query, Format: "json"), user);
+            var path = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]");
             manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = path });
 
             var pdp = new DelegatingPdp((_, _, _) =>
                 TableAccessDecision.Allowed(expectedId, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
-            await using var stream = await manager.GetJobResultStreamAsync(job.JobId, TenantA, user, pdp, tables);
+            await using var stream = await manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables);
             stream.ShouldNotBeNull();
         }
         finally
@@ -139,7 +137,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var tables = new InMemoryTableMetadataRepository(new TableMetadata
             {
                 Identifier = dboOnly,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = "postgres", SchemaName = "dbo", TableName = "orders", IsActive = true },
                 Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
             });
@@ -150,15 +147,15 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             };
             var manager = new AsyncQueryJobManager(new InMemoryAuditLogRepository(), options: Options.Create(gatewayOptions));
             var user = CompletePrincipal(AliceSid.Value);
-            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM orders"), user, TenantA);
-            var path = CreateCompletedFile(tempDir, TenantA.Value, job.JobId, "[{\"id\":1}]");
+            var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM orders"), user);
+            var path = CreateCompletedFile(tempDir, job.JobId, "[{\"id\":1}]");
             manager.UpdateJob(job with { State = AsyncJobState.Completed, CompletedAt = T0, ResultFilePath = path });
 
             var pdp = new DelegatingPdp((t, _, _) =>
                 TableAccessDecision.Allowed(t, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                manager.GetJobResultStreamAsync(job.JobId, TenantA, user, pdp, tables));
+                manager.GetJobResultStreamAsync(job.JobId, user, pdp, tables));
         }
         finally
         {
@@ -178,7 +175,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var meta = new TableMetadata
             {
                 Identifier = tableId,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = "postgres", SchemaName = "public", TableName = "customers", IsActive = true },
                 Columns =
                 [
@@ -245,36 +241,36 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
             var user = CompletePrincipal(AliceSid.Value, groups: ["grp-finance"], roles: ["Analyst"], scopes: ["sql:read"]);
 
             // Job 1: executed while UNMASK grant made ssn Clear; later UNMASK expires (becomes Mask) WITHOUT epoch bump.
-            var jobUnmask = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id, ssn FROM postgres.public.customers", Format: "json"), user, TenantA);
+            var jobUnmask = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id, ssn FROM postgres.public.customers", Format: "json"), user);
             // Job 2: executed while ssn is Mask(Hash); later mask changes to Mask(Redact) WITHOUT epoch bump.
             await worker.StartAsync(CancellationToken.None);
-            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobUnmask.JobId, TenantA, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(25));
+            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobUnmask.JobId, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(25));
 
             currentDecision = maskedHashDecision;
-            var jobMaskSwap = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id, ssn FROM postgres.public.customers", Format: "json"), user, TenantA);
-            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobMaskSwap.JobId, TenantA, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(25));
+            var jobMaskSwap = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id, ssn FROM postgres.public.customers", Format: "json"), user);
+            await WaitHelper.WaitUntil((Func<Task<bool>>)(async () => (await manager.GetJobAsync(jobMaskSwap.JobId, AliceSid.Value))?.State == AsyncJobState.Completed), TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(25));
             await worker.StopAsync(CancellationToken.None);
 
             // Simulate TTL expiry of Unmask grant -> PDP now returns Mask(Hash), epoch stays 1.
             currentDecision = maskedHashDecision;
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                manager.GetJobResultStreamAsync(jobUnmask.JobId, TenantA, user, pdp, tables));
+                manager.GetJobResultStreamAsync(jobUnmask.JobId, user, pdp, tables));
 
             // Simulate category mask swap (Hash -> Redact) -> epoch still 1.
             currentDecision = maskedRedactDecision;
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                manager.GetJobResultStreamAsync(jobMaskSwap.JobId, TenantA, user, pdp, tables));
+                manager.GetJobResultStreamAsync(jobMaskSwap.JobId, user, pdp, tables));
 
             // Verify degraded groups or narrowed role/scope at download also fail closed even if PDP returns Allow.
             currentDecision = clearDecision;
             var degradedUser = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, AliceSid.Value), new Claim("tenant_id", TenantA.Value), new Claim("scp", "sql:read")], "Bearer"));
+                [new Claim(ClaimTypes.PrimarySid, AliceSid.Value), new Claim("scp", "sql:read")], "Bearer"));
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                manager.GetJobResultStreamAsync(jobUnmask.JobId, TenantA, degradedUser, pdp, tables));
+                manager.GetJobResultStreamAsync(jobUnmask.JobId, degradedUser, pdp, tables));
 
             var droppedRoleUser = CompletePrincipal(AliceSid.Value, groups: ["grp-finance"], roles: [], scopes: ["sql:read"]);
             await Should.ThrowAsync<GatewayForbiddenException>(() =>
-                manager.GetJobResultStreamAsync(jobUnmask.JobId, TenantA, droppedRoleUser, pdp, tables));
+                manager.GetJobResultStreamAsync(jobUnmask.JobId, droppedRoleUser, pdp, tables));
         }
         finally
         {
@@ -284,13 +280,12 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Subscription_CdcAll_SingleTenantAndGlobalInvalidation_TerminatesRevokedAdminAndKeepsValidAdminAlive()
+    public async Task Subscription_CdcAll_GlobalInvalidation_TerminatesRevokedAdminAndKeepsValidAdminAlive()
     {
         var epochStore = new FixedGovernanceEpochStore(1);
         var epochProvider = new GovernanceEpochProvider(epochStore);
         var options = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             GraphQL = new GraphQLOptions { MaxSubscriptionsPerSubject = 10, SubscriptionRevalidationSeconds = 60 },
             // Step-up off: this test covers revalidation only; cdc_all step-up filtering (#1720) needs the enforcer it does not register.
             HitLStepUp = new HitLStepUpOptions { Enabled = false }
@@ -318,7 +313,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 streamAllowed
                     ? TableAccessDecision.Allowed(t, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
                     : TableAccessDecision.Denied(t, "revoked"),
-                TenantA,
                 AliceSid,
                 p!);
         });
@@ -342,38 +336,37 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var adminPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
             new Claim("exp", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString())
         ], "Bearer"));
 
-        // 1. Valid admin stays connected after a tenant epoch advance.
+        // 1. Valid admin stays connected after an epoch advance.
         var keepAliveChannel = new ControlledCdcChannel();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await using var validEnum = new Subscription()
-            .SubscribeToTableEventsAsync("cdc_all", null, keepAliveChannel, AllowAllStreamEnforcer.Instance, services, adminPrincipal, cts.Token)
+            .SubscribeToTableEventsAsync("cdc_all", keepAliveChannel, AllowAllStreamEnforcer.Instance, services, adminPrincipal, cts.Token)
             .GetAsyncEnumerator(cts.Token);
 
-        keepAliveChannel.Publish(new CdcEvent("e-1", orders, CdcOperation.Insert, TenantA.Value, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow));
+        keepAliveChannel.Publish(new CdcEvent("e-1", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 1 }, DateTimeOffset.UtcNow));
         (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue();
 
         var callsBeforeBump = Volatile.Read(ref resolveCalls);
         epochStore.Bump();
-        epochProvider.InvalidateTenant(TenantA.Value);
+        epochProvider.InvalidateAll();
         await WaitHelper.WaitUntil(() => Volatile.Read(ref resolveCalls) > callsBeforeBump, TimeSpan.FromSeconds(3));
 
-        keepAliveChannel.Publish(new CdcEvent("e-2", orders, CdcOperation.Insert, TenantA.Value, null, new Dictionary<string, object?> { ["id"] = 2 }, DateTimeOffset.UtcNow));
+        keepAliveChannel.Publish(new CdcEvent("e-2", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 2 }, DateTimeOffset.UtcNow));
         (await validEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue("valid GovernanceAdmin cdc_all must stay connected across single-table epoch bumps");
         await validEnum.DisposeAsync();
 
-        // 2. When stream access is revoked and global invalidation fires (changedTenant == ""), cdc_all must terminate promptly.
+        // 2. When stream access is revoked and global invalidation fires, cdc_all must terminate promptly.
         var revokeChannel = new ControlledCdcChannel();
         using var revokeCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await using var revokedEnum = new Subscription()
-            .SubscribeToTableEventsAsync("cdc_all", null, revokeChannel, AllowAllStreamEnforcer.Instance, services, adminPrincipal, revokeCts.Token)
+            .SubscribeToTableEventsAsync("cdc_all", revokeChannel, AllowAllStreamEnforcer.Instance, services, adminPrincipal, revokeCts.Token)
             .GetAsyncEnumerator(revokeCts.Token);
 
-        revokeChannel.Publish(new CdcEvent("e-3", orders, CdcOperation.Insert, TenantA.Value, null, new Dictionary<string, object?> { ["id"] = 3 }, DateTimeOffset.UtcNow));
+        revokeChannel.Publish(new CdcEvent("e-3", orders, CdcOperation.Insert, null, new Dictionary<string, object?> { ["id"] = 3 }, DateTimeOffset.UtcNow));
         (await revokedEnum.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeTrue();
 
         var nextTask = revokedEnum.MoveNextAsync().AsTask();
@@ -381,7 +374,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         epochStore.Bump();
         epochProvider.InvalidateAll();
 
-        (await nextTask.WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeFalse("global InvalidateAll() must trigger revalidation and close revoked SingleTenant cdc_all");
+        (await nextTask.WaitAsync(TimeSpan.FromSeconds(3))).ShouldBeFalse("global InvalidateAll() must trigger revalidation and close the revoked cdc_all");
     }
 
     [Fact]
@@ -396,7 +389,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var tables = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = ordersId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableGuid, SourceName = "postgres", SchemaName = "public", TableName = "orders", IsActive = true },
             Columns =
             [
@@ -422,13 +414,12 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var govAdmin = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
-        var govSecCtx = SecurityPrincipalContext.FromPrincipal(govAdmin, TenantA) with { GroupResolutionStatus = GroupResolutionStatus.Complete };
+        var govSecCtx = SecurityPrincipalContext.FromPrincipal(govAdmin) with { GroupResolutionStatus = GroupResolutionStatus.Complete };
 
         await Should.ThrowAsync<AuditUnavailableException>(() =>
-            domainSvcFailingAudit.SetTableProtectionAsync(TableCallers.Manual(govSecCtx), TenantA, ordersId.ToString(), ProtectionClass.Confidential, null));
+            domainSvcFailingAudit.SetTableProtectionAsync(TableCallers.Manual(govSecCtx), ordersId.ToString(), ProtectionClass.Confidential, null));
 
         conn.CommittedCount.ShouldBe(0, "DB protection mutation must NOT commit when required WORM audit fails");
         conn.RolledBackCount.ShouldBeGreaterThanOrEqualTo(1);
@@ -454,8 +445,7 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 new ColumnClassificationProposal("email", "varchar", "Confidential", 1, "PII_EMAIL", "MaskEmail", 0.99, false, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: "PII_EMAIL"),
                 new ColumnClassificationProposal("ssn", "varchar", "Secret", 1, "PII_SSN", "MaskHash", 0.99, false, ProposedProtectionClass: ProtectionClass.Secret, ProposedMaskCategory: "PII_SSN")
             ],
-            CreatedAtUtc: T0,
-            TenantId: TenantA);
+            CreatedAtUtc: T0);
         var proposalStore = new InMemoryClassificationProposalStore();
         await proposalStore.SaveProposalAsync(proposal);
 
@@ -497,7 +487,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 new ColumnClassificationDecision("ssn", "ACCEPT_PROPOSAL", "Secret", 1, "PII_SSN", "MaskHash", EffectiveProtectionClass: ProtectionClass.Secret, EffectiveMaskCategory: "PII_SSN")
             ],
             StepUpAuthToken: totpCode,
-            TenantId: TenantA,
             Caller: govAdmin);
 
         await Should.ThrowAsync<InvalidOperationException>(async () => await stateMachine.TransitionAsync(proposal, approvalCmd));
@@ -513,7 +502,6 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete),
             new(Autheris.Domain.Identity.GroupResolutionClaims.ExpiresAtClaimType, T0.AddHours(1).ToString("O"))
@@ -536,9 +524,9 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
     }
 
-    private static string CreateCompletedFile(string root, string tenant, string jobId, string content)
+    private static string CreateCompletedFile(string root, string jobId, string content)
     {
-        var dir = Path.Combine(root, tenant);
+        var dir = Path.Combine(root);
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, $"{jobId}.json");
         File.WriteAllText(path, content);
@@ -569,10 +557,10 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
     private sealed class StaticBufferedSqlService : IGovernedSqlExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromResult(new GovernedSqlResult("s", ["id", "ssn"], [new Dictionary<string, object?> { ["id"] = 1, ["ssn"] = "123-45-6789" }], 1, 1));
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.CompletedTask;
     }
 
@@ -580,8 +568,8 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
     {
         private long _epoch = epoch;
         public void Bump() => Interlocked.Increment(ref _epoch);
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(Volatile.Read(ref _epoch));
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(Interlocked.Increment(ref _epoch));
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(Volatile.Read(ref _epoch));
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(Interlocked.Increment(ref _epoch));
     }
 
     private sealed class ControlledCdcChannel : ICdcEventChannel

@@ -63,7 +63,6 @@ public static class AsyncJobEndpoints
             HttpContext httpContext,
             CancellationToken ct) =>
         {
-            var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
             var userSid = AsyncJobOwner.Resolve(httpContext.User) ?? string.Empty;
 
             bool cancelled;
@@ -71,7 +70,7 @@ public static class AsyncJobEndpoints
             {
                 // A malformed id (blank, path separators) names no job: it answers like an unknown job instead of reaching the manager's guard.
                 cancelled = AsyncQueryJobManager.IsWellFormedJobId(jobId)
-                    && await jobManager.CancelJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+                    && await jobManager.CancelJobAsync(jobId, userSid, ct).ConfigureAwait(false);
             }
             catch (ClusterStateUnavailableException)
             {
@@ -102,7 +101,6 @@ public static class AsyncJobEndpoints
         HttpContext httpContext,
         CancellationToken ct)
     {
-        var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
         var userSid = AsyncJobOwner.Resolve(httpContext.User) ?? string.Empty;
 
         AsyncJobDescriptor? job;
@@ -110,7 +108,7 @@ public static class AsyncJobEndpoints
         {
             // A malformed id (blank, path separators) names no job: it answers like an unknown job instead of reaching the manager's guard.
             job = AsyncQueryJobManager.IsWellFormedJobId(jobId)
-                ? await jobManager.GetJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false)
+                ? await jobManager.GetJobAsync(jobId, userSid, ct).ConfigureAwait(false)
                 : null;
         }
         catch (ClusterStateUnavailableException)
@@ -134,8 +132,8 @@ public static class AsyncJobEndpoints
     }
 
     /// <summary>
-    /// The caller's own jobs (newest first), optionally filtered by <c>state</c>, paged with <c>cursor</c> and <c>limit</c>. Only jobs of the
-    /// request tenant submitted by the caller are listed; the cursor is bound to the caller, the route and the filter.
+    /// The caller's own jobs (newest first), optionally filtered by <c>state</c>, paged with <c>cursor</c> and <c>limit</c>. Only jobs
+    /// submitted by the caller are listed; the cursor is bound to the caller, the route and the filter.
     /// </summary>
     internal static async Task<IResult> ListJobsHandler(
         IAsyncQueryJobManager jobManager,
@@ -158,7 +156,6 @@ public static class AsyncJobEndpoints
             return pagingProblem!;
         }
 
-        var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
         var userSid = AsyncJobOwner.Resolve(httpContext.User);
         if (string.IsNullOrWhiteSpace(userSid))
         {
@@ -168,7 +165,7 @@ public static class AsyncJobEndpoints
         IReadOnlyList<AsyncJobDescriptor> jobs;
         try
         {
-            jobs = await jobManager.ListOwnJobsAsync(tenantId, userSid, ct).ConfigureAwait(false);
+            jobs = await jobManager.ListOwnJobsAsync(userSid, ct).ConfigureAwait(false);
         }
         catch (ClusterStateUnavailableException)
         {
@@ -227,8 +224,6 @@ public static class AsyncJobEndpoints
             return InvalidFormatProblem(httpContext);
         }
 
-        var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
-
         // The job runs in a background scope without the request headers: the supplied step-up ticket travels with the queued request.
         var stepUpTicket = httpContext.RequestServices?.GetService<Autheris.Application.Security.IHitLStepUpTicketContext>()?.SuppliedTicketId;
         request = request with { StepUpTicketId = stepUpTicket };
@@ -237,7 +232,7 @@ public static class AsyncJobEndpoints
         try
         {
             job = await jobManager.SubmitJobAsync(
-                request, httpContext.User, tenantId,
+                request, httpContext.User,
                 httpContext.RequestServices?.GetService<Autheris.Application.DataSources.IIngressTransportContext>()?.Current
                     ?? Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
                 ct).ConfigureAwait(false);
@@ -266,7 +261,7 @@ public static class AsyncJobEndpoints
             const int retryAfterSeconds = 30;
             return ApiProblems.TooManyRequests(
                 ApiErrorCodes.TooManyRequests,
-                "The tenant has reached the maximum number of queued or running async jobs. Retry later.",
+                "The maximum number of queued or running async jobs has been reached. Retry later.",
                 httpContext,
                 retryAfterSeconds,
                 new Dictionary<string, object?> { ["retryAfterSeconds"] = retryAfterSeconds });
@@ -285,7 +280,6 @@ public static class AsyncJobEndpoints
         HttpContext httpContext,
         CancellationToken ct)
     {
-        var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
         var userSid = AsyncJobOwner.Resolve(httpContext.User) ?? string.Empty;
 
         Stream? stream = null;
@@ -301,7 +295,7 @@ public static class AsyncJobEndpoints
             }
 
             stream = AsyncQueryJobManager.IsWellFormedJobId(jobId)
-                ? await jobManager.GetJobResultStreamAsync(jobId, tenantId, httpContext.User, pdp, metadataRepo, sqlEngine, ct).ConfigureAwait(false)
+                ? await jobManager.GetJobResultStreamAsync(jobId, httpContext.User, pdp, metadataRepo, sqlEngine, ct).ConfigureAwait(false)
                 : null;
 
             if (stream == null)
@@ -309,7 +303,7 @@ public static class AsyncJobEndpoints
                 return JobNotFound(httpContext);
             }
 
-            job = await jobManager.GetJobAsync(jobId, tenantId, userSid, ct).ConfigureAwait(false);
+            job = await jobManager.GetJobAsync(jobId, userSid, ct).ConfigureAwait(false);
         }
         catch (Autheris.Domain.Exceptions.GatewayForbiddenException ex)
         {

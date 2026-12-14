@@ -99,7 +99,7 @@ public sealed class OpenApiDocumentEndpointTests : IDisposable
     public async Task AdminJson_NonClusterAdmin_Forbidden_EvenInDevelopment()
     {
         // SEC-1626-7: the host runs in Development, there is no bypass.
-        foreach (var role in new[] { "GovernanceAdmin", "GatewayAdmin", "PlatformAdmin", "tenant:ClusterAdmin", "Analyst" })
+        foreach (var role in new[] { "GovernanceAdmin", "tenant:ClusterAdmin", "Analyst" })
         {
             var ctx = Context(User(role));
             var (status, _) = await RunAsync(await CallAsync("admin.json", ctx), ctx);

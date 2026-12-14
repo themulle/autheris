@@ -32,7 +32,7 @@ internal sealed class KeysetTestEnv
             cols.Add(new CatalogColumn(parts[0], parts.Length > 1 ? parts[1] : "text"));
         }
 
-        _tables.Add(new TableCatalogEntry(new TableIdentity(Schema, name), cols.ToImmutable(), null, [.. required], 1));
+        _tables.Add(new TableCatalogEntry(new TableIdentity(Schema, name), cols.ToImmutable(), [.. required], 1));
         return this;
     }
 
@@ -61,9 +61,7 @@ internal sealed class KeysetTestEnv
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = new InMemoryTableCatalog(_tables, Schema),
-            Tenant = new TenantBinding("__autheris_tenant", "t1", SqlParameterType.String)
-        }
+            Catalog = new InMemoryTableCatalog(_tables, Schema)        }
     };
 
     public CompiledSql Compile(string sql, KeysetCandidate? keyset, KeysetSeek? seek = null) =>

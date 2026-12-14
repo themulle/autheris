@@ -22,7 +22,7 @@ public sealed class McpQueryGraphQlDatasetFactsTests
         McpDatasetTools.Definitions().Single(d => d.Name == "query_graphql");
 
     private static McpSessionContext Session() => new(
-        "s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        "s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     private static async Task<(IOperationRequest? Request, string Json)> RunAsync(string args)
     {

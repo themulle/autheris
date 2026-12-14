@@ -20,7 +20,7 @@ public class FunctionMappingTests
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Email", "nvarchar(200)"),
-            new CatalogColumn("Region", "nvarchar(20)")), "TenantId", 1)
+            new CatalogColumn("Region", "nvarchar(20)")), 1)
     }, "dbo");
 
     private static string Sql(string expression, TargetSqlDialect dialect) =>
@@ -32,9 +32,7 @@ public class FunctionMappingTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = Catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog            }
         }, CancellationToken.None).Sql;
 
     private static void AssertRejected(string expression, TargetSqlDialect dialect) =>

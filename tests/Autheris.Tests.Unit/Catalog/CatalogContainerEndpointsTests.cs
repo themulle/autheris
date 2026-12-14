@@ -15,7 +15,6 @@ using Xunit;
 /// <summary>Container tiles behind <c>GET /api/v1/catalog/containers</c>, <c>/containers/{kind}/{id}</c> and <c>/domains</c>.</summary>
 public sealed class CatalogContainerEndpointsTests
 {
-    private static readonly TenantId Tenant = Wp0.TenantA;
     private const string UserSid = "S-1-5-21-1001";
 
     private sealed class Fixture : IDisposable
@@ -41,18 +40,18 @@ public sealed class CatalogContainerEndpointsTests
         }
     }
 
-    private static ClaimsPrincipal User() => Wp0.User(UserSid, Tenant.Value);
+    private static ClaimsPrincipal User() => Wp0.User(UserSid);
 
     [Fact]
     public async Task Tiles_carry_name_description_contact_visibility_and_access_state()
     {
         using var f = new Fixture();
-        var open = f.Domains.Add(Tenant, "finance", CatalogVisibilityMode.Open);
-        var closed = f.Domains.Add(Tenant, "hr", CatalogVisibilityMode.OnRequest);
-        var granted = f.Domains.Add(Tenant, "legal", CatalogVisibilityMode.OnRequest);
-        f.Grants.Add(Tenant, new ContainerRef(ContainerKind.Domain, granted.Id), new Sid(UserSid));
+        var open = f.Domains.Add("finance", CatalogVisibilityMode.Open);
+        var closed = f.Domains.Add("hr", CatalogVisibilityMode.OnRequest);
+        var granted = f.Domains.Add("legal", CatalogVisibilityMode.OnRequest);
+        f.Grants.Add(new ContainerRef(ContainerKind.Domain, granted.Id), new Sid(UserSid));
 
-        var tiles = await f.Service().ListAsync(Tenant, User(), kind: null, limit: null);
+        var tiles = await f.Service().ListAsync(User(), kind: null, limit: null);
 
         tiles.Select(t => t.Name).ShouldBe(["finance", "hr", "legal"]);
         tiles.Single(t => t.Id == open.Id).AccessState.ShouldBe("OPEN");
@@ -65,14 +64,13 @@ public sealed class CatalogContainerEndpointsTests
     }
 
     [Fact]
-    public async Task System_unassigned_domain_and_foreign_tenant_containers_are_not_listed()
+    public async Task System_unassigned_domain_is_not_listed()
     {
         using var f = new Fixture();
-        f.Domains.Add(Tenant, "Unassigned", CatalogVisibilityMode.OnRequest, unassigned: true);
-        f.Domains.Add(Wp0.TenantB, "foreign", CatalogVisibilityMode.Open);
-        f.Domains.Add(Tenant, "own", CatalogVisibilityMode.Open);
+        f.Domains.Add("Unassigned", CatalogVisibilityMode.OnRequest, unassigned: true);
+        f.Domains.Add("own", CatalogVisibilityMode.Open);
 
-        var tiles = await f.Service().ListAsync(Tenant, User(), null, null);
+        var tiles = await f.Service().ListAsync(User(), null, null);
 
         tiles.Select(t => t.Name).ShouldBe(["own"]);
     }
@@ -83,33 +81,33 @@ public sealed class CatalogContainerEndpointsTests
         using var f = new Fixture();
         for (var i = 0; i < 12; i++)
         {
-            f.Domains.Add(Tenant, $"d{i:D2}", CatalogVisibilityMode.Open);
+            f.Domains.Add($"d{i:D2}", CatalogVisibilityMode.Open);
         }
 
-        (await f.Service(maxPageSize: 5).ListAsync(Tenant, User(), null, limit: 1000)).Count.ShouldBe(5);
-        (await f.Service().ListAsync(Tenant, User(), null, limit: 3)).Count.ShouldBe(3);
-        (await f.Service().ListAsync(Tenant, User(), null, limit: -4)).Count.ShouldBe(1);
+        (await f.Service(maxPageSize: 5).ListAsync(User(), null, limit: 1000)).Count.ShouldBe(5);
+        (await f.Service().ListAsync(User(), null, limit: 3)).Count.ShouldBe(3);
+        (await f.Service().ListAsync(User(), null, limit: -4)).Count.ShouldBe(1);
     }
 
     [Fact]
     public async Task Single_tile_by_kind_and_id_and_unknown_is_null()
     {
         using var f = new Fixture();
-        var open = f.Domains.Add(Tenant, "finance", CatalogVisibilityMode.Open);
+        var open = f.Domains.Add("finance", CatalogVisibilityMode.Open);
 
-        (await f.Service().GetAsync(Tenant, User(), ContainerKind.Domain, open.Id))!.Name.ShouldBe("finance");
-        (await f.Service().GetAsync(Tenant, User(), ContainerKind.DataProduct, open.Id)).ShouldBeNull();
-        (await f.Service().GetAsync(Tenant, User(), ContainerKind.Domain, Guid.NewGuid())).ShouldBeNull();
+        (await f.Service().GetAsync(User(), ContainerKind.Domain, open.Id))!.Name.ShouldBe("finance");
+        (await f.Service().GetAsync(User(), ContainerKind.DataProduct, open.Id)).ShouldBeNull();
+        (await f.Service().GetAsync(User(), ContainerKind.Domain, Guid.NewGuid())).ShouldBeNull();
     }
 
     [Fact]
     public async Task Store_failure_lists_nothing()
     {
         using var f = new Fixture();
-        f.Domains.Add(Tenant, "finance", CatalogVisibilityMode.Open);
+        f.Domains.Add("finance", CatalogVisibilityMode.Open);
         f.Domains.ListFailure = new InvalidOperationException("store down");
 
-        (await f.Service().ListAsync(Tenant, User(), null, null)).ShouldBeEmpty();
+        (await f.Service().ListAsync(User(), null, null)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -117,9 +115,9 @@ public sealed class CatalogContainerEndpointsTests
     public async Task No_oracle_on_columns()
     {
         using var f = new Fixture();
-        f.Domains.Add(Tenant, "hr", CatalogVisibilityMode.OnRequest);
+        f.Domains.Add("hr", CatalogVisibilityMode.OnRequest);
 
-        var tiles = await f.Service().ListAsync(Tenant, User(), null, null);
+        var tiles = await f.Service().ListAsync(User(), null, null);
         var json = JsonSerializer.Serialize(tiles);
 
         // A tile reveals container metadata only: no table, column, class or mask information.

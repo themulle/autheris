@@ -62,7 +62,7 @@ public class ParameterAccountingTests
     [Theory]
     [InlineData("__x")]
     [InlineData("gql_limit")]
-    [InlineData("autheris_tenant")]
+    [InlineData("autheris_region")]
     [InlineData("Autheris_x")]
     [Trait("Category", "Security")]
     public void ClientParameterName_WithReservedPrefix_IsRejected(string name)
@@ -102,19 +102,19 @@ public class ParameterAccountingTests
                 new SelectItem[] { new WildcardSelectItem(null) },
                 new NamedTableSource(new SqlQualifiedName("t"), null),
                 new BinaryExpression(
-                    new ColumnReference(new SqlQualifiedName("tenant")),
+                    new ColumnReference(new SqlQualifiedName("region")),
                     BinaryOperator.Equal,
-                    new PolicyParameterExpression("__autheris_tenant", SqlParameterType.String, ParameterOrigin.Tenant)),
+                    new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
                 null, null),
             null, null);
 
         var compiled = CompilerTestHelpers.GenerateSqlServer(stmt,
-            new Dictionary<string, PolicyValue> { ["__autheris_tenant"] = new("acme", SqlParameterType.String) });
+            new Dictionary<string, PolicyValue> { ["__pol_region"] = new("acme", SqlParameterType.String) });
 
         var p = Assert.Single(compiled.Parameters);
         Assert.Equal("acme", p.Value);
-        Assert.Equal(ParameterOrigin.Tenant, p.Origin);
-        Assert.Equal("__autheris_tenant", p.SourceName);
+        Assert.Equal(ParameterOrigin.Policy, p.Origin);
+        Assert.Equal("__pol_region", p.SourceName);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public class ParameterAccountingTests
                 new SelectItem[] { new WildcardSelectItem(null) },
                 new NamedTableSource(new SqlQualifiedName("t"), null),
                 new BinaryExpression(
-                    new ColumnReference(new SqlQualifiedName("tenant")),
+                    new ColumnReference(new SqlQualifiedName("region")),
                     BinaryOperator.Equal,
                     new PolicyParameterExpression("missing", SqlParameterType.String)),
                 null, null),

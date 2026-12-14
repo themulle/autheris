@@ -28,7 +28,7 @@ public sealed class ProductDefinerReadScopeTests
     {
         var definer = NewDefiner();
 
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out var decision).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out var decision).ShouldBeFalse();
         decision.ShouldBeNull();
     }
 
@@ -39,7 +39,7 @@ public sealed class ProductDefinerReadScopeTests
         var expected = DefinerDecision(Customers);
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(expected, DefinerDecision(Orders)));
 
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out var decision).ShouldBeTrue();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out var decision).ShouldBeTrue();
         decision.ShouldBeSameAs(expected);
     }
 
@@ -50,16 +50,7 @@ public sealed class ProductDefinerReadScopeTests
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
         var clone = new ClaimsPrincipal(new ClaimsIdentity(definer.Principal.Claims, "ProductDefiner"));
 
-        ProductDefinerReadScope.TryGetDecision(clone, definer.Tenant, Customers, out _).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void TryGetDecision_OtherTenant_ReturnsFalse()
-    {
-        var definer = NewDefiner();
-        using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
-
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, new TenantId("another-tenant"), Customers, out _).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(clone, Customers, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -68,18 +59,8 @@ public sealed class ProductDefinerReadScopeTests
         var definer = new ProductDefiner(Product(Join, baseObjects: [Customers.Identifier]), ProductLimits.Default);
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers), DefinerDecision(Orders)));
 
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Orders, out _).ShouldBeFalse();
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void TryGetDecision_ForeignOwnerTenant_ReturnsFalse()
-    {
-        var definer = NewDefiner();
-        using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
-        var foreign = Customers with { OwnerTenantId = "tenant-b" };
-
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, foreign, out _).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Orders, out _).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -89,7 +70,7 @@ public sealed class ProductDefinerReadScopeTests
         var definer = new ProductDefiner(Product(Join, baseObjects: [productTable.Identifier]), ProductLimits.Default);
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(productTable)));
 
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, productTable, out _).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, productTable, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -98,7 +79,7 @@ public sealed class ProductDefinerReadScopeTests
         var definer = NewDefiner();
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers, definerProvenance: false)));
 
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -108,7 +89,7 @@ public sealed class ProductDefinerReadScopeTests
         using var scope = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Customers)));
 
         Should.Throw<InvalidOperationException>(() => ProductDefinerReadScope.Enter(NewDefiner(), Decisions(DefinerDecision(Customers))));
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeTrue("the active scope is not replaced");
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeTrue("the active scope is not replaced");
     }
 
     [Fact]
@@ -121,7 +102,7 @@ public sealed class ProductDefinerReadScopeTests
         scope.Dispose();
 
         ProductDefinerReadScope.IsActive.ShouldBeFalse();
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeFalse();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -135,7 +116,7 @@ public sealed class ProductDefinerReadScopeTests
         {
             started.SetResult();
             await release.Task;
-            return ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _);
+            return ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _);
         });
 
         await started.Task;
@@ -164,7 +145,7 @@ public sealed class ProductDefinerReadScopeTests
         await Task.Run(() =>
             Should.Throw<InvalidOperationException>(() => ProductDefinerReadScope.Enter(NewDefiner(), Decisions(DefinerDecision(Customers)))));
 
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeTrue("the active scope is not replaced");
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeTrue("the active scope is not replaced");
     }
 
     [Fact]
@@ -179,8 +160,8 @@ public sealed class ProductDefinerReadScopeTests
         using var second = ProductDefinerReadScope.Enter(definer, Decisions(DefinerDecision(Orders)));
 
         ProductDefinerReadScope.IsActive.ShouldBeTrue();
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Orders, out _).ShouldBeTrue();
-        ProductDefinerReadScope.TryGetDecision(definer.Principal, definer.Tenant, Customers, out _).ShouldBeFalse("the disposed scope left nothing behind");
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Orders, out _).ShouldBeTrue();
+        ProductDefinerReadScope.TryGetDecision(definer.Principal, Customers, out _).ShouldBeFalse("the disposed scope left nothing behind");
     }
 
     private static async Task EnterInsideAsync(ProductDefiner definer)

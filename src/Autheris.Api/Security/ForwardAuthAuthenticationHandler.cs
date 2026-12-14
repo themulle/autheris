@@ -235,44 +235,6 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
             }
         }
 
-        // Extract Tenant (SEC H-1: Only accept tenant header if TrustUpstreamTenant is explicitly enabled and in non-empty AllowedTenantIds)
-        var tenantHeader = !string.IsNullOrWhiteSpace(forwardAuthOptions.TenantHeader)
-            ? forwardAuthOptions.TenantHeader
-            : "X-Forwarded-Tenant";
-
-        string? tenant = null;
-        if (forwardAuthOptions.TrustUpstreamTenant)
-        {
-            if (headers.TryGetValue(tenantHeader, out var customTenantVal) && !string.IsNullOrWhiteSpace(customTenantVal))
-            {
-                var candidateTenant = customTenantVal.ToString().Trim();
-                if (forwardAuthOptions.AllowedTenantIds is { Count: > 0 } allowedTenants &&
-                    allowedTenants.Contains(candidateTenant, StringComparer.OrdinalIgnoreCase))
-                {
-                    tenant = candidateTenant;
-                }
-                else
-                {
-                    Logger.LogWarning("ForwardAuth rejected: the tenant header value is not in ForwardAuth.AllowedTenantIds.");
-                    return Task.FromResult(AuthenticateResult.Fail("Tenant not permitted for ForwardAuth."));
-                }
-            }
-            else
-            {
-                Logger.LogWarning("ForwardAuth rejected: TrustUpstreamTenant is enabled but the tenant header is missing.");
-                return Task.FromResult(AuthenticateResult.Fail("Missing required tenant header for ForwardAuth."));
-            }
-        }
-
-        // DT-A-5: without a trusted upstream tenant header the principal carries no tenant claim; the resolver assigns the default
-        // tenant (or leaves it unresolved). The ForwardAuth-specific default tenant is no longer read.
-        if (tenant is not null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-            claims.Add(new Claim("tenant", tenant));
-            claims.Add(new Claim("tid", tenant));
-        }
-
         var hasRole = false;
         // Extract Roles (comma or semicolon separated; count and total length are bounded)
         var rolesHeader = !string.IsNullOrWhiteSpace(forwardAuthOptions.RolesHeader)
@@ -303,24 +265,14 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
 
             foreach (var r in roles)
             {
-                // A tenant prefix is honoured only for the resolved, trusted header tenant.
-                var colonIdx = r.LastIndexOf(':', StringComparison.Ordinal);
-                var baseRole = colonIdx >= 0 ? r[(colonIdx + 1)..].Trim() : r;
-                if (colonIdx >= 0)
+                // A prefixed role value (formerly tenant-scoped) grants nothing.
+                if (r.Contains(':', StringComparison.Ordinal))
                 {
-                    var prefix = r[..colonIdx].Trim();
-                    if (tenant is null)
-                    {
-                        DiscardRole("tenant_prefix_untrusted");
-                        continue;
-                    }
-
-                    if (!string.Equals(prefix, tenant, StringComparison.OrdinalIgnoreCase))
-                    {
-                        DiscardRole("tenant_mismatch");
-                        continue;
-                    }
+                    DiscardRole("prefixed");
+                    continue;
                 }
+
+                var baseRole = r;
 
                 // RR-L2-02: allowlist instead of denylist; administrative roles are never accepted from headers.
                 if (IsHeaderForbiddenRole(baseRole))
@@ -337,7 +289,7 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
 
                 var realm = _realmRegistry?.ResolveRealmForScheme(null, SchemeName);
                 if (realm is not null &&
-                    GatewayRoleExtensions.TryParseGatewayRoleValue(baseRole, out _, out var gatewayRole) &&
+                    GatewayRoleExtensions.TryParseGatewayRoleValue(baseRole, out var gatewayRole) &&
                     !realm.AllowedGatewayRoles.Contains(gatewayRole))
                 {
                     DiscardRole("not_allowed_by_realm");
@@ -394,14 +346,14 @@ public sealed class ForwardAuthAuthenticationHandler : AuthenticationHandler<Aut
 
     private static readonly HashSet<string> HeaderForbiddenRoles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "ClusterAdmin", "GovernanceAdmin", "TenantAdmin", "BreakGlassOperator"
+        "GatewayAdmin", "PlatformAdmin", "ClusterAdmin", "TenantAdmin", "GovernanceAdmin", "BreakGlassOperator"
     };
 
     /// <summary>RR-L2-02: Administrative roles are never accepted from proxy headers (even if listed in AllowedRoles).</summary>
     internal static bool IsHeaderForbiddenRole(string role) =>
         HeaderForbiddenRoles.Contains(role) ||
         (Autheris.Domain.Security.GatewayRoleExtensions.TryParseRole(role, out var canonical) &&
-         canonical is Autheris.Domain.Security.GatewayRole.ClusterAdmin or Autheris.Domain.Security.GatewayRole.GovernanceAdmin);
+         canonical is Autheris.Domain.Security.GatewayRole.GatewayAdmin or Autheris.Domain.Security.GatewayRole.GovernanceAdmin);
 
     private AuthenticateResult RejectGroups(string reason)
     {

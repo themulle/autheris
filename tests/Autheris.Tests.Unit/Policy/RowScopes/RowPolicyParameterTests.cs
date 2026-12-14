@@ -15,7 +15,6 @@ using Xunit;
 /// <summary>WP-SIMPL-48 PR 1: Typed named parameters on row policies.</summary>
 public sealed class RowPolicyParameterTests
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
 
     private static TableMetadata OrdersTable() => new()
     {
@@ -37,7 +36,6 @@ public sealed class RowPolicyParameterTests
 
     private static VirtualFilter StructuredParamFilter(IReadOnlyList<RowPolicyParameter> parameters, string whereVal = ":region") => new()
     {
-        TenantId = Tenant,
         Name = "region_filter",
         Source = "lwetem_prod",
         KeyColumns = ["client.client_id"],
@@ -52,7 +50,6 @@ public sealed class RowPolicyParameterTests
 
     private static VirtualFilter SqlParamFilter(IReadOnlyList<RowPolicyParameter> parameters, string sql) => new()
     {
-        TenantId = Tenant,
         Name = "sql_param_filter",
         Source = "lwetem_prod",
         Parameters = parameters,
@@ -89,14 +86,12 @@ public sealed class RowPolicyParameterTests
             OrdersTable(),
             DatabaseDialect.PostgreSql,
             "__p_",
-            tenant: null,
             new Dictionary<string, JsonElement> { ["region"] = JsonOf(injection) });
         var sqlPredicate = SqlFilterCompiler.CompileTyped(
             sqlFilter,
             DatabaseDialect.PostgreSql,
             FastSqlEngine.Default,
             "__p_",
-            tenant: null,
             values);
 
         var renderer = new PolicyPredicateRenderer();
@@ -125,7 +120,6 @@ public sealed class RowPolicyParameterTests
     {
         var filter = new VirtualFilter
         {
-            TenantId = Tenant,
             Name = "typed_params",
             Source = "lwetem_prod",
             Parameters =
@@ -208,13 +202,13 @@ public sealed class RowPolicyParameterTests
 
         // Missing required parameters deny on compile/evaluation
         Should.Throw<VirtualFilterBindingException>(() =>
-            builder.BuildTyped(filter, binding, OrdersTable(), DatabaseDialect.PostgreSql, "__p_", null, null))
+            builder.BuildTyped(filter, binding, OrdersTable(), DatabaseDialect.PostgreSql, "__p_", null))
             .Code.ShouldBe(VirtualFilterErrorCodes.RowPolicyParameterInvalid);
 
         // Mistyped runtime parameter denies on evaluation
         var badSqlValues = new Dictionary<string, JsonElement> { ["limit_id"] = JsonOf("wrong-type") };
         Should.Throw<VirtualFilterBindingException>(() =>
-            SqlFilterCompiler.CompileTyped(sqlFilter, DatabaseDialect.PostgreSql, FastSqlEngine.Default, "__p_", null, badSqlValues))
+            SqlFilterCompiler.CompileTyped(sqlFilter, DatabaseDialect.PostgreSql, FastSqlEngine.Default, "__p_", badSqlValues))
             .Code.ShouldBe(VirtualFilterErrorCodes.RowPolicyParameterInvalid);
     }
 }

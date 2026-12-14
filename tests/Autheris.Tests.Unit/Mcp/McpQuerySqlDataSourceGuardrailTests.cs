@@ -27,15 +27,12 @@ public sealed class McpQuerySqlDataSourceGuardrailTests
     private static GatewayOptions Options() => new()
     {
         Mcp = new McpOptions { Enabled = true },
-        DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "other", "restricted"] },
+        // "restricted" has catalog tables but is not enabled for SQL.
+        DataSources = new SqlDataSourceOptions { Allowlist = ["sales", "other"] },
         WebSql = new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "sales",
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["tenant-a"] = ["sales", "other"]
-            }
+            DefaultDataSourceName = "sales"
         }
     };
 
@@ -81,21 +78,21 @@ public sealed class McpQuerySqlDataSourceGuardrailTests
     }
 
     [Fact]
-    public async Task DataSource_UnknownDisallowedTenantDisallowed_AreByteIdentical_PolicyDenied()
+    public async Task DataSource_UnknownAndDisallowed_AreByteIdentical_PolicyDenied()
     {
         var (rig, decided) = Rig();
-        // "restricted" is globally allowed but not for tenant-a; "nowhere" is unknown; "Sales2" is not configured.
+        // "restricted" has tables but is not enabled; "nowhere" is unknown; "Sales2" is not configured.
         var unknown = await CallAsync(rig, "nowhere");
-        var tenantDisallowed = await CallAsync(rig, "restricted");
+        var disallowed = await CallAsync(rig, "restricted");
         var notListed = await CallAsync(rig, "Sales2");
 
-        foreach (var denied in new[] { unknown, tenantDisallowed, notListed })
+        foreach (var denied in new[] { unknown, disallowed, notListed })
         {
             denied.IsSuccess.ShouldBeFalse();
             McpErrorEnvelopeAssert.Code(denied.ContentJson).ShouldBe(GovernedSqlErrorCodes.PolicyViolation);
         }
 
-        tenantDisallowed.ContentJson.ShouldBe(unknown.ContentJson);
+        disallowed.ContentJson.ShouldBe(unknown.ContentJson);
         notListed.ContentJson.ShouldBe(unknown.ContentJson);
         // The same bytes POST /api/v1/sql answers for the same request.
         unknown.ContentJson.ShouldBe(McpToolError.FailSql(new WebSqlPolicyException(Autheris.Application.Sql.Services.SqlDataSourceResolver.DataSourceNotEnabledMessage)).ContentJson);

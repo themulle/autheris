@@ -91,14 +91,12 @@ public sealed class SqlConnectorStreamingTests
         governed.StreamRowsAsync(
                 Arg.Any<GovernedSqlQueryRequest>(),
                 Arg.Any<ClaimsPrincipal>(),
-                Arg.Any<TenantId>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldSampleRowsAsync(3, onRowProduced: null, callInfo.Arg<CancellationToken>()));
 
         var connector = CreateSqlConnector("test-sql", metadataRepo, governed);
         var session = new ConnectorSessionContext(
             Principal: CreatePrincipal(),
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id", "Amount"],
             Arguments: new Dictionary<string, object?>());
@@ -114,11 +112,10 @@ public sealed class SqlConnectorStreamingTests
         received[0]["Id"].ShouldBe(1);
         received[2]["Id"].ShouldBe(3);
 
-        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.DidNotReceiveWithAnyArgs().ExecuteQueryBufferedAsync(default!, default!, default);
         governed.Received(1).StreamRowsAsync(
             Arg.Is<GovernedSqlQueryRequest>(r => r.Sql.Contains("FROM finance.dbo.Invoices", StringComparison.Ordinal)),
             Arg.Any<ClaimsPrincipal>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>());
     }
 
@@ -140,14 +137,12 @@ public sealed class SqlConnectorStreamingTests
         governed.StreamRowsAsync(
                 Arg.Any<GovernedSqlQueryRequest>(),
                 Arg.Any<ClaimsPrincipal>(),
-                Arg.Any<TenantId>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldSampleRowsAsync(100, () => producedCount++, callInfo.Arg<CancellationToken>()));
 
         var connector = CreateSqlConnector("test-sql", metadataRepo, governed);
         var session = new ConnectorSessionContext(
             Principal: CreatePrincipal(),
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id"],
             Arguments: new Dictionary<string, object?>());
@@ -185,7 +180,6 @@ public sealed class SqlConnectorStreamingTests
 
         var session = new ConnectorSessionContext(
             Principal: CreatePrincipal(),
-            Tenant: new TenantId("tenant-1"),
             AccessDecision: decision,
             ProjectedColumns: ["Id"],
             Arguments: new Dictionary<string, object?>
@@ -201,7 +195,7 @@ public sealed class SqlConnectorStreamingTests
             }
         });
 
-        governed.DidNotReceiveWithAnyArgs().StreamRowsAsync(default!, default!, default, default);
+        governed.DidNotReceiveWithAnyArgs().StreamRowsAsync(default!, default!, default);
     }
 
     private static async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> YieldSampleRowsAsync(

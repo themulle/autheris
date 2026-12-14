@@ -31,8 +31,7 @@ public sealed class OracleModuloAndIntegerDivisionTests
                 new CatalogColumn("dbl_col", dblType),
                 new CatalogColumn("num0", numZeroType),
                 new CatalogColumn("num_bare", bareNumType),
-                new CatalogColumn("unk_col", "unknown_custom")),
-                null, 1)
+                new CatalogColumn("unk_col", "unknown_custom")), 1)
         }, "dbo");
 
     private CompiledSql CompileOracle(string sql, InMemoryTableCatalog? catalog = null)
@@ -45,9 +44,7 @@ public sealed class OracleModuloAndIntegerDivisionTests
             {
                 RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
                 Masks = new DictMaskProvider(),
-                Catalog = catalog ?? CatalogWithTypes(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog ?? CatalogWithTypes()            }
         };
         return _engine.Compile(sql.AsMemory(), request, CancellationToken.None);
     }

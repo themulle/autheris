@@ -27,9 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<CatalogFacetsSecurityIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
-    private const string TenantOrigin = "tenant-origin";
     private static readonly TableIdentifier HiddenBase = new("dom_hidden_base", "ledger", "entries_hidden");
     private static readonly TableIdentifier OrdersA = new("dom_a", "main", "orders_facets");
     private static readonly TableIdentifier InvoicesB = new("dom_b", "main", "invoices_facets");
@@ -49,7 +46,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_ReadOnlyToken_Allowed()
     {
         await SeedAsync();
-        var client = Client("S-FACET-A", TenantA, "Autheris.Catalog.Read ReadOnlyTest");
+        var client = Client("S-FACET-A", "Autheris.Catalog.Read ReadOnlyTest");
 
         var blockedWrite = await client.PostAsync("/api/v1/consents/bundle", new StringContent("{}"));
         blockedWrite.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -60,12 +57,13 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     }
 
     [Fact]
-    public async Task Facets_ForeignTenantObjectsNeverCounted()
+    public async Task Facets_UnconsentedObjectsNeverCounted()
     {
         await SeedAsync();
-        var client = Client("S-FACET-A", TenantA);
+        var client = Client("S-FACET-A");
 
-        var response = await client.GetAsync("/api/v1/catalog/objects/facets");
+        // One governance domain: dom_b is listed as requestable, but an object without a grant of the caller is never counted as granted.
+        var response = await client.GetAsync("/api/v1/catalog/objects/facets?accessStatus=granted");
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var body = await response.Content.ReadAsStringAsync();
         body.ShouldNotContain("dom_b");
@@ -80,7 +78,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_RouteNotShadowedByObjectId()
     {
         await SeedAsync();
-        var client = Client("S-FACET-A", TenantA);
+        var client = Client("S-FACET-A");
 
         var facetsResponse = await client.GetAsync("/api/v1/catalog/objects/facets");
         facetsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -101,7 +99,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
     public async Task Facets_ViewOverDiscoveryHiddenBase_DoesNotBucketOrFilterBaseDomain()
     {
         await SeedOriginViewAsync();
-        var client = Client("S-FACET-O", TenantOrigin);
+        var client = Client("S-FACET-O");
 
         var facets = await client.GetAsync("/api/v1/catalog/objects/facets");
         facets.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -131,7 +129,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         var client = _fixture.RateLimitedFactory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-FACET-LIMIT");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantA);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
         var statuses = new List<HttpStatusCode>();
@@ -161,7 +158,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         using var scope = _fixture.Factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
         var products = scope.ServiceProvider.GetRequiredService<IDataProductRepository>();
-        var tenant = new TenantId(TenantOrigin);
         var owner = new Sid("S-FACET-OWNER");
         await repo.UpsertTableMetadataAsync(new TableMetadata
         {
@@ -176,7 +172,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
                 DiscoveryHidden = true
             },
             Identifier = HiddenBase,
-            OwnerTenantId = TenantOrigin,
             Columns = new List<TableColumn> { new() { ColumnName = "id", DataType = "integer" } }
         });
 
@@ -186,7 +181,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         var definition = $"SELECT id FROM {HiddenBase}";
         var product = new DataProduct(
             Id: Guid.NewGuid(),
-            Tenant: tenant,
             Schema: "reports",
             Name: "origin_view",
             Kind: DataProductKind.View,
@@ -211,7 +205,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = baseStored!.Table.Id,
             TableIdentifier = HiddenBase,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-O"),
@@ -230,7 +223,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = stored!.Table.Id,
             TableIdentifier = meta.Identifier,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-O"),
@@ -268,7 +260,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = metaA!.Table.Id,
             TableIdentifier = OrdersA,
-            TenantId = new TenantId(TenantA),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-A"),
@@ -280,7 +271,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         {
             TableId = metaB!.Table.Id,
             TableIdentifier = InvoicesB,
-            TenantId = new TenantId(TenantB),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-FACET-B"),
@@ -291,12 +281,11 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         _fixture.Seeded = true;
     }
 
-    private HttpClient Client(string sid, string tenant, string? scopes = "Autheris.Catalog.Read")
+    private HttpClient Client(string sid, string? scopes = "Autheris.Catalog.Read")
     {
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         if (scopes is not null)
         {
             client.DefaultRequestHeaders.Add("X-Test-Scope", scopes);
@@ -325,7 +314,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogFacetsSecurity"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
                 b.ConfigureServices(services => services.AddTransient<IClaimsTransformation, ReadOnlyTestClaimsTransformation>());
             });
 
@@ -340,7 +328,6 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "1");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogFacetsRateLimit"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 

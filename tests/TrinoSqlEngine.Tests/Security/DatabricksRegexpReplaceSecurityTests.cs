@@ -33,7 +33,6 @@ public sealed class DatabricksRegexpReplaceSecurityTests
                     new CatalogColumn("a", "string"),
                     new CatalogColumn("b", "string"),
                     new CatalogColumn("col", "string")),
-                TenantColumn: null,
                 Version: 1),
             new TableCatalogEntry(
                 TenantTable,
@@ -41,7 +40,6 @@ public sealed class DatabricksRegexpReplaceSecurityTests
                     new CatalogColumn("id", "int"),
                     new CatalogColumn("tenantid", "string"),
                     new CatalogColumn("col", "string")),
-                TenantColumn: "tenantid",
                 Version: 2)
         ],
         "main");
@@ -65,7 +63,6 @@ public sealed class DatabricksRegexpReplaceSecurityTests
                 RowFilters = filters,
                 Masks = new DictMaskProvider(),
                 Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict,
                 Write = writePermit
             }
@@ -242,7 +239,6 @@ public sealed class DatabricksRegexpReplaceSecurityTests
             Catalog(),
             filters,
             new DictMaskProvider(),
-            new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             caps);
 
         Assert.Throws<SqlSecurityException>(() => TypedVisitor.Secure(stmt, typed));

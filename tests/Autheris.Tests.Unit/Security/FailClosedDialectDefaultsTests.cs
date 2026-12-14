@@ -16,7 +16,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class FailClosedDialectDefaultsTests
 {
-    private static readonly TenantId Tenant = Autheris.Tests.Common.TestTenants.Default;
 
     [Theory]
     [InlineData(null)]
@@ -40,9 +39,9 @@ public sealed class FailClosedDialectDefaultsTests
         var sut = new DbSessionContextInitializer();
         var connection = Substitute.For<DbConnection>();
         await Should.ThrowAsync<NotSupportedException>(() =>
-            sut.InitializeSessionAsync(connection, dialect, Tenant, requireTransaction: false));
+            sut.InitializeSessionAsync(connection, dialect, requireTransaction: false));
         await Should.ThrowAsync<NotSupportedException>(() =>
-            sut.InitializeSessionAsync(connection, null, dialect, Tenant));
+            sut.InitializeSessionAsync(connection, null, dialect));
     }
 
     [Theory]
@@ -51,8 +50,8 @@ public sealed class FailClosedDialectDefaultsTests
     {
         var sut = new DbSessionContextInitializer();
         var connection = Substitute.For<DbConnection>();
-        (await sut.InitializeSessionAsync(connection, dialect, Tenant, requireTransaction: true)).ShouldBeNull();
-        await sut.InitializeSessionAsync(connection, null, dialect, Tenant);
+        (await sut.InitializeSessionAsync(connection, dialect, requireTransaction: true)).ShouldBeNull();
+        await sut.InitializeSessionAsync(connection, null, dialect);
     }
 
     [Fact]

@@ -50,11 +50,9 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         string[]? remove = null,
         ProtectionEdit? protection = null,
         string? scope = null,
-        bool tenantless = false,
         bool ownOnly = false) =>
         new(
-            tenantless ? (TenantId?)null : Store.TenantA,
-            scope ?? Store.TenantA.Value,
+            scope ?? ClassificationScopes.Local,
             columnId,
             source,
             source == ClassificationSource.Ingestion ? "system:test-sync" : "steward",
@@ -88,47 +86,44 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         }
     }
 
-    private ColumnClassificationWrite ForTenantB(ColumnClassificationWrite write) =>
-        write with { Tenant = Store.TenantB, Scope = Store.TenantB.Value };
-
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: the strictly global read never returns rows of the local scope.
         if (!Store.IsAvailable) return;
         var (col, _, _) = await SeedColumnAsync();
         await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"]));
-        await Columns.ApplyAsync(ForTenantB(Write(col, ClassificationSource.Admin, add: ["FINANCIAL"])));
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["FINANCIAL"], scope: ClassificationScopes.Global));
 
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"]);
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantB.Value)).Select(r => r.Code).ShouldBe(["FINANCIAL"]);
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ShouldBe(["FINANCIAL", "PII"]);
+        (await Classifications.GetColumnClassificationsAsync(col)).Select(r => r.Code).ShouldBe(["FINANCIAL"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: a removal in the local scope never removes the global row of the same code.
         if (!Store.IsAvailable) return;
-        var (col, tableId, _) = await SeedColumnAsync();
-        await Columns.ApplyAsync(ForTenantB(Write(col, ClassificationSource.Admin, add: ["PII"], protection: Prot(ProtectionClass.Confidential, "PII"))));
+        var (col, _, _) = await SeedColumnAsync();
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"], scope: ClassificationScopes.Global));
 
-        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, remove: ["PII"], protection: new ProtectionEdit(null, null)));
+        await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, remove: ["PII"]));
 
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantB.Value)).Select(r => r.Code).ShouldBe(["PII"]);
-        var (_, columns) = await Domains.GetProtectionAsync(Store.TenantB, tableId);
-        columns["email"].Class.ShouldBe(ProtectionClass.Confidential);
+        (await Classifications.GetColumnClassificationsAsync(col)).Select(r => r.Code).ShouldBe(["PII"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: a scope other than the global or the local one is refused.
         if (!Store.IsAvailable) return;
         var (col, _, _) = await SeedColumnAsync();
 
         await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"], scope: "invalid tenant!")));
-        await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, protection: Prot(ProtectionClass.Internal), tenantless: true)));
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty();
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -142,7 +137,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var second = await Columns.ApplyAsync(write);
 
         second.Outcome.ShouldBeOneOf(ColumnWriteOutcome.Applied, ColumnWriteOutcome.NoChange);
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"]);
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ShouldBe(["PII"]);
         second.After.Protection!.Class.ShouldBe(ProtectionClass.Confidential);
     }
 
@@ -164,7 +159,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         gate.SetResult();
         await Task.WhenAll(first, second);
 
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"], "racing inserts of the same row never surface a raw unique violation");
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ShouldBe(["PII"], "racing inserts of the same row never surface a raw unique violation");
     }
 
     [RequiresContainerRuntimeFact]
@@ -183,8 +178,8 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var (col, _, _) = await SeedColumnAsync();
         await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII", "FINANCIAL", "HEALTH"]));
 
-        var firstPass = (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ToArray();
-        var secondPass = (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ToArray();
+        var firstPass = (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ToArray();
+        var secondPass = (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ToArray();
 
         firstPass.ShouldBe(secondPass);
         firstPass.Order(StringComparer.Ordinal).ShouldBe(["FINANCIAL", "HEALTH", "PII"]);
@@ -198,7 +193,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var tooMany = Enumerable.Range(0, 65).Select(i => "CAP_" + i.ToString("D3", System.Globalization.NumberFormatInfo.InvariantInfo)).ToArray();
 
         await Should.ThrowAsync<ArgumentException>(() => Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: tooMany)));
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty("a rejected oversize write stores nothing");
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).ShouldBeEmpty("a rejected oversize write stores nothing");
     }
 
     [RequiresContainerRuntimeFact]
@@ -210,8 +205,8 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
 
         await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, remove: ["PII"], protection: new ProtectionEdit(null, null)));
 
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty();
-        (await Domains.GetProtectionAsync(Store.TenantA, tableId)).Columns.ShouldNotContainKey("email");
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).ShouldBeEmpty();
+        (await Domains.GetProtectionAsync(tableId)).Columns.ShouldNotContainKey("email");
     }
 
     [RequiresContainerRuntimeFact]
@@ -238,15 +233,15 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         if (!Store.IsAvailable) return;
         var (col, _, _) = await SeedColumnAsync();
         await Columns.ApplyAsync(Write(col, ClassificationSource.Owner, add: ["PII"], protection: Prot(ProtectionClass.Confidential, "PII")));
-        var epoch = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA);
+        var epoch = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync();
 
         var skipped = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, add: ["FINANCIAL"], remove: ["PII"], protection: Prot(ProtectionClass.Public), ownOnly: true));
 
         skipped.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
-        var rows = await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value);
+        var rows = await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local);
         rows.Select(r => (r.Code, r.Source)).ShouldBe([("PII", ClassificationSource.Owner)], "all-or-nothing: neither the add nor the removal touched the column");
         skipped.After.Protection!.Class.ShouldBe(ProtectionClass.Confidential);
-        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync(Store.TenantA)).ShouldBe(epoch, "a skipped write bumps nothing");
+        (await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync()).ShouldBe(epoch, "a skipped write bumps nothing");
     }
 
     [RequiresContainerRuntimeFact]
@@ -278,7 +273,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var removed = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, remove: ["PII"], ownOnly: true));
 
         removed.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["FINANCIAL"]);
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ShouldBe(["FINANCIAL"]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -291,27 +286,27 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
             "ALTER TABLE column_classifications DROP CONSTRAINT ck_column_classifications_source",
             "ALTER TABLE dbo.COLUMN_CLASSIFICATIONS DROP CONSTRAINT CK_COLUMN_CLASSIFICATIONS_SOURCE");
         await ExecAsync(
-            $"INSERT INTO column_classifications (scope, table_column_id, code, source, assigned_by, assigned_at) VALUES ('{Store.TenantA.Value}', '{col}', 'PII', 'legacy-import', 'x', NOW())",
-            $"INSERT INTO dbo.COLUMN_CLASSIFICATIONS (scope, table_column_id, code, source, assigned_by, assigned_at) VALUES (N'{Store.TenantA.Value}', N'{col}', N'PII', N'legacy-import', N'x', SYSDATETIMEOFFSET())");
+            $"INSERT INTO column_classifications (scope, table_column_id, code, source, assigned_by, assigned_at) VALUES ('{ClassificationScopes.Local}', '{col}', 'PII', 'legacy-import', 'x', NOW())",
+            $"INSERT INTO dbo.COLUMN_CLASSIFICATIONS (scope, table_column_id, code, source, assigned_by, assigned_at) VALUES (N'{ClassificationScopes.Local}', N'{col}', N'PII', N'legacy-import', N'x', SYSDATETIMEOFFSET())");
 
         var result = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, add: ["FINANCIAL"], remove: ["PII"], ownOnly: true));
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence, "an unknown stored source ranks as manual");
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"]);
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ShouldBe(["PII"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task GlobalIngestion_BlockedByAnyTenantManualRow()
+    public async Task GlobalIngestion_BlockedByLocalManualRow()
     {
         if (!Store.IsAvailable) return;
         var (col, _, _) = await SeedColumnAsync();
         await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, add: ["PII"]));
 
-        var result = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, add: ["FINANCIAL"], scope: ClassificationScopes.Global, tenantless: true));
+        var result = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, add: ["FINANCIAL"], scope: ClassificationScopes.Global));
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).Select(r => r.Code).ShouldBe(["PII"], "the tenant row is untouched and no global row was added");
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).Select(r => r.Code).ShouldBe(["PII"], "the local row is untouched and no global row was added");
         (await Classifications.GetColumnClassificationsAsync(col)).ShouldBeEmpty("the global read stays empty");
     }
 
@@ -327,7 +322,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var result = await Columns.ApplyAsync(Write(col, ClassificationSource.Ingestion, protection: Prot(ProtectionClass.Public)));
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
-        var (_, columns) = await Domains.GetProtectionAsync(Store.TenantA, tableId);
+        var (_, columns) = await Domains.GetProtectionAsync(tableId);
         columns["email"].ShouldBe(new ObjectProtection(ProtectionClass.Confidential, "PII", ClassificationSource.Admin));
     }
 
@@ -365,7 +360,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         gate.SetResult();
         await Task.WhenAll(started);
 
-        var rows = await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value);
+        var rows = await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local);
         rows.Select(r => (r.Code, r.Source)).ShouldBe([("PII", ClassificationSource.Admin)]);
         var after = (await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, protection: Prot(ProtectionClass.Confidential, "PII")))).After;
         after.Protection!.Class.ShouldBe(ProtectionClass.Confidential);
@@ -387,7 +382,6 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
 
     private TableProtectionWrite TableWrite(Guid tableId, string source, ProtectionClass cls, string? mask = null, bool dryRun = false) =>
         new(
-            Store.TenantA,
             tableId,
             new ObjectProtection(cls, mask),
             cls,
@@ -399,7 +393,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
 
     private static int RankOf(string source) => ClassificationSource.Rank(source);
 
-    private async Task<ObjectProtection?> StoredTableAsync(Guid tableId) => (await Domains.GetProtectionAsync(Store.TenantA, tableId)).Table;
+    private async Task<ObjectProtection?> StoredTableAsync(Guid tableId) => (await Domains.GetProtectionAsync(tableId)).Table;
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
@@ -426,11 +420,11 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         }
     }
 
-    private async Task<string> SettingsETagAsync(TableIdentifier id, TenantId tenant)
+    private async Task<string> SettingsETagAsync(TableIdentifier id)
     {
         var snapshot = (await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!;
         return Autheris.Application.Governance.Services.DatasetSettingsETag.Compute(
-            snapshot with { Protection = await Store.TableMetadata.GetTableProtectionAsync(tenant, id) });
+            snapshot with { Protection = await Store.TableMetadata.GetTableProtectionAsync(id) });
     }
 
     [RequiresContainerRuntimeFact]
@@ -440,17 +434,14 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         if (!Store.IsAvailable) return;
         var (tableId, _) = await SeedTableAsync("email");
         var id = (await Store.TableMetadata.GetAllTablesAsync()).Single(t => t.Table.Id == tableId).Identifier;
-        var a0 = await SettingsETagAsync(id, Store.TenantA);
-        var b0 = await SettingsETagAsync(id, Store.TenantB);
+        var a0 = await SettingsETagAsync(id);
 
         (await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Internal))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
-        var a1 = await SettingsETagAsync(id, Store.TenantA);
+        var a1 = await SettingsETagAsync(id);
         a1.ShouldNotBe(a0, "a protection-only change must refuse a stale If-Match");
-        (await SettingsETagAsync(id, Store.TenantB)).ShouldBe(b0, "tenant A's protection never changes tenant B's tag");
 
-        (await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Secret) with { Tenant = Store.TenantB })).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
-        (await SettingsETagAsync(id, Store.TenantA)).ShouldBe(a1, "tenant B's protection never changes tenant A's tag");
-        (await SettingsETagAsync(id, Store.TenantB)).ShouldNotBe(b0);
+        (await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Secret))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
+        (await SettingsETagAsync(id)).ShouldNotBe(a1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -461,7 +452,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var (tableId, _) = await SeedTableAsync("email");
         var id = (await Store.TableMetadata.GetAllTablesAsync()).Single(t => t.Table.Id == tableId).Identifier;
         var epochs = Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>();
-        var epoch = await epochs.GetEpochAsync(Store.TenantA);
+        var epoch = await epochs.GetEpochAsync();
         var audited = 0;
 
         var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
@@ -471,7 +462,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         result.Protection!.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
         audited.ShouldBe(0);
         (await StoredTableAsync(tableId)).ShouldBeNull();
-        (await epochs.GetEpochAsync(Store.TenantA)).ShouldBe(epoch);
+        (await epochs.GetEpochAsync()).ShouldBe(epoch);
     }
 
     [RequiresContainerRuntimeFact]
@@ -496,7 +487,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
             result.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
             result.ClearedColumns.ShouldBe(cleared, $"{writer} clears rows at or below its rank");
             result.KeptColumns.ShouldBe(kept, $"{writer} keeps the higher-ranked redundant rows");
-            (await Domains.GetProtectionAsync(Store.TenantA, tableId)).Columns.Keys.Order().ShouldBe(kept.Order());
+            (await Domains.GetProtectionAsync(tableId)).Columns.Keys.Order().ShouldBe(kept.Order());
         }
     }
 
@@ -509,15 +500,15 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Internal));
         await Columns.ApplyAsync(Write(ids[0], ClassificationSource.Ingestion, protection: Prot(ProtectionClass.Internal)));
         var epochs = Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>();
-        var epoch = await epochs.GetEpochAsync(Store.TenantA);
+        var epoch = await epochs.GetEpochAsync();
 
         var skipped = await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Ingestion, ProtectionClass.Confidential));
 
         skipped.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
         skipped.ClearedColumns.ShouldBeEmpty("no cleanup after a skipped upsert");
         (await StoredTableAsync(tableId)).ShouldBe(new ObjectProtection(ProtectionClass.Internal, null, ClassificationSource.Admin));
-        (await Domains.GetProtectionAsync(Store.TenantA, tableId)).Columns.ShouldContainKey("email");
-        (await epochs.GetEpochAsync(Store.TenantA)).ShouldBe(epoch, "a skipped write bumps nothing");
+        (await Domains.GetProtectionAsync(tableId)).Columns.ShouldContainKey("email");
+        (await epochs.GetEpochAsync()).ShouldBe(epoch, "a skipped write bumps nothing");
     }
 
     [RequiresContainerRuntimeFact]
@@ -533,7 +524,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         result.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
         result.KeptColumns.ShouldBe(["email"]);
         result.ClearedColumns.ShouldBeEmpty();
-        (await Domains.GetProtectionAsync(Store.TenantA, tableId)).Columns["email"].ShouldBe(new ObjectProtection(ProtectionClass.Internal, "PII", ClassificationSource.Admin));
+        (await Domains.GetProtectionAsync(tableId)).Columns["email"].ShouldBe(new ObjectProtection(ProtectionClass.Internal, "PII", ClassificationSource.Admin));
     }
 
     [RequiresContainerRuntimeFact]
@@ -570,7 +561,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var (tableId, _) = await SeedTableAsync("email");
         await Columns.ApplyTableProtectionAsync(TableWrite(tableId, ClassificationSource.Ingestion, ProtectionClass.Internal));
         var epochs = Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>();
-        var epoch = await epochs.GetEpochAsync(Store.TenantA);
+        var epoch = await epochs.GetEpochAsync();
 
         await using (await HoldTableLockAsync(tableId))
         {
@@ -578,7 +569,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         }
 
         (await StoredTableAsync(tableId)).ShouldBe(new ObjectProtection(ProtectionClass.Internal, null, ClassificationSource.Ingestion), "a lock timeout is an error, never a skip, and leaves the row untouched");
-        (await epochs.GetEpochAsync(Store.TenantA)).ShouldBe(epoch);
+        (await epochs.GetEpochAsync()).ShouldBe(epoch);
     }
 
     [RequiresContainerRuntimeFact]
@@ -645,12 +636,12 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         if (!Store.IsAvailable) return;
         var (col, _, table) = await SeedColumnAsync();
         var snapshots = Store.Services.GetRequiredService<IProtectionSnapshotProvider>();
-        var primed = await snapshots.GetAsync(Store.TenantA, table);
+        var primed = await snapshots.GetAsync(table);
         primed.Columns["email"].EffectiveClass.ShouldNotBe(ProtectionClass.Secret, "before the write the column carries the container default");
 
         (await Columns.ApplyAsync(Write(col, ClassificationSource.Admin, protection: Prot(ProtectionClass.Secret, "PII_EMAIL")))).Outcome.ShouldBe(ColumnWriteOutcome.Applied);
 
-        var next = await snapshots.GetAsync(Store.TenantA, table);
+        var next = await snapshots.GetAsync(table);
         next.Columns["email"].ShouldBe(new ColumnProtection(ProtectionClass.Secret, "PII_EMAIL"));
     }
 
@@ -661,7 +652,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         if (!Store.IsAvailable) return;
         var (col, _, _) = await SeedColumnAsync();
         var epochs = Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>();
-        var epoch = await epochs.GetEpochAsync(Store.TenantA);
+        var epoch = await epochs.GetEpochAsync();
         var atomic = (IAtomicGovernanceDomainRepository)Store.Services.GetRequiredService<GovernanceDomainStore>();
 
         await Should.ThrowAsync<InvalidOperationException>(() => atomic.ExecuteInTransactionAsync(async ct =>
@@ -670,8 +661,8 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
             throw new InvalidOperationException("abort the outer transaction");
         }));
 
-        (await epochs.GetEpochAsync(Store.TenantA)).ShouldBe(epoch);
-        (await Classifications.GetColumnClassificationsAsync(col, Store.TenantA.Value)).ShouldBeEmpty();
+        (await epochs.GetEpochAsync()).ShouldBe(epoch);
+        (await Classifications.GetColumnClassificationsAsync(col, ClassificationScopes.Local)).ShouldBeEmpty();
     }
 }
 

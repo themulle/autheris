@@ -108,8 +108,7 @@ public sealed class ScimAuthenticationHandler : AuthenticationHandler<Authentica
             return Task.FromResult(AuthenticateResult.Fail(InvalidCredentialsMessage));
         }
 
-        // Security review: the secret holder gets only the dedicated provisioner role, never ClusterAdmin,
-        // and tenant binding comes exclusively from the realm configuration (never client headers like X-Tenant-ID).
+        // Security review: the secret holder gets only the dedicated provisioner role, never GatewayAdmin.
         var claims = new System.Collections.Generic.List<Claim>
         {
             new(ClaimTypes.Name, $"scim-client:{realmId}"),
@@ -119,11 +118,6 @@ public sealed class ScimAuthenticationHandler : AuthenticationHandler<Authentica
             new("autheris:realm", realmId),
             new(ClaimTypes.Role, GatewayPolicies.ScimProvisionerRole)
         };
-        if (!string.IsNullOrWhiteSpace(realmConfig.FixedTenantId))
-        {
-            claims.Add(new Claim("tenant_id", realmConfig.FixedTenantId));
-        }
-
         var identity = new ClaimsIdentity(claims, GatewayAuthSchemes.Scim);
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, GatewayAuthSchemes.Scim);

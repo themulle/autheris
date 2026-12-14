@@ -38,7 +38,7 @@ public sealed partial class TableAccessPolicy
 
         try
         {
-            var resolved = await _protectionProvider.GetAsync(query.Tenant, query.Metadata.Identifier, ct).ConfigureAwait(false);
+            var resolved = await _protectionProvider.GetAsync(query.Metadata.Identifier, ct).ConfigureAwait(false);
             return (resolved, null);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -58,9 +58,9 @@ public sealed partial class TableAccessPolicy
         var protection = resolvedProtection ?? DefaultConfidentialProtection(query.Metadata);
         var effectiveTableClass = RollupEffectiveTableClass(protection);
 
-        TenantAccessPolicy tenantPolicy;
-        if (query.TenantPolicyPrefetch is { } policyPrefetch &&
-            policyPrefetch.TryGet(query.Tenant, _timeProvider.GetUtcNow(), out var prefetchedPolicy))
+        AccessPolicy tenantPolicy;
+        if (query.AccessPolicyPrefetch is { } policyPrefetch &&
+            policyPrefetch.TryGet(_timeProvider.GetUtcNow(), out var prefetchedPolicy))
         {
             tenantPolicy = prefetchedPolicy;
         }
@@ -68,7 +68,7 @@ public sealed partial class TableAccessPolicy
         {
             try
             {
-                tenantPolicy = await _accessPolicySettings.GetEffectiveAsync(query.Tenant, ct).ConfigureAwait(false);
+                tenantPolicy = await _accessPolicySettings.GetEffectiveAsync(ct).ConfigureAwait(false);
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
@@ -77,7 +77,7 @@ public sealed partial class TableAccessPolicy
         }
         else
         {
-            tenantPolicy = TenantAccessPolicy.FromDeploymentDefaults(query.Tenant, new Autheris.Domain.Options.AccessPolicyOptions());
+            tenantPolicy = AccessPolicy.FromDeploymentDefaults(new Autheris.Domain.Options.AccessPolicyOptions());
         }
 
         var callerContext = BuildSecurityPrincipalContext(query, _timeProvider);
@@ -314,12 +314,10 @@ public sealed partial class TableAccessPolicy
         return new SecurityPrincipalContext
         {
             UserSid = query.UserSid,
-            ResolvedTenant = query.Tenant,
             GroupSids = query.GroupSids,
             GroupResolutionStatus = groupStatus,
             GroupsExpireAt = groupsExpireAt,
-            TenantRoles = new HashSet<string>(query.Roles, StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(query.Roles, StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = principal?.Identity?.AuthenticationType ?? "Token",
             IsAuthenticated = principal?.Identity?.IsAuthenticated ?? true,
             RealmKind = realmKind,

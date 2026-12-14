@@ -106,10 +106,8 @@ public sealed class UsageMeteringMiddlewareTests
     private static SecurityPrincipalContext AuthenticatedContext() => new()
     {
         UserSid = new Sid("S-1-5-21-USER-1"),
-        ResolvedTenant = new TenantId("tenant-1"),
         GroupSids = new HashSet<Sid> { new("S-1-5-21-GRP-1") },
-        TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         IsAuthenticated = true
     };

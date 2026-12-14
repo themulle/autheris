@@ -9,7 +9,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Constant-cost answer for a procedure name the caller may not learn about (unknown, foreign tenant, refused write): the visibility
+/// Constant-cost answer for a procedure name the caller may not learn about (unknown, refused write): the visibility
 /// stage runs against a placeholder that can never be visible, so such a name does the same identity, metadata, consent and grant
 /// work as an existing procedure the caller holds no grant on (no existence timing oracle).
 /// </summary>
@@ -24,7 +24,7 @@ public sealed partial class GovernedProcedureExecutionService
 
     /// <summary>
     /// Never registered, <see cref="ProcedureState.Disabled"/>, without validation, roles or product: even if it reached the executor
-    /// it would be refused, and its visibility is forced to "not visible" in <see cref="EvaluateTableAsync(TableIdentifier, ClaimsPrincipal, Sid, TenantId, bool, bool, CancellationToken, IReadOnlyDictionary{TableIdentifier, TableMetadata}?)"/>.
+    /// it would be refused, and its visibility is forced to "not visible" in <see cref="EvaluateTableAsync(string, string, ClaimsPrincipal, Sid, bool, bool, CancellationToken, IReadOnlyDictionary{TableIdentifier, TableMetadata}?)"/>.
     /// </summary>
     internal static readonly RegisteredProcedure UnknownProcedurePlaceholder = new(
         new ProcedureDefinition(
@@ -64,20 +64,19 @@ public sealed partial class GovernedProcedureExecutionService
     };
 
     /// <inheritdoc />
-    public Task EvaluateUnknownAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-        EvaluateUnknownAsync(user, tenantId, knownTables: null, ct);
+    public Task EvaluateUnknownAsync(ClaimsPrincipal user, CancellationToken ct = default) =>
+        EvaluateUnknownAsync(user, knownTables: null, ct);
 
     /// <inheritdoc />
     public async Task EvaluateUnknownAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
 
         // The result is discarded: the placeholder is never visible, and every caller answers "not found" regardless.
-        _ = await EvaluateVisibilityAsync(UnknownProcedurePlaceholder, user, tenantId, traceId: null, ct, knownTables).ConfigureAwait(false);
+        _ = await EvaluateVisibilityAsync(UnknownProcedurePlaceholder, user, traceId: null, ct, knownTables).ConfigureAwait(false);
     }
 
     private static bool IsPlaceholder(TableIdentifier tableId) => tableId.Equals(PlaceholderTable);

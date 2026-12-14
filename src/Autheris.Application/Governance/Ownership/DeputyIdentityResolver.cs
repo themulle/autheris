@@ -32,7 +32,7 @@ public enum DeputyIdentityFailure
 /// <summary>Resolves the identifiers an external system sends (realm-qualified identifiers, SCIM user ids, SIDs, Entra object ids, UPNs).</summary>
 public interface IDeputyIdentityResolver
 {
-    Task<(ResolvedDeputyIdentity? Identity, DeputyIdentityFailure Failure)> ResolveAsync(TenantId tenant, string? identifier, CancellationToken ct = default);
+    Task<(ResolvedDeputyIdentity? Identity, DeputyIdentityFailure Failure)> ResolveAsync(string? identifier, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -44,10 +44,10 @@ public sealed class ScimDeputyIdentityResolver(IScimUserStore? users = null, IId
     : IDeputyIdentityResolver
 {
     public async Task<(ResolvedDeputyIdentity? Identity, DeputyIdentityFailure Failure)> ResolveAsync(
-        TenantId tenant, string? identifier, CancellationToken ct = default)
+string? identifier, CancellationToken ct = default)
     {
         if (users is null || string.IsNullOrWhiteSpace(identifier) || identifier.Length > DeputyKey.MaxLength ||
-            identifier.Any(char.IsControl) || string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+            identifier.Any(char.IsControl))
         {
             return (null, DeputyIdentityFailure.Unresolvable);
         }
@@ -74,7 +74,7 @@ public sealed class ScimDeputyIdentityResolver(IScimUserStore? users = null, IId
         {
             foreach (var realmId in realmIds)
             {
-                foreach (var user in await CandidatesAsync(tenant, realmId, value, ct).ConfigureAwait(false))
+                foreach (var user in await CandidatesAsync(realmId, value, ct).ConfigureAwait(false))
                 {
                     if (user is { Active: true } && !string.IsNullOrWhiteSpace(user.UserKey))
                     {
@@ -89,7 +89,7 @@ public sealed class ScimDeputyIdentityResolver(IScimUserStore? users = null, IId
             }
 
             var ((realm, key), match) = found.First();
-            if (locks is not null && await locks.IsSubjectLockedAsync(tenant, realm, key, ct).ConfigureAwait(false))
+            if (locks is not null && await locks.IsSubjectLockedAsync(realm, key, ct).ConfigureAwait(false))
             {
                 return (null, DeputyIdentityFailure.Unresolvable);
             }
@@ -106,7 +106,7 @@ public sealed class ScimDeputyIdentityResolver(IScimUserStore? users = null, IId
         }
     }
 
-    private async Task<IReadOnlyList<ScimUser>> CandidatesAsync(TenantId tenant, string realmId, string value, CancellationToken ct)
+    private async Task<IReadOnlyList<ScimUser>> CandidatesAsync(string realmId, string value, CancellationToken ct)
     {
         var result = new List<ScimUser>();
         void Add(ScimUser? user)
@@ -117,10 +117,10 @@ public sealed class ScimDeputyIdentityResolver(IScimUserStore? users = null, IId
             }
         }
 
-        Add(await users!.GetUserAsync(tenant, realmId, value, ct).ConfigureAwait(false));
-        Add(await users.GetUserByObjectSidAsync(tenant, realmId, value, ct).ConfigureAwait(false));
-        Add(await users.GetUserByEntraObjectIdAsync(tenant, realmId, value, ct).ConfigureAwait(false));
-        Add(await users.GetUserByUpnAsync(tenant, realmId, value, ct).ConfigureAwait(false));
+        Add(await users!.GetUserAsync(realmId, value, ct).ConfigureAwait(false));
+        Add(await users.GetUserByObjectSidAsync(realmId, value, ct).ConfigureAwait(false));
+        Add(await users.GetUserByEntraObjectIdAsync(realmId, value, ct).ConfigureAwait(false));
+        Add(await users.GetUserByUpnAsync(realmId, value, ct).ConfigureAwait(false));
         return result;
     }
 }

@@ -37,7 +37,6 @@ public class BindLimitProductionProbeTests
                 RowFilters = rowFilters,
                 Masks = new DictMaskProvider(),
                 Catalog = DmlCompileTests.CatalogFor(dialect),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict,
                 // explicit permit (no second parse of the huge statement): the three written columns of the INSERT below
                 Write = new DmlWritePermit(DmlWriteOperation.Insert,

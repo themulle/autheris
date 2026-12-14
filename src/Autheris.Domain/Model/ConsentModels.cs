@@ -40,7 +40,7 @@ public sealed class ConsentRowFilter
 }
 
 /// <summary>an in-place description change of a non-revoked consent (applied inside<c>ReplaceConsentsAsync</c>; never touches validity, rules or the epoch).</summary>
-public sealed record ConsentDescriptionUpdate(Guid ConsentId, TenantId Tenant, string? Description);
+public sealed record ConsentDescriptionUpdate(Guid ConsentId, string? Description);
 
 public sealed class Consent
 {
@@ -54,7 +54,6 @@ public sealed class Consent
     public int? ProfileItemNo { get; init; }
     public Guid? ConsentRequestId { get; init; }
     public ConsentEffect Effect { get; init; } = ConsentEffect.Allow;
-    public TenantId TenantId { get; init; }
     public GranteeType GranteeType { get; init; } = GranteeType.User;
     public Sid? GranteeSid { get; init; }
 

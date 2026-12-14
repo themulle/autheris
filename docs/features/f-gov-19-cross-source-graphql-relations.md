@@ -23,7 +23,7 @@ Relations between tables of different data sources are **not part of the schema*
 `TableRelation.AllowCrossDataSource` exists in the domain model but has no effect on the schema.
 
 ### 1.2 Same source, different domain
-`TableIdentifier.Domain` is a catalog label, not a security boundary of the connection. Relations between tables of different domains that share one data source are exposed and run as one statement. Governance still applies per table: every table of the query is resolved and audited, a denial on any table fails the whole request with `Access denied.` before any SQL runs, and tenant filter, row filters and masks are compiled per table.
+`TableIdentifier.Domain` is a catalog label, not a security boundary of the connection. Relations between tables of different domains that share one data source are exposed and run as one statement. Governance still applies per table: every table of the query is resolved and audited, a denial on any table fails the whole request with `Access denied.` before any SQL runs, and row filters and masks are compiled per table.
 
 ---
 

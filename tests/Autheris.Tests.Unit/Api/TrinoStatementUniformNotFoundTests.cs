@@ -21,11 +21,11 @@ public class TrinoStatementUniformNotFoundTests
     public async Task SEC_12H_06_HandleTrinoQueuedStatementRequest_SecurityException_ReturnsUniform404()
     {
         var statementManager = Substitute.For<Application.Sql.Interfaces.IWebSqlStatementManager>();
-        statementManager.GetStatusOrWaitAsync(Arg.Any<string>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<TimeSpan>(), Arg.Any<Autheris.Domain.Options.DataSources.DataSourceTransportFlags>(), Arg.Any<System.Threading.CancellationToken>())
+        statementManager.GetStatusOrWaitAsync(Arg.Any<string>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TimeSpan>(), Arg.Any<Autheris.Domain.Options.DataSources.DataSourceTransportFlags>(), Arg.Any<System.Threading.CancellationToken>())
             .ThrowsAsync(new System.Security.SecurityException("Cross-tenant access forbidden."));
 
         var context = new DefaultHttpContext();
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
         context.Response.Body = new MemoryStream();
 
         await TrinoProtocolEndpoints.HandleTrinoPoll("stmt-foreign-tenant", 0, context, statementManager, NullLoggerFactory.Instance);
@@ -40,11 +40,11 @@ public class TrinoStatementUniformNotFoundTests
     public async Task SEC_12H_06_HandleTrinoCancelStatementRequest_SecurityException_ReturnsUniform404()
     {
         var statementManager = Substitute.For<Application.Sql.Interfaces.IWebSqlStatementManager>();
-        statementManager.CancelStatementAsync(Arg.Any<string>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<System.Threading.CancellationToken>())
+        statementManager.CancelStatementAsync(Arg.Any<string>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<System.Threading.CancellationToken>())
             .ThrowsAsync(new System.Security.SecurityException("Cross-tenant access forbidden."));
 
         var context = new DefaultHttpContext();
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user-1")], "TestAuth"));
         context.Request.Headers["X-Trino-User"] = "user-1";
 
         await TrinoProtocolEndpoints.HandleTrinoCancel("stmt-foreign-tenant", 0, context, statementManager);

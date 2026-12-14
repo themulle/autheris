@@ -106,16 +106,4 @@ public sealed class GatewayStartupValidatorTests
         logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("EXECUTE-only", StringComparison.Ordinal));
         logger.Entries.ShouldNotContain(e => e.Message.Contains("Server=", StringComparison.Ordinal));
     }
-
-    [Fact]
-    public void TenantEntryNotEnabled_WarnsNotFails()
-    {
-        var gateway = Gateway("main", "hidden");
-        gateway.WebSql.TenantDataSourceAllowlist["tenant_a"] = ["hidden"];
-        var logger = new CapturingLogger();
-
-        Should.NotThrow(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger));
-
-        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("'hidden'", StringComparison.Ordinal));
-    }
 }

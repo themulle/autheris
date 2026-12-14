@@ -35,12 +35,11 @@ public sealed record CdcSnapshotCapture(string? Sid, IReadOnlyList<string>? Grou
 
 /// <summary>
 /// Captures the creating admin's principal at subscription creation and rebuilds a minimal <see cref="ClaimsPrincipal"/> from it for
-/// delivery-time authorisation. The tenant claim always comes from the subscription itself, never from the snapshot.
+/// delivery-time authorisation.
 /// </summary>
 public static class CdcSubscriptionPrincipal
 {
     public const string AuthenticationType = "cdc-webhook-snapshot";
-    public const string TenantClaimType = "tenant_id";
 
     public static CdcSnapshotCapture Capture(ClaimsPrincipal? admin, CdcWebhooksOptions options, IRestrictedScopePolicy? restrictedScopePolicy = null)
     {
@@ -98,7 +97,6 @@ public static class CdcSubscriptionPrincipal
         principal = null;
 
         if (string.IsNullOrWhiteSpace(subscription.CreatedBySid)
-            || string.IsNullOrWhiteSpace(subscription.TenantId)
             || subscription.CreatedByGroupSids is null
             || subscription.CreatedByRoles is null
             || subscription.CreatedAt is null)
@@ -143,8 +141,7 @@ public static class CdcSubscriptionPrincipal
 
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, subscription.CreatedBySid!),
-            new(TenantClaimType, subscription.TenantId)
+            new(ClaimTypes.PrimarySid, subscription.CreatedBySid!)
         };
         claims.AddRange(groupSids.Where(g => !string.IsNullOrWhiteSpace(g)).Select(Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim));
         claims.AddRange(roles.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => new Claim(ClaimTypes.Role, r)));

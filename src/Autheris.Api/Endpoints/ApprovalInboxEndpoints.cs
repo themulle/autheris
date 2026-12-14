@@ -154,7 +154,7 @@ public static class ApprovalInboxEndpoints
         return Results.Ok(new InboxPage(window, next, truncated.Count == 0 ? null : truncated));
     }
 
-    /// <summary>Only <c>kind</c>, <c>cursor</c> and <c>limit</c> exist; any other key (including a tenant) and a repeated or unknown kind is a fixed 400.</summary>
+    /// <summary>Only <c>kind</c>, <c>cursor</c> and <c>limit</c> exist; any other key and a repeated or unknown kind is a fixed 400.</summary>
     private static bool TryReadKind(HttpContext context, out ApprovalKind? kind, out IResult? problem)
     {
         kind = null;

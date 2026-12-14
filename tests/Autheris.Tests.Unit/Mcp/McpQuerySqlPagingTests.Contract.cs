@@ -67,8 +67,8 @@ public sealed partial class McpQuerySqlPagingTests
         return doc.RootElement.TryGetProperty("next", out var next) ? next.GetString() : null;
     }
 
-    private static async Task<string> RunAsync(McpToolExecutionHandler handler, string args, string? user = null, string tenant = "tenant-1") =>
-        await handler.ExecuteToolAsync(QuerySqlTool, args, user is null ? CreateSession(tenantId: tenant) : CreateSession(user, tenant));
+    private static async Task<string> RunAsync(McpToolExecutionHandler handler, string args, string? user = null) =>
+        await handler.ExecuteToolAsync(QuerySqlTool, args, user is null ? CreateSession() : CreateSession(user));
 
     [Fact]
     [Trait("Category", "Security")]
@@ -156,7 +156,7 @@ public sealed partial class McpQuerySqlPagingTests
         var rows = Enumerable.Range(1, 3).Select(i => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["id"] = i, ["name"] = "n" + i }).ToList();
         var stub = new StubGovernedSqlExecutionService
         {
-            OnBuffered = (_, _, _, _) => Task.FromResult(new GovernedSqlResult("x", ["id", "name"], rows, 3, 1, Page: new GovernedSqlPageResponse(1, 0, 3), Next: "tok"))
+            OnBuffered = (_, _, _) => Task.FromResult(new GovernedSqlResult("x", ["id", "name"], rows, 3, 1, Page: new GovernedSqlPageResponse(1, 0, 3), Next: "tok"))
         };
         var handler = new McpToolExecutionHandler(
             stub, new StubDataQueryService(), new StubCatalogDiscoveryService(), new StubApiDispatcherService(),
@@ -388,7 +388,6 @@ public sealed partial class McpQuerySqlPagingTests
         {
             await RunAsync(handler, Call(Ordered, next: token[..^2] + (token[^2] == 'A' ? "B" : "A") + token[^1])),
             await RunAsync(handler, Call(Ordered, next: token), user: "S-1-5-21-1055-OTHER"),
-            await RunAsync(handler, Call(Ordered, next: token), tenant: "tenant-2"),
             await RunAsync(handler, Call(Ordered + " DESC", next: token)),
             await RunAsync(handler, Call(Ordered, next: "")),
             await RunAsync(handler, Call(Ordered, next: new string('x', 513))),

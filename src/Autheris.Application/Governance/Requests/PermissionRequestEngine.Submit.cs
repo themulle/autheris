@@ -17,7 +17,6 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 
 namespace Autheris.Application.Governance.Requests;
@@ -44,13 +43,12 @@ public sealed partial class PermissionRequestEngine
         PermissionRequestSubmission submission,
         bool enforcePendingCap,
         Guid? bundleIdOverride,
-        TenantAccessPolicy? preloadedPolicy,
+        AccessPolicy? preloadedPolicy,
         IReadOnlyList<ConsentRequest>? intraBundlePending,
         CancellationToken ct)
     {
         ConsentSubmissionGuards.EnsureSelfServiceEnabled(_gatewayOptions);
-        var validTenant = ValidateTenant(submission.TenantId);
-        var callerCtx = ValidateAuthenticatedCaller(submission.Caller, submission.CallerContext, validTenant);
+        var callerCtx = ValidateAuthenticatedCaller(submission.Caller, submission.CallerContext);
 
         if (!Enum.IsDefined(submission.RequestKind) || !Enum.IsDefined(submission.GranteeType))
         {
@@ -68,15 +66,15 @@ public sealed partial class PermissionRequestEngine
         }
 
         await ConsentSubmissionGuards.CheckAccessRequestRateAsync(
-            validTenant, callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).ConfigureAwait(false);
+            callerCtx.UserSid, _rateLimiter, _gatewayOptions, _discoveryOptions, ct).ConfigureAwait(false);
 
         var normalizedJustification = JustificationPolicy.Validate(submission.Justification);
 
-        var policy = preloadedPolicy ?? await GetTenantPolicyAsync(validTenant, ct).ConfigureAwait(false);
+        var policy = preloadedPolicy ?? await GetTenantPolicyAsync(ct).ConfigureAwait(false);
         if (enforcePendingCap)
         {
             var maxPending = policy?.MaxPendingRequestsPerRequester ?? 100;
-            var currentPending = await _approvalRepository.CountPendingRequestsForRequesterAsync(validTenant, callerCtx.UserSid, ct).ConfigureAwait(false);
+            var currentPending = await _approvalRepository.CountPendingRequestsForRequesterAsync(callerCtx.UserSid, ct).ConfigureAwait(false);
             if (currentPending >= maxPending)
             {
                 throw new ConsentRequestException("PENDING_REQUEST_LIMIT_EXCEEDED", $"Pending requests per requester cannot exceed {maxPending}.");
@@ -84,7 +82,7 @@ public sealed partial class PermissionRequestEngine
         }
 
         var (tableId, tableIdentifier, normalizedColumns, containerKind, containerId, profileId) =
-            await ResolveAndValidateTargetAsync(validTenant, callerCtx, submission, ct).ConfigureAwait(false);
+            await ResolveAndValidateTargetAsync(callerCtx, submission, ct).ConfigureAwait(false);
 
         var now = _time.GetUtcNow().ToUniversalTime();
         var validFrom = (submission.ValidFrom ?? now).ToUniversalTime();
@@ -112,7 +110,6 @@ public sealed partial class PermissionRequestEngine
         EnsureGrantsAllowedByPolicy(policyRequest);
 
         await EnsureNoDuplicatePendingAsync(
-            validTenant,
             callerCtx.UserSid,
             submission,
             tableIdentifier,
@@ -124,7 +121,6 @@ public sealed partial class PermissionRequestEngine
             ct).ConfigureAwait(false);
 
         await EnsureNotAlreadyCoveredByActiveUnmaskGrantAsync(
-            validTenant,
             callerCtx,
             submission,
             tableIdentifier,
@@ -134,7 +130,7 @@ public sealed partial class PermissionRequestEngine
             requestedValidTo,
             ct).ConfigureAwait(false);
 
-        var (workflowMode, externalSystemId) = await ResolveWorkflowRouteAsync(validTenant, tableIdentifier, ct).ConfigureAwait(false);
+        var (workflowMode, externalSystemId) = await ResolveWorkflowRouteAsync(tableIdentifier, ct).ConfigureAwait(false);
         var grantKind = MapGrantKind(submission.RequestKind);
         var requesterIds = SeparationOfDutiesService.CollectSubjectIdentifiers(submission.Caller, callerCtx.UserSid.Value).ToList();
 
@@ -153,7 +149,6 @@ public sealed partial class PermissionRequestEngine
             RequestedValidFrom = validFrom,
             RequestedValidTo = requestedValidTo,
             UpdatedAt = now,
-            TenantId = validTenant,
             RequesterIdentifiers = requesterIds,
             RequestedWriteRules = submission.RequestedWriteRules ?? [],
             IncludeReadAccess = submission.IncludeReadAccess,
@@ -198,7 +193,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = FormatTargetObject(created),
             Decision = "PENDING",
             TraceId = GetTraceId(),
-            TenantId = created.TenantId,
             DetailsJson = new PermissionAuditDetails(
                 Actor: prepared.CallerCtx.UserSid.Value,
                 Subject: created.RequestedGranteeRef,
@@ -240,7 +234,7 @@ public sealed partial class PermissionRequestEngine
         {
             try
             {
-                await _approvalRepository.DeleteConsentRequestAsync(created.TenantId, created.Id, CancellationToken.None).ConfigureAwait(false);
+                await _approvalRepository.DeleteConsentRequestAsync(created.Id, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
@@ -259,17 +253,15 @@ public sealed partial class PermissionRequestEngine
             ct).ConfigureAwait(false);
 
         _logger?.LogInformation(
-            "Created permission request {RequestId} of kind {RequestKind} in tenant {TenantId}.",
+            "Created permission request {RequestId} of kind {RequestKind}.",
             created.Id,
-            created.RequestKind,
-            created.TenantId.Value);
+            created.RequestKind);
 
         if (_notificationDispatcher is not null)
         {
             await _notificationDispatcher.DispatchAsync(
                 new GovernanceNotificationMessage(
                     AuditEventTypes.PermissionRequested,
-                    created.TenantId.Value,
                     string.Empty,
                     created.RequestedGranteeRef,
                     $"Permission request {created.Id:D} ({created.RequestKind}) submitted.",
@@ -313,7 +305,7 @@ public sealed partial class PermissionRequestEngine
             RequestKind: created.RequestKind,
             Capacity: ApproverCapacity.DataOwner,
             SelfGrant: false,
-            TenantPolicy: await GetTenantPolicyAsync(created.TenantId, ct).ConfigureAwait(false),
+            TenantPolicy: await GetTenantPolicyAsync(ct).ConfigureAwait(false),
             Justification: justification));
         if (!policyDecision.Allowed)
         {
@@ -329,7 +321,7 @@ public sealed partial class PermissionRequestEngine
         }
 
         await _approvalRepository.ActivateConsentForAutoApproveAsync(created.Id, ct).ConfigureAwait(false);
-        var approved = await _approvalRepository.GetConsentRequestAsync(created.TenantId, created.Id, ct).ConfigureAwait(false) ?? created;
+        var approved = await _approvalRepository.GetConsentRequestAsync(created.Id, ct).ConfigureAwait(false) ?? created;
         await _auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
@@ -339,7 +331,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = FormatTargetObject(approved),
             Decision = "APPROVED",
             TraceId = GetTraceId(),
-            TenantId = approved.TenantId,
             DetailsJson = new PermissionAuditDetails(
                 Actor: callerCtx.UserSid.Value,
                 Subject: approved.RequestedGranteeRef,
@@ -360,8 +351,7 @@ public sealed partial class PermissionRequestEngine
 
     private SecurityPrincipalContext ValidateAuthenticatedCaller(
         ClaimsPrincipal? principal,
-        SecurityPrincipalContext? overrideContext,
-        TenantId targetTenant)
+        SecurityPrincipalContext? overrideContext)
     {
         if (principal is null || principal.Identity?.IsAuthenticated != true)
         {
@@ -370,7 +360,6 @@ public sealed partial class PermissionRequestEngine
 
         var ctx = overrideContext ?? SecurityPrincipalContext.FromPrincipal(principal);
         if (!ctx.IsAuthenticated ||
-            ctx.TenantClaimInvalid ||
             string.IsNullOrWhiteSpace(ctx.UserSid.Value) ||
             string.Equals(ctx.UserSid.Value.Trim(), "anonymous", StringComparison.OrdinalIgnoreCase))
         {
@@ -386,29 +375,7 @@ public sealed partial class PermissionRequestEngine
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(ctx.TenantId.Value) && ctx.TenantId != targetTenant)
-        {
-            throw new ConsentRequestException("FORBIDDEN", "Caller tenant does not match request tenant.");
-        }
-
         return ctx;
-    }
-
-    private static TenantId ValidateTenant(TenantId tenant)
-    {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
-        {
-            throw new ConsentRequestException("INVALID_TENANT", "A valid non-reserved tenant identifier is required.");
-        }
-
-        try
-        {
-            return new TenantId(StoredTenant.RequireWritable(tenant));
-        }
-        catch (ArgumentException)
-        {
-            throw new ConsentRequestException("INVALID_TENANT", "A valid non-reserved tenant identifier is required.");
-        }
     }
 
     private async Task<(
@@ -418,7 +385,6 @@ public sealed partial class PermissionRequestEngine
         ContainerKind? ContainerKind,
         Guid? ContainerId,
         Guid? ProfileId)> ResolveAndValidateTargetAsync(
-        TenantId tenant,
         SecurityPrincipalContext caller,
         PermissionRequestSubmission submission,
         CancellationToken ct)
@@ -439,7 +405,7 @@ public sealed partial class PermissionRequestEngine
 
             if (_metadataRepository is not null)
             {
-                if (!CatalogTenantOwnership.IsEligibleTargetInTenant(meta, tenant))
+                if (!CatalogTargetEligibility.IsEligibleTarget(meta))
                 {
                     throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
                 }
@@ -448,7 +414,7 @@ public sealed partial class PermissionRequestEngine
             if (submission.RequestKind == ConsentRequestKind.Data && meta is not null && submission.RequestedWriteRules is { Count: > 0 } writeRules)
             {
                 Autheris.Application.ConsentRequests.WriteRuleWorkflowHelper.ValidateRulesAgainstMetadata(meta, writeRules, table);
-                await ValidateWriteRulesAgainstTablePolicyAsync(tenant, meta, writeRules, ct).ConfigureAwait(false);
+                await ValidateWriteRulesAgainstTablePolicyAsync(meta, writeRules, ct).ConfigureAwait(false);
             }
 
             ContainerKind? resolvedContainerKind = target.ContainerKind;
@@ -456,7 +422,7 @@ public sealed partial class PermissionRequestEngine
 
             if (_protectionProvider is not null)
             {
-                var protection = await _protectionProvider.GetAsync(tenant, table, ct).ConfigureAwait(false);
+                var protection = await _protectionProvider.GetAsync(table, ct).ConfigureAwait(false);
                 if (protection.Container is { } containerRef)
                 {
                     resolvedContainerKind ??= containerRef.Kind;
@@ -466,7 +432,7 @@ public sealed partial class PermissionRequestEngine
                 if ((_catalogVisibility is not null || _catalogVisibilityRepository is not null) &&
                     protection.Visibility == CatalogVisibilityMode.OnRequest)
                 {
-                    var visible = await HasCatalogVisibilityForTargetAsync(tenant, caller, protection.Container, protection.AssignedDomain, table, ct).ConfigureAwait(false);
+                    var visible = await HasCatalogVisibilityForTargetAsync(caller, protection.Container, protection.AssignedDomain, table, ct).ConfigureAwait(false);
                     if (!visible)
                     {
                         throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
@@ -518,7 +484,7 @@ public sealed partial class PermissionRequestEngine
             var containerId = target.ContainerId!.Value;
             if (kind == ContainerKind.Domain && _domainRepository is not null)
             {
-                var domain = await _domainRepository.GetAsync(tenant, containerId, ct).ConfigureAwait(false);
+                var domain = await _domainRepository.GetAsync(containerId, ct).ConfigureAwait(false);
                 if (domain is null)
                 {
                     throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
@@ -526,7 +492,7 @@ public sealed partial class PermissionRequestEngine
             }
             else if (kind == ContainerKind.DataProduct && _productRepository is not null)
             {
-                var product = await _productRepository.GetProductByIdAsync(tenant, containerId, ct).ConfigureAwait(false);
+                var product = await _productRepository.GetProductByIdAsync(containerId, ct).ConfigureAwait(false);
                 if (product is null)
                 {
                     throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
@@ -544,7 +510,7 @@ public sealed partial class PermissionRequestEngine
         var profileId = target.ProfileId!.Value;
         if (_accessProfileRepository is not null)
         {
-            var profile = await _accessProfileRepository.GetProfileAsync(tenant, profileId.ToString("D"), ct).ConfigureAwait(false);
+            var profile = await _accessProfileRepository.GetProfileAsync(profileId.ToString("D"), ct).ConfigureAwait(false);
             if (profile is null)
             {
                 throw new ConsentRequestException("TARGET_NOT_FOUND", "Target was not found.");
@@ -555,13 +521,12 @@ public sealed partial class PermissionRequestEngine
     }
 
     private async Task ValidateWriteRulesAgainstTablePolicyAsync(
-        TenantId tenant,
         TableMetadata meta,
         IReadOnlyList<WriteRule> writeRules,
         CancellationToken ct)
     {
         var tablePolicy = _writePolicyRepository is not null
-            ? await _writePolicyRepository.GetAsync(tenant, meta.Table.Id, ct).ConfigureAwait(false)
+            ? await _writePolicyRepository.GetAsync(meta.Table.Id, ct).ConfigureAwait(false)
             : null;
 
         if (tablePolicy is null)
@@ -614,7 +579,7 @@ public sealed partial class PermissionRequestEngine
     }
 
     private async Task<bool> HasCatalogVisibilityForTargetAsync(
-        TenantId tenant, SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedDomain, TableIdentifier table, CancellationToken ct)
+        SecurityPrincipalContext caller, ContainerRef container, ContainerRef? assignedDomain, TableIdentifier table, CancellationToken ct)
     {
         if (caller.GroupResolutionStatus != GroupResolutionStatus.Complete ||
             GroupResolutionClaims.HasAnyDegradedClaim(caller.Claims) ||
@@ -625,14 +590,14 @@ public sealed partial class PermissionRequestEngine
 
         if (_catalogVisibility is not null && caller.Principal is not null)
         {
-            if (await _catalogVisibility.FindVisibleAsync(new CatalogCaller(caller.Principal, tenant, CatalogChannel.Rest), table, ct).ConfigureAwait(false) is not null)
+            if (await _catalogVisibility.FindVisibleAsync(new CatalogCaller(caller.Principal, CatalogChannel.Rest), table, ct).ConfigureAwait(false) is not null)
                 return true;
-            return _capabilities?.IsItAdmin(caller.Principal, tenant) == true;
+            return _capabilities?.IsItAdmin(caller.Principal) == true;
         }
 
         if (assignedDomain is { Id: var domainId } && domainId != Guid.Empty && _domainRepository is not null)
         {
-            var domain = await _domainRepository.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+            var domain = await _domainRepository.GetAsync(domainId, ct).ConfigureAwait(false);
             if (domain is { IsSystemUnassigned: false, Visibility: CatalogVisibilityMode.Open })
             {
                 return true;
@@ -640,7 +605,7 @@ public sealed partial class PermissionRequestEngine
         }
 
         if (_capabilities is not null &&
-            (_capabilities.IsGovernance(caller.Principal, tenant) || _capabilities.IsItAdmin(caller.Principal, tenant) ||
+            (_capabilities.IsGovernance(caller.Principal) || _capabilities.IsItAdmin(caller.Principal) ||
              (container.Id != Guid.Empty && await _capabilities.IsOwnerMemberAsync(caller, container, ct).ConfigureAwait(false)) ||
              (assignedDomain is { } domRef && domRef.Id != Guid.Empty && await _capabilities.IsOwnerMemberAsync(caller, domRef, ct).ConfigureAwait(false))))
         {
@@ -652,7 +617,7 @@ public sealed partial class PermissionRequestEngine
         var now = _time.GetUtcNow();
         if (_catalogVisibilityRepository is not null && (container.Id != Guid.Empty || (assignedDomain is { } assigned && assigned.Id != Guid.Empty)))
         {
-            var grants = await _catalogVisibilityRepository.ListActiveForSubjectsAsync(tenant, subjects, now, ct).ConfigureAwait(false);
+            var grants = await _catalogVisibilityRepository.ListActiveForSubjectsAsync(subjects, now, ct).ConfigureAwait(false);
             if (grants.Any(g =>
                 (container.Id != Guid.Empty && g.ContainerKind == container.Kind && g.ContainerId == container.Id) ||
                 (assignedDomain is { } dom && dom.Id != Guid.Empty && g.ContainerKind == dom.Kind && g.ContainerId == dom.Id)))
@@ -663,7 +628,7 @@ public sealed partial class PermissionRequestEngine
 
         if (_consentRepository is not null)
         {
-            var consents = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, tenant, ct).ConfigureAwait(false);
+            var consents = await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
             return !consents.Any(c => c.Effect == ConsentEffect.Deny && c.GrantKind == PermissionGrantKind.Data && !c.IsRevoked && c.IsActive(now, _grantLimits)) &&
                    consents.Any(c => c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && !c.IsRevoked && c.IsActive(now, _grantLimits));
         }
@@ -703,7 +668,6 @@ public sealed partial class PermissionRequestEngine
         new("DUPLICATE_PENDING_REQUEST", "A duplicate pending permission request already exists.", pendingRequestId: requestId);
 
     private async Task EnsureNoDuplicatePendingAsync(
-        TenantId tenant,
         Sid requesterSid,
         PermissionRequestSubmission submission,
         TableIdentifier table,
@@ -714,12 +678,12 @@ public sealed partial class PermissionRequestEngine
         IReadOnlyList<ConsentRequest>? intraBundlePending,
         CancellationToken ct)
     {
-        var pending = await _approvalRepository.GetRequestsByRequesterSidAsync(requesterSid, tenant, "PENDING", ct).ConfigureAwait(false);
+        var pending = await _approvalRepository.GetRequestsByRequesterSidAsync(requesterSid, "PENDING", ct).ConfigureAwait(false);
         // A request awaiting its second approval (#1121) or external approval is still open: a duplicate of it is refused like a duplicate of a pending one.
         var awaitingSecond = await _approvalRepository.GetRequestsByRequesterSidAsync(
-            requesterSid, tenant, SecretFourEyesRule.PendingSecondApproval, ct).ConfigureAwait(false);
+            requesterSid, SecretFourEyesRule.PendingSecondApproval, ct).ConfigureAwait(false);
         var awaitingExternal = await _approvalRepository.GetRequestsByRequesterSidAsync(
-            requesterSid, tenant, "PENDING_EXTERNAL_APPROVAL", ct).ConfigureAwait(false);
+            requesterSid, "PENDING_EXTERNAL_APPROVAL", ct).ConfigureAwait(false);
         var existing = (pending ?? [])
             .Concat(awaitingSecond ?? [])
             .Concat(awaitingExternal ?? [])
@@ -779,7 +743,6 @@ public sealed partial class PermissionRequestEngine
     }
 
     private async Task EnsureNotAlreadyCoveredByActiveUnmaskGrantAsync(
-        TenantId tenant,
         SecurityPrincipalContext callerCtx,
         PermissionRequestSubmission submission,
         TableIdentifier table,
@@ -804,7 +767,6 @@ public sealed partial class PermissionRequestEngine
             [new Sid(granteeNorm)],
             table,
             now,
-            tenant,
             ct).ConfigureAwait(false);
 
         if (activeGrants is null || activeGrants.Count == 0)
@@ -925,27 +887,25 @@ public sealed partial class PermissionRequestEngine
     }
 
     /// <summary>
-    /// The route that directs a new request: the same resolution as the external decision uses (domain, then tenant; removed or unknown
-    /// scope kinds are inert). Requests without a table target fall back to the tenant route.
+    /// The route that directs a new request: the same resolution as the external decision uses (domain, then global; removed or unknown
+    /// scope kinds are inert). Requests without a table target fall back to the global route.
     /// </summary>
     private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveWorkflowRouteAsync(
-        TenantId tenant,
         TableIdentifier table,
         CancellationToken ct)
     {
         if (_workflowRouter is not null && table.TableName is not null)
         {
-            var resolution = await _workflowRouter.ResolveForTableAsync(tenant, table, ct).ConfigureAwait(false);
+            var resolution = await _workflowRouter.ResolveForTableAsync(table, ct).ConfigureAwait(false);
             return resolution is { Mode: ConsentWorkflowMode.External, ExternalSystemId: { } systemId }
                 ? (ConsentWorkflowMode.External, systemId)
                 : (ConsentWorkflowMode.Internal, null);
         }
 
-        return await ResolveTenantOnlyWorkflowRouteAsync(tenant, ct).ConfigureAwait(false);
+        return await ResolveGlobalWorkflowRouteAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveTenantOnlyWorkflowRouteAsync(
-        TenantId tenant,
+    private async Task<(ConsentWorkflowMode Mode, Guid? ExternalSystemId)> ResolveGlobalWorkflowRouteAsync(
         CancellationToken ct)
     {
         if (_workflowConfigRepository is null)
@@ -955,20 +915,20 @@ public sealed partial class PermissionRequestEngine
 
         if (_workflowConfigRepository is Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository adminRepository)
         {
-            var routes = await adminRepository.ListWorkflowRoutesAsync(tenant, ct).ConfigureAwait(false);
-            // Removed or unknown route scopes are inert: only tenant-scoped routes may direct a new request.
-            var tenantRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Tenant);
-            if (tenantRoute is null || tenantRoute.Mode != ConsentWorkflowMode.External || !tenantRoute.ExternalSystemId.HasValue)
+            var routes = await adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
+            // Removed or unknown route scopes are inert: only the global route may direct a new request.
+            var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
+            if (globalRoute is null || globalRoute.Mode != ConsentWorkflowMode.External || !globalRoute.ExternalSystemId.HasValue)
             {
                 return (ConsentWorkflowMode.Internal, null);
             }
 
-            return (ConsentWorkflowMode.External, tenantRoute.ExternalSystemId);
+            return (ConsentWorkflowMode.External, globalRoute.ExternalSystemId);
         }
 
-        var fallbackRoute = await _workflowConfigRepository.ResolveWorkflowRouteAsync(tenant, default, ct).ConfigureAwait(false);
+        var fallbackRoute = await _workflowConfigRepository.ResolveWorkflowRouteAsync(default, ct).ConfigureAwait(false);
         if (fallbackRoute is null ||
-            fallbackRoute.ScopeKind != WorkflowRouteScopeKind.Tenant ||
+            fallbackRoute.ScopeKind != WorkflowRouteScopeKind.Global ||
             fallbackRoute.Mode != ConsentWorkflowMode.External ||
             !fallbackRoute.ExternalSystemId.HasValue)
         {
@@ -978,8 +938,8 @@ public sealed partial class PermissionRequestEngine
         return (ConsentWorkflowMode.External, fallbackRoute.ExternalSystemId);
     }
 
-    private async Task<TenantAccessPolicy?> GetTenantPolicyAsync(TenantId tenant, CancellationToken ct) =>
+    private async Task<AccessPolicy?> GetTenantPolicyAsync(CancellationToken ct) =>
         _accessPolicyProvider is not null
-            ? await _accessPolicyProvider.GetEffectiveAsync(tenant, ct).ConfigureAwait(false)
+            ? await _accessPolicyProvider.GetEffectiveAsync(ct).ConfigureAwait(false)
             : null;
 }

@@ -175,7 +175,6 @@ public sealed class UcProvisioningRevertTests
             ObjectPattern = Source + ".SALES.ord*",
             DataSource = Source,
             Effect = ConsentEffect.Allow,
-            TenantId = Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             GrantKind = PermissionGrantKind.Data,
@@ -339,27 +338,13 @@ public sealed class UcProvisioningRevertTests
     }
 
     [Fact]
-    public async Task Consent_of_another_tenant_on_the_table_blocks_the_revert()
-    {
-        _store.Consents.Add(Grant(Now, grantee: OtherOid, tenant: new Autheris.Domain.Common.TenantId("globex")));
-        await RunAsync();
-        _client.Set(UcSecurableType.Table, Table, "partners").Add(UcPrivileges.Select);
-
-        await RunAfterIntervalAsync();
-
-        _client.Holds(UcSecurableType.Table, Table, "partners", UcPrivileges.Select).ShouldBeTrue();
-        Reverted.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Allow_pattern_consent_of_another_tenant_blocks_the_revert()
+    public async Task Allow_pattern_consent_on_the_table_blocks_the_revert()
     {
         var pattern = new Consent
         {
             ObjectPattern = Source + ".sales.*",
             DataSource = Source,
             Effect = ConsentEffect.Allow,
-            TenantId = new Autheris.Domain.Common.TenantId("globex"),
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             GrantKind = PermissionGrantKind.Data,
@@ -433,9 +418,6 @@ public sealed class UcProvisioningRevertTests
         };
 
         await RunAfterIntervalAsync();
-        _store.BeforeList = null;
-        _store.TenantListFailure = new InvalidOperationException("read failed");
-        await RunAfterIntervalAsync();
 
         _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
         Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
@@ -449,7 +431,6 @@ public sealed class UcProvisioningRevertTests
             ObjectPattern = "not a pattern",
             DataSource = Source,
             Effect = ConsentEffect.Allow,
-            TenantId = Tenant,
             GranteeType = GranteeType.Group,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             GrantKind = PermissionGrantKind.Data,
@@ -463,22 +444,6 @@ public sealed class UcProvisioningRevertTests
 
         _client.Holds(UcSecurableType.Table, Table, "intruders", "MODIFY").ShouldBeTrue();
         Reverted.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Tenant_query_principal_is_never_removed()
-    {
-        _options.CurrentValue = Options(
-            drift: DatabricksDriftMode.Revert,
-            queryClientId: "query-sp",
-            queryTenants: new Dictionary<string, DatabricksTenantPrincipalOptions> { ["acme"] = new() { ClientId = "tenant-sp", ClientSecretRef = "kv://t" } });
-        await RunAsync();
-        _client.Set(UcSecurableType.Table, Table, "TENANT-SP").Add(UcPrivileges.Select);
-
-        await RunAfterIntervalAsync();
-
-        _client.Holds(UcSecurableType.Table, Table, "TENANT-SP", UcPrivileges.Select).ShouldBeTrue();
-        Audits(AuditEventTypes.GrantProvisioningDrift, "REVERTING").ShouldBe(0);
     }
 
     [Fact]
@@ -623,7 +588,6 @@ public sealed class UcProvisioningRevertTests
         var intentRemoved = new UcRevertIntent(
             Guid.NewGuid(),
             Source,
-            Tenant,
             Table,
             [new UcRevertPair("intruders", "MODIFY"), new UcRevertPair("still-there", "SELECT")],
             1,

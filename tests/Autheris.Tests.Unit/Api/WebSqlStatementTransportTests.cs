@@ -25,7 +25,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlStatementTransportTests
 {
-    private static readonly TenantId TestTenant = new("tenant-websql");
     private static readonly ClaimsPrincipal TestUser = new(new ClaimsIdentity(new[]
     {
         new Claim(ClaimTypes.PrimarySid, "user-websql"),
@@ -45,7 +44,6 @@ public sealed class WebSqlStatementTransportTests
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
             Sid owner,
-            TenantId tenantId,
             TimeSpan waitTimeout,
             DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
             CancellationToken ct = default)
@@ -60,7 +58,6 @@ public sealed class WebSqlStatementTransportTests
             string statementId,
             ClaimsPrincipal user,
             Sid owner,
-            TenantId tenantId,
             TimeSpan waitTimeout,
             DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
             CancellationToken ct = default)
@@ -79,7 +76,6 @@ public sealed class WebSqlStatementTransportTests
             string statementId,
             ClaimsPrincipal user,
             Sid owner,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(statementId);
@@ -138,7 +134,6 @@ public sealed class WebSqlStatementTransportTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -150,7 +145,6 @@ public sealed class WebSqlStatementTransportTests
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             LastRequest = request;
@@ -161,7 +155,6 @@ public sealed class WebSqlStatementTransportTests
         public Task ValidateAsync(
             string rawSql,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default) => Task.CompletedTask;
     }
 

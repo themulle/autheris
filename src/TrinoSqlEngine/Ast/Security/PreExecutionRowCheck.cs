@@ -597,7 +597,7 @@ public sealed class PreExecutionRowCheck
         }
         else if (left is string ls && right is string rs)
         {
-            // Byte-exact ordinal comparison matches InsertCheckPolicy and TenantPredicateFactory.
+            // Byte-exact ordinal comparison matches InsertCheckPolicy.
             cmp = string.CompareOrdinal(ls, rs);
         }
         else if (left is bool lb && right is bool rb)

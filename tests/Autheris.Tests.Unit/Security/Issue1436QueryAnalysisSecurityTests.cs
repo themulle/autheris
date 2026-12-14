@@ -18,16 +18,12 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1436QueryAnalysisSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
+    private static ClaimsPrincipal Caller() =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"));
 
-    private static ClaimsPrincipal Caller(TenantId tenant) =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new("tenant_id", tenant.Value)], "Bearer"));
-
-    private static TableMetadata Table(string domain, string schema, string name, TenantId? ownerTenant, bool isActive = true) => new()
+    private static TableMetadata Table(string domain, string schema, string name, bool isActive = true) => new()
     {
         Identifier = new TableIdentifier(domain, schema, name),
-        OwnerTenantId = ownerTenant?.Value,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -45,53 +41,18 @@ public sealed class Issue1436QueryAnalysisSecurityTests
     };
 
     [Fact]
-    public async Task ForeignTenantTable_ProducesIdenticalUnknownTableDiagnosticAsMissing_AndNoMissingConsents()
-    {
-        var foreign = Table("sales", "dbo", "secret_orders", TenantB);
-        var missingRepo = new CountingTableMetadataRepository([]);
-        var foreignRepo = new CountingTableMetadataRepository([foreign]);
-
-        var missingSvc = new QueryAnalysisService(missingRepo, new InMemoryConsentRepository());
-        var foreignSvc = new QueryAnalysisService(foreignRepo, new InMemoryConsentRepository());
-
-        var sql = "SELECT id, total FROM sales.dbo.secret_orders";
-        var missingRes = await missingSvc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Caller(TenantA));
-        var foreignRes = await foreignSvc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Caller(TenantA));
-
-        foreignRes.ValidationReport.Diagnostics.Select(d => (d.Code, d.Dataset, d.Column, d.Message))
-            .ShouldBe(missingRes.ValidationReport.Diagnostics.Select(d => (d.Code, d.Dataset, d.Column, d.Message)));
-        foreignRes.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
-        foreignRes.AccessRequirements.MissingConsents.ShouldBeEmpty();
-        foreignRes.ValidationReport.OutputColumns.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task UnqualifiedForeignTenantTable_ProducesUnknownTableDiagnostic()
-    {
-        var foreign = Table("sales", "dbo", "payroll", TenantB);
-        var repo = new CountingTableMetadataRepository([foreign]);
-        var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository());
-
-        var res = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM payroll", name: "q")], Caller(TenantA));
-
-        res.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
-        res.AccessRequirements.MissingConsents.ShouldBeEmpty();
-        repo.GetAllCalls.ShouldBe(0);
-    }
-
-    [Fact]
     public async Task UnqualifiedAmbiguousNameInSameTenant_StaysUnknownTable_WhileQualifiedResolves()
     {
-        var t1 = Table("sales", "dbo", "orders", TenantA);
-        var t2 = Table("finance", "dbo", "orders", TenantA);
+        var t1 = Table("sales", "dbo", "orders");
+        var t2 = Table("finance", "dbo", "orders");
         var repo = new CountingTableMetadataRepository([t1, t2]);
         var svc = new QueryAnalysisService(repo, new InMemoryConsentRepository());
 
-        var ambiguous = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM orders", name: "q")], Caller(TenantA));
+        var ambiguous = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM orders", name: "q")], Caller());
         ambiguous.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
         ambiguous.AccessRequirements.MissingConsents.ShouldBeEmpty();
 
-        var qualified = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM sales.dbo.orders", name: "q")], Caller(TenantA));
+        var qualified = await svc.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id FROM sales.dbo.orders", name: "q")], Caller());
         qualified.ValidationReport.Diagnostics.ShouldNotContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
         qualified.AccessRequirements.MissingConsents.ShouldContain(m => m.Dataset == t1.Identifier.ToString());
     }
@@ -102,7 +63,7 @@ public sealed class Issue1436QueryAnalysisSecurityTests
         var catalog = new List<TableMetadata>();
         for (var i = 0; i < 500; i++)
         {
-            catalog.Add(Table("sales", "dbo", $"table_{i:D3}", TenantA));
+            catalog.Add(Table("sales", "dbo", $"table_{i:D3}"));
         }
 
         var repo = new CountingTableMetadataRepository(catalog);
@@ -116,7 +77,7 @@ public sealed class Issue1436QueryAnalysisSecurityTests
             QueryAnalysisItem.FromSql("SELECT id FROM sales.dbo.table_499", name: "q4")
         };
 
-        var res = await svc.AnalyzeQueriesAsync(queries, Caller(TenantA));
+        var res = await svc.AnalyzeQueriesAsync(queries, Caller());
 
         repo.GetAllCalls.ShouldBe(0);
         repo.BatchCalls.ShouldBe(1);

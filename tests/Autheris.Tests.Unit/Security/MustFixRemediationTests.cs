@@ -32,7 +32,7 @@ public sealed class MustFixRemediationTests
     public async Task R_SQL_1_SqlTableReadExecutor_ReturnsOnlyTheRowsOfTheGovernedPipeline()
     {
         var governed = NSubstitute.Substitute.For<Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(default!, default!, default, default)
+        governed.ExecuteQueryBufferedAsync(default!, default!, default)
             .ReturnsForAnyArgs(new Autheris.Application.Sql.Interfaces.GovernedSqlResult("", [], [], 0, 0));
         var executor = new SqlTableReadExecutor(new Autheris.Application.DataSources.Services.GovernedTableReadPlanner(), () => governed);
 
@@ -58,7 +58,7 @@ public sealed class MustFixRemediationTests
         var context = new DataSourceExecutionContext(
             SourceName: "test_db",
             Metadata: metadata,
-            Principal: new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("sub", "user1")])),
+            Principal: new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user1")])),
             AccessDecision: TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>
             {
                 ["id"] = ColumnAccessLevel.Clear,
@@ -71,7 +71,7 @@ public sealed class MustFixRemediationTests
 
         rows.ShouldBeEmpty();
         context.Items.ContainsKey("IsSyntheticMock").ShouldBeFalse();
-        await governed.ReceivedWithAnyArgs(1).ExecuteQueryBufferedAsync(default!, default!, default, default);
+        await governed.ReceivedWithAnyArgs(1).ExecuteQueryBufferedAsync(default!, default!, default);
     }
 
     // =========================================================================

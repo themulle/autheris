@@ -14,7 +14,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
@@ -26,7 +25,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQlParityTests.HostFixture>
 {
-    private const string Tenant = "tenant-parity";
     private const string Caller = "S-1-5-21-PARITY-ALICE";
     private const string Other = "S-1-5-21-PARITY-BOB";
     private static readonly TableIdentifier Orders = new("dom_p", "main", "orders_p");
@@ -49,7 +47,6 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("GrantListGraphQlParityTests"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 
@@ -78,7 +75,6 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
         {
             Table = new Table { Id = Guid.NewGuid(), DisplayName = Orders.TableName, TableName = Orders.TableName, SchemaName = Orders.Schema, SourceType = "PostgreSql", SourceName = Orders.Domain },
             Identifier = Orders,
-            OwnerTenantId = Tenant,
             Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }]
         });
         var meta = await repo.GetTableMetadataAsync(Orders);
@@ -88,7 +84,6 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
             {
                 TableId = meta!.Table.Id,
                 TableIdentifier = Orders,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(sid),
@@ -106,7 +101,6 @@ public sealed class GrantListGraphQlParityTests : IClassFixture<GrantListGraphQl
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", Caller);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }

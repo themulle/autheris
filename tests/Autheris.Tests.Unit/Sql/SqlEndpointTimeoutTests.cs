@@ -45,11 +45,11 @@ public sealed class SqlEndpointTimeoutTests
         registry.Register(new SqlEndpointDefinition("q", "q", "SELECT id FROM t", TimeoutSeconds: 5));
         GovernedSqlQueryRequest? captured = null;
         var governed = Substitute.For<IGovernedSqlExecutionService>();
-        governed.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        governed.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", [], [], 0, 0));
         var service = new SqlEndpointExecutionService(registry, governed, Options.Create(new GatewayOptions()));
 
-        await service.ExecuteEndpointAsync("q", new Dictionary<string, object?>(), new ClaimsPrincipal(new ClaimsIdentity("Test")), new TenantId("tenant_1"), SqlEndpointInvocation.Get);
+        await service.ExecuteEndpointAsync("q", new Dictionary<string, object?>(), new ClaimsPrincipal(new ClaimsIdentity("Test")), SqlEndpointInvocation.Get);
 
         captured!.TimeoutSeconds.ShouldBe(5);
     }

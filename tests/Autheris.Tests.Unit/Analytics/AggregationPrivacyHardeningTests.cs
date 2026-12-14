@@ -119,7 +119,7 @@ public sealed class AggregationPrivacyHardeningTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -127,7 +127,6 @@ public sealed class AggregationPrivacyHardeningTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
@@ -497,14 +496,12 @@ public sealed class AggregationPrivacyHardeningTests
         new(name, "simple", "desc", "Label", "status = 'secret_filter'", "{ \"measure\": \"m\" }", ["region"], ["m"],
             new Dictionary<string, string> { ["model"] = "internal_model" }, Unit: "EUR");
 
-    private static ClaimsPrincipal PrincipalWithRole(string role, string tenant = "tenant-a") =>
+    private static ClaimsPrincipal PrincipalWithRole(string role) =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-" + role),
             new Claim(ClaimTypes.Name, role),
-            new Claim(ClaimTypes.Role, role),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.Role, role)        ], "TestAuth"));
 
     [Fact]
     public void SemanticMetricCatalogProjection_NonAdmin_GetsOnlyDescriptiveFields()
@@ -529,56 +526,6 @@ public sealed class AggregationPrivacyHardeningTests
         System.Text.Json.JsonSerializer.Serialize(projected).ShouldContain("secret_filter");
     }
 
-    [Fact]
-    public async Task InMemorySemanticCatalog_MultiTenancy_TenantSeesOnlyItsOwnPartition()
-    {
-        var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog();
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("a_metric")], "1.0"), tenantA);
-
-        (await catalog.ListMetricsAsync(null, tenantB)).ShouldBeEmpty();
-        (await catalog.GetMetricAsync("a_metric", tenantB)).ShouldBeNull();
-        (await catalog.ListSemanticModelsAsync(tenantB)).ShouldBeEmpty();
-        // SEC-112-13: the legacy tenant id is not reachable in Multi (unset mode is Multi).
-        (await catalog.ListMetricsAsync(null, Autheris.Tests.Common.TestTenants.Default)).ShouldBeEmpty();
-        (await catalog.ListMetricsAsync(null, tenantA)).Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task InMemorySemanticCatalog_SingleTenancy_TenantsAreIsolated_DefaultTenantIncluded()
-    {
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
-        var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog(options);
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("legacy_metric")], "1.0"), Autheris.Tests.Common.TestTenants.Default);
-
-        (await catalog.GetMetricAsync("legacy_metric", Autheris.Tests.Common.TestTenants.Default)).ShouldNotBeNull();
-        (await catalog.GetMetricAsync("legacy_metric", new TenantId("tenant-b"))).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task QueryMetricsAsync_ResolvesMetricsInThePrincipalsTenantOnly()
-    {
-        var catalog = new Autheris.Application.Catalog.Semantic.InMemorySemanticCatalog();
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([], [MetricWithFilter("only_a")], "1.0"), new TenantId("tenant-a"));
-        var service = new SemanticMetricQueryService(
-            catalog,
-            Substitute.For<IGovernedAggregationService>(),
-            Substitute.For<ITableMetadataRepository>(),
-            auditLogRepository: new CapturingAuditLogRepository(),
-            pdp: Autheris.Tests.Unit.TestSupport.AccessDecisionPointStubs.Denying());
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => service.QueryMetricsAsync(
-            PrincipalWithRole("Analyst", tenant: "tenant-b"),
-            new MetricQueryRequest(["only_a"])));
-
-        // The owning tenant resolves the metric (it then fails later because the manifest has no semantic model, not with "metric not found").
-        var ownerFailure = await Should.ThrowAsync<Exception>(() => service.QueryMetricsAsync(
-            PrincipalWithRole("Analyst", tenant: "tenant-a"),
-            new MetricQueryRequest(["only_a"])));
-        ownerFailure.ShouldNotBeOfType<KeyNotFoundException>();
-    }
-
     // ---------------------------------------------------------------- review fixes (W0-4 message, W0-6 noise, W0-2 union, W0-3 gateway branch)
 
     private static ClaimsPrincipal AnalystPrincipal => CreatePrincipal();
@@ -597,7 +544,7 @@ public sealed class AggregationPrivacyHardeningTests
             []);
         var metric = new DbtMetric("mrr", "simple", null, null, null, "{ \"measure\": \"total_revenue\" }", [], ["total_revenue"],
             new Dictionary<string, string> { ["model"] = "orders_model" });
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [metric], "1.0"), new TenantId("tenant-a"));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([model], [metric], "1.0"));
 
         var metaRepo = Substitute.For<ITableMetadataRepository>();
         metaRepo.StubTables(tablePresent ? new[] { CreateOrdersMetadata() } : Array.Empty<TableMetadata>());
@@ -781,7 +728,7 @@ public sealed class AggregationPrivacyHardeningTests
             ["distinct_amount"] = n
         };
         IReadOnlyList<IReadOnlyDictionary<string, object?>> sqlRows = [SqlRow("Big", 5, 100m, 200m), SqlRow("S1", 1, 1m, 1m), SqlRow("S2", 2, 5000m, 9999m)];
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("select", [], sqlRows, sqlRows.Count, 1));
         var service = new GovernedAggregationService(
             metaRepo,

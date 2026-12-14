@@ -72,7 +72,7 @@ public sealed class ProfileAssignmentApplier(
             throw new ConsentDecisionException("VALIDATION_ERROR", "Grant target grantee reference is missing.", 422);
         }
 
-        var profile = await _profileRepository.GetProfileAsync(req.TenantId, req.ProfileId.Value.ToString("D"), ct).ConfigureAwait(false)
+        var profile = await _profileRepository.GetProfileAsync(req.ProfileId.Value.ToString("D"), ct).ConfigureAwait(false)
             ?? throw new ConsentDecisionException("NOT_FOUND", $"Access profile '{req.ProfileId.Value:D}' was not found.", 404);
 
         var targets = profile.TargetTables ?? [];
@@ -113,7 +113,7 @@ public sealed class ProfileAssignmentApplier(
                 }
 
                 var matched = await _metadataRepository.GetTableMetadataAsync(parsedTable, ct).ConfigureAwait(false);
-                if (!CatalogTenantOwnership.IsEligibleTargetInTenant(matched, req.TenantId))
+                if (!CatalogTargetEligibility.IsEligibleTarget(matched))
                 {
                     throw new ConsentDecisionException("NOT_FOUND", $"Profile target table '{rawTarget}' was not found.", 404);
                 }
@@ -133,7 +133,6 @@ public sealed class ProfileAssignmentApplier(
                 ProfileAssignmentId = req.Id,
                 ProfileItemNo = i,
                 Effect = ConsentEffect.Allow,
-                TenantId = req.TenantId,
                 GranteeType = req.RequestedGranteeType,
                 GranteeSid = granteeSid,
                 CreatedBySid = approved.DecidedBy,
@@ -163,7 +162,6 @@ public sealed class ProfileAssignmentApplier(
             });
 
             var input = new GrantRecordInput(
-                req.TenantId.Value,
                 scopeJson,
                 req.RequesterSid.Value,
                 decisionJson,
@@ -182,7 +180,7 @@ public sealed class ProfileAssignmentApplier(
             if (_assignmentStore is not null)
             {
                 // A pattern grant has no table: the store advances the catalog version instead of a table epoch (issue #1044).
-                await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, req.TenantId, tableIdentifier, ct).ConfigureAwait(false);
+                await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, tableIdentifier, ct).ConfigureAwait(false);
             }
 
             if (_extrasWriter is not null && consent.WriteRules.Count > 0)
@@ -231,7 +229,6 @@ public sealed class ProfileAssignmentApplier(
 
         var existing = await _assignmentStore.GetConsentByIdInTransactionAsync(transaction.Transaction, extendingConsentId, ct).ConfigureAwait(false);
         if (existing is null ||
-            existing.TenantId != req.TenantId ||
             !existing.IsPatternGrant ||
             existing.ProfileAssignmentId is null ||
             existing.IsRevoked ||
@@ -243,7 +240,7 @@ public sealed class ProfileAssignmentApplier(
         }
 
         var owners = (await _assignmentStore.GetAssignmentItemsAsync(transaction.Transaction, req.Id, ct).ConfigureAwait(false))
-            .Where(i => i.TenantId == req.TenantId && !string.IsNullOrWhiteSpace(i.OwnerSid))
+            .Where(i => !string.IsNullOrWhiteSpace(i.OwnerSid))
             .Select(i => i.OwnerSid)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -256,7 +253,7 @@ public sealed class ProfileAssignmentApplier(
             transaction.Transaction, existing, req.Id, owners, approved.DecidedBy, approved.DecidedAt, ct).ConfigureAwait(false);
 
         // New approving owners can make the pattern grant apply to more tables (issue #1044).
-        await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, req.TenantId, existing.TableIdentifier, ct).ConfigureAwait(false);
+        await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, existing.TableIdentifier, ct).ConfigureAwait(false);
 
         return
         [

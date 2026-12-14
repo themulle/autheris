@@ -25,7 +25,7 @@ using Xunit;
 
 /// <summary>
 /// Issues #1787/#1788: catalog identity (case-insensitive natural keys), referential integrity of catalog children and grants, the complete
-/// catalog delete with restrict on grants, the nullable request table and tenant-owned discovery artifacts, on both engines.
+/// catalog delete with restrict on grants, the nullable request table and the discovery artifact upsert, on both engines.
 /// </summary>
 public abstract class CatalogIntegrityContractBase
 {
@@ -75,15 +75,15 @@ public abstract class CatalogIntegrityContractBase
     }
 
     private static Task<int> InsertConsentAsync(DbConnection conn, string tableId) => ExecAsync(conn,
-        "INSERT INTO CONSENTS (id, table_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id) " +
-        "VALUES (@id, @tid, 'ALLOW', 'USER', 'S-1-5-21-W2', '2026-01-01T00:00:00.0000000+00:00', '2099-01-01T00:00:00.0000000+00:00', 0, 'tenant-a')",
+        "INSERT INTO CONSENTS (id, table_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked) " +
+        "VALUES (@id, @tid, 'ALLOW', 'USER', 'S-1-5-21-W2', '2026-01-01T00:00:00.0000000+00:00', '2099-01-01T00:00:00.0000000+00:00', 0)",
         ("@id", Guid.NewGuid().ToString()), ("@tid", tableId));
 
     private static Task<int> InsertRequestAsync(DbConnection conn, string? tableId, string kind) => ExecAsync(conn,
         "INSERT INTO CONSENT_REQUESTS (id, table_id, requester_sid, requested_grantee_type, requested_grantee_ref, business_justification, status, " +
-        "requested_at, requested_valid_to, tenant_id, requested_valid_from, updated_at, request_kind) " +
+        "requested_at, requested_valid_to, requested_valid_from, updated_at, request_kind) " +
         "VALUES (@id, @tid, 'S-1-5-21-W2', 'USER', 'S-1-5-21-W2', 'contract', 'PENDING', '2026-01-01T00:00:00.0000000+00:00', " +
-        "'2099-01-01T00:00:00.0000000+00:00', 'tenant-a', @at, @at, @kind)",
+        "'2099-01-01T00:00:00.0000000+00:00', @at, @at, @kind)",
         ("@id", Guid.NewGuid().ToString()), ("@tid", tableId), ("@at", DateTimeOffset.UtcNow), ("@kind", kind));
 
     private async Task WithDatabaseAsync(Func<string, IGovernanceRepository, DbConnection, Task> body)
@@ -149,10 +149,10 @@ public abstract class CatalogIntegrityContractBase
         await ExecAsync(conn, "INSERT INTO TABLE_CATALOG_SETTINGS (table_id, updated_by, updated_at) VALUES (@tid, 'S-1', '2026-01-01')", ("@tid", tid));
         await ExecAsync(conn, "INSERT INTO COLUMN_CATALOG_SETTINGS (table_id, column_name, discovery_hidden, updated_by, updated_at) VALUES (@tid, 'id', @hidden, 'S-1', '2026-01-01')", ("@tid", tid), ("@hidden", true));
         await ExecAsync(conn,
-            "INSERT INTO CATALOG_DISCOVERY_ARTIFACTS (table_id, tenant_id, content_sha256, uploaded_by, uploaded_at, schema_version, provenance) VALUES (@tid, 'tenant-a', @sha, 'S-1', '2026-01-01', 1, 'UPLOAD')",
+            "INSERT INTO CATALOG_DISCOVERY_ARTIFACTS (table_id, content_sha256, uploaded_by, uploaded_at, schema_version, provenance) VALUES (@tid, @sha, 'S-1', '2026-01-01', 1, 'UPLOAD')",
             ("@tid", tid), ("@sha", new string('a', 64)));
         await ExecAsync(conn,
-            "INSERT INTO GOLDEN_QUERIES (id, tenant_id, table_id, source, source_key, title, query_text, content_hash, updated_at) VALUES (@id, 'tenant-a', @tid, 'CONFIG', 'k', 't', 'q', @sha, @at)",
+            "INSERT INTO GOLDEN_QUERIES (id, table_id, source, source_key, title, query_text, content_hash, updated_at) VALUES (@id, @tid, 'CONFIG', 'k', 't', 'q', @sha, @at)",
             ("@id", Guid.NewGuid().ToString()), ("@tid", tid), ("@sha", new string('b', 64)), ("@at", now));
         foreach (var (relId, parent, child) in new[] { (Guid.NewGuid().ToString(), other, tid), (Guid.NewGuid().ToString(), tid, other) })
         {
@@ -218,31 +218,20 @@ public abstract class CatalogIntegrityContractBase
 
     [Fact]
     [Trait("Category", "Security")]
-    public Task IdentityNesting_WithoutTenant_IsRejected() => WithDatabaseAsync(async (_, _, conn) =>
-    {
-        await Should.ThrowAsync<DbException>(() => ExecAsync(conn,
-            "INSERT INTO IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_id) VALUES ('realm', 'g1', 'g2')"));
-        await Should.ThrowAsync<DbException>(() => ExecAsync(conn,
-            "INSERT INTO SCIM_REALM_SYNC_STATE (realm_id) VALUES ('realm')"));
-    });
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public Task DiscoveryArtifact_OfAnotherTenant_IsNotOverwritten() => WithDatabaseAsync(async (_, repo, _) =>
+    public Task DiscoveryArtifact_Upsert_ReplacesTheArtifactOfItsProvenance() => WithDatabaseAsync(async (_, repo, conn) =>
     {
         var table = await repo.UpsertTableMetadataAsync(Metadata(Guid.NewGuid(), Domain, "sales", "artifacts"));
         var store = new DiscoveryArtifactStore(repo);
         var actor = new Sid("S-1-5-21-W2");
-        DiscoveryArtifacts Artifact(string tenant, char sha) =>
-            new(table.Table.Id, tenant, "[]", null, new string(sha, 64), actor.Value, DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload);
+        DiscoveryArtifacts Artifact(char sha) =>
+            new(table.Table.Id, "[]", null, new string(sha, 64), actor.Value, DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload);
 
-        (await store.UpsertAsync(Artifact("tenant-a", 'a'), actor)).ShouldBeTrue();
-        (await store.UpsertAsync(Artifact("tenant-b", 'b'), actor)).ShouldBeFalse();
-        (await store.UpsertAsync(Artifact("tenant-a", 'c'), actor)).ShouldBeTrue();
+        (await store.UpsertAsync(Artifact('a'), actor)).ShouldBeTrue();
+        (await store.UpsertAsync(Artifact('c'), actor)).ShouldBeTrue();
 
         var stored = (await store.GetAsync(table.Table.Id, ArtifactProvenance.Upload)).ShouldNotBeNull();
-        stored.TenantId.ShouldBe("tenant-a");
         stored.ContentSha256.ShouldBe(new string('c', 64));
+        (await CountAsync(conn, "SELECT COUNT(*) FROM CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid", ("@tid", table.Table.Id.ToString()))).ShouldBe(1);
     });
 }
 

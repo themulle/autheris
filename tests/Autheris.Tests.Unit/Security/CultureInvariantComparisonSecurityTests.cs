@@ -256,8 +256,8 @@ public sealed class CultureInvariantComparisonSecurityTests
 
         foreach (var tenant in new[] { "tenant-i", "TENANT-I", "TENANT-\u0130" })
         {
-            var trRole = RunWithCulture(TurkishCulture, () => evaluator.HasRole(principal, "SchemaPublisher", tenant));
-            var invRole = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(principal, "SchemaPublisher", tenant));
+            var trRole = RunWithCulture(TurkishCulture, () => evaluator.HasRole(principal, "SchemaPublisher"));
+            var invRole = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(principal, "SchemaPublisher"));
             trRole.ShouldBe(invRole);
         }
     }
@@ -291,18 +291,19 @@ public sealed class CultureInvariantComparisonSecurityTests
     public void Changed_sites_keep_allow_decision_case_sensitivity()
     {
         var evaluator = new GatewayRoleEvaluator();
-        var mixedTenant = CreatePrincipalWithRoles("Tenant-A:SecurityAdmin");
+        var prefixed = CreatePrincipalWithRoles("Tenant-A:SecurityAdmin");
+        var plain = CreatePrincipalWithRoles("SecurityAdmin");
 
-        // Exact allow semantics preserved identically under tr-TR and InvariantCulture
-        var trDeniedDifferentTenant = RunWithCulture(TurkishCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "Tenant-B"));
-        var invDeniedDifferentTenant = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "Tenant-B"));
-        trDeniedDifferentTenant.ShouldBeFalse();
-        invDeniedDifferentTenant.ShouldBeFalse();
+        // Exact allow semantics preserved identically under tr-TR and InvariantCulture: a prefixed role value grants nothing.
+        var trDeniedPrefixed = RunWithCulture(TurkishCulture, () => evaluator.HasRole(prefixed, "SecurityAdmin"));
+        var invDeniedPrefixed = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(prefixed, "SecurityAdmin"));
+        trDeniedPrefixed.ShouldBeFalse();
+        invDeniedPrefixed.ShouldBeFalse();
 
-        var trAllowedSameTenant = RunWithCulture(TurkishCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "tenant-a"));
-        var invAllowedSameTenant = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(mixedTenant, "SecurityAdmin", "tenant-a"));
-        trAllowedSameTenant.ShouldBeTrue();
-        invAllowedSameTenant.ShouldBeTrue();
+        var trAllowedPlain = RunWithCulture(TurkishCulture, () => evaluator.HasRole(plain, "SecurityAdmin"));
+        var invAllowedPlain = RunWithCulture(CultureInfo.InvariantCulture, () => evaluator.HasRole(plain, "SecurityAdmin"));
+        trAllowedPlain.ShouldBeTrue();
+        invAllowedPlain.ShouldBeTrue();
     }
 
     private sealed class FakeHostEnvironment : IHostEnvironment

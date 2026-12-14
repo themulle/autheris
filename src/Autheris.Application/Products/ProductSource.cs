@@ -17,21 +17,21 @@ public static class ProductSource
     public const string Separator = "__";
 
     /// <summary>
-    /// The catalog object a product is exposed as: <c>products.t_&lt;tenanthash&gt;.&lt;schema&gt;__&lt;name&gt;</c>. The tenant schema is the one
-    /// the semantic virtual tables use, so the global catalog and ownership model stays tenant-scoped.
+    /// The catalog object a product is exposed as: <c>products.&lt;domain schema&gt;.&lt;schema&gt;__&lt;name&gt;</c>. The domain schema is the one
+    /// the semantic virtual tables use.
     /// </summary>
-    public static TableIdentifier ObjectOf(TenantId tenant, string schema, string name) =>
-        new(Name, SemanticVirtualTables.TenantSchema(tenant), schema + Separator + name);
+    public static TableIdentifier ObjectOf(string schema, string name) =>
+        new(Name, SemanticVirtualTables.DomainSchema(), schema + Separator + name);
 
     /// <summary>
-    /// The product a catalog identifier names, for <paramref name="tenant"/> only: the domain is the reserved product source, the schema is the
-    /// tenant schema of the tenant and the table name splits at the first separator. Anything else names no product (fail closed).
+    /// The product a catalog identifier names: the domain is the reserved product source, the schema is the domain schema and the table
+    /// name splits at the first separator. Anything else names no product (fail closed).
     /// </summary>
-    public static bool TryParse(TableIdentifier id, TenantId tenant, out string schema, out string name)
+    public static bool TryParse(TableIdentifier id, out string schema, out string name)
     {
         schema = name = string.Empty;
-        if (!IsProductSource(id.Domain) || string.IsNullOrWhiteSpace(tenant.Value) ||
-            !string.Equals(id.Schema, SemanticVirtualTables.TenantSchema(tenant), StringComparison.OrdinalIgnoreCase))
+        if (!IsProductSource(id.Domain) ||
+            !string.Equals(id.Schema, SemanticVirtualTables.DomainSchema(), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -48,20 +48,19 @@ public static class ProductSource
         return true;
     }
 
-    /// <summary>Key of the stage-1 result in the table cache: the catalog identity itself, so the result is served for exactly that object and tenant.</summary>
-    public static TableIdentifier CacheKey(TenantId tenant, string schema, string name) => ObjectOf(tenant, schema, name);
+    /// <summary>Key of the stage-1 result in the table cache: the catalog identity itself, so the result is served for exactly that object.</summary>
+    public static TableIdentifier CacheKey(string schema, string name) => ObjectOf(schema, name);
 
     /// <summary>
-    /// Guards the product-only catalog write: the object must be the product identity of <paramref name="tenant"/> (reserved product source,
-    /// the tenant schema of exactly that tenant, a well-formed name), the owner tenant of the row, the table row must repeat that identity, and the product schema and name
+    /// Guards the product-only catalog write: the object must be a product identity (reserved product source, the domain schema, a
+    /// well-formed name), the table row must repeat that identity, and the product schema and name
     /// must not be reserved system names. Anything else is refused before any write (fail closed).
     /// </summary>
-    /// <exception cref="ArgumentException">The metadata is no product object of the tenant.</exception>
-    public static void EnsureProductObject(TenantId tenant, TableMetadata metadata)
+    /// <exception cref="ArgumentException">The metadata is no product object.</exception>
+    public static void EnsureProductObject(TableMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        if (!string.Equals(metadata.OwnerTenantId, tenant.Value, StringComparison.Ordinal) ||
-            !TryParse(metadata.Identifier, tenant, out var schema, out var name) ||
+        if (!TryParse(metadata.Identifier, out var schema, out var name) ||
             !string.Equals(metadata.Identifier.Domain, Name, StringComparison.Ordinal) ||
             !string.Equals(metadata.Table.SourceName, metadata.Identifier.Domain, StringComparison.Ordinal) ||
             !string.Equals(metadata.Table.SchemaName, metadata.Identifier.Schema, StringComparison.Ordinal) ||
@@ -69,7 +68,7 @@ public static class ProductSource
             CatalogSourceNameValidator.IsReserved(null, schema, name) ||
             CatalogSourceNameValidator.IsReserved(null, schema, metadata.Identifier.TableName))
         {
-            throw new ArgumentException("The table is not a product object of the tenant.", nameof(metadata));
+            throw new ArgumentException("The table is not a product object.", nameof(metadata));
         }
     }
 }

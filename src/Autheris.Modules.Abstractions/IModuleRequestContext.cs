@@ -9,19 +9,17 @@ namespace Autheris.Modules.Abstractions;
 
 /// <summary>
 /// Host-provided request helpers for module endpoints. The host implementation forwards every member 1:1 to the
-/// helper the core endpoints use, so a module can never drift from the host's tenant, admin and problem handling.
+/// helper the core endpoints use, so a module can never drift from the host's admin and problem handling.
 /// Modules receive it by minimal-API parameter injection; it is a protected host service and cannot be replaced.
 /// </summary>
 public interface IModuleRequestContext
 {
-    /// <summary>Resolves the request tenant. Throws on a malformed tenant claim (fail closed).</summary>
-    TenantId GetRequestTenant(HttpContext context);
 
     SecurityPrincipalContext GetSecurityContext(HttpContext context);
 
     string? GetCallerIdentity(HttpContext context);
 
-    bool IsCanonicalClusterAdmin(ClaimsPrincipal? principal);
+    bool IsGatewayAdmin(ClaimsPrincipal? principal);
 
     bool IsGlobalGovernanceAdmin(ClaimsPrincipal? principal);
 
@@ -44,7 +42,7 @@ public interface IModuleRequestContext
 
     /// <summary>
     /// Binds <c>cursor</c> and <c>limit</c> of a list route (default 50, at most 200), refuses the retired paging names and a repeated or
-    /// malformed value, and verifies the cursor against the tenant, caller, route and query. Call it after the route's own gate.
+    /// malformed value, and verifies the cursor against the caller, route and query. Call it after the route's own gate.
     /// </summary>
     bool TryReadListPage(HttpContext context, string routeId, out ModuleListPage? page, out IResult? problem);
 

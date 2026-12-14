@@ -3,7 +3,6 @@ namespace Autheris.Application.Identity.Validators;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.Security;
@@ -11,8 +10,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// DT-A-11 / DT-SC-14: identity realms are explicit. An enabled authentication scheme needs a realm of the matching kind in
-/// <c>Authentication:Realms</c> (no implicit <c>*-legacy</c> realm exists), and a realm without its own tenant binding needs a
-/// configured default tenant. Messages name the scheme and the realm id, never configured values.
+/// <c>Authentication:Realms</c> (no implicit <c>*-legacy</c> realm exists). Messages name the scheme and the realm id, never configured values.
 /// </summary>
 public sealed class IdentityRealmSchemeValidator(GatewayOptions gateway) : IValidateOptions<IdentityRealmsOptions>
 {
@@ -69,21 +67,6 @@ public sealed class IdentityRealmSchemeValidator(GatewayOptions gateway) : IVali
                 failures.Add(
                     $"Authentication scheme '{scheme}' is enabled but '{IdentityRealmsOptions.SectionName}' has no realm of kind '{kind}'. " +
                     "Configure an explicit realm; implicit '*-legacy' realms no longer exist.");
-            }
-        }
-
-        if (TenantResolver.EffectiveDefaultOf(gateway.Tenancy) is null)
-        {
-            foreach (var (realmId, config) in realms.Realms)
-            {
-                var fixedBinding = config.FixedTenantId is not null;
-                var claimBinding = config.TenantClaimName is not null && config.TenantClaimMapping is not null;
-                if (!fixedBinding && !claimBinding)
-                {
-                    failures.Add(
-                        $"Identity realm '{realmId}' has neither FixedTenantId nor a tenant claim mapping and no default tenant is configured; " +
-                        "set a realm tenant binding or 'Gateway:Tenancy:DefaultTenantId'.");
-                }
             }
         }
 

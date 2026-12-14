@@ -62,7 +62,7 @@ public sealed class ArrowExportCostMeteringTests
             data.Add(new Dictionary<string, object?> { ["id"] = i });
         }
 
-        return new StubGovernedSqlExecutionService { OnBuffered = (_, _, _, _) => Task.FromResult(new GovernedSqlResult("q", ["id"], data, rows, 1)) };
+        return new StubGovernedSqlExecutionService { OnBuffered = (_, _, _) => Task.FromResult(new GovernedSqlResult("q", ["id"], data, rows, 1)) };
     }
 
     private static Task<IResult> RunAsync(HttpContext context, IServiceProvider services, IGovernedSqlExecutionService sql) =>

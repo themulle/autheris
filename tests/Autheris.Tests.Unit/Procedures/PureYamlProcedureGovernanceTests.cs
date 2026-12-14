@@ -22,7 +22,6 @@ using Xunit;
 
 public class PureYamlProcedureGovernanceTests
 {
-    private static readonly TenantId Tenant = new("tenant-pure-yaml");
 
     private static ClaimsPrincipal User(params string[] roles)
     {
@@ -212,7 +211,7 @@ public class PureYamlProcedureGovernanceTests
             resolution,
             masking, concurrencyGate: global::Autheris.Tests.Unit.TestDoubles.GrantAllReadConcurrencyGate.Instance);
 
-        var result = await executionService.ExecuteAsync("get_orders", null, User("Reader"), Tenant);
+        var result = await executionService.ExecuteAsync("get_orders", null, User("Reader"));
 
         // 1. Column governance: sensitive_note must be masked
         result.Rows.Count.ShouldBe(1);
@@ -307,7 +306,7 @@ public class PureYamlProcedureGovernanceTests
             resolution,
             masking, concurrencyGate: global::Autheris.Tests.Unit.TestDoubles.GrantAllReadConcurrencyGate.Instance);
 
-        var result = await executionService.ExecuteAsync("get_orders_clear", null, User("Reader"), Tenant);
+        var result = await executionService.ExecuteAsync("get_orders_clear", null, User("Reader"));
 
         // When user has Clear consent, note must remain cleartext
         result.Rows.Count.ShouldBe(1);
@@ -401,7 +400,7 @@ public class PureYamlProcedureGovernanceTests
             resolution,
             masking, concurrencyGate: global::Autheris.Tests.Unit.TestDoubles.GrantAllReadConcurrencyGate.Instance);
 
-        var result = await executionService.ExecuteAsync("get_orders_override", null, User("Reader"), Tenant);
+        var result = await executionService.ExecuteAsync("get_orders_override", null, User("Reader"));
 
         // ClearedResultColumn in procedure contract overrides masking to Clear
         result.Rows.Count.ShouldBe(1);

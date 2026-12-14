@@ -163,7 +163,7 @@ Authorization: Bearer <DataOwner-Token>
 }
 ```
 
-`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. `?dryRun=true` computes the result without writing, and `?scope=global` (canonical `ClusterAdmin` only) addresses the global classification instead of the tenant one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
+`codes` takes `set` (replace) or `add` / `remove`; `protection` takes `class` (`PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`), `maskCategory`, or `clear: true`. Any other member is `400`. `?dryRun=true` computes the result without writing, and `?scope=global` (`GatewayAdmin` only) addresses the global classification (scope `*`) instead of the local one. Classification codes and their mask rules are administered under `/api/v1/governance/classifications/{code}`; column-level mask overrides under `/api/v1/catalog/columns/{columnId}/mask-overrides/{code}`.
 
 ---
 
@@ -239,7 +239,7 @@ To classify existing databases containing hundreds of untagged legacy columns, A
 Autheris exposes dedicated REST endpoints designed for enterprise governance cockpits (React, Angular, Blazor) and automation pipelines (Airflow, ServiceNow, n8n):
 
 1. **Pending Proposal Inbox (`GET /api/v1/me/inbox`)**:
-   - The approval inbox of the caller lists the pending classification proposals of the caller's tenant for which the caller resolves as reviewer (Data Governance member or the data owner of the table), next to the other approval kinds.
+   - The approval inbox of the caller lists the pending classification proposals for which the caller resolves as reviewer (Data Governance member or the data owner of the table), next to the other approval kinds.
 2. **Proposal Inspection (`GET /api/v1/governance/classification/proposals/{proposalId}`)**:
    - Returns full column-level proposals, proposed masking rules, confidence levels, and automated reasoning notes. Only a reviewer of the proposal may read it.
 3. **Proposal Decision (`POST /api/v1/governance/classification/proposals/{proposalId}/decision`)**:

@@ -12,7 +12,6 @@ using Autheris.Domain.Common;
 public readonly struct VirtualFilterMemoKey : IEquatable<VirtualFilterMemoKey>
 {
     private readonly long _generation;
-    private readonly TenantId _tenant;
     private readonly Sid _userSid;
     private readonly IReadOnlySet<Sid> _groupSids;
     private readonly IReadOnlySet<string> _roles;
@@ -27,7 +26,6 @@ public readonly struct VirtualFilterMemoKey : IEquatable<VirtualFilterMemoKey>
         ArgumentNullException.ThrowIfNull(query);
 
         _generation = generation;
-        _tenant = query.Tenant;
         _userSid = query.UserSid;
         _groupSids = query.GroupSids ?? new HashSet<Sid>();
         _roles = query.Roles ?? new HashSet<string>();
@@ -38,7 +36,6 @@ public readonly struct VirtualFilterMemoKey : IEquatable<VirtualFilterMemoKey>
 
         var hc = new HashCode();
         hc.Add(_generation);
-        hc.Add(_tenant);
         hc.Add(_userSid);
         hc.Add(_tableId);
         hc.Add((int)_dialect);
@@ -78,7 +75,6 @@ public readonly struct VirtualFilterMemoKey : IEquatable<VirtualFilterMemoKey>
             _generation != other._generation ||
             _dialect != other._dialect ||
             _objectKind != other._objectKind ||
-            !_tenant.Equals(other._tenant) ||
             !_userSid.Equals(other._userSid) ||
             !_tableId.Equals(other._tableId))
         {

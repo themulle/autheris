@@ -42,26 +42,4 @@ public sealed class SecurityReviewRecheck3Tests
         masked.ShouldBe("***-**-$1");
         masked.ShouldNotContain("6789");
     }
-
-    // ---------- E-8: tenant-scoped token revocation ----------
-
-    private static ClaimsPrincipal Principal(string sid, string tenant, params string[] roles)
-    {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("sub", sid), new("tenant_id", tenant) };
-        foreach (var role in roles)
-        {
-            claims.Add(new Claim(ClaimTypes.Role, role));
-        }
-
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
-    }
-
-    [Fact]
-    public void E8_TenantScopedKey_OnlyMatchesTokensOfThatTenant()
-    {
-        string key = TokenRevocationKeys.TenantScoped(new TenantId("tenant-a"), "S-1-5-21-VICTIM");
-
-        TokenRevocationKeys.GetLookupKeys(Principal("S-1-5-21-VICTIM", "tenant-a")).ShouldContain(key);
-        TokenRevocationKeys.GetLookupKeys(Principal("S-1-5-21-VICTIM", "tenant-b")).ShouldNotContain(key);
-    }
 }

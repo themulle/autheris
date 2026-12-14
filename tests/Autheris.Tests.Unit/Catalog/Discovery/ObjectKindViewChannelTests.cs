@@ -59,7 +59,7 @@ public sealed class ObjectKindViewChannelTests
         repo.Tables.Add(ViewOf("t_orders", DiscoveryObjectKind.Table));
         var pdp = Pdp();
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var page = await service.ListAsync(new DiscoveryQuery(Surface: DiscoverySurface.Rest), caller);
 
@@ -82,7 +82,7 @@ public sealed class ObjectKindViewChannelTests
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(ViewOf("v_orders", DiscoveryObjectKind.View));
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: Pdp());
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var fetched = await service.GetAsync(new TableIdentifier("sales", "dbo", "v_orders"), caller);
         fetched.ShouldNotBeNull();
@@ -100,7 +100,7 @@ public sealed class ObjectKindViewChannelTests
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(ViewOf("v_orders", DiscoveryObjectKind.View));
         repo.Tables.Add(ViewOf("t_orders", DiscoveryObjectKind.Table));
-        var caller = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var caller = DiscoveryTestBuilder.User("S-USER");
 
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, pdp: Pdp());
         var viaDiscovery = new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), new NoopExecutionService(), discoveryService: discovery);
@@ -171,7 +171,7 @@ public sealed class ObjectKindViewChannelTests
                 TableAccessDecision.Allowed(r.Object.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
                 mv));
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp);
-        var callerUser = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var callerUser = DiscoveryTestBuilder.User("S-USER");
         var caller = DiscoveryTestBuilder.Caller(callerUser);
 
         var restObj = await discovery.GetAsync(mv.Identifier, caller);

@@ -117,8 +117,8 @@ WHEN NOT MATCHED THEN INSERT
 VALUES
     (@scope, @code, @mask_function, @params_json, @key_ref, @catalog_text, @version, @updated_by, @updated_at);";
 
-        // Issue #1043: classifications / mask overrides of a set of columns (one column = the former per-column read). @scope is the tenant,
-        // or '*' for the global rows only; the caller appends BindIdInClause placeholders and SelectColumnBatchSuffix.
+        // Issue #1043: classifications / mask overrides of a set of columns (one column = the former per-column read). @scope is the local
+        // scope, or '*' for the global rows only; the caller appends BindIdInClause placeholders and SelectColumnBatchSuffix.
         public const string SelectColumnClassificationsBatchPrefix = "SELECT scope, table_column_id, code, source, assigned_by, assigned_at FROM COLUMN_CLASSIFICATIONS WHERE (scope = '*' OR scope = @scope) AND table_column_id IN (";
         public const string SelectColumnMaskOverridesBatchPrefix = "SELECT id, scope, table_column_id, code, mask_function, params_json, key_ref, catalog_text, updated_by, updated_at FROM COLUMN_MASK_OVERRIDES WHERE (scope = '*' OR scope = @scope) AND table_column_id IN (";
         public const string SelectColumnBatchSuffix = ") ORDER BY table_column_id ASC, code ASC, scope ASC";
@@ -185,8 +185,8 @@ WHERE scope = @scope AND table_column_id = @table_column_id AND code = @code";
         public const string DeleteColumnMaskOverrideAllSql = @"DELETE FROM COLUMN_MASK_OVERRIDES
 WHERE scope = @scope AND table_column_id = @table_column_id AND code IS NULL";
 
-        // A classification code is in use while a column classification names it. The global scope ('*') counts the rows of every
-        // tenant; a tenant scope counts the global rows and that tenant's rows. Mask categories are checked by the protection store.
+        // A classification code is in use while a column classification names it. The global scope ('*') counts every row; the
+        // local scope counts the global and the local rows. Mask categories are checked by the protection store.
         public const string CountClassificationReferencesGlobalSql = "SELECT COUNT(*) FROM COLUMN_CLASSIFICATIONS WHERE code = @code";
 
         public const string CountClassificationReferencesScopedSql = "SELECT COUNT(*) FROM COLUMN_CLASSIFICATIONS WHERE code = @code AND (scope = '*' OR scope = @scope)";
@@ -196,14 +196,14 @@ FROM TABLE_COLUMNS c
 JOIN TABLES t ON c.table_id = t.id
 WHERE c.id = @table_column_id";
 
-        public static string? ValidateOptionalTenantFilter(string? tenantScope)
+        public static string? ValidateOptionalScopeFilter(string? scope)
         {
-            if (tenantScope is null || ClassificationScopes.IsGlobal(tenantScope))
+            if (scope is null || ClassificationScopes.IsGlobal(scope))
             {
                 return null;
             }
 
-            return new TenantId(tenantScope).Value;
+            return ClassificationScopes.ValidateScope(scope, allowGlobal: false);
         }
 
         public static void ValidateClassificationCodeArg(string code, string paramName)

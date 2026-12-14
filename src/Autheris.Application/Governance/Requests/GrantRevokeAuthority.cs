@@ -54,18 +54,7 @@ public sealed class GrantRevokeAuthority(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(grant);
-        if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid)
-        {
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(grant.TenantId.Value) || TenantId.IsReserved(grant.TenantId))
-        {
-            return null;
-        }
-
-        // The caller must act in the tenant of the grant; a grant of another tenant is the same as a missing one.
-        if (!string.Equals(caller.ResolvedTenant?.Value, grant.TenantId.Value, StringComparison.OrdinalIgnoreCase))
+        if (caller is null || !caller.IsAuthenticated)
         {
             return null;
         }
@@ -82,7 +71,7 @@ public sealed class GrantRevokeAuthority(
                 return null;
             }
 
-            if (_capabilities.IsGovernance(caller.Principal, grant.TenantId))
+            if (_capabilities.IsGovernance(caller.Principal))
             {
                 return GrantRevokeCapacity.Governance;
             }
@@ -96,7 +85,6 @@ public sealed class GrantRevokeAuthority(
 
             var kind = grant.GrantKind == PermissionGrantKind.Unmask ? ConsentRequestKind.Unmask : ConsentRequestKind.Data;
             var set = await _approverResolver.ResolveAsync(
-                grant.TenantId,
                 kind,
                 PermissionTarget.ForTable(grant.TableIdentifier),
                 grant.GranteeSid ?? default,
@@ -121,7 +109,7 @@ public sealed class GrantRevokeAuthority(
     }
 
     /// <summary>
-    /// Verifies the revocation and returns the repository authority bound to the grant's tenant together with the capacity
+    /// Verifies the revocation and returns the repository authority together with the capacity
     /// to audit; <see langword="null"/> when the caller may not revoke the grant.
     /// </summary>
     public async ValueTask<VerifiedGrantRevocation?> AuthorizeAsync(
@@ -131,13 +119,13 @@ public sealed class GrantRevokeAuthority(
     {
         var capacity = await EvaluateAsync(caller, grant, ct).ConfigureAwait(false);
         return capacity is { } verified
-            ? new VerifiedGrantRevocation(verified, ConsentRevocationAuthority.ForVerifiedRevocation(grant.TenantId, verified.ToString()))
+            ? new VerifiedGrantRevocation(verified, ConsentRevocationAuthority.ForVerifiedRevocation(verified.ToString()))
             : null;
     }
 
     /// <summary>
     /// A catalog visibility grant may be revoked by an owner group member of its container, Data Governance
-    /// or IT. The caller must act in the grant's tenant; unknown or degraded state denies.
+    /// or IT. Unknown or degraded state denies.
     /// </summary>
     public async ValueTask<GrantRevokeCapacity?> EvaluateCatalogAsync(
         SecurityPrincipalContext? caller,
@@ -145,24 +133,21 @@ public sealed class GrantRevokeAuthority(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(grant);
-        if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid ||
+        if (caller is null || !caller.IsAuthenticated ||
             HasDegradedGroupOrRoleResolution(caller) ||
-            string.IsNullOrWhiteSpace(grant.TenantId.Value) || TenantId.IsReserved(grant.TenantId) ||
-            grant.ContainerId == Guid.Empty ||
-            !string.Equals(caller.ResolvedTenant?.Value, grant.TenantId.Value, StringComparison.OrdinalIgnoreCase))
+            grant.ContainerId == Guid.Empty)
         {
             return null;
         }
 
         try
         {
-            if (_capabilities.IsGovernance(caller.Principal, grant.TenantId))
+            if (_capabilities.IsGovernance(caller.Principal))
             {
                 return GrantRevokeCapacity.Governance;
             }
 
             var set = await _approverResolver.ResolveAsync(
-                grant.TenantId,
                 ConsentRequestKind.Catalog,
                 PermissionTarget.ForContainer(grant.ContainerKind, grant.ContainerId),
                 grant.GranteeSid,
@@ -187,32 +172,29 @@ public sealed class GrantRevokeAuthority(
 
     /// <summary>
     /// Evaluates revocation authority for a profile assignment: the grantee (user or SP), Data Governance (excluding plain
-    /// ClusterAdmin/ItAdmin), or a ContainerOwner who owns every target in the assignment. Degraded resolution fails closed.
+    /// GatewayAdmin/ItAdmin), or a ContainerOwner who owns every target in the assignment. Degraded resolution fails closed.
     /// </summary>
     public async ValueTask<GrantRevokeCapacity?> EvaluateProfileAssignmentAsync(
         SecurityPrincipalContext? caller,
-        TenantId tenant,
         ConsentRequest? request,
         IReadOnlyList<Consent> grants,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(grants);
-        if (caller is null || !caller.IsAuthenticated || caller.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) ||
-            !string.Equals(caller.ResolvedTenant?.Value, tenant.Value, StringComparison.OrdinalIgnoreCase))
+        if (caller is null || !caller.IsAuthenticated)
         {
             return null;
         }
 
-        if (grants.Count > 0 && grants.All(g => g.TenantId == tenant && IsGrantee(caller, g))) return GrantRevokeCapacity.Grantee;
-        if (grants.Count == 0 && request is not null && request.TenantId == tenant &&
+        if (grants.Count > 0 && grants.All(g => IsGrantee(caller, g))) return GrantRevokeCapacity.Grantee;
+        if (grants.Count == 0 && request is not null &&
             MatchesSubject(caller, request.RequestedGranteeType, new Sid(request.RequestedGranteeRef))) return GrantRevokeCapacity.Grantee;
         if (HasDegradedGroupOrRoleResolution(caller)) return null;
 
         try
         {
-            if (_capabilities.IsGovernance(caller.Principal, tenant)) return GrantRevokeCapacity.Governance;
-            if (grants.Count == 0 || grants.Any(g => g.TenantId != tenant)) return null;
+            if (_capabilities.IsGovernance(caller.Principal)) return GrantRevokeCapacity.Governance;
+            if (grants.Count == 0) return null;
 
             var callerIds = SeparationOfDutiesService.CollectSubjectIdentifiers(caller.Principal, caller.UserSid.Value);
             var tableKinds = new Dictionary<TableIdentifier, ConsentRequestKind>();
@@ -229,10 +211,10 @@ public sealed class GrantRevokeAuthority(
                     ? ConsentRequestKind.Unmask : ConsentRequestKind.Data);
             }
 
-            var cache = new ApproverResolutionCache(tenant);
+            var cache = new ApproverResolutionCache();
             foreach (var (table, kind) in tableKinds)
             {
-                var set = await _approverResolver.ResolveAsync(tenant, kind, PermissionTarget.ForTable(table), default, string.Empty, cache, ct).ConfigureAwait(false);
+                var set = await _approverResolver.ResolveAsync(kind, PermissionTarget.ForTable(table), default, string.Empty, cache, ct).ConfigureAwait(false);
                 if (await _approverEligibility.EvaluateAsync(caller, set, ct).ConfigureAwait(false) != ApproverCapacity.DataOwner) return null;
             }
 

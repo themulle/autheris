@@ -22,7 +22,7 @@ public sealed class DeclarativeConsentScopeEntryValidationTests
     private const string Marker = "Report.Read-MARKER-806";
 
     private static ClaimsPrincipal Admin() => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
 
     private static ITableMetadataRepository Tables()
     {

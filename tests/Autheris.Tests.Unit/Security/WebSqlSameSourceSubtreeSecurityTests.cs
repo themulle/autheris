@@ -37,7 +37,6 @@ using Xunit;
 public sealed class WebSqlSameSourceSubtreeSecurityTests
 {
     private static readonly FastSqlEngine Engine = new();
-    private const string Tenant = "tenant-sec-123";
 
     private static TableMetadata CreateTable(
         string domain,
@@ -77,9 +76,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
     private static ClaimsPrincipal CreateUser() =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-SEC-123"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-SEC-123")            ],
             "TestAuth"));
 
     private static FederationBudget CreateBudget(int maxRows = 1000) =>
@@ -125,7 +122,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         };
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         var pgStaging = plan.StagingRequests.Single(r => r.StagingName == "s0");
         pgStaging.Subtree.ShouldNotBeNull();
@@ -181,7 +178,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         };
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         // The masked member is not pushed down: it is staged on its own with its own decision and masking.
         plan.StagingRequests.Where(r => r.Subtree != null)
@@ -231,7 +228,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         var planner = new CrossSourcePlanner(Engine);
 
         var ex = Should.Throw<WebSqlPolicyException>(() =>
-            planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant));
+            planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User));
 
         ex.Message.ShouldContain("ssn");
         ex.Message.ShouldContain("protected by");
@@ -303,7 +300,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
 
@@ -331,7 +328,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             NullLogger<FederatedStagingService>.Instance);
 
         var budget = CreateBudget(maxRows: 100);
-        var staged = await stagingService.StageAsync([subtreeRequest], CreateUser(), new TenantId(Tenant), budget);
+        var staged = await stagingService.StageAsync([subtreeRequest], CreateUser(), budget);
 
         staged.Count.ShouldBe(1);
         staged[0].GovernedRows.Count.ShouldBe(5);
@@ -352,7 +349,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         registry.RegisterConnector("pg", overflowConnector);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
-            await stagingService.StageAsync([subtreeRequest], CreateUser(), new TenantId(Tenant), budget));
+            await stagingService.StageAsync([subtreeRequest], CreateUser(), budget));
 
         ex.ErrorCode.ShouldBe("ROW_LIMIT_EXCEEDED");
     }
@@ -385,7 +382,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
         var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
 
         var connector = new StubAutherisConnector(
@@ -404,7 +401,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }),
             NullLogger<FederatedStagingService>.Instance);
 
-        await stagingService.StageAsync([subtreeRequest], CreateUser(), new TenantId(Tenant), CreateBudget());
+        await stagingService.StageAsync([subtreeRequest], CreateUser(), CreateBudget());
 
         var auditEntries = auditRepo.Entries;
 
@@ -471,7 +468,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
 
         var ex = Should.Throw<FunctionNotPermittedException>(() =>
             SubtreeCompiler.Compile(badSubtree, decisions, new CrossSourceOptions { Enabled = true }, Engine,
-                Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant));
+                Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User));
 
         ex.Message.ShouldContain("getdate");
         ex.Message.ShouldContain("not permitted");
@@ -506,7 +503,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var planner = new CrossSourcePlanner(Engine);
-        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+        var plan = planner.Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true }, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
         var subtree = subtreeRequest.Subtree!;
@@ -545,7 +542,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
             t => t.Metadata.Identifier,
             t => TableAccessDecision.Allowed(t.Metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var plan = new CrossSourcePlanner(Engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true },
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
         var subtreeRequest = plan.StagingRequests.Single(r => r.Subtree != null);
 
         ConnectorSessionContext? captured = null;
@@ -558,7 +555,7 @@ public sealed class WebSqlSameSourceSubtreeSecurityTests
         var stagingService = new FederatedStagingService(registry, StubColumnMaskingProvider.Null, new InMemoryAuditLogRepository(),
             Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms"] } }), NullLogger<FederatedStagingService>.Instance);
 
-        await stagingService.StageAsync([subtreeRequest], CreateUser(), new TenantId(Tenant), CreateBudget(maxRows: 100));
+        await stagingService.StageAsync([subtreeRequest], CreateUser(), CreateBudget(maxRows: 100));
 
         captured.ShouldNotBeNull();
         Autheris.Application.DataSources.Connectors.ConnectorSecurityPolicyEvaluator.EnforceSecurityPolicy(captured!, subtreeRequest.Subtree!.SyntheticMetadata);

@@ -14,8 +14,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Collection(SerialIntegrationCollection.Name)]
 public sealed class ConsentReplaceRepositoryTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
 
     // Field initializers run in order: the repository reads with these test-owned limits (no limits unless a test sets them).
@@ -53,15 +51,15 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private Consent GroupConsent(string group, TenantId tenant, int fromDays = -1, int toDays = 30) => new()
+    private Consent GroupConsent(string group, int fromDays = -1, int toDays = 30) => new()
     {
-        TableId = _tableId, TableIdentifier = _table, TenantId = tenant, GranteeType = GranteeType.Group, GranteeSid = new Sid(group), Effect = ConsentEffect.Deny,
+        TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.Group, GranteeSid = new Sid(group), Effect = ConsentEffect.Deny,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(fromDays), ValidTo = DateTimeOffset.UtcNow.AddDays(toDays), CreatedBySid = Admin
     };
 
     private Consent UserConsent(string sid, ConsentEffect effect = ConsentEffect.Allow, int fromDays = -1, double toDays = 30) => new()
     {
-        TableId = _tableId, TableIdentifier = _table, TenantId = TenantA, GranteeType = GranteeType.User, GranteeSid = new Sid(sid), Effect = effect,
+        TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid(sid), Effect = effect,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(fromDays), ValidTo = DateTimeOffset.UtcNow.AddDays(toDays), CreatedBySid = Admin
     };
 
@@ -75,7 +73,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
 
         await _repo.ReplaceConsentsAsync([old.Id], [replacement, UserConsent("S-1-5-21-Bob")], Admin, "manifest apply", AdminAuth());
 
-        var active = await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice"), new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow, TenantA);
+        var active = await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice"), new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow);
         active.Select(c => c.Id).ShouldNotContain(old.Id);
         active.Count.ShouldBe(2);
         (await _repo.GetConsentByIdAsync(old.Id))!.IsRevoked.ShouldBeTrue();
@@ -87,7 +85,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
     {
         await EnsureTableAsync();
         var svc = new Autheris.Application.Governance.Services.DeclarativeConsentApplyService(_repo, _repo, _repo);
-        var caller = ManifestAdmin(Admin.Value, TenantA.Value);
+        var caller = ManifestAdmin(Admin.Value);
         var policy = new DeclarativeConsentPolicy(_table.Domain, _table.Schema, _table.TableName, "Group", "S-1-5-21-MANIFEST-GROUP", "Allow", Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30));
         var epochBefore = await _repo.GetTableEpochAsync(_table);
 
@@ -104,7 +102,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         third.Revoked.ShouldBe(1);
         epochAfterFirst.ShouldBe(epochBefore + 1);
         (await _repo.GetTableEpochAsync(_table)).ShouldBe(epochAfterFirst + 1);
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-MANIFEST-GROUP")], _table, DateTimeOffset.UtcNow, TenantA)).Count(c => c.GranteeType == GranteeType.Group).ShouldBe(1);
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-MANIFEST-GROUP")], _table, DateTimeOffset.UtcNow)).Count(c => c.GranteeType == GranteeType.Group).ShouldBe(1);
     }
 
     [Fact]
@@ -113,7 +111,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         // Issue #806: a base rule plus a scope rule on the same column and two row filters on one column, read back from the database.
         await EnsureTableAsync();
         var svc = new Autheris.Application.Governance.Services.DeclarativeConsentApplyService(_repo, _repo, _repo);
-        var caller = ManifestAdmin(Admin.Value, TenantA.Value);
+        var caller = ManifestAdmin(Admin.Value);
         var grantee = new Sid("S-1-5-21-MANIFEST-GROUP-806");
         var policy = new DeclarativeConsentPolicy(
             _table.Domain, _table.Schema, _table.TableName, "Group", grantee.Value, "Allow",
@@ -122,7 +120,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
             Description: "integration test grant", ValidUntil: DateTimeOffset.UtcNow.AddDays(30));
 
         var first = await svc.ApplyManifestAsync(caller, new DeclarativeConsentManifest("1", [policy]));
-        var stored = (await _repo.GetActiveConsentsForSubjectsAsync([grantee], _table, DateTimeOffset.UtcNow, TenantA)).Single(c => c.GranteeType == GranteeType.Group);
+        var stored = (await _repo.GetActiveConsentsForSubjectsAsync([grantee], _table, DateTimeOffset.UtcNow)).Single(c => c.GranteeType == GranteeType.Group);
         var epochAfterFirst = await _repo.GetTableEpochAsync(_table);
         var second = await svc.ApplyManifestAsync(caller, new DeclarativeConsentManifest("1", [policy]));
 
@@ -132,21 +130,19 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         second.Revoked.ShouldBe(0);
         second.Updated.ShouldBe(0);
         (await _repo.GetTableEpochAsync(_table)).ShouldBe(epochAfterFirst);
-        var active = (await _repo.GetActiveConsentsForSubjectsAsync([grantee], _table, DateTimeOffset.UtcNow, TenantA)).Where(c => c.GranteeType == GranteeType.Group).ToList();
+        var active = (await _repo.GetActiveConsentsForSubjectsAsync([grantee], _table, DateTimeOffset.UtcNow)).Where(c => c.GranteeType == GranteeType.Group).ToList();
         active.Select(c => c.Id).ShouldBe([stored.Id]);
         active[0].ColumnRules.Count.ShouldBe(2);
         active[0].RowFilters.Count.ShouldBe(2);
     }
 
     private static Autheris.Domain.Security.ConsentRevocationAuthority AdminAuth() =>
-        Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(ManifestAdmin(Admin.Value, TenantA.Value));
+        Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(ManifestAdmin(Admin.Value));
 
-    private static System.Security.Claims.ClaimsPrincipal ManifestAdmin(string sid, string tenant) => new(new System.Security.Claims.ClaimsIdentity(
+    private static System.Security.Claims.ClaimsPrincipal ManifestAdmin(string sid) => new(new System.Security.Claims.ClaimsIdentity(
     [
         new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid),
-        new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-        new System.Security.Claims.Claim("tenant_id", tenant)
-    ], "test"));
+        new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")    ], "test"));
 
     [Fact]
     public async Task Replace_FaultAfterTheRevocation_LeavesNothingChanged()
@@ -157,7 +153,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         var duplicateId = new Consent
         {
             Id = old.Id, // primary key violation after the revoke step
-            TableId = _tableId, TableIdentifier = _table, TenantId = TenantA, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Bob"),
+            TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Bob"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(5), CreatedBySid = Admin
         };
 
@@ -165,7 +161,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
 
         (await _repo.GetConsentByIdAsync(old.Id))!.IsRevoked.ShouldBeFalse();
         (await _repo.GetTableEpochAsync(_table)).ShouldBe(epochBefore);
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow, TenantA)).ShouldBeEmpty();
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -177,14 +173,12 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         var strangerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-STRANGER"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-STRANGER")            ], "test")));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() =>
             _repo.ReplaceConsentsAsync([old.Id], [UserConsent("S-1-5-21-Bob")], new Sid("S-1-5-21-STRANGER"), "x", strangerAuth));
 
         (await _repo.GetConsentByIdAsync(old.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow, TenantA)).ShouldBeEmpty();
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -195,7 +189,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         await Should.ThrowAsync<KeyNotFoundException>(() =>
             _repo.ReplaceConsentsAsync([Guid.NewGuid()], [UserConsent("S-1-5-21-Bob")], Admin, "x", AdminAuth()));
 
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow, TenantA)).ShouldBeEmpty();
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Bob")], _table, DateTimeOffset.UtcNow)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -223,7 +217,7 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
             var deny = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", ConsentEffect.Deny, -400, 365 * 50));
             var allow = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", ConsentEffect.Allow, -400, 365 * 50));
 
-            var active = await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, now, TenantA);
+            var active = await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, now);
 
             active.ShouldContain(c => c.Id == deny.Id);
             active.ShouldNotContain(c => c.Id == allow.Id);
@@ -233,8 +227,9 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
             _grantLimits.Inner = Autheris.Domain.Model.IndividualGrantLimits.Unbounded;
         }
     }
+
     [Fact]
-    public async Task SEC_SC_16_ConsentPage_WalksTheTenantOnceByKeyset_AndNeverCrossesTenants()
+    public async Task SEC_SC_16_ConsentPage_WalksTheTableOnceByKeyset_WithoutDuplicatesOrGaps()
     {
         await EnsureTableAsync();
         var created = new List<Consent>();
@@ -243,17 +238,16 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
             created.Add(await _repo.CreateConsentAsync(UserConsent("S-1-5-21-U" + i)));
         }
 
-        created.Add(await _repo.CreateConsentAsync(GroupConsent("Analyst", TenantA)));
-        await _repo.CreateConsentAsync(GroupConsent("Analyst", TenantB));
+        created.Add(await _repo.CreateConsentAsync(GroupConsent("Analyst")));
+        created.Add(await _repo.CreateConsentAsync(GroupConsent("Auditor")));
 
         var seen = new List<Guid>();
         Guid? after = null;
         var pages = 0;
         do
         {
-            var page = await _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(TenantA, AfterId: after, PageSize: 3));
+            var page = await _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: _table, AfterId: after, PageSize: 3));
             page.Items.Count.ShouldBeLessThanOrEqualTo(3);
-            page.Items.ShouldAllBe(c => c.TenantId == TenantA);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
             pages++;
@@ -270,29 +264,18 @@ public sealed class ConsentReplaceRepositoryTests : IDisposable
         await EnsureTableAsync();
         var alice = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
         await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Bob"));
-        var role = await _repo.CreateConsentAsync(GroupConsent("Analyst", TenantA));
+        var role = await _repo.CreateConsentAsync(GroupConsent("Analyst"));
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice")            ], "test")));
         await _repo.RevokeConsentAsync(alice.Id, new Sid("S-1-5-21-Alice"), "self", aliceAuth);
-        var tenant = new Autheris.Application.Governance.Paging.ConsentPageQuery(TenantA, Table: _table);
+        var onTable = new Autheris.Application.Governance.Paging.ConsentPageQuery(Table: _table);
 
-        (await _repo.GetConsentPageAsync(tenant with { GranteeType = GranteeType.Group })).Items.Select(c => c.Id).ShouldBe([role.Id]);
-        (await _repo.GetConsentPageAsync(tenant with { Grantee = "s-1-5-21-alice" })).Items.ShouldBeEmpty();
-        (await _repo.GetConsentPageAsync(tenant with { Grantee = "s-1-5-21-alice", IncludeInactive = true })).Items.Single().RenewalCount.ShouldBe(0);
-        (await _repo.GetConsentPageAsync(tenant with { Grantee = "ANALYST" })).Items.Single().Id.ShouldBe(role.Id);
-        (await _repo.GetConsentPageAsync(tenant with { Table = new TableIdentifier("x", "y", "z") })).Items.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task SEC_SC_16_ConsentPage_WithoutTenant_FailsClosed()
-    {
-        await EnsureTableAsync();
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            _repo.GetConsentPageAsync(new Autheris.Application.Governance.Paging.ConsentPageQuery(default)));
+        (await _repo.GetConsentPageAsync(onTable with { GranteeType = GranteeType.Group })).Items.Select(c => c.Id).ShouldBe([role.Id]);
+        (await _repo.GetConsentPageAsync(onTable with { Grantee = "s-1-5-21-alice" })).Items.ShouldBeEmpty();
+        (await _repo.GetConsentPageAsync(onTable with { Grantee = "s-1-5-21-alice", IncludeInactive = true })).Items.Single().RenewalCount.ShouldBe(0);
+        (await _repo.GetConsentPageAsync(onTable with { Grantee = "ANALYST" })).Items.Single().Id.ShouldBe(role.Id);
+        (await _repo.GetConsentPageAsync(onTable with { Table = new TableIdentifier("x", "y", "z") })).Items.ShouldBeEmpty();
     }
 }

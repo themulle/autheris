@@ -47,7 +47,6 @@ public sealed class ProfileGrantMaterializer(
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(req);
         ArgumentNullException.ThrowIfNull(context);
-        StoredTenant.RequireWritable(req.TenantId);
 
         var itemsToMaterialize = ResolveApprovedItems(req, context, itemRows, externalApproverSids, approvedItemNos);
         if (itemsToMaterialize.Count == 0)
@@ -106,7 +105,6 @@ public sealed class ProfileGrantMaterializer(
                 ProfileItemNo = item.ItemNo,
                 ConsentRequestId = req.Id,
                 Effect = ConsentEffect.Allow,
-                TenantId = req.TenantId,
                 GranteeType = req.RequestedGranteeType,
                 GranteeSid = new Sid(req.RequestedGranteeRef),
                 CreatedBySid = actorSid,
@@ -143,7 +141,6 @@ public sealed class ProfileGrantMaterializer(
             });
 
             var input = new GrantRecordInput(
-                req.TenantId.Value,
                 scopeJson,
                 req.RequesterSid.Value,
                 decisionJson,
@@ -161,11 +158,10 @@ public sealed class ProfileGrantMaterializer(
             var record = await _grantWriter.InsertAndGrantAsync(transaction, consent, input, ct).ConfigureAwait(false);
 
             // A pattern consent has no table: the store advances the catalog version instead of a table epoch (issue #1044).
-            await _store.IncrementTableEpochInTransactionAsync(transaction, req.TenantId, consent.TableIdentifier, ct).ConfigureAwait(false);
+            await _store.IncrementTableEpochInTransactionAsync(transaction, consent.TableIdentifier, ct).ConfigureAwait(false);
 
             await _store.RecordAuditInTransactionAsync(transaction, new AuditLogEntry
             {
-                TenantId = req.TenantId,
                 OccurredAt = decidedAt,
                 EventType = AuditEventTypes.ConsentGranted,
                 ActorSid = actorSid,
@@ -197,7 +193,6 @@ public sealed class ProfileGrantMaterializer(
                 ProfileItemNo = consent.ProfileItemNo,
                 ConsentRequestId = consent.ConsentRequestId,
                 Effect = consent.Effect,
-                TenantId = consent.TenantId,
                 GranteeType = consent.GranteeType,
                 GranteeSid = consent.GranteeSid,
                 CreatedBySid = consent.CreatedBySid,
@@ -228,7 +223,6 @@ public sealed class ProfileGrantMaterializer(
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(existingPatternConsent);
-        StoredTenant.RequireWritable(existingPatternConsent.TenantId);
 
         var distinctNew = (newApprovingOwners ?? [])
             .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -259,7 +253,6 @@ public sealed class ProfileGrantMaterializer(
             ProfileItemNo = existingPatternConsent.ProfileItemNo,
             ConsentRequestId = existingPatternConsent.ConsentRequestId,
             Effect = existingPatternConsent.Effect,
-            TenantId = existingPatternConsent.TenantId,
             GranteeType = existingPatternConsent.GranteeType,
             GranteeSid = existingPatternConsent.GranteeSid,
             CreatedBySid = decidedBy,
@@ -277,7 +270,6 @@ public sealed class ProfileGrantMaterializer(
 
         var objectId = existingPatternConsent.ObjectPattern ?? existingPatternConsent.TableIdentifier.ToString();
         var input = new GrantRecordInput(
-            existingPatternConsent.TenantId.Value,
             JsonSerializer.Serialize(new
             {
                 profileAssignmentId = existingPatternConsent.ProfileAssignmentId,
@@ -307,7 +299,6 @@ public sealed class ProfileGrantMaterializer(
         var record = await _grantWriter.GrantAsync(transaction, updated, input, ct).ConfigureAwait(false);
         await _store.RecordAuditInTransactionAsync(transaction, new AuditLogEntry
         {
-            TenantId = existingPatternConsent.TenantId,
             OccurredAt = decidedAt,
             EventType = AuditEventTypes.ConsentGranted,
             ActorSid = decidedBy,
@@ -328,13 +319,11 @@ public sealed class ProfileGrantMaterializer(
     }
 
     public async Task<int> RevokeAssignmentAsync(
-        TenantId tenantId,
         Guid profileAssignmentId,
         Sid actorSid,
         string reason,
         CancellationToken ct = default)
     {
-        StoredTenant.RequireWritable(tenantId);
 
         var now = _time.GetUtcNow();
         var normalizedReason = string.IsNullOrWhiteSpace(reason) ? "PROFILE_ASSIGNMENT_REVOKED" : reason.Trim();
@@ -345,17 +334,17 @@ public sealed class ProfileGrantMaterializer(
         await using var tx = await _store.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            var activeConsents = await _store.GetConsentsByProfileAssignmentAsync(tx.Transaction, tenantId, profileAssignmentId, ct)
+            var activeConsents = await _store.GetConsentsByProfileAssignmentAsync(tx.Transaction, profileAssignmentId, ct)
                 .ConfigureAwait(false);
             foreach (var consent in activeConsents)
             {
-                if (consent.IsRevoked || consent.TenantId != tenantId)
+                if (consent.IsRevoked)
                 {
                     continue;
                 }
 
                 // A consent revoked concurrently no longer matches the conditional update: no ledger, epoch, audit or event for it.
-                if (!await _store.MarkConsentRevokedInTransactionAsync(tx.Transaction, tenantId, consent.Id, actorSid, normalizedReason, now, ct)
+                if (!await _store.MarkConsentRevokedInTransactionAsync(tx.Transaction, consent.Id, actorSid, normalizedReason, now, ct)
                         .ConfigureAwait(false))
                 {
                     continue;
@@ -363,7 +352,6 @@ public sealed class ProfileGrantMaterializer(
 
                 var objectId = consent.IsPatternGrant ? consent.ObjectPattern! : consent.TableIdentifier.ToString();
                 var revokeInput = new GrantRecordInput(
-                    tenantId.Value,
                     "{}",
                     actorSid.Value,
                     JsonSerializer.Serialize(new { Action = "ProfileAssignmentRevoke", ProfileAssignmentId = profileAssignmentId, Reason = normalizedReason }),
@@ -380,12 +368,11 @@ public sealed class ProfileGrantMaterializer(
 
                 await _grantWriter.RevokeAsync(tx.Transaction, consent, revokeInput, ct).ConfigureAwait(false);
                 // Pattern consents included: the store advances the catalog version for them (issue #1044).
-                await _store.IncrementTableEpochInTransactionAsync(tx.Transaction, tenantId, consent.TableIdentifier, ct).ConfigureAwait(false);
+                await _store.IncrementTableEpochInTransactionAsync(tx.Transaction, consent.TableIdentifier, ct).ConfigureAwait(false);
                 invalidatedTables.Add(consent.TableIdentifier);
 
                 await _store.RecordAuditInTransactionAsync(tx.Transaction, new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     OccurredAt = now,
                     EventType = AuditEventTypes.ConsentRevoked,
                     ActorSid = actorSid,
@@ -408,7 +395,7 @@ public sealed class ProfileGrantMaterializer(
             // The event lock is the last lock of the transaction; a failed append rolls everything back.
             if (revokedGrants.Count > 0)
             {
-                await _store.AppendGrantRevokedEventsInTransactionAsync(tx.Transaction, tenantId, revokedGrants, now, ct).ConfigureAwait(false);
+                await _store.AppendGrantRevokedEventsInTransactionAsync(tx.Transaction, revokedGrants, now, ct).ConfigureAwait(false);
             }
 
             await tx.CommitAsync(ct).ConfigureAwait(false);

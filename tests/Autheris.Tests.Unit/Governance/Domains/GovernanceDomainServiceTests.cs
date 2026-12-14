@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Governance.Domains;
 [Trait("Category", "Security")]
 public sealed class GovernanceDomainServiceTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovSid = new("S-1-5-21-1001-2002-3003-10");
     private static readonly Sid OwnerSid = new("S-1-5-21-1001-2002-3003-20");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-2002-3003-512");
@@ -31,11 +30,10 @@ public sealed class GovernanceDomainServiceTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groups ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -59,17 +57,17 @@ public sealed class GovernanceDomainServiceTests
         var (service, domains, _) = Build();
         var gov = MakeCaller(GovSid, "GovernanceAdmin");
         var domainId = Guid.NewGuid();
-        var existing = new GovernanceDomain(domainId, TenantA, "Finance", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0);
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>()).Returns(existing);
+        var existing = new GovernanceDomain(domainId, "Finance", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0);
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>()).Returns(existing);
 
-        var badSid = await service.AssignOwnerGroupAsync(gov, TenantA, domainId, "not-a-sid");
+        var badSid = await service.AssignOwnerGroupAsync(gov, domainId, "not-a-sid");
         badSid.Status.ShouldBe(DomainServiceStatus.Invalid);
         badSid.ErrorCode.ShouldBe("INVALID_OWNER_GROUP_SID");
 
-        var emailSid = await service.AssignOwnerGroupAsync(gov, TenantA, domainId, "owner@example.com");
+        var emailSid = await service.AssignOwnerGroupAsync(gov, domainId, "owner@example.com");
         emailSid.Status.ShouldBe(DomainServiceStatus.Invalid);
 
-        var badGuid = await service.AssignOwnerGroupAsync(gov, TenantA, domainId, Guid.NewGuid().ToString("D"));
+        var badGuid = await service.AssignOwnerGroupAsync(gov, domainId, Guid.NewGuid().ToString("D"));
         badGuid.Status.ShouldBe(DomainServiceStatus.Invalid);
 
         domains.UpsertAsync(Arg.Any<GovernanceDomain>(), 1, GovSid, Arg.Any<CancellationToken>())
@@ -77,7 +75,7 @@ public sealed class GovernanceDomainServiceTests
                 GovernanceDomainWriteStatus.Updated,
                 call.ArgAt<GovernanceDomain>(0) with { Version = 2 }));
 
-        var good = await service.AssignOwnerGroupAsync(gov, TenantA, domainId, OwnerGroupSid.Value);
+        var good = await service.AssignOwnerGroupAsync(gov, domainId, OwnerGroupSid.Value);
         good.Status.ShouldBe(DomainServiceStatus.Ok);
         good.Value!.OwnerGroupSid.ShouldBe(OwnerGroupSid);
     }
@@ -101,7 +99,7 @@ public sealed class GovernanceDomainServiceTests
                 GovernanceDomainWriteStatus.Created,
                 call.ArgAt<GovernanceDomain>(0) with { Version = 1 }));
 
-        var res = await service.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("HR", Contact: contact));
+        var res = await service.CreateDomainAsync(gov, new CreateGovernanceDomainInput("HR", Contact: contact));
 
         if (expectedAllowed)
         {
@@ -119,11 +117,11 @@ public sealed class GovernanceDomainServiceTests
         var (service, _, _) = Build();
         var gov = MakeCaller(GovSid, "GovernanceAdmin");
 
-        (await service.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput(new string('A', 129)))).Status.ShouldBe(DomainServiceStatus.Invalid);
-        (await service.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("HR", Description: new string('D', 1025)))).Status.ShouldBe(DomainServiceStatus.Invalid);
-        (await service.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("HR", Contact: new string('C', 257)))).Status.ShouldBe(DomainServiceStatus.Invalid);
-        (await service.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("HR\nBad"))).Status.ShouldBe(DomainServiceStatus.Invalid);
-        (await service.CreateDomainAsync(gov, TenantA, new CreateGovernanceDomainInput("Unassigned"))).Status.ShouldBe(DomainServiceStatus.Invalid);
+        (await service.CreateDomainAsync(gov, new CreateGovernanceDomainInput(new string('A', 129)))).Status.ShouldBe(DomainServiceStatus.Invalid);
+        (await service.CreateDomainAsync(gov, new CreateGovernanceDomainInput("HR", Description: new string('D', 1025)))).Status.ShouldBe(DomainServiceStatus.Invalid);
+        (await service.CreateDomainAsync(gov, new CreateGovernanceDomainInput("HR", Contact: new string('C', 257)))).Status.ShouldBe(DomainServiceStatus.Invalid);
+        (await service.CreateDomainAsync(gov, new CreateGovernanceDomainInput("HR\nBad"))).Status.ShouldBe(DomainServiceStatus.Invalid);
+        (await service.CreateDomainAsync(gov, new CreateGovernanceDomainInput("Unassigned"))).Status.ShouldBe(DomainServiceStatus.Invalid);
     }
 
     [Fact]
@@ -134,65 +132,52 @@ public sealed class GovernanceDomainServiceTests
         var tableId = Guid.NewGuid();
         var tableIdRef = new TableIdentifier("crm", "public", "customers");
 
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
-        domains.GetContainerForTableAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "CRM", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
-        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((null, new Dictionary<string, ObjectProtection>()));
 
         tables.Add(new TableMetadata
         {
             Identifier = tableIdRef,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email" }]
         });
 
-        var itCaller = MakeCaller(new Sid("S-1-5-21-999"), "TenantAdmin");
-        var itResult = await service.SetTableProtectionAsync(TableCallers.Manual(itCaller), TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
+        var itCaller = MakeCaller(new Sid("S-1-5-21-999"), "GatewayAdmin");
+        var itResult = await service.SetTableProtectionAsync(TableCallers.Manual(itCaller), tableIdRef.ToString(), ProtectionClass.Internal, null);
         itResult.Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var ownerCaller = MakeCaller(OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
-        var ownerResult = await service.SetTableProtectionAsync(TableCallers.Manual(ownerCaller), TenantA, tableIdRef.ToString(), ProtectionClass.Internal, null);
+        var ownerResult = await service.SetTableProtectionAsync(TableCallers.Manual(ownerCaller), tableIdRef.ToString(), ProtectionClass.Internal, null);
         ownerResult.Status.ShouldBe(DomainServiceStatus.Ok);
         ownerResult.Value!.Effective.TableClass.ShouldBe(ProtectionClass.Internal);
     }
 
     [Fact]
-    public async Task AssignTablesAsync_Missing_or_foreign_tableIds_Returns_NotFound()
+    public async Task AssignTablesAsync_Missing_tableIds_Returns_NotFound()
     {
         var (service, domains, tables) = Build();
         var gov = MakeCaller(GovSid, "GovernanceAdmin");
         var domainId = Guid.NewGuid();
         var existingId = Guid.NewGuid();
-        var foreignId = Guid.NewGuid();
         var missingId = Guid.NewGuid();
 
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "CRM", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
 
         tables.Add(new TableMetadata
         {
             Identifier = new TableIdentifier("crm", "public", "customers"),
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = existingId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true }
         });
-        tables.Add(new TableMetadata
-        {
-            Identifier = new TableIdentifier("erp", "public", "foreign_tbl"),
-            OwnerTenantId = "tenant-b",
-            Table = new Table { Id = foreignId, SourceName = "erp", SchemaName = "public", TableName = "foreign_tbl", IsActive = true }
-        });
 
-        var missingRes = await service.AssignTablesAsync(gov, TenantA, domainId, [existingId, missingId]);
+        var missingRes = await service.AssignTablesAsync(gov, domainId, [existingId, missingId]);
         missingRes.Status.ShouldBe(DomainServiceStatus.NotFound);
         missingRes.ErrorCode.ShouldBe("RESOURCE_NOT_FOUND");
 
-        var foreignRes = await service.AssignTablesAsync(gov, TenantA, domainId, [existingId, foreignId]);
-        foreignRes.Status.ShouldBe(DomainServiceStatus.NotFound);
-        foreignRes.ErrorCode.ShouldBe("RESOURCE_NOT_FOUND");
-
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }
 }

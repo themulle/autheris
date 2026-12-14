@@ -30,7 +30,6 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class GovernanceDomainEndpointsAuthorizationTests
 {
-    internal static readonly TenantId TenantA = new("tenant-a");
     internal static readonly Sid GovSid = new("S-1-5-21-1001-10");
     private static readonly Sid ItSid = new("S-1-5-21-1001-20");
     private static readonly Sid OwnerSid = new("S-1-5-21-1001-30");
@@ -42,18 +41,16 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal };
-        var sec = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        var sec = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groups ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
         context.Items[SecurityPrincipalContext.ItemKey] = sec;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
         if (ifMatch is not null)
         {
             context.Request.Headers.IfMatch = ifMatch;
@@ -64,11 +61,11 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
 
     private sealed class EmptyPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) =>
-            Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
+            Task.FromResult<StoredAccessPolicy?>(null);
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
@@ -95,8 +92,8 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
     {
         var (service, domains, _) = BuildService(maxTablesPerAssignment: 3);
         var domainId = Guid.NewGuid();
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "Sales", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
 
         var overCap = Enumerable.Range(0, 4).Select(i => $"crm.public.t{i}").ToList();
         var res = await GovernanceDomainEndpoints.AssignTablesAsync(
@@ -107,7 +104,7 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
             CancellationToken.None);
 
         (res as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
     }
 
     [Theory]
@@ -156,30 +153,28 @@ public sealed class GovernanceDomainEndpointsAuthorizationTests
         var tableId = Guid.NewGuid();
         var tableRef = new TableIdentifier("crm", "public", "customers");
 
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
-        domains.GetContainerForTableAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "CRM", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
-        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((null, new Dictionary<string, ObjectProtection>()));
 
         tables.Add(new TableMetadata
         {
             Identifier = tableRef,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email" }]
         });
 
-        var itHttp = HttpFor(ItSid.Value, "TenantAdmin", ifMatch: "\"1\"");
+        var itHttp = HttpFor(ItSid.Value, "GatewayAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.CreateDomainAsync(itHttp, new GovernanceDomainEndpoints.CreateDomainRequest("Finance"), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await GovernanceDomainEndpoints.AssignOwnerGroupAsync(itHttp, domainId, new GovernanceDomainEndpoints.AssignOwnerGroupRequest(OwnerGroupSid.Value), service, CancellationToken.None) as IStatusCodeHttpResult)
             ?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         (await service.SetTableProtectionAsync(
             Autheris.Application.Governance.Classification.ColumnClassificationCaller.Manual(
-                itHttp.GetSecurityContext(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Tenant),
-            TenantA, tableRef.ToString(), ProtectionClass.Internal, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
+                itHttp.GetSecurityContext(), Autheris.Application.Policy.Classification.ClassificationAdminScope.Local), tableRef.ToString(), ProtectionClass.Internal, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
 
         var govHttp = HttpFor(GovSid.Value, "GovernanceAdmin", ifMatch: "\"1\"");
         (await GovernanceDomainEndpoints.DeleteDomainAsync(govHttp, Guid.Empty, service, CancellationToken.None) as IStatusCodeHttpResult)

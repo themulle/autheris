@@ -54,8 +54,6 @@ internal sealed class GovernedResultCachePipeline : IDisposable
 {
     public const string Sql = "SELECT id, name FROM crm.customers ORDER BY id";
 
-    public static readonly TenantId Tenant = new("tenant-1");
-
     private int _executions;
     private int _opens;
 
@@ -228,7 +226,6 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id", Tenant.Value),
         };
         if (extraGroup is not null)
         {
@@ -273,7 +270,6 @@ internal sealed class GovernedResultCachePipeline : IDisposable
         await Service.ExecuteGovernedQueryAsync(
             request,
             user ?? User(),
-            Tenant,
             writer ?? (async (reader, token) =>
             {
                 while (await reader.ReadAsync(token).ConfigureAwait(false))

@@ -57,7 +57,7 @@ public sealed class UcProvisioningReconcilerTests
         _store.Ledger.Count.ShouldBe(2);
         _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Provisioned);
         _store.Audit.Count(a => a.EventType == AuditEventTypes.GrantProvisioned).ShouldBe(2);
-        _store.Audit.ShouldAllBe(a => a.TenantId == Tenant && a.DetailsJson.Contains(consent.Id.ToString()));
+        _store.Audit.ShouldAllBe(a => a.DetailsJson.Contains(consent.Id.ToString()));
 
         // The intent row is written before the add: the first ledger write of each privilege is "Pending".
         _store.Writes.First(w => w.EndsWith(Table, StringComparison.Ordinal)).ShouldBe("save:Pending:" + Table);
@@ -211,13 +211,12 @@ public sealed class UcProvisioningReconcilerTests
     }
 
     [Fact]
-    public async Task Ended_consent_of_a_former_tenant_reads_revoke_pending_until_its_privileges_are_gone()
+    public async Task Ended_consent_reads_revoke_pending_until_its_privileges_are_gone()
     {
         var consent = Grant(Now);
         _store.Consents.Add(consent);
         await RunAsync();
         _store.Consents.Remove(consent);
-        _options.CurrentValue = Options(tenant: "beta");
         _client.FailUpdates = UcErrorCodes.Unavailable;
 
         await RunAsync();
@@ -381,7 +380,6 @@ public sealed class UcProvisioningReconcilerTests
             ObjectPattern = Source + ".sales.*",
             DataSource = Source,
             Effect = ConsentEffect.Deny,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = new Autheris.Domain.Common.Sid(OtherOid),
             ValidFrom = Now.AddDays(-1),
@@ -488,27 +486,6 @@ public sealed class UcProvisioningReconcilerTests
         _client.Calls.ShouldNotContain(c => c.StartsWith("patch:", StringComparison.Ordinal));
         _store.Ledger.Values.ShouldAllBe(e => e.Principal == "analysts-eu");
         _store.Audit.Count(a => a.EventType == AuditEventTypes.GrantProvisioningDrift && a.Decision == "PRINCIPAL_RENAMED").ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task Consents_of_other_tenants_or_sources_are_never_provisioned()
-    {
-        _store.Consents.Add(new Consent
-        {
-            TableIdentifier = TableId(),
-            Effect = ConsentEffect.Allow,
-            TenantId = new Autheris.Domain.Common.TenantId("beta"),
-            GranteeType = GranteeType.Group,
-            GranteeSid = new Autheris.Domain.Common.Sid(GroupOid),
-            ValidFrom = Now.AddDays(-1),
-            ValidTo = Now.AddDays(1)
-        });
-
-        await RunAsync();
-
-        _client.Calls.ShouldBeEmpty();
-        _store.Ledger.ShouldBeEmpty();
-        _store.Feedback.ShouldBeEmpty();
     }
 
     [Fact]
@@ -628,25 +605,6 @@ public sealed class UcProvisioningReconcilerTests
     }
 
     [Fact]
-    public async Task Feedback_of_a_former_provisioning_tenant_is_retired_once_its_privileges_are_gone()
-    {
-        var consent = Grant(Now);
-        _store.Consents.Add(consent);
-        await RunAsync();
-        _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Provisioned);
-
-        // The data source now provisions another tenant: acme's privileges are revoked and its feedback retired.
-        _options.CurrentValue = Options(tenant: "beta");
-        await RunAsync();
-
-        _client.Holds(UcSecurableType.Table, Table, "analysts", UcPrivileges.Select).ShouldBeFalse();
-        _store.Ledger.ShouldBeEmpty();
-        _store.FeedbackOf(consent).State.ShouldBe(UcGrantState.Unsupported);
-        _store.FeedbackOf(consent).ReasonCode.ShouldBe(UcReasonCodes.TenantNotProvisioned);
-        _store.Events.ShouldContain(e => e.ConsentId == consent.Id && !e.Provisioned);
-    }
-
-    [Fact]
     public async Task Ledger_rows_of_a_source_without_provisioning_section_are_audited_once()
     {
         _store.Ledger[("legacy", new UcPrivilegeKey(UcSecurableType.Table, "main.sales.x", GroupOid, UcPrivileges.Select))] = new UcLedgerEntry
@@ -663,7 +621,7 @@ public sealed class UcProvisioningReconcilerTests
         await RunAsync();
         await RunAsync();
 
-        _store.Audit.Count(a => a.Decision == "ORPHANED" && a.TenantId == Autheris.Domain.Common.TenantId.Platform).ShouldBe(1);
+        _store.Audit.Count(a => a.Decision == "ORPHANED").ShouldBe(1);
     }
 
     [Fact]

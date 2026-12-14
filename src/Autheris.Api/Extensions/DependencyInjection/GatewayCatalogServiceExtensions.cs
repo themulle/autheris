@@ -110,19 +110,9 @@ public static class GatewayCatalogServiceExtensions
             sp.GetService<Autheris.Application.Catalog.Discovery.IDiscoveryService>() is { } discovery
                 ? new Autheris.Application.Docs.Services.DocLinkCallerView(discovery, reader)
                 : null!);
-        services.TryAddSingleton<Autheris.Application.Catalog.Discovery.ITenantConsentTablesProvider>(sp =>
-        {
-            var governed = sp.GetService<IGovernanceRepository>() is not null;
-            return new Autheris.Application.Catalog.Discovery.TenantConsentTablesProvider(
-                governed ? sp.GetService<IEpochValidationService>() : null,
-                governed ? sp.GetService<Autheris.Application.Governance.Caching.GovernanceEpochProvider>() : null,
-                governed ? sp.GetService<Autheris.Application.Governance.Caching.IGovernanceChangeNotifier>() : null,
-                sp.GetService<TimeProvider>());
-        });
         services.TryAddSingleton<Autheris.Application.Catalog.Discovery.ICatalogVisibilityEvaluator>(sp =>
             new Autheris.Application.Catalog.Discovery.CatalogVisibilityEvaluator(
                 sp.GetRequiredService<IOptions<GatewayOptions>>(),
-                sp.GetRequiredService<Autheris.Application.Catalog.Discovery.ITenantConsentTablesProvider>(),
                 sp.GetService<TimeProvider>()));
         services.TryAddScoped<Autheris.Application.Catalog.Discovery.IDiscoveryService>(sp =>
             new Autheris.Application.Catalog.Discovery.DiscoveryService(

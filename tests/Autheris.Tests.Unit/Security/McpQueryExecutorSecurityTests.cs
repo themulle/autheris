@@ -35,7 +35,7 @@ public sealed class McpQueryExecutorSecurityTests
             persistedToolValidator: toolValidator);
 
         var tool = new McpToolDefinition("query_orders", "Query orders", """{"type":"object","properties":{}}""", "");
-        var session = new McpSessionContext("s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]);
+        var session = new McpSessionContext("s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]);
 
         var json = await mcpExecutor.ExecuteOperationAsync(tool, "{\"query\":\"test\"}", session);
 
@@ -70,7 +70,7 @@ public sealed class McpQueryExecutorSecurityTests
             NullLogger<GatewayMcpQueryExecutor>.Instance, Autheris.Tests.Unit.Mcp.McpRowCapTests.Options(100), persistedToolValidator: new Autheris.Application.Mcp.Services.PersistedToolValidator());
 
         var tool = new McpToolDefinition("query_customers", "Query customers", """{"type":"object","properties":{}}""", "", new TableIdentifier("finance", "dbo", "customers"));
-        var session = new McpSessionContext("s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: null);
+        var session = new McpSessionContext("s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: null);
 
         await mcpExecutor.ExecuteOperationAsync(tool, "{}", session);
 
@@ -106,7 +106,7 @@ public sealed class McpQueryExecutorSecurityTests
 
         var tool = new McpToolDefinition("query_customers", "Query customers", """{"type":"object","properties":{}}""", "", new TableIdentifier("finance", "dbo", "customers"));
         var session = new McpSessionContext(
-            "s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             Roles: null,
             IsReadOnly: true,
             AdditionalClaims: new Dictionary<string, string> { ["department"] = "finance", ["clearance"] = "confidential" });
@@ -133,7 +133,7 @@ public sealed class McpQueryExecutorSecurityTests
         var mutationDoc = "mutation CreateUser { createUser(name: \"Alice\") { id } }";
         var tool = new McpToolDefinition("create_user", "Create a user", """{"type":"object","properties":{}}""", mutationDoc);
         var session = new McpSessionContext(
-            "s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             Roles: null,
             IsReadOnly: true);
 
@@ -148,7 +148,7 @@ public sealed class McpQueryExecutorSecurityTests
     public void McpProtocolHandler_BuildPrincipalFromSession_Preserves_ReadOnly_And_AdditionalClaims()
     {
         var session = new McpSessionContext(
-            "s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             Roles: ["Analyst"],
             IsReadOnly: true,
             AdditionalClaims: new Dictionary<string, string> { ["project"] = "Apollo" });

@@ -25,19 +25,17 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
 {
-    private const string Tenant = "tenant_multi";
     private const string DataSource = "pg_multi";
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, "Admin")
             ],
             "Test")));
 
-    private static TableMetadata CreateTable(TableIdentifier id, bool hasTenantColumn) => new()
+    private static TableMetadata CreateTable(TableIdentifier id, bool hasRegionColumn) => new()
     {
         Identifier = id,
         Table = new Table
@@ -47,11 +45,11 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             SourceName = DataSource,
             SourceType = "PostgreSql"
         },
-        Columns = hasTenantColumn
+        Columns = hasRegionColumn
             ?
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
+                new TableColumn { ColumnName = "region", DataType = "varchar" },
                 new TableColumn { ColumnName = "amount", DataType = "decimal" }
             ]
             :
@@ -68,22 +66,28 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         var publicId = new TableIdentifier(DataSource, "public", "orders");
         var archiveId = new TableIdentifier(DataSource, "archive", "orders");
 
-        var publicMeta = CreateTable(publicId, hasTenantColumn: true);
-        var archiveMeta = CreateTable(archiveId, hasTenantColumn: false);
+        var publicMeta = CreateTable(publicId, hasRegionColumn: true);
+        var archiveMeta = CreateTable(archiveId, hasRegionColumn: false);
 
         var repo = new InMemoryTableMetadataRepository(publicMeta, archiveMeta);
         var consents = new InMemoryConsentRepository();
+        // public.orders carries a row policy (region filter); archive.orders has none.
         var resolution = new StubConsentResolutionService(tbl =>
-            TableAccessDecision.Allowed(
+        {
+            var allowed = TableAccessDecision.Allowed(
                 tbl,
                 new Dictionary<string, ColumnAccessLevel>
                 {
                     ["id"] = ColumnAccessLevel.Clear,
-                    ["tenant_id"] = ColumnAccessLevel.Clear,
+                    ["region"] = ColumnAccessLevel.Clear,
                     ["amount"] = ColumnAccessLevel.Clear
                 },
                 null,
-                hasUnconstrainedColumnAllow: true));
+                hasUnconstrainedColumnAllow: true);
+            return tbl == publicId
+                ? allowed.WithAdditionalRowPolicy(Autheris.Tests.Unit.GraphQL.TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "region_multi"))
+                : allowed;
+        });
 
         var options = new GatewayOptions
         {
@@ -95,7 +99,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             DataSources = new SqlDataSourceOptions
             {
                 Allowlist = [DataSource],
-                TenantColumnExemptTables = [archiveId.ToString(), archiveId.ToQualifiedName()],
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
                 {
                     [DataSource] = new() { Provider = "PostgreSql", ConnectionString = "Host=localhost;Database=testdb" }
@@ -123,13 +126,13 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         var sql = "SELECT p.id, a.id FROM public.orders p JOIN archive.orders a ON p.id = a.id";
         var request = new GovernedSqlQueryRequest(sql, null, DataSource);
 
-        await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant));
+        await service.ExecuteQueryBufferedAsync(request, CreateUser());
 
         cmd.CommandText.ShouldNotBeNull();
-        // public.orders tenant isolation must NOT have been removed by archive.orders
-        cmd.CommandText.ShouldNotContain("tenant_multi");
-        cmd.BoundValues().ShouldContain("tenant_multi");
-        cmd.CommandText.ShouldContain("tenant_id");
+        // the row policy of public.orders must NOT have been removed by archive.orders
+        cmd.CommandText.ShouldNotContain("region_multi");
+        cmd.BoundValues().ShouldContain("region_multi");
+        cmd.CommandText.ShouldContain("region");
     }
 
     [Fact]
@@ -206,7 +209,7 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         var request = new GovernedSqlQueryRequest("SELECT id, name FROM crm.leads", null, DataSource);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, CreateUser(), new TenantId(Tenant)));
+            await service.ExecuteQueryBufferedAsync(request, CreateUser()));
         ex.Message.ShouldContain("is denied or the table is not registered");
     }
 
@@ -217,7 +220,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         public Task<DbTransaction?> InitializeSessionAsync(
             DbConnection connection,
             DatabaseDialect dialect,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             bool requireTransaction = true,
@@ -227,7 +229,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
         public Task<DbTransaction?> InitializeSessionAsync(
             DbConnection connection,
             string? provider,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             bool requireTransaction = true,
@@ -238,7 +239,6 @@ public sealed class GovernedSqlExecutionMultiSchemaShortNameTests
             DbConnection connection,
             DbTransaction? tx,
             DatabaseDialect dialect,
-            TenantId tenantId,
             string? userSid = null,
             string? purpose = null,
             CancellationToken ct = default)

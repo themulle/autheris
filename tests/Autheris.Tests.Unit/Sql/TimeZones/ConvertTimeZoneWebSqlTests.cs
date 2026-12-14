@@ -27,7 +27,7 @@ public sealed class ConvertTimeZoneWebSqlTests
     }
 
     private static Task Validate(ClientListFixture f, string sql) =>
-        f.Service.ValidateAsync(sql, User(), new TenantId(TenantA));
+        f.Service.ValidateAsync(sql, User());
 
     private static string Message(Exception ex)
     {
@@ -82,9 +82,7 @@ public sealed class ConvertTimeZoneWebSqlTests
         {
             RowFilters = new NoRowFilters(),
             Masks = new NoMasks(),
-            Catalog = new TrinoSqlEngine.Governance.InMemoryTableCatalog([], "dbo"),
-            Tenant = new TrinoSqlEngine.Governance.TenantBinding("__autheris_tenant", "t", SqlParameterType.String)
-        };
+            Catalog = new TrinoSqlEngine.Governance.InMemoryTableCatalog([], "dbo")        };
         var options = new WebSqlOptions();
         var functions = new HashSet<string> { "lower" };
 

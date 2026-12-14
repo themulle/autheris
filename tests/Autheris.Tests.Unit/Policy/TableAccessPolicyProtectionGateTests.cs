@@ -23,7 +23,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class TableAccessPolicyProtectionGateTests
 {
-    private static readonly TenantId Tenant = new("t1");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
     private static readonly Sid CallerSid = new("S-1-5-21-CALLER-1");
     private static readonly Sid EmpGroupSid = new("S-1-5-21-EMP-1");
@@ -64,14 +63,14 @@ public sealed class TableAccessPolicyProtectionGateTests
         IProtectionSnapshotProvider protectionProvider,
         FakeConsentRepository? consents = null,
         IMandatoryRowFilterResolver? mandatoryFilters = null,
-        TenantAccessPolicy? tenantPolicy = null,
+        AccessPolicy? tenantPolicy = null,
         bool bypassConsent = false)
     {
         var opts = new GatewayOptions
         {
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = bypassConsent }
         };
-        var policy = tenantPolicy ?? TenantAccessPolicy.FromDeploymentDefaults(Tenant, new AccessPolicyOptions
+        var policy = tenantPolicy ?? AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions
         {
             Internal = new InternalAccessPolicySettings { EmployeeGroupSids = [EmpGroupSid.Value] }
         });
@@ -88,7 +87,6 @@ public sealed class TableAccessPolicyProtectionGateTests
     private static TableAccessQuery QueryFor(bool isInternal, IReadOnlySet<Sid>? groups = null) =>
         new(
             CallerSid,
-            Tenant,
             isInternal ? (groups ?? new HashSet<Sid> { EmpGroupSid }) : (groups ?? new HashSet<Sid>()),
             new HashSet<string>(),
             MakeMetadata());
@@ -99,7 +97,6 @@ public sealed class TableAccessPolicyProtectionGateTests
         return new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = CallerSid,
             TableIdentifier = TableId,
@@ -115,7 +112,7 @@ public sealed class TableAccessPolicyProtectionGateTests
     [Fact]
     public async Task Snapshot_failure_denies()
     {
-        var failingProvider = new StubProtectionSnapshotProvider((_, _) => throw new InvalidOperationException("DB down"));
+        var failingProvider = new StubProtectionSnapshotProvider((_) => throw new InvalidOperationException("DB down"));
         var policy = CreatePolicy(failingProvider);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal: true), CancellationToken.None);
@@ -129,7 +126,7 @@ public sealed class TableAccessPolicyProtectionGateTests
     {
         var consents = new FakeConsentRepository();
         await consents.CreateConsentAsync(MakeConsent(ConsentEffect.Deny));
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(ProtectionClass.Public)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(ProtectionClass.Public)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal: false), CancellationToken.None);
 
@@ -150,7 +147,7 @@ public sealed class TableAccessPolicyProtectionGateTests
                 ValueType = "int",
                 ValueJson = "1"
             }));
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(ProtectionClass.Public)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(ProtectionClass.Public)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal: false), CancellationToken.None);
 
@@ -165,7 +162,7 @@ public sealed class TableAccessPolicyProtectionGateTests
     public async Task Virtual_filter_applies_to_baseline()
     {
         var policy = CreatePolicy(
-            new StubProtectionSnapshotProvider((_, _) => Protection(ProtectionClass.Internal)),
+            new StubProtectionSnapshotProvider((_) => Protection(ProtectionClass.Internal)),
             mandatoryFilters: new FixedMandatoryFilterResolver("tenant_col = 't1'"));
 
         var decision = await policy.DecideAsync(QueryFor(isInternal: true), CancellationToken.None);
@@ -182,7 +179,7 @@ public sealed class TableAccessPolicyProtectionGateTests
             ["id"] = new(ProtectionClass.Internal, null),
             ["email"] = new(ProtectionClass.Secret, "email")
         };
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(ProtectionClass.Internal, columns)));
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(ProtectionClass.Internal, columns)));
 
         var decision = await policy.DecideAsync(QueryFor(isInternal: true), CancellationToken.None);
 
@@ -200,7 +197,7 @@ public sealed class TableAccessPolicyProtectionGateTests
             ["id"] = new(ProtectionClass.Secret, null),
             ["email"] = new(ProtectionClass.Secret, "email")
         };
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(ProtectionClass.Secret, columns)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(ProtectionClass.Secret, columns)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal: false), CancellationToken.None);
 
@@ -218,7 +215,7 @@ public sealed class TableAccessPolicyProtectionGateTests
         var deny = MakeConsent(ConsentEffect.Deny);
         deny.ColumnRules = [new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Deny }];
         await consents.CreateConsentAsync(deny);
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(tableClass)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(tableClass)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal), CancellationToken.None);
 
@@ -243,7 +240,7 @@ public sealed class TableAccessPolicyProtectionGateTests
                 ValueType = "int",
                 ValueJson = "100"
             }));
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(tableClass)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(tableClass)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal), CancellationToken.None);
 
@@ -262,7 +259,7 @@ public sealed class TableAccessPolicyProtectionGateTests
         var denyMask = MakeConsent(ConsentEffect.Deny);
         denyMask.ColumnRules = [new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Mask }];
         await consents.CreateConsentAsync(denyMask);
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(tableClass)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(tableClass)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal), CancellationToken.None);
 
@@ -299,7 +296,7 @@ public sealed class TableAccessPolicyProtectionGateTests
             });
         denyConsent.ColumnRules = [new ConsentColumnRule { ColumnName = "email", AccessLevel = ColumnAccessLevel.Mask }];
         await consents.CreateConsentAsync(denyConsent);
-        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_, _) => Protection(tableClass)), consents);
+        var policy = CreatePolicy(new StubProtectionSnapshotProvider((_) => Protection(tableClass)), consents);
 
         var decision = await policy.DecideAsync(QueryFor(isInternal), CancellationToken.None);
 
@@ -312,16 +309,16 @@ public sealed class TableAccessPolicyProtectionGateTests
         decision.GetColumnAccess("id").ShouldBe(ColumnAccessLevel.Clear);
     }
 
-    private sealed class StubProtectionSnapshotProvider(Func<TenantId, TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
+    private sealed class StubProtectionSnapshotProvider(Func<TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
-            => ValueTask.FromResult(factory(tenant, table));
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
+            => ValueTask.FromResult(factory(table));
     }
 
-    private sealed class StubAccessPolicySettingsProvider(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubAccessPolicySettingsProvider(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     private sealed class FixedMandatoryFilterResolver(string predicateSql) : IMandatoryRowFilterResolver
@@ -329,6 +326,6 @@ public sealed class TableAccessPolicyProtectionGateTests
         public ValueTask<MandatoryFilterOutcome> ResolveAsync(MandatoryFilterQuery query, CancellationToken ct = default)
             => ValueTask.FromResult(new MandatoryFilterOutcome(IsDenied: false, DenyReason: null, PredicateSql: predicateSql, AppliedFilters: ["v_tenant_scope"]));
 
-        public ValueTask<bool> HasActiveProfilesAsync(TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(true);
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(true);
     }
 }

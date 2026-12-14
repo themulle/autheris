@@ -22,7 +22,6 @@ namespace Autheris.Tests.Unit.Governance.Declarative;
 [Trait("Category", "Security")]
 public sealed class ManifestProposalEndpointTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly DateTimeOffset ValidUntil = new(DateTimeOffset.UtcNow.AddDays(30).UtcDateTime.Date, TimeSpan.Zero);
 
     private static readonly string Body =
@@ -36,7 +35,6 @@ public sealed class ManifestProposalEndpointTests
     private static ClaimsPrincipal Principal(string sid, params string[] roles) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
             .. roles.Select(r => new Claim(ClaimTypes.Role, r))
@@ -53,8 +51,7 @@ public sealed class ManifestProposalEndpointTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body ?? Body));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
 
@@ -80,7 +77,7 @@ public sealed class ManifestProposalEndpointTests
     }
 
     [Theory]
-    [InlineData("TenantAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("ClusterAdmin")]
     public async Task It_apply_becomes_a_pending_proposal(string role)
     {
@@ -95,9 +92,9 @@ public sealed class ManifestProposalEndpointTests
     }
 
     [Theory]
-    [InlineData("TenantAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("ClusterAdmin")]
-    public async Task ClusterAdmin_direct_apply_refused(string role)
+    public async Task GatewayAdmin_direct_apply_refused(string role)
     {
         var (apply, proposals) = Services();
         var context = Context(Principal("S-1-5-21-IT", role), "?mode=apply");
@@ -139,7 +136,7 @@ public sealed class ManifestProposalEndpointTests
     [Fact]
     public async Task Without_proposal_service_it_is_refused()
     {
-        var context = Context(Principal("S-1-5-21-IT", "TenantAdmin"));
+        var context = Context(Principal("S-1-5-21-IT", "GatewayAdmin"));
 
         (await ExecuteAsync(await GovernanceEndpoints.ApplyConsentManifestAsync(context, Substitute.For<IDeclarativeConsentApplyService>(), CancellationToken.None), context)).Status
             .ShouldBe(StatusCodes.Status403Forbidden);
@@ -149,7 +146,7 @@ public sealed class ManifestProposalEndpointTests
     public async Task Confirm_maps_separation_of_duties_stale_and_closed()
     {
         var (apply, proposals) = Services();
-        var submitter = Principal("S-1-5-21-IT", "TenantAdmin", "GovernanceAdmin");
+        var submitter = Principal("S-1-5-21-IT", "GatewayAdmin", "GovernanceAdmin");
         var proposal = await proposals.SubmitAsync(submitter, new DeclarativeConsentManifest("1", [Policy()], Name: "analytics"), ct: CancellationToken.None);
 
         var own = Context(submitter, body: "{ \"action\": \"APPROVE\" }");

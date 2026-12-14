@@ -16,7 +16,6 @@ public interface ICatalogGrantRevocationWriter
 {
     /// <summary>Returns <see langword="false"/> when no active grant was revoked; nothing is then audited.</summary>
     Task<bool> RevokeWithAuditAsync(
-        TenantId tenantId,
         Guid grantId,
         Sid revokedBySid,
         string reason,
@@ -26,7 +25,7 @@ public interface ICatalogGrantRevocationWriter
 }
 
 /// <summary>
-/// Tenant- and container-scoped repository for catalog visibility grants stored in <c>catalog_visibility_grants</c>.
+/// Container-scoped repository for catalog visibility grants stored in <c>catalog_visibility_grants</c>.
 /// Catalog grants expose metadata only and never authorize data access.
 /// </summary>
 public interface ICatalogVisibilityGrantRepository
@@ -37,12 +36,10 @@ public interface ICatalogVisibilityGrantRepository
         CancellationToken ct = default);
 
     Task<CatalogVisibilityGrant?> GetByIdAsync(
-        TenantId tenantId,
         Guid grantId,
         CancellationToken ct = default);
 
     Task<bool> RevokeAsync(
-        TenantId tenantId,
         Guid grantId,
         Sid revokedBySid,
         string reason,
@@ -51,7 +48,6 @@ public interface ICatalogVisibilityGrantRepository
         CancellationToken ct = default);
 
     Task<int> RevokeAllForSubjectAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         Sid revokedBySid,
         string reason,
@@ -60,7 +56,6 @@ public interface ICatalogVisibilityGrantRepository
         CancellationToken ct = default);
 
     Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         DateTimeOffset atTime,
         CancellationToken ct = default);
@@ -70,14 +65,12 @@ public interface ICatalogVisibilityGrantRepository
     /// (<c>valid_from &gt; atTime</c>) so deprovisioning revokes them before they take effect.
     /// </summary>
     Task<IReadOnlyList<CatalogVisibilityGrant>> ListForDeprovisioningAsync(
-        TenantId tenantId,
         IReadOnlyCollection<Sid> subjects,
         DateTimeOffset atTime,
         CancellationToken ct = default) =>
-        ListActiveForSubjectsAsync(tenantId, subjects, atTime, ct);
+        ListActiveForSubjectsAsync(subjects, atTime, ct);
 
     Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(
-        TenantId tenantId,
         ContainerKind containerKind,
         Guid containerId,
         bool includeInactive = false,

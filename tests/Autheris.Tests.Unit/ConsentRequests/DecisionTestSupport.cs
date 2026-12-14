@@ -24,7 +24,7 @@ internal static class DecisionPrincipals
 
     private static ClaimsPrincipal Build(string authType, IEnumerable<Claim> claims, string[] roles)
     {
-        var all = claims.Append(DefaultTenantCaller.Claim).Concat(roles.Select(r => new Claim(ClaimTypes.Role, r)));
+        var all = claims.Concat(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         return new ClaimsPrincipal(new ClaimsIdentity(all, authType, ClaimTypes.Name, ClaimTypes.Role));
     }
 
@@ -186,12 +186,10 @@ internal static class DecisionServices
         return services.BuildServiceProvider();
     }
 
-    public static IHttpContextAccessor Accessor(ClaimsPrincipal principal, IServiceProvider services, TenantId? tenant = null)
+    public static IHttpContextAccessor Accessor(ClaimsPrincipal principal, IServiceProvider services)
     {
         var context = new DefaultHttpContext { User = principal, RequestServices = services };
-        if (tenant != null)
         {
-            context.Items["TenantId"] = tenant.Value;
         }
 
         return new TestHttpContextAccessor(context);

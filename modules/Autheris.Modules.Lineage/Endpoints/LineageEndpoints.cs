@@ -32,7 +32,6 @@ internal static class LineageEndpoints
                 HttpContext context,
                 CancellationToken ct) => SyncOpenLineageAsync(openLineageClient, requestContext, context, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleSingleTenantScope("Pushes the lineage graph of the request tenant.")
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
     }
 
@@ -42,33 +41,15 @@ internal static class LineageEndpoints
         HttpContext context,
         CancellationToken ct)
     {
-        TenantId tenantId;
-        try
-        {
-            tenantId = requestContext.GetRequestTenant(context);
-        }
-        catch (SecurityException)
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Results.StatusCode(StatusCodes.Status401Unauthorized);
-        }
-        catch (ArgumentException)
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
         var hasRole = RoleEvaluator is GatewayRoleEvaluator gre
-            ? gre.HasRole(context.User, GatewayRole.ClusterAdmin) || gre.HasGovernanceAdminRole(context.User, tenantId.Value)
-            : RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin, tenantId.Value);
+            ? gre.HasRole(context.User, GatewayRole.GatewayAdmin) || gre.HasGovernanceAdminRole(context.User)
+            : RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin);
         if (!hasRole)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var success = await openLineageClient.PushLineageGraphAsync(tenantId, ct);
+        var success = await openLineageClient.PushLineageGraphAsync(ct);
         if (success)
         {
             return Results.Ok(new { message = "OpenLineage sync completed successfully." });

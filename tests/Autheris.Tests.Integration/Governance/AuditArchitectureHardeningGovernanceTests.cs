@@ -136,7 +136,6 @@ public sealed class AuditArchitectureHardeningGovernanceTests : IDisposable
 
     private static AuditLogEntry CreateAuditEntry(int sequence, string eventType) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = eventType,
         ActorSid = new Sid($"S-1-5-21-ACTOR-{sequence}"),
         TargetTable = "finance.accounts",

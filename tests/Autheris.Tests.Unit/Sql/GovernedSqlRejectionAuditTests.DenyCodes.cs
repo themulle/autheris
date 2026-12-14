@@ -24,7 +24,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
     private static ClaimsPrincipal Caller(params Claim[] extra) =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), .. extra], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim(ClaimTypes.Role, "Writer"), .. extra], "Test")));
 
     private static WebSqlOptions DmlWebSql(bool allowDml = true) =>
         new() { Enabled = true, AllowDml = allowDml, DefaultDataSourceName = DataSource, DefaultMaxRows = 100, MaxAllowedRows = 500 };
@@ -52,7 +52,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var (service, audit) = CreateService(tableOverride: table, webSql: webSql, dataSources: dataSources, writeRules: writeRules);
         var request = new GovernedSqlQueryRequest(sql, new System.Collections.Generic.Dictionary<string, object?> { ["v"] = SecretValue }, Transport: SqlTransports.WebSql);
 
-        var error = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(request, user, new TenantId(Tenant)));
+        var error = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(request, user));
 
         var record = audit.ShouldHaveSingleItem();
         record.EventType.ShouldBe(AuditEventTypes.WebSqlDmlRejected);
@@ -83,8 +83,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql),
-            Caller(new Claim("scope", "openid Sql.Write")),
-            new TenantId(Tenant));
+            Caller(new Claim("scope", "openid Sql.Write")));
 
         audit.ShouldNotContain(e => e.EventType == AuditEventTypes.WebSqlDmlRejected);
     }
@@ -124,28 +123,13 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Issue1710_TableWithoutTenantColumn_NotExempt_IsAuditedAsTenantColumnMissing()
-    {
-        var (error, _, details) = await RejectAsync(
-            "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, @v, NULL)",
-            Writer(),
-            table: PlainTable(),
-            dataSources: new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = ["default.controlling.iud_write_test"] },
-            writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
-
-        error.ShouldBeAssignableTo<WebSqlPolicyException>().Code.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.PolicyViolation);
-        details.GetProperty("denyCode").GetString().ShouldBe(DmlDenyCodes.TenantColumnMissing);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Issue1710_TableCataloguedUnderTheDbtDatabase_IsAuditedAsSourceMismatch()
     {
         var (error, _, details) = await RejectAsync(
             "INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, @v, NULL)",
             Writer(),
             table: PlainTable(sourceName: "lwe_dap_dev"),
-            dataSources: new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = ["controlling.iud_write_test"] },
+            dataSources: new SqlDataSourceOptions(),
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         error.ShouldBeOfType<WebSqlTableDeniedException>();
@@ -171,17 +155,16 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Issue1710_ExemptTable_IsNotRefusedForItsTenantColumn()
+    public async Task Issue1710_PlainTableWithAWriteGrant_IsNotRefused()
     {
         var (service, audit) = CreateService(
             tableOverride: PlainTable(),
-            dataSources: new SqlDataSourceOptions { RequireTenantColumn = true, TenantColumnExemptTables = ["controlling.iud_write_test"] },
+            dataSources: new SqlDataSourceOptions(),
             writeRules: [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "value", "updated_at"], WriteRowScope.AllRows)]);
 
         await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("INSERT INTO controlling.iud_write_test (id, value, updated_at) VALUES (1, 'x', NULL)", Transport: SqlTransports.WebSql),
-            Writer(),
-            new TenantId(Tenant));
+            Writer());
 
         audit.ShouldNotContain(e => e.EventType == AuditEventTypes.WebSqlDmlRejected);
     }

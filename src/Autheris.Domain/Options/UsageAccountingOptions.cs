@@ -48,7 +48,7 @@ public sealed class UsageAccountingOptions
     /// <summary>Maximum number of group SIDs tracked per user per usage event.</summary>
     public int MaxGroupsPerUser { get; set; } = DefaultMaxGroupsPerUser;
 
-    /// <summary>Per-tenant mapping from group SIDs to billing groups.</summary>
+    /// <summary>Mapping from group SIDs to billing groups.</summary>
     public Dictionary<string, List<string>> BillingGroups { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Static display names overriding directory lookups for known group SIDs.</summary>
@@ -71,20 +71,20 @@ public sealed class UsageAccountingOptions
 
     public bool EffectiveDataOwnersSeeUsers => DataOwnersSeeUsers;
 
-    /// <summary>Optional initial tariff entries seeded at startup when USAGE_TARIFF has no row for the (tenant, data source) pair.</summary>
+    /// <summary>Optional initial tariff entries seeded at startup when USAGE_TARIFF has no row for the data source.</summary>
     public List<InitialTariffConfig> InitialTariffs { get; set; } = [];
 
     /// <summary>Maximum age in seconds of cached usage totals before quota-governed requests fail closed with HTTP 503.</summary>
     public int QuotaStalenessSeconds { get; set; } = DefaultQuotaStalenessSeconds;
 
-    /// <summary>Configured usage quotas enforced per user, group, billing group, or tenant.</summary>
+    /// <summary>Configured usage quotas enforced per user, group, billing group, or for the whole domain.</summary>
     public List<UsageQuota> Quotas { get; set; } = [];
 }
 
 /// <summary>Scope at which a usage quota applies.</summary>
 public enum UsageQuotaScope
 {
-    /// <summary>Applies per individual user SID (or <c>*</c> for any user within the tenant scope).</summary>
+    /// <summary>Applies per individual user SID (or <c>*</c> for any user).</summary>
     User,
 
     /// <summary>Applies per Entra/directory group SID (or <c>*</c> for any group).</summary>
@@ -93,8 +93,8 @@ public enum UsageQuotaScope
     /// <summary>Applies per configured billing group name.</summary>
     BillingGroup,
 
-    /// <summary>Applies across an entire tenant.</summary>
-    Tenant
+    /// <summary>Applies across the whole governance domain (all callers together).</summary>
+    Global
 }
 
 /// <summary>Fixed UTC rolling reset period of a usage quota.</summary>
@@ -132,11 +132,8 @@ public sealed class UsageQuota
     /// <summary>Entity scope evaluated by the quota rule.</summary>
     public UsageQuotaScope Scope { get; set; }
 
-    /// <summary>Subject identifier (user SID, group SID, billing group name, tenant id, or <c>*</c>).</summary>
+    /// <summary>Subject identifier (user SID, group SID, billing group name, or <c>*</c>).</summary>
     public string Subject { get; set; } = string.Empty;
-
-    /// <summary>Tenant identifier scope for the quota rule, or <c>*</c> for all tenants.</summary>
-    public string Tenant { get; set; } = "*";
 
     /// <summary>UTC reset window over which usage is accumulated.</summary>
     public UsageQuotaPeriod Period { get; set; }
@@ -157,8 +154,6 @@ public sealed class UsageQuota
 /// <summary>Bootstrap tariff entry configured under <c>Gateway:UsageAccounting:InitialTariffs</c>.</summary>
 public sealed class InitialTariffConfig
 {
-    /// <summary>Tenant identifier or <c>*</c> for cluster-wide default tariff.</summary>
-    public string TenantId { get; set; } = "*";
 
     /// <summary>Configured data source name or <c>*</c> for wildcard source tariff.</summary>
     public string DataSource { get; set; } = "*";

@@ -26,7 +26,7 @@ public sealed class CatalogSearchJoinRelationsTests
     private static readonly TableIdentifier Customers = new("sales", "dbo", "customers");
     private static readonly TableIdentifier Invoices = new("sales", "dbo", "invoices");
     private static readonly TableIdentifier Other = new("hr", "other", "client");
-    private static readonly CatalogCaller Caller = new(null, new TenantId("tenant-a"), CatalogChannel.Rest);
+    private static readonly CatalogCaller Caller = new(null, CatalogChannel.Rest);
 
     private static TableMetadata Tbl(TableIdentifier id, string[] columns, string[]? hidden = null, string source = "src", Dictionary<string, string>? fkMeta = null) => new()
     {
@@ -545,9 +545,9 @@ public sealed class CatalogSearchJoinRelationsTests
 
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) => Task.FromResult<TableIdentifier?>(null);
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default) => Task.FromResult<TableIdentifier?>(null);
 
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
     }
 

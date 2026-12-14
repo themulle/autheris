@@ -61,7 +61,7 @@ public sealed class FederatedFunctionRefusalTests
 
         return Should.Throw<FunctionNotPermittedException>(() =>
             new CrossSourcePlanner(Engine).Plan(sql, metadata, tables, decisions, new CrossSourceOptions { Enabled = true },
-                Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User, Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant));
+                Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User));
     }
 
     private static SqlErrorMapping Map(Exception ex)
@@ -163,7 +163,7 @@ public sealed class FederatedFunctionRefusalTests
     public async Task Dateadd_OnSingleSqlServerSource_Compiles()
     {
         var compiled = await Autheris.Tests.Unit.Sql.AstCompilerWebSqlTests.CreateService("SqlServer")
-            .CompileAsync("SELECT dateadd(day, 1, created_at) FROM orders", SinglePrincipal(), new TenantId("tenant_a"));
+            .CompileAsync("SELECT dateadd(day, 1, created_at) FROM orders", SinglePrincipal());
 
         compiled.Sql.ShouldNotBeNullOrEmpty();
     }
@@ -173,7 +173,7 @@ public sealed class FederatedFunctionRefusalTests
     {
         var ex = await Should.ThrowAsync<FunctionNotPermittedException>(() =>
             Autheris.Tests.Unit.Sql.AstCompilerWebSqlTests.CreateService("PostgreSQL")
-                .CompileAsync("SELECT date_format(created_at, 'x') FROM orders", SinglePrincipal(), new TenantId("tenant_a")));
+                .CompileAsync("SELECT date_format(created_at, 'x') FROM orders", SinglePrincipal()));
 
         ex.Reason.ShouldBeNull();
         var mapped = Map(ex);

@@ -31,9 +31,8 @@ public sealed record LegacyDocImportResult(int Imported, int Skipped, int Reject
 /// </summary>
 public sealed partial class LegacyDocFileImporter : BackgroundService
 {
-    private const string TenantKey = "autheris-tenant";
+    private const string ProvenanceKey = "autheris-tenant";
     private const string AuthorKey = "autheris-author";
-    private const string UnknownTenant = "__unknown__";
     private const string Fence = "---";
     private const int ProvenanceAllowanceBytes = 1024;
 
@@ -93,7 +92,7 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
         var existing = new Dictionary<DocKey, string>();
         foreach (var row in await _repository.ReadChangedSinceAsync(null, ct).ConfigureAwait(false))
         {
-            existing[new DocKey(row.TenantId, row.AppId, row.Category, row.DocId)] = row.ContentSha256;
+            existing[row.Key] = row.ContentSha256;
         }
 
         int imported = 0, skipped = 0, rejected = 0, alreadyPresent = 0;
@@ -116,7 +115,6 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
         {
             await _audit.RecordAsync(new AuditLogEntry
             {
-                TenantId = TenantId.Platform,
                 EventType = AuditEventTypes.DocLegacyImportCompleted,
                 ActorSid = new Sid("S-1-0-0"),
                 Decision = "ALLOW",
@@ -162,16 +160,17 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
             return Outcome.Rejected;
         }
 
-        var (body, tenant, rawAuthor) = ParseProvenance(raw);
-        var author = rawAuthor is not null && AuthorPattern().IsMatch(rawAuthor) ? rawAuthor : null;
-        if (tenant is not null && (tenant == UnknownTenant || !DocumentRules.IsValidTenantId(tenant)))
+        var (body, isUserContent, unusable, rawAuthor) = ParseProvenance(raw);
+        if (unusable)
         {
             return Outcome.Skipped;
         }
 
+        var author = rawAuthor is not null && AuthorPattern().IsMatch(rawAuthor) ? rawAuthor : null;
+
         try
         {
-            var key = new DocKey(tenant, file.AppId, category, file.DocId);
+            var key = new DocKey(isUserContent, file.AppId, category, file.DocId);
             var sanitized = UntrustedMarkdownSanitizer.Sanitize(body, _options.MaxDocumentBytes).Text;
             var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sanitized))).ToLowerInvariant();
             if (existing.TryGetValue(key, out var existingSha))
@@ -181,7 +180,7 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
 
             var title = DocumentRules.ExtractTitle(sanitized, file.DocId);
             var request = new DepositDocRequest(file.AppId, category, title, body, file.DocId, AuthorSid: author);
-            var result = await _store.CreateAsync(new DocWriter(tenant, author), request, ct).ConfigureAwait(false);
+            var result = await _store.CreateAsync(new DocWriter(IsOfficial: !isUserContent, author), request, ct).ConfigureAwait(false);
             if (!result.Success)
             {
                 return Outcome.Rejected;
@@ -255,26 +254,27 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
     }
 
     /// <summary>
-    /// Splits file content into body and provenance. Only a leading front-matter block naming the tenant key is a provenance
-    /// block; an unusable or unterminated block yields the unknown tenant so the document is skipped, never made official.
+    /// Splits file content into body and provenance. Only a leading front-matter block naming the legacy provenance key
+    /// (<c>autheris-tenant</c>, whose value is ignored) is a provenance block and marks a user-authored document; a file
+    /// without one is official documentation. An unterminated provenance block is unusable, so the document is skipped,
+    /// never made official.
     /// </summary>
-    private static (string Content, string? TenantId, string? AuthorSid) ParseProvenance(string fileContent)
+    private static (string Content, bool IsUserContent, bool Unusable, string? AuthorSid) ParseProvenance(string fileContent)
     {
         if (string.IsNullOrEmpty(fileContent))
         {
-            return (string.Empty, null, null);
+            return (string.Empty, false, false, null);
         }
 
         var text = fileContent[0] == '﻿' ? fileContent[1..] : fileContent;
         var firstLineEnd = text.IndexOf('\n', StringComparison.Ordinal);
         if (firstLineEnd < 0 || !string.Equals(text[..firstLineEnd].Trim(), Fence, StringComparison.Ordinal))
         {
-            return (fileContent, null, null);
+            return (fileContent, false, false, null);
         }
 
-        string? tenant = null;
         string? author = null;
-        var hasTenantKey = false;
+        var hasProvenanceKey = false;
         var pos = firstLineEnd + 1;
         while (pos < text.Length)
         {
@@ -284,9 +284,9 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
 
             if (string.Equals(line.Trim(), Fence, StringComparison.Ordinal))
             {
-                return hasTenantKey
-                    ? (text[next..], string.IsNullOrWhiteSpace(tenant) ? UnknownTenant : tenant, string.IsNullOrWhiteSpace(author) ? null : author)
-                    : (fileContent, null, null);
+                return hasProvenanceKey
+                    ? (text[next..], true, false, string.IsNullOrWhiteSpace(author) ? null : author)
+                    : (fileContent, false, false, null);
             }
 
             var colon = line.IndexOf(':', StringComparison.Ordinal);
@@ -294,10 +294,9 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
             {
                 var key = line[..colon].Trim();
                 var value = line[(colon + 1)..].Trim();
-                if (string.Equals(key, TenantKey, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(key, ProvenanceKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    hasTenantKey = true;
-                    tenant ??= value;
+                    hasProvenanceKey = true;
                 }
                 else if (string.Equals(key, AuthorKey, StringComparison.OrdinalIgnoreCase))
                 {
@@ -308,7 +307,7 @@ public sealed partial class LegacyDocFileImporter : BackgroundService
             pos = next;
         }
 
-        return (fileContent, hasTenantKey ? UnknownTenant : null, null);
+        return (fileContent, hasProvenanceKey, hasProvenanceKey, null);
     }
 
     [GeneratedRegex("^[A-Za-z0-9._@-]{1,128}$", RegexOptions.CultureInvariant)]

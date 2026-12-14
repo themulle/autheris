@@ -8,7 +8,7 @@ Autheris.Api.Extensions.DependencyInjection.DeniedTablesStartupReporter::Execute
 Autheris.Application.Catalog.CatalogSnapshotProvider::RefreshAsync | Snapshot builder populating and refreshing the in-process catalog snapshot.
 Autheris.Application.Catalog.Discovery.CatalogVisibilityEvaluator::ReadAllTablesFallbackAsync | Explicit fallback used only when no ICatalogSnapshotProvider is registered in the host.
 Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService::IndexOnceAsync | Background catalog change indexer sweep across active tables.
-Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService::IndexTenantAsync | Explicit fallback when IndexTenantAsync is invoked directly without preloaded tables.
+Autheris.Application.Catalog.External.CatalogChangeIndexerHostedService::IndexCatalogAsync | Explicit fallback when IndexCatalogAsync is invoked directly without preloaded tables.
 Autheris.Application.Catalog.Search.CatalogSearchWarmupService::RebuildSafeAsync | Background search index warmup indexing catalog metadata.
 Autheris.Application.Catalog.Services.CatalogVisibilityService::GetVisibleAsync | Explicit fallback when no ICatalogSnapshotProvider is injected.
 Autheris.Application.Common.Interfaces.ITableMetadataRepository::GetActiveTableIdentifierByIdAsync | Interface default single-id lookup fallback.

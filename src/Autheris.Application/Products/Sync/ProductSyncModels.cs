@@ -11,8 +11,8 @@ using Autheris.Domain.Model;
 public sealed record ProductSyncFile(string Path, string Content, bool IsSymlink = false);
 
 /// <summary>
-/// The complete repository state of one commit. The caller carries the tenant (from the authenticated sync identity, never from a file)
-/// and has <c>ViaSyncPath</c> set.
+/// The complete repository state of one commit. The caller is the authenticated sync identity (never taken from a file) and has
+/// <c>ViaSyncPath</c> set.
 /// </summary>
 public sealed record ProductSyncRequest(
     ProductCaller Caller,
@@ -71,7 +71,7 @@ public static class ProductSyncReasons
     public const string TooManyRetirements = "TOO_MANY_RETIREMENTS";
     public const string NotAllowed = "NOT_ALLOWED";
 
-    /// <summary>The drift and retirement scan hit its page limit: the tenant has more products than one scan covers, so the commit is refused instead of scanned partially.</summary>
+    /// <summary>The drift and retirement scan hit its page limit: there are more products than one scan covers, so the commit is refused instead of scanned partially.</summary>
     public const string TooManyProducts = "PRODUCT_SYNC_TOO_MANY_PRODUCTS";
     public const string EmptyCommit = "EMPTY_COMMIT";
     public const string RepositoryMismatch = "REPOSITORY_MISMATCH";

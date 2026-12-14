@@ -26,7 +26,7 @@ public sealed class AccessProfileCacheBoundedTests
 
         for (var i = 0; i < 2_000; i++)
         {
-            await cache.GetProfilesAsync(new TenantId("t"), "subject-" + i);
+            await cache.GetProfilesAsync("subject-" + i);
         }
 
         l1.GetCurrentStatistics()!.CurrentEstimatedSize!.Value.ShouldBeLessThanOrEqualTo(limitBytes);

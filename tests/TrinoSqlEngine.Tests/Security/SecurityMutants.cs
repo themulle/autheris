@@ -49,17 +49,15 @@ internal static class SecurityMutants
         var m = new List<SecurityMutant>();
 
         // section 14 item 6: the eight proposed mutants
-        m.AddRange(ScopeDrop("drop-root-tenant-predicate", "tenant predicate injection is dropped at the root scope", "S14/6, M-3", SecurityScope.Root));
+        m.AddRange(ScopeDrop("drop-root-security-predicate", "security predicate injection is dropped at the root scope", "S14/6, M-3", SecurityScope.Root));
         m.AddRange(ScopeDrop("drop-cte-rls", "drop the CTE body RLS", "S14/6, M-3", SecurityScope.CteBody));
         m.AddRange(ScopeDrop("drop-set-operation-branch-rls", "drop the RLS of a set-operation branch", "S14/6, M-3", SecurityScope.SetOperationBranch));
         m.AddRange(ScopeDrop("skip-scalar-subquery", "skip the RLS of a scalar subquery", "S14/6, M-3", SecurityScope.ScalarSubquery));
         m.AddRange(ScopeDrop("drop-subquery-rls", "drop the RLS of IN and EXISTS subqueries", "M-3 (extension)", SecurityScope.Subquery, SecurityScope.InSubquery, SecurityScope.ExistsSubquery));
-        m.AddRange(ScopeDrop("drop-policysubquery-tenant-predicate", "drop the PolicySubquery tenant predicate", "M-3, SEC-ADG-11", SecurityScope.PolicySubquery));
-        m.AddRange(ScopeDrop("drop-dml-target-predicate", "drop the tenant predicate of an UPDATE or DELETE target", "M-3 (extension)", SecurityScope.DmlTarget));
+        m.AddRange(ScopeDrop("drop-dml-target-predicate", "drop the security predicate of an UPDATE or DELETE target", "M-3 (extension)", SecurityScope.DmlTarget));
         m.Add(new SecurityMutant("unmask-wildcard-expansion", "the wildcard expansion no longer masks", "S14/6, M-3", Operator(new UnmaskRewriter())));
         m.Add(new SecurityMutant("unmask-wildcard-expansion+no-verifier", "the wildcard expansion no longer masks (verifier off as well)", "S14/6, M-3",
             Operator(new UnmaskRewriter(), SecurityControl.CoverageVerifier)));
-        m.Add(new SecurityMutant("allow-tenant-column-in-update", "allow the tenant column in UPDATE SET", "S14/6, M-3", Relax(d => d with { DisallowTenantColumnModificationInUpdate = false })));
         m.Add(new SecurityMutant("accept-trivially-true-merge-on", "accept an unfiltered or trivially true DML and MERGE ON condition", "S14/6, M-3", Relax(d => d with { RejectUnfilteredDml = false })));
         m.Add(new SecurityMutant("emit-string-literal-unbound", "emit a string literal inline instead of binding it", "S14/6, M-3", Off(SecurityControl.UnboundStringLiteral)));
         m.Add(new SecurityMutant("emit-string-literal-unbound+no-checker", "emit a string literal inline (the emitted-text checker is off as well)", "S14/6, M-3",
@@ -77,12 +75,12 @@ internal static class SecurityMutants
         m.Add(new SecurityMutant("skip-coverage-verifier", "skip the coverage verifier", "M-3, CR-ADG-04", Off(SecurityControl.CoverageVerifier)));
         m.Add(new SecurityMutant("skip-emitted-text-checker", "skip the emitted-text invariant checker", "M-3, CR-ADG-04", Off(SecurityControl.EmittedTextChecker)));
         m.Add(new SecurityMutant("disable-bind-by-name", "disable BindByName on the Oracle binder", "M-3, SEC-ADG-03", Off(SecurityControl.OracleBindByName)));
-        m.Add(new SecurityMutant("drop-binary-tenant-template", "drop the SQL Server binary tenant template (DATALENGTH conjunct)", "M-3, SEC-ADG-04", Off(SecurityControl.TenantBinaryLengthConjunct)));
-        m.Add(new SecurityMutant("plain-tenant-equality", "compare the tenant with a plain equality (no byte-exact comparison)", "brief, SEC-ADG-04", Off(SecurityControl.TenantByteExactCompare)));
+        m.Add(new SecurityMutant("drop-binary-exact-template", "drop the SQL Server binary exact-comparison template (DATALENGTH conjunct)", "M-3, SEC-ADG-04", Off(SecurityControl.BinaryLengthConjunct)));
+        m.Add(new SecurityMutant("plain-security-equality", "compare a security value with a plain equality (no byte-exact comparison)", "brief, SEC-ADG-04", Off(SecurityControl.ByteExactCompare)));
         m.Add(new SecurityMutant("allow-policy-column-assignment-in-update", "allow a policy-column assignment in UPDATE", "M-3, SEC-ADG-06", Relax(d => d with { RejectPolicyColumnAssignment = false })));
-        m.Add(new SecurityMutant("omit-policy-values-from-cache-rebind", "omit the tenant and policy values from the cache rebind", "M-3, M-8", Off(SecurityControl.CacheRebindPolicyValues)));
+        m.Add(new SecurityMutant("omit-policy-values-from-cache-rebind", "omit the policy values from the cache rebind", "M-3, M-8", Off(SecurityControl.CacheRebindPolicyValues)));
         m.Add(new SecurityMutant("cache-rebind-raw-like-pattern", "bind the raw value of an escaped LIKE pattern slot on a cache hit", "SQLE-10", Off(SecurityControl.CacheRebindLikeEscape)));
-        m.Add(new SecurityMutant("skip-row-policy-expression-allowlist", "accept a raising expression on a table with a tenant predicate", "#847", Off(SecurityControl.RowPolicyExpressionAllowlist)));
+        m.Add(new SecurityMutant("skip-row-policy-expression-allowlist", "accept a raising expression on a table with a row policy", "#847", Off(SecurityControl.RowPolicyExpressionAllowlist)));
         m.Add(new SecurityMutant("cte-case-insensitive-scope", "resolve a CTE case-insensitively against a quoted physical name", "M-3, INV-11", Off(SecurityControl.CteCaseInsensitiveScope)));
         m.Add(new SecurityMutant("accept-dollar-brace-in-databricks-identifier", "accept ${ in a Databricks identifier", "M-3, SEC-ADG-10", Off(SecurityControl.VariableSubstitution)));
         m.Add(new SecurityMutant("skip-execution-stack-guard", "skip the execution-stack guard", "M-3, SEC-ADG-05", Off(SecurityControl.ExecutionStackGuard)));
@@ -118,7 +116,7 @@ internal static class SecurityMutants
         // WP-SIMPL-45 D-45-4: MERGE is rejected before the securing code runs, so these controls are unreachable. The mutants are retired here,
         // not deleted (SEC-CIFIX-9); the activation check fails (inverted: the rejection is gone) until they are moved back to Active.
         // The probes Merge_*_IsRejected_BeforeSecuring replace their kill coverage.
-        new PendingMutant("drop-merge-predicates", "drop the MERGE target (ON) and source tenant predicates", "M-3 (extension)", "WP-SIMPL-45 D-45-4",
+        new PendingMutant("drop-merge-predicates", "drop the MERGE target (ON) and source security predicates", "M-3 (extension)", "WP-SIMPL-45 D-45-4",
             "src/TrinoSqlEngine/Ast/Visitors/AstSecurityVisitor.TypedDml.cs", "MERGE is not supported for governed writes", ActivatesWhenAbsent: true),
         new PendingMutant("accept-when-not-matched-by-source", "accept an unknown MERGE clause such as WHEN NOT MATCHED BY SOURCE", "M-3, SEC-ADG-08", "WP-SIMPL-45 D-45-4",
             "src/TrinoSqlEngine/Ast/Visitors/AstSecurityVisitor.TypedDml.cs", "MERGE is not supported for governed writes", ActivatesWhenAbsent: true)

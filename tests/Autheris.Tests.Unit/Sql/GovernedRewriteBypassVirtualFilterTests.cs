@@ -49,6 +49,6 @@ public sealed class GovernedRewriteBypassVirtualFilterTests
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L19"), new Claim("tenant_id", "tenant_a")], "Test"));
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-            rewriter.RewriteCoreAsync("SELECT id FROM public.orders", user, new TenantId("tenant_a"), dataSourceName: null, dmlContext: null, CancellationToken.None));
+            rewriter.RewriteCoreAsync("SELECT id FROM public.orders", user, dataSourceName: null, dmlContext: null, CancellationToken.None));
     }
 }

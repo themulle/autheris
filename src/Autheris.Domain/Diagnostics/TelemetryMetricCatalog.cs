@@ -11,15 +11,13 @@ public static class TelemetryMetricCatalog
         ["autheris.request.duration"] = new[]
         {
             TelemetryAttributes.AutherisSurface,
-            TelemetryAttributes.ErrorType,
-            TelemetryAttributes.AutherisTenantId
+            TelemetryAttributes.ErrorType
         }.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
 
         ["autheris.governance.decision.duration"] = new[]
         {
             TelemetryAttributes.AutherisDecisionStage,
-            TelemetryAttributes.AutherisDecisionResult,
-            TelemetryAttributes.AutherisTenantId
+            TelemetryAttributes.AutherisDecisionResult
         }.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
 
         ["autheris.sql.compile.duration"] = new[]

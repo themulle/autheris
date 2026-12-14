@@ -32,7 +32,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class StreamRlsCallerAttributeTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("tenant_a");
     private static readonly TableIdentifier Orders = new("erp", "main", "orders");
     private const string OidA = "11111111-1111-1111-1111-111111111111";
     private const string OidB = "22222222-2222-2222-2222-222222222222";
@@ -63,7 +62,7 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
 
     private StreamRlsPolicyEnforcer Enforcer(ConsentRowFilterRecipe recipe, string legacyText, bool resolverEnabled = true)
     {
-        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { Tenant = Tenant };
+        var def = CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60) with { };
         var registry = Substitute.For<ICallerAttributeRegistry>();
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def], []));
         var resolver = new CallerAttributeResolver(registry, [new MapProvider(_values)],
@@ -78,7 +77,7 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "cost_center", DataType = "varchar" }]
         }));
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
@@ -92,12 +91,12 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
     }
 
     private static CdcEvent Event(string costCenter) => new(
-        "evt", Orders, CdcOperation.Insert, Tenant.Value, null,
+        "evt", Orders, CdcOperation.Insert, null,
         new Dictionary<string, object?> { ["id"] = 1, ["cost_center"] = costCenter }, DateTimeOffset.UtcNow);
 
     private ClaimsPrincipal Subscriber(string oid, DateTimeOffset? expires = null, params (string, string)[] extra)
     {
-        var claims = new List<(string, string)> { ("oid", oid), ("tenant_id", Tenant.Value) };
+        var claims = new List<(string, string)> { ("oid", oid) };
         claims.Add(("exp", (expires ?? _time.GetUtcNow().AddHours(1)).ToUnixTimeSeconds().ToString()));
         claims.AddRange(extra);
         return CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, claims);
@@ -152,7 +151,7 @@ public sealed class StreamRlsCallerAttributeTests : IDisposable
     {
         var enforcer = Enforcer(Allow(Attr()), "1 = 0");
         var app = CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer,
-            [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001"), ("tenant_id", Tenant.Value), ("oid", OidA)]);
+            [("idtyp", "app"), ("appid", "aaaaaaaa-0000-0000-0000-000000000001"), ("oid", OidA)]);
         (await enforcer.EvaluateAndMaskAsync(Event("CC100"), app)).IsAllowed.ShouldBeFalse();
     }
 

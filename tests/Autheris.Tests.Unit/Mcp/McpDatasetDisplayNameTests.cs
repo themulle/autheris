@@ -38,25 +38,19 @@ public sealed class McpDatasetDisplayNameTests
         return t with { Table = t.Table with { DisplayName = displayName } };
     }
 
-    private static GatewayOptions Opts(params TableMetadata[] rows) => new()
-    {
-        Tenancy = TenancyShape.Multi.Options(),
-        Catalog = new DataCatalogOptions { SharedTables = rows.Select(r => r.Identifier.ToString()).ToArray() }
-    };
-
     private static McpDatasetCatalog Catalog(
         TableMetadata[] rows, ILogger<McpDatasetCatalog>? logger = null, ILogger<CatalogVisibilityService>? visLogger = null, int consented = int.MaxValue)
     {
-        var options = Opts(rows);
+        var options = new GatewayOptions();
         var tables = Wp0.Tables(rows);
-        var consents = Wp0.Consents(rows.Take(consented).Select(r => Wp0.Allow(r.Identifier, "S-USER", Wp0.TenantA)).ToArray());
+        var consents = Wp0.Consents(rows.Take(consented).Select(r => Wp0.Allow(r.Identifier, "S-USER")).ToArray());
         return new McpDatasetCatalog(
             tables, consents, Substitute.For<IGatewayExecutionService>(), Substitute.For<IAuditLogRepository>(),
             options: Options.Create(options), logger: logger,
             visibilityService: CatalogVisibilityTestFactory.Create(tables, consents, options, visLogger));
     }
 
-    private static ClaimsPrincipal Subject() => Wp0.User("S-USER", "tenant-a");
+    private static ClaimsPrincipal Subject() => Wp0.User("S-USER");
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 

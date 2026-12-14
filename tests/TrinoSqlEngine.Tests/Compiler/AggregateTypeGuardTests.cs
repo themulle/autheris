@@ -46,8 +46,7 @@ public class AggregateTypeGuardTests
                 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders" }
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         };
-        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(),
-            new TenantBinding("t", "a", SqlParameterType.String), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
         return new AstSecurityVisitor(options, typed);
     }
 
@@ -98,8 +97,7 @@ public class AggregateTypeGuardTests
             TableColumns = _ => throw new InvalidOperationException("lookup failed"),
             ColumnDataType = (_, _) => "varchar"
         };
-        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(),
-            new TenantBinding("t", "a", SqlParameterType.String), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
+        var typed = new TypedPolicyContext(Catalog(), new DictPolicyProvider(), new DictMaskProvider(), DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
         // Earlier guards meet the same failing lookup first and fail closed; the aggregate guard itself never lets the statement through.
         Assert.ThrowsAny<Exception>(() =>
             new AstSecurityVisitor(options, typed).Visit(CompilerTestHelpers.Build("SELECT SUM(email) FROM orders")));

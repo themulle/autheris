@@ -43,7 +43,7 @@ public sealed class CatalogDiscoveryProjectionColumnRuleTests
             : TableAccessDecision.Denied(table.Identifier, "no consent");
         DiscoveryArtifacts? artifacts = withStatistics
             ? new DiscoveryArtifacts(
-                table.Table.Id, "tenant-a", null,
+                table.Table.Id, null,
                 $"{{\"table\":{{\"approxRowCount\":42,\"partitionColumns\":[\"id\",\"{Denied}\"]}}}}",
                 "abc", "S-ADMIN", DateTimeOffset.UtcNow)
             : null;

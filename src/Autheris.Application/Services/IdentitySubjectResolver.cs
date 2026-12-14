@@ -22,20 +22,7 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
 
         var roles = principal.GetUserRoles();
 
-        // 1. Resolve Tenant if present
-        TenantId? tenant = null;
-        // DT-SC-03: the one claim reader. A conflicting or malformed tenant claim denies (never first-wins); an absent one stays null.
-        var tenantClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        switch (tenantClaim.Kind)
-        {
-            case Autheris.Domain.Tenancy.ClaimTenantKind.Valid:
-                tenant = tenantClaim.Tenant;
-                break;
-            case Autheris.Domain.Tenancy.ClaimTenantKind.Invalid:
-                throw new Autheris.Domain.Exceptions.TenantClaimInvalidException();
-        }
-
-        // 2. Check for mTLS / Client Certificate
+        // 1. Check for mTLS / Client Certificate
         var authType = principal.Identity.AuthenticationType;
         var certThumbprint = principal.FindFirst("x509_thumbprint")?.Value
             ?? principal.FindFirst("client_cert_thumbprint")?.Value;
@@ -49,14 +36,13 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 Type: SubjectType.ServicePrincipal,
                 Provider: IdentityProviderType.ClientCertificate,
                 DisplayName: $"mTLS:{certId}",
-                Tenant: tenant,
                 Roles: roles
             );
         }
 
         var pipelinePrimarySid = FindPipelinePrimarySid(principal);
 
-        // 3. Check for M2M / Service Principal (Entra ID App-Only or Client Credentials)
+        // 2. Check for M2M / Service Principal (Entra ID App-Only or Client Credentials)
         var idType = principal.FindFirst("idtyp")?.Value;
         var appId = principal.FindFirst("appid")?.Value
             ?? principal.FindFirst("client_id")?.Value
@@ -83,12 +69,14 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 ?? appId
                 ?? spId;
 
-            var provider = tenant.HasValue ? IdentityProviderType.EntraId : IdentityProviderType.ServiceAccount;
+            var provider = Autheris.Domain.Identity.EntraDirectoryClaim.ReadEntraDirectoryId(principal) is not null
+                ? IdentityProviderType.EntraId
+                : IdentityProviderType.ServiceAccount;
 
-            return new SubjectIdentity(spId, SubjectType.ServicePrincipal, provider, appDisplayName, tenant, roles);
+            return new SubjectIdentity(spId, SubjectType.ServicePrincipal, provider, appDisplayName, roles);
         }
 
-        // 4. Check for Entra ID Interactive User (OIDC / OAuth2)
+        // 3. Check for Entra ID Interactive User (OIDC / OAuth2)
         var oid = principal.FindFirst("oid")?.Value
             ?? principal.FindFirst("http://schemas.microsoft.com/identity/claims/objectidentifier")?.Value;
 
@@ -112,10 +100,10 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 }
                 : IdentityProviderType.EntraId;
 
-            return new SubjectIdentity(resolvedId, SubjectType.User, subjectProvider, userDisplayName, tenant, roles);
+            return new SubjectIdentity(resolvedId, SubjectType.User, subjectProvider, userDisplayName, roles);
         }
 
-        // 5. Check for On-Premise Active Directory User (Kerberos / Negotiate)
+        // 4. Check for On-Premise Active Directory User (Kerberos / Negotiate)
         var primarySid = principal.FindFirst(ClaimTypes.PrimarySid)?.Value
             ?? principal.FindFirst("primarysid")?.Value
             ?? principal.FindFirst("objectSid")?.Value
@@ -128,12 +116,11 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
                 Type: SubjectType.User,
                 Provider: IdentityProviderType.ActiveDirectory,
                 DisplayName: principal.Identity.Name ?? primarySid,
-                Tenant: tenant,
                 Roles: roles
             );
         }
 
-        // 6. Generic / Fallback User (BasicAuth, ForwardAuth, TestAuth)
+        // 5. Generic / Fallback User (BasicAuth, ForwardAuth, TestAuth)
         var genericSid = principal.GetUserSid()?.Value ?? principal.Identity.Name ?? "user:unknown";
         var resolvedProvider = authType switch
         {
@@ -147,7 +134,6 @@ public sealed class IdentitySubjectResolver : IIdentitySubjectResolver
             Type: SubjectType.User,
             Provider: resolvedProvider,
             DisplayName: principal.Identity.Name ?? genericSid,
-            Tenant: tenant,
             Roles: roles
         );
     }

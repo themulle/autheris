@@ -66,7 +66,7 @@ public static class GatewayCoreServiceExtensions
 
         // Resource Groups & Workload Isolation (F-PERF-08)
         services.AddSingleton<IResourceGroupManager, ResourceGroupManager>();
-        // SEC H-07: Per-principal / per-tenant limits for long-lived connections (WebSocket, SSE)
+        // SEC H-07: Per-principal and total limits for long-lived connections (WebSocket, SSE)
         services.AddSingleton(sp => new PersistentConnectionLimiter(
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value.ResourceGroups));
 

@@ -126,7 +126,7 @@ internal sealed class GovernedTreeProductReader(IGovernedSqlExecutionService gov
             PlannedTableRead: true);
         try
         {
-            return await _governedSql.ExecuteQueryBufferedAsync(request, caller, access.Tenant, ct).ConfigureAwait(false);
+            return await _governedSql.ExecuteQueryBufferedAsync(request, caller, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TableNotFoundException or UnauthorizedAccessException or GatewayForbiddenException)
         {

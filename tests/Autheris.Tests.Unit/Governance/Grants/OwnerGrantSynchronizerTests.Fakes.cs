@@ -36,12 +36,11 @@ public sealed partial class OwnerGrantSynchronizerTests
         }
 
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             var list = _consents
-                .Where(c => c.TenantId == tenantId
-                            && c.GrantKind == PermissionGrantKind.Data
+                .Where(c => c.GrantKind == PermissionGrantKind.Data
                             && c.TableIdentifier == table
                             && c.GranteeSid is { } g && set.Contains(g)
                             && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime)))
@@ -50,12 +49,12 @@ public sealed partial class OwnerGrantSynchronizerTests
         }
 
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             var at = atTime ?? time.GetUtcNow();
             var list = _consents
-                .Where(c => c.TenantId == tenantId && c.GranteeSid is { } g && set.Contains(g) && c.IsActive(at, IndividualGrantLimits.Unbounded))
+                .Where(c => c.GranteeSid is { } g && set.Contains(g) && c.IsActive(at, IndividualGrantLimits.Unbounded))
                 .ToList();
             return Task.FromResult<IReadOnlyList<Consent>>(list);
         }
@@ -64,7 +63,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             Task.FromResult(_consents.FirstOrDefault(c => c.Id == consentId));
 
         public Task<bool> RevokeSystemConsentByIdAsync(
-            TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
+Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
         {
             if (FailNextRevokes > 0)
             {
@@ -82,7 +81,7 @@ public sealed partial class OwnerGrantSynchronizerTests
                 FailRevokesAfter = budget - 1;
             }
 
-            var idx = _consents.FindIndex(c => c.Id == consentId && c.TenantId == tenantId && !c.IsRevoked);
+            var idx = _consents.FindIndex(c => c.Id == consentId && !c.IsRevoked);
             if (idx < 0 || RevokeReturnsFalse)
             {
                 return Task.FromResult(false);
@@ -94,7 +93,6 @@ public sealed partial class OwnerGrantSynchronizerTests
                 Id = current.Id,
                 TableId = current.TableId,
                 TableIdentifier = current.TableIdentifier,
-                TenantId = current.TenantId,
                 Effect = current.Effect,
                 GranteeType = current.GranteeType,
                 GranteeSid = current.GranteeSid,
@@ -115,7 +113,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         }
 
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) =>
-            RevokeSystemConsentByIdAsync(TenantA, consentId, revokedBySid, reason, ct: ct);
+            RevokeSystemConsentByIdAsync(consentId, revokedBySid, reason, ct: ct);
 
         public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
@@ -156,8 +154,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             }
 
             var rows = _consents
-                .Where(c => c.TenantId == query.Tenant
-                            && (query.Table is not { } t || c.TableIdentifier == t)
+                .Where(c => (query.Table is not { } t || c.TableIdentifier == t)
                             && (query.GranteeType is not { } gt || c.GranteeType == gt)
                             && (query.GrantKind is not { } gk || c.GrantKind == gk)
                             && (query.IncludeInactive || !c.IsRevoked)

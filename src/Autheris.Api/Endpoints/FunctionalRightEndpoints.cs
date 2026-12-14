@@ -35,7 +35,7 @@ public static class FunctionalRightEndpoints
             IFunctionalRightRepository repository,
             CancellationToken ct) =>
         {
-            var mappings = await repository.GetMappingsAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, ct).ConfigureAwait(false);
+            var mappings = await repository.GetMappingsAsync(realmId, ct).ConfigureAwait(false);
             return Results.Ok(mappings);
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -55,7 +55,6 @@ public static class FunctionalRightEndpoints
             return await RefusedAsProblemAsync(httpContext, async () =>
             {
                 var mapping = await mapper.SaveMappingAsync(
-                    EndpointSecurity.GetRequestTenant(httpContext),
                     realmId,
                     request.GroupOrRole,
                     new FunctionalRight(request.FunctionalRight),
@@ -83,7 +82,6 @@ public static class FunctionalRightEndpoints
             return await RefusedAsProblemAsync(httpContext, async () =>
             {
                 await mapper.DeleteMappingAsync(
-                    EndpointSecurity.GetRequestTenant(httpContext),
                     realmId,
                     groupOrRole,
                     new FunctionalRight(functionalRight),

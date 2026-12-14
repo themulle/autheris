@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Policy;
 /// <summary>WP-X0l: consent decisions carry a typed row policy built from the same filter inputs as the legacy text.</summary>
 public sealed class TypedConsentRowPolicyTests
 {
-    private static readonly TenantId Tenant = new("acme");
     private static readonly Sid User = new("S-1");
     private static readonly TableIdentifier Orders = new("d", "main", "orders");
 
@@ -34,7 +33,6 @@ public sealed class TypedConsentRowPolicyTests
     private static Consent Consent(ConsentEffect effect, params ConsentRowFilter[] filters) => new()
     {
         TableIdentifier = Orders,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = User,
         Effect = effect,
@@ -49,7 +47,7 @@ public sealed class TypedConsentRowPolicyTests
     private static IConsentRepository Repo(params Consent[] consents)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents.ToList()));
         return repo;
     }
@@ -65,7 +63,7 @@ public sealed class TypedConsentRowPolicyTests
     private static RowPolicyFactory Factory() => new(new PolicyPredicateRenderer());
 
     private static Task<TableAccessDecision> Decide(TableAccessPolicy policy, TableMetadata? meta = null) =>
-        policy.DecideAsync(new TableAccessQuery(User, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta ?? Meta()), CancellationToken.None);
+        policy.DecideAsync(new TableAccessQuery(User, new HashSet<Sid>(), new HashSet<string>(), meta ?? Meta()), CancellationToken.None);
 
     [Fact]
     public async Task ConsentRowFilter_IsTyped_AndTheTextIsItsProjection()
@@ -137,7 +135,7 @@ public sealed class TypedConsentRowPolicyTests
     {
         var first = await Decide(Policy(Repo(Consent(ConsentEffect.Allow, Region("EU"))), factory: null));
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(first);
         var repo = Repo();
 
@@ -153,7 +151,7 @@ public sealed class TypedConsentRowPolicyTests
     {
         var legacy = TableAccessDecision.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), "region = 'EU'", hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(legacy);
         var repo = Repo(Consent(ConsentEffect.Allow, Region("EU")));
 

@@ -26,13 +26,11 @@ using NSubstitute;
 /// <summary>Wires a <see cref="GrantListService"/> over fakes and records every consent store query.</summary>
 internal sealed class GrantListHarness
 {
-    public static readonly TenantId TenantA = new("tenant-a");
     public static readonly Guid SalesDomain = Guid.NewGuid();
     public static readonly Sid SalesOwners = new("group:S-1-5-21-SALES-OWNERS");
     public static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     public static readonly TableIdentifier Payroll = new("hr", "dbo", "payroll");
     public static readonly TableIdentifier Missing = new("none", "dbo", "missing");
-    public static readonly TableIdentifier ForeignTenantTable = new("other", "dbo", "tenantb");
     public static readonly TableIdentifier HiddenTable = new("hidden", "dbo", "secret");
 
     private readonly HashSet<TableIdentifier> _approverFor = [];
@@ -43,12 +41,12 @@ internal sealed class GrantListHarness
         Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var id = call.Arg<TableIdentifier>();
-            return Task.FromResult<TableMetadata?>(id.Equals(Missing) ? null : Meta(id, id.Equals(ForeignTenantTable) ? "tenant-b" : "tenant-a"));
+            return Task.FromResult<TableMetadata?>(id.Equals(Missing) ? null : Meta(id));
         });
         Visibility.FindVisibleAsync(Arg.Any<CatalogCaller>(), Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var id = call.Arg<TableIdentifier>();
-            return new ValueTask<CatalogVisibleRow?>(id.Equals(HiddenTable) ? null : new CatalogVisibleRow(Meta(id, "tenant-a"), CatalogOutputShape.Full));
+            return new ValueTask<CatalogVisibleRow?>(id.Equals(HiddenTable) ? null : new CatalogVisibleRow(Meta(id), CatalogOutputShape.Full));
         });
         Owners.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -69,9 +67,9 @@ internal sealed class GrantListHarness
         {
             if (m.Name == nameof(IGovernanceDomainRepository.GetAsync))
             {
-                var id = (Guid)args![1]!;
+                var id = (Guid)args![0]!;
                 return Task.FromResult<GovernanceDomain?>(_domains.Contains(id)
-                    ? new GovernanceDomain(id, TenantA, "Domain", null, null, SalesOwners, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)
+                    ? new GovernanceDomain(id, "Domain", null, null, SalesOwners, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)
                     : null);
             }
 
@@ -119,7 +117,7 @@ internal sealed class GrantListHarness
         IEnumerable<Sid>? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -128,11 +126,9 @@ internal sealed class GrantListHarness
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = TenantA,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -142,14 +138,12 @@ internal sealed class GrantListHarness
         SecurityPrincipalContext? context = null,
         bool servicePrincipal = false,
         bool appRole = false,
-        bool reviewer = false,
-        bool clusterAdmin = false) =>
-        new(context ?? Context(), TenantA, servicePrincipal, appRole, reviewer, clusterAdmin);
+        bool reviewer = false) =>
+        new(context ?? Context(), servicePrincipal, appRole, reviewer);
 
-    private static TableMetadata Meta(TableIdentifier id, string ownerTenant) => new()
+    private static TableMetadata Meta(TableIdentifier id) => new()
     {
         Table = new Table { SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
-        Identifier = id,
-        OwnerTenantId = ownerTenant
+        Identifier = id
     };
 }

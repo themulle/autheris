@@ -32,7 +32,7 @@ public sealed class StreamRlsPolicyEnforcerTests
     public StreamRlsPolicyEnforcerTests()
     {
         _consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         _sut = Autheris.Tests.Unit.TestDoubles.StreamRlsPolicyEnforcerTestFactory.Create(
@@ -73,33 +73,6 @@ public sealed class StreamRlsPolicyEnforcerTests
     }
 
     [Fact]
-    public async Task EvaluateAndMaskAsync_TenantMismatch_ReturnsDenied()
-    {
-        var table = new TableIdentifier("sales", "crm", "customers");
-        var cdcEvent = new CdcEvent(
-            EventId: "evt-1",
-            Table: table,
-            Operation: CdcOperation.Insert,
-            TenantId: "tenant-a",
-            Before: null,
-            After: new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
-            Timestamp: DateTimeOffset.UtcNow
-        );
-
-        var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
-        {
-            new Claim("tenant_id", "tenant-b"),
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-ALICE")
-        }));
-
-        var result = await _sut.EvaluateAndMaskAsync(cdcEvent, subscriber);
-
-        result.IsAllowed.ShouldBeFalse();
-        result.FilterReason.ShouldBe("Tenant mismatch");
-        result.MaskedPayload.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task EvaluateAndMaskAsync_DecisionPointDenied_ReturnsDenied()
     {
         var table = new TableIdentifier("sales", "crm", "customers");
@@ -107,7 +80,6 @@ public sealed class StreamRlsPolicyEnforcerTests
             EventId: "evt-2",
             Table: table,
             Operation: CdcOperation.Update,
-            TenantId: "tenant-a",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" },
             Timestamp: DateTimeOffset.UtcNow
@@ -138,7 +110,6 @@ public sealed class StreamRlsPolicyEnforcerTests
             EventId: "evt-3",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-a",
             Before: null,
             After: new Dictionary<string, object?>
             {
@@ -201,7 +172,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         // An access profile (strict masking) is applied by the decision point only; the stricter column level must win.
         var table = new TableIdentifier("sales", "crm", "customers");
         var cdcEvent = new CdcEvent(
-            "evt-strict", table, CdcOperation.Insert, "tenant-a", null,
+            "evt-strict", table, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 1, ["ssn"] = "123-45-6789" }, DateTimeOffset.UtcNow);
         var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
@@ -239,7 +210,6 @@ public sealed class StreamRlsPolicyEnforcerTests
             EventId: "evt-4",
             Table: table,
             Operation: CdcOperation.Delete,
-            TenantId: "tenant-a",
             Before: new Dictionary<string, object?> { ["invoice_id"] = 999, ["amount"] = 5000.0 },
             After: null,
             Timestamp: DateTimeOffset.UtcNow
@@ -277,7 +247,6 @@ public sealed class StreamRlsPolicyEnforcerTests
             EventId: "evt-5",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-a",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 10, ["status"] = "PENDING", ["amount"] = 250 },
             Timestamp: DateTimeOffset.UtcNow
@@ -314,7 +283,6 @@ public sealed class StreamRlsPolicyEnforcerTests
             EventId: "evt-6",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-a",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 11, ["status"] = "PENDING", ["amount"] = 50 },
             Timestamp: DateTimeOffset.UtcNow
@@ -350,7 +318,6 @@ public sealed class StreamRlsPolicyEnforcerTests
             EventId: "evt-7",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-a",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 12, ["email"] = "vip.client@enterprise.com", ["level"] = "GOLD" },
             Timestamp: DateTimeOffset.UtcNow
@@ -416,7 +383,7 @@ public sealed class StreamRlsPolicyEnforcerTests
         SetupMetadata(PdpTable, ["id", "name"]);
         SetupConsentDecision(TableAccessDecision.Allowed(PdpTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var cdcEvent = new CdcEvent(
-            "evt-pdp", PdpTable, CdcOperation.Insert, "tenant-a", null,
+            "evt-pdp", PdpTable, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 1, ["name"] = "Alice" }, DateTimeOffset.UtcNow);
         var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {

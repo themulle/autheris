@@ -128,7 +128,7 @@ public static class GovernedConnectorReader
         var attestation = mayAttest ? session.Attestation : default;
         var pushedDown = attestation.RlsPushdownExecuted;
         var masked = attestation.InDbColumnMaskingExecuted;
-        var rows = Apply(rawRows, metadata, decision, session.Tenant?.Value, pushedDown, masked, policy);
+        var rows = Apply(rawRows, metadata, decision, pushedDown, masked, policy);
         return new GovernedReadResult(rows, pushedDown, masked, rowsBeforeVirtualFilter);
     }
 
@@ -262,7 +262,7 @@ public static class GovernedConnectorReader
                 row = filtered[0];
             }
 
-            var projected = ProjectRow(row, metadata, effectiveDecision, session.Tenant?.Value, policy, attestation.InDbColumnMaskingExecuted);
+            var projected = ProjectRow(row, metadata, effectiveDecision, policy, attestation.InDbColumnMaskingExecuted);
 
             if (policy.MaxBytes is { } maxBytes)
             {
@@ -285,7 +285,6 @@ public static class GovernedConnectorReader
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rawRows,
         TableMetadata metadata,
         TableAccessDecision decision,
-        string? tenantId,
         bool rlsPushdownExecuted,
         bool inDbMaskingExecuted,
         GovernedRowPolicy policy)
@@ -305,7 +304,7 @@ public static class GovernedConnectorReader
         var projected = new List<IReadOnlyDictionary<string, object?>>(filtered.Count);
         foreach (var row in filtered)
         {
-            projected.Add(ProjectRow(row, metadata, decision, tenantId, policy, inDbMaskingExecuted));
+            projected.Add(ProjectRow(row, metadata, decision, policy, inDbMaskingExecuted));
         }
 
         if (policy.MaxBytes is { } maxBytes)
@@ -322,13 +321,12 @@ public static class GovernedConnectorReader
 
     /// <summary>
     /// Denied columns are stripped; catalog-sensitive columns are masked unless an explicit Clear rule exists; a column
-    /// the source did not return is null. HMAC rules are tenant-scoped (SEC D-3).
+    /// the source did not return is null. HMAC rules carry their effective key id (SEC D-3).
     /// </summary>
     public static Dictionary<string, object?> ProjectRow(
         IReadOnlyDictionary<string, object?> rawRow,
         TableMetadata metadata,
         TableAccessDecision decision,
-        string? tenantId,
         GovernedRowPolicy policy,
         bool alreadyMasked)
     {
@@ -366,7 +364,7 @@ public static class GovernedConnectorReader
                 var rule = metadata.ColumnMaskingRules.TryGetValue(col.ColumnName, out var mRule)
                     ? mRule
                     : new MaskingRule { RuleType = "REDACT" };
-                rule = GatewayExecutionService.ScopeRuleForTenant(rule, tenantId, policy.HmacKeyId);
+                rule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, policy.HmacKeyId);
                 value = policy.MaskingProvider.MaskValue(col.ColumnName, value, rule);
             }
 

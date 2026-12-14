@@ -32,7 +32,7 @@ public sealed partial class PermissionRequestEngine
     {
         ArgumentNullException.ThrowIfNull(command);
         var renewer = command.Renewer;
-        if (renewer is null || !renewer.IsAuthenticated || renewer.TenantClaimInvalid)
+        if (renewer is null || !renewer.IsAuthenticated)
         {
             throw new ConsentDecisionException("UNAUTHENTICATED", "Authenticated renewer context is required.", 401);
         }
@@ -57,12 +57,6 @@ public sealed partial class PermissionRequestEngine
             throw new ConsentDecisionException(ex.Code, ex.Message, 422);
         }
 
-        var tenant = renewer.TenantId;
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
-        {
-            throw new ConsentDecisionException("FORBIDDEN", "A valid tenant context is required.", 403);
-        }
-
         var now = _time.GetUtcNow().ToUniversalTime();
         if (command.NewValidTo is not { } requestedTo || requestedTo == default || requestedTo.ToUniversalTime() <= now ||
             requestedTo.ToUniversalTime() >= DateTimeOffset.MaxValue.AddDays(-1))
@@ -72,13 +66,13 @@ public sealed partial class PermissionRequestEngine
 
         var newValidTo = requestedTo.ToUniversalTime();
         var consent = await _consentRepository.GetConsentByIdAsync(command.ConsentId, ct).ConfigureAwait(false);
-        if (consent is null || consent.TenantId != tenant)
+        if (consent is null)
         {
-            // A catalog grant lives outside CONSENTS; report its non-renewability, but only inside the caller's tenant.
-            if (consent is null && _catalogVisibilityRepository is not null &&
-                await _catalogVisibilityRepository.GetByIdAsync(tenant, command.ConsentId, ct).ConfigureAwait(false) is not null)
+            // A catalog grant lives outside CONSENTS; report its non-renewability.
+            if (_catalogVisibilityRepository is not null &&
+                await _catalogVisibilityRepository.GetByIdAsync(command.ConsentId, ct).ConfigureAwait(false) is not null)
             {
-                await RecordRenewalDeniedAsync(renewer, tenant, command.ConsentId, newValidTo, justification, CatalogGrantNotRenewableCode, ct).ConfigureAwait(false);
+                await RecordRenewalDeniedAsync(renewer, command.ConsentId, newValidTo, justification, CatalogGrantNotRenewableCode, ct).ConfigureAwait(false);
                 throw new ConsentDecisionException(CatalogGrantNotRenewableCode, "Catalog grants are not renewable.", 422);
             }
 
@@ -87,7 +81,7 @@ public sealed partial class PermissionRequestEngine
 
         if (consent.GrantKind == PermissionGrantKind.Catalog)
         {
-            await RecordRenewalDeniedAsync(renewer, tenant, consent.Id, newValidTo, justification, CatalogGrantNotRenewableCode, ct).ConfigureAwait(false);
+            await RecordRenewalDeniedAsync(renewer, consent.Id, newValidTo, justification, CatalogGrantNotRenewableCode, ct).ConfigureAwait(false);
             throw new ConsentDecisionException(CatalogGrantNotRenewableCode, "Catalog grants are not renewable.", 422);
         }
 
@@ -105,7 +99,7 @@ public sealed partial class PermissionRequestEngine
 
         var requestKind = consent.GrantKind == PermissionGrantKind.Unmask ? ConsentRequestKind.Unmask : ConsentRequestKind.Data;
         ConsentRequest? original = consent.ConsentRequestId is { } rid
-            ? await _approvalRepository.GetConsentRequestAsync(tenant, rid, ct).ConfigureAwait(false)
+            ? await _approvalRepository.GetConsentRequestAsync(rid, ct).ConfigureAwait(false)
             : null;
 
         var probe = new ConsentRequest
@@ -117,7 +111,6 @@ public sealed partial class PermissionRequestEngine
             RequestedGranteeType = consent.GranteeType,
             RequestedGranteeRef = consent.GranteeSid.Value.Value,
             BusinessJustification = justification,
-            TenantId = tenant,
             RequestKind = requestKind,
             GrantKind = consent.GrantKind
         };
@@ -138,7 +131,6 @@ public sealed partial class PermissionRequestEngine
                 ProfileItemNo = consent.ProfileItemNo,
                 ConsentRequestId = consent.ConsentRequestId,
                 Effect = ConsentEffect.Allow,
-                TenantId = consent.TenantId,
                 GranteeType = consent.GranteeType,
                 GranteeSid = consent.GranteeSid,
                 CreatedBySid = renewer.UserSid,
@@ -176,7 +168,7 @@ public sealed partial class PermissionRequestEngine
                 // consent is rolled back as well, so BOTH grants end up revoked (no silent extension, access lost).
                 // The superseded consent always ends at renewal; if it cannot be ended the renewal is rolled back.
                 var ended = await _consentRepository.RevokeSystemConsentByIdAsync(
-                    tenant, consent.Id, renewer.UserSid, "Renewed by approver.", SystemRevocationKind.Renewal, created.Id, ct).ConfigureAwait(false);
+                    consent.Id, renewer.UserSid, "Renewed by approver.", SystemRevocationKind.Renewal, created.Id, ct).ConfigureAwait(false);
                 if (!ended)
                 {
                     throw new InvalidOperationException("The superseded grant could not be ended during renewal.");
@@ -191,7 +183,6 @@ public sealed partial class PermissionRequestEngine
                     TargetTable = consent.TableIdentifier.ToString(),
                     Decision = "RENEWED",
                     TraceId = GetTraceId(),
-                    TenantId = tenant,
                     DetailsJson = new PermissionAuditDetails(
                         Actor: renewer.UserSid.Value,
                         Subject: consent.GranteeSid.Value.Value,
@@ -208,17 +199,17 @@ public sealed partial class PermissionRequestEngine
             }
             catch
             {
-                await RollbackRenewedConsentAsync(tenant, consent, created, renewer.UserSid).ConfigureAwait(false);
+                await RollbackRenewedConsentAsync(consent, created, renewer.UserSid).ConfigureAwait(false);
                 throw;
             }
 
-            await InvalidateCommittedDecisionAsync(tenant, consent.TableIdentifier, false, ct).ConfigureAwait(false);
+            await InvalidateCommittedDecisionAsync(consent.TableIdentifier, false, ct).ConfigureAwait(false);
 
             return new GrantRenewalResult(created, consent.Id, capacity);
         }
         catch (ConsentDecisionException ex) when (ex.StatusCode is 403 or 422)
         {
-            await RecordRenewalDeniedAsync(renewer, tenant, consent.Id, newValidTo, justification, ex.ErrorCode, ct).ConfigureAwait(false);
+            await RecordRenewalDeniedAsync(renewer, consent.Id, newValidTo, justification, ex.ErrorCode, ct).ConfigureAwait(false);
             throw;
         }
     }
@@ -227,12 +218,12 @@ public sealed partial class PermissionRequestEngine
     /// Compensation: no extended grant may outlive a renewal that did not complete. When the compensating revoke
     /// itself fails, the dangling grant is surfaced through a best-effort audit event besides the error log.
     /// </summary>
-    private async Task RollbackRenewedConsentAsync(TenantId tenant, Consent original, Consent created, Sid actor)
+    private async Task RollbackRenewedConsentAsync(Consent original, Consent created, Sid actor)
     {
         try
         {
             var done = await _consentRepository!.RevokeSystemConsentByIdAsync(
-                tenant, created.Id, actor, "Renewal rolled back.", SystemRevocationKind.RenewalRollback, renewedConsentId: null, CancellationToken.None).ConfigureAwait(false);
+                created.Id, actor, "Renewal rolled back.", SystemRevocationKind.RenewalRollback, renewedConsentId: null, CancellationToken.None).ConfigureAwait(false);
             if (done)
             {
                 return;
@@ -254,7 +245,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = original.TableIdentifier.ToString(),
             Decision = "ROLLBACK_FAILED",
             TraceId = GetTraceId(),
-            TenantId = tenant,
             DetailsJson = JsonSerializer.Serialize(new { SupersededConsentId = original.Id, DanglingConsentId = created.Id })
         }, CancellationToken.None).ConfigureAwait(false);
     }
@@ -269,20 +259,20 @@ public sealed partial class PermissionRequestEngine
         CancellationToken ct)
     {
         var approverSet = await _approverResolver.ResolveAsync(
-            consent.TenantId, requestKind, PermissionTarget.ForTable(consent.TableIdentifier), probe.RequesterSid, probe.RequestedGranteeRef, ct).ConfigureAwait(false);
+            requestKind, PermissionTarget.ForTable(consent.TableIdentifier), probe.RequesterSid, probe.RequestedGranteeRef, ct).ConfigureAwait(false);
         var capacity = await _approverEligibility.EvaluateAsync(renewer, approverSet, ct).ConfigureAwait(false);
         if (!capacity.HasValue)
         {
             throw new ConsentDecisionException("FORBIDDEN", "Renewer is not an eligible approver for this grant.", 403);
         }
 
-        var sod = await _sodService.CheckPermissionDecisionAsync(consent.TenantId, renewer, probe, ct).ConfigureAwait(false);
+        var sod = await _sodService.CheckPermissionDecisionAsync(renewer, probe, ct).ConfigureAwait(false);
         if (!sod.Allowed || sod.Outcome == SodDecisionOutcome.SelfGrant)
         {
             throw new ConsentDecisionException("SOD_VIOLATION", sod.Reason ?? "Separation of duties violated.", 403);
         }
 
-        var policy = await GetTenantPolicyAsync(consent.TenantId, ct).ConfigureAwait(false);
+        var policy = await GetTenantPolicyAsync(ct).ConfigureAwait(false);
         var protectionClass = await ResolveMaxClassAsync(probe, ct).ConfigureAwait(false);
 
         // By design, the owner/governance-only four-eyes restriction for secret data applies to initial grant decisions, not to renewals:
@@ -312,7 +302,6 @@ public sealed partial class PermissionRequestEngine
 
     private Task RecordRenewalDeniedAsync(
         SecurityPrincipalContext renewer,
-        TenantId tenant,
         Guid consentId,
         DateTimeOffset newValidTo,
         string justification,
@@ -327,7 +316,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = consentId.ToString("D"),
             Decision = "DENY",
             TraceId = GetTraceId(),
-            TenantId = tenant,
             DetailsJson = new PermissionAuditDetails(
                 Actor: renewer.UserSid.Value,
                 Subject: string.Empty,

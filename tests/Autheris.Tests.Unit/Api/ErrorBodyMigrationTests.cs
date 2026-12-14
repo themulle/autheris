@@ -39,7 +39,7 @@ public sealed class ErrorBodyMigrationTests
     public async Task Migrated_Error_Bodies_Do_Not_Echo_Exception_Or_Input_McpDocTools_InvalidJson()
     {
         var json = await McpDocTools.ExecuteDocToolAsync(McpDocTools.DepositDocumentation, "{ " + Canary, Substitute.For<Autheris.Application.Docs.Interfaces.IDocSearchService>(), Substitute.For<Autheris.Application.Docs.Interfaces.IUniversalDocStore>(),
-            new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER"));
+            new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER"));
 
         json.ShouldNotContain(Canary);
         AiDataGuardrailService.TryGetExecutorError(json, out _).ShouldBeTrue();

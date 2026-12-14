@@ -29,13 +29,6 @@ public sealed class DataCatalogOptions
     /// </summary>
     public bool AllowAuthenticatedCatalogDiscovery { get; init; } = false;
 
-    /// <summary>
-    /// SR-L-21: Tables (<c>domain.schema.table</c>) visible in the GraphQL catalog to every tenant's administrators and in
-    /// discovery mode, in addition to the tables on which the tenant holds a consent. Only relevant in multi-tenant deployments.
-    /// Default: empty (a tenant sees only tables it has a consent record on).
-    /// </summary>
-    public IReadOnlyList<string> SharedTables { get; init; } = [];
-
     /// <summary>Issue #111: maximum number of catalog tags per dataset (all sources together). Valid range 1-256, default 32.</summary>
     public int MaxTagsPerDataset { get; init; } = 32;
 

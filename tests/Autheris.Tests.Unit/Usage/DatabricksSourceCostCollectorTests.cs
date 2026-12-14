@@ -19,8 +19,7 @@ using Xunit;
 public sealed class DatabricksSourceCostCollectorTests
 {
     private const string Host = "adb-123.azuredatabricks.net";
-    private static readonly TenantId Tenant = new("t1");
-    private static readonly UsageSeriesKey SeriesKey = new(Tenant, new DateOnly(2026, 11, 15), "u1", "gs1", "default", Domain.Options.DataSources.DataSourceTransportFlags.Rest, "app", "", "dbx-main", "sales.dbo.orders");
+    private static readonly UsageSeriesKey SeriesKey = new(new DateOnly(2026, 11, 15), "u1", "gs1", "default", Domain.Options.DataSources.DataSourceTransportFlags.Rest, "app", "", "dbx-main", "sales.dbo.orders");
 
     [Fact]
     public async Task CollectAsync_queries_history_api_with_statement_ids_and_parses_metrics()
@@ -46,7 +45,7 @@ public sealed class DatabricksSourceCostCollectorTests
         });
 
         using var http = new HttpClient(handler);
-        var creds = new FakeCredentialProvider((_, delegation) => $"token-for-{delegation?.TenantId?.Value}");
+        var creds = new FakeCredentialProvider((_, _) => "collector-token");
         var collector = new DatabricksSourceCostCollector(http, CreateOptions(), creds);
 
         var samples = await collector.CollectAsync(
@@ -61,7 +60,7 @@ public sealed class DatabricksSourceCostCollectorTests
         requests[0].Uri.Query.ShouldContain("include_metrics=true");
         requests[0].Uri.Query.ShouldContain("filter_by.statement_ids=01ef1234-5678-9abc-def0-123456789abc");
         requests[0].Uri.Query.ShouldContain("filter_by.statement_ids=01ef2222-5678-9abc-def0-123456789abc");
-        requests[0].Auth.ShouldBe("Bearer token-for-t1");
+        requests[0].Auth.ShouldBe("Bearer collector-token");
 
         samples.Count.ShouldBe(2);
         samples[0].SourceQueryId.ShouldBe("01ef1234-5678-9abc-def0-123456789abc");
@@ -149,7 +148,7 @@ public sealed class DatabricksSourceCostCollectorTests
     }
 
     private static PendingSourceQuery MakePending(string id) =>
-        new(Tenant, "dbx-main", id, new DateOnly(2026, 11, 15), new byte[32], SeriesKey, Array.Empty<string>(), new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero));
+        new("dbx-main", id, new DateOnly(2026, 11, 15), new byte[32], SeriesKey, Array.Empty<string>(), new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero));
 
     private static IOptions<GatewayOptions> CreateOptions() => Options.Create(new GatewayOptions
     {
@@ -167,10 +166,8 @@ public sealed class DatabricksSourceCostCollectorTests
                         Auth = new DatabricksAuthOptions
                         {
                             Mode = DatabricksAuthMode.OAuthM2M,
-                            Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>(StringComparer.OrdinalIgnoreCase)
-                            {
-                                [Tenant.Value] = new() { ClientId = "c1", ClientSecretRef = "env:S1" }
-                            }
+                            ClientId = "c1",
+                            ClientSecretRef = "env:S1"
                         }
                     }
                 }
@@ -197,6 +194,6 @@ public sealed class DatabricksSourceCostCollectorTests
 
         public void EvictToken(DatabricksDataSourceOptions db, DelegationContext? context) => EvictCount++;
 
-        public void InvalidateSecret(DatabricksDataSourceOptions db, string? tenantId = null) => InvalidateCount++;
+        public void InvalidateSecret(DatabricksDataSourceOptions db) => InvalidateCount++;
     }
 }

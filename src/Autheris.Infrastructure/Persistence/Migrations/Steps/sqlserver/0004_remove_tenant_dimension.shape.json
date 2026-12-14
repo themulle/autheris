@@ -1,0 +1,1919 @@
+{
+ "ops": [
+  {
+   "op": "dropCheck",
+   "table": "CONSENT_WORKFLOW_ROUTES",
+   "check": {
+    "name": "ck_consent_workflow_routes_scope_kind",
+    "definition": "([scope_kind]=N'DOMAIN' OR [scope_kind]=N'TENANT')"
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "CONSENT_WORKFLOW_ROUTES",
+   "check": {
+    "name": "ck_consent_workflow_routes_scope_kind",
+    "definition": "([scope_kind]=N'DOMAIN' OR [scope_kind]=N'GLOBAL')"
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "governance_domain",
+   "newTable": {
+    "name": "governance_domain",
+    "columns": [
+     {
+      "name": "id",
+      "type": "SMALLINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "legacy_tenant_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": [
+     {
+      "name": "ck_governance_domain_singleton",
+      "definition": "([id]=(1))"
+     }
+    ]
+   }
+  },
+  {
+   "op": "addTable",
+   "table": "legacy_chain_heads",
+   "newTable": {
+    "name": "legacy_chain_heads",
+    "columns": [
+     {
+      "name": "chain_label",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "last_seq",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": false
+     },
+     {
+      "name": "last_hash",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "genesis_seq",
+      "type": "BIGINT",
+      "family": "integer",
+      "nullable": true
+     }
+    ],
+    "primaryKey": [
+     "chain_label"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  },
+  {
+   "op": "dropTable",
+   "table": "TENANT_REGISTRY"
+  },
+  {
+   "op": "dropForeignKey",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "foreignKey": {
+    "columns": [
+     "tenant_id",
+     "profile_id"
+    ],
+    "referencedTable": "ACCESS_PROFILES",
+    "referencedColumns": [
+     "tenant_id",
+     "profile_id"
+    ],
+    "onDelete": "CASCADE"
+   }
+  },
+  {
+   "op": "dropForeignKey",
+   "table": "ACCESS_PROFILE_CLASSIFICATION_ACCESS",
+   "foreignKey": {
+    "columns": [
+     "tenant_id",
+     "profile_id"
+    ],
+    "referencedTable": "ACCESS_PROFILES",
+    "referencedColumns": [
+     "tenant_id",
+     "profile_id"
+    ],
+    "onDelete": "CASCADE"
+   }
+  },
+  {
+   "op": "dropForeignKey",
+   "table": "ACCESS_PROFILE_ITEMS",
+   "foreignKey": {
+    "columns": [
+     "tenant_id",
+     "profile_id"
+    ],
+    "referencedTable": "ACCESS_PROFILES",
+    "referencedColumns": [
+     "tenant_id",
+     "profile_id"
+    ],
+    "onDelete": "CASCADE"
+   }
+  },
+  {
+   "op": "dropForeignKey",
+   "table": "GOVERNANCE_DOMAIN_TABLES",
+   "foreignKey": {
+    "columns": [
+     "tenant_id",
+     "domain_id"
+    ],
+    "referencedTable": "GOVERNANCE_DOMAINS",
+    "referencedColumns": [
+     "tenant_id",
+     "id"
+    ],
+    "onDelete": "NO_ACTION"
+   }
+  },
+  {
+   "op": "dropColumn",
+   "table": "ACCESS_POLICY_SETTINGS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "addColumn",
+   "table": "ACCESS_POLICY_SETTINGS",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "ACCESS_POLICY_SETTINGS",
+   "check": {
+    "name": "ck_access_policy_settings_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "ACCESS_POLICY_SETTINGS",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
+   "name": "IX_ACCESS_PROFILE_ASSIGNMENT_DECISIONS_ASSIGNMENT"
+  },
+  {
+   "op": "dropColumn",
+   "table": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
+   "columns": [
+    "decision_id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "IX_ACCESS_PROFILE_ASSIGNMENTS_STATUS"
+  },
+  {
+   "op": "dropIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "IX_ACCESS_PROFILE_ASSIGNMENTS_SUBJECT"
+  },
+  {
+   "op": "dropIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "UX_ACCESS_PROFILE_ASSIGNMENTS_ID"
+  },
+  {
+   "op": "dropColumn",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "columns": [
+    "profile_id",
+    "subject_type",
+    "subject_norm"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "ACCESS_PROFILE_CLASSIFICATION_ACCESS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "ACCESS_PROFILE_CLASSIFICATION_ACCESS",
+   "columns": [
+    "profile_id",
+    "code"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "ACCESS_PROFILE_ITEMS",
+   "name": "UX_ACCESS_PROFILE_ITEMS_REF"
+  },
+  {
+   "op": "dropColumn",
+   "table": "ACCESS_PROFILE_ITEMS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "ACCESS_PROFILE_ITEMS",
+   "columns": [
+    "profile_id",
+    "item_no"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "ACCESS_PROFILES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "ACCESS_PROFILES",
+   "columns": [
+    "profile_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "AUDIT_DEAD_LETTER",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "AUDIT_LOG_ENTRIES",
+   "name": "ix_audit_tenant_seq"
+  },
+  {
+   "op": "dropIndex",
+   "table": "AUDIT_LOG_ENTRIES",
+   "name": "ix_audit_tenant_target"
+  },
+  {
+   "op": "dropColumn",
+   "table": "AUDIT_LOG_ENTRIES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "autheris_cdc_row_images",
+   "name": "tenant_scope"
+  },
+  {
+   "op": "dropColumn",
+   "table": "autheris_cdc_row_images",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "autheris_cdc_stream_events",
+   "name": "tenant_scope"
+  },
+  {
+   "op": "dropColumn",
+   "table": "autheris_cdc_stream_events",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "autheris_cdc_stream_events",
+   "name": "prior_tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CALLER_ATTRIBUTE_SERVICE_SETS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CALLER_ATTRIBUTES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CATALOG_CHANGES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CATALOG_CHANGES",
+   "columns": [
+    "seq"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "CATALOG_DISCOVERY_ARTIFACTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CATALOG_OBJECT_VERSIONS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CATALOG_OBJECT_VERSIONS",
+   "columns": [
+    "object_id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "CATALOG_VISIBILITY_GRANTS",
+   "name": "IX_CATALOG_VISIBILITY_GRANTS_CONTAINER"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CATALOG_VISIBILITY_GRANTS",
+   "name": "IX_CATALOG_VISIBILITY_GRANTS_GRANTEE"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CATALOG_VISIBILITY_GRANTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CLOUDEVENT_SUBSCRIPTIONS",
+   "name": "ix_cloudevent_subs_tenant"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CLOUDEVENT_SUBSCRIPTIONS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_APPROVING_OWNERS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CONSENT_APPROVING_OWNERS",
+   "columns": [
+    "consent_id",
+    "owner_sid_norm"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_EVENT_HEADS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "addColumn",
+   "table": "CONSENT_EVENT_HEADS",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "CONSENT_EVENT_HEADS",
+   "check": {
+    "name": "ck_consent_event_heads_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CONSENT_EVENT_HEADS",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_EVENTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CONSENT_EVENTS",
+   "columns": [
+    "seq"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "IX_CONSENT_REQUESTS_BUNDLE"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "IX_CONSENT_REQUESTS_REQUESTER_STATUS"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ix_consent_requests_status"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "IX_CONSENT_REQUESTS_TENANT_UPDATED"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ux_consent_requests_external_ref"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_REQUESTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENT_ROW_SCOPES",
+   "name": "IX_CONSENT_ROW_SCOPES_TENANT_POLICY"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_ROW_SCOPES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CONSENT_ROW_SCOPES",
+   "columns": [
+    "consent_id",
+    "entry_no"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_WORKFLOW_ROUTES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CONSENT_WORKFLOW_ROUTES",
+   "columns": [
+    "scope_kind",
+    "scope_ref"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENT_WRITE_RULES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "IX_CONSENTS_GRANT_KIND"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "IX_CONSENTS_PATTERN"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_request"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "IX_CONSENTS_TENANT_GRANT_SOURCE"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_tenant_grantee"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_tenant_table"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSENTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "CONSUMER_APP_QUERYNAME_DAILY",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "CONSUMER_APP_QUERYNAME_DAILY",
+   "columns": [
+    "table_id",
+    "day",
+    "application",
+    "query_name"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "DATA_PRODUCT_VERSIONS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "DATA_PRODUCT_VERSIONS",
+   "columns": [
+    "product_id",
+    "version"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "DATA_PRODUCTS",
+   "name": "uq_data_products_tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "DATA_PRODUCTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "DATA_PRODUCTS",
+   "columns": [
+    "product_schema",
+    "product_name"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "DOC_LINKS",
+   "name": "idx_doc_links_source"
+  },
+  {
+   "op": "dropIndex",
+   "table": "DOC_LINKS",
+   "name": "idx_doc_links_target"
+  },
+  {
+   "op": "dropIndex",
+   "table": "DOC_LINKS",
+   "name": "ux_doc_links_source_target"
+  },
+  {
+   "op": "dropColumn",
+   "table": "DOC_LINKS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "DOC_LINKS",
+   "name": "doc_tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "DOC_TENANT_DOCUMENTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "DOC_TENANT_DOCUMENTS",
+   "columns": [
+    "app_id",
+    "category",
+    "doc_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "DOC_TENANT_USAGE",
+   "name": "tenant_id"
+  },
+  {
+   "op": "addColumn",
+   "table": "DOC_TENANT_USAGE",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "DOC_TENANT_USAGE",
+   "check": {
+    "name": "ck_doc_tenant_usage_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "DOC_TENANT_USAGE",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "EXTERNAL_WORKFLOW_SYSTEMS",
+   "name": "IX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_ROLE"
+  },
+  {
+   "op": "dropIndex",
+   "table": "EXTERNAL_WORKFLOW_SYSTEMS",
+   "name": "UX_EXTERNAL_WORKFLOW_SYSTEMS_TENANT_CLIENT"
+  },
+  {
+   "op": "dropColumn",
+   "table": "EXTERNAL_WORKFLOW_SYSTEMS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "FUNCTIONAL_RIGHT_MAPPINGS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "FUNCTIONAL_RIGHT_MAPPINGS",
+   "columns": [
+    "realm_id",
+    "group_or_role",
+    "functional_right"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOLDEN_QUERIES",
+   "name": "UX_GOLDEN_QUERIES_KEY"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GOLDEN_QUERIES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY"
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "IX_GOVERNANCE_DEPUTY_RELATIONS_DEPUTY_ALT"
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "IX_GOVERNANCE_DEPUTY_RELATIONS_PRINCIPAL"
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "UX_GOVERNANCE_DEPUTY_RELATIONS_EXTERNAL"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_DOMAIN_TABLES",
+   "name": "IX_GOVERNANCE_DOMAIN_TABLES_DOMAIN"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GOVERNANCE_DOMAIN_TABLES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "GOVERNANCE_DOMAIN_TABLES",
+   "columns": [
+    "table_id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_DOMAINS",
+   "name": "UX_GOVERNANCE_DOMAINS_NAME"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GOVERNANCE_DOMAINS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "GOVERNANCE_DOMAINS",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "GOVERNANCE_EPOCHS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "addColumn",
+   "table": "GOVERNANCE_EPOCHS",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "GOVERNANCE_EPOCHS",
+   "check": {
+    "name": "ck_governance_epochs_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "GOVERNANCE_EPOCHS",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "GOVERNANCE_MANIFEST_PROPOSALS",
+   "name": "IX_GOVERNANCE_MANIFEST_PROPOSALS_SCOPE"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GOVERNANCE_MANIFEST_PROPOSALS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GRANT_RECORD_HEADS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "addColumn",
+   "table": "GRANT_RECORD_HEADS",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "GRANT_RECORD_HEADS",
+   "check": {
+    "name": "ck_grant_record_heads_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "GRANT_RECORD_HEADS",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "GRANT_RECORD_HEADS_ARCHIVE",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "GRANT_RECORD_HEADS_ARCHIVE",
+   "columns": [
+    "step"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "GRANT_RECORDS",
+   "name": "ix_grant_records_consent"
+  },
+  {
+   "op": "dropColumn",
+   "table": "GRANT_RECORDS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "GRANT_RECORDS",
+   "columns": [
+    "seq"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_GROUP_MEMBERS",
+   "name": "IX_IDENTITY_GROUP_MEMBERS_USER"
+  },
+  {
+   "op": "dropColumn",
+   "table": "IDENTITY_GROUP_MEMBERS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "IDENTITY_GROUP_MEMBERS",
+   "columns": [
+    "realm_id",
+    "group_id",
+    "user_key"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_GROUP_NESTING",
+   "name": "ix_identity_group_nesting_child"
+  },
+  {
+   "op": "dropColumn",
+   "table": "IDENTITY_GROUP_NESTING",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "IDENTITY_GROUP_NESTING",
+   "columns": [
+    "realm_id",
+    "parent_group_id",
+    "child_group_id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_GROUPS",
+   "name": "ix_identity_groups_tenant_realm_object_sid"
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_GROUPS",
+   "name": "UX_IDENTITY_GROUPS_EXT"
+  },
+  {
+   "op": "dropColumn",
+   "table": "IDENTITY_GROUPS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "IDENTITY_GROUPS",
+   "columns": [
+    "realm_id",
+    "group_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "IDENTITY_LOCKS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "IDENTITY_LOCKS",
+   "columns": [
+    "realm_id",
+    "user_key"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ix_identity_users_tenant_realm_entra_oid"
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ix_identity_users_tenant_realm_immutable_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ix_identity_users_tenant_realm_object_sid"
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ix_identity_users_tenant_realm_upn"
+  },
+  {
+   "op": "dropIndex",
+   "table": "IDENTITY_USERS",
+   "name": "UX_IDENTITY_USERS_EXT"
+  },
+  {
+   "op": "dropColumn",
+   "table": "IDENTITY_USERS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "IDENTITY_USERS",
+   "columns": [
+    "realm_id",
+    "user_key"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "LINEAGE_GRAPH_STATE",
+   "name": "tenant_key"
+  },
+  {
+   "op": "addColumn",
+   "table": "LINEAGE_GRAPH_STATE",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "LINEAGE_GRAPH_STATE",
+   "check": {
+    "name": "ck_lineage_graph_state_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "LINEAGE_GRAPH_STATE",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "LINEAGE_NODES",
+   "name": "tenant_key"
+  },
+  {
+   "op": "dropColumn",
+   "table": "LINEAGE_NODES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "LINEAGE_NODES",
+   "columns": [
+    "node_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "OBJECT_PROTECTION",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "OBJECT_PROTECTION",
+   "columns": [
+    "table_id",
+    "column_name"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "PROCEDURE_DEFINITIONS",
+   "name": "IX_PROCEDURE_DEFINITIONS_PRODUCT"
+  },
+  {
+   "op": "dropColumn",
+   "table": "PROCEDURE_DEFINITIONS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "PROCEDURE_DEFINITIONS",
+   "columns": [
+    "name"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "PROFILE_ASSIGNMENT_ITEMS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "PROFILE_ASSIGNMENT_ITEMS",
+   "columns": [
+    "request_id",
+    "item_no",
+    "owner_sid"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "SCIM_REALM_SYNC_STATE",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "SCIM_REALM_SYNC_STATE",
+   "columns": [
+    "realm_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "SEMANTIC_MANIFESTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "addColumn",
+   "table": "SEMANTIC_MANIFESTS",
+   "column": {
+    "name": "id",
+    "type": "SMALLINT",
+    "family": "integer",
+    "nullable": false
+   }
+  },
+  {
+   "op": "addCheck",
+   "table": "SEMANTIC_MANIFESTS",
+   "check": {
+    "name": "ck_semantic_manifests_singleton",
+    "definition": "([id]=(1))"
+   }
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "SEMANTIC_MANIFESTS",
+   "columns": [
+    "id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "TABLE_WRITE_POLICIES",
+   "name": "IX_TABLE_WRITE_POLICIES_TENANT_MODE"
+  },
+  {
+   "op": "dropColumn",
+   "table": "TABLE_WRITE_POLICIES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "TABLE_WRITE_POLICIES",
+   "columns": [
+    "table_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "UC_DRIFT_REVERT_INTENTS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "UC_GRANT_PROVISIONING",
+   "name": "IX_UC_GRANT_PROVISIONING_SOURCE"
+  },
+  {
+   "op": "dropColumn",
+   "table": "UC_GRANT_PROVISIONING",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "UC_GRANT_PROVISIONING",
+   "columns": [
+    "consent_id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_DAILY",
+   "name": "IX_USAGE_DAILY_TENANT_DAY"
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_DAILY",
+   "name": "IX_USAGE_DAILY_TENANT_GROUP_SET_DAY"
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_DAILY",
+   "name": "IX_USAGE_DAILY_TENANT_SOURCE_DAY"
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_DAILY",
+   "name": "IX_USAGE_DAILY_TENANT_TABLE_DAY"
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_DAILY",
+   "name": "IX_USAGE_DAILY_TENANT_USER_DAY"
+  },
+  {
+   "op": "dropColumn",
+   "table": "USAGE_DAILY",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_GRANT_DAILY",
+   "name": "IX_USAGE_GRANT_DAILY_TENANT_GRANT_DAY"
+  },
+  {
+   "op": "dropColumn",
+   "table": "USAGE_GRANT_DAILY",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "USAGE_GRANT_DAILY",
+   "columns": [
+    "day",
+    "grant_id",
+    "data_source",
+    "table_id"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "USAGE_GRANT_REF",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "USAGE_GRANT_REF",
+   "columns": [
+    "grant_id"
+   ]
+  },
+  {
+   "op": "dropIndex",
+   "table": "USAGE_GROUP_SET",
+   "name": "IX_USAGE_GROUP_SET_TENANT_SID"
+  },
+  {
+   "op": "dropColumn",
+   "table": "USAGE_GROUP_SET",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "USAGE_GROUP_SET",
+   "columns": [
+    "group_set_id",
+    "group_sid"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "USAGE_TARIFF",
+   "name": "tenant_id"
+  },
+  {
+   "op": "setPrimaryKey",
+   "table": "USAGE_TARIFF",
+   "columns": [
+    "data_source",
+    "version"
+   ]
+  },
+  {
+   "op": "dropColumn",
+   "table": "VIRTUAL_FILTER_ACCESS_PROFILES",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "VIRTUAL_FILTERS",
+   "name": "tenant_id"
+  },
+  {
+   "op": "dropIndex",
+   "table": "WEBHOOK_OUTBOX",
+   "name": "ix_webhook_outbox_owner"
+  },
+  {
+   "op": "dropColumn",
+   "table": "WEBHOOK_OUTBOX",
+   "name": "owner_tenant_id"
+  },
+  {
+   "op": "dropColumn",
+   "table": "WEBHOOK_OUTBOX",
+   "name": "event_tenant_id"
+  },
+  {
+   "op": "addIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENT_DECISIONS",
+   "name": "ix_access_profile_assignment_decisions_assignment_v4",
+   "unique": false,
+   "columns": [
+    "assignment_id",
+    "decided_at"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "ix_access_profile_assignments_status_v4",
+   "unique": false,
+   "columns": [
+    "status"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "ix_access_profile_assignments_subject_v4",
+   "unique": false,
+   "columns": [
+    "subject_type",
+    "subject_norm"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "name": "ux_access_profile_assignments_id_v4",
+   "unique": true,
+   "columns": [
+    "assignment_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "ACCESS_PROFILE_ITEMS",
+   "name": "ux_access_profile_items_ref_v4",
+   "unique": true,
+   "columns": [
+    "profile_id",
+    "object_ref"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "AUDIT_LOG_ENTRIES",
+   "name": "ix_audit_target",
+   "unique": false,
+   "columns": [
+    "target_table_lc",
+    "seq"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CATALOG_VISIBILITY_GRANTS",
+   "name": "ix_catalog_visibility_grants_container_v4",
+   "unique": false,
+   "columns": [
+    "container_kind",
+    "container_id",
+    "is_revoked"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CATALOG_VISIBILITY_GRANTS",
+   "name": "ix_catalog_visibility_grants_grantee_v4",
+   "unique": false,
+   "columns": [
+    "grantee_sid_norm",
+    "is_revoked"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CLOUDEVENT_SUBSCRIPTIONS",
+   "name": "ix_cloudevent_subs",
+   "unique": false,
+   "columns": [
+    "is_enabled"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ix_consent_requests_bundle_v4",
+   "unique": false,
+   "columns": [
+    "bundle_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ix_consent_requests_requester_status_v4",
+   "unique": false,
+   "columns": [
+    "requester_sid",
+    "status"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ix_consent_requests_status_v4",
+   "unique": false,
+   "columns": [
+    "status"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ix_consent_requests_updated",
+   "unique": false,
+   "columns": [
+    "updated_at",
+    "id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENT_REQUESTS",
+   "name": "ux_consent_requests_external_ref_v4",
+   "unique": true,
+   "columns": [
+    "external_system_id",
+    "external_reference"
+   ],
+   "filter": "([external_reference] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENT_ROW_SCOPES",
+   "name": "ix_consent_row_scopes_policy",
+   "unique": false,
+   "columns": [
+    "policy_name"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_grant_kind_v4",
+   "unique": false,
+   "columns": [
+    "grant_kind",
+    "is_revoked"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_pattern_v4",
+   "unique": false,
+   "columns": [
+    "data_source"
+   ],
+   "filter": "([object_pattern] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_request_v4",
+   "unique": false,
+   "columns": [
+    "consent_request_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_grant_source",
+   "unique": false,
+   "columns": [
+    "grant_source"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_grantee",
+   "unique": false,
+   "columns": [
+    "grantee_sid_norm",
+    "is_revoked"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "CONSENTS",
+   "name": "ix_consents_table",
+   "unique": false,
+   "columns": [
+    "table_id",
+    "is_revoked"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "DATA_PRODUCTS",
+   "name": "ux_data_products_id",
+   "unique": true,
+   "columns": [
+    "id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "DOC_LINKS",
+   "name": "ix_doc_links_source_v4",
+   "unique": false,
+   "columns": [
+    "source_kind",
+    "app_id",
+    "category",
+    "doc_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "DOC_LINKS",
+   "name": "ix_doc_links_target_v4",
+   "unique": false,
+   "columns": [
+    "target_domain",
+    "target_schema"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "DOC_LINKS",
+   "name": "ux_doc_links_source_target_v4",
+   "unique": true,
+   "columns": [
+    "link_digest"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "EXTERNAL_WORKFLOW_SYSTEMS",
+   "name": "ix_external_workflow_systems_role",
+   "unique": false,
+   "columns": [
+    "system_role",
+    "enabled"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "EXTERNAL_WORKFLOW_SYSTEMS",
+   "name": "ux_external_workflow_systems_client",
+   "unique": true,
+   "columns": [
+    "client_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOLDEN_QUERIES",
+   "name": "ux_golden_queries_key_v4",
+   "unique": true,
+   "columns": [
+    "table_id",
+    "source",
+    "source_key"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "ix_governance_deputy_relations_deputy_v4",
+   "unique": false,
+   "columns": [
+    "deputy_lookup",
+    "valid_to"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "ix_governance_deputy_relations_deputy_alt_v4",
+   "unique": false,
+   "columns": [
+    "deputy_alt_lookup",
+    "valid_to"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "ix_governance_deputy_relations_principal_v4",
+   "unique": false,
+   "columns": [
+    "principal_lookup"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_DEPUTY_RELATIONS",
+   "name": "ux_governance_deputy_relations_external_v4",
+   "unique": true,
+   "columns": [
+    "source",
+    "external_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_DOMAIN_TABLES",
+   "name": "ix_governance_domain_tables_domain_v4",
+   "unique": false,
+   "columns": [
+    "domain_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_DOMAINS",
+   "name": "ux_governance_domains_name_v4",
+   "unique": true,
+   "columns": [
+    "name"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GOVERNANCE_MANIFEST_PROPOSALS",
+   "name": "ix_governance_manifest_proposals_scope_v4",
+   "unique": false,
+   "columns": [
+    "scope_name",
+    "status"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "GRANT_RECORDS",
+   "name": "ix_grant_records_consent_v4",
+   "unique": false,
+   "columns": [
+    "consent_id",
+    "record_type"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_GROUP_MEMBERS",
+   "name": "ix_identity_group_members_user_v4",
+   "unique": false,
+   "columns": [
+    "realm_id",
+    "user_key"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_GROUP_NESTING",
+   "name": "ix_identity_group_nesting_child_v4",
+   "unique": false,
+   "columns": [
+    "realm_id",
+    "child_group_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_GROUPS",
+   "name": "ux_identity_groups_realm_object_sid",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "object_sid"
+   ],
+   "filter": "([object_sid] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_GROUPS",
+   "name": "ux_identity_groups_ext_v4",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "external_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ux_identity_users_realm_entra_oid",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "entra_object_id"
+   ],
+   "filter": "([entra_object_id] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ux_identity_users_realm_immutable_id",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "immutable_id"
+   ],
+   "filter": "([immutable_id] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ux_identity_users_realm_object_sid",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "object_sid"
+   ],
+   "filter": "([object_sid] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ux_identity_users_realm_upn",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "upn"
+   ],
+   "filter": "([upn] IS NOT NULL)"
+  },
+  {
+   "op": "addIndex",
+   "table": "IDENTITY_USERS",
+   "name": "ux_identity_users_ext_v4",
+   "unique": true,
+   "columns": [
+    "realm_id",
+    "external_id"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "PROCEDURE_DEFINITIONS",
+   "name": "ix_procedure_definitions_product_v4",
+   "unique": false,
+   "columns": [
+    "product_schema",
+    "product_name"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "TABLE_WRITE_POLICIES",
+   "name": "ix_table_write_policies_mode",
+   "unique": false,
+   "columns": [
+    "mode"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "UC_GRANT_PROVISIONING",
+   "name": "ix_uc_grant_provisioning_source_v4",
+   "unique": false,
+   "columns": [
+    "data_source",
+    "state"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_DAILY",
+   "name": "ix_usage_daily_day",
+   "unique": false,
+   "columns": [
+    "day"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_DAILY",
+   "name": "ix_usage_daily_group_set_day",
+   "unique": false,
+   "columns": [
+    "group_set_id",
+    "day"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_DAILY",
+   "name": "ix_usage_daily_source_day",
+   "unique": false,
+   "columns": [
+    "data_source",
+    "day"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_DAILY",
+   "name": "ix_usage_daily_table_day",
+   "unique": false,
+   "columns": [
+    "table_id",
+    "day"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_DAILY",
+   "name": "ix_usage_daily_user_day",
+   "unique": false,
+   "columns": [
+    "user_key",
+    "day"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_GRANT_DAILY",
+   "name": "ix_usage_grant_daily_grant_day",
+   "unique": false,
+   "columns": [
+    "grant_id",
+    "day"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "USAGE_GROUP_SET",
+   "name": "ix_usage_group_set_sid",
+   "unique": false,
+   "columns": [
+    "group_sid"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addIndex",
+   "table": "WEBHOOK_OUTBOX",
+   "name": "ix_webhook_outbox_owner_v4",
+   "unique": false,
+   "columns": [
+    "state"
+   ],
+   "filter": null
+  },
+  {
+   "op": "addForeignKey",
+   "table": "ACCESS_PROFILE_ASSIGNMENTS",
+   "foreignKey": {
+    "columns": [
+     "profile_id"
+    ],
+    "referencedTable": "ACCESS_PROFILES",
+    "referencedColumns": [
+     "profile_id"
+    ],
+    "onDelete": "CASCADE"
+   }
+  },
+  {
+   "op": "addForeignKey",
+   "table": "ACCESS_PROFILE_CLASSIFICATION_ACCESS",
+   "foreignKey": {
+    "columns": [
+     "profile_id"
+    ],
+    "referencedTable": "ACCESS_PROFILES",
+    "referencedColumns": [
+     "profile_id"
+    ],
+    "onDelete": "CASCADE"
+   }
+  },
+  {
+   "op": "addForeignKey",
+   "table": "ACCESS_PROFILE_ITEMS",
+   "foreignKey": {
+    "columns": [
+     "profile_id"
+    ],
+    "referencedTable": "ACCESS_PROFILES",
+    "referencedColumns": [
+     "profile_id"
+    ],
+    "onDelete": "CASCADE"
+   }
+  },
+  {
+   "op": "addForeignKey",
+   "table": "GOVERNANCE_DOMAIN_TABLES",
+   "foreignKey": {
+    "columns": [
+     "domain_id"
+    ],
+    "referencedTable": "GOVERNANCE_DOMAINS",
+    "referencedColumns": [
+     "id"
+    ],
+    "onDelete": "NO_ACTION"
+   }
+  }
+ ]
+}

@@ -19,7 +19,6 @@ using Xunit;
 /// </summary>
 public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Grantee = new("S-1-5-21-Alice");
     private static readonly Sid Admin = new("S-1-5-21-DEF-ADMIN");
     private static readonly Guid SyncMarker = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
@@ -53,20 +52,6 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
         Task ExecuteAndCommitAsync(string sql, params (string Name, object Value)[] parameters);
     }
 
-    public static TheoryData<string, string> EntryPointsAndInvalidTenants()
-    {
-        var data = new TheoryData<string, string>();
-        foreach (var entry in new[] { "RevokeConsentAsync", "ReplaceConsentsAsync", "RevokeSystemConsentAsync" })
-        {
-            foreach (var tenant in new[] { "", "   ", "bad tenant!", "tenant\nwith-newline" })
-            {
-                data.Add(entry, tenant);
-            }
-        }
-
-        return data;
-    }
-
     public async Task InitializeAsync()
     {
         var repo = await CreateRepositoryAsync();
@@ -95,7 +80,7 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     private Task<Consent> CreateConsentAsync() =>
         Repo.CreateConsentAsync(new Consent
         {
-            TableId = _tableId, TableIdentifier = _table, TenantId = TenantA, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
+            TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
         });
 
@@ -104,70 +89,31 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
     private async Task<List<AuditLogEntry>> AuditAsync(string eventType) =>
         (await Repo.GetAuditLogEntriesAsync(2000)).Where(e => e.EventType == eventType && e.TargetTable == _table.ToString()).ToList();
 
-    private static Autheris.Domain.Security.ConsentRevocationAuthority TenantAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority TokenAuthority(Sid actor) =>
         Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value),
-                new System.Security.Claims.Claim("tenant_id", tenant.Value)
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, actor.Value)
             ], "test")));
 
     /// <summary>
     /// <see cref="Admin"/> stands for a container owner whose revocation the grant revoke authority verified (#1009: the store has no
     /// per-table owner fallback); every other actor only carries its token authority.
     /// </summary>
-    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor, TenantId tenant) =>
+    private static Autheris.Domain.Security.ConsentRevocationAuthority CallerAuthority(Sid actor) =>
         actor == Admin
-            ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation(tenant, "ContainerOwner")
-            : TenantAuthority(actor, tenant);
+            ? Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner")
+            : TokenAuthority(actor);
 
     private Task InvokeAsync(string entry, Guid id, Sid actor)
     {
-        var caller = CallerAuthority(actor, TenantA);
+        var caller = CallerAuthority(actor);
         return entry switch
         {
             "RevokeConsentAsync" => Repo.RevokeConsentAsync(id, actor, "r", caller),
             "ReplaceConsentsAsync" => Repo.ReplaceConsentsAsync([id], [], actor, "r", caller),
             _ => Repo.RevokeSystemConsentAsync(id, SystemConsentOwner.OriginRequest(SyncMarker), actor, "r")
         };
-    }
-
-    [Trait("Category", "Security")]
-    [Theory]
-    [MemberData(nameof(EntryPointsAndInvalidTenants))]
-    public async Task Revoke_Invalid_Tenant_Value_Fails_Closed_All_Dialects(string entry, string rawTenant)
-    {
-        // DEF-T-01 / DEF-SC-01..03: no silent default, no raw value echo, nothing revoked, one refusal audit row. The value is planted with raw SQL.
-        if (!Available)
-        {
-            return;
-        }
-
-        var consent = await CreateConsentAsync();
-        await ScalarAsync(
-            "UPDATE CONSENTS SET tenant_id = @t, consent_request_id = @r WHERE id = @id",
-            ("@t", rawTenant), ("@r", entry == "RevokeSystemConsentAsync" ? SyncMarker.ToString() : (object)DBNull.Value), ("@id", consent.Id.ToString()));
-        var epochBefore = await Repo.GetTableEpochAsync(_table);
-
-        // The grantee may revoke its own grant, so the refusal is caused by the planted tenant alone (#1009: no per-table owner path).
-        var actor = entry == "RevokeSystemConsentAsync" ? Admin : Grantee;
-        var ex = await Should.ThrowAsync<ConsentTenantIntegrityException>(() => InvokeAsync(entry, consent.Id, actor));
-
-        ex.ErrorCode.ShouldBe("CONSENT_TENANT_INVALID");
-        ex.InnerException.ShouldBeNull();
-        (await IsRevokedAsync(consent.Id)).ShouldBeFalse();
-        (await Repo.GetTableEpochAsync(_table)).ShouldBe(epochBefore);
-        (await AuditAsync("CONSENT_REVOKED")).ShouldBeEmpty();
-        var refusal = (await AuditAsync(AuditEventTypes.ConsentTenantIntegrityRefused)).ShouldHaveSingleItem();
-        refusal.Decision.ShouldBe("DENY");
-        refusal.ActorSid.ShouldBe(actor);
-        refusal.DetailsJson!.ShouldContain(consent.Id.ToString());
-        refusal.DetailsJson.ShouldContain("CONSENT_TENANT_INVALID");
-        if (rawTenant.Trim().Length > 0)
-        {
-            ex.ToString().ShouldNotContain(rawTenant);
-            refusal.DetailsJson.ShouldNotContain(rawTenant);
-        }
     }
 
     [Trait("Category", "Security")]
@@ -180,13 +126,13 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
             return;
         }
 
-        var before = (await Repo.GetAuditLogEntriesAsync(2000)).Count(e => e.EventType == AuditEventTypes.ConsentTenantIntegrityRefused);
+        var before = (await Repo.GetAuditLogEntriesAsync(2000)).Count(e => true);
 
-        var caller = TenantAuthority(Admin, TenantA);
+        var caller = TokenAuthority(Admin);
         await Should.ThrowAsync<KeyNotFoundException>(() => Repo.RevokeConsentAsync(Guid.NewGuid(), Admin, "r", caller));
         await Should.ThrowAsync<KeyNotFoundException>(() => Repo.ReplaceConsentsAsync([Guid.NewGuid()], [], Admin, "r", caller));
 
-        (await Repo.GetAuditLogEntriesAsync(2000)).Count(e => e.EventType == AuditEventTypes.ConsentTenantIntegrityRefused).ShouldBe(before);
+        (await Repo.GetAuditLogEntriesAsync(2000)).Count(e => true).ShouldBe(before);
     }
 
     [Trait("Category", "Security")]
@@ -252,13 +198,12 @@ public abstract class ConsentRevokeUnificationContractTestsBase : IAsyncLifetime
         var pattern = await Repo.CreateConsentAsync(new Consent
         {
             TableId = Guid.Empty, ObjectPattern = $"{_table.Domain}.{_table.Schema}.*", DataSource = _table.Domain,
-            ColumnSetMode = ColumnSetMode.AllNonHidden, WorkflowMode = ConsentWorkflowMode.External, TenantId = TenantA,
-            GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
+            ColumnSetMode = ColumnSetMode.AllNonHidden, WorkflowMode = ConsentWorkflowMode.External,             GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-Alice"), Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
         });
         await ScalarAsync(
-            "INSERT INTO CONSENT_APPROVING_OWNERS (tenant_id, consent_id, owner_sid, owner_sid_norm) VALUES (@t, @cid, @sid, @norm)",
-            ("@t", TenantA.Value), ("@cid", pattern.Id.ToString("D")), ("@sid", Admin.Value), ("@norm", Admin.Value.ToUpperInvariant()));
+            "INSERT INTO CONSENT_APPROVING_OWNERS (consent_id, owner_sid, owner_sid_norm) VALUES (@cid, @sid, @norm)",
+            ("@cid", pattern.Id.ToString("D")), ("@sid", Admin.Value), ("@norm", Admin.Value.ToUpperInvariant()));
         var before = await Repo.GetCatalogVersionAsync();
 
         await InvokeAsync(entry, pattern.Id, Admin);

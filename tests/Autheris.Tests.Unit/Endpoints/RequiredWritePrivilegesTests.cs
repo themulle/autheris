@@ -26,7 +26,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RequiredWritePrivilegesTests
 {
-    private const string Tenant = "tenant-a";
     private const string SecretReadConnection = "Host=secret-read-host;Password=super-secret-read-pw";
     private const string SecretWriteConnection = "Host=secret-write-host;Password=super-secret-write-pw";
 
@@ -122,9 +121,9 @@ public sealed class RequiredWritePrivilegesTests
         doc.RootElement.GetProperty("tables").EnumerateArray()
             .ShouldAllBe(t => t.GetProperty("table").GetString() != "notes");
         var grants = doc.RootElement.GetProperty("grantStatements").EnumerateArray().Select(e => e.GetString()!).ToList();
-        grants.ShouldContain(g => g.Contains("GRANT INSERT (\"amount\", \"status\", \"tenant_id\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
+        grants.ShouldContain(g => g.Contains("GRANT INSERT (\"amount\", \"status\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
         grants.ShouldContain(g => g.Contains("GRANT UPDATE (\"status\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
-        grants.ShouldContain(g => g.Contains("GRANT SELECT (\"id\", \"tenant_id\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
+        grants.ShouldContain(g => g.Contains("GRANT SELECT (\"id\") ON \"sales\".\"orders\"", StringComparison.Ordinal));
         grants.ShouldNotContain(g => g.Contains("DELETE", StringComparison.Ordinal));
     }
 
@@ -169,7 +168,7 @@ public sealed class RequiredWritePrivilegesTests
         status.ShouldBe(StatusCodes.Status200OK);
         body.ShouldContain("GRANT INSERT ON [dbo].[orders]");
         body.ShouldContain("GRANT DELETE ON [dbo].[orders]");
-        body.ShouldContain("GRANT SELECT ([id], [tenant_id]) ON [dbo].[orders]");
+        body.ShouldContain("GRANT SELECT ([id]) ON [dbo].[orders]");
     }
 
     private static IOptions<GatewayOptions> BuildOptions(string provider) =>
@@ -198,7 +197,6 @@ public sealed class RequiredWritePrivilegesTests
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "integer" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
             new TableColumn { ColumnName = "amount", DataType = "integer" },
             new TableColumn { ColumnName = "status", DataType = "varchar" }
         ]
@@ -226,7 +224,6 @@ public sealed class RequiredWritePrivilegesTests
         DateTimeOffset? validToOverride) => new()
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId(Tenant),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-WRITER"),
             TableIdentifier = table,
@@ -243,7 +240,6 @@ public sealed class RequiredWritePrivilegesTests
         User = new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-CALLER"),
-                new Claim("tenant_id", Tenant),
                 new Claim(ClaimTypes.Role, role)
             ],
             "TestAuth")),
@@ -273,8 +269,8 @@ public sealed class RequiredWritePrivilegesTests
 
     private sealed class FakeConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
@@ -283,7 +279,7 @@ public sealed class RequiredWritePrivilegesTests
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
         {
-            var items = consents.Where(c => c.TenantId == query.Tenant).Take(query.EffectivePageSize).ToList();
+            var items = consents.Where(c => true).Take(query.EffectivePageSize).ToList();
             return Task.FromResult(new ConsentPage(items, null));
         }
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;

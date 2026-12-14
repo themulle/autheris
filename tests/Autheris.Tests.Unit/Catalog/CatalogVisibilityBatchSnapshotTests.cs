@@ -25,14 +25,12 @@ using Xunit;
 
 public sealed class CatalogVisibilityBatchSnapshotTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid UserSid = new("S-1-USER");
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     private static readonly TableIdentifier Customers = new("sales", "dbo", "customers");
     private static readonly TableIdentifier HiddenTable = new("hr", "dbo", "salaries");
     private static readonly TableIdentifier InactiveTable = new("sales", "dbo", "archived_orders");
-    private static readonly TableIdentifier ForeignVirtual = new("semantic", SemanticVirtualTables.TenantSchema(TenantB), "metrics");
+    private static readonly TableIdentifier ForeignVirtual = new("semantic", SemanticVirtualTables.DomainSchema(), "metrics");
 
     [Fact]
     public async Task FindVisibleManyAsync_WithSnapshotProvider_ZeroMetadataRepoReads_SingleConsentRead()
@@ -46,7 +44,7 @@ public sealed class CatalogVisibilityBatchSnapshotTests
             Allow(Customers, "id", "name")
         ]);
         var service = CreateService(metadata, consents, snapshotProvider);
-        var caller = new CatalogCaller(CallerPrincipal(), TenantA, CatalogChannel.Mcp);
+        var caller = new CatalogCaller(CallerPrincipal(), CatalogChannel.Mcp);
 
         var single = await service.FindVisibleAsync(caller, Orders);
         var filtered = await service.FilterVisibleAsync(caller, [Orders, Customers, HiddenTable]);
@@ -66,7 +64,7 @@ public sealed class CatalogVisibilityBatchSnapshotTests
     {
         var metadata = new CountingMetadataRepo();
         var consents = new CountingConsentRepo([Allow(Orders, "id")]);
-        var caller = new CatalogCaller(CallerPrincipal(), TenantA, CatalogChannel.Mcp);
+        var caller = new CatalogCaller(CallerPrincipal(), CatalogChannel.Mcp);
 
         var unready = CreateService(metadata, consents, new StubSnapshotProvider(null) { ThrowNotReady = true });
         (await unready.FindVisibleAsync(caller, Orders)).ShouldBeNull();
@@ -102,7 +100,6 @@ public sealed class CatalogVisibilityBatchSnapshotTests
             {
                 Id = Guid.NewGuid(),
                 GranteeSid = UserSid,
-                TenantId = TenantA,
                 TableIdentifier = Orders,
                 Effect = ConsentEffect.Allow,
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -118,7 +115,7 @@ public sealed class CatalogVisibilityBatchSnapshotTests
         ]);
 
         var service = CreateService(metadata, consents, snapshotProvider);
-        var caller = new CatalogCaller(CallerPrincipal(), TenantA, CatalogChannel.Mcp);
+        var caller = new CatalogCaller(CallerPrincipal(), CatalogChannel.Mcp);
 
         var singleOrders = await service.FindVisibleAsync(caller, Orders);
         var singleInactive = await service.FindVisibleAsync(caller, InactiveTable);
@@ -145,12 +142,12 @@ public sealed class CatalogVisibilityBatchSnapshotTests
         new(
             metadata,
             consents,
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             snapshotProvider: snapshotProvider);
 
     private static ClaimsPrincipal CallerPrincipal() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, UserSid.Value), new Claim("tenant_id", TenantA.Value)],
+            [new Claim(ClaimTypes.PrimarySid, UserSid.Value)],
             "MCP"));
 
     private static TableMetadata MakeTable(TableIdentifier id, bool isActive = true) => new()
@@ -170,7 +167,6 @@ public sealed class CatalogVisibilityBatchSnapshotTests
     {
         Id = Guid.NewGuid(),
         GranteeSid = UserSid,
-        TenantId = TenantA,
         TableIdentifier = table,
         Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -233,10 +229,10 @@ public sealed class CatalogVisibilityBatchSnapshotTests
         private int _allActiveCalls;
         public int AllActiveCalls => Volatile.Read(ref _allActiveCalls);
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _allActiveCalls);
             return Task.FromResult(consents);

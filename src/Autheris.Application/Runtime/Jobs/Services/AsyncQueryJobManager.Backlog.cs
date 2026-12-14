@@ -7,12 +7,12 @@ using Autheris.Domain.Options;
 
 public sealed partial class AsyncQueryJobManager
 {
-    /// <summary>Per-tenant, per-user and scratch quota backlog caps: counted and reserved under one gate so concurrent submits cannot overshoot them.</summary>
-    private void ReserveBacklog(AsyncJobDescriptor descriptor, TenantId tenantId, string userSid)
+    /// <summary>Node, per-user and scratch quota backlog caps: counted and reserved under one gate so concurrent submits cannot overshoot them.</summary>
+    private void ReserveBacklog(AsyncJobDescriptor descriptor, string userSid)
     {
         var jobId = descriptor.JobId;
         var jobOpts = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
-        var maxQueued = jobOpts.MaxQueuedJobsPerTenant;
+        var maxQueued = jobOpts.MaxQueuedJobs;
         var maxUserJobs = jobOpts.MaxActiveJobsPerUser;
         var maxScratchBytes = jobOpts.MaxScratchBytes;
         lock (_submitGate)
@@ -24,10 +24,7 @@ public sealed partial class AsyncQueryJobManager
             {
                 if (!IsTerminal(existing.State))
                 {
-                    if (string.Equals(existing.TenantId, tenantId.Value, StringComparison.Ordinal))
-                    {
-                        active++;
-                    }
+                    active++;
                     if (!string.IsNullOrWhiteSpace(userSid) &&
                         !string.IsNullOrWhiteSpace(existing.SubmittedByUserId) &&
                         new Sid(existing.SubmittedByUserId).Equals(new Sid(userSid)))
@@ -36,7 +33,7 @@ public sealed partial class AsyncQueryJobManager
                     }
                 }
 
-                if (existing.BytesProduced is { } bytes && string.Equals(existing.TenantId, tenantId.Value, StringComparison.Ordinal))
+                if (existing.BytesProduced is { } bytes)
                 {
                     scratchBytes += bytes;
                 }
@@ -44,7 +41,7 @@ public sealed partial class AsyncQueryJobManager
 
             if (active >= maxQueued)
             {
-                throw new AsyncJobQueueLimitExceededException(maxQueued);
+                throw new AsyncJobQueueLimitExceededException($"The node already has {maxQueued} queued or running async jobs. Retry later.", maxQueued);
             }
 
             if (maxUserJobs > 0 && userActive >= maxUserJobs)

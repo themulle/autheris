@@ -22,7 +22,7 @@ using Xunit;
 public sealed class DatabricksDmlRefusalTests
 {
     [Theory]
-    [InlineData("INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, 'tenant_a')")]
+    [InlineData("INSERT INTO orders (id, amount, region) VALUES (1, 10, 'west')")]
     [InlineData("UPDATE orders SET amount = 1 WHERE id = 1")]
     [InlineData("DELETE FROM orders WHERE id = 1")]
     public async Task WebSqlDml_OnDatabricks_IsRefusedBeforeAnyConnection_AndAuditedAsPolicyDenial(string sql)

@@ -10,9 +10,9 @@ public sealed partial class ProductExposureTests
     public async Task Procedure_product_read_audit_carries_product_id_and_hash()
     {
         var service = await CreateAsync(ClearGrant());
-        var product = (await _store.GetProductAsync(Tenant, "sales", "get_orders"))!;
+        var product = (await _store.GetProductAsync("sales", "get_orders"))!;
 
-        await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         var entry = _entries.Last(e => e.EventType == "PROCEDURE_EXECUTE");
         using var details = JsonDocument.Parse(entry.DetailsJson);

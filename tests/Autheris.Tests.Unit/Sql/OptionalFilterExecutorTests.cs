@@ -57,7 +57,8 @@ public sealed class OptionalFilterExecutorTests
     public async Task Bind_data_error_is_audited_like_client_list_bind_error()
     {
         const string secret = "not-a-number-secret-991";
-        await using var f = await CreateAsync();
+        // the bind-time type conformance applies to client values compared with a typed column of a table under a row policy
+        await using var f = await CreateAsync(statusRowPolicy: true);
 
         var listError = await Should.ThrowAsync<ClientListException>(() =>
             f.IdsAsync("SELECT id FROM orders WHERE id IN (@ids)", new Dictionary<string, object?> { ["ids"] = Json($"[1, \"{secret}\"]") }));

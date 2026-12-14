@@ -26,44 +26,44 @@ public partial class GovernanceRepository : IAccessProfileRepository
         rollbackTransaction: RollbackTransactionAsync,
         grantLimits: _grantLimits);
 
-    public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
+    public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
-        return AccessProfiles.GetProfilesForSubjectsAsync(tenantId, [subject], [], [], ct);
+        return AccessProfiles.GetProfilesForSubjectsAsync([subject], [], [], ct);
     }
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-        TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) =>
-        AccessProfiles.GetProfilesForSubjectsAsync(tenantId, users, groups, roles, ct);
+IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) =>
+        AccessProfiles.GetProfilesForSubjectsAsync(users, groups, roles, ct);
 
-    public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) =>
-        AccessProfiles.GetAllProfilesAsync(tenantId, ct);
+    public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) =>
+        AccessProfiles.GetAllProfilesAsync(ct);
 
-    public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default)
+    public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
-        return AccessProfiles.GetProfileAsync(tenantId, profileId, ct);
+        return AccessProfiles.GetProfileAsync(profileId, ct);
     }
 
     public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => AccessProfiles.UpsertProfileAsync(profile, ct);
 
-    public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) =>
-        AccessProfiles.DeleteProfileAsync(tenantId, profileId, ct);
+    public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) =>
+        AccessProfiles.DeleteProfileAsync(profileId, ct);
 
-    public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
-        AccessProfiles.AssignProfileAsync(tenantId, profileId, assignment, ct);
+    public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
+        AccessProfiles.AssignProfileAsync(profileId, assignment, ct);
 
     public Task<AccessProfileAssignment> DecideAssignmentAsync(
-        TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
-        AccessProfiles.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
+string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
+        AccessProfiles.DecideAssignmentAsync(profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
 
-    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after = null, CancellationToken ct = default) =>
-        AccessProfiles.ListPendingAssignmentsAsync(tenantId, max, after, ct);
+    public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after = null, CancellationToken ct = default) =>
+        AccessProfiles.ListPendingAssignmentsAsync(max, after, ct);
 
     public Task<AccessProfileAssignment> RenewAssignmentAsync(
-        TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>
-        AccessProfiles.RenewAssignmentAsync(tenantId, profileId, subjectType, subject, newExpiresAt, approvedBy, ct);
+string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>
+        AccessProfiles.RenewAssignmentAsync(profileId, subjectType, subject, newExpiresAt, approvedBy, ct);
 
-    public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) =>
-        AccessProfiles.RemoveAssignmentAsync(tenantId, profileId, subjectType, subject, ct);
+    public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) =>
+        AccessProfiles.RemoveAssignmentAsync(profileId, subjectType, subject, ct);
 }

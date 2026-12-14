@@ -22,8 +22,8 @@ public sealed class McpDatasetCatalogChannelParityTests
     private const string Dataset = "sales.dbo.orders";
     private static readonly TableIdentifier Orders = DatasetSettingsHarness.Orders;
 
-    private static McpSessionContext Session(string sid = "S-root", string tenant = "tenant-a") =>
-        new("s1", "sp1", tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: sid, Roles: ["ClusterAdmin"]);
+    private static McpSessionContext Session(string sid = "S-root") =>
+        new("s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: sid, Roles: ["ClusterAdmin"]);
 
     private readonly IAccessPlanningService _planning = Substitute.For<IAccessPlanningService>();
     private readonly IDatasetCatalogAdminService _stub = Substitute.For<IDatasetCatalogAdminService>();
@@ -59,18 +59,6 @@ public sealed class McpDatasetCatalogChannelParityTests
         await _stub.Received(1).ApplyAsync(
             Arg.Is<ClaimsPrincipal?>(p => p != null && p.FindFirst(ClaimTypes.PrimarySid)!.Value == "S-1-5-21-77" && p.IsInRole("ClusterAdmin") && !p.IsInRole("GovernanceAdmin")),
             Dataset, Arg.Any<DatasetCatalogEdit>(), "mcp", Arg.Any<CancellationToken>(), false);
-    }
-
-    [Fact]
-    public async Task SetCatalog_StateOnForeignTenantTable_NotFound()
-    {
-        _h.Store.OwnerTenantId = "tenant-b";
-
-        var result = await Run(Confirmed("""{"dataset":"sales.dbo.orders","state":"quarantined"}"""), _h.Service(TenancyShape.Multi));
-
-        result.IsSuccess.ShouldBeFalse();
-        result.ErrorMessage.ShouldBe("NOT_FOUND");
-        _h.Store.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -119,7 +107,7 @@ public sealed class McpDatasetCatalogChannelParityTests
     public async Task SetCatalog_ConfirmationHash_CoversIfMatchAndState()
     {
         var digests = new List<string>();
-        _planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
+        _planning.PlanAdminOperationAsync(default!, default!, default!, default!, default)
             .ReturnsForAnyArgs(ci =>
             {
                 digests.Add(ci.ArgAt<string>(2));

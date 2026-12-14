@@ -79,7 +79,6 @@ public sealed class Issue443SetBasedTreeCompileTests
         bool childIndexed = false,
         bool parentWithPk = true,
         bool childWithPk = true,
-        string? tenant = "tenant1",
         IRowPolicy? childRowFilter = null)
     {
         var parentDecision = TypedTreeRowPolicy.Allowed(Parents, new Dictionary<string, ColumnAccessLevel>(), null);
@@ -91,8 +90,8 @@ public sealed class Issue443SetBasedTreeCompileTests
 
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Parents] = new(ParentsMeta(parentWithPk), parentDecision, "tenant_id", tenant),
-            [Children] = new(ChildrenMeta(childIndexed, childWithPk), childDecision, "tenant_id", tenant),
+            [Parents] = new(ParentsMeta(parentWithPk), parentDecision),
+            [Children] = new(ChildrenMeta(childIndexed, childWithPk), childDecision),
             [Grandchildren] = new(GrandchildrenMeta(), grandDecision)
         };
     }
@@ -232,10 +231,10 @@ public sealed class Issue443SetBasedTreeCompileTests
     }
 
     [Fact]
-    public void NoMatch_RowFilterAndTenantInRankingLevel_BeforeRowNumber()
+    public void NoMatch_RowFilterInRankingLevel_BeforeRowNumber()
     {
         var childRowFilter = TypedTreeRowPolicy.Int("value", BinaryOperator.Equal, 42);
-        var access = CreateAccess(childIndexed: false, tenant: "t_tenant", childRowFilter: childRowFilter);
+        var access = CreateAccess(childIndexed: false, childRowFilter: childRowFilter);
 
         var childNode = new TreeQueryNode(Children, ["id", "value"])
         {
@@ -251,8 +250,8 @@ public sealed class Issue443SetBasedTreeCompileTests
 
         var compiled = TreeSqlCompiler.Compile(root, access, DatabaseDialect.SqlServer);
 
-        // Ranking level should contain tenant parameter and row filter parameter
-        compiled.Sql.ShouldContain("autheris_target].[tenant_id] =");
+        // The ranking level carries the bound row filter parameter.
+        compiled.Parameters.Values.ShouldContain(42L);
         compiled.Sql.ShouldContain("autheris_rn");
         compiled.Sql.ShouldContain("ROW_NUMBER()");
     }
@@ -265,8 +264,6 @@ public sealed class Issue443SetBasedTreeCompileTests
         access[Children] = new TreeTableAccess(
             originalChildAccess.Metadata,
             originalChildAccess.Decision,
-            null,
-            null,
             new TreeSecuredSource("SELECT id, parent_id, ts, value, tenant_id, secret FROM secured_children",
                 System.Collections.Immutable.ImmutableArray<TrinoSqlEngine.Ast.Emit.BoundParameter>.Empty,
                 TrinoSqlEngine.TargetSqlDialect.SqlServer));

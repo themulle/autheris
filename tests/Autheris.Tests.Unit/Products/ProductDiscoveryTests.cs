@@ -54,10 +54,8 @@ public sealed class ProductDiscoveryTests
     private static SecurityPrincipalContext Context(Sid sid) => new()
     {
         UserSid = sid,
-        TenantId = ProductHarness.Tenant,
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = "Test"
     };
 
@@ -125,7 +123,7 @@ public sealed class ProductDiscoveryTests
     /// <summary>Clones the product into <paramref name="count"/> further products named <paramref name="prefix"/>NNNN, written straight to the store.</summary>
     private async Task AddClonesAsync(DataProduct template, string prefix, int count, Sid? owner = null)
     {
-        var first = (await _h.Store.GetProductVersionsAsync(ProductHarness.Tenant, template.Id))[0];
+        var first = (await _h.Store.GetProductVersionsAsync(template.Id))[0];
         for (var i = 0; i < count; i++)
         {
             var clone = template with { Id = Guid.NewGuid(), Name = $"{prefix}{i:D4}" };
@@ -176,13 +174,12 @@ public sealed class ProductDiscoveryTests
         (await discovery.ListAsync(Context(ProductHarness.Bob), bob, issued, 1)).Items.ShouldHaveSingleItem("the issued caller can continue");
 
         var otherPrincipal = _h.Caller(ProductHarness.Carol);
-        var otherTenant = new ProductCaller(ProductHarness.Bob, new TenantId("tenant-b"), false, false, true);
         var tampered = issued[..^2] + (issued[^2] == 'A' ? "B" : "A") + issued[^1];
         var truncated = issued[..(issued.Length / 2)];
         var bad = new List<InvalidCursorException>();
         foreach (var (who, cursor) in new[]
                  {
-                     (otherPrincipal, issued), (otherTenant, issued), (bob, tampered), (bob, truncated), (bob, "sales/a_visible"),
+                     (otherPrincipal, issued), (bob, tampered), (bob, truncated), (bob, "sales/a_visible"),
                      (bob, "!!not-a-cursor!!"), (bob, "CfDJ8abc"), (bob, "AAAAA"), (bob, Convert.ToBase64String(Encoding.UTF8.GetBytes("sales/a_visible")))
                  })
         {
@@ -291,16 +288,6 @@ public sealed class ProductDiscoveryTests
     }
 
     [Fact]
-    public async Task Foreign_tenant_product_is_not_listed_or_explained()
-    {
-        await CreateAsync();
-        var foreign = new ProductCaller(ProductHarness.Alice, new TenantId("tenant-b"), false);
-
-        (await Discovery(ProductHarness.Alice).ListAsync(Context(ProductHarness.Alice), foreign, null, 50)).Items.ShouldBeEmpty();
-        await Should.ThrowAsync<ProductException>(() => Discovery(ProductHarness.Alice).ExplainAsync(Context(ProductHarness.Alice), foreign, "sales", "orders_view"));
-    }
-
-    [Fact]
     public async Task Product_read_audit_carries_id_and_hash()
     {
         var product = await CreateAsync();
@@ -309,7 +296,7 @@ public sealed class ProductDiscoveryTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, ProductHarness.Bob.Value)], "test"));
         _h.Audit.Entries.Clear();
 
-        await audit.RecordReadAsync(principal, ProductHarness.Tenant, "sales", "orders_view", 42);
+        await audit.RecordReadAsync(principal, "sales", "orders_view", 42);
 
         var entry = _h.Audit.Entries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.ProductRead);
@@ -320,10 +307,10 @@ public sealed class ProductDiscoveryTests
         details.RootElement.GetProperty("loadMode").GetString().ShouldBe(product.Load.Mode.ToString());
         details.RootElement.GetProperty("resultAgeSeconds").GetInt64().ShouldBe(3600);
         details.RootElement.GetProperty("rowCount").GetInt32().ShouldBe(42);
-        usage.Snapshot(ProductHarness.Tenant, product.Id).RowsRead.ShouldBe(42);
+        usage.Snapshot(product.Id).RowsRead.ShouldBe(42);
 
         // a product that is gone fails the read instead of leaving it unaudited
-        await Should.ThrowAsync<ProductLoadException>(() => audit.RecordReadAsync(principal, ProductHarness.Tenant, "sales", "missing", 1));
+        await Should.ThrowAsync<ProductLoadException>(() => audit.RecordReadAsync(principal, "sales", "missing", 1));
     }
 
     [Fact]
@@ -349,7 +336,7 @@ public sealed class ProductDiscoveryTests
 
         // an idle drop of a loaded result is on record
         runner.Failure = _ => null;
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await loader.GetResultAsync(current);
         _time.Advance(TimeSpan.FromMinutes(31));
         (await loader.DropIdleAsync([current])).ShouldBe(1);
@@ -369,28 +356,27 @@ public sealed class ProductDiscoveryTests
 
         ex.Code.ShouldBe(ProductErrorCodes.BaseObjectInactive);
         runner.Calls.ShouldBe(0, "no source is queried for a product whose base object is no longer active");
-        (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Invalid);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Invalid);
     }
 
     [Fact]
     public async Task Usage_cardinality_bounded()
     {
         var usage = new ProductUsageTracker();
-        var tenant = ProductHarness.Tenant;
         var known = Guid.NewGuid();
-        usage.RecordRead(tenant, known, 1);
+        usage.RecordRead(known, 1);
 
         for (var i = 0; i < ProductUsageTracker.MaxTrackedProducts + 25; i++)
         {
-            usage.RecordRead(tenant, Guid.NewGuid(), 1);
+            usage.RecordRead(Guid.NewGuid(), 1);
         }
 
         usage.TrackedProducts.ShouldBe(ProductUsageTracker.MaxTrackedProducts);
         usage.Overflow.ShouldBe(26);
 
         // a tracked product keeps counting, a blank tenant is never tracked, and the snapshot holds no caller information
-        usage.RecordLoad(tenant, known, true, 5, 7);
-        usage.Snapshot(tenant, known).Loads.ShouldBe(1);
+        usage.RecordLoad(known, true, 5, 7);
+        usage.Snapshot(known).Loads.ShouldBe(1);
         typeof(ProductUsageSnapshot).GetProperties().Select(p => p.Name).ShouldNotContain(n => n.Contains("Sid") || n.Contains("Caller") || n.Contains("User"));
     }
 
@@ -398,7 +384,7 @@ public sealed class ProductDiscoveryTests
     public async Task Product_over_product_stays_rejected()
     {
         await CreateAsync();
-        var inner = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view").ToQualifiedName();
+        var inner = ProductSource.ObjectOf("sales", "orders_view").ToQualifiedName();
 
         var ex = await Should.ThrowAsync<ProductException>(() => _h.Service.PutAsync(
             _h.Put(_h.Caller(ProductHarness.Alice), $"SELECT id FROM {inner}", name: "outer_view")));

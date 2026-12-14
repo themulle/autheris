@@ -168,7 +168,7 @@ public sealed class TableCacheGovernanceSecurityTests : IDisposable
 
         var gapEvents = new List<CdcStreamEventRecord>
         {
-            new(streamId, 105, 1, CdcStreamEventKind.Gap, null, CdcTenantScope.Row, "t1", null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow)
+            new(streamId, 105, 1, CdcStreamEventKind.Gap, null, new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow)
         };
 
         streamStore.ReadAsync(streamId, 101, Arg.Any<int>(), Arg.Any<CancellationToken>())

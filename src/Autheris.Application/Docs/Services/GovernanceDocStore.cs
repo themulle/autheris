@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Persisted, multi-tenant documentation store backed by <see cref="IDocumentRepository"/>
+/// Persisted documentation store backed by <see cref="IDocumentRepository"/>
 /// with synchronous search index updates via <see cref="IDocSearchService"/>.
 /// </summary>
 public sealed class GovernanceDocStore : IUniversalDocStore
@@ -27,7 +27,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     private readonly ILogger<GovernanceDocStore> _logger;
     private readonly DocsOptions _options;
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<ManifestKey, DocAppManifest> _manifests = new(ManifestKeyComparer.Instance);
+    private readonly ConcurrentDictionary<string, DocAppManifest> _manifests = new(StringComparer.OrdinalIgnoreCase);
 
     public GovernanceDocStore(
         IDocumentRepository repository,
@@ -45,7 +45,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    private DocQuota Quota => new(_options.Quota.MaxDocumentsPerTenant, _options.Quota.MaxBytesPerTenant);
+    private DocQuota Quota => new(_options.Quota.MaxDocuments, _options.Quota.MaxBytes);
 
     public async Task<IReadOnlyList<DocAppSummary>> ListApplicationsAsync(
         DocAccessScope scope,
@@ -58,19 +58,13 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             .GroupBy(c => c.AppId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 g => g.Key,
-                g => g.Select(c => (Tenant: c.TenantId ?? string.Empty, Category: c.Category.ToString(), c.Id.DocId))
+                g => g.Select(c => (c.IsUserContent, Category: c.Category.ToString(), c.Id.DocId))
                     .Distinct()
                     .Count(),
                 StringComparer.OrdinalIgnoreCase);
 
         var candidateApps = new HashSet<string>(appDocs.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var manifestKey in _manifests.Keys)
-        {
-            if (IsManifestVisible(manifestKey.TenantKey, scope))
-            {
-                candidateApps.Add(manifestKey.AppId);
-            }
-        }
+        candidateApps.UnionWith(_manifests.Keys);
 
         var summaries = new List<DocAppSummary>();
         foreach (var appId in candidateApps.OrderBy(a => a, StringComparer.OrdinalIgnoreCase))
@@ -113,18 +107,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
     {
         ValidateIdentifier(appId, nameof(appId), DocumentRules.MaxAppIdLength);
 
-        if (_manifests.TryGetValue(new ManifestKey(string.Empty, appId), out var official))
-        {
-            return Task.FromResult<DocAppManifest?>(official);
-        }
-
-        if (scope.TenantId is not null &&
-            _manifests.TryGetValue(new ManifestKey(scope.TenantId, appId), out var tenantManifest))
-        {
-            return Task.FromResult<DocAppManifest?>(tenantManifest);
-        }
-
-        return Task.FromResult<DocAppManifest?>(null);
+        return Task.FromResult<DocAppManifest?>(_manifests.TryGetValue(appId, out var manifest) ? manifest : null);
     }
 
     public async Task<DocRecord?> ReadDocumentAsync(
@@ -139,17 +122,17 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return null;
         }
 
-        if (scope.TenantId is not null)
+        if (scope.UserContentVisible)
         {
-            var own = await _repository.GetAsync(new DocKey(scope.TenantId, appId, category, docId), ct).ConfigureAwait(false);
-            if (own is { IsDeleted: false } && (!own.DiscoveryHidden || scope.HiddenTenantVisible))
+            var own = await _repository.GetAsync(new DocKey(true, appId, category, docId), ct).ConfigureAwait(false);
+            if (own is { IsDeleted: false } && scope.CanSee(isUserContent: true, own.DiscoveryHidden))
             {
                 return own;
             }
         }
 
-        var official = await _repository.GetAsync(new DocKey(null, appId, category, docId), ct).ConfigureAwait(false);
-        return official is { IsDeleted: false } && (!official.DiscoveryHidden || scope.HiddenOfficialVisible) ? official : null;
+        var official = await _repository.GetAsync(new DocKey(false, appId, category, docId), ct).ConfigureAwait(false);
+        return official is { IsDeleted: false } && scope.CanSee(isUserContent: false, official.DiscoveryHidden) ? official : null;
     }
 
     public async Task<DepositDocResult> CreateAsync(
@@ -167,7 +150,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return new DepositDocResult(
                 Success: false,
                 ChunkId: null,
-                Message: "Forbidden: Depositing documentation for global application requires ClusterAdmin role.",
+                Message: "Forbidden: Depositing documentation for global application requires GatewayAdmin role.",
                 ErrorCode: "FORBIDDEN");
         }
 
@@ -207,7 +190,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return new DepositDocResult(
                 Success: false,
                 ChunkId: null,
-                Message: "Forbidden: Depositing documentation for global application requires ClusterAdmin role.",
+                Message: "Forbidden: Depositing documentation for global application requires GatewayAdmin role.",
                 ErrorCode: "FORBIDDEN");
         }
 
@@ -223,7 +206,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
 
         var saved = outcome.Record;
-        await _searchService.RemoveDocumentAsync(new DocKey(saved.TenantId, saved.AppId, saved.Category, saved.DocId), ct).ConfigureAwait(false);
+        await _searchService.RemoveDocumentAsync(saved.Key, ct).ConfigureAwait(false);
         var firstChunkId = await IndexSavedRecordAsync(saved, ct).ConfigureAwait(false);
 
         return new DepositDocResult(
@@ -245,7 +228,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         ValidateIdentifier(key.AppId, nameof(key.AppId), DocumentRules.MaxAppIdLength);
         ValidateIdentifier(key.DocId, nameof(key.DocId), DocumentRules.MaxDocIdLength);
 
-        if (!string.Equals(writer.TenantId, key.TenantId, StringComparison.Ordinal))
+        if (writer.IsOfficial == key.IsUserContent)
         {
             return false;
         }
@@ -280,7 +263,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             return new DepositDocResult(
                 Success: false,
                 ChunkId: null,
-                Message: "Forbidden: Depositing documentation for global application requires ClusterAdmin role.",
+                Message: "Forbidden: Depositing documentation for global application requires GatewayAdmin role.",
                 ErrorCode: "FORBIDDEN");
         }
 
@@ -299,7 +282,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             foreach (var entry in parsed.Entries)
             {
                 records.Add(new DocRecord(
-                    TenantId: writer.TenantId,
                     AppId: appId,
                     Category: entry.Category,
                     DocId: entry.DocId,
@@ -349,7 +331,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         foreach (var entry in parsed.Entries)
         {
             officialRecords.Add(new DocRecord(
-                TenantId: null,
                 AppId: appId,
                 Category: entry.Category,
                 DocId: entry.DocId,
@@ -361,7 +342,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
                 ErrorCode: null,
                 AuthorSid: writer.AuthorSid,
                 Version: 1,
-                UpdatedAt: now));
+                UpdatedAt: now) { IsUserContent = false });
         }
 
         long? lastOfficialVersion = null;
@@ -378,13 +359,13 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
         if (parsed.Manifest is not null)
         {
-            _manifests[new ManifestKey(string.Empty, appId)] = parsed.Manifest;
+            _manifests[appId] = parsed.Manifest;
         }
 
         var officialChunks = new List<DocChunk>();
         foreach (var record in officialRecords)
         {
-            await _searchService.RemoveDocumentAsync(new DocKey(null, appId, record.Category, record.DocId), ct).ConfigureAwait(false);
+            await _searchService.RemoveDocumentAsync(record.Key, ct).ConfigureAwait(false);
             officialChunks.AddRange(await BuildChunksAsync(record, ct).ConfigureAwait(false));
         }
 
@@ -399,28 +380,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             Message: $"Bundle applied successfully: {parsed.Entries.Count} files unpacked, {officialChunks.Count} sections indexed.",
             Version: lastOfficialVersion,
             Sanitized: anySanitized);
-    }
-
-    public async Task<int> PurgeTenantAsync(string tenantId, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            throw new ArgumentException("Tenant identifier is required.", nameof(tenantId));
-        }
-
-        var normalized = tenantId.Trim();
-        var purged = await _repository.PurgeTenantAsync(normalized, ct).ConfigureAwait(false);
-        await _searchService.RemoveTenantAsync(normalized, ct).ConfigureAwait(false);
-
-        foreach (var key in _manifests.Keys)
-        {
-            if (string.Equals(key.TenantKey, normalized, StringComparison.Ordinal))
-            {
-                _manifests.TryRemove(key, out _);
-            }
-        }
-
-        return purged;
     }
 
     public async Task<int> RefreshIndexAsync(CancellationToken ct = default)
@@ -471,7 +430,6 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         var utf8Bytes = Encoding.UTF8.GetBytes(sanitized.Text);
         var sha256 = Convert.ToHexString(SHA256.HashData(utf8Bytes)).ToLowerInvariant();
         var record = new DocRecord(
-            TenantId: writer.TenantId,
             AppId: request.AppId.Trim(),
             Category: request.Category,
             DocId: docId,
@@ -483,7 +441,10 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             ErrorCode: request.ErrorCode?.Trim(),
             AuthorSid: writer.AuthorSid,
             Version: expectedVersion ?? 1,
-            UpdatedAt: _timeProvider.GetUtcNow());
+            UpdatedAt: _timeProvider.GetUtcNow())
+        {
+            IsUserContent = !writer.IsOfficial
+        };
 
         prepared = new PreparedRecord(record, sanitized.Changed);
         failure = null;
@@ -518,7 +479,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
             sourcePath,
             ct).ConfigureAwait(false);
 
-        if (record.TenantId is null && record.AuthorSid is null && string.IsNullOrWhiteSpace(record.ErrorCode) && !record.DiscoveryHidden)
+        if (record.AuthorSid is null && string.IsNullOrWhiteSpace(record.ErrorCode) && !record.DiscoveryHidden && !record.IsUserContent)
         {
             return chunks;
         }
@@ -533,10 +494,10 @@ public sealed class GovernanceDocStore : IUniversalDocStore
 
             enriched.Add(chunk with
             {
-                TenantId = record.TenantId,
                 AuthorSid = record.AuthorSid,
                 DiscoveryHidden = record.DiscoveryHidden,
-                ErrorCodes = errorCodes
+                ErrorCodes = errorCodes,
+                IsUserContent = record.IsUserContent
             });
         }
 
@@ -550,7 +511,7 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         DocWriteStatus.AlreadyExists => new DepositDocResult(
             false, null, "A document with this key already exists.", "DOC_EXISTS", Sanitized: wasSanitized),
         DocWriteStatus.QuotaExceeded => new DepositDocResult(
-            false, null, "Tenant documentation quota has been exceeded.", "DOC_QUOTA_EXCEEDED", Sanitized: wasSanitized),
+            false, null, "The documentation quota has been exceeded.", "DOC_QUOTA_EXCEEDED", Sanitized: wasSanitized),
         DocWriteStatus.VersionMismatch => new DepositDocResult(
             false, null, "The document version does not match the expected If-Match version.", "PRECONDITION_FAILED", Sanitized: wasSanitized),
         DocWriteStatus.NotFound => new DepositDocResult(
@@ -582,25 +543,5 @@ public sealed class GovernanceDocStore : IUniversalDocStore
         }
     }
 
-    private static bool IsManifestVisible(string tenantKey, DocAccessScope scope) =>
-        string.IsNullOrEmpty(tenantKey) ||
-        (scope.TenantId is not null && string.Equals(tenantKey, scope.TenantId, StringComparison.Ordinal));
-
     private sealed record PreparedRecord(DocRecord Record, bool WasSanitized);
-
-    private readonly record struct ManifestKey(string TenantKey, string AppId);
-
-    private sealed class ManifestKeyComparer : IEqualityComparer<ManifestKey>
-    {
-        public static readonly ManifestKeyComparer Instance = new();
-
-        public bool Equals(ManifestKey x, ManifestKey y) =>
-            string.Equals(x.TenantKey, y.TenantKey, StringComparison.Ordinal) &&
-            string.Equals(x.AppId, y.AppId, StringComparison.OrdinalIgnoreCase);
-
-        public int GetHashCode(ManifestKey obj) =>
-            HashCode.Combine(
-                StringComparer.Ordinal.GetHashCode(obj.TenantKey),
-                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.AppId));
-    }
 }

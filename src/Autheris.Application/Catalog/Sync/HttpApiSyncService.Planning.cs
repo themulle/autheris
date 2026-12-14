@@ -51,7 +51,7 @@ public sealed partial class HttpApiSyncService
         return targets;
     }
 
-    internal static string? NormalizeExplicitDomain(string? domain, HttpApiSyncCaller caller)
+    internal static string? NormalizeExplicitDomain(string? domain)
     {
         if (domain is null)
         {
@@ -62,13 +62,6 @@ public sealed partial class HttpApiSyncService
         if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Contains(':', StringComparison.Ordinal))
         {
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, detail: "domain is invalid.");
-        }
-
-        if (!caller.IsClusterAdmin && !string.Equals(trimmed, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new HttpApiSyncRejectedException(
-                HttpApiSyncReasons.DomainNotAllowed,
-                detail: "Sync caller may only manage HTTP APIs in its own tenant domain.");
         }
 
         return trimmed;
@@ -144,7 +137,6 @@ public sealed partial class HttpApiSyncService
         GitSyncScopeValidation.FixedTimeHexEquals(candidateHex, expectedHexLower);
 
     private static string ComputePlanHash(
-        TenantId tenant,
         string commit,
         string? normalizedRepository,
         bool allowEmpty,
@@ -156,7 +148,6 @@ public sealed partial class HttpApiSyncService
         {
             w.WriteStartObject();
             w.WriteString("kind", "http_apis");
-            w.WriteString("tenant", tenant.Value);
             w.WriteString("commit", commit);
             w.WriteString("repository", normalizedRepository ?? string.Empty);
             w.WriteBoolean("allowEmpty", allowEmpty);

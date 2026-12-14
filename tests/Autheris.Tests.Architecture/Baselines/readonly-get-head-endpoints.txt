@@ -110,7 +110,7 @@
 /api/v1/usage/tables/{datasetId}|GET|no side effect: reports usage for a governed table
 /api/v1/usage/tariffs/{dataSource}/versions|GET|no side effect: lists tariff version history for a data source
 /api/v1/usage/tariffs|GET|no side effect: lists active tariffs effective at a UTC date
-/api/v1/usage/tenant|GET|no side effect: reports overall tenant usage summary and dimensional breakdown
+/api/v1/usage/summary|GET|no side effect: reports the overall usage summary and dimensional breakdown
 /api/v1/usage/users|GET|no side effect: reports tenant usage grouped by user
 /graphql/{**slug}|ANY|no side effect: GraphQL HTTP GET only executes queries (mutations rejected)
 /health/live|GET|no side effect: liveness probe

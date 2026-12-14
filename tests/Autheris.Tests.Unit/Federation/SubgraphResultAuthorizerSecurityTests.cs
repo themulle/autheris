@@ -66,7 +66,7 @@ public sealed class SubgraphResultAuthorizerSecurityTests
 
     private static ClaimsPrincipal User(string role = "Consumer") =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, role), new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1001")],
+            [new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1001")],
             "TestAuth"));
 
     private static async Task<(JsonElement Root, OperationResult Result)> ExecuteAsync(
@@ -141,7 +141,7 @@ public sealed class SubgraphResultAuthorizerSecurityTests
     }
 
     [Theory]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("GovernanceAdmin")]
     public async Task Admin_role_gets_the_decision_of_the_decision_point_only(string role)
     {

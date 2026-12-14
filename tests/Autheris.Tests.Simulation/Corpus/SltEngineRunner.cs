@@ -425,7 +425,6 @@ public sealed class SltEngineRunner(SltScenario scenario, DbConnection connectio
                 RowFilters = _policies,
                 Masks = _policies,
                 Catalog = _catalog ??= BuildCatalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "sim", SqlParameterType.String),
                 TablesWithConsentRowFilter = _consentTables,
                 TablesWithMaskedColumns = FrozenSet<string>.Empty,
             },
@@ -457,7 +456,7 @@ public sealed class SltEngineRunner(SltScenario scenario, DbConnection connectio
                 columns.Add(new CatalogColumn(reader.GetString(1), reader.GetString(2)));
             }
 
-            entries.Add(new TableCatalogEntry(new TableIdentity(Schema, table), [.. columns], null, 1));
+            entries.Add(new TableCatalogEntry(new TableIdentity(Schema, table), [.. columns], 1));
         }
 
         return new InMemoryTableCatalog(entries, Schema);

@@ -76,23 +76,23 @@ public sealed class DbtLineagePersistenceTests
 
     private sealed class RecordingLineageRepository : ILineageGraphRepository
     {
-        private readonly Dictionary<string, IReadOnlyCollection<LineageNode>> _graphs = new(StringComparer.Ordinal);
+        private IReadOnlyCollection<LineageNode> _graph = [];
 
         private long _version;
 
         public bool FailWrites { get; init; }
 
         public Task<IReadOnlyList<LineageNode>> LoadAllAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<LineageNode>>(_graphs.Values.SelectMany(g => g).ToList());
+            Task.FromResult<IReadOnlyList<LineageNode>>(_graph.ToList());
 
-        public Task ReplaceTenantGraphAsync(string? tenantId, IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
+        public Task ReplaceGraphAsync(IReadOnlyCollection<LineageNode> nodes, CancellationToken ct = default)
         {
             if (FailWrites)
             {
                 throw new InvalidOperationException("governance database unavailable");
             }
 
-            _graphs[tenantId ?? string.Empty] = nodes.ToList();
+            _graph = nodes.ToList();
             _version++;
             return Task.CompletedTask;
         }

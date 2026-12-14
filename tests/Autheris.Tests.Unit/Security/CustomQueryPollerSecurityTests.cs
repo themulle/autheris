@@ -88,10 +88,8 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN1"),
-            TenantId = new TenantId("home"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles.Where(r => r == "TenantAdmin")),
-            ClusterRoles = new HashSet<string>(roles.Where(r => r is "GovernanceAdmin" or "ClusterAdmin")),
+            Roles = new HashSet<string>(roles.Where(r => r == "TenantAdmin")),
             AuthenticationScheme = "Bearer"
         };
         return context;
@@ -105,10 +103,8 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN1"),
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(roles.Where(r => r is "GovernanceAdmin" or "ClusterAdmin")),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         return context;
@@ -345,7 +341,6 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
     }
 
     [Theory]
-    [InlineData("TenantAdmin")]
     [InlineData("DataSteward")]
     [InlineData("Anonymous")]
     public async Task ResetWatermarkEndpoint_UnprivilegedCaller_Forbidden(string role)
@@ -596,7 +591,7 @@ public sealed class CustomQueryPollerSecurityTests : IDisposable
     {
         public ValueTask<byte[]> FingerprintAsync(CdcStreamId id, IReadOnlyList<object?> keyValues, CancellationToken ct = default)
             => ValueTask.FromResult(new byte[32]);
-        public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? tenantId, string? priorTenantId, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
+        public ValueTask<CdcProtectedBlob> ProtectEventAsync(CdcStreamId id, long offset, CdcStreamEventKind kind, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
             => ValueTask.FromResult(new CdcProtectedBlob("dek1", plaintext.ToArray()));
         public ValueTask<CdcProtectedBlob> ProtectImageAsync(CdcStreamId id, byte[] fingerprint, ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
             => ValueTask.FromResult(new CdcProtectedBlob("dek1", plaintext.ToArray()));

@@ -12,7 +12,7 @@ using Xunit;
 public sealed class McpSqlErrorTextTests
 {
     private static JsonElement Error(System.Exception ex) =>
-        JsonDocument.Parse(GatewayMcpQueryExecutor.CreateMappedErrorResult("tenant_a", "run_sql", ex)).RootElement.GetProperty("error");
+        JsonDocument.Parse(GatewayMcpQueryExecutor.CreateMappedErrorResult("run_sql", ex)).RootElement.GetProperty("error");
 
     [Fact]
     [Trait("Category", "Security")]

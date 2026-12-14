@@ -380,7 +380,7 @@ public static class SourceMetadataGuard
 
         if (word.Equals("sys", StringComparison.OrdinalIgnoreCase) && next == Kind.Dot)
         {
-            // SYS.UTL_RAW.CAST_TO_RAW is Autheris's byte-exact tenant comparison; it reads no metadata.
+            // SYS.UTL_RAW.CAST_TO_RAW is Autheris's byte-exact comparison; it reads no metadata.
             var utlRaw = n + 2 < tokens.Count && sql.AsSpan(tokens[n + 2].Start, tokens[n + 2].Length).Equals("utl_raw", StringComparison.OrdinalIgnoreCase);
             if (!utlRaw)
             {

@@ -55,7 +55,7 @@ public sealed record SqlFunctionSet(ImmutableArray<ResolvedSqlFunction> Function
 
 /// <summary>
 /// Computes the functions a statement may call. The result is derived from the allowlists and the compiler map only: the signature has no
-/// caller, tenant or source-name input, so the answer cannot differ between callers or reveal anything about a source.
+/// caller or source-name input, so the answer cannot differ between callers or reveal anything about a source.
 /// Dialects are put in a fixed order, so the order the caller passes them in changes neither the listing nor its ETag.
 /// </summary>
 public static class SqlFunctionScopeResolver

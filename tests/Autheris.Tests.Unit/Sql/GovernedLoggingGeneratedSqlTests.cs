@@ -69,7 +69,7 @@ public sealed class GovernedLoggingGeneratedSqlTests
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), callerScopes: Arg.Any<IReadOnlySet<string>?>())
             .Returns(_ => decision);
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
 
         var rewriter = new GovernedSqlRewriter(
@@ -89,7 +89,6 @@ public sealed class GovernedLoggingGeneratedSqlTests
         await rewriter.RewriteCoreAsync(
             "SELECT id FROM public.orders",
             TestUser,
-            new TenantId("tenant_a"),
             dataSourceName: null,
             dmlContext: null,
             CancellationToken.None);
@@ -107,7 +106,6 @@ public sealed class GovernedLoggingGeneratedSqlTests
         await rewriter.RewriteCoreAsync(
             "SELECT id FROM public.orders WHERE id = 12345 AND tenant_id = 'secret_literal'",
             TestUser,
-            new TenantId("tenant_a"),
             dataSourceName: null,
             dmlContext: null,
             CancellationToken.None);
@@ -128,7 +126,6 @@ public sealed class GovernedLoggingGeneratedSqlTests
         await rewriter.RewriteCoreAsync(
             "SELECT id FROM public.orders",
             TestUser,
-            new TenantId("tenant_a"),
             dataSourceName: null,
             dmlContext: null,
             CancellationToken.None);

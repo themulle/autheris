@@ -25,7 +25,6 @@ using Autheris.Domain.Security;
 /// </summary>
 public sealed record TableAccessQuery(
     Sid UserSid,
-    TenantId Tenant,
     IReadOnlySet<Sid> GroupSids,
     IReadOnlySet<string> Roles,
     TableMetadata Metadata,
@@ -46,8 +45,8 @@ public sealed record TableAccessQuery(
     /// <summary>Issue #1043: batch-prefetched consents (see <see cref="AccessRequest.ConsentPrefetch"/>).</summary>
     public ConsentBatchPrefetch? ConsentPrefetch { get; init; }
 
-    /// <summary>Batch-prefetched effective tenant access policy (see <see cref="AccessRequest.TenantPolicyPrefetch"/>).</summary>
-    public TenantPolicyPrefetch? TenantPolicyPrefetch { get; init; }
+    /// <summary>Batch-prefetched effective access policy (see <see cref="AccessRequest.AccessPolicyPrefetch"/>).</summary>
+    public AccessPolicyPrefetch? AccessPolicyPrefetch { get; init; }
 
     /// <summary>Issue #1047: only <see cref="TableAccessDecision.IsAllowed"/> is used (see <see cref="AccessRequest.AllowOnly"/>).</summary>
     public bool AllowOnly { get; init; }
@@ -67,7 +66,6 @@ public sealed record TableAccessQuery(
     public static TableAccessQuery ForPrincipal(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenant,
         TableMetadata metadata,
         IReadOnlyList<string>? requestedColumns = null,
         IReadOnlyDictionary<string, object?>? extraAttributes = null,
@@ -77,7 +75,6 @@ public sealed record TableAccessQuery(
         ArgumentNullException.ThrowIfNull(principal);
         return new TableAccessQuery(
             userSid,
-            tenant,
             principal.GetGroupSids(),
             principal.GetUserRoles(),
             metadata,
@@ -97,10 +94,10 @@ public sealed record TableAccessQuery(
 /// (<see cref="Autheris.Application.Services.GatewayExecutionService"/>), WebSQL, stored procedures, DuckDB OLAP and the unified PDP all decide here, in
 /// the same order:
 /// <list type="number">
-/// <item>consents: bypass switch, else decision cache (epoch compare-and-set) or the consent repository, tenant-filtered;</item>
+/// <item>consents: bypass switch, else decision cache (epoch compare-and-set) or the consent repository;</item>
 /// <item>virtual filters, access profiles and the authorization plugin hooks, which can only restrict the consent decision.</item>
 /// </list>
-/// Callers keep what is specific to them (catalog lookup, tenant selection, audit, SQL validation of the merged filter).
+/// Callers keep what is specific to them (catalog lookup, audit, SQL validation of the merged filter).
 /// </summary>
 public sealed partial class TableAccessPolicy
 {
@@ -205,15 +202,14 @@ public sealed partial class TableAccessPolicy
     /// </summary>
     public async ValueTask<Autheris.Application.Policy.Classification.ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(
         IReadOnlyList<TableMetadata> tables,
-        TenantId tenant,
         CancellationToken ct)
     {
-        if (_classificationResolver is not { HasRepository: true } || string.IsNullOrWhiteSpace(tenant.Value) || _options.IsConsentBypassed)
+        if (_classificationResolver is not { HasRepository: true } || _options.IsConsentBypassed)
         {
             return null;
         }
 
-        return await _classificationResolver.PrefetchColumnRowsAsync(tables, tenant.Value, ct).ConfigureAwait(false);
+        return await _classificationResolver.PrefetchColumnRowsAsync(tables, ct).ConfigureAwait(false);
     }
 
     public Task<TableAccessDecision> DecideAsync(TableAccessQuery query, CancellationToken ct)
@@ -246,7 +242,7 @@ public sealed partial class TableAccessPolicy
 
         try
         {
-            var masks = _maskPolicyFactory.ForDecision(decision, query.Metadata, query.Tenant, decision.ColumnMasks);
+            var masks = _maskPolicyFactory.ForDecision(decision, query.Metadata, decision.ColumnMasks);
             return masks == null ? (decision.ColumnMasks is null ? decision : decision with { ColumnMasks = null }) : decision with { ColumnMasks = masks };
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or ArgumentException)
@@ -466,7 +462,7 @@ public sealed partial class TableAccessPolicy
     {
         var table = query.Metadata.Identifier;
         var mandatory = await mandatoryFilters.ResolveAsync(
-            new Autheris.Application.VirtualFilters.MandatoryFilterQuery(query.UserSid, query.GroupSids, query.Roles, query.Tenant, query.Metadata, query.ObjectKind, query.AllUserSids),
+            new Autheris.Application.VirtualFilters.MandatoryFilterQuery(query.UserSid, query.GroupSids, query.Roles, query.Metadata, query.ObjectKind, query.AllUserSids),
             ct).ConfigureAwait(false);
         if (mandatory.IsDenied)
         {
@@ -516,7 +512,6 @@ public sealed partial class TableAccessPolicy
         var table = query.Metadata.Identifier;
         var authzContext = new PluginAuthorizationContext
         {
-            TenantId = query.Tenant,
             UserSid = query.UserSid,
             GroupSids = query.GroupSids,
             Roles = query.Roles,

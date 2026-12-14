@@ -53,21 +53,18 @@ public sealed class ResourceGroupMiddleware
             return;
         }
 
-        // Resolve Tenant and sanitize against CRLF log injection
-        var tenantId = ResolveTenantKey(context);
-
         // Long-lived connections (WebSocket upgrade, SSE) must not hold resource group slots.
-        // They are limited per principal (SID) and per tenant instead.
+        // They are limited per principal (SID) and in total instead.
         if (IsPersistentConnectionRequest(context, _options))
         {
             var principalKey = ResolvePrincipalKey(context);
-            var connectionLease = _connectionLimiter.TryAcquire(principalKey, tenantId);
+            var connectionLease = _connectionLimiter.TryAcquire(principalKey);
             if (connectionLease == null)
             {
                 _logger.LogWarning(
-                    "Persistent connection limit reached for tenant {TenantId} (max {MaxPerPrincipal} per principal / {MaxPerTenant} per tenant).",
-                    tenantId, _connectionLimiter.MaxPerPrincipal, _connectionLimiter.MaxPerTenant);
-                await ApiProblems.WriteTooManyRequests(context, ApiErrorCodes.PersistentConnectionLimitExceeded, "Too many concurrent long-lived connections (WebSocket/SSE) for this principal or tenant.", 30, context.RequestAborted).ConfigureAwait(false);
+                    "Persistent connection limit reached (max {MaxPerPrincipal} per principal / {MaxTotal} in total).",
+                    _connectionLimiter.MaxPerPrincipal, _connectionLimiter.MaxTotal);
+                await ApiProblems.WriteTooManyRequests(context, ApiErrorCodes.PersistentConnectionLimitExceeded, "Too many concurrent long-lived connections (WebSocket/SSE) for this principal or in total.", 30, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
@@ -82,7 +79,7 @@ public sealed class ResourceGroupMiddleware
         var tier = ClassifyWorkloadTier(context, _options);
         RecordResolvedTierTelemetry(context, tier);
 
-        var leaseResult = await _resourceGroupManager.TryAcquireLeaseAsync(tier, tenantId, context.RequestAborted).ConfigureAwait(false);
+        var leaseResult = await _resourceGroupManager.TryAcquireLeaseAsync(tier, context.RequestAborted).ConfigureAwait(false);
 
         if (!leaseResult.Success)
         {
@@ -151,40 +148,6 @@ public sealed class ResourceGroupMiddleware
                HttpMethods.IsGet(method);
     }
 
-    internal const string UnscopedTenantKey = "_unscoped";
-
-    internal const string InvalidTenantKey = "_invalid";
-
-    internal static string ResolveTenantKey(HttpContext context)
-    {
-        string? rawTenantId = null;
-        if (context.Items.TryGetValue(SecurityPrincipalContext.TenantIdItemKey, out var tObj))
-        {
-            rawTenantId = tObj switch
-            {
-                TenantId tid => tid.Value,
-                string tStr => tStr,
-                _ => null
-            };
-        }
-
-        if (string.IsNullOrWhiteSpace(rawTenantId))
-        {
-            // DT-SC-03: the standard reader; callers without a valid tenant share reserved buckets ('_' is not a valid tenant prefix), never "default".
-            var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(context.User);
-            return claim.Kind switch
-            {
-                Autheris.Domain.Tenancy.ClaimTenantKind.Valid => claim.Tenant.Value!,
-                Autheris.Domain.Tenancy.ClaimTenantKind.Invalid => InvalidTenantKey,
-                _ => UnscopedTenantKey
-            };
-        }
-
-        var tenantId = rawTenantId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal).Trim();
-        if (tenantId.Length > 64) tenantId = tenantId[..64];
-        return tenantId.Length == 0 ? UnscopedTenantKey : tenantId;
-    }
-
     internal static string ResolvePrincipalKey(HttpContext context)
     {
         var user = context.User;
@@ -209,7 +172,7 @@ public sealed class ResourceGroupMiddleware
     /// Resolves the tier from the least privileged of the path tier (<c>/mcp</c> agents, <c>/odata</c> bulk, else interactive)
     /// and any mapped token scope tier (<c>Gateway:ResourceGroups:ScopeTiers</c>). A client-chosen <c>X-Workload-Tier</c> header
     /// is only honoured when it does not raise the caller above that resolved tier (anti-noisy-neighbor);
-    /// ClusterAdmin / GovernanceAdmin may request any tier.
+    /// GatewayAdmin / GovernanceAdmin may request any tier.
     /// </summary>
     internal static ResourceGroupTier ClassifyWorkloadTier(HttpContext context, GatewayOptions? options = null)
     {
@@ -228,7 +191,7 @@ public sealed class ResourceGroupMiddleware
             return requested;
         }
 
-        if (ClusterAdminPolicy.IsCanonicalClusterAdmin(context.User) ||
+        if (GatewayAdminPolicy.IsGatewayAdmin(context.User) ||
             Autheris.Api.Security.GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin))
         {
             return requested;

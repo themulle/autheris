@@ -35,7 +35,7 @@ public sealed class SubgraphCanarySecurityTests
         httpContext.Request.Headers["X-Feature-Variant"] = "v2-canary";
 
         // Act
-        var decision = await _router.ResolveTargetAsync("orders", defaultUri, null, null, "v2-canary");
+        var decision = await _router.ResolveTargetAsync("orders", defaultUri, null, "v2-canary");
 
         // Assert
         decision.IsCanary.ShouldBeTrue();
@@ -60,14 +60,14 @@ public sealed class SubgraphCanarySecurityTests
 
         // Case 1: Caller has role BetaTester
         var principalAuth = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "BetaTester")], "Bearer"));
-        var decisionAuth = await _router.ResolveTargetAsync("customers", defaultUri, principalAuth, null, null);
+        var decisionAuth = await _router.ResolveTargetAsync("customers", defaultUri, principalAuth, null);
         decisionAuth.IsCanary.ShouldBeTrue();
         decisionAuth.VariantName.ShouldBe("beta-testers");
         decisionAuth.EffectiveUri.ToString().ShouldBe(canaryUri);
 
         // Case 2: Regular user without BetaTester role
         var principalReg = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "StandardUser")], "Bearer"));
-        var decisionReg = await _router.ResolveTargetAsync("customers", defaultUri, principalReg, null, null);
+        var decisionReg = await _router.ResolveTargetAsync("customers", defaultUri, principalReg, null);
         decisionReg.IsCanary.ShouldBeFalse();
         decisionReg.EffectiveUri.ShouldBe(defaultUri);
     }
@@ -88,8 +88,8 @@ public sealed class SubgraphCanarySecurityTests
         ));
 
         // Act
-        var decA = await _router.ResolveTargetAsync("inventory", defaultUri, null, "tenant-deterministic-hash-1", null);
-        var decB = await _router.ResolveTargetAsync("inventory", defaultUri, null, "tenant-deterministic-hash-99", null);
+        var decA = await _router.ResolveTargetAsync("inventory", defaultUri, null, null);
+        var decB = await _router.ResolveTargetAsync("inventory", defaultUri, null, null);
 
         // Assert - Both should return valid decisions deterministically
         decA.ShouldNotBeNull();
@@ -99,8 +99,8 @@ public sealed class SubgraphCanarySecurityTests
     [Fact]
     public async Task ResolveTarget_RequiresAllConfiguredCriteria_LogicalAnd()
     {
-        // SG-23: When multiple criteria (header, role, tenant) are defined on a rule,
-        // all must match (logical AND). A client cannot bypass role or tenant restrictions
+        // SG-23: When multiple criteria (header, role) are defined on a rule,
+        // all must match (logical AND). A client cannot bypass role restrictions
         // merely by specifying the variant header.
         var defaultUri = new Uri("https://subgraph-orders.internal:4000/graphql");
         var canaryUri = "https://subgraph-orders-v2.internal:4001/graphql";
@@ -111,23 +111,21 @@ public sealed class SubgraphCanarySecurityTests
             VariantName: "v2-secure",
             TargetUrl: canaryUri,
             HeaderValueMatch: "v2-secure",
-            RequiredRole: "OrderAdmin",
-            AllowedTenants: ["tenant-prod-a"]
-        ));
+            RequiredRole: "OrderAdmin"));
 
         var authorizedPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "OrderAdmin")], "Bearer"));
         var unauthorizedPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "User")], "Bearer"));
 
         // Case 1: Header matches, but user lacks role -> Denied canary
-        var d1 = await _router.ResolveTargetAsync("orders", defaultUri, unauthorizedPrincipal, "tenant-prod-a", "v2-secure");
+        var d1 = await _router.ResolveTargetAsync("orders", defaultUri, unauthorizedPrincipal, "v2-secure");
         d1.IsCanary.ShouldBeFalse();
 
-        // Case 2: Header matches, role matches, but wrong tenant -> Denied canary
-        var d2 = await _router.ResolveTargetAsync("orders", defaultUri, authorizedPrincipal, "tenant-unrelated", "v2-secure");
+        // Case 2: Role matches, but the header names another variant -> Denied canary
+        var d2 = await _router.ResolveTargetAsync("orders", defaultUri, authorizedPrincipal, "v1");
         d2.IsCanary.ShouldBeFalse();
 
         // Case 3: All match -> Canary routed
-        var d3 = await _router.ResolveTargetAsync("orders", defaultUri, authorizedPrincipal, "tenant-prod-a", "v2-secure");
+        var d3 = await _router.ResolveTargetAsync("orders", defaultUri, authorizedPrincipal, "v2-secure");
         d3.IsCanary.ShouldBeTrue();
         d3.EffectiveUri.ToString().ShouldBe(canaryUri);
     }

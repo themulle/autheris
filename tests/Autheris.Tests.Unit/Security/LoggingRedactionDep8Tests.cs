@@ -36,7 +36,7 @@ public sealed class LoggingRedactionDep8Tests
         }
     }
 
-    private static (ILogger Logger, List<LogRecordSnapshot> Records) CreateTestLogger(bool includeTenant = false)
+    private static (ILogger Logger, List<LogRecordSnapshot> Records) CreateTestLogger()
     {
         var records = new List<LogRecordSnapshot>();
         var factory = LoggerFactory.Create(builder =>
@@ -45,7 +45,7 @@ public sealed class LoggingRedactionDep8Tests
             builder.AddOpenTelemetry(logging =>
             {
                 logging.IncludeFormattedMessage = true;
-                logging.AddProcessor(new LogRedactionProcessor(includeTenant));
+                logging.AddProcessor(new LogRedactionProcessor());
                 logging.AddProcessor(new TestLogRecordProcessor(records));
             });
         });
@@ -56,7 +56,7 @@ public sealed class LoggingRedactionDep8Tests
     [Fact]
     public void QueryStringAndUrlProperties_AreRedacted()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         logger.LogWarning("Request {QueryString} {Uri}", "?$filter=email eq 'alice@corp.example'", "https://gw/odata/x?$filter=ssn eq '123'");
 
         records.Count.ShouldBe(1);
@@ -73,7 +73,7 @@ public sealed class LoggingRedactionDep8Tests
     [Fact]
     public void SensitiveKeywords_AreRedacted()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         logger.LogInformation(
             "Processing query: {SqlQuery}, {Password}, {UserToken}, {DataSource}, {ErrorCode}",
             "SELECT * FROM Users WHERE Secret = '123'",
@@ -97,7 +97,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void INF_12_MessageIpPrincipalAndKeyAttributes_AreRedacted()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         logger.LogWarning(
             "Failed {Message} {ErrorMessage} {Ip} {Principal} {IdempotencyKey} {DataSource}",
             "Key (email)=(alice@x) already exists",
@@ -121,7 +121,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void LOG426_T01_StatementText_And_QueryHash_AreNotRedacted()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         logger.LogDebug(
             "Governed query [{QueryHash}]: {StatementText} on {DataSource}",
             "a1b2c3d4e5f6",
@@ -141,7 +141,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void LOG426_T02_GenericSqlKeywords_RemainRedacted()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         logger.LogDebug(
             "Executing {Sql} and {SecuredSql} and {UserQuery}",
             "SELECT 1",
@@ -161,7 +161,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void LOG426_T03_StatementText_Truncation_Enforces4096Bound()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         var normalLongString = new string('x', 2000);
         var longStatement = "SELECT " + new string('a', 5000);
 
@@ -189,7 +189,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void StatementLog_Truncated_HasMarkerAndTail()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         var statement = "SELECT-HEAD " + new string('a', 13812 - 12 - 8) + "TAIL-END";
         statement.Length.ShouldBe(13812);
 
@@ -206,7 +206,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void StatementLog_ExactlyAtBound_IsUnchanged_AndNonStatementKeysKeepPlainCut()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         var atBound = new string('s', 4096);
 
         logger.LogDebug("Governed: {StatementText} and {NormalAttr}", atBound, new string('n', 5000));
@@ -220,7 +220,7 @@ public sealed class LoggingRedactionDep8Tests
     [Trait("Category", "Security")]
     public void StatementLog_Truncation_DoesNotSplitSurrogatePairs()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         var emoji = "\U0001F600"; // two UTF-16 chars
         // a pair straddles the head cut (index 3071/3072) and the tail cut
         var statement = new string('a', 3071) + emoji + new string('b', 9000) + emoji + new string('c', 1023);
@@ -245,7 +245,7 @@ public sealed class LoggingRedactionDep8Tests
     [Fact]
     public void Exceptions_AreWrappedInRedactedException()
     {
-        var (logger, records) = CreateTestLogger(includeTenant: false);
+        var (logger, records) = CreateTestLogger();
         var dbEx = new InvalidOperationException("Fatal SQL syntax error near 'SELECT * FROM Passwords'");
 
         logger.LogError(dbEx, "Database failure");
@@ -256,21 +256,6 @@ public sealed class LoggingRedactionDep8Tests
         record.Exception.ShouldBeOfType<RedactedException>();
         record.Exception.Message.ShouldBe(TelemetryExceptionPolicy.RedactedPlaceholder);
         ((RedactedException)record.Exception).OriginalTypeName.ShouldBe(typeof(InvalidOperationException).FullName);
-    }
-
-    [Fact]
-    public void TenantContext_IsEnriched_WhenConfigured()
-    {
-        using (TelemetryTenantContext.Enter("tenant-corp-123"))
-        {
-            var (logger, records) = CreateTestLogger(includeTenant: true);
-            logger.LogInformation("Tenant action");
-
-            records.Count.ShouldBe(1);
-            var record = records[0];
-            record.Attributes.ShouldNotBeNull();
-            record.Attributes.Any(a => a.Key == TelemetryAttributes.AutherisTenantId && (string?)a.Value == "tenant-corp-123").ShouldBeTrue();
-        }
     }
 
     [Fact]

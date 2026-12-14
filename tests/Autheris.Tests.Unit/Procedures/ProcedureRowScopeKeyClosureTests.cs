@@ -36,7 +36,6 @@ public sealed class ProcedureRowScopeKeyClosureTests
         Columns =
         [
             new TableColumn { ColumnName = "order_id" },
-            new TableColumn { ColumnName = "tenant_id" },
             new TableColumn { ColumnName = "status" }
         ]
     };
@@ -45,11 +44,11 @@ public sealed class ProcedureRowScopeKeyClosureTests
     [Trait("Category", "Security")]
     [InlineData(
         DatabaseDialect.SqlServer,
-        "SELECT [order_id] FROM (SELECT [order_id], CASE WHEN [tenant_id] = @rs_tenant AND ([autheris_target].[status] = 'open') THEN 1 ELSE 0 END AS [autheris_rs_ok] FROM [sales].[orders] AS [autheris_target] WHERE (([order_id] = @rs_0_0) OR ([order_id] = @rs_1_0))) AS [autheris_rs] GROUP BY [order_id] HAVING COUNT(*) = SUM([autheris_rs_ok])")]
+        "SELECT [order_id] FROM (SELECT [order_id], CASE WHEN ([autheris_target].[status] = 'open') THEN 1 ELSE 0 END AS [autheris_rs_ok] FROM [sales].[orders] AS [autheris_target] WHERE (([order_id] = @rs_0_0) OR ([order_id] = @rs_1_0))) AS [autheris_rs] GROUP BY [order_id] HAVING COUNT(*) = SUM([autheris_rs_ok])")]
     [InlineData(
         DatabaseDialect.PostgreSql,
-        "SELECT \"order_id\" FROM (SELECT \"order_id\", CASE WHEN \"tenant_id\" = @rs_tenant AND (\"autheris_target\".\"status\" = 'open') THEN 1 ELSE 0 END AS \"autheris_rs_ok\" FROM \"sales\".\"orders\" AS \"autheris_target\" WHERE ((\"order_id\" = @rs_0_0) OR (\"order_id\" = @rs_1_0))) AS \"autheris_rs\" GROUP BY \"order_id\" HAVING COUNT(*) = SUM(\"autheris_rs_ok\")")]
-    public void BuildKeyQuery_GroupsByKey_HavingAllRowsPassFilterAndTenant(DatabaseDialect dialect, string expectedSql)
+        "SELECT \"order_id\" FROM (SELECT \"order_id\", CASE WHEN (\"autheris_target\".\"status\" = 'open') THEN 1 ELSE 0 END AS \"autheris_rs_ok\" FROM \"sales\".\"orders\" AS \"autheris_target\" WHERE ((\"order_id\" = @rs_0_0) OR (\"order_id\" = @rs_1_0))) AS \"autheris_rs\" GROUP BY \"order_id\" HAVING COUNT(*) = SUM(\"autheris_rs_ok\")")]
+    public void BuildKeyQuery_GroupsByKey_HavingAllRowsPassFilter(DatabaseDialect dialect, string expectedSql)
     {
         string filter = dialect switch
         {
@@ -61,7 +60,6 @@ public sealed class ProcedureRowScopeKeyClosureTests
             dialect,
             OrdersTable(dialect),
             ["order_id"],
-            "tenant_id",
             filter,
             2);
 
@@ -87,7 +85,6 @@ public sealed class ProcedureRowScopeKeyClosureTests
             dialect,
             OrdersTable(dialect),
             ["order_id"],
-            "tenant_id",
             filter,
             1);
 
@@ -152,11 +149,11 @@ public sealed class ProcedureRowScopeKeyClosureTests
             decision,
             ["order_id"],
             [["ord-1"], ["ord-2"]],
-            new ProcedureSecurityContext("tenant-a", "S-1-5-21-1", null),
+            new ProcedureSecurityContext("S-1-5-21-1", null),
             CancellationToken.None);
 
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize(["ord-2"])! });
-        conn.BoundParameterNames.ShouldBe(["@rs_tenant", "@p_region", "@rs_0_0", "@rs_1_0"]);
+        conn.BoundParameterNames.ShouldBe(["@p_region", "@rs_0_0", "@rs_1_0"]);
         conn.BoundParameters["@p_region"].ShouldBe("DE");
     }
 
@@ -199,16 +196,15 @@ public sealed class ProcedureRowScopeKeyClosureTests
             decision,
             ["order_id"],
             [["ord-1"], ["ord-2"]],
-            new ProcedureSecurityContext("tenant-a", "S-1-5-21-1", null),
+            new ProcedureSecurityContext("S-1-5-21-1", null),
             CancellationToken.None);
 
         allowed.ShouldBe(new[] { RowScopeKeys.Normalize(["ord-2"])! });
         conn.ExecutedQueries.Count.ShouldBe(1);
-        conn.ExecutedQueries[0].ShouldContain("CASE WHEN [tenant_id] = @rs_tenant AND ([autheris_target].[status] = 'open') THEN 1 ELSE 0 END AS [autheris_rs_ok]");
+        conn.ExecutedQueries[0].ShouldContain("CASE WHEN ([autheris_target].[status] = 'open') THEN 1 ELSE 0 END AS [autheris_rs_ok]");
         conn.ExecutedQueries[0].ShouldContain("GROUP BY [order_id]");
         conn.ExecutedQueries[0].ShouldContain("HAVING COUNT(*) = SUM([autheris_rs_ok])");
         conn.ExecutedQueries.ShouldAllBe(q => !q.Contains("sys.indexes", StringComparison.OrdinalIgnoreCase));
-        conn.BoundParameters["@rs_tenant"].ShouldBe("tenant-a");
         conn.BoundParameters["@rs_0_0"].ShouldBe("ord-1");
         conn.BoundParameters["@rs_1_0"].ShouldBe("ord-2");
     }

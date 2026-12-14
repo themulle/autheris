@@ -95,8 +95,6 @@ public static class GatewaySections
     public const string Lineage = "Gateway:Lineage";
 
     // Tenancy & Federation
-    public const string TenantIsolation = "Gateway:TenantIsolation";
-    public const string TenantRegistry = "Gateway:TenantIsolation:Registry";
     public const string SchemaContracts = "Gateway:SchemaContracts";
     public const string Federation = "Gateway:Federation";
     public const string AsyncJobs = "Gateway:AsyncJobs";

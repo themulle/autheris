@@ -24,8 +24,8 @@ public sealed class CatalogDomainsEndpointTests
         var repo = new FakeDiscoveryTableRepository();
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "orders", schema: "dbo"));
         repo.Tables.Add(DiscoveryTestBuilder.MakeTable("sales", "refunds", schema: "analytics"));
-        var hiddenForeign = DiscoveryTestBuilder.MakeTable("foreign", "secret", ownerTenantId: "tenant-b");
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var hiddenForeign = DiscoveryTestBuilder.MakeTable("foreign", "secret");
+        var options = Options.Create(new GatewayOptions { });
         var catalogService = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),
@@ -33,8 +33,8 @@ public sealed class CatalogDomainsEndpointTests
             visibilityService: new FakeCatalogVisibilityService([repo.Tables[0], repo.Tables[1]], [repo.Tables[0], repo.Tables[1], hiddenForeign]),
             discoveryService: null);
 
-        var principal = DiscoveryTestBuilder.User("S-1", "tenant-a");
-        var requestContext = new RequestContext(new TenantId("tenant-a"), new Sid("S-1"), User: principal);
+        var principal = DiscoveryTestBuilder.User("S-1");
+        var requestContext = new RequestContext(new Sid("S-1"), User: principal);
 
         var facets = await catalogService.ListFacetsAsync(requestContext);
 
@@ -53,7 +53,7 @@ public sealed class CatalogDomainsEndpointTests
             CatalogCaller caller,
             Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract = null,
             CancellationToken ct = default)
-            => ValueTask.FromResult(new CatalogVisibleSet(permittedTables, CallerScope.Tenant, isAdminView: false, allTables));
+            => ValueTask.FromResult(new CatalogVisibleSet(permittedTables, CallerScope.CatalogOwner, isAdminView: false, allTables));
 
         public ValueTask<CatalogVisibleRow?> FindVisibleAsync(CatalogCaller caller, TableIdentifier table, CancellationToken ct = default)
             => ValueTask.FromResult<CatalogVisibleRow?>(null);

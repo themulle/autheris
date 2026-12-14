@@ -11,7 +11,7 @@ using Autheris.Domain.Model;
 public interface ILakehouseDataSourceExecutor
 {
     /// <summary>
-    /// Executes a pruned scan on an Apache Iceberg table and applies column masking and tenant isolation.
+    /// Executes a pruned scan on an Apache Iceberg table and applies column masking.
     /// </summary>
     ValueTask<LakehouseScanResult> ExecuteScanAsync(
         LakehouseScanRequest request,

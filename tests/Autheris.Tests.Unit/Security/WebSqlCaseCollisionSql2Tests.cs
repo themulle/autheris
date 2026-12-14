@@ -28,14 +28,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlCaseCollisionSql2Tests
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER")            ],
             "Test")));
 
     private static TableMetadata CreateTable(string schema, string table, string sourceType) => new()
@@ -57,7 +54,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
             .Returns(ci => Task.FromResult<TableMetadata?>(table.Identifier.Equals(ci.Arg<TableIdentifier>()) ? table : null));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -85,7 +82,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT a.id FROM dbo.Orders a JOIN dbo.orders b ON a.id = b.id", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT a.id FROM dbo.Orders a JOIN dbo.orders b ON a.id = b.id", CreateUser()));
     }
 
     [Fact]
@@ -94,7 +91,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
         var service = CreateService(CreateTable("public", "orders", "PostgreSQL"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT a.id FROM orders a JOIN \"Orders\" b ON a.id = b.id", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT a.id FROM orders a JOIN \"Orders\" b ON a.id = b.id", CreateUser()));
     }
 
     [Fact]
@@ -102,9 +99,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
     {
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
-        var compiled = await service.CompileAsync("SELECT a.id FROM dbo.Orders a JOIN dbo.Orders b ON a.id = b.id", CreateUser(), new TenantId(Tenant));
-
-        compiled.ShouldBindTenant("tenant_a");
+        var compiled = await service.CompileAsync("SELECT a.id FROM dbo.Orders a JOIN dbo.Orders b ON a.id = b.id", CreateUser());
     }
     // SQL-5: the catalog part of a 3-part name was only checked against the logical data source name but emitted
     // SQ-09 / SQL-5 / Trino Compatibility: In Trino queries, 3-part names (catalog.schema.table) are allowed
@@ -115,9 +110,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
     {
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
-        var compiled = await service.CompileAsync("SELECT id FROM default.dbo.Orders", CreateUser(), new TenantId(Tenant));
-
-        compiled.ShouldBindTenant("tenant_a");
+        var compiled = await service.CompileAsync("SELECT id FROM default.dbo.Orders", CreateUser());
         compiled.Sql.ShouldNotContain("default.dbo.Orders");
         compiled.Sql.ShouldContain("[dbo].[Orders]");
     }
@@ -128,7 +121,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM otherdb.dbo.Orders", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id FROM otherdb.dbo.Orders", CreateUser()));
     }
 
     [Fact]
@@ -137,7 +130,7 @@ public sealed class WebSqlCaseCollisionSql2Tests
         var service = CreateService(CreateTable("dbo", "Orders", "SqlServer"));
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT a.id FROM cat1.dbo.Orders a JOIN cat2.dbo.Orders b ON a.id = b.id", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT a.id FROM cat1.dbo.Orders a JOIN cat2.dbo.Orders b ON a.id = b.id", CreateUser()));
 
         ex.Message.ShouldContain("Cross-catalog");
     }

@@ -16,7 +16,6 @@ internal static class InboxTestSupport
 {
     public const string Alice = "S-1-5-21-100-200-300-1001";
     public const string Bob = "S-1-5-21-100-200-300-1002";
-    public const string Tenant = "tenant-a";
 
     public static readonly DateTimeOffset T0 = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
@@ -36,7 +35,6 @@ internal static class InboxTestSupport
         {
             new(ClaimTypes.PrimarySid, sid),
             new("sub", sid),
-            new("tenant_id", Tenant),
             new(ClaimTypes.Role, "GovernanceAdmin"),
         };
         if (extra is not null)
@@ -58,7 +56,7 @@ internal static class InboxTestSupport
     {
         var ctx = Context(Alice, null, query);
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", Tenant), new Claim("idtyp", "app"), new Claim("azp", "client-1"), new Claim(ClaimTypes.NameIdentifier, "client-1")], "Test"));
+            [new Claim("idtyp", "app"), new Claim("azp", "client-1"), new Claim(ClaimTypes.NameIdentifier, "client-1")], "Test"));
         return ctx;
     }
 

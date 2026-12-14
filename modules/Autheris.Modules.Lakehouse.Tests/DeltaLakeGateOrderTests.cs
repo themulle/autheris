@@ -47,7 +47,7 @@ public sealed class DeltaLakeGateOrderTests
                 ["id"] = ColumnAccessLevel.Clear,
                 ["tenant_id"] = ColumnAccessLevel.Clear
             }),
-            new Dictionary<string, object?>(), new List<string> { "id" }, null, 1000, 0, new TenantId("tenant-1"));
+            new Dictionary<string, object?>(), new List<string> { "id" }, null, 1000, 0);
 
         await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayNotImplementedException>(() => executor.ExecuteAsync(context));
 

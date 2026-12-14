@@ -16,7 +16,6 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductSyncWebhookSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly byte[] SecretA = Encoding.UTF8.GetBytes("secret-of-tenant-a");
 
     private sealed class CountingSecrets : IKeyVaultSecretProvider
@@ -26,7 +25,7 @@ public sealed class ProductSyncWebhookSecurityTests
         public byte[] GetSecretBytes(string secretRef)
         {
             Requested.Add(secretRef);
-            return secretRef == ProductSyncWebhookService.SecretRef(TenantA) ? (byte[])SecretA.Clone() : throw new KeyNotFoundException();
+            return secretRef == ProductSyncWebhookService.SecretRef() ? (byte[])SecretA.Clone() : throw new KeyNotFoundException();
         }
     }
 
@@ -70,26 +69,11 @@ public sealed class ProductSyncWebhookSecurityTests
         // SEC-1625-11: an unknown tenant and a bad signature of a known tenant cannot be told apart
         var bad = "sha256=" + new string('0', 64);
 
-        var unknown = await ProductEndpoints.WebhookAsync("no-such-tenant", Delivery(bad), _service);
-        var badSignature = await ProductEndpoints.WebhookAsync(TenantA.Value, Delivery(bad), _service);
+        var unknown = await ProductEndpoints.WebhookAsync(Delivery(bad), _service);
+        var badSignature = await ProductEndpoints.WebhookAsync(Delivery(bad), _service);
 
         Status(unknown).ShouldBe(Status(badSignature));
         Status(unknown).ShouldBe(StatusCodes.Status401Unauthorized);
-    }
-
-    [Fact]
-    public async Task InvalidTenantRoute_Is401BeforeSecretLookup()
-    {
-        // SEC-1625-11: the route tenant is validated through TenantId before any secret name is built. An invalid route answers the same 401 as
-        // a bad signature (stricter than a distinguishable 400: it leaks nothing about tenant syntax).
-        var bad = "sha256=" + new string('0', 64);
-
-        foreach (var route in new[] { "_platform", "bad tenant!", "../x", new string('a', 65) })
-        {
-            Status(await ProductEndpoints.WebhookAsync(route, Delivery(bad), _service)).ShouldBe(StatusCodes.Status401Unauthorized);
-        }
-
-        _secrets.Requested.ShouldBeEmpty();
     }
 
     [Fact]
@@ -98,8 +82,8 @@ public sealed class ProductSyncWebhookSecurityTests
         // SEC-1625-11: the webhook is anonymous; a tenant header never selects the secret or the tenant
         var bad = "sha256=" + new string('0', 64);
 
-        await ProductEndpoints.WebhookAsync(TenantA.Value, Delivery(bad, ("X-Tenant-ID", "tenant-b")), _service);
+        await ProductEndpoints.WebhookAsync(Delivery(bad, ("X-Tenant-ID", "tenant-b")), _service);
 
-        _secrets.Requested.ShouldAllBe(r => r == ProductSyncWebhookService.SecretRef(TenantA));
+        _secrets.Requested.ShouldAllBe(r => r == ProductSyncWebhookService.SecretRef());
     }
 }

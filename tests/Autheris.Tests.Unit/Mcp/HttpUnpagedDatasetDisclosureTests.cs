@@ -31,12 +31,11 @@ public sealed class HttpUnpagedDatasetDisclosureTests
     private static readonly TableIdentifier SqlId = new("erp", "dbo", "invoices");
 
     private static ClaimsPrincipal GrantedUser() =>
-        DiscoveryTestBuilder.User("S-1-5-21-USER", "tenant-a");
+        DiscoveryTestBuilder.User("S-1-5-21-USER");
 
     private static TableMetadata MakeTable(TableIdentifier id, DataSourceType type, HttpPaginationConfig? pagination = null) => new()
     {
         Identifier = id,
-        OwnerTenantId = "tenant-a",
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -81,7 +80,7 @@ public sealed class HttpUnpagedDatasetDisclosureTests
         var catalogService = new CatalogDiscoveryService(
             repo,
             new InMemoryAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             discoveryService: discovery,
             logger: NullLogger<CatalogDiscoveryService>.Instance);
 
@@ -95,12 +94,12 @@ public sealed class HttpUnpagedDatasetDisclosureTests
         var wireJson = JsonSerializer.Serialize(McpCatalogWire.Brief(briefUnpaged));
         wireJson.ShouldContain("reads only one upstream page");
 
-        var detailUnpaged = await catalogService.GetDatasetDetailAsync(UnpagedId, new RequestContext(user, new TenantId("tenant-a")));
+        var detailUnpaged = await catalogService.GetDatasetDetailAsync(UnpagedId, new RequestContext(user));
         detailUnpaged!.Warnings.ShouldNotBeNull();
         detailUnpaged.Warnings!.ShouldContain(McpDatasetDescription.UnpagedHttpNotice);
 
         (await mcpCatalog.DescribeDatasetAsync(user, PagedId.ToString())).Warnings.ShouldBeNull();
-        (await catalogService.GetDatasetDetailAsync(PagedId, new RequestContext(user, new TenantId("tenant-a"))))!.Warnings.ShouldBeNull();
+        (await catalogService.GetDatasetDetailAsync(PagedId, new RequestContext(user)))!.Warnings.ShouldBeNull();
         (await mcpCatalog.DescribeDatasetAsync(user, SqlId.ToString())).Warnings.ShouldBeNull();
     }
 
@@ -120,7 +119,6 @@ public sealed class HttpUnpagedDatasetDisclosureTests
             consents.Add(new Consent
             {
                 TableIdentifier = id,
-                TenantId = new TenantId("tenant-a"),
                 Effect = ConsentEffect.Allow,
                 GranteeSid = new Sid("S-1-5-21-USER"),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -133,7 +131,7 @@ public sealed class HttpUnpagedDatasetDisclosureTests
             });
         }
 
-        var gwOptions = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gwOptions = new GatewayOptions { };
         var vis = CatalogVisibilityTestFactory.Create(repo, consents, gwOptions);
         var mcpCatalog = new McpDatasetCatalog(
             repo,
@@ -159,12 +157,12 @@ public sealed class HttpUnpagedDatasetDisclosureTests
         briefDesc.Warnings.ShouldNotBeNull();
         briefDesc.Warnings!.ShouldContain(McpDatasetDescription.UnpagedHttpNotice);
 
-        var detailUnpaged = await fallbackCatalogSvc.GetDatasetDetailAsync(UnpagedId, new RequestContext(user, new TenantId("tenant-a")));
+        var detailUnpaged = await fallbackCatalogSvc.GetDatasetDetailAsync(UnpagedId, new RequestContext(user));
         detailUnpaged!.Warnings.ShouldNotBeNull();
         detailUnpaged.Warnings!.ShouldContain(McpDatasetDescription.UnpagedHttpNotice);
 
         (await mcpCatalog.DescribeDatasetAsync(user, PagedId.ToString())).Warnings.ShouldBeNull();
-        (await fallbackCatalogSvc.GetDatasetDetailAsync(PagedId, new RequestContext(user, new TenantId("tenant-a"))))!.Warnings.ShouldBeNull();
+        (await fallbackCatalogSvc.GetDatasetDetailAsync(PagedId, new RequestContext(user)))!.Warnings.ShouldBeNull();
     }
 
     [Trait("Category", "Security")]

@@ -173,25 +173,36 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             SelectSurvivingRowSql: "SELECT TOP 1 seq, prev_hash FROM dbo.AUDIT_LOG_ENTRIES WHERE occurred_at >= @threshold ORDER BY seq ASC",
             SelectNewestRowSql: "SELECT TOP 1 seq, prev_hash FROM dbo.AUDIT_LOG_ENTRIES ORDER BY seq DESC",
             SelectMaxEligibleSeqSql: "SELECT MAX(seq) FROM dbo.AUDIT_LOG_ENTRIES WHERE seq < @survivingSeq");
-        public static string GetAuditLogEntriesPg(bool withTenant) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", withTenant ? "WHERE tenant_id = @tenantId " : string.Empty, "ORDER BY seq DESC LIMIT @lim");
-        public static string GetAuditLogEntriesSs(bool withTenant) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", withTenant ? "WHERE tenant_id = @tenantId " : string.Empty, "ORDER BY seq DESC");
-        public static string FormatQueryAuditLogsPg(string whereSql) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC LIMIT @lim");
-        public static string FormatQueryAuditLogsSs(string whereSql) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC");
-        public static string FormatQueryAuditLogPagePg(string wherePredicate) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC LIMIT @lim");
-        public static string FormatQueryAuditLogPageSs(string wherePredicate) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC");
+        public const string GetAuditLogEntriesPg = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY seq DESC LIMIT @lim";
+        public const string GetAuditLogEntriesSs = "SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY seq DESC";
+        public static string FormatQueryAuditLogsPg(string whereSql) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC LIMIT @lim");
+        public static string FormatQueryAuditLogsSs(string whereSql) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ", whereSql, " ORDER BY seq DESC");
+        public static string FormatQueryAuditLogPagePg(string wherePredicate) => string.Concat("SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC LIMIT @lim");
+        public static string FormatQueryAuditLogPageSs(string wherePredicate) => string.Concat("SELECT TOP (@lim) id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES WHERE ", wherePredicate, " ORDER BY seq DESC");
         public const string SelectChainRangeMinMax = "SELECT MIN(rowid), MAX(rowid) FROM AUDIT_LOG_ENTRIES WHERE occurred_at >= @from AND occurred_at < @to";
         public const string SelectChainRangeCount = "SELECT COUNT(*) FROM AUDIT_LOG_ENTRIES WHERE rowid BETWEEN @a AND @b";
-        public const string SelectChainPagePg = "SELECT rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC LIMIT @lim";
-        public const string SelectChainPageSs = "SELECT TOP (@lim) rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC";
+        public const string SelectChainPagePg = "SELECT rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC LIMIT @lim";
+        public const string SelectChainPageSs = "SELECT TOP (@lim) rowid, seq, id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash FROM AUDIT_LOG_ENTRIES WHERE rowid > @after AND rowid <= @last ORDER BY rowid ASC";
         public const string SelectTailPg = "SELECT entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid DESC LIMIT 1";
         public const string SelectTailSs = "SELECT TOP (1) entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid DESC";
         public const string SelectCount = "SELECT COUNT(*) FROM AUDIT_LOG_ENTRIES";
-        public const string SelectVerifyScan = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq, tenant_id FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC";
+        public const string SelectVerifyScan = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC";
     }
 
     internal void InitializeAudit()
     {
         InitializeAuditChainAnchor();
+        _auditProcessorTask ??= Task.Run(ProcessAuditChannelAsync, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// <see cref="InitializeAudit"/> of a started store: after the anchor check and before the audit processor starts, the chain rebase
+    /// genesis entry of the single-domain conversion is written if it is still pending (once; see <see cref="WriteAuditChainRebaseGenesisAsync"/>).
+    /// </summary>
+    internal async Task InitializeAuditAsync(CancellationToken ct)
+    {
+        InitializeAuditChainAnchor();
+        await WriteAuditChainRebaseGenesisAsync(ct).ConfigureAwait(false);
         _auditProcessorTask ??= Task.Run(ProcessAuditChannelAsync, CancellationToken.None);
     }
 
@@ -253,46 +264,9 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
     }
 
-    public async Task<AuditPurgeCheckpoint?> GetLatestPurgeCheckpointAsync(CancellationToken ct = default)
-    {
-        await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var sql = IsPostgreSql ? AuditSql.SelectLatestPurgeCheckpointPg : AuditSql.SelectLatestPurgeCheckpointSs;
-        return await AuditSqlCore.GetLatestPurgeCheckpointAsync(conn, sql, ct).ConfigureAwait(false);
-    }
-
-    public async Task SavePurgeCheckpointAsync(AuditPurgeCheckpoint checkpoint, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(checkpoint);
-        await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        _auditAnchorStore?.SavePurgeCheckpoint(checkpoint);
-
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var sql = IsPostgreSql ? AuditSql.InsertPurgeCheckpointPg : AuditSql.InsertPurgeCheckpointSs;
-        await AuditSqlCore.SavePurgeCheckpointAsync(conn, sql, checkpoint, ct).ConfigureAwait(false);
-    }
-
-    public async Task<(long MaxEligibleSequence, long FirstSurvivingSequence, string SurvivingPrevHash, long PurgeCount)?> PlanPurgePrefixAsync(
-        DateTimeOffset thresholdUtc,
-        CancellationToken ct = default)
-    {
-        await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var plan = IsPostgreSql ? AuditSql.PurgePlanPg : AuditSql.PurgePlanSs;
-        return await AuditSqlCore.PlanPurgePrefixAsync(conn, plan, thresholdUtc, ct).ConfigureAwait(false);
-    }
-
-    public async Task<int> ExecutePurgeBatchAsync(long maxSequenceInclusive, int batchSize, CancellationToken ct = default)
-    {
-        await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await AuditSqlCore.ExecutePurgeBatchAsync(conn, _dialect, maxSequenceInclusive, batchSize, ct).ConfigureAwait(false);
-    }
-
     public async Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default)
     {
         ThrowIfNotReady();
-        StoredTenant.RequireWritable(entry.TenantId);
 
         if (entry.Caller == null && _callerContextProvider != null)
         {
@@ -349,10 +323,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     public async Task RecordAuditEventsAsync(IReadOnlyList<AuditLogEntry> entries, CancellationToken ct = default)
     {
         ThrowIfNotReady();
-        foreach (var candidate in entries ?? throw new ArgumentNullException(nameof(entries)))
-        {
-            StoredTenant.RequireWritable(candidate.TenantId);
-        }
+        ArgumentNullException.ThrowIfNull(entries);
 
         if (entries.Count == 0)
         {
@@ -759,12 +730,12 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
     }
 
-    public async Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var sql = IsPostgreSql ? AuditSql.GetAuditLogEntriesPg(tenantId != null) : AuditSql.GetAuditLogEntriesSs(tenantId != null);
-        return await AuditSqlCore.GetAuditLogEntriesAsync(conn, sql, limit, tenantId, ct).ConfigureAwait(false);
+        var sql = IsPostgreSql ? AuditSql.GetAuditLogEntriesPg : AuditSql.GetAuditLogEntriesSs;
+        return await AuditSqlCore.GetAuditLogEntriesAsync(conn, sql, limit, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -772,13 +743,12 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         Sid? actorSid = null,
         DateTimeOffset? since = null,
         int limit = 1000,
-        TenantId? tenantId = null,
         CancellationToken ct = default)
     {
         await FlushAuditChannelAsync(ct).ConfigureAwait(false);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         Func<string, string> formatter = IsPostgreSql ? AuditSql.FormatQueryAuditLogsPg : AuditSql.FormatQueryAuditLogsSs;
-        return await AuditSqlCore.QueryAuditLogsAsync(conn, formatter, targetTable, actorSid, since, limit, tenantId, ct).ConfigureAwait(false);
+        return await AuditSqlCore.QueryAuditLogsAsync(conn, formatter, targetTable, actorSid, since, limit, ct).ConfigureAwait(false);
     }
 
     public async Task<AuditLogPage> QueryAuditLogPageAsync(
@@ -830,6 +800,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var rebase = await ReadAuditChainRebaseAsync(conn, null, IsPostgreSql, ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = AuditSql.SelectVerifyScan;
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -842,11 +813,18 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             knownHash,
             _auditHmacKey,
             FlagAuditChainViolation,
-            ct).ConfigureAwait(false);
+            ct,
+            rebase).ConfigureAwait(false);
 
         if (!result.Success)
         {
             return false;
+        }
+
+        Interlocked.Exchange(ref _legacyVerifiedThroughSeq, result.LegacyThroughSeq);
+        if (result.LegacyThroughSeq > 0)
+        {
+            AuditSqlCore.LogLegacyEntriesVerifiedAtMigration(result.LegacyThroughSeq, _logger);
         }
 
         if (result.Position > 0)
@@ -891,6 +869,11 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
     byte[]? IAuditPurgeKeyProvider.GetAuditHmacKey() => _auditHmacKey;
 
+    private long _legacyVerifiedThroughSeq;
+
+    /// <inheritdoc />
+    public long LegacyVerifiedThroughSequence => Interlocked.Read(ref _legacyVerifiedThroughSeq);
+
     private (string? Hash, long Sequence) ReadAuditTail(DbTransaction? tx)
     {
         var conn = tx?.Connection ?? _dialect.CreateConnection();
@@ -913,8 +896,8 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
     }
 
-    private string ComputeAuditEntryHash(long? sequence, string id, string prevHash, DateTimeOffset occurredAt, string? eventType, string? actorSid, string? targetTable, string? targetColumn, string? decision, string? traceId, string? detailsJson, string? tenantId) =>
-        AuditSqlCore.ComputeAuditEntryHash(_auditHmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson, tenantId);
+    private string ComputeAuditEntryHash(long? sequence, string id, string prevHash, DateTimeOffset occurredAt, string? eventType, string? actorSid, string? targetTable, string? targetColumn, string? decision, string? traceId, string? detailsJson) =>
+        AuditSqlCore.ComputeAuditEntryHash(_auditHmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson);
 
     private List<AuditInsertRow> BuildChainedRows(IReadOnlyList<AuditLogEntry> batch, ref long lastSequence, ref string lastEntryHash)
     {
@@ -924,13 +907,12 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             var entry = batch[i];
             long currentSequence = ++lastSequence;
             var currentPrevHash = lastEntryHash;
-            var effectiveTenantId = StoredTenant.RequireWritable(entry.TenantId);
-            // Hash covers the stored redacted DetailsJson (canonical 12-field layout unchanged).
+            // Hash covers the stored redacted DetailsJson.
             string redactedDetails = AuditDetailsBuilder.RedactJson(entry.DetailsJson);
-            var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, effectiveTenantId);
+            var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails);
             entry.PrevHash = currentPrevHash;
             entry.EntryHash = entryHash;
-            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, effectiveTenantId, currentSequence));
+            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, currentSequence));
             lastEntryHash = entryHash;
         }
 

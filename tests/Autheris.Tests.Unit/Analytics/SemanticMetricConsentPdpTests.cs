@@ -36,7 +36,6 @@ public sealed class SemanticMetricConsentPdpTests
     {
         TableIdentifier = new TableIdentifier("sales", "public", "metric:mrr"),
         TableId = Meta.Table.Id,
-        TenantId = new TenantId(Tenant),
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(UserSid),
@@ -57,9 +56,9 @@ public sealed class SemanticMetricConsentPdpTests
         TableAccessDecision? pdpMetricDecision = null)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
-        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        repo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([MetricConsent()]));
 
         var pdp = Substitute.For<IAccessDecisionPoint>();
@@ -76,7 +75,7 @@ public sealed class SemanticMetricConsentPdpTests
 
         var task = (Task<(TableAccessDecision Decision, bool HasMetricConsent)>)typeof(SemanticMetricQueryService)
             .GetMethod("ResolveMetricAndTableDecisionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(service, [WithScopes(), new Sid(UserSid), new TenantId(Tenant), Meta, new List<DbtMetric> { Mrr }, CancellationToken.None])!;
+            .Invoke(service, [WithScopes(), new Sid(UserSid), Meta, new List<DbtMetric> { Mrr }, CancellationToken.None])!;
         var (decision, hasMetricConsent) = await task;
         return (decision, hasMetricConsent, pdp);
     }
@@ -186,7 +185,7 @@ public sealed class SemanticMetricConsentPdpTests
     {
         var task = (Task<TableAccessDecision>)typeof(GovernedAggregationService)
             .GetMethod("ResolveDecisionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(service, [WithScopes(), new Sid(UserSid), new TenantId(Tenant), Meta, query, CancellationToken.None])!;
+            .Invoke(service, [WithScopes(), new Sid(UserSid), Meta, query, CancellationToken.None])!;
         return await task;
     }
 }

@@ -27,8 +27,7 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
         {
             new(ClaimTypes.Name, "u-" + role),
             new(ClaimTypes.Role, role),
-            new(ClaimTypes.PrimarySid, "S-1-5-21-" + role),
-            new("tenant_id", "warehouse")
+            new(ClaimTypes.PrimarySid, "S-1-5-21-" + role)
         };
         var ctx = new DefaultHttpContext
         {
@@ -71,7 +70,7 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
     [Theory]
     [InlineData("DbtAdmin")]
     [InlineData("GovernanceAdmin")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     public async Task Endpoint_Sync_ReturnsDeprecationWarnings_AndAuditsTokens_WithoutAnyOption(string role)
     {
         var recording = new RecordingSyncService { NextResult = ResultWithDeprecations() };
@@ -101,9 +100,9 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
     [Trait("Category", "Security")]
     public async Task SEC_1468_07_Endpoint_AllowLegacyProtectionPrefixes_IsADeprecatedNoOp_TrueFalseAndAbsentGiveIdenticalResults()
     {
-        var absent = await RunAsync("ClusterAdmin", "");
-        var explicitTrue = await RunAsync("ClusterAdmin", "?allowLegacyProtectionPrefixes=true");
-        var explicitFalse = await RunAsync("ClusterAdmin", "?allowLegacyProtectionPrefixes=false");
+        var absent = await RunAsync("GatewayAdmin", "");
+        var explicitTrue = await RunAsync("GatewayAdmin", "?allowLegacyProtectionPrefixes=true");
+        var explicitFalse = await RunAsync("GatewayAdmin", "?allowLegacyProtectionPrefixes=false");
 
         absent.Status.ShouldBe(StatusCodes.Status200OK);
         explicitTrue.Status.ShouldBe(absent.Status);
@@ -113,7 +112,7 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
         explicitTrue.Audit.ShouldBe(absent.Audit);
         explicitFalse.Audit.ShouldBe(absent.Audit);
         explicitTrue.Caller.ShouldNotBeNull();
-        explicitTrue.Caller.IsClusterAdmin.ShouldBe(absent.Caller!.IsClusterAdmin);
+        explicitTrue.Caller.IsGatewayAdmin.ShouldBe(absent.Caller!.IsGatewayAdmin);
         explicitFalse.Caller!.RebindOrphaned.ShouldBe(absent.Caller.RebindOrphaned);
     }
 
@@ -125,7 +124,7 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
     public async Task SEC_1468_05_Endpoint_AllowLegacyProtectionPrefixesInvalidBoolean_Returns400AndServiceNotCalled(string query)
     {
         var recording = new RecordingSyncService();
-        var ctx = HttpCtx("ClusterAdmin", query);
+        var ctx = HttpCtx("GatewayAdmin", query);
 
         var result = await DbtEndpoints.HandleSyncAsync(ctx, new ModuleRequestContext(), recording);
         await result.ExecuteAsync(ctx);

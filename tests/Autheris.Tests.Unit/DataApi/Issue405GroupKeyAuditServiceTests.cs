@@ -86,7 +86,7 @@ public sealed class Issue405GroupKeyAuditServiceTests
 
         var rows = sqlRows ?? [];
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(_ => new GovernedSqlResult("select", [], rows, rows.Count, 1));
 
         var entries = new List<AuditLogEntry>();
@@ -249,15 +249,15 @@ public sealed class Issue405GroupKeyAuditServiceTests
         var key = new byte[32];
         var hash = AuditCanonicalizer.ComputeEntryHash(key, 7, "GENESIS", entry);
         AuditCanonicalizer.ComputeEntryHash(key, 7, "GENESIS", entry).ShouldBe(hash);
-        AuditCanonicalizer.BuildCanonicalPayload(7, entry.Id.ToString(), "GENESIS", entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, entry.DetailsJson, entry.TenantId.Value)
+        AuditCanonicalizer.BuildCanonicalPayload(7, entry.Id.ToString(), "GENESIS", entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, entry.DetailsJson)
             .ShouldContain("\"group_key_type_family\":\"xml\"");
 
         AuditCanonicalizer.ComputeEntryHash(
             key, 7, entry.Id.ToString(), "GENESIS", entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId,
-            entry.DetailsJson, entry.TenantId.Value).ShouldBe(hash);
+            entry.DetailsJson).ShouldBe(hash);
         var tampered = AuditCanonicalizer.ComputeEntryHash(
             key, 7, entry.Id.ToString(), "GENESIS", entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId,
-            entry.DetailsJson!.Replace("\"group_key_type_family\":\"xml\"", "\"group_key_type_family\":\"json\"", StringComparison.Ordinal), entry.TenantId.Value);
+            entry.DetailsJson!.Replace("\"group_key_type_family\":\"xml\"", "\"group_key_type_family\":\"json\"", StringComparison.Ordinal));
         tampered.ShouldNotBe(hash);
     }
 

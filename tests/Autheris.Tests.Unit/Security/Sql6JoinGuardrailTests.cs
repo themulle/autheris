@@ -22,14 +22,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Sql6JoinGuardrailTests
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER")            ],
             "Test")));
 
     private static TableMetadata CreateTable(string table, bool maskUserId)
@@ -69,7 +66,7 @@ public sealed class Sql6JoinGuardrailTests
             });
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -121,7 +118,7 @@ public sealed class Sql6JoinGuardrailTests
         // SQL-6: Table A must not be falsely rejected because b and c are joined on user_id
         string sql = "SELECT b.id FROM dbo.table_b b JOIN dbo.table_c c ON b.user_id = c.user_id, dbo.table_a a WHERE a.id = 1";
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe("FILTER_ON_MASKED_COLUMN");
@@ -142,7 +139,7 @@ public sealed class Sql6JoinGuardrailTests
 
         string sql = "SELECT a.id FROM dbo.table_a a JOIN dbo.table_b b ON a.user_id = b.user_id";
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.Message.ShouldContain("cannot be used in a relational JOIN predicate");
         ex.Message.ShouldContain("table_a");

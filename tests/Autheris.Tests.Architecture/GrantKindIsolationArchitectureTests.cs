@@ -35,7 +35,6 @@ public sealed class GrantKindIsolationArchitectureTests
             "Infrastructure/Persistence/GovernanceRepository.Consent.cs",
             "Infrastructure/Persistence/GovernanceRepository.PatternGrants.cs",
             "Infrastructure/Persistence/GovernanceRepository.ConsentDiscovery.cs",
-            "Infrastructure/Persistence/GovernanceRepository.TenantTables.cs",
             "Infrastructure/Persistence/GovernanceRepository.ConsentPage.cs"
         ];
 

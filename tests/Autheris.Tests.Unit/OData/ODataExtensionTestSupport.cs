@@ -44,8 +44,8 @@ internal static class ODataExtensionTestSupport
 
     public static TableMetadata SecretsTable() => Table(Secrets, ["id", "customer_id", "payload"]);
 
-    public static ClaimsPrincipal Caller(string sid = "S-1-5-21-ANALYST", string tenant = "sales") => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant)], "TestAuth"));
+    public static ClaimsPrincipal Caller(string sid = "S-1-5-21-ANALYST") => new(new ClaimsIdentity(
+        [new Claim(ClaimTypes.PrimarySid, sid)], "TestAuth"));
 
     public static TableAccessDecision Clear(TableIdentifier table, params (string Column, ColumnAccessLevel Level)[] overrides) =>
         TableAccessDecision.Allowed(
@@ -74,7 +74,6 @@ internal static class ODataExtensionTestSupport
             new Autheris.Tests.Common.TestHostEnvironment(Environments.Production),
             new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 * 1024 * 1024 }),
             StaticCatalogVersionProvider.Instance,
-            new Autheris.Application.Tenancy.TenantResolver(() => new Autheris.Domain.Options.TenancyOptions(), null, NullLogger<Autheris.Application.Tenancy.TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new Autheris.Application.DataSources.IngressTransportContext(),
             new DelegatingODataQueryPolicyEnforcer((_, meta, _, _) => ValueTask.FromResult(policy?.Invoke(meta) ?? Clear(meta.Identifier))))

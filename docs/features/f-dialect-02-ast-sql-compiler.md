@@ -6,7 +6,7 @@ Supersedes the legacy dialect pushdown and application-level SQL plan cache. Imp
 
 WebSQL users write SQL in Trino syntax. The gateway runs that text on PostgreSQL, SQL Server, Oracle and Databricks and guarantees that every statement only touches the rows and columns the caller may see or change.
 
-Every governed SQL statement takes **one code path**: the AST compiler. There is no second engine, no runtime switch and no shadow mode. The compiler parses the statement into an immutable typed syntax tree, injects typed tenant, row-policy and mask nodes, proves the coverage, emits dialect text and returns a `CompiledSql`: the SQL text plus a typed list of bound parameters. Every value (user literals, tenant, policy and mask values) reaches the database as a bind parameter.
+Every governed SQL statement takes **one code path**: the AST compiler. There is no second engine, no runtime switch and no shadow mode. The compiler parses the statement into an immutable typed syntax tree, injects typed row-policy and mask nodes, proves the coverage, emits dialect text and returns a `CompiledSql`: the SQL text plus a typed list of bound parameters. Every value (user literals, policy and mask values) reaches the database as a bind parameter.
 
 | Aspect | Behavior |
 |---|---|
@@ -29,7 +29,7 @@ Every SQL-text entry point converges on `GovernedSqlRewriter` and `GovernedSqlEx
 ```
 GovernedSqlRewriter
   Stage 1  AnalyseAndStatementPolicy   parse, statement class, function security
-  Stage 2  IdentityResolution          user, tenant, roles, data source and dialect admission
+  Stage 2  IdentityResolution          user, roles, data source and dialect admission
   Stage 3  GovernanceResolution        TableAccessDecision per table (typed IRowPolicy, MaskSpec), keyed by TableIdentity
   Stage 4  RewriteOptions              GovernancePolicyFactory -> GovernedPolicyInput -> CompileRequestFactory.Create -> CompileRequest
   Stage 5  SecureRewrite               ISqlEngine.Compile(sql, request, ct) -> CompiledSql
@@ -37,7 +37,7 @@ GovernedSqlRewriter
 GovernedSqlExecutor
   CompiledSqlAuditDigester.EnsureKey()                    (DML: before any lease, connection or command)
   ISqlConnectionFactory.CreateOpenConnectionAsync(...)    (session pins, Oracle BindByName wrapper)
-  DbSessionContextInitializer.InitializeSessionAsync(...) (tenant context)
+  DbSessionContextInitializer.InitializeSessionAsync(...) (user and purpose context)
   binder dialect == CompiledSql.Dialect, else fail closed before any connection or command is created
   IProviderExecutionGuard wraps read and DML
   SELECT: CompiledSqlBinders.For(dialect).Bind(command, compiled, clientValues); ExecuteReader
@@ -46,18 +46,18 @@ GovernedSqlExecutor
 ```
 
 - **Stage 3 only decides.** Row policies are typed (`IRowPolicy`), masks are `MaskSpec` values; no policy is rendered to SQL text on this path.
-- **Stage 4** builds the typed `GovernancePolicy` (row filters, masks, catalog from `IGovernedCatalogProvider`, tenant binding, the function policy) and the `CompileRequest`. A missing policy factory fails with `SqlCompileConfigurationException`.
+- **Stage 4** builds the typed `GovernancePolicy` (row filters, masks, catalog from `IGovernedCatalogProvider`, the function policy) and the `CompileRequest`. A missing policy factory fails with `SqlCompileConfigurationException`.
 - **Stage 5** calls `ISqlEngine.Compile`. Engine exceptions propagate unwrapped to the error mapper.
 - `DbCommand.CommandText` on the governed path is assigned only inside `DbCommandCompiledSqlBinder`.
 - Validation-only callers (`ISqlRewritePipeline`, `IFederatedQueryExecutionService`) use `ValidateAsync`, which runs the same stages and returns no SQL text.
 
 **Governed entry points.** WebSQL (JSON, NDJSON, Parquet), WebSQL async statements (`/v1/statement`), SQL endpoints, async query jobs, Arrow export, the MCP SQL tool, the MCP dataset tools, REST datasets and the SQL table reads of OData, MCP, GraphQL flat reads, connectors and batch relations (`SqlTableReadExecutor`). The architecture test `GovernedEntryPoints_ReachCompileAndBinder` proves that each reaches `Compile` and the binder.
 
-**Governed table reads.** The reads of SQL tables that are not written as SQL text (OData, MCP dataset tools, GraphQL flat reads, `SqlConnector`, batch relations) are described by a `TableReadIntent` (table, columns, neutral filter, order, limit, offset). `IGovernedTableReadPlanner` authorizes the columns against the `TableAccessDecision`, rejects filter and order columns that are masked or denied (oracle-inference guard), and formulates Trino text with named client parameters; a paged read without an explicit order uses the primary key when all its columns are clear, otherwise all clear-text columns of an orderable type in catalog order. `SqlTableReadExecutor` (the `IDataSourceExecutor` of `DataSourceType.Sql`, scoped) hands that text to `IGovernedSqlExecutionService.ExecuteQueryBufferedAsync`, so tenant, row policy, masks, limits, dialect admission (`SQL_DIALECT_NOT_SUPPORTED` for Experimental dialects such as Databricks) and the compiled-SQL audit digest come from the single compiler path. The executor reports `RlsPushdownExecuted` and `InDbColumnMaskingExecuted` so that callers neither filter nor mask twice, refuses a non-canonical ClusterAdmin claim before the read (`GovernedQueryStages`), fails closed with `UNSUPPORTED_COLUMN_TYPE` for spatial columns and with `ROW_LIMIT_EXCEEDED` when the row cap is below the requested page. The architecture test `PlannerOutput_NeverReachesACommand` guarantees that planned text is never assigned to a `DbCommand`.
+**Governed table reads.** The reads of SQL tables that are not written as SQL text (OData, MCP dataset tools, GraphQL flat reads, `SqlConnector`, batch relations) are described by a `TableReadIntent` (table, columns, neutral filter, order, limit, offset). `IGovernedTableReadPlanner` authorizes the columns against the `TableAccessDecision`, rejects filter and order columns that are masked or denied (oracle-inference guard), and formulates Trino text with named client parameters; a paged read without an explicit order uses the primary key when all its columns are clear, otherwise all clear-text columns of an orderable type in catalog order. `SqlTableReadExecutor` (the `IDataSourceExecutor` of `DataSourceType.Sql`, scoped) hands that text to `IGovernedSqlExecutionService.ExecuteQueryBufferedAsync`, so row policy, masks, limits, dialect admission (`SQL_DIALECT_NOT_SUPPORTED` for Experimental dialects such as Databricks) and the compiled-SQL audit digest come from the single compiler path. The executor reports `RlsPushdownExecuted` and `InDbColumnMaskingExecuted` so that callers neither filter nor mask twice, fails closed with `UNSUPPORTED_COLUMN_TYPE` for spatial columns and with `ROW_LIMIT_EXCEEDED` when the row cap is below the requested page. The architecture test `PlannerOutput_NeverReachesACommand` guarantees that planned text is never assigned to a `DbCommand`.
 
 Behavior of this path: a table read counts against the WebSQL row cap (`WebSql.MaxAllowedRows`) and compile limits; errors use the `SqlCompilerErrorMapper` codes; each read writes the governed `WEBSQL_QUERY` audit entry in addition to the table-query entry of the calling service; there is no synthetic-data fallback. `SqlConnector` requires an `IColumnMaskingProvider` and resolves the executor in its own DI scope for every read.
 
-**Outside `Compile`.** The GraphQL tree compiler (`TreeSqlCompiler`) is the single documented exception to `ISqlEngine.Compile` for governed SQL reads: it builds one JSON-aggregating statement per selection tree (SQL Server `FOR JSON PATH`, PostgreSQL `jsonb_agg`), a shape the AST compiler does not produce. It renders its predicates and masks from the same typed policy model through `PolicyPredicateRenderer`, uses no legacy API and must not reach the binder. `TreeSqlCompiler.SupportsTreeCompile(dialect)` names the dialects it supports (SQL Server, PostgreSQL, Databricks); tables of other dialects (Oracle) are not exposed in the GraphQL schema (every root query runs through the tree compiler) and stay readable through OData, REST and MCP. The test `TreeVsCompilePolicyParityTests` guards the exception: for the same tenant, row filter and mask, the tree compiler and `Compile` expose the same rows and the same masked values. The other listed exceptions are the OLAP table reads and the federated staging reads. Federated (cross-source) plans run on DuckDB with bound parameters (`CrossSourcePlanner` produces a `CompiledSql`).
+**Outside `Compile`.** The GraphQL tree compiler (`TreeSqlCompiler`) is the single documented exception to `ISqlEngine.Compile` for governed SQL reads: it builds one JSON-aggregating statement per selection tree (SQL Server `FOR JSON PATH`, PostgreSQL `jsonb_agg`), a shape the AST compiler does not produce. It renders its predicates and masks from the same typed policy model through `PolicyPredicateRenderer`, uses no legacy API and must not reach the binder. `TreeSqlCompiler.SupportsTreeCompile(dialect)` names the dialects it supports (SQL Server, PostgreSQL, Databricks); tables of other dialects (Oracle) are not exposed in the GraphQL schema (every root query runs through the tree compiler) and stay readable through OData, REST and MCP. The test `TreeVsCompilePolicyParityTests` guards the exception: for the same row filter and mask, the tree compiler and `Compile` expose the same rows and the same masked values. The other listed exceptions are the OLAP table reads and the federated staging reads. Federated (cross-source) plans run on DuckDB with bound parameters (`CrossSourcePlanner` produces a `CompiledSql`).
 
 ### 2.2 Compiler passes
 
@@ -73,20 +73,20 @@ token guards -> parse -> AST build -> validate -> simplify (user tree only) -> s
 3. **Parse** (ANTLR, Trino grammar) with limits: query length 65,536 characters, nesting depth 100, parse-tree depth 3,000.
 4. **AST build and validate.** Function calls are checked against the dialect function map; a qualified or delimited function name (`"lower"(x)`, `"pg_catalog".lower(x)`) is rejected. CAST targets come from a closed type set (`boolean`, `tinyint`, `smallint`, `integer`, `bigint`, `real`, `double`, `decimal`/`numeric`, `varchar`, `char`, `text`, `varbinary`, `date`, `time`, `timestamp` with optional time zone). Identifiers starting with `autheris_` are reserved (`SQL_RESERVED_IDENTIFIER`).
 5. **Simplify** runs on the user tree before injection, so security predicates never exist while the simplifier runs.
-6. **Secure.** Tenant, row-policy and mask nodes are injected as opaque `SecurityPredicateExpression` / `MaskExpression` nodes into the `WHERE` of a secured derived table around every physical table reference, in every scope (subqueries, CTE bodies, set operations, `MERGE` source and target, policy subqueries). On a read statement the derived table projects only the catalog columns whose name the statement spells somewhere (any clause or scope, case-insensitive; at least one column, preferably an unmasked one), so masks of unreferenced columns are not emitted. Every catalog column is projected when the column use cannot be determined from identifiers: a wildcard anywhere in the statement, `TABLE t`, `NATURAL` joins, possible whole-row references, DML, and catalog names with non-ASCII characters.
+6. **Secure.** Row-policy and mask nodes are injected as opaque `SecurityPredicateExpression` / `MaskExpression` nodes into the `WHERE` of a secured derived table around every physical table reference, in every scope (subqueries, CTE bodies, set operations, `MERGE` source and target, policy subqueries). On a read statement the derived table projects only the catalog columns whose name the statement spells somewhere (any clause or scope, case-insensitive; at least one column, preferably an unmasked one), so masks of unreferenced columns are not emitted. Every catalog column is projected when the column use cannot be determined from identifiers: a wildcard anywhere in the statement, `TABLE t`, `NATURAL` joins, possible whole-row references, DML, and catalog names with non-ASCII characters.
 7. **Coverage verify** (`SecurityCoverageVerifier`) walks the final tree and proves the same coverage independently. A failure throws `SecurityCoverageException` and nothing is cached.
 8. **Capability check** (`DialectCapabilityValidator`): constructs, functions, IN-list size, identifier length, bind count.
-9. **Emit** through the dialect generator. Only validated structural integers (row limits, ordinals, frame offsets, type parameters) and keywords are emitted inline. `EmittedSqlInvariantChecker` then scans the text with a dialect-aware lexer and rejects stray quotes, comments, semicolons (except the registered trailing `;` of a SQL Server `MERGE`), dollar quotes and unregistered numeric tokens. The output must not exceed `MaxExpansionFactor` times the input length (minimum basis 64 characters, `PolicyExpansionFactor`) and `4 * MaxQueryLength` characters in total (`EmittedSqlLength`). The factor charges what policies add (tenant and row predicates, mask expressions, guards); the unmasked catalog columns of each governed projection (measured by the generator on the text it emitted for them) and the marker text of expanded client lists are not charged, so the width of a table does not decide whether a short statement compiles. The total cap includes them.
+9. **Emit** through the dialect generator. Only validated structural integers (row limits, ordinals, frame offsets, type parameters) and keywords are emitted inline. `EmittedSqlInvariantChecker` then scans the text with a dialect-aware lexer and rejects stray quotes, comments, semicolons (except the registered trailing `;` of a SQL Server `MERGE`), dollar quotes and unregistered numeric tokens. The output must not exceed `MaxExpansionFactor` times the input length (minimum basis 64 characters, `PolicyExpansionFactor`) and `4 * MaxQueryLength` characters in total (`EmittedSqlLength`). The factor charges what policies add (row predicates, mask expressions, guards); the unmasked catalog columns of each governed projection (measured by the generator on the text it emitted for them) and the marker text of expanded client lists are not charged, so the width of a table does not decide whether a short statement compiles. The total cap includes them.
 10. **Bind** is performed by a dialect binder at execution (section 2.5).
 
 Every pass observes the compile budget and the caller's cancellation token. A timeout raises `SqlLimitExceededException(CompileTime)`.
 
 ### 2.3 Value-free template cache
 
-`CompiledSqlTemplateCache` (inside the engine, `FastSqlEngine.CompileCache`) stores verified compile results as templates that contain no tenant, policy or mask values. It is the only cache of compiled SQL; the gateway has no separate plan cache.
+`CompiledSqlTemplateCache` (inside the engine, `FastSqlEngine.CompileCache`) stores verified compile results as templates that contain no policy or mask values. It is the only cache of compiled SQL; the gateway has no separate plan cache.
 
-- **Key.** `CompileCacheKey.Material` serializes the whole `CompileRequest` canonically (every property takes part; an unknown property type throws) plus the compiler version (`ast-compiler/1.0`), the capability table version (`cap-6`), the engine query-length limit and the SQL text. The cache key is the SHA-256 of that material; a hit additionally compares the full material with ordinal equality. Row filters, masks and the catalog are not serialized into the key: they are validated per table on a hit (policy shape and catalog fingerprints). The tenant value is never part of the key.
-- **Values.** A template holds the SQL text and slot descriptors. On a hit the compiler re-validates every table dependency and rebinds the current tenant, policy and mask values (`Rebind`).
+- **Key.** `CompileCacheKey.Material` serializes the whole `CompileRequest` canonically (every property takes part; an unknown property type throws) plus the compiler version (`ast-compiler/1.0`), the capability table version (`cap-6`), the engine query-length limit and the SQL text. The cache key is the SHA-256 of that material; a hit additionally compares the full material with ordinal equality. Row filters, masks and the catalog are not serialized into the key: they are validated per table on a hit (policy shape and catalog fingerprints).
+- **Values.** A template holds the SQL text and slot descriptors. On a hit the compiler re-validates every table dependency and rebinds the current policy and mask values (`Rebind`).
 - **Insertion.** Only verified output is cached; a failed coverage proof or text check never inserts an entry.
 - **Capacity.** 512 entries, first-in-first-out eviction. The capacity is not configurable.
 
@@ -96,7 +96,7 @@ Policy expressions are parsed once and cached by `PolicyExpressionParser` (`Poli
 
 `ITableCatalog` supplies the physical tables and columns (`CatalogColumn.Name`, `DataType`, `Collation`). The gateway fills it from database metadata through one `IColumnMetadataReader` per dialect (`GovernedCatalogProvider`). A row policy is a `PolicyPredicate`: an expression tree with named parameter nodes, the values by name, a SHA-256 fingerprint of the shape and the referenced columns. A table without access gets the deny-all predicate (`1 = 0`), never null.
 
-Tables read by a policy subquery (dependent tables) are governed like primary tables: the governance record must belong to the statement's data source, be active and satisfy `DataSources:RequireTenantColumn` (with `TenantColumnExemptTables`); otherwise the policy's own table is denied.
+Tables read by a policy subquery (dependent tables) are governed like primary tables: the governance record must belong to the statement's data source, and be active; otherwise the policy's own table is denied.
 
 `MaskSpec` kinds: `Nullify`, `Redact`, `PartialMask`, `Hmac`, `GeoJitter`, `Constant`. All mask arguments except the rounding scale are bound parameters. Keyed HMAC is computed inside the database on SQL Server and PostgreSQL; on DuckDB, Oracle and Databricks (`InDbHmac = false`) it degrades to `Redact`.
 
@@ -160,13 +160,13 @@ A statement over a limit is rejected with `SqlLimitExceededException`; it is nev
 `DataSources:Connections:<name>:RequireDefaultSchema` (default `true`) applies to PostgreSQL and Oracle sources:
 
 - With `true` and no `DefaultSchema` the gateway refuses to start (the connection factory would refuse the source at request time).
-- A WebSQL-reachable PostgreSQL or Oracle source (default data source, `DataSources:Allowlist`, `DataSourceMappings`, `TenantDataSourceAllowlist`) always needs `DefaultSchema`, regardless of the flag.
+- A WebSQL-reachable PostgreSQL or Oracle source (default data source, `DataSources:Allowlist`, `DataSourceMappings`) always needs `DefaultSchema`, regardless of the flag.
 - `false` is only for a source that no WebSQL path reaches. SQL Server ignores both settings.
 
 ### 4.2 Other session settings
 
-- PostgreSQL sessions set `standard_conforming_strings = on` and `TimeZone = UTC` with the tenant context.
-- SQL Server sessions pin `ANSI_WARNINGS`, `ANSI_NULLS`, `ANSI_PADDING`, `CONCAT_NULL_YIELDS_NULL`, `ARITHABORT` and `QUOTED_IDENTIFIER` on and `NUMERIC_ROUNDABORT` off on every rental (verified through `@@OPTIONS`), and set the tenant, user and purpose through `sp_set_session_context` (read-only keys). `DataSources:Connections:<name>:ReadUncommitted` (default `false`) selects `READ UNCOMMITTED`.
+- PostgreSQL sessions set `standard_conforming_strings = on` and `TimeZone = UTC` with the user and purpose context.
+- SQL Server sessions pin `ANSI_WARNINGS`, `ANSI_NULLS`, `ANSI_PADDING`, `CONCAT_NULL_YIELDS_NULL`, `ARITHABORT` and `QUOTED_IDENTIFIER` on and `NUMERIC_ROUNDABORT` off on every rental (verified through `@@OPTIONS`), and set the user and purpose through `sp_set_session_context` (read-only keys). `DataSources:Connections:<name>:ReadUncommitted` (default `false`) selects `READ UNCOMMITTED`.
 - Oracle: section 4.3.
 
 ### 4.3 Oracle connection policy
@@ -187,7 +187,7 @@ Applies to data sources whose provider is Oracle (`DataSources:Connections:<name
 | INV-1 | Unknown rules, nodes, functions, table functions, dialects, capabilities and providers fail closed; there is no default dialect branch on the governed path. |
 | INV-2 | Every physical table reference in every scope (including policy subqueries and `MERGE` ON) is covered; the predicate sits in the `WHERE` of the secured derived table, never in a join `ON` or an outer `WHERE`. |
 | INV-3 | Injected predicates survive the simplifier (the simplifier runs before injection, and the base rewriter never descends into `SecurityPredicateExpression`). |
-| INV-4 | All values are bound; identifiers are delimited and resolved to catalog canonical names; bind types of tenant and policy values follow the catalog column type. |
+| INV-4 | All values are bound; identifiers are delimited and resolved to catalog canonical names; bind types of policy values follow the catalog column type. |
 | INV-5 | No raw SQL fragments on the governed path. Expression nodes have no free-text members; the only marker node, `NamedBindMarkerExpression`, holds a validated identifier and is constructed only by `PolicyPredicateRenderer`. |
 | INV-6 | No source comments or whitespace in the output; the text checker runs in production. |
 | INV-7 | Bounded resources: query length, nesting, parse-tree and AST depth, compile time, secured table references, emitted length, expansion factor, bind count, IN-list size, identifier length. Each has a typed `SqlLimitKind`. |
@@ -196,67 +196,40 @@ Applies to data sources whose provider is Oracle (`DataSources:Connections:<name
 | INV-12 | Cache integrity (section 2.3): no values in cached entries, full key comparison, dependency fingerprints re-validated. |
 | INV-13 | Each marker maps 1:1 to one `BoundParameter` of the expected origin and type; Oracle binds by name. |
 | INV-14 | Session settings that change comparison, escaping or name resolution are pinned per connection (section 4). |
-| INV-15 | Tenant equality is byte-exact on every dialect (section 5.3). |
+| INV-15 | String equality checks of the INSERT check option are byte-exact on every dialect (section 5.3). |
 | INV-16 | Bound values never appear in logs, spans, metrics, cache keys, audit records or exception messages; backend errors reach the caller as typed generic codes. |
 
 ### 5.2 Function and CAST allowlists, CTE identity
 
 - **Functions.** `DialectCapabilities.Functions` is a declarative per-dialect map built from the WebSQL allowlist (`SqlFunctionAllowlists`) plus the Trino functions the compiler rewrites. A function without a rule is rejected. `WebSql:AdditionalAllowedFunctions` and `CompileRequest.AllowedFunctions` can only narrow the map; qualified function names are never accepted from the caller list. A built-in deny list (for example `reflect`, `java_method`, `secret`, `IS_ROLEMEMBER`, `DBURITYPE`, `XMLTYPE`; `gateway_hmac_sha256` from user SQL) is never permitted. Table functions are rejected.
 - **CAST.** Closed target-type set (section 2.2 step 4). The emitter spells types through the dialect's map; request text is never emitted as a type.
-- **CTEs.** The CTE definition is emitted as a delimited identifier and every reference to it is rewritten to the same identifier. `WITH RECURSIVE` is opt-in (`Gateway:WebSql:AllowRecursiveCte`, default `false`) and read-only: with the switch off, and for any recursive WITH in INSERT, UPDATE, DELETE or MERGE, the statement is a 422 `SQL_CONSTRUCT_NOT_SUPPORTED`; the check runs first, before any table lookup, in the router, the rewriter and the compiler. With the switch on, the analyzer and the compiler agree on scope: the name of a CTE of a `WITH RECURSIVE` is in scope inside its own body (and, per CTE in order, for the following CTEs), so a self-reference is a CTE reference and never a table. The `RECURSIVE` keyword is required in the input: a CTE that references its own name without it is a 422 `SQL_CONSTRUCT_NOT_SUPPORTED` before any table lookup (on the router, the MCP target resolver and the rewriter), whether the name is an existing, a forbidden or an unknown table, because in Trino SQL such a reference names the outer table. A recursive CTE name that equals a table of the request catalog is rejected; a name that equals a table the statement does not reference is a plain CTE and behaves like any unknown name. A recursive CTE across data sources is a 422 before any provider call or staging; the OLAP/DuckDB staging path rejects `RECURSIVE`. Tenant filter, row policy and masks are applied at every table scan, so the anchor and the recursive member are secured identically; the masked-output set of a recursive CTE is the fixed point over all members, so the predicate, aggregate and join guards behave as for a non-recursive CTE. Policy fragments, virtual filters and every request not built by `CompileRequestFactory` keep the switch off. CTE names that differ only by case within one visible scope are rejected. A non-recursive CTE that shadows a physical table has its body secured.
+- **CTEs.** The CTE definition is emitted as a delimited identifier and every reference to it is rewritten to the same identifier. `WITH RECURSIVE` is opt-in (`Gateway:WebSql:AllowRecursiveCte`, default `false`) and read-only: with the switch off, and for any recursive WITH in INSERT, UPDATE, DELETE or MERGE, the statement is a 422 `SQL_CONSTRUCT_NOT_SUPPORTED`; the check runs first, before any table lookup, in the router, the rewriter and the compiler. With the switch on, the analyzer and the compiler agree on scope: the name of a CTE of a `WITH RECURSIVE` is in scope inside its own body (and, per CTE in order, for the following CTEs), so a self-reference is a CTE reference and never a table. The `RECURSIVE` keyword is required in the input: a CTE that references its own name without it is a 422 `SQL_CONSTRUCT_NOT_SUPPORTED` before any table lookup (on the router, the MCP target resolver and the rewriter), whether the name is an existing, a forbidden or an unknown table, because in Trino SQL such a reference names the outer table. A recursive CTE name that equals a table of the request catalog is rejected; a name that equals a table the statement does not reference is a plain CTE and behaves like any unknown name. A recursive CTE across data sources is a 422 before any provider call or staging; the OLAP/DuckDB staging path rejects `RECURSIVE`. Row policy and masks are applied at every table scan, so the anchor and the recursive member are secured identically; the masked-output set of a recursive CTE is the fixed point over all members, so the predicate, aggregate and join guards behave as for a non-recursive CTE. Policy fragments, virtual filters and every request not built by `CompileRequestFactory` keep the switch off. CTE names that differ only by case within one visible scope are rejected. A non-recursive CTE that shadows a physical table has its body secured.
 - **Names.** Three-part names select the catalog and are checked against the data source; one- and two-part names that are ambiguous across catalogs are rejected. Unqualified names resolve through the pinned default schema.
 
-### 5.3 Byte-exact tenant comparison
+### 5.3 Byte-exact string comparison
 
-The tenant predicate is `col = value AND <byte-exact equality>`; the plain equality keeps index use and the second conjunct removes case, accent and padding insensitivity:
+A byte-exact string equality (used by the INSERT check option on string policy columns, section 5.5) is `col = value AND <byte-exact equality>`; the plain equality keeps index use and the second conjunct removes case, accent and padding insensitivity:
 
 | Dialect | Byte-exact conjunct |
 |---|---|
 | SQL Server | `CAST(CAST(col AS nvarchar(256)) AS varbinary(512))` equals the same cast of the value, and `DATALENGTH` matches |
 | PostgreSQL | `textsend(CAST(col AS text))` equals `textsend(CAST(value AS text))` |
 | DuckDB | `encode(CAST(col AS varchar))` equals `encode(CAST(value AS varchar))` |
-| Oracle | `"SYS"."UTL_RAW"."CAST_TO_RAW"` of both sides, over `VARCHAR2(4000)` casts; an empty tenant string is rejected because Oracle treats it as NULL |
+| Oracle | `"SYS"."UTL_RAW"."CAST_TO_RAW"` of both sides, over `VARCHAR2(4000)` casts; an empty string is rejected because Oracle treats it as NULL |
 | Databricks | plain equality on `UTF8_BINARY` columns, binary comparison for other or unknown collations |
 
-### 5.4 Tenant isolation and the tenant registry
+### 5.4 Single governance domain
 
-**Configured tenants.** `SecurityContextResolutionMiddleware` checks the resolved tenant against `TenantCollisionGuard`, built from the configured tenant ids (default and allowed forward-auth tenants, WebSQL data source allowlist, OpenMetadata and ITSM tenant maps). A tenant id that equals another configured id case-insensitively is denied with 403 `TENANT_ID_COLLISION` and the audit event `TENANT_COLLISION_DENIED`. `Gateway:TenantIsolation:StrictCollisionStartup` (default `false`) additionally refuses the start outside Development when configured ids collide. Tenant ids are never rewritten.
-
-**Tenant registry** (`ITenantRegistry`, `Gateway:TenantIsolation:Registry`, on by default). It detects collisions between tenants that only the identity provider knows:
-
-- Every authenticated request registers its tenant id. A spelling that collides case-insensitively with a registered one marks the group as collided; every spelling of a collided group is denied (403 `TENANT_ID_COLLISION`).
-- A ClusterAdmin that selects a tenant by header only looks it up (`TryGetAsync`): it never registers a tenant and never marks a collision. An unknown header tenant is denied with 403 `TENANT_UNKNOWN`. A header-selected tenant must therefore already be registered (by an IdP login or the `Tenants` configuration).
-- New registrations are budgeted per issuer (`MaxNewTenantsPerIssuerPerWindow`, default 20 per `WindowSeconds` = 60; per authentication scheme for issuer-less tokens). The existence check precedes the budget. An exhausted budget answers 429 `TENANT_REGISTRATION_RATE_LIMITED`.
-- A registry that cannot decide denies the request: 503 `TENANT_REGISTRY_UNAVAILABLE`.
-- `Enabled = false` is the explicit opt-out; the configured-tenant guard stays active either way.
-
-**Resolving a collision.** `POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision` (canonical ClusterAdmin) sets the spelling to keep for a collided group. It changes only a group that carries the collision mark.
-
-| Request / outcome | Response |
-|---|---|
-| Body (optional) | `{ "expectedCurrent": "<spelling>" }`, a compare-and-swap on the group's current spelling |
-| Resolved | 200 `{ resolved, previous, note }`; audit `TENANT_COLLISION_RESOLVED` with `keptSpelling`, `previousSpelling`, `expectedCurrent` |
-| No collided group for this id | 404 |
-| The group holds another spelling than `expectedCurrent` | 409 `{ error, current }`, nothing changed |
-| Invalid tenant id | 400 |
-| Caller is not a canonical ClusterAdmin | 403 |
-
-Runbook:
-
-1. Find the colliding spellings in the audit records `TENANT_COLLISION_DENIED`.
-2. Fix the identity provider so that it issues only one spelling. An IdP that keeps issuing the other spelling marks the group again.
-3. Call the endpoint with the exact spelling to keep and pass the current spelling of the group (from the audit record or a 409 response) as `expectedCurrent`, so that two operators cannot overwrite each other's choice.
-4. Every other spelling stays denied. Keep `previousSpelling` of the `TENANT_COLLISION_RESOLVED` record in case the wrong spelling was kept.
+A deployment is one governance domain; the compiler injects no tenant predicate and forces no tenant value. A row restriction of a customer table is expressed as a per-table row filter, an access-profile row scope, a virtual filter or a caller attribute predicate. A request with an `X-Tenant-ID` header is rejected before authentication with 400 `TENANT_HEADER_NOT_SUPPORTED`.
 
 ### 5.5 DML
 
-- **Forced tenant.** The tenant value of every written row must be a literal equal to the caller's tenant and is replaced by the bound tenant parameter (INSERT VALUES, INSERT SELECT including set operations, MERGE INSERT). A missing tenant column in an INSERT is rejected. An INSERT that names a foreign tenant is a security rejection (403).
-- **Predicates.** Tenant and row-policy predicates are opaque conjuncts of the `WHERE` (UPDATE, DELETE) or the `ON` (MERGE). The user part is parenthesized so an `OR` cannot absorb them. An unfiltered, tautological or constant-only user `WHERE`/`ON` (for example `WHERE 1 = 0` or `id = 3 AND 1 = 0`) is rejected as unfiltered DML.
-- **Policy-column protection.** Assigning the tenant column or any column the applicable row policy references is rejected, so a row cannot move across a policy boundary. Correlated target policies are rejected.
+- **Predicates.** Row-policy predicates are opaque conjuncts of the `WHERE` (UPDATE, DELETE) or the `ON` (MERGE). The user part is parenthesized so an `OR` cannot absorb them. An unfiltered, tautological or constant-only user `WHERE`/`ON` (for example `WHERE 1 = 0` or `id = 3 AND 1 = 0`) is rejected as unfiltered DML.
+- **Policy-column protection.** Assigning any column the applicable row policy references is rejected, so a row cannot move across a policy boundary. Correlated target policies are rejected.
 - **Masked-column protection.** A masked column cannot be written, and cannot be read in `SET`, `WHERE`, `ON`, `WHEN` conditions or inserted values. HMAC-masked columns are rejected in predicates and joins. A DML subquery reads a masked table through the masked projection.
 - **MERGE.** The clause set is closed (`MergeUpdateClause`, `MergeDeleteClause`, `MergeInsertClause`). The source is secured like a query, the target predicates are in `ON`. A source whose qualifier equals the target alias, the target table name or its unqualified name is rejected (`MergeAliasGuard`). The target is a catalog table, never a CTE.
 - **Strict guards only.** `DmlGuardOptions.Strict` is the only accepted value; anything else is rejected with `SqlCompileConfigurationException` before the cache is consulted.
-- **INSERT check option.** An `INSERT ... VALUES` into a table with a plain admin row policy compiles to `INSERT INTO t (cols) SELECT v.cols FROM (SELECT row1 UNION ALL SELECT row2 ...) v WHERE <policy over v>`, with the reserved alias `autheris_ins`. Every written value except the tenant is cast to the provider-native catalog type, so the policy is evaluated on the value the database stores. String policy columns accept only equality and `IN` with a bound value, compared byte-exact; range, `LIKE`, `BETWEEN`, functions, column-to-column, `<>`, `NOT` and `NOT IN` on string columns are rejected. Every policy column must appear in the column list. The statement carries `ExpectedAffectedRows` and runs through `CheckedDmlExecutor`, which rolls back when the affected count differs (`DML_CHECK_OPTION_VIOLATION`). Still rejected: consent-based and correlated policies, `INSERT ... SELECT` and `MERGE ... INSERT` into a policy table, and Databricks.
+- **INSERT check option.** An `INSERT ... VALUES` into a table with a plain admin row policy compiles to `INSERT INTO t (cols) SELECT v.cols FROM (SELECT row1 UNION ALL SELECT row2 ...) v WHERE <policy over v>`, with the reserved alias `autheris_ins`. Every written value is cast to the provider-native catalog type, so the policy is evaluated on the value the database stores. String policy columns accept only equality and `IN` with a bound value, compared byte-exact; range, `LIKE`, `BETWEEN`, functions, column-to-column, `<>`, `NOT` and `NOT IN` on string columns are rejected. Every policy column must appear in the column list. The statement carries `ExpectedAffectedRows` and runs through `CheckedDmlExecutor`, which rolls back when the affected count differs (`DML_CHECK_OPTION_VIOLATION`). Still rejected: consent-based and correlated policies, `INSERT ... SELECT` and `MERGE ... INSERT` into a policy table, and Databricks.
 - **Catalog type map.** `CatalogTypeMap` resolves a catalog `DataType` to a closed list of native types per dialect. A type outside the list (for example `xml`, `geography`, `citext`, `CLOB`, Oracle `VARCHAR2(n CHAR)`) rejects the INSERT into a policy table. On SQL Server a `CHAR(n)`/`NCHAR(n)` policy column is rejected for the check option.
 
 ### 5.6 Error codes and HTTP mapping
@@ -279,7 +252,6 @@ The client message is always the fixed message of the code; it never contains `E
 | `UnfilteredDmlException` | 403 | `SQL_UNFILTERED_DML` |
 | `MaskedAggregationException` (masked column as aggregate argument or `GROUP BY` expression) | 403 | `AGGREGATION_ON_MASKED_COLUMN` |
 | `PolicyParseException`, `PolicyConflictException`, `WebSqlTableDeniedException` (table not usable for any reason) | 403 | `SQL_POLICY_DENIED` |
-| Tenant id collision | 403 | `TENANT_ID_COLLISION` |
 | `SecurityCoverageException`, `EmittedSqlInvariantViolationException`, `SqlCompileConfigurationException` (gateway defect) | 500 | `SQL_COMPILER_INVARIANT` |
 | `WebSqlPolicyException` and any other `SecurityException` | 403 | `SQL_POLICY_VIOLATION` |
 | `DmlCheckOptionViolationException` | 403 | `DML_CHECK_OPTION_VIOLATION` |
@@ -297,7 +269,7 @@ The client message is always the fixed message of the code; it never contains `E
 - A recursive statement that is not stopped by a depth or cycle error ends at `Gateway:WebSql:ExecutionTimeoutSeconds` as 504 `SQL_TIMEOUT` (PostgreSQL through the execution guard, Oracle when the database does not raise ORA-32044). The driver text of a 530 or ORA-32044 error is never part of the response, the audit record or the log message.
 - `SQL_POLICY_VIOLATION` is reserved for statement-level rules that do not depend on a table: DDL, a function that is not permitted, a read-only token, a missing write grant or DML transport gate, a table-less statement (with a fixed `hint`: name a table of the source or ask `SHOW FUNCTIONS FROM <source>`; MCP `query_sql` answers the same). A refused function carries a `hint` that names `SHOW FUNCTIONS FROM <source>` and, where the source has one, the permitted form on its dialect (for example `datediff(day, start_date, end_date)` on SQL Server for `date_diff`).
 - `SQL_COMPILER_INVARIANT` and `DML_CHECKED_EXECUTION_REQUIRED` are counted by `autheris_sql_compiler_invariant_failures_total`.
-- Other codes of the tenant middleware: 403 `TENANT_UNKNOWN`, 429 `TENANT_REGISTRATION_RATE_LIMITED`, 503 `TENANT_REGISTRY_UNAVAILABLE`, 403 `CROSS_TENANT_ACCESS_FORBIDDEN`, 401 `UNAUTHORIZED_NO_SID`.
+- Other codes of the security context middleware: 400 `TENANT_HEADER_NOT_SUPPORTED` (an `X-Tenant-ID` header, before authentication), 401 `UNAUTHORIZED_NO_SID`.
 - GitOps declaration endpoints (for example `/consent-manifests/apply`) answer a curated 400 without the JSON parser message.
 
 ### 5.7 Error sanitization
@@ -344,7 +316,7 @@ The audit key is `GovernanceDb:AuditHmacKeyVaultRef`, otherwise the `Autheris:Au
 
 ### 6.3 Denied-tables startup report
 
-`DeniedTablesStartupReporter` (background service, registered with `WebSql:Enabled`) lists, after the start, every table that the governed pipeline denies: stored row predicates that the production parser rejects (access profiles of the configured tenants and the default tenant, virtual filters) and tables of a dialect that WebSQL does not admit (`DIALECT_NOT_ADMITTED`). It logs one warning per table with table id, policy id and a stable code, never a predicate or a value. A store that cannot be read is a warning, not a failed start; the request path stays fail closed on its own.
+`DeniedTablesStartupReporter` (background service, registered with `WebSql:Enabled`) lists, after the start, every table that the governed pipeline denies: stored row predicates that the production parser rejects (access profiles, virtual filters) and tables of a dialect that WebSQL does not admit (`DIALECT_NOT_ADMITTED`). It logs one warning per table with table id, policy id and a stable code, never a predicate or a value. A store that cannot be read is a warning, not a failed start; the request path stays fail closed on its own.
 
 Correlated consent filters and active row/virtual filters are checked at host startup by `PolicyPredicateLinter` (`DeniedTablesStartupReporter`), which logs a warning and fails closed on any unparsable production predicate.
 
@@ -372,12 +344,6 @@ Correlated consent filters and active row/virtual filters are checked at host st
 | `Gateway:DataSources:Connections:<name>:ReadUncommitted` | `false` | SQL Server isolation level |
 | `Gateway:Audit:StoreCompiledSql` | `false` | Store the compiled text in the audit record |
 | `Gateway:GovernanceDb:AuditHmacKeyVaultRef` | unset | Audit key (else derived from `DataMasking:HmacSecretKeyVaultRef`) |
-| `Gateway:TenantIsolation:StrictCollisionStartup` | `false` | Refuse the start on colliding configured tenant ids (outside Development) |
-| `Gateway:TenantIsolation:Registry:Enabled` | `true` | Tenant registry |
-| `Gateway:TenantIsolation:Registry:MaxNewTenantsPerIssuerPerWindow` | `20` | Registration budget per issuer |
-| `Gateway:TenantIsolation:Registry:WindowSeconds` | `60` | Budget window |
-| `Gateway:TenantIsolation:Registry:CacheTtlSeconds` | `60` | Positive cache TTL; a collision recorded by another replica takes effect within this time |
-| `Gateway:TenantIsolation:Registry:MaxCacheEntries`, `MaxTrackedIssuers` | `10000`, `1024` | Cache and issuer bounds |
 
 **Deployment prerequisite for `AllowRecursiveCte`.** The depth is not a work bound (fan-out multiplies rows per level); the execution timeout is. A recursive statement can fill provider temp space until the timeout fires, and the gateway has no in-code bound for it. Before enabling the switch, limit temp space on the gateway database role: PostgreSQL `temp_file_limit` and `work_mem`, an Oracle temp tablespace quota or profile, and SQL Server tempdb limits. The gateway applies the same concurrency and rate limits, row cap and timeout to recursive statements as to every WebSQL statement.
 
@@ -415,7 +381,7 @@ On a pull request the `sql-compiler-gate` job starts in parallel with the other 
 
 **Accepted differences.** Every differential outcome that deviates from the frozen legacy result is recorded in `tests/Autheris.Tests.SqlCompilerGate/Corpus/accepted-differences.json`. `entries` group statements per dialect, class (`ast-stricter`) and reason (for example `SecurityException`, `MaskedAggregationException`, `UnfilteredDmlException`) and carry a concrete `justification`, an `issue`, a `reviewer` and an `approval` of `pending` or `approved`. `legacyDefects` record statements where the legacy result itself was wrong (for example an unexpanded `WITH RECURSIVE` member). `AcceptedDifferencesWriter` proposes new entries as `pending` with a placeholder justification. Under `SQLGATE_PROFILE=cutover`, `CutoverPrecondition_EveryAcceptedDifferenceIsApproved` fails while any entry is `pending`.
 
-**Recursive CTE tests (issue #277).** `CrossSourceQueryRouterRecursiveCteTests` (gate order, keyword-less self-reference without an existence oracle, cross-source rejection), `WebSqlRecursionOptionsValidationTests` (depth range, timeout 1..300, startup warning), `SqlErrorSurfacesTests.RecursiveCteDisabled_Is422ConstructNotSupported`, `McpRecursiveCteGuardrailTests`, `GovernedSqlExecutorX1Tests` (`recursiveCte` audit field on success, failure and limit records, no driver text), `GovernedWebSqlIntegrationTests.WebSql_RecursiveCte_*` and `WebSql_KeywordlessSelfReference_*` (endpoint level: tenant rows, row policy and masks on both members, guards, 422 codes, user `OPTION` hint is a syntax error), and per provider `RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery`, `RecursiveCte_CounterToThree_ReturnsThreeRows`, `RecursiveCte_OuterAggregateOverRunaway_IsBounded` (SQL Server `SQL_LIMIT_EXCEEDED`; PostgreSQL timeout; Oracle ORA-32044 or timeout), SQL Server `RecursiveCte_CyclicData_StopsAtMaxRecursionDepth` and Oracle `RecursiveCte_CyclicData_MapsCycleErrorToLimitExceeded`.
+**Recursive CTE tests (issue #277).** `CrossSourceQueryRouterRecursiveCteTests` (gate order, keyword-less self-reference without an existence oracle, cross-source rejection), `WebSqlRecursionOptionsValidationTests` (depth range, timeout 1..300, startup warning), `SqlErrorSurfacesTests.RecursiveCteDisabled_Is422ConstructNotSupported`, `McpRecursiveCteGuardrailTests`, `GovernedSqlExecutorX1Tests` (`recursiveCte` audit field on success, failure and limit records, no driver text), `GovernedWebSqlIntegrationTests.WebSql_RecursiveCte_*` and `WebSql_KeywordlessSelfReference_*` (endpoint level: row policy and masks on both members, guards, 422 codes, user `OPTION` hint is a syntax error), and per provider `RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery`, `RecursiveCte_CounterToThree_ReturnsThreeRows`, `RecursiveCte_OuterAggregateOverRunaway_IsBounded` (SQL Server `SQL_LIMIT_EXCEEDED`; PostgreSQL timeout; Oracle ORA-32044 or timeout), SQL Server `RecursiveCte_CyclicData_StopsAtMaxRecursionDepth` and Oracle `RecursiveCte_CyclicData_MapsCycleErrorToLimitExceeded`.
 
 ### 8.2 Architecture guards
 
@@ -433,7 +399,7 @@ On a pull request the `sql-compiler-gate` job starts in parallel with the other 
 
 ## 9. Limitations
 
-- Literal bind types follow the literal's type. Comparing a literal with a column of another type (for example a numeric literal against a text tenant column) is rejected or can raise a provider conversion error.
+- Literal bind types follow the literal's type. Comparing a literal with a column of another type (for example a numeric literal against a text column) is rejected or can raise a provider conversion error.
 - Triggers that change policy columns after an insert are not covered by the check option. Governed tables must not have such triggers.
 - The catalog `DataType` and `Collation` come from database metadata; the INSERT check option, the bind types and the Databricks collation shortcut trust them.
 - Not usable on the governed path: table functions, qualified function names, and on SQL Server any `[` token (bracket lexer differential guard).
@@ -459,7 +425,6 @@ Reference for operators and API clients moving from a release with the legacy to
 | `danger_bypass_websql_governance` was removed and fails the start in every environment | Remove it |
 | `AuditKeyStartupCheck` stops the host outside Development and Test without a usable audit key | Configure `GovernanceDb:AuditHmacKeyVaultRef` or `DataMasking:HmacSecretKeyVaultRef` (at least 32 bytes) |
 | `RequireDefaultSchema` defaults to `true` | Set `DefaultSchema` for every PostgreSQL and Oracle source, or `RequireDefaultSchema = false` for a source that no WebSQL path reaches |
-| The tenant registry is on by default | A tenant selected by header must already be registered (IdP login or `Tenants` configuration), otherwise 403 `TENANT_UNKNOWN`; resolve collisions with the endpoint of section 5.4; `Registry:Enabled = false` opts out |
 | Admitted dialects are exactly PostgreSQL, SQL Server, Oracle and Databricks | Snowflake is never executable; SQLite data sources are rejected |
 | `RowFilters.SubqueryStrategy` is ignored | Policy subqueries are always correlated |
 | Startup | Review the `DeniedTablesStartupReporter` (`PolicyPredicateLinter`) startup report for any unparsable production predicates or denied tables |
@@ -484,12 +449,10 @@ Reference for operators and API clients moving from a release with the legacy to
 - A recursive CTE is accepted only with `Gateway:WebSql:AllowRecursiveCte` (default `false`), read-only and single-source; the bound is the per-dialect rule of section 9.
 - HMAC-masked columns are rejected in predicates and joins.
 - A masked column cannot be an aggregate argument (including `FILTER` and the ordered-aggregate `ORDER BY`) or a grouping expression in any SELECT (`AGGREGATION_ON_MASKED_COLUMN`); a bare whole-row reference (`SELECT t FROM t`, `to_json(t)`) to a table with masked columns is rejected in a SELECT list, enforced by the visitor and again by the coverage verifier.
-- An INSERT that names a foreign tenant is a security rejection.
 
 **Public API (embedders and extensions)**
 
 - `RewriteSqlAsync` of `IGovernedSqlExecutionService`, `ISqlRewritePipeline` and `IFederatedQueryExecutionService` is `ValidateAsync` and returns no SQL text.
-- `ITenantRegistry` has `TryGetAsync` and `ResolveCollisionAsync`; implementers must add them.
 - `SqlTokenSecurityOptions.FromRlsOptions` is `ForDialect`; `AstBuilderOptions.FromRlsOptions`, `RlsOptions`, the string policy and mask provider interfaces and the legacy `ISqlEngine` members are removed.
 - The governed services require `IProviderExecutionGuard`.
 - `GovernedSqlResult.RewrittenSql` and the `secretProvider` parameter of `GovernedSqlRewriter` are removed.

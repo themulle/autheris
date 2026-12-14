@@ -14,7 +14,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
@@ -274,12 +273,8 @@ public sealed class AccessAuditMiddleware
         {
             detailsBuilder.WithField(k, v);
         }
-
-        // DT-A-6: callers without a resolved tenant (anonymous, invalid claim) are audited in the platform bucket.
-        var auditTenant = auditContext.TenantId.Value is null ? TenantId.Platform : auditContext.TenantId;
         var entry = new AuditLogEntry
         {
-            TenantId = auditTenant,
             EventType = eventType,
             ActorSid = auditContext.ActorSid,
             TargetTable = target,
@@ -293,15 +288,13 @@ public sealed class AccessAuditMiddleware
             await _authFailureAggregator.RecordFailureAsync(
                 auditContext.SourceIp ?? "unknown",
                 auditContext.ReasonCode ?? "AUTH_FAILED",
-                auditContext.ActorSid.Value,
-                auditTenant.Value).ConfigureAwait(false);
+                auditContext.ActorSid.Value).ConfigureAwait(false);
         }
         else if (statusCode == StatusCodes.Status429TooManyRequests && _authFailureAggregator != null)
         {
             await _authFailureAggregator.RecordRateLimitAsync(
                 auditContext.SourceIp ?? "unknown",
-                auditContext.ActorSid.Value,
-                auditTenant.Value).ConfigureAwait(false);
+                auditContext.ActorSid.Value).ConfigureAwait(false);
         }
         else if (statusCode == StatusCodes.Status403Forbidden && _authFailureAggregator != null)
         {
@@ -415,11 +408,8 @@ public sealed class AccessAuditMiddleware
         {
             detailsBuilder.WithField(k, v);
         }
-
-        var auditTenant = auditContext.TenantId.Value is null ? TenantId.Platform : auditContext.TenantId;
         var intentEntry = new AuditLogEntry
         {
-            TenantId = auditTenant,
             EventType = eventType,
             ActorSid = auditContext.ActorSid,
             TargetTable = target,
@@ -474,38 +464,6 @@ public sealed class AccessAuditMiddleware
             if (!string.IsNullOrWhiteSpace(sidClaim))
             {
                 auditContext.ActorSid = new Sid(sidClaim);
-            }
-
-            // Tenant attribution uses the same precedence as the rest of the pipeline: the resolved SecurityPrincipalContext
-            // first, then the canonical claim resolution. An invalid claim never fails the audit finalizer (that
-            // surfaced as a 500); the entry goes to the platform bucket (DT-A-6), is flagged, and never records the raw claim value.
-            if (context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var item) && item is SecurityPrincipalContext principalContext)
-            {
-                if (principalContext.ResolvedTenant is { } resolvedTenant && resolvedTenant.Value is not null)
-                {
-                    auditContext.TenantId = resolvedTenant;
-                    if (principalContext.TenantSelectedByHeader)
-                    {
-                        // Only the fact of the override and the validated home tenant are recorded; never the raw header.
-                        auditContext.AdditionalDetails["tenantOverride"] = true;
-                        auditContext.AdditionalDetails["homeTenant"] = (principalContext.HomeTenant ?? TenantId.Platform).Value;
-                    }
-                }
-                else if (principalContext.TenantClaimInvalid)
-                {
-                    auditContext.AdditionalDetails["tenantClaim"] = "INVALID";
-                }
-            }
-            else
-            {
-                try
-                {
-                    auditContext.TenantId = context.User.GetTenantId();
-                }
-                catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-                {
-                    auditContext.AdditionalDetails["tenantClaim"] = "INVALID";
-                }
             }
         }
     }

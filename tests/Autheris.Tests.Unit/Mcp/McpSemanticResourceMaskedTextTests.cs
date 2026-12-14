@@ -34,7 +34,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpSemanticResourceMaskedTextTests
 {
-    private const string Tenant = "tenant-a";
     private const string Canary = "CANARY-NOT-FOR-AGENTS";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableIdentifier OrdersArchive = new("sales", "archive", "orders");
@@ -58,7 +57,7 @@ public sealed class McpSemanticResourceMaskedTextTests
     };
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-USER")], "MCP"));
 
     private static TableAccessDecision Decision(TableIdentifier id, bool hideText, RestrictedScopeClearance? clearance = null) =>
         new(id, true, new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
@@ -208,7 +207,6 @@ public sealed class McpSemanticResourceMaskedTextTests
         var table = new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = Tenant,
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -246,14 +244,12 @@ public sealed class McpSemanticResourceMaskedTextTests
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(userSid),
-                TenantId = new TenantId(Tenant),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(30),
                 ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
             });
         var gwOpts = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true }
         });
         var repo = new InMemoryTableMetadataRepository(table);

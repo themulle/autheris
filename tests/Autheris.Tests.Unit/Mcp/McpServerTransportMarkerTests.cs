@@ -16,7 +16,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpServerTransportMarkerTests
 {
-    private const string Tenant = "00000000-0000-0000-0000-000000000001";
 
     private sealed class ObservingGuardrail(HttpContext http, Action<bool> observe, Exception? toThrow) : IAiDataGuardrailService
     {
@@ -31,9 +30,8 @@ public sealed class McpServerTransportMarkerTests
     {
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "Bearer"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         var during = false;
         var services = new ServiceCollection();
         services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http });

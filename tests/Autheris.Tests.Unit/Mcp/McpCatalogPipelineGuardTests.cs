@@ -32,7 +32,7 @@ public sealed class McpCatalogPipelineGuardTests
     {
         var tables = Wp0.Tables(engineOutput);
         var consents = Wp0.Consents();
-        var gateway = new GatewayOptions { Tenancy = new TenancyOptions() };
+        var gateway = new GatewayOptions { };
         // The real service with the engine-output seam: the shape step inside the service is what these tests guard.
         var visibility = CatalogVisibilityTestFactory.Create(
             tables, consents, gateway, engineOutput: (_, _, _) => Task.FromResult<IReadOnlyList<TableMetadata>>(engineOutput));
@@ -41,8 +41,8 @@ public sealed class McpCatalogPipelineGuardTests
             options: Options.Create(gateway), visibilityService: visibility);
     }
 
-    private static ClaimsPrincipal Subject() => Wp0.User("S-USER", "tenant-a");
-    private static ClaimsPrincipal ClusterAdmin() => Wp0.User("S-ADMIN", null, ["ClusterAdmin"]);
+    private static ClaimsPrincipal Subject() => Wp0.User("S-USER");
+    private static ClaimsPrincipal ClusterAdmin() => Wp0.User("S-ADMIN", ["ClusterAdmin"]);
 
     [Fact]
     public async Task List_NonAdminRowWithoutRecognisedView_IsDropped_BeforeTotalAndPaging()

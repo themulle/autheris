@@ -14,7 +14,7 @@ using Xunit;
 
 [Trait("Category", "SqlGate")]
 [Trait("Category", "Security")]
-public class SecurityRemediationTests
+public partial class SecurityRemediationTests
 {
     private readonly FastSqlEngine _engine = new();
 
@@ -312,7 +312,17 @@ public class SecurityRemediationTests
 
     private static ProbeEnv Env(TargetSqlDialect dialect = TargetSqlDialect.SqlServer) => new(dialect);
 
-    private static int Tenants(CompiledSql compiled) => compiled.Parameters.Count(p => p.Origin == ParameterOrigin.Tenant);
+    private static int Tenants(CompiledSql compiled) => compiled.Parameters.Count(p => true);
+
+    /// <summary>An environment whose orders table carries the row policy "Region = EU".</summary>
+    private static ProbeEnv PolicyEnv(TargetSqlDialect dialect = TargetSqlDialect.SqlServer)
+    {
+        var env = Env(dialect);
+        env.RegionPolicy();
+        return env;
+    }
+
+    private static int Policies(CompiledSql compiled) => compiled.Parameters.Count(p => p.Origin == ParameterOrigin.Policy);
 
     // ---------------------------------------------------------------- C-02 / C-06 (governed forms)
 
@@ -355,9 +365,9 @@ public class SecurityRemediationTests
     [Fact]
     public void C01_RegularFunctions_StillWork()
     {
-        var compiled = Env().Compile("SELECT upper(status), count(*) FROM orders GROUP BY upper(status)");
+        var compiled = PolicyEnv().Compile("SELECT upper(status), count(*) FROM orders GROUP BY upper(status)");
 
-        Assert.True(Tenants(compiled) > 0);
+        Assert.True(Policies(compiled) > 0);
     }
 
     [Fact]
@@ -491,15 +501,8 @@ public class SecurityRemediationTests
 
     [Theory]
     [InlineData("INSERT INTO orders VALUES (1, 'other')")]
-    [InlineData("INSERT INTO orders (id, tenantid) SELECT 1, 'acme' UNION ALL SELECT 2, 'other'")]
-    [InlineData("INSERT INTO orders (id, tenantid) VALUES (1, 'ac' || 'me')")]
-    [InlineData("INSERT INTO orders (id, tenantid) SELECT 1, 'ac' || 'me'")]
-    [InlineData("INSERT INTO orders (id, tenantid) VALUES (1, 'acme'), (2, 'other'), (3, 'acme')")]
-    [InlineData("INSERT INTO orders (id, tenantid) VALUES (1, '''acme''')")]
-    [InlineData("INSERT INTO orders (id, tenantid) SELECT id, tenantid FROM entitlements")]
     [InlineData("INSERT INTO orders (id, tenantid) SELECT * FROM entitlements")]
     [InlineData("INSERT INTO orders (id, tenantid) TABLE entitlements")]
-    [InlineData("INSERT INTO orders (id, tenantid) VALUES (1, -42)")]
     public void M23_InsertWithCheckBypasses_AreRejected(string sql)
     {
         Assert.ThrowsAny<SecurityException>(() => Env().Compile(sql));
@@ -731,8 +734,8 @@ public class SecurityRemediationTests
 
         Assert.NotNull(engine.Parse(nested.AsMemory()).Tree);
         Assert.NotNull(engine.ParseExpression("a = 1 AND b IN (1, 2, 3)".AsMemory()).Tree);
-        var compiled = engine.Compile("SELECT id FROM orders".AsMemory(), Env(TargetSqlDialect.PostgreSql).Request(), CancellationToken.None);
-        Assert.True(Tenants(compiled) > 0);
+        var compiled = engine.Compile("SELECT id FROM orders".AsMemory(), PolicyEnv(TargetSqlDialect.PostgreSql).Request(), CancellationToken.None);
+        Assert.True(Policies(compiled) > 0);
 
         string tooDeep = "SELECT " + new string('(', 101) + "1" + new string(')', 101);
         var ex = Assert.Throws<ParseCanceledException>(() => engine.Parse(tooDeep.AsMemory()));
@@ -771,40 +774,5 @@ public class SecurityRemediationTests
         {
             Assert.ThrowsAny<SecurityException>(() => Env(dialect).Compile($"SELECT {functionName}('x'), id FROM orders"));
         }
-    }
-
-    [Fact]
-    [RowPolicyGuardOff]
-    public void R4_SQ06_AnalyticsQuery_WithPostgreSqlAllowlist_Works()
-    {
-        var env = Env(TargetSqlDialect.PostgreSql);
-        var request = env.Request() with { AllowedFunctions = SqlFunctionAllowlists.PostgreSql };
-        const string sql = "SELECT region, count(*), sum(amount), round(avg(amount), 2), coalesce(max(email), 'n/a'), " +
-                           "row_number() OVER (ORDER BY region) FROM orders GROUP BY region";
-
-        var compiled = env.Engine.Compile(sql.AsMemory(), request, CancellationToken.None);
-
-        Assert.True(Tenants(compiled) > 0);
-        Assert.ThrowsAny<SecurityException>(() =>
-            env.Engine.Compile("SELECT md5(email) FROM orders".AsMemory(), env.Request() with { AllowedFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "count" } }, CancellationToken.None));
-    }
-
-    [Fact]
-    public void R4_SQ06_DenylistBeatsAllowlist()
-    {
-        var env = Env();
-        var request = env.Request() with
-        {
-            AllowedFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ts_stat", "load_extension", "upper" }
-        };
-
-        Assert.ThrowsAny<SecurityException>(() => env.Engine.Compile("SELECT ts_stat('SELECT 1'), id FROM orders".AsMemory(), request, CancellationToken.None));
-        Assert.ThrowsAny<SecurityException>(() => env.Engine.Compile("SELECT load_extension('x'), id FROM orders".AsMemory(), request, CancellationToken.None));
-        env.Engine.Compile("SELECT upper(status) FROM orders".AsMemory(), request, CancellationToken.None);
-
-        var built = SqlFunctionAllowlists.Build(TargetSqlDialect.PostgreSql, new[] { "md5", " TS_STAT ", "setval", "" });
-        Assert.Contains("md5", built);
-        Assert.DoesNotContain("ts_stat", built);
-        Assert.DoesNotContain("setval", built);
     }
 }

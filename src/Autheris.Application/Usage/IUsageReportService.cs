@@ -18,7 +18,6 @@ public interface IUsageReportService
         CancellationToken ct = default);
 
     Task<int> EraseUserAsync(
-        TenantId tenant,
         string userSid,
         string actorIdentity,
         string? traceId = null,

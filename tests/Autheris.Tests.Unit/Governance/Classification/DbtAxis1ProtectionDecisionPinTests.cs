@@ -33,14 +33,13 @@ using Xunit;
 public sealed class DbtAxis1ProtectionDecisionPinTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 5, 8, 0, 0, TimeSpan.Zero);
-    private static readonly TenantId Tenant = new("hr");
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task D2_DbtAdmin_sync_lowers_table_class_from_confidential_to_internal()
     {
         var h = await CreateAsync(storedColumnMeta: null);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
 
@@ -53,7 +52,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D2_DbtAdmin_sync_lowers_column_class_from_confidential_to_internal()
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "confidential" });
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(h.TableId, "email", new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", """{ "classification": "internal" }""", clusterAdmin: false);
 
@@ -69,7 +68,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = storedClass });
         var stored = storedClass == "internal" ? ProtectionClass.Internal : ProtectionClass.Confidential;
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(stored, null, "INGESTION"), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(h.TableId, "email", new ObjectProtection(stored, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", "{}", clusterAdmin: false);
 
@@ -86,8 +85,8 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D2_Secret_table_and_column_are_never_lowered_or_removed_for_any_caller(bool clusterAdmin, string? incoming)
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "secret" });
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), null, new Sid("seed"));
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), null, new Sid("seed"));
+        await h.Domains.SetProtectionAsync(h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
 
         var meta = incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""";
         var result = await SyncAsync(h, meta, meta, clusterAdmin);
@@ -143,7 +142,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task D4_Stored_legacy_secret_is_kept_for_every_caller_when_incoming_is_lower_or_omitted(string? incoming)
     {
         var h = await CreateAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["classification"] = "4_secret" });
-        await h.Domains.SetProtectionAsync(Tenant, h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
+        await h.Domains.SetProtectionAsync(h.TableId, "email", new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), new Sid("seed"));
 
         var result = await SyncAsync(h, "{}", incoming is null ? "{}" : $$"""{ "classification": "{{incoming}}" }""", clusterAdmin: false);
 
@@ -169,7 +168,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task TableSkippedByPrecedence_WarnsAndCounts()
     {
         var h = await CreateAsync(storedColumnMeta: null);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
 
@@ -187,7 +186,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task TableWrite_IsMadeAsTheIngestionWriter_AndKeepsTheStoredMask()
     {
         var h = await CreateAsync(storedColumnMeta: null);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, "PII", "INGESTION"), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Confidential, "PII", "INGESTION"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
 
@@ -207,7 +206,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task SecretGuard_StillBlocksBeforeService(bool dryRun)
     {
         var h = await CreateAsync(storedColumnMeta: null);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Secret, null, "INGESTION"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: true, dryRun);
 
@@ -221,7 +220,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task ServiceMissing_NoTableWrite()
     {
         var h = await CreateAsync(storedColumnMeta: null, withService: false);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "INGESTION"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false);
 
@@ -240,7 +239,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         var h = await CreateAsync(storedColumnMeta: null);
         // A stored mask of PUBLIC is invalid, so the delegated validation rejects the write; the store failure covers an unexpected exception.
         await h.Domains.SetTableProtectionAsync(
-            Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, failure == "validation" ? "PUBLIC" : "PII", "INGESTION"), null, new Sid("seed"));
+h.TableId, new ObjectProtection(ProtectionClass.Confidential, failure == "validation" ? "PUBLIC" : "PII", "INGESTION"), null, new Sid("seed"));
         if (failure == "exception")
         {
             h.Store.RespondTable = _ => throw new InvalidOperationException("secret detail that must not reach the warning");
@@ -265,7 +264,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
     public async Task DryRun_ReportsTableSkip()
     {
         var h = await CreateAsync(storedColumnMeta: null);
-        await h.Domains.SetTableProtectionAsync(Tenant, h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "OWNER"), null, new Sid("seed"));
+        await h.Domains.SetTableProtectionAsync(h.TableId, new ObjectProtection(ProtectionClass.Confidential, null, "OWNER"), null, new Sid("seed"));
 
         var result = await SyncAsync(h, """{ "classification": "internal" }""", "{}", clusterAdmin: false, dryRun: true);
 
@@ -292,8 +291,6 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         """;
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(new Sid("S-1-5-21-DBT-ADMIN"), IsSync: false, null),
-            Tenant,
-            IsClusterAdmin: clusterAdmin,
             IsGovernanceAdmin: !clusterAdmin);
         return RunAsync(h, manifest, caller, dryRun);
     }
@@ -311,7 +308,6 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         await metaRepo.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = new TableIdentifier("hr", "core", "employees"),
-            OwnerTenantId = Tenant.Value,
             Table = new Table { Id = tableId, SourceName = "hr", SchemaName = "core", TableName = "employees", IsActive = true },
             Columns =
             [
@@ -375,7 +371,7 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
             testTargetMap: null,
             NullLogger<DbtMetadataIngestionService>.Instance,
             new NullAuditLogRepository(),
-            classificationRepository: new TestInMemoryClassificationStore(Tenant.Value),
+            classificationRepository: new TestInMemoryClassificationStore(),
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow),
             governanceDomainRepository: domains,
             governanceCacheInvalidator: new NoopInvalidator(),
@@ -387,7 +383,6 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
 
     private sealed class NoopInvalidator : IGovernanceCacheInvalidator
     {
-        public void InvalidateTenant(string tenantId) { }
         public void InvalidateAll() { }
     }
 
@@ -397,36 +392,36 @@ public sealed class DbtAxis1ProtectionDecisionPinTests
         public Dictionary<string, ObjectProtection> ColumnProtections { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+Guid tableId, CancellationToken ct = default) =>
             Task.FromResult((TableProtection, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>(ColumnProtections, StringComparer.OrdinalIgnoreCase)));
 
         public Task SetTableProtectionAsync(
-            TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
+Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
         {
             TableProtection = protection;
             return Task.CompletedTask;
         }
 
         public Task SetProtectionAsync(
-            TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
+Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
             ColumnProtections[column] = protection;
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
     }
 }

@@ -71,9 +71,7 @@ public sealed class MigrationPurgeAuditHostedService(
             TargetTable = "*",
             Decision = "PURGED",
             TraceId = Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson,
-            TenantId = TenantId.Platform
-        }, ct).ConfigureAwait(false);
+            DetailsJson = detailsJson        }, ct).ConfigureAwait(false);
 
         await _purgeStore.MarkPurgeReportsAuditedAsync(_stepName, now, ct).ConfigureAwait(false);
         _logger?.LogInformation(

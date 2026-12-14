@@ -23,22 +23,20 @@ public sealed partial class SemanticMetricQueryService
     private Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
         CancellationToken ct) =>
-        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tenantId, tableMetadata, metrics, inputMetrics: [], semanticModelName: null, ct);
+        ResolveMetricAndTableDecisionCoreAsync(principal, userSid, tableMetadata, metrics, inputMetrics: [], semanticModelName: null, ct);
 
     private Task<(TableAccessDecision Decision, bool HasMetricConsent)> ResolveMetricAndTableDecisionCoreAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         TableMetadata tableMetadata,
         IReadOnlyList<DbtMetric> metrics,
         IReadOnlyList<DbtMetric> inputMetrics,
         string? semanticModelName,
         CancellationToken ct) =>
-        AccessDecider.DecideAsync(principal, userSid, tenantId, tableMetadata, metrics, inputMetrics, semanticModelName, ct);
+        AccessDecider.DecideAsync(principal, userSid, tableMetadata, metrics, inputMetrics, semanticModelName, ct);
 
     private SemanticModelAccessDecider AccessDecider =>
         _accessDecider ??= new SemanticModelAccessDecider(_pdp, _consentRepository, _grantLimits, _timeProvider, _logger);
@@ -49,11 +47,11 @@ public sealed partial class SemanticMetricQueryService
     private static IEnumerable<TableIdentifier> CandidateMetricIdentifiers(TableIdentifier baseTable, string metricName) =>
         SemanticModelAccessDecider.CandidateMetricIdentifiers(baseTable, metricName);
 
-    private static bool MatchesSemanticObjectIdentifier(TableIdentifier id, TenantId tenantId, string modelName) =>
-        SemanticModelAccessDecider.MatchesSemanticObjectIdentifier(id, tenantId, modelName);
+    private static bool MatchesSemanticObjectIdentifier(TableIdentifier id, string modelName) =>
+        SemanticModelAccessDecider.MatchesSemanticObjectIdentifier(id, modelName);
 
-    private static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(TenantId tenantId, string modelName) =>
-        SemanticModelAccessDecider.CandidateSemanticObjectIdentifiers(tenantId, modelName);
+    private static IEnumerable<TableIdentifier> CandidateSemanticObjectIdentifiers(string modelName) =>
+        SemanticModelAccessDecider.CandidateSemanticObjectIdentifiers(modelName);
 
     private static AggregateFunction ParseAggregateFunction(string? agg) =>
         (agg ?? "sum").Trim().ToLowerInvariant() switch
@@ -236,7 +234,6 @@ public sealed partial class SemanticMetricQueryService
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private Task RecordMetricAuditAsync(
-        TenantId tenantId,
         Sid userSid,
         TableIdentifier table,
         bool allowed,
@@ -256,7 +253,6 @@ public sealed partial class SemanticMetricQueryService
 
         var entry = GovernedQueryStages.BuildEntry(
             AuditEventTypes.MetricQuery,
-            tenantId,
             userSid,
             target,
             allowed,

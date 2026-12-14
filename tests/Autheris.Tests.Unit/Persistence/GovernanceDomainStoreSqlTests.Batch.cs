@@ -17,7 +17,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
 {
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task GetProtectionBatchAsync_BindsTenantAndIds_InChunks_AndMergesRowsPerTable(string dialectName)
+    public async Task GetProtectionBatchAsync_BindsIds_InChunks_AndMergesRowsPerTable(string dialectName)
     {
         var (store, conn) = CreateStore(dialectName);
         var ids = Enumerable.Range(0, 501).Select(static _ => Guid.NewGuid()).ToList();
@@ -31,12 +31,11 @@ public sealed partial class GovernanceDomainStoreSqlTests
         rows.Rows.Add(ids[0].ToString("D"), "email", DBNull.Value, "PUBLIC");
         conn.EnqueueReader(rows);
 
-        var result = await store.GetProtectionBatchAsync(TenantA, ids);
+        var result = await store.GetProtectionBatchAsync(ids);
 
         var batchCommands = conn.Commands.Where(static c => c.CommandText.StartsWith(GovernanceDomainStore.GetProtectionBatchSqlPrefix, StringComparison.Ordinal)).ToList();
         batchCommands.Count.ShouldBe(2);
         batchCommands.ShouldAllBe(c => c.CommandText.EndsWith(GovernanceDomainStore.GetProtectionBatchSqlSuffix, StringComparison.Ordinal));
-        batchCommands.ShouldAllBe(c => c.Parameters.Any(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value)));
         batchCommands.Sum(static c => c.Parameters.Count(static p => p.Name.StartsWith("@tid", StringComparison.Ordinal))).ShouldBe(501);
         batchCommands.ShouldAllBe(c => !c.CommandText.Contains('\''));
 
@@ -76,7 +75,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         unassignedRow.Rows.Add(Guid.Empty.ToString("D"), DBNull.Value, "CONFIDENTIAL", "ON_REQUEST");
         conn.EnqueueReader(unassignedRow);
 
-        var result = await store.GetContainersForTablesAsync(TenantA, [assigned, orphaned, unassigned]);
+        var result = await store.GetContainersForTablesAsync([assigned, orphaned, unassigned]);
 
         result[assigned].Container.ShouldBe(new ContainerRef(ContainerKind.Domain, domainId));
         result[assigned].DefaultClass.ShouldBe(ProtectionClass.Secret);
@@ -85,18 +84,15 @@ public sealed partial class GovernanceDomainStoreSqlTests
         result[unassigned].Container.ShouldBe(new ContainerRef(ContainerKind.Domain, Guid.Empty));
         result[unassigned].IsValid.ShouldBeTrue();
 
-        conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.GetUnassignedContainerSql
-            && c.Parameters.Any(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value)));
+        conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.GetUnassignedContainerSql);
     }
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task Batch_reads_reject_invalid_tenants_and_empty_ids(string dialectName)
+    public async Task Batch_reads_reject_empty_ids(string dialectName)
     {
         var (store, _) = CreateStore(dialectName);
 
-        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync(default, [Guid.NewGuid()]));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetContainersForTablesAsync(TenantId.Platform, [Guid.NewGuid()]));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync(TenantA, [Guid.Empty]));
+        await Should.ThrowAsync<ArgumentException>(() => store.GetProtectionBatchAsync([Guid.Empty]));
     }
 }

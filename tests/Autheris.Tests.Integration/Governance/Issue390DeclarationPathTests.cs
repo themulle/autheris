@@ -278,7 +278,6 @@ public sealed class Issue390DeclarationPathTests : IDisposable
     private static TableMetadata Meta(TableIdentifier id) => new()
     {
         Identifier = id,
-        OwnerTenantId = "tenant-a",
         Table = new Table { SourceType = "sql", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = id.TableName, IsActive = true },
         Columns = [new TableColumn { ColumnName = "a", DataType = "integer" }, new TableColumn { ColumnName = "b", DataType = "integer" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }],
         ReplaceKeyDefinition = true
@@ -286,16 +285,14 @@ public sealed class Issue390DeclarationPathTests : IDisposable
 
     private static HttpContext Context()
     {
-        // The test repository persists no owner tenant, so the table is shared: since the tenant-scoped catalog writes only the
-        // deployment's default tenant (or a canonical ClusterAdmin) may change a shared table, the caller's tenant is the default.
         var services = new ServiceCollection().AddLogging().AddOptions()
-            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }))
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()))
             .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Response.Body = new MemoryStream();
         ctx.TraceIdentifier = "trace-1";
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN")], "TestAuth"));
+            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.NameIdentifier, "S-1-5-21-ADMIN")], "TestAuth"));
         return ctx;
     }
 
@@ -319,7 +316,7 @@ public sealed class Issue390DeclarationPathTests : IDisposable
 
         var service = new Autheris.Application.Governance.Services.DatasetCatalogAdminService(
             _repo, new NoOwnership(), _audit,
-            new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }),
+            new Autheris.Tests.Common.StaticOptionsMonitor<GatewayOptions>(new GatewayOptions()),
             TimeProvider.System, null, new GovernanceByRoleCapabilities(), null);
         return CatalogApiEndpoints.PatchDatasetCatalogSettingsHandler("sales.dbo.orders", context, service, CancellationToken.None);
     }

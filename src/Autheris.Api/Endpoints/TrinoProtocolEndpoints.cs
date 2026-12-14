@@ -74,7 +74,7 @@ public static partial class TrinoProtocolEndpoints
 
         var caller = await RequireCallerAsync(httpContext, ct);
         if (caller == null) return;
-        var (owner, tenantId) = caller.Value;
+        var owner = caller.Value;
 
         var (body, bodyError) = await EndpointSecurity.TryReadBodyAsync(
             httpContext.Request, MaxBodyBytes, "Request body exceeds maximum size limit (2 MB).", ct).ConfigureAwait(false);
@@ -94,7 +94,7 @@ public static partial class TrinoProtocolEndpoints
         if (statementClass == WebSqlEndpoints.RequestStatementClass.Write ||
             (statementClass == WebSqlEndpoints.RequestStatementClass.Unparsable && DmlKeywordsRegex().IsMatch(sql)))
         {
-            await DmlRequestGuard.AuditRejectionAsync(httpContext, tenantId, dataSource, Autheris.Application.Sql.DmlDenyCodes.TransportNotWired, logger);
+            await DmlRequestGuard.AuditRejectionAsync(httpContext, dataSource, Autheris.Application.Sql.DmlDenyCodes.TransportNotWired, logger);
             var failure = new SqlFailure(SqlFailureKind.PolicyDenied, SqlFailureClassifier.GenericAccessDeniedMessage, "ACCESS_DENIED");
             await TrinoQueryResultsWriter.WriteAsync(httpContext, new StatementExecutionStatus(GenerateStatementId(), "FAILED", null, null, 0, Failure: failure), 0, ct);
             return;
@@ -124,7 +124,6 @@ public static partial class TrinoProtocolEndpoints
                 governedRequest,
                 httpContext.User,
                 owner,
-                tenantId,
                 waitTimeout,
                 DataSourceTransportFlags.Trino,
                 ct);
@@ -148,7 +147,7 @@ public static partial class TrinoProtocolEndpoints
         var ct = httpContext.RequestAborted;
         var caller = await RequireCallerAsync(httpContext, ct);
         if (caller == null) return;
-        var (owner, tenantId) = caller.Value;
+        var owner = caller.Value;
 
         // A whitespace-only id names no statement: answer like an unknown one instead of reaching the manager's guard.
         if (string.IsNullOrWhiteSpace(statementId))
@@ -165,7 +164,6 @@ public static partial class TrinoProtocolEndpoints
                 statementId,
                 httpContext.User,
                 owner,
-                tenantId,
                 waitTimeout,
                 DataSourceTransportFlags.Trino,
                 ct);
@@ -198,7 +196,7 @@ public static partial class TrinoProtocolEndpoints
         var ct = httpContext.RequestAborted;
         var caller = await RequireCallerAsync(httpContext, ct);
         if (caller == null) return;
-        var (owner, tenantId) = caller.Value;
+        var owner = caller.Value;
 
         if (string.IsNullOrWhiteSpace(statementId))
         {
@@ -208,7 +206,7 @@ public static partial class TrinoProtocolEndpoints
 
         try
         {
-            if (!await statementManager.CancelStatementAsync(statementId, httpContext.User, owner, tenantId, ct))
+            if (!await statementManager.CancelStatementAsync(statementId, httpContext.User, owner, ct))
             {
                 await StatementNotFoundAsync(httpContext);
                 return;
@@ -222,7 +220,7 @@ public static partial class TrinoProtocolEndpoints
         }
     }
 
-    private static async Task<(Sid Owner, TenantId TenantId)?> RequireCallerAsync(HttpContext httpContext, CancellationToken ct)
+    private static async Task<Sid?> RequireCallerAsync(HttpContext httpContext, CancellationToken ct)
     {
         var callerIdentity = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(callerIdentity))
@@ -231,10 +229,7 @@ public static partial class TrinoProtocolEndpoints
                 "A canonical user identity is required.", ct);
             return null;
         }
-        var owner = new Sid(callerIdentity);
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        TenantId tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
-        return (owner, tenantId);
+        return new Sid(callerIdentity);
     }
 
     private static Task StatementNotFoundAsync(HttpContext httpContext) =>

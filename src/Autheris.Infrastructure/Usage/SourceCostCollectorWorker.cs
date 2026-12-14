@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Usage;
-using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -68,7 +67,7 @@ public sealed class SourceCostCollectorWorker : BackgroundService
 
         var now = _timeProvider.GetUtcNow();
         var requeue = new List<PendingSourceQuery>();
-        var grouped = new Dictionary<(ISourceCostCollector Collector, string DataSource, TenantId Tenant), List<PendingSourceQuery>>();
+        var grouped = new Dictionary<(ISourceCostCollector Collector, string DataSource), List<PendingSourceQuery>>();
 
         for (int i = 0; i < drained.Count; i++)
         {
@@ -91,7 +90,7 @@ public sealed class SourceCostCollectorWorker : BackgroundService
                 continue;
             }
 
-            var groupKey = (collector, item.DataSource, item.Tenant);
+            var groupKey = (collector, item.DataSource);
             if (!grouped.TryGetValue(groupKey, out var list))
             {
                 list = new List<PendingSourceQuery>();
@@ -101,7 +100,7 @@ public sealed class SourceCostCollectorWorker : BackgroundService
             list.Add(item);
         }
 
-        var groups = new List<((ISourceCostCollector Collector, string DataSource, TenantId Tenant) Key, List<PendingSourceQuery> Items)>(grouped.Count);
+        var groups = new List<((ISourceCostCollector Collector, string DataSource) Key, List<PendingSourceQuery> Items)>(grouped.Count);
         foreach (var kv in grouped)
         {
             groups.Add((kv.Key, kv.Value));
@@ -234,7 +233,7 @@ public sealed class SourceCostCollectorWorker : BackgroundService
     }
 
     private void RequeueRemaining(
-        List<((ISourceCostCollector Collector, string DataSource, TenantId Tenant) Key, List<PendingSourceQuery> Items)> groups,
+        List<((ISourceCostCollector Collector, string DataSource) Key, List<PendingSourceQuery> Items)> groups,
         int currentGroupIndex,
         int currentOffset,
         List<PendingSourceQuery> requeue)

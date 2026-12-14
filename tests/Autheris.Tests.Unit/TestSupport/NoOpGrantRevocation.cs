@@ -10,6 +10,6 @@ internal sealed class NoOpGrantRevocation : IGrantRevocationService
 {
     public static readonly NoOpGrantRevocation Instance = new();
 
-    public Task<GrantRevocationResult> RevokeAllForSubjectAsync(TenantId tenant, Sid subject, string reason, CancellationToken ct = default) =>
+    public Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default) =>
         Task.FromResult(new GrantRevocationResult(0, 0, 0, 0, false));
 }

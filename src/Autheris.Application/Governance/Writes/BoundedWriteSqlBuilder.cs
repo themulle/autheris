@@ -72,8 +72,6 @@ public static class BoundedWriteSqlBuilder
         TableMetadata metadata,
         IReadOnlyList<KeyValuePair<string, object?>> pkValues,
         IReadOnlyList<KeyValuePair<string, object?>> patchValues,
-        string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -89,17 +87,11 @@ public static class BoundedWriteSqlBuilder
             setParts.Add($"{QuoteIdentifier(dialect, colName)} = {marker}");
         }
 
-        var whereParts = new List<string>(pkValues.Count + 2);
+        var whereParts = new List<string>(pkValues.Count + 1);
         foreach (var (pkCol, pkVal) in pkValues)
         {
             string marker = AddParameter(parameters, dialect, style, pkVal);
             whereParts.Add($"{QuoteIdentifier(dialect, pkCol)} = {marker}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(tenantColumn))
-        {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
-            whereParts.Add($"{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 
         if (rowPolicy is not null)
@@ -117,8 +109,6 @@ public static class BoundedWriteSqlBuilder
         TargetSqlDialect dialect,
         TableMetadata metadata,
         IReadOnlyList<KeyValuePair<string, object?>> pkValues,
-        string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -126,17 +116,11 @@ public static class BoundedWriteSqlBuilder
 
         var style = DialectCapabilityTable.Default.Get(dialect).MarkerStyle;
         var parameters = new List<BoundedWriteParameter>();
-        var whereParts = new List<string>(pkValues.Count + 2);
+        var whereParts = new List<string>(pkValues.Count + 1);
         foreach (var (pkCol, pkVal) in pkValues)
         {
             string marker = AddParameter(parameters, dialect, style, pkVal);
             whereParts.Add($"{QuoteIdentifier(dialect, pkCol)} = {marker}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(tenantColumn))
-        {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
-            whereParts.Add($"{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 
         if (rowPolicy is not null)
@@ -152,9 +136,9 @@ public static class BoundedWriteSqlBuilder
 
     /// <summary>
     /// Builds a governed single-row UPSERT:
-    /// - Databricks Delta: <c>MERGE INTO target AS t USING (SELECT ... ) AS s ON t.pk = s.pk [AND t.tenant = p] WHEN MATCHED [AND rls(t)] THEN UPDATE SET ... WHEN NOT MATCHED THEN INSERT (...) VALUES (...)</c>
+    /// - Databricks Delta: <c>MERGE INTO target AS t USING (SELECT ... ) AS s ON t.pk = s.pk WHEN MATCHED [AND rls(t)] THEN UPDATE SET ... WHEN NOT MATCHED THEN INSERT (...) VALUES (...)</c>
     /// - SQL Server: <c>MERGE INTO target WITH (HOLDLOCK) AS t USING (SELECT ... ) AS s ON ... WHEN MATCHED [AND rls(t)] THEN UPDATE SET ... WHEN NOT MATCHED THEN INSERT (...) VALUES (...);</c>
-    /// - PostgreSQL: <c>INSERT INTO target (...) VALUES (...) ON CONFLICT (pk) DO UPDATE SET ... WHERE [tenant AND] rls(target)</c>
+    /// - PostgreSQL: <c>INSERT INTO target (...) VALUES (...) ON CONFLICT (pk) DO UPDATE SET ... WHERE rls(target)</c>
     /// Note: callers MUST have already validated the candidate row against <see cref="TrinoSqlEngine.Ast.Security.PreExecutionRowCheck.ValidateRowMap"/>
     /// before executing, so the INSERT branch can never insert a row outside the caller's SELECT RLS scope.
     /// </summary>
@@ -164,8 +148,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<KeyValuePair<string, object?>> orderedColumns,
         IReadOnlyList<string> primaryKeyColumns,
         IReadOnlySet<string> updateProtectedColumns,
-        string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         ArgumentNullException.ThrowIfNull(metadata);
@@ -176,9 +158,9 @@ public static class BoundedWriteSqlBuilder
 
         return dialect switch
         {
-            TargetSqlDialect.Databricks => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, tenantId, rowPolicy, sqlServerHoldLock: false),
-            TargetSqlDialect.SqlServer => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, tenantId, rowPolicy, sqlServerHoldLock: true),
-            TargetSqlDialect.PostgreSql => BuildPostgreSqlUpsert(metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, tenantColumn, tenantId, rowPolicy),
+            TargetSqlDialect.Databricks => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, rowPolicy, sqlServerHoldLock: false),
+            TargetSqlDialect.SqlServer => BuildMergeUpsert(dialect, metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, rowPolicy, sqlServerHoldLock: true),
+            TargetSqlDialect.PostgreSql => BuildPostgreSqlUpsert(metadata, orderedColumns, primaryKeyColumns, updateProtectedColumns, rowPolicy),
             _ => throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.StatementClass, $"governed upsert is not supported on dialect {dialect}")
         };
     }
@@ -189,8 +171,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<KeyValuePair<string, object?>> orderedColumns,
         IReadOnlyList<string> primaryKeyColumns,
         IReadOnlySet<string> updateProtectedColumns,
-        string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy,
         bool sqlServerHoldLock)
     {
@@ -215,9 +195,8 @@ public static class BoundedWriteSqlBuilder
             insertVals.Add($"{sAlias}.{quotedCol}");
 
             bool isPk = pkSet.Contains(colName);
-            bool isTenant = !string.IsNullOrWhiteSpace(tenantColumn) && string.Equals(colName, tenantColumn, StringComparison.OrdinalIgnoreCase);
             bool isProtected = updateProtectedColumns.Contains(colName);
-            if (!isPk && !isTenant && !isProtected)
+            if (!isPk && !isProtected)
             {
                 updateSets.Add($"{tAlias}.{quotedCol} = {sAlias}.{quotedCol}");
             }
@@ -228,17 +207,11 @@ public static class BoundedWriteSqlBuilder
             throw new SecurityException("UPSERT requires at least one updatable non-key, non-policy column.");
         }
 
-        var onParts = new List<string>(primaryKeyColumns.Count + 1);
+        var onParts = new List<string>(primaryKeyColumns.Count);
         foreach (var pk in primaryKeyColumns)
         {
             string quotedPk = QuoteIdentifier(dialect, pk);
             onParts.Add($"{tAlias}.{quotedPk} = {sAlias}.{quotedPk}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(tenantColumn))
-        {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
-            onParts.Add($"{tAlias}.{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
         }
 
         string matchedClause = "WHEN MATCHED";
@@ -267,8 +240,6 @@ public static class BoundedWriteSqlBuilder
         IReadOnlyList<KeyValuePair<string, object?>> orderedColumns,
         IReadOnlyList<string> primaryKeyColumns,
         IReadOnlySet<string> updateProtectedColumns,
-        string? tenantColumn,
-        TenantId tenantId,
         PolicyPredicate? rowPolicy)
     {
         const TargetSqlDialect dialect = TargetSqlDialect.PostgreSql;
@@ -288,9 +259,8 @@ public static class BoundedWriteSqlBuilder
             insertVals.Add(marker);
 
             bool isPk = pkSet.Contains(colName);
-            bool isTenant = !string.IsNullOrWhiteSpace(tenantColumn) && string.Equals(colName, tenantColumn, StringComparison.OrdinalIgnoreCase);
             bool isProtected = updateProtectedColumns.Contains(colName);
-            if (!isPk && !isTenant && !isProtected)
+            if (!isPk && !isProtected)
             {
                 updateSets.Add($"{quotedCol} = EXCLUDED.{quotedCol}");
             }
@@ -302,14 +272,8 @@ public static class BoundedWriteSqlBuilder
         }
 
         var conflictCols = primaryKeyColumns.Select(pk => QuoteIdentifier(dialect, pk)).ToList();
-        var whereParts = new List<string>(2);
+        var whereParts = new List<string>(1);
         string tableQualifier = QuoteIdentifier(dialect, metadata.Identifier.TableName);
-
-        if (!string.IsNullOrWhiteSpace(tenantColumn))
-        {
-            string tenantMarker = AddParameter(parameters, dialect, style, tenantId.Value);
-            whereParts.Add($"{tableQualifier}.{QuoteIdentifier(dialect, tenantColumn)} = {tenantMarker}");
-        }
 
         if (rowPolicy is not null)
         {

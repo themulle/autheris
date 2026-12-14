@@ -15,7 +15,6 @@ public sealed class AccessProfileAssignmentStatusTests
     {
         ProfileId = "p1",
         Name = "p1",
-        TenantId = new TenantId("tenant-a"),
         MaskingMode = mode,
         TargetTables = ["sales.orders"]
     };

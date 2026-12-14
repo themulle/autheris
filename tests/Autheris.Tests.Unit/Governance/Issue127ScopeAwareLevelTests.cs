@@ -27,14 +27,13 @@ public sealed class Issue127ScopeAwareLevelTests
 {
     private static readonly ConsentColumnRule IdClear = Rule("id", ColumnAccessLevel.Clear);
     private static readonly ConsentColumnRule GradeClear = Rule("grade", ColumnAccessLevel.Clear);
-    private static readonly TenantId TenantA = new(Tenant);
 
     private static Task<QueryAnalysisResult> AnalyzeAsync(IReadOnlyList<Consent> consents, ClaimsPrincipal caller, ClaimsPrincipal? target = null) =>
         new QueryAnalysisService(MetadataRepository(CreateTable()), ConsentRepository(consents))
             .AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], caller, target);
 
     private static ClaimsPrincipal Simulator() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim("tenant_id", Tenant), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
 
     // T-6 / ST-8: base Clear + scope-A Mask is Mask (and requests cleartext) for the scope holder, Clear for others.
     [Theory]
@@ -92,21 +91,10 @@ public sealed class Issue127ScopeAwareLevelTests
         result.ValidationReport.Diagnostics.ShouldNotContain(d => d.Code == QueryDiagnosticCodes.TargetScopesUnknown);
     }
 
-    [Fact]
-    public async Task QueryAnalysis_ForeignTenantConsent_DoesNotGrant()
-    {
-        var consents = new List<Consent> { Allow("tenant-other") };
-
-        var result = await AnalyzeAsync(consents, WithScopes());
-
-        result.ValidationReport.OutputColumns.ShouldNotContain(c => c.Column == "grade");
-        result.ValidationReport.OutputColumns.ShouldBeEmpty();
-    }
-
     // T-8 / ST-15: CatalogVisibility is scope-aware; null scopes behave like a token without scopes.
     private static IReadOnlyList<string> VisibleColumns(IReadOnlyList<Consent> consents, IReadOnlySet<string>? scopes)
     {
-        var visible = CatalogVisibility.FilterForSubject([CreateTable()], consents, TenantA, scopes);
+        var visible = CatalogVisibility.FilterForSubject([CreateTable()], consents, scopes);
         return visible.Single().Columns.Select(c => c.ColumnName).ToList();
     }
 
@@ -182,9 +170,9 @@ public sealed class Issue127ScopeAwareLevelTests
         tableRepo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(table);
         tableRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         var service = new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService(), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
 

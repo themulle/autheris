@@ -23,7 +23,7 @@ public sealed class Mcp12HitLApproverFailClosedTests
         var hitl = Substitute.For<IHitLStepUpApprovalService>();
         hitl.GetTicketAsync("missing", Arg.Any<System.Threading.CancellationToken>()).Returns((HitLApprovalTicket?)null);
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
-        var approver = new HitLApproverContext("S-1-5-21-APPROVER", new List<string>(), "tenant-a");
+        var approver = new HitLApproverContext("S-1-5-21-APPROVER", new List<string>());
 
         var result = await HitLEndpoints.EnsureTableApproverAsync(context, hitl, "missing", approver);
 

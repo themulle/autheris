@@ -33,19 +33,18 @@ public static class SemanticMetricDiscoverability
             return null;
         }
 
-        var caller = new CatalogCaller(principal, SafeTenantId(principal), channel);
+        var caller = new CatalogCaller(principal, channel);
         return (candidates, token) => discovery.FilterDiscoverableAsync(candidates, caller, token);
     }
 
     /// <summary>
-    /// The metrics of <paramref name="metrics"/> the caller may see: a manifest administrator sees every metric of the tenant; any other caller
+    /// The metrics of <paramref name="metrics"/> the caller may see: a manifest administrator sees every metric; any other caller
     /// only a metric every semantic model of which (the models the query path computes it from, ratio and derived inputs included) is
     /// discoverable for the caller. No filter, a metric that cannot be planned, and any failure yield nothing (fail closed).
     /// </summary>
     public static async Task<IReadOnlyList<DbtMetric>> FilterAsync(
         IReadOnlyList<DbtMetric> metrics,
         ISemanticCatalogService catalog,
-        TenantId catalogTenant,
         ClaimsPrincipal? principal,
         DiscoverableFilter? discoverable,
         CancellationToken ct)
@@ -57,22 +56,21 @@ public static class SemanticMetricDiscoverability
             return metrics;
         }
 
-        var callerTenant = principal is null ? default : SafeTenantId(principal);
-        if (discoverable is null || string.IsNullOrWhiteSpace(callerTenant.Value))
+        if (discoverable is null || principal is null)
         {
             return [];
         }
 
         try
         {
-            var models = await catalog.ListSemanticModelsAsync(catalogTenant, ct).ConfigureAwait(false);
+            var models = await catalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
             if (models.Count == 0)
             {
                 return [];
             }
 
             var catalogMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
-            foreach (var m in await catalog.ListMetricsAsync(null, catalogTenant, ct).ConfigureAwait(false))
+            foreach (var m in await catalog.ListMetricsAsync(null, ct).ConfigureAwait(false))
             {
                 catalogMetrics.TryAdd(m.Name, m);
             }
@@ -81,7 +79,7 @@ public static class SemanticMetricDiscoverability
             var candidates = new HashSet<TableIdentifier>();
             foreach (var metric in metrics)
             {
-                if (ModelObjectsOf(metric, models, catalogMetrics, callerTenant) is { Length: > 0 } ids)
+                if (ModelObjectsOf(metric, models, catalogMetrics) is { Length: > 0 } ids)
                 {
                     modelsByMetric.Add((metric, ids));
                     candidates.UnionWith(ids);
@@ -115,8 +113,7 @@ public static class SemanticMetricDiscoverability
     private static TableIdentifier[] ModelObjectsOf(
         DbtMetric metric,
         IReadOnlyList<DbtSemanticModel> models,
-        IReadOnlyDictionary<string, DbtMetric> catalogMetrics,
-        TenantId callerTenant)
+        IReadOnlyDictionary<string, DbtMetric> catalogMetrics)
     {
         try
         {
@@ -124,7 +121,7 @@ public static class SemanticMetricDiscoverability
             var ids = new HashSet<TableIdentifier>();
             foreach (var measure in plan.AllRequiredMeasures.Values)
             {
-                ids.Add(SemanticVirtualTables.IdentifierFor(callerTenant, measure.Model.Name));
+                ids.Add(SemanticVirtualTables.IdentifierFor(measure.Model.Name));
             }
 
             return [.. ids];
@@ -132,19 +129,6 @@ public static class SemanticMetricDiscoverability
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
         {
             return [];
-        }
-    }
-
-    // An invalid tenant claim resolves to the reserved platform tenant, which owns no semantic model (fail closed).
-    private static TenantId SafeTenantId(ClaimsPrincipal principal)
-    {
-        try
-        {
-            return principal.GetTenantId();
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return TenantId.Platform;
         }
     }
 }

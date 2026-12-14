@@ -22,7 +22,6 @@ namespace Autheris.Tests.Unit.Masking;
 /// <summary>WP-X0f: column masks as typed descriptors whose every value is a bound parameter (SEC-ADG-02, INV-4).</summary>
 public sealed class TypedMaskSpecTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly byte[] MasterKey = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
 
     private static SqlDataMaskingProvider Provider(bool preventExposure = false, bool withSecret = true)
@@ -34,7 +33,7 @@ public sealed class TypedMaskSpecTests
     }
 
     private static MaskSpec Spec(MaskingRule? rule, string type = "varchar", DatabaseDialect dialect = DatabaseDialect.PostgreSql, SqlDataMaskingProvider? provider = null) =>
-        (provider ?? Provider()).GetMaskSpec(rule, "col", type, dialect, Tenant);
+        (provider ?? Provider()).GetMaskSpec(rule, "col", type, dialect);
 
     private static object? Value(MaskSpec spec, PolicyParameterExpression? parameter) => spec.Parameters[parameter!.Name].Value;
 
@@ -164,16 +163,6 @@ public sealed class TypedMaskSpecTests
         EveryParameterIsDeclaredMaskValue(spec);
     }
 
-    [Fact]
-    public void Hmac_IsTenantScoped()
-    {
-        var provider = Provider();
-        var a = provider.GetMaskSpec(new MaskingRule { RuleType = "HMAC" }, "col", "varchar", DatabaseDialect.PostgreSql, new TenantId("tenant-a"));
-        var b = provider.GetMaskSpec(new MaskingRule { RuleType = "HMAC" }, "col", "varchar", DatabaseDialect.PostgreSql, new TenantId("tenant-b"));
-
-        Value(a, a.Arguments.HmacKey).ShouldNotBe(Value(b, b.Arguments.HmacKey));
-    }
-
     [Theory]
     [InlineData(true, true, DatabaseDialect.PostgreSql)]
     [InlineData(false, false, DatabaseDialect.PostgreSql)]
@@ -245,7 +234,7 @@ public sealed class TypedMaskSpecTests
         };
         var parameters = new Dictionary<string, object?>();
 
-        var sql = provider.GetMaskExpressionForRule("col", meta, Tenant, parameters, new Dictionary<string, string>(), out _);
+        var sql = provider.GetMaskExpressionForRule("col", meta, parameters, new Dictionary<string, string>(), out _);
 
         sql.ShouldNotContain("#");
         if (ruleType == "PARTIAL_MASK")

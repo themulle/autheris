@@ -17,7 +17,6 @@ using Xunit;
 
 public sealed class GrantExpiryHostedServiceTests
 {
-    private static readonly TenantId Tenant = new("tenant-expiry");
     private static readonly TableIdentifier Table = new("warehouse", "dbo", "customers");
     private static readonly DateTimeOffset BaseTime = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -43,8 +42,8 @@ public sealed class GrantExpiryHostedServiceTests
         store.GetOpenPendingRequestsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
 
         var router = Substitute.For<IConsentWorkflowRouter>();
-        router.ResolveForTableAsync(Tenant, Table, Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, 30, true, WorkflowRouteScopeKind.Tenant));
+        router.ResolveForTableAsync(Table, Arg.Any<CancellationToken>())
+            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, 30, true, WorkflowRouteScopeKind.Global));
 
         var service = new GrantExpiryHostedService(store, router, NullLogger<GrantExpiryHostedService>.Instance, timeProvider: clock);
 
@@ -94,7 +93,6 @@ public sealed class GrantExpiryHostedServiceTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = Table,
-            TenantId = Tenant,
             RequesterSid = new Sid("S-1-5-21-1001"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "S-1-5-21-1001",
@@ -108,7 +106,6 @@ public sealed class GrantExpiryHostedServiceTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = Table,
-            TenantId = Tenant,
             RequesterSid = new Sid("S-1-5-21-1002"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "S-1-5-21-1002",
@@ -125,8 +122,8 @@ public sealed class GrantExpiryHostedServiceTests
         store.ExpirePendingRequestAsync(staleRequest, BaseTime, Arg.Any<CancellationToken>()).Returns(true);
 
         var router = Substitute.For<IConsentWorkflowRouter>();
-        router.ResolveForTableAsync(Tenant, Table, Arg.Any<CancellationToken>())
-            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, RequestTimeoutDays: 14, RequireResolvableApprover: true, MatchedScopeKind: WorkflowRouteScopeKind.Tenant));
+        router.ResolveForTableAsync(Table, Arg.Any<CancellationToken>())
+            .Returns(new ConsentWorkflowRouteResolution(ConsentWorkflowMode.Internal, null, 60, RequestTimeoutDays: 14, RequireResolvableApprover: true, MatchedScopeKind: WorkflowRouteScopeKind.Global));
 
         var service = new GrantExpiryHostedService(store, router, NullLogger<GrantExpiryHostedService>.Instance, timeProvider: clock);
 
@@ -164,7 +161,6 @@ public sealed class GrantExpiryHostedServiceTests
         Id = Guid.NewGuid(),
         TableId = Guid.NewGuid(),
         TableIdentifier = Table,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-1001"),
         CreatedBySid = new Sid("S-1-5-21-2001"),

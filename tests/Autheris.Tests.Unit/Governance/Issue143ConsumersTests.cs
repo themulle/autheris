@@ -61,11 +61,11 @@ public sealed class Issue143ConsumersTests
         var policy = new GovernedRowPolicy(masking, null);
         var raw = new Dictionary<string, object?> { ["id"] = 1, ["grade"] = SentinelOne };
 
-        var restricted = GovernedConnectorReader.ProjectRow(raw, Meta, Resolve(BaseClear(), Restricted), Tenant, policy, alreadyMasked: false);
+        var restricted = GovernedConnectorReader.ProjectRow(raw, Meta, Resolve(BaseClear(), Restricted), policy, alreadyMasked: false);
         restricted["grade"].ShouldBe("MASKED");
         restricted["id"].ShouldBe(1);
 
-        var unrestricted = GovernedConnectorReader.ProjectRow(raw, Meta, Resolve(BaseClear()), Tenant, policy, alreadyMasked: false);
+        var unrestricted = GovernedConnectorReader.ProjectRow(raw, Meta, Resolve(BaseClear()), policy, alreadyMasked: false);
         unrestricted["grade"].ShouldBe(SentinelOne);
     }
 
@@ -108,9 +108,9 @@ public sealed class Issue143ConsumersTests
         tableRepo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta);
         tableRepo.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([Meta]));
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return new EffectiveAccessExplanationService(tableRepo, consentRepo, new ConsentResolutionService(), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
     }
@@ -172,7 +172,7 @@ public sealed class Issue143ConsumersTests
             consentResolution: new ConsentResolutionService(null, resolverPolicy),
             restrictedScopes: analysisPolicy);
         var simulator = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), new Claim("tenant_id", Tenant), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-AUDITOR"), Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Claim()], "MCP"));
         return service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT id, grade FROM sales.public.orders", name: "q")], simulator, Principal());
     }
 
@@ -251,8 +251,7 @@ public sealed class Issue143ConsumersTests
         {
             decision.GetEffectiveColumnAccess("grade", Meta).ShouldBe(ColumnAccessLevel.Mask);                       // SQL / GraphQL / REST / OData / MCP query
             MaskedColumnSet.For(Meta, decision).ShouldContain("grade");                                              // OLAP and SQL federation staging
-            GovernedConnectorReader.ProjectRow(new Dictionary<string, object?> { ["grade"] = "x" }, Meta, decision, Tenant,
-                new GovernedRowPolicy(masking, null), alreadyMasked: false)["grade"].ShouldBe("MASKED");             // export / connectors
+            GovernedConnectorReader.ProjectRow(new Dictionary<string, object?> { ["grade"] = "x" }, Meta, decision,                 new GovernedRowPolicy(masking, null), alreadyMasked: false)["grade"].ShouldBe("MASKED");             // export / connectors
             decision.IsMaskedByScopeRestriction("grade", Meta).ShouldBeTrue();                                       // describe / explain
         }
 
@@ -278,7 +277,7 @@ public sealed class Issue143ConsumersTests
     [Trait("Category", "Security")]
     public void T_GOV143_15_SecurityContextClaims_KeepScp_ForAsyncExport()
     {
-        var context = SecurityPrincipalContext.FromPrincipal(WithScopes(Restricted), new TenantId(Tenant));
+        var context = SecurityPrincipalContext.FromPrincipal(WithScopes(Restricted));
 
         context.Claims.ShouldNotBeNull();
         TokenAccessScope.GetScopeSet(context.Claims).ShouldContain(Restricted);

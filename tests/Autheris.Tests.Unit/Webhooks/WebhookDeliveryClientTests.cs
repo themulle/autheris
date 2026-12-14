@@ -44,12 +44,10 @@ public sealed class WebhookDeliveryClientTests
         }
     }
 
-    private static WebhookOutboxMessage Message(string eventId = "evt-1", string? tenant = "tenant-A") => new(
+    private static WebhookOutboxMessage Message(string eventId = "evt-1") => new(
         Id: "row-1",
         Source: WebhookSubscriptionSource.Configured,
         SubscriptionId: "sub-1",
-        OwnerTenantId: tenant,
-        EventTenantId: tenant,
         EventId: eventId,
         EventType: "autheris.cdc.insert",
         EventSource: "/autheris/cdc/t",
@@ -235,7 +233,7 @@ public sealed class WebhookDeliveryClientTests
         req.Headers.GetValues("ce-id").Single().ShouldBe("evt-1");
         req.Headers.GetValues("ce-type").Single().ShouldBe("autheris.cdc.insert");
         req.Headers.GetValues("ce-source").Single().ShouldBe("/autheris/cdc/t");
-        req.Headers.GetValues("ce-tenantid").Single().ShouldBe("tenant-A");
+        req.Headers.Contains("ce-tenantid").ShouldBeFalse();
         req.Headers.GetValues("ce-time").Single().ShouldBe(Message().EventTime.ToString("O"));
         req.Content!.Headers.ContentType!.MediaType.ShouldBe("application/cloudevents+json");
         body.ShouldBe("{\"id\":1}");

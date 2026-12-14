@@ -30,7 +30,6 @@ using Xunit;
 /// <summary>Async jobs pay the client SQL cost at submit with the submitting identity; a refused job never exists (#1556 A1).</summary>
 public sealed class AsyncJobCostMeteringTests : IDisposable
 {
-    private static readonly TenantId Tenant = new("t");
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "autheris-job-cost-" + Guid.NewGuid().ToString("N"));
     private readonly InMemoryAuditLogRepository _audit = new();
@@ -44,11 +43,11 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
     private IOptions<GatewayOptions> Opts(int maxQueued = 10) => Options.Create(new GatewayOptions
     {
         WebSql = new WebSqlOptions { Cost = new WebSqlCostOptions { MaxStatementCost = 2000 } },
-        AsyncJobs = new AsyncJobOptions { MaxQueuedJobsPerTenant = maxQueued, MaxTimeoutSeconds = 60, DefaultTimeoutSeconds = 20, ScratchDirectory = _dir }
+        AsyncJobs = new AsyncJobOptions { MaxQueuedJobs = maxQueued, MaxTimeoutSeconds = 60, DefaultTimeoutSeconds = 20, ScratchDirectory = _dir }
     });
 
     private static ClaimsPrincipal User() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.NameIdentifier, "alice"), new Claim("sub", "alice"), new Claim("tenant_id", "t")], "Test"));
+        [new Claim(ClaimTypes.NameIdentifier, "alice"), new Claim("sub", "alice")], "Test"));
 
     private AsyncQueryJobManager Manager(IOptions<GatewayOptions>? options = null) =>
         new(_audit, options: options ?? Opts(), costQuota: _quota, sqlEngine: new FastSqlEngine());
@@ -60,7 +59,7 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
         _quota.Outcome = _ => FakeQueryCostQuota.Admission(QueryCostOutcome.QuotaExhausted, retryAfter: 12);
         var manager = Manager();
 
-        var ex = await Should.ThrowAsync<SqlQuotaExhaustedException>(() => manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User(), Tenant));
+        var ex = await Should.ThrowAsync<SqlQuotaExhaustedException>(() => manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User()));
 
         ex.RetryAfterSeconds.ShouldBe(12);
         manager.Reader.TryRead(out _).ShouldBeFalse();
@@ -77,7 +76,7 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
         _quota.Outcome = _ => FakeQueryCostQuota.Admission(QueryCostOutcome.OverCost);
         var manager = Manager();
 
-        await Should.ThrowAsync<SqlCostExceededException>(() => manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User(), Tenant));
+        await Should.ThrowAsync<SqlCostExceededException>(() => manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User()));
 
         manager.Reader.TryRead(out _).ShouldBeFalse();
     }
@@ -88,7 +87,7 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
     {
         var manager = Manager();
 
-        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User(), Tenant);
+        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
 
         manager.Reader.TryRead(out var item).ShouldBeTrue();
         item!.Admission.ShouldNotBeNull();
@@ -102,8 +101,8 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
     {
         var manager = Manager(Opts(maxQueued: 1));
 
-        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User(), Tenant);
-        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() => manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), User(), Tenant));
+        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
+        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() => manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), User()));
 
         manager.Reader.TryRead(out var queued).ShouldBeTrue();
         var settle = _quota.Settles.ShouldHaveSingleItem();
@@ -119,19 +118,19 @@ public sealed class AsyncJobCostMeteringTests : IDisposable
         var options = Opts();
         var manager = Manager(options);
         var rows = Enumerable.Range(0, 3).Select(i => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["id"] = i }).ToList();
-        var sql = new StubGovernedSqlExecutionService { OnBuffered = (_, _, _, _) => Task.FromResult(new GovernedSqlResult("s", ["id"], rows, rows.Count, 1)) };
+        var sql = new StubGovernedSqlExecutionService { OnBuffered = (_, _, _) => Task.FromResult(new GovernedSqlResult("s", ["id"], rows, rows.Count, 1)) };
         var services = new ServiceCollection();
         services.AddScoped<IGovernedSqlExecutionService>(_ => sql);
         var worker = new AsyncQueryJobBackgroundWorker(
             manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit,
             NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options, costQuota: _quota);
 
-        var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM t"), User(), Tenant);
+        var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT id FROM t"), User());
         await worker.StartAsync(CancellationToken.None);
         await WaitHelper.WaitUntil(() => !_quota.Settles.IsEmpty, TimeSpan.FromSeconds(10));
         await worker.StopAsync(CancellationToken.None);
 
-        (await manager.GetJobAsync(job.JobId, Tenant, "alice"))!.State.ShouldBe(AsyncJobState.Completed);
+        (await manager.GetJobAsync(job.JobId, "alice"))!.State.ShouldBe(AsyncJobState.Completed);
         var settle = _quota.Settles.ShouldHaveSingleItem();
         settle.Admission.ReservedCost.ShouldBe(400);
         settle.ActualCost.ShouldBeInRange(1, 399);

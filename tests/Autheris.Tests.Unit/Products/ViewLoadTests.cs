@@ -143,7 +143,7 @@ public sealed class ViewLoadTests
 
         // a stored definition that does not match its recorded hash is never run either
         await _h.Store.ReplaceProductAsync(product with { Definition = "SELECT secret FROM crm.public.customers" }, product.Version, null);
-        var tampered = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var tampered = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         (await Should.ThrowAsync<ProductLoadException>(() => Service().LoadAsync(tampered))).Code.ShouldBe(ProductErrorCodes.DefinitionChanged);
         _runner.Calls.ShouldBe(0);
     }
@@ -158,13 +158,13 @@ public sealed class ViewLoadTests
 
         _time.Advance(TimeSpan.FromHours(1));
         _runner.Failure = _ => new InvalidOperationException("source down");
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         var ex = await Should.ThrowAsync<ProductLoadException>(() => Service().LoadAsync(current));
 
         ex.Code.ShouldBe(ProductErrorCodes.LoadFailed);
         _catalog.TryGet(key, out var after).ShouldBeTrue();
         after.ShouldBe(before, "the previous result stays active");
-        (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Stale);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Stale);
         _h.Audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductLoadFailed);
     }
 
@@ -472,12 +472,6 @@ public sealed class ViewLoadTests
     }
 
     [Fact]
-    public void The_cache_key_is_tenant_scoped()
-    {
-        ProductSource.CacheKey(new TenantId("tenant-a"), "sales", "v").ShouldNotBe(ProductSource.CacheKey(new TenantId("tenant-b"), "sales", "v"));
-    }
-
-    [Fact]
     public async Task A_procedure_or_retired_product_is_never_loaded()
     {
         var product = await CreateAsync();
@@ -494,14 +488,14 @@ public sealed class ViewLoadTests
         var baseObjects = new SwitchableBaseObjects();
         var service = new ProductLoadService(_h.Store, _runner, _store, _catalog, _cluster, _h.Audit, _time, baseObjects: baseObjects);
         await service.LoadAsync(product);
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         (await service.GetResultAsync(current)).Stale.ShouldBeFalse("a fresh result of active base objects is served");
 
         baseObjects.Active = false;
         var ex = await Should.ThrowAsync<ProductLoadException>(() => service.GetResultAsync(current));
 
         ex.Code.ShouldBe(ProductErrorCodes.BaseObjectInactive);
-        (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Invalid);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Invalid);
     }
 
     private sealed class ContendedClusterStateProvider(TimeProvider time) : InMemoryClusterStateProvider(time), IDistributedClusterStateProvider

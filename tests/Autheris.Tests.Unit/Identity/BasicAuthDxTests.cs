@@ -23,7 +23,7 @@ public sealed class BasicAuthDxTests
 {
     private static ClaimsPrincipal SessionPrincipal(string jti = "abc123")
     {
-        var user = new BasicAuthUserConfig { Username = "alice", Password = "dev", TenantId = "tenant-a", Roles = ["Analyst"] };
+        var user = new BasicAuthUserConfig { Username = "alice", Password = "dev", Roles = ["Analyst"] };
         return BasicAuthSession.CreateSessionPrincipal(user, jti, DateTimeOffset.UtcNow.AddMinutes(-5));
     }
 
@@ -54,7 +54,7 @@ public sealed class BasicAuthDxTests
         var json = await ExecuteAsync(AuthEndpoints.GetSession(context), context);
 
         json.GetProperty("user").GetString().ShouldBe("alice");
-        json.GetProperty("tenant").GetString().ShouldBe("tenant-a");
+        json.TryGetProperty("tenant", out _).ShouldBeFalse();
         json.GetProperty("authMethod").GetString().ShouldBe(BasicAuthSession.AuthMethodSession);
         json.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ShouldContain("Analyst");
         json.GetProperty("session").GetProperty("id").GetString().ShouldBe("abc123");

@@ -220,7 +220,7 @@ public class Issue113AccessRequestsSecurityTests
 
         var submission = new ConsentRequestSubmission(
             "finance", "dbo", "orders", "Valid justification", 30, null,
-            new Sid("S-1-5-MACHINE"), principal, Autheris.Tests.Common.TestTenants.Default);
+            new Sid("S-1-5-MACHINE"), principal);
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => service.SubmitAsync(submission));
         ex.Code.ShouldBe("FORBIDDEN");

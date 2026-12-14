@@ -62,8 +62,8 @@ public sealed partial class OlapStagingService(
     // Issue #447 no gate means deny, never pass-through.
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate = transportGate ?? Autheris.Application.DataSources.TransportGateFallback.Current;
 
-    // Throttle for capacity-refusal audit records: one per tenant per minute (a refusal flood must not flood the audit store).
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> LastCapacityAudit = new(StringComparer.OrdinalIgnoreCase);
+    // Throttle for capacity-refusal audit records: one per minute (a refusal flood must not flood the audit store); 0 = none yet.
+    private static readonly System.Runtime.CompilerServices.StrongBox<long> LastCapacityAudit = new();
 
     // Same token guards as the SQL federation path; comments, escape strings and non-ASCII identifiers are not accepted.
     private static readonly SqlTokenSecurityOptions AnalysisTokenOptions = new()
@@ -93,10 +93,6 @@ public sealed partial class OlapStagingService(
         ArgumentNullException.ThrowIfNull(command);
 
         var options = gatewayOptions.Value.DuckDbOlap ?? new DuckDbOlapOptions();
-        if (caller.ResolvedTenant is not { } resolvedTenant || string.IsNullOrWhiteSpace(resolvedTenant.Value))
-        {
-            return new OlapStagingOutcome(403, "Forbidden: Missing tenant identity.");
-        }
 
         // The per-scope limits (concurrency, duration, result rows) bound the whole request like every other read path.
         try
@@ -230,7 +226,6 @@ public sealed partial class OlapStagingService(
         CancellationToken token,
         CancellationToken ct)
     {
-        var tenantId = caller.TenantId;
         var actorSid = caller.UserSid;
         var crossOptions = gatewayOptions.Value.WebSql?.CrossSource ?? new CrossSourceOptions();
 
@@ -245,7 +240,6 @@ public sealed partial class OlapStagingService(
             {
                 await auditWriter.RecordRequiredAsync(new AuditLogEntry
                 {
-                    TenantId = tenantId,
                     EventType = eventType,
                     ActorSid = actorSid,
                     TargetTable = targetTable,
@@ -271,7 +265,6 @@ public sealed partial class OlapStagingService(
         {
             await TryAuditAsync("OLAP_DENIED", targetTable, "DENY", new
             {
-                tenant = tenantId.Value,
                 sid = actorSid.Value,
                 reason,
                 code,
@@ -284,30 +277,14 @@ public sealed partial class OlapStagingService(
             return new OlapStagingOutcome(status, message, isDev ? detail : null, ErrorCode: code);
         }
 
-        // A refusal because of the concurrency cap is audited at most once per tenant and minute.
+        // A refusal because of the concurrency cap is audited at most once per minute.
         async Task<OlapStagingOutcome> CapacityRefusalAsync(bool crossSourceRequest, int tableCount, string target)
         {
             logger.LogWarning("OLAP request refused: concurrency limit reached.");
             long now = Environment.TickCount64;
-            if (LastCapacityAudit.Count > 1000)
-            {
-                LastCapacityAudit.Clear();
-            }
-
-            bool audit = false;
-            LastCapacityAudit.AddOrUpdate(
-                tenantId.Value,
-                _ => { audit = true; return now; },
-                (_, last) =>
-                {
-                    if (now - last >= 60_000)
-                    {
-                        audit = true;
-                        return now;
-                    }
-
-                    return last;
-                });
+            long last = Interlocked.Read(ref LastCapacityAudit.Value);
+            bool audit = (last == 0 || now - last >= 60_000) &&
+                         Interlocked.CompareExchange(ref LastCapacityAudit.Value, now, last) == last;
             if (audit)
             {
                 return await DenyAsync(
@@ -362,7 +339,7 @@ public sealed partial class OlapStagingService(
                 foreach (var rawName in requested)
                 {
                     var (table, denial) = await ResolveAsync(
-                        user, tenantId, rawName, isDev, bareCache, token).ConfigureAwait(false);
+                        user, rawName, isDev, bareCache, token).ConfigureAwait(false);
 
                     if (denial != null)
                     {
@@ -404,7 +381,6 @@ public sealed partial class OlapStagingService(
                         new Autheris.Application.Security.HitLStepUpRequest(
                             Surface: "http:olap",
                             Principal: user,
-                            TenantId: tenantId.Value,
                             RequesterSid: actorSid.Value,
                             Tables: targets,
                             CanonicalPayload: BuildOlapStepUpPayload(command)),
@@ -444,7 +420,7 @@ public sealed partial class OlapStagingService(
                     return costRefusal;
                 }
 
-                lease = await requestLimiter.TryAcquireAsync(tenantId.Value, token).ConfigureAwait(false);
+                lease = await requestLimiter.TryAcquireAsync(token).ConfigureAwait(false);
                 if (lease == null)
                 {
                     return await CapacityRefusalAsync(crossSource, distinct.Count, targetList).ConfigureAwait(false);
@@ -462,7 +438,6 @@ public sealed partial class OlapStagingService(
                     var meta = table.Meta;
                     var session = new ConnectorSessionContext(
                         Principal: user,
-                        Tenant: tenantId,
                         AccessDecision: table.Decision,
                         ProjectedColumns: meta.Columns.Select(c => c.ColumnName).ToList(),
                         Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
@@ -510,7 +485,6 @@ public sealed partial class OlapStagingService(
 
                     if (!await TryAuditAsync("OLAP_TABLE_STAGED", meta.Identifier.ToQualifiedName(), "ALLOW", new
                     {
-                        tenant = tenantId.Value,
                         sid = actorSid.Value,
                         table = meta.Identifier.ToQualifiedName(),
                         rowCount = maskedRows.Count,
@@ -540,7 +514,7 @@ public sealed partial class OlapStagingService(
                 return await ExecuteQueryAsync(
                     new QueryContext(
                         command, cost.EffectiveLimit, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, sourceLabels,
-                        sqlHash, sqlLength, traceId, tenantId.Value, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
+                        sqlHash, sqlLength, traceId, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
                     token).ConfigureAwait(false);
             }
 
@@ -550,7 +524,7 @@ public sealed partial class OlapStagingService(
                 return noTableCostRefusal;
             }
 
-            lease = await requestLimiter.TryAcquireAsync(tenantId.Value, token).ConfigureAwait(false);
+            lease = await requestLimiter.TryAcquireAsync(token).ConfigureAwait(false);
             if (lease == null)
             {
                 return await CapacityRefusalAsync(false, 0, string.Empty).ConfigureAwait(false);
@@ -561,7 +535,7 @@ public sealed partial class OlapStagingService(
             return await ExecuteQueryAsync(
                 new QueryContext(
                     command, cost.EffectiveLimit, sources, crossSource, crossOptions.AllowNonEquiJoins, stagedCounts, totalStagedBytes, [],
-                    sqlHash, sqlLength, traceId, tenantId.Value, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
+                    sqlHash, sqlLength, traceId, actorSid.Value, isDev, TryAuditAsync, AuditFailure),
                 token).ConfigureAwait(false);
         }
         finally
@@ -583,7 +557,6 @@ public sealed partial class OlapStagingService(
         string SqlHash,
         int SqlLength,
         string TraceId,
-        string Tenant,
         string Sid,
         bool IsDev,
         Func<string, string, string, object, Task<bool>> TryAudit,
@@ -600,7 +573,6 @@ public sealed partial class OlapStagingService(
         var sqlHash = ctx.SqlHash;
         var sqlLength = ctx.SqlLength;
         var traceId = ctx.TraceId;
-        var tenant = ctx.Tenant;
         var sid = ctx.Sid;
         var isDev = ctx.IsDev;
         var tryAudit = ctx.TryAudit;
@@ -613,7 +585,6 @@ public sealed partial class OlapStagingService(
 
             if (!await tryAudit("OLAP_QUERY", string.Join(",", stagedCounts.Keys), "ALLOW", new
             {
-                tenant,
                 sid,
                 tables = stagedCounts,
                 stagedRowCount = stagedCounts.Values.Sum(),
@@ -670,7 +641,6 @@ public sealed partial class OlapStagingService(
 
         object FailureDetails(string reason) => new
         {
-            tenant,
             sid,
             reason,
             tables = stagedCounts,
@@ -754,7 +724,6 @@ public sealed partial class OlapStagingService(
 
     private async Task<(ResolvedTable? Table, Denial? Denial)> ResolveAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         string rawTableName,
         bool isDev,
         Dictionary<string, TableMetadata?> bareCache,
@@ -780,22 +749,21 @@ public sealed partial class OlapStagingService(
                 isDev ? $"Table '{rawTableName}' not found in metadata catalog." : $"Access denied to table '{rawTableName}'.")));
         }
 
-        // SR-H-06: tenant/global data-source allowlists apply before any access decision or read.
+        // SR-H-06: the data-source allowlist applies before any access decision or read.
         try
         {
             DataSourceAllowlistGuard.EnsureAllowed(
-                gatewayOptions.Value, tenantId,
-                meta.Identifier.Domain);
+                gatewayOptions.Value, meta.Identifier.Domain);
         }
         catch (WebSqlPolicyException)
         {
-            logger.LogWarning("OLAP request denied: data source of table {Table} is not allowed for the tenant.", meta.Identifier);
+            logger.LogWarning("OLAP request denied: data source of table {Table} is not allowed.", meta.Identifier);
             return (null, new Denial(new OlapStagingOutcome(403, $"Access denied to table '{rawTableName}'.")));
         }
 
         // 05 / RR-L3-04 / Architecture 1: one access decision (consents, RLS)
         // without leaking internal policy details.
-        var decision = await accessResolver.ResolveAccessAsync(user, meta.Identifier, meta, tenantId, ct).ConfigureAwait(false);
+        var decision = await accessResolver.ResolveAccessAsync(user, meta.Identifier, meta, ct).ConfigureAwait(false);
         if (!decision.IsAllowed)
         {
             logger.LogWarning("ABAC access denied for table {Table}: {Reasons}", meta.Identifier, string.Join("; ", decision.DeniedReasons));
@@ -804,14 +772,14 @@ public sealed partial class OlapStagingService(
                 isDev ? $"Access denied to table '{meta.Identifier}': {string.Join("; ", decision.DeniedReasons)}" : $"Access denied to table '{rawTableName}'.")));
         }
 
-        // Issue #447 C5: after the tenant allowlist and the access decision, before any source is touched.
+        // Issue #447 C5: after the data-source allowlist and the access decision, before any source is touched.
         await _transportGate.EnsureCatalogSourceAsync(DataSourceAllowlistGuard.LogicalDataSource(meta), ct).ConfigureAwait(false);
 
         // MISC-03: the rule that GraphQL/WebSQL/streams enforce also holds for OLAP staging. The client SQL runs after staging, so it never
-        // counts; only the tenant column, the typed row policy and whole identifiers of the decision's row filter do.
+        // counts; only the typed row policy and whole identifiers of the decision's row filter do.
         try
         {
-            Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(meta, decision, clientConstrainedColumns: null, tenantColumnCounts: true);
+            Autheris.Application.DataSources.Services.RequiredFilterColumnRule.Enforce(meta, decision, clientConstrainedColumns: null);
         }
         catch (TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException ex)
         {

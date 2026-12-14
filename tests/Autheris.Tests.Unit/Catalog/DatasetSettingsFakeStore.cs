@@ -30,8 +30,6 @@ internal sealed class DatasetSettingsFakeStore
         set => State = State with { Catalog = value };
     }
 
-    public string? OwnerTenantId { get; set; }
-
     public string? DocumentationSource { get; set; }
 
     /// <summary>Columns known to the table; null skips the column check.</summary>
@@ -84,7 +82,6 @@ internal sealed class DatasetSettingsFakeStore
     private TableMetadata Target() => new()
     {
         Identifier = _table,
-        OwnerTenantId = OwnerTenantId,
         Table = new Table
         {
             SourceName = _table.Domain,

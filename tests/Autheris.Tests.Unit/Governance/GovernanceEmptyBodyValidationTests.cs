@@ -1,7 +1,6 @@
 #pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
 namespace Autheris.Tests.Unit.Governance;
 
-using Autheris.Domain.Security;
 using System;
 using System.IO;
 using System.Linq;
@@ -26,15 +25,9 @@ public sealed class GovernanceEmptyBodyValidationTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
-    private static DefaultHttpContext CreateContext(params string[] roles) => CreateContext(includeTenant: true, roles);
-
-    private static DefaultHttpContext CreateContext(bool includeTenant, params string[] roles)
+    private static DefaultHttpContext CreateContext(params string[] roles)
     {
         var claims = roles.Select(r => new Claim(ClaimTypes.Role, r)).ToList();
-        if (includeTenant)
-        {
-            claims.Add(new Claim("tenant_id", "tenant-a"));
-        }
         var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
         var context = new DefaultHttpContext
         {
@@ -42,10 +35,6 @@ public sealed class GovernanceEmptyBodyValidationTests
             User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test", ClaimTypes.Name, ClaimTypes.Role))
         };
         context.Response.Body = new MemoryStream();
-        if (includeTenant)
-        {
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
-        }
         return context;
     }
 
@@ -74,7 +63,7 @@ public sealed class GovernanceEmptyBodyValidationTests
     public async Task RegisterRule_EmptyOrIncompleteBody_Returns400(string json)
     {
         var service = Substitute.For<ISchemaSunsettingService>();
-        var context = CreateContext(includeTenant: false, "ClusterAdmin");
+        var context = CreateContext("GatewayAdmin");
 
         var result = await GovernanceEndpoints.RegisterSunsettingRuleAsync(Bind<FieldSunsettingRule>(json), service, context);
 
@@ -97,7 +86,7 @@ public sealed class GovernanceEmptyBodyValidationTests
     public async Task RegisterRule_ValidBody_Returns201()
     {
         var service = Substitute.For<ISchemaSunsettingService>();
-        var context = CreateContext(includeTenant: false, "ClusterAdmin");
+        var context = CreateContext("GatewayAdmin");
         var rule = new FieldSunsettingRule(Guid.NewGuid(), "src.public.t", "f", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(30));
 
         var result = await GovernanceEndpoints.RegisterSunsettingRuleAsync(rule, service, context);

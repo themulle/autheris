@@ -18,7 +18,7 @@ public sealed class SystemMetricsOptions
     public bool ExposeRestEndpoints { get; init; } = true;
 
     /// <summary>
-    /// Roles that may read the system metrics endpoints. When not configured: GovernanceAdmin and ClusterAdmin.
+    /// Roles that may read the system metrics endpoints. When not configured: GovernanceAdmin and GatewayAdmin.
     /// A configured list replaces that default entirely. Nullable on purpose: the configuration binder
     /// appends to pre-filled lists, so a non-empty default could not be narrowed. A configured empty JSON array
     /// aborts the start (it would silently apply the default); to switch the endpoints off set <see cref="Enabled"/>
@@ -27,7 +27,7 @@ public sealed class SystemMetricsOptions
     /// </summary>
     public List<string>? AllowedRoles { get; init; }
 
-    private static readonly string[] DefaultAllowedRoles = ["GovernanceAdmin", "ClusterAdmin"];
+    private static readonly string[] DefaultAllowedRoles = ["GovernanceAdmin", "GatewayAdmin"];
 
     /// <summary>Configured <see cref="AllowedRoles"/> or the default list.</summary>
     public IReadOnlyList<string> GetEffectiveAllowedRoles() => AllowedRoles ?? (IReadOnlyList<string>)DefaultAllowedRoles;

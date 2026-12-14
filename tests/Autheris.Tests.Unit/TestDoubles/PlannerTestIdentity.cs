@@ -7,6 +7,4 @@ using Autheris.Domain.Common;
 internal static class PlannerTestIdentity
 {
     public static ClaimsPrincipal User { get; } = new(new ClaimsIdentity("test"));
-
-    public static TenantId Tenant { get; } = new("tenant-planner-test");
 }

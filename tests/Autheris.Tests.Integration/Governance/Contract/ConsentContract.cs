@@ -66,13 +66,12 @@ public abstract class ConsentContract : GovernanceContractBase
 
         var saved = await Store.TableMetadata.UpsertTableMetadataAsync(table);
         // The owner group of the table's container is the only owner authority (#1009, D13).
-        await OpenDomainSeeder.AssignToOpenDomainAsync(Store.Services, Store.TenantA, id, Owner1Sid);
+        await OpenDomainSeeder.AssignToOpenDomainAsync(Store.Services, id, Owner1Sid);
         return saved;
     }
 
     private Consent NewConsent(
         TableIdentifier table,
-        TenantId tenant,
         Sid? granteeSid = null,
         GranteeType granteeType = GranteeType.User,
         DateTimeOffset? validFrom = null,
@@ -89,7 +88,6 @@ public abstract class ConsentContract : GovernanceContractBase
             ValidFrom = validFrom ?? DateTimeOffset.UtcNow.AddMinutes(-10),
             ValidTo = validTo ?? DateTimeOffset.UtcNow.AddDays(10),
             IsRevoked = false,
-            TenantId = tenant,
             RowFilters =
             [
                 new ConsentRowFilter
@@ -115,18 +113,18 @@ public abstract class ConsentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task CrossTenant_GranteeRef_StillIsolated()
+    public async Task GranteeRef_DoesNotWidenTableOrPrincipalScoping()
     {
-        // SEC-1627-9: reshaping the grantee into granteeRef {type, id} must not widen tenant or principal scoping.
+        // SEC-1627-9: reshaping the grantee into granteeRef {type, id} must not widen table or principal scoping.
         if (!Store.IsAvailable) return;
 
         var tableA = await SeedTableAsync("grantee_ref_a");
         var tableB = await SeedTableAsync("grantee_ref_b");
         var groupSid = new Sid("S-1-5-21-900-777");
-        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(tableA.Identifier, Store.TenantA, groupSid, GranteeType.Group));
-        var consentB = await Store.Consents.CreateConsentAsync(NewConsent(tableB.Identifier, Store.TenantB, groupSid, GranteeType.Group));
+        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(tableA.Identifier, groupSid, GranteeType.Group));
+        var consentB = await Store.Consents.CreateConsentAsync(NewConsent(tableB.Identifier, groupSid, GranteeType.Group));
 
-        var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Store.TenantA));
+        var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Table: tableA.Identifier));
         var dtosA = pageA.Items.Select(Autheris.Api.Endpoints.ConsentApiEndpoints.ToGrantDto).ToList();
 
         dtosA.Select(d => d.Id).Should().Contain(consentA.Id).And.NotContain(consentB.Id);
@@ -135,42 +133,39 @@ public abstract class ConsentContract : GovernanceContractBase
         dto.GranteeRef.Id.Should().Be(groupSid.Value);
         dto.ObjectId.Should().Be(tableA.Identifier.ToString());
 
-        var otherPrincipal = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableA.Identifier, DateTimeOffset.UtcNow, Store.TenantA);
+        var otherPrincipal = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableA.Identifier, DateTimeOffset.UtcNow);
         otherPrincipal.Select(c => c.Id).Should().NotContain(consentA.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: table-scoped reads return only the consents of the addressed table.
         if (!Store.IsAvailable) return;
 
-        var tableA = await SeedTableAsync("tenant_a_tbl");
-        var tableB = await SeedTableAsync("tenant_b_tbl");
+        var tableA = await SeedTableAsync("scoped_a_tbl");
+        var tableB = await SeedTableAsync("scoped_b_tbl");
+        var tableC = await SeedTableAsync("scoped_c_tbl");
         var now = DateTimeOffset.UtcNow;
 
-        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(tableA.Identifier, Store.TenantA, GranteeSid));
-        var consentB = await Store.Consents.CreateConsentAsync(NewConsent(tableB.Identifier, Store.TenantB, GranteeSid));
+        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(tableA.Identifier, GranteeSid));
+        var consentB = await Store.Consents.CreateConsentAsync(NewConsent(tableB.Identifier, GranteeSid));
 
-        var bySubjectA = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableA.Identifier, now, Store.TenantA);
-        bySubjectA.Where(c => c.GranteeType == GranteeType.User).Select(c => c.Id).Should().ContainSingle().Which.Should().Be(consentA.Id);
+        var bySubjectA = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableA.Identifier, now);
         bySubjectA.Select(c => c.Id).Should().BeEquivalentTo([consentA.Id]);
 
-        var crossTableRead = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableB.Identifier, now, Store.TenantA);
-        crossTableRead.Should().BeEmpty();
+        var unconsentedTableRead = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], tableC.Identifier, now);
+        unconsentedTableRead.Should().BeEmpty();
 
-        var allForTenantA = await Store.Consents.GetAllActiveConsentsForSubjectsAsync([GranteeSid], null, now, Store.TenantA);
-        allForTenantA.Where(c => c.TableIdentifier.Equals(tableA.Identifier)).Select(c => c.Id).Should().BeEquivalentTo([consentA.Id]);
-        allForTenantA.Select(c => c.Id).Should().NotContain(consentB.Id);
+        var allActive = await Store.Consents.GetAllActiveConsentsForSubjectsAsync([GranteeSid], null, now);
+        allActive.Select(c => c.Id).Should().Contain(consentA.Id).And.Contain(consentB.Id);
 
-        var tablesForTenantA = await Store.Consents.GetTablesWithConsentsForTenantAsync(Store.TenantA);
-        tablesForTenantA.Should().Contain(tableA.Identifier).And.NotContain(tableB.Identifier);
-
-        var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Store.TenantA));
-        pageA.Items.Should().OnlyContain(c => c.TenantId == Store.TenantA);
+        var pageA = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Table: tableA.Identifier));
+        pageA.Items.Select(c => c.Id).Should().BeEquivalentTo([consentA.Id]);
 
         var extSysId = Guid.NewGuid();
-        var sharedRef = "EXT-" + Guid.NewGuid().ToString("N")[..8];
+        var externalRef = "EXT-" + Guid.NewGuid().ToString("N")[..8];
         var reqA = await Store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
         {
             Id = Guid.NewGuid(),
@@ -178,41 +173,28 @@ public abstract class ConsentContract : GovernanceContractBase
             RequesterSid = RequesterSid,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = GranteeSid.Value,
-            BusinessJustification = "Tenant A request",
+            BusinessJustification = "External request",
             RequestedValidTo = now.AddDays(5),
             WorkflowMode = ConsentWorkflowMode.External,
             ExternalSystemId = extSysId,
-            ExternalReference = sharedRef,
-            TenantId = Store.TenantA
-        });
-        _ = await Store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
-        {
-            Id = Guid.NewGuid(),
-            TableIdentifier = tableB.Identifier,
-            RequesterSid = RequesterSid,
-            RequestedGranteeType = GranteeType.User,
-            RequestedGranteeRef = GranteeSid.Value,
-            BusinessJustification = "Tenant B request",
-            RequestedValidTo = now.AddDays(5),
-            WorkflowMode = ConsentWorkflowMode.External,
-            ExternalSystemId = extSysId,
-            ExternalReference = sharedRef,
-            TenantId = Store.TenantB
+            ExternalReference = externalRef
         });
 
-        var lookedUpA = await Store.ConsentApprovals.GetConsentRequestByExternalReferenceAsync(extSysId, sharedRef, Store.TenantA);
+        var lookedUpA = await Store.ConsentApprovals.GetConsentRequestByExternalReferenceAsync(extSysId, externalRef);
         lookedUpA.Should().NotBeNull();
         lookedUpA!.Id.Should().Be(reqA.Id);
+        (await Store.ConsentApprovals.GetConsentRequestByExternalReferenceAsync(extSysId, externalRef + "-other")).Should().BeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: a description update addressing another consent id leaves the stored consent untouched.
         if (!Store.IsAvailable) return;
 
         var table = await SeedTableAsync("write_iso");
-        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, GranteeSid));
+        var consentA = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, GranteeSid));
 
         var audit = new AuditLogEntry
         {
@@ -221,14 +203,12 @@ public abstract class ConsentContract : GovernanceContractBase
             EventType = "ConsentDescriptionUpdated",
             ActorSid = Owner1Sid,
             TargetTable = table.Identifier.ToString(),
-            Decision = "ALLOW",
-            TenantId = Store.TenantB
+            Decision = "ALLOW"
         };
 
         var updated = await Store.ConsentDescriptions.UpdateConsentDescriptionWithAuditAsync(
-            consentA.Id,
-            Store.TenantB,
-            "Cross-tenant hijack attempt",
+            Guid.NewGuid(),
+            "Hijack attempt on an unknown id",
             audit);
         updated.Should().BeFalse();
 
@@ -239,39 +219,16 @@ public abstract class ConsentContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; a missing consent or request is refused instead.
         if (!Store.IsAvailable) return;
 
-        var table = await SeedTableAsync("bad_tenant");
-
-        var pageAct = () => Store.Consents.GetConsentPageAsync(new ConsentPageQuery(default));
-        await pageAct.Should().ThrowAsync<ArgumentException>();
-
-        var createConsentAct = () => Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, default));
+        var createConsentAct = () => Store.Consents.CreateConsentAsync(null!);
         await createConsentAct.Should().ThrowAsync<ArgumentException>();
 
-        var createReqAct = () => Store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
-        {
-            Id = Guid.NewGuid(),
-            TableIdentifier = table.Identifier,
-            RequesterSid = RequesterSid,
-            RequestedGranteeType = GranteeType.User,
-            RequestedGranteeRef = GranteeSid.Value,
-            BusinessJustification = "Missing tenant",
-            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = default
-        });
+        var createReqAct = () => Store.ConsentApprovals.CreateConsentRequestAsync(null!);
         await createReqAct.Should().ThrowAsync<ArgumentException>();
-
-        var validConsent = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA));
-        await Store.ExecuteNonQueryAsync(
-            "UPDATE CONSENTS SET tenant_id = @bad WHERE id = @id",
-            ("@bad", "_reserved_corrupt"),
-            ("@id", validConsent.Id.ToString()));
-
-        var readCorruptAct = () => Store.Consents.GetConsentByIdAsync(validConsent.Id);
-        await readCorruptAct.Should().ThrowAsync<StoredTenantIntegrityException>();
     }
 
     [RequiresContainerRuntimeFact]
@@ -280,7 +237,7 @@ public abstract class ConsentContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var table = await SeedTableAsync("upsert_idem");
-        var consent = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA));
+        var consent = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier));
 
         for (int i = 0; i < 2; i++)
         {
@@ -291,13 +248,11 @@ public abstract class ConsentContract : GovernanceContractBase
                 EventType = "ConsentDescriptionUpdated",
                 ActorSid = Owner1Sid,
                 TargetTable = table.Identifier.ToString(),
-                Decision = "ALLOW",
-                TenantId = Store.TenantA
+                Decision = "ALLOW"
             };
 
             var ok = await Store.ConsentDescriptions.UpdateConsentDescriptionWithAuditAsync(
                 consent.Id,
-                Store.TenantA,
                 "Idempotent description",
                 audit);
             ok.Should().BeTrue();
@@ -323,8 +278,7 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = GranteeSid.Value,
             BusinessJustification = "Need high sensitivity access",
-            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Store.TenantA
+            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5)
         });
 
         // The request id is the primary key: storing the same request twice is refused and leaves the first one intact.
@@ -343,19 +297,20 @@ public abstract class ConsentContract : GovernanceContractBase
         for (int i = 0; i < 5; i++)
         {
             var created = await Store.Consents.CreateConsentAsync(
-                NewConsent(table.Identifier, Store.TenantA, new Sid($"S-1-5-21-900-10{i}")));
+                NewConsent(table.Identifier, new Sid($"S-1-5-21-900-10{i}")));
             expectedIds.Add(created.Id);
         }
 
+        var otherTable = await SeedTableAsync("paging_other_tbl");
         _ = await Store.Consents.CreateConsentAsync(
-            NewConsent(table.Identifier, Store.TenantB, new Sid("S-1-5-21-900-999")));
+            NewConsent(otherTable.Identifier, new Sid("S-1-5-21-900-999")));
 
         var collected = new List<Guid>();
         Guid? after = null;
         while (true)
         {
             var page = await Store.Consents.GetConsentPageAsync(
-                new ConsentPageQuery(Store.TenantA, Table: table.Identifier, AfterId: after, PageSize: 2));
+                new ConsentPageQuery(Table: table.Identifier, AfterId: after, PageSize: 2));
             collected.AddRange(page.Items.Select(c => c.Id));
             if (page.NextAfterId is null)
             {
@@ -377,12 +332,12 @@ public abstract class ConsentContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var table = await SeedTableAsync("page_cap_tbl");
-        _ = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA));
+        _ = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier));
 
-        var overCapQuery = new ConsentPageQuery(Store.TenantA, Table: table.Identifier, PageSize: ConsentPageQuery.MaxPageSize + 10_000);
+        var overCapQuery = new ConsentPageQuery(Table: table.Identifier, PageSize: ConsentPageQuery.MaxPageSize + 10_000);
         overCapQuery.EffectivePageSize.Should().Be(ConsentPageQuery.MaxPageSize);
 
-        var zeroQuery = new ConsentPageQuery(Store.TenantA, Table: table.Identifier, PageSize: 0);
+        var zeroQuery = new ConsentPageQuery(Table: table.Identifier, PageSize: 0);
         zeroQuery.EffectivePageSize.Should().Be(1);
 
         var page = await Store.Consents.GetConsentPageAsync(overCapQuery);
@@ -397,30 +352,29 @@ public abstract class ConsentContract : GovernanceContractBase
 
         var table = await SeedTableAsync("soft_del_tbl");
         var now = DateTimeOffset.UtcNow;
-        var consent = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, GranteeSid));
+        var consent = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, GranteeSid));
 
         Store.SetCaller(new CallerContext("contract-test", "1.0", "revoke"));
         var ownerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, GranteeSid.Value),
-                new System.Security.Claims.Claim("tenant_id", Store.TenantA.Value)
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, GranteeSid.Value)
             ], "test")));
         await Store.Consents.RevokeConsentAsync(consent.Id, GranteeSid, "Revoked in contract test", ownerAuth);
 
-        var activeBySubj = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], table.Identifier, now, Store.TenantA);
+        var activeBySubj = await Store.Consents.GetActiveConsentsForSubjectsAsync([GranteeSid], table.Identifier, now);
         activeBySubj.Should().BeEmpty();
 
-        var allActive = await Store.Consents.GetAllActiveConsentsForSubjectsAsync([GranteeSid], null, now, Store.TenantA);
+        var allActive = await Store.Consents.GetAllActiveConsentsForSubjectsAsync([GranteeSid], null, now);
         allActive.Should().BeEmpty();
 
         var expiring = await Store.Consents.GetExpiringConsentsAsync(now.AddDays(30));
         expiring.Select(c => c.Id).Should().NotContain(consent.Id);
 
-        var activePage = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Store.TenantA, Table: table.Identifier, IncludeInactive: false));
+        var activePage = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Table: table.Identifier, IncludeInactive: false));
         activePage.Items.Should().BeEmpty();
 
-        var inactivePage = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Store.TenantA, Table: table.Identifier, IncludeInactive: true));
+        var inactivePage = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(Table: table.Identifier, IncludeInactive: true));
         inactivePage.Items.Select(c => c.Id).Should().ContainSingle().Which.Should().Be(consent.Id);
 
         var byId = await Store.Consents.GetConsentByIdAsync(consent.Id);
@@ -436,18 +390,17 @@ public abstract class ConsentContract : GovernanceContractBase
 
         var table = await SeedTableAsync("revoke_unify");
         var syncMarker = Guid.NewGuid();
-        var c1 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, GranteeSid, requestId: syncMarker));
-        var c2 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, new Sid("S-1-5-21-900-55")));
+        var c1 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, GranteeSid, requestId: syncMarker));
+        var c2 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, new Sid("S-1-5-21-900-55")));
 
         var unauthorizedSid = new Sid("S-1-5-21-999-999");
         var strangerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, unauthorizedSid.Value),
-                new System.Security.Claims.Claim("tenant_id", Store.TenantA.Value)
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, unauthorizedSid.Value)
             ], "test")));
         // #1009 D13: an owner replaces grants through the verified grant revoke authority; the store has no per-table owner fallback.
-        var ownerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation(Store.TenantA, "ContainerOwner");
+        var ownerAuth = Autheris.Domain.Security.ConsentRevocationAuthority.ForVerifiedRevocation("ContainerOwner");
         Store.SetCaller(new CallerContext("stranger-app", "1.0", "revoke"));
         var unauthAct = () => Store.Consents.RevokeConsentAsync(c2.Id, unauthorizedSid, "Unauthorized attempt", strangerAuth);
         await unauthAct.Should().ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>();
@@ -458,7 +411,7 @@ public abstract class ConsentContract : GovernanceContractBase
         var rightMarkerRevoked = await Store.Consents.RevokeSystemConsentAsync(c1.Id, SystemConsentOwner.OriginRequest(syncMarker), new Sid("system:sync"), "Sync removed");
         rightMarkerRevoked.Should().BeTrue();
 
-        var replacement = NewConsent(table.Identifier, Store.TenantA, new Sid("S-1-5-21-900-77"));
+        var replacement = NewConsent(table.Identifier, new Sid("S-1-5-21-900-77"));
         var epochBefore = await Store.PolicyEpochs.GetTableEpochAsync(table.Identifier);
         await Store.Consents.ReplaceConsentsAsync([c2.Id], [replacement], Owner1Sid, "Declarative replace", ownerAuth);
         var epochAfter = await Store.PolicyEpochs.GetTableEpochAsync(table.Identifier);
@@ -483,8 +436,7 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = GranteeSid.Value,
             BusinessJustification = "Status guard test",
-            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Store.TenantA
+            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5)
         });
 
         _ = await Store.ConsentApprovals.RejectConsentRequestAsync(req.Id, Owner1Sid, "Denied");
@@ -510,8 +462,7 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = GranteeSid.Value,
             BusinessJustification = "Mid-tx race test",
-            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Store.TenantA
+            RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5)
         });
 
         Store.SetConsentStatusUpdateSeam(async (conn, tx, ct) =>
@@ -562,13 +513,12 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedGranteeRef = groupSid.Value,
             BusinessJustification = "Group grantee auto-approve",
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(7),
-            Status = "PENDING",
-            TenantId = Store.TenantA
+            Status = "PENDING"
         });
 
         await repo.ActivateConsentForAutoApproveAsync(reqGroup.Id);
 
-        var activeConsents = await repo.GetActiveConsentsForSubjectsAsync([groupSid], tableId, DateTimeOffset.UtcNow, Store.TenantA);
+        var activeConsents = await repo.GetActiveConsentsForSubjectsAsync([groupSid], tableId, DateTimeOffset.UtcNow);
 
         var groupConsent = activeConsents.Should().ContainSingle().Which;
         groupConsent.GranteeType.Should().Be(GranteeType.Group);
@@ -596,8 +546,7 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedAt = baseTime,
             RequestedValidFrom = baseTime,
             RequestedValidTo = baseTime.AddDays(5),
-            UpdatedAt = baseTime,
-            TenantId = Store.TenantA
+            UpdatedAt = baseTime
         });
 
         var r2 = await Store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
@@ -613,8 +562,7 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedAt = baseTime.AddMinutes(1),
             RequestedValidFrom = baseTime.AddMinutes(1),
             RequestedValidTo = baseTime.AddDays(5),
-            UpdatedAt = baseTime.AddMinutes(1),
-            TenantId = Store.TenantA
+            UpdatedAt = baseTime.AddMinutes(1)
         });
 
         var r3 = await Store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
@@ -630,8 +578,7 @@ public abstract class ConsentContract : GovernanceContractBase
             RequestedAt = baseTime.AddMinutes(2),
             RequestedValidFrom = baseTime.AddMinutes(2),
             RequestedValidTo = baseTime.AddDays(5),
-            UpdatedAt = baseTime.AddMinutes(2),
-            TenantId = Store.TenantA
+            UpdatedAt = baseTime.AddMinutes(2)
         });
 
         // Page through all 3 requests with Limit = 1, following NextCursor on every page
@@ -639,8 +586,7 @@ public abstract class ConsentContract : GovernanceContractBase
         string? cursor = null;
         for (var i = 0; i < 5; i++)
         {
-            var page = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(new ConsentRequestPageQuery(
-                TenantId: Store.TenantA,
+            var page = await Store.ConsentApprovals.QueryConsentRequestsAsync(new ConsentRequestPageQuery(
                 Status: "PENDING",
                 Domain: table.Identifier.Domain,
                 Schema: table.Identifier.Schema,
@@ -659,8 +605,7 @@ public abstract class ConsentContract : GovernanceContractBase
         seen.Should().Equal(r3.Id, r2.Id, r1.Id);
 
         // UpdatedSince filter with DateTimeOffset parameter binding works on PostgreSQL and SQL Server
-        var sincePage = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(new ConsentRequestPageQuery(
-            TenantId: Store.TenantA,
+        var sincePage = await Store.ConsentApprovals.QueryConsentRequestsAsync(new ConsentRequestPageQuery(
             UpdatedSince: baseTime.AddSeconds(90),
             Domain: table.Identifier.Domain,
             Schema: table.Identifier.Schema,
@@ -680,17 +625,16 @@ public abstract class ConsentContract : GovernanceContractBase
         var group2Sid = new Sid("S-1-5-21-900-202");
         var otherGroupSid = new Sid("S-1-5-21-900-299");
 
-        var cUser = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, userSid, GranteeType.User));
-        var cGroup1 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, group1Sid, GranteeType.Group));
-        var cGroup2 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, group2Sid, GranteeType.Group));
-        var cOther = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, Store.TenantA, otherGroupSid, GranteeType.Group));
+        var cUser = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, userSid, GranteeType.User));
+        var cGroup1 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, group1Sid, GranteeType.Group));
+        var cGroup2 = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, group2Sid, GranteeType.Group));
+        var cOther = await Store.Consents.CreateConsentAsync(NewConsent(table.Identifier, otherGroupSid, GranteeType.Group));
 
         var seen = new List<Guid>();
         Guid? after = null;
         for (var i = 0; i < 6; i++)
         {
             var page = await Store.Consents.GetConsentPageAsync(new ConsentPageQuery(
-                Tenant: Store.TenantA,
                 Table: table.Identifier,
                 Grantees: [userSid.Value, group1Sid.Value.ToLowerInvariant(), group2Sid.Value],
                 AfterId: after,

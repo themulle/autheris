@@ -19,7 +19,6 @@ using Autheris.Application.Policy.Lint;
 using Autheris.Application.Products;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
@@ -73,9 +72,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
     private readonly ITableMetadataRepository? _tableRepository;
     private readonly Autheris.Application.Governance.Interfaces.IDatasetTagImportService? _tagImport;
     private readonly SemanticManifestValidator _validator;
-    private readonly SemanticTenancy _tenancy;
     private readonly IConsentRepository? _consentRepository;
-    private readonly IReadOnlyCollection<string> _sharedTables;
     private readonly Autheris.Application.Catalog.ICatalogWriteScopeFactory? _catalogWriteScopes;
     private readonly IDataProductRepository? _productRepository;
     private readonly OwnerGrantSynchronizer? _ownerGrantSynchronizer;
@@ -115,9 +112,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _tableRepository = tableRepository;
         _validator = validator ?? SemanticManifestValidator.CreateDefault();
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
         _consentRepository = consentRepository ?? (tableRepository as IConsentRepository);
-        _sharedTables = gatewayOptions?.Value.Catalog.SharedTables ?? [];
         _productRepository = productRepository;
         _ownerGrantSynchronizer = ownerGrantSynchronizer;
         _ownershipRepository = ownershipRepository;
@@ -130,84 +125,65 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         _databaseMappings = gatewayOptions?.Value.Dbt?.DatabaseMappings;
     }
 
-    /// <summary>Parses, validates and persists the manifest of <paramref name="tenantId"/>.</summary>
+    /// <summary>Parses, validates and persists the manifest.</summary>
     /// <remarks>
     /// Runs as a non-admin, non-sync caller: creating or re-owning a semantic model product requires ownership of its base
     /// tables (fail-closed). Callers with governance authority must use the overload taking a <see cref="ProductCaller"/>.
     /// </remarks>
-    public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, TenantId tenantId, string? importedBy = null, CancellationToken cancellationToken = default)
+    public Task<DbtSemanticManifest> ParseAndIngestAsync(string manifestJson, string? importedBy = null, CancellationToken cancellationToken = default)
     {
         var actorSid = new Sid(string.IsNullOrWhiteSpace(importedBy) ? "dbt-semantic-manifest" : importedBy.Trim());
-        var caller = new ProductCaller(actorSid, tenantId, IsDataProductAdmin: false, ViaSyncPath: false);
-        return ParseAndIngestCoreAsync(manifestJson, tenantId, importedBy, caller, cancellationToken);
+        var caller = new ProductCaller(actorSid, IsDataProductAdmin: false, ViaSyncPath: false);
+        return ParseAndIngestCoreAsync(manifestJson, importedBy, caller, cancellationToken);
     }
 
     public Task<DbtSemanticManifest> ParseAndIngestAsync(
         string manifestJson,
-        TenantId tenantId,
         ProductCaller caller,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (caller.Tenant != tenantId)
-        {
-            throw new GatewayForbiddenException();
-        }
-
-        return ParseAndIngestCoreAsync(manifestJson, tenantId, caller.Sid.Value, caller, cancellationToken);
+        return ParseAndIngestCoreAsync(manifestJson, caller.Sid.Value, caller, cancellationToken);
     }
 
     public Task<SemanticManifestImportOutcome> ImportAsync(
         string manifestJson,
-        TenantId tenantId,
         ProductCaller caller,
         bool dryRun,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (caller.Tenant != tenantId)
-        {
-            throw new GatewayForbiddenException();
-        }
-
-        return ImportCoreAsync(manifestJson, tenantId, caller.Sid.Value, caller, dryRun, cancellationToken);
+        return ImportCoreAsync(manifestJson, caller.Sid.Value, caller, dryRun, cancellationToken);
     }
 
     private async Task<DbtSemanticManifest> ParseAndIngestCoreAsync(
         string manifestJson,
-        TenantId tenantId,
         string? importedBy,
         ProductCaller caller,
         CancellationToken cancellationToken) =>
-        (await ImportCoreAsync(manifestJson, tenantId, importedBy, caller, dryRun: false, cancellationToken).ConfigureAwait(false)).Manifest;
+        (await ImportCoreAsync(manifestJson, importedBy, caller, dryRun: false, cancellationToken).ConfigureAwait(false)).Manifest;
 
     private async Task<SemanticManifestImportOutcome> ImportCoreAsync(
         string manifestJson,
-        TenantId tenantId,
         string? importedBy,
         ProductCaller caller,
         bool dryRun,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestJson);
-        if (!_tenancy.TryMapKey(tenantId, out _))
-        {
-            // A tenant without catalog standing is refused before any parsing or side effect.
-            throw new GatewayForbiddenException();
-        }
 
         var manifest = Parse(manifestJson);
-        var resolvedBaseTables = await ResolveModelBaseTablesAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        var resolvedBaseTables = await ResolveModelBaseTablesAsync(manifest, cancellationToken).ConfigureAwait(false);
         manifest = PinMappedRelations(manifest, resolvedBaseTables);
-        var baseTables = await ResolveBaseTablesAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        var baseTables = await ResolveBaseTablesAsync(manifest, cancellationToken).ConfigureAwait(false);
         var validation = _validator.Validate(manifest, baseTables);
         if (!validation.IsValid)
         {
-            _logger.LogWarning("Rejected a semantic manifest import of tenant {TenantId} ({ErrorCodes}).", tenantId.Value, string.Join(',', validation.Errors));
+            _logger.LogWarning("Rejected a semantic manifest import ({ErrorCodes}).", string.Join(',', validation.Errors));
             throw new SemanticManifestInvalidException(validation);
         }
 
-        var metricViewDiagnostics = await CheckMetricViewConsistencyAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        var metricViewDiagnostics = await CheckMetricViewConsistencyAsync(manifest, cancellationToken).ConfigureAwait(false);
         if (metricViewDiagnostics.Count > 0)
         {
             manifest = manifest with { MetricViewDiagnostics = metricViewDiagnostics };
@@ -231,7 +207,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
 
         var modelBaseObjects = ResolveAllModelBaseObjects(resolvedBaseTables);
         var (productPlans, modelProductState, planDiagnostics) = await PlanSemanticModelProductsAsync(
-            manifest, tenantId, caller, modelBaseObjects, unresolvedModels, cancellationToken).ConfigureAwait(false);
+            manifest, caller, modelBaseObjects, unresolvedModels, cancellationToken).ConfigureAwait(false);
         productDiagnostics.AddRange(planDiagnostics);
 
         if (productDiagnostics.Count > 0)
@@ -258,7 +234,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             }
         }
 
-        var removedModels = await FindRemovedModelsAsync(manifest, tenantId, cancellationToken).ConfigureAwait(false);
+        var removedModels = await FindRemovedModelsAsync(manifest, cancellationToken).ConfigureAwait(false);
         var outcome = new SemanticManifestImportOutcome(
             manifest,
             dryRun,
@@ -272,16 +248,16 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         }
 
         // Persist and swap the catalog first (atomic, all or nothing); the product & virtual-table upserts follow (M-4).
-        await _metricImport.ImportAsync(manifest, tenantId, importedBy, cancellationToken).ConfigureAwait(false);
+        await _metricImport.ImportAsync(manifest, importedBy, cancellationToken).ConfigureAwait(false);
 
         try
         {
-            await SyncProductsAndUpsertVirtualTablesAsync(manifest, tenantId, productPlans, modelProductState, cancellationToken).ConfigureAwait(false);
-            await DeactivateRemovedModelsAsync(removedModels, tenantId, cancellationToken).ConfigureAwait(false);
+            await SyncProductsAndUpsertVirtualTablesAsync(manifest, productPlans, modelProductState, cancellationToken).ConfigureAwait(false);
+            await DeactivateRemovedModelsAsync(removedModels, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "The semantic manifest of tenant {TenantId} was stored but a virtual table upsert failed; a re-import repairs it.", tenantId.Value);
+            _logger.LogError(ex, "The semantic manifest was stored but a virtual table upsert failed; a re-import repairs it.");
             throw new SemanticManifestPartialException(ex);
         }
 
@@ -291,7 +267,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         return outcome;
     }
 
-    private async Task<IReadOnlyDictionary<string, TableMetadata>> ResolveBaseTablesAsync(DbtSemanticManifest manifest, TenantId tenantId, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<string, TableMetadata>> ResolveBaseTablesAsync(DbtSemanticManifest manifest, CancellationToken ct)
     {
         var result = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
         if (_tableRepository is null)
@@ -305,7 +281,6 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             return result;
         }
 
-        var isVisible = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
         var resolver = new SemanticBaseTableResolver(_tableRepository, _databaseMappings);
         foreach (var model in manifest.SemanticModels)
         {
@@ -314,7 +289,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
                 continue;
             }
 
-            if (await resolver.TryResolveAsync(model, isVisible, ct).ConfigureAwait(false) is { } table)
+            if (await resolver.TryResolveAsync(model, ct: ct).ConfigureAwait(false) is { } table)
             {
                 result[model.Name] = table;
             }
@@ -329,35 +304,8 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
         !string.IsNullOrWhiteSpace(metric.Denominator?.Filter) ||
         (metric.InputMetrics is { Count: > 0 } inputs && inputs.Any(i => !string.IsNullOrWhiteSpace(i.Filter)));
 
-    /// <summary>The importer's own scope. The catalog owner (default tenant) is unrestricted (physical metadata); every other tenant sees only tables it holds consents on or that are shared.</summary>
-    private async Task<Func<TableMetadata, bool>?> BuildVisibilityAsync(TenantId tenantId, CancellationToken ct)
-    {
-        if (_tenancy.IsCatalogOwner(tenantId))
-        {
-            return null;
-        }
-
-        if (_consentRepository is null)
-        {
-            return static _ => false;
-        }
-
-        var consentTables = await _consentRepository.GetTablesWithConsentsForTenantAsync(tenantId, ct).ConfigureAwait(false);
-        var allowed = new HashSet<TableIdentifier>(consentTables);
-        foreach (var shared in _sharedTables)
-        {
-            if (TableIdentifier.TryParse(shared, out var id))
-            {
-                allowed.Add(id);
-            }
-        }
-
-        return t => allowed.Contains(t.Identifier);
-    }
-
     private async Task<IReadOnlyList<MetricViewConsistencyDiagnostic>> CheckMetricViewConsistencyAsync(
         DbtSemanticManifest manifest,
-        TenantId tenantId,
         CancellationToken ct)
     {
         if (_tableRepository is null)
@@ -367,9 +315,8 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
 
         var diagnostics = new List<MetricViewConsistencyDiagnostic>();
         var suppressedDiagnostics = 0;
-        var isVisible = await BuildVisibilityAsync(tenantId, ct).ConfigureAwait(false);
 
-        // Page through the full catalog to index visible MetricView tables and declared targets beyond page 1.
+        // Page through the full catalog to index the MetricView tables and declared targets beyond page 1.
         var visibleCatalogById = new Dictionary<TableIdentifier, TableMetadata>();
         var reverseByModel = new Dictionary<string, List<TableMetadata>>(StringComparer.OrdinalIgnoreCase);
         string? after = null;
@@ -382,11 +329,6 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
             {
                 foreach (var tbl in pageItems)
                 {
-                    if (isVisible is not null && !isVisible(tbl))
-                    {
-                        continue;
-                    }
-
                     visibleCatalogById.TryAdd(tbl.Identifier, tbl);
                     if (tbl.Table.ObjectKind != DiscoveryObjectKind.MetricView)
                     {
@@ -443,7 +385,7 @@ public sealed partial class DbtSemanticManifestIngestionService : IDbtSemanticMa
                     }
 
                     var probe = await _tableRepository.GetTableMetadataAsync(candidateId, ct).ConfigureAwait(false);
-                    if (probe is not null && (isVisible is null || isVisible(probe)))
+                    if (probe is not null)
                     {
                         found = probe;
                         break;

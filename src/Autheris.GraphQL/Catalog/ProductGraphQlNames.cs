@@ -9,8 +9,8 @@ using Autheris.Application.Products;
 
 /// <summary>
 /// The client-facing GraphQL names of data products. The shared schema registers a product under its catalog identity
-/// (<c>products_t_&lt;tenanthash&gt;_&lt;schema&gt;__&lt;name&gt;</c> and the names derived from it); a client addresses it by the tenant-neutral
-/// name <c>products_&lt;schema&gt;_&lt;name&gt;</c>, which is resolved per request for the server-resolved tenant only. One instance belongs to
+/// (<c>products_t_&lt;domainhash&gt;_&lt;schema&gt;__&lt;name&gt;</c> and the names derived from it); a client addresses it by the neutral
+/// name <c>products_&lt;schema&gt;_&lt;name&gt;</c>, which is resolved for the products of the governance domain schema only. One instance belongs to
 /// one <see cref="CatalogSchemaModel"/> and is cached with it.
 /// <para>
 /// A neutral name that equals any name of the model (a real table, another product) is never mapped, and all names of the product it
@@ -23,8 +23,8 @@ public sealed class ProductGraphQlNames
 
     private readonly HashSet<string> _allNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _productNames = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<CatalogTableType>> _productsByTenantSchema = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ProductGraphQlTenantNames> _tenants = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<CatalogTableType>> _productsBySchema = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ProductGraphQlDomainNames> _bySchema = new(StringComparer.Ordinal);
 
     private ProductGraphQlNames(CatalogSchemaModel model)
     {
@@ -42,10 +42,10 @@ public sealed class ProductGraphQlNames
 
             if (isProduct)
             {
-                if (!_productsByTenantSchema.TryGetValue(table.Identifier.Schema, out var list))
+                if (!_productsBySchema.TryGetValue(table.Identifier.Schema, out var list))
                 {
                     list = [];
-                    _productsByTenantSchema[table.Identifier.Schema] = list;
+                    _productsBySchema[table.Identifier.Schema] = list;
                 }
 
                 list.Add(table);
@@ -63,27 +63,26 @@ public sealed class ProductGraphQlNames
     /// <summary>True when the model holds at least one data product.</summary>
     public bool HasProducts => _productNames.Count > 0;
 
-    /// <summary>True for a schema name that belongs to a data product of any tenant (its catalog-identity name). Clients never use such a name.</summary>
+    /// <summary>True for a schema name that belongs to a data product (its catalog-identity name). Clients never use such a name.</summary>
     public bool IsProductName(string name) => _productNames.Contains(name);
 
-    /// <summary>True for a catalog identity of a data product (reserved product source and a tenant schema).</summary>
+    /// <summary>True for a catalog identity of a data product (reserved product source and a domain schema).</summary>
     public static bool IsProductTable(TableIdentifier id) =>
-        ProductSource.IsProductSource(id.Domain) && SemanticVirtualTables.IsTenantSchemaName(id.Schema);
+        ProductSource.IsProductSource(id.Domain) && SemanticVirtualTables.IsDomainSchemaName(id.Schema);
 
-    /// <summary>The names of <paramref name="tenant"/>'s products; empty for no tenant or a tenant without products.</summary>
-    public ProductGraphQlTenantNames ForTenant(TenantId tenant) =>
-        string.IsNullOrWhiteSpace(tenant.Value) ? ProductGraphQlTenantNames.Empty : ForTenantSchema(SemanticVirtualTables.TenantSchema(tenant));
+    /// <summary>The names of the governance domain's products; empty when the domain has no products.</summary>
+    public ProductGraphQlDomainNames ForDomain() => ForDomainSchema(SemanticVirtualTables.DomainSchema());
 
-    /// <summary>The names of the products in tenant schema <paramref name="tenantSchema"/> (<c>t_&lt;hash&gt;</c>).</summary>
-    public ProductGraphQlTenantNames ForTenantSchema(string tenantSchema)
+    /// <summary>The names of the products in domain schema <paramref name="schema"/> (<c>t_&lt;hash&gt;</c>).</summary>
+    public ProductGraphQlDomainNames ForDomainSchema(string schema)
     {
-        // Only tenants that own a product get an entry, so the cache is bounded by the model.
-        if (!_productsByTenantSchema.TryGetValue(tenantSchema, out var products))
+        // Only schemas that hold a product get an entry, so the cache is bounded by the model.
+        if (!_productsBySchema.TryGetValue(schema, out var products))
         {
-            return ProductGraphQlTenantNames.Empty;
+            return ProductGraphQlDomainNames.Empty;
         }
 
-        return _tenants.GetOrAdd(tenantSchema, static (key, state) => state.Self.BuildTenant(key, state.Products), (Self: this, Products: products));
+        return _bySchema.GetOrAdd(schema, static (key, state) => state.Self.BuildNames(key, state.Products), (Self: this, Products: products));
     }
 
     /// <summary>Every schema name a catalog table type declares: the entity, filter, order-by, root, connection and aggregate names.</summary>
@@ -102,7 +101,7 @@ public sealed class ProductGraphQlNames
         }
     }
 
-    private ProductGraphQlTenantNames BuildTenant(string tenantSchema, List<CatalogTableType> products)
+    private ProductGraphQlDomainNames BuildNames(string schema, List<CatalogTableType> products)
     {
         var candidates = new List<(CatalogTableType Table, List<(string Internal, string Client)> Pairs)>(products.Count);
         var clientCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -148,7 +147,7 @@ public sealed class ProductGraphQlNames
             }
         }
 
-        return new ProductGraphQlTenantNames(toInternal, toClient, exposed, tenantSchema);
+        return new ProductGraphQlDomainNames(toInternal, toClient, exposed, schema);
     }
 
     /// <summary>The (internal, client) pairs of one product; null when its identity does not split into schema and name.</summary>
@@ -187,12 +186,11 @@ public sealed class ProductGraphQlNames
 }
 
 /// <summary>
-/// The neutral and internal names of the data products of one tenant. Built from the server-resolved tenant only; a name of another tenant
-/// is never part of it.
+/// The neutral and internal names of the data products of one domain schema; a product of any other schema is never part of it.
 /// </summary>
-public sealed class ProductGraphQlTenantNames
+public sealed class ProductGraphQlDomainNames
 {
-    public static ProductGraphQlTenantNames Empty { get; } = new(
+    public static ProductGraphQlDomainNames Empty { get; } = new(
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
         [],
@@ -202,7 +200,7 @@ public sealed class ProductGraphQlTenantNames
     private readonly Dictionary<string, string> _toClient;
     private readonly HashSet<TableIdentifier> _exposed;
 
-    internal ProductGraphQlTenantNames(Dictionary<string, string> toInternal, Dictionary<string, string> toClient, HashSet<TableIdentifier> exposed, string scopeKey)
+    internal ProductGraphQlDomainNames(Dictionary<string, string> toInternal, Dictionary<string, string> toClient, HashSet<TableIdentifier> exposed, string scopeKey)
     {
         ScopeKey = scopeKey;
         _toInternal = toInternal;
@@ -212,17 +210,17 @@ public sealed class ProductGraphQlTenantNames
 
     public bool IsEmpty => _toInternal.Count == 0;
 
-    /// <summary>A server-side key of the tenant (its tenant schema) for cache scoping; never part of a client-visible name.</summary>
+    /// <summary>A server-side key of the names (their domain schema) for cache scoping; never part of a client-visible name.</summary>
     internal string ScopeKey { get; }
 
     /// <summary>The schema name behind the neutral name <paramref name="clientName"/>; false for any other name.</summary>
     public bool TryToInternal(string clientName, out string internalName) =>
         _toInternal.TryGetValue(clientName, out internalName!);
 
-    /// <summary>The neutral name of the tenant's schema name <paramref name="internalName"/>; false for any other name.</summary>
+    /// <summary>The neutral name of the schema name <paramref name="internalName"/>; false for any other name.</summary>
     public bool TryToClient(string internalName, out string clientName) =>
         _toClient.TryGetValue(internalName, out clientName!);
 
-    /// <summary>True when the product <paramref name="table"/> of this tenant is reachable under its neutral names.</summary>
+    /// <summary>True when the product <paramref name="table"/> is reachable under its neutral names.</summary>
     public bool IsExposed(TableIdentifier table) => _exposed.Contains(table);
 }

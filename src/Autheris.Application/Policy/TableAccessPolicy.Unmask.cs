@@ -142,7 +142,7 @@ public sealed partial class TableAccessPolicy
         var subjects = query.GetEffectiveSubjectSids();
         try
         {
-            return await unmaskResolver.ResolveAsync(query.Tenant, subjects, groupsComplete, query.Metadata.Identifier, ct).ConfigureAwait(false);
+            return await unmaskResolver.ResolveAsync(subjects, groupsComplete, query.Metadata.Identifier, ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -169,7 +169,7 @@ public sealed partial class TableAccessPolicy
         ClassificationPolicyCatalog catalog;
         try
         {
-            catalog = await classificationResolver.LoadCatalogAsync(query.Tenant.Value, query.ColumnRowPrefetch, ct).ConfigureAwait(false);
+            catalog = await classificationResolver.LoadCatalogAsync(query.ColumnRowPrefetch, ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -185,7 +185,7 @@ public sealed partial class TableAccessPolicy
             }
 
             var spec = classificationResolver.ResolveCategoryMaskSpec(
-                catalog, category, column, dataType, query.Metadata.Dialect, query.Tenant);
+                catalog, category, column, dataType, query.Metadata.Dialect);
             if (spec is null)
             {
                 continue;

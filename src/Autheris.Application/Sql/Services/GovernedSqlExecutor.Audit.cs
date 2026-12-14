@@ -20,7 +20,6 @@ using TrinoSqlEngine.Ast.Emit;
 public sealed partial class GovernedSqlExecutor
 {
     private Task RecordDmlAuditAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         string dsName,
         DmlAuditContext dmlContext,
@@ -33,11 +32,10 @@ public sealed partial class GovernedSqlExecutor
         string? originalSql = null,
         IReadOnlyDictionary<string, object?>? clientValues = null,
         (string DenyCode, string? PolicyReason)? denial = null) =>
-        RecordDmlAuditCoreAsync(tenantId, user, dsName, dmlContext, eventType, decision, compiled, affectedRows, reason, synthetic,
+        RecordDmlAuditCoreAsync(user, dsName, dmlContext, eventType, decision, compiled, affectedRows, reason, synthetic,
             originalSql, clientValues, denial, CancellationToken.None);
 
     private async Task RecordDmlAuditCoreAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         string dsName,
         DmlAuditContext dmlContext,
@@ -94,7 +92,6 @@ public sealed partial class GovernedSqlExecutor
 
         await _auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = tenantId,
             EventType = eventType,
             ActorSid = user.GetUserSid() ?? new Sid("anonymous"),
             TargetTable = string.Join(",", dmlContext.Tables),
@@ -112,7 +109,6 @@ public sealed partial class GovernedSqlExecutor
     /// statement's own error (logged and counted, as for the other DML failure records).
     /// </summary>
     private async Task RecordUnauditedDmlStopAsync(
-        TenantId tenantId,
         ClaimsPrincipal user,
         string dsName,
         DmlAuditContext dmlContext,
@@ -125,13 +121,13 @@ public sealed partial class GovernedSqlExecutor
         {
             if (intentRecorded)
             {
-                await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlFailed, "DENY", compiled,
+                await RecordDmlAuditAsync(user, dsName, dmlContext, AuditEventTypes.WebSqlDmlFailed, "DENY", compiled,
                     affectedRows: null, reason: error.GetType().Name, synthetic: false).ConfigureAwait(false);
             }
             else
             {
                 var denial = DmlDenyCodes.Classify(reported);
-                await RecordDmlAuditAsync(tenantId, user, dsName, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled,
+                await RecordDmlAuditAsync(user, dsName, dmlContext, AuditEventTypes.WebSqlDmlRejected, "DENY", compiled,
                     affectedRows: null, reason: denial.DenyCode, synthetic: false, denial: denial).ConfigureAwait(false);
             }
 
@@ -199,7 +195,6 @@ public sealed partial class GovernedSqlExecutor
     internal static void AddDatabricksAuditFields(
         Dictionary<string, object?> fields,
         Autheris.Domain.Options.DatabricksDataSourceOptions db,
-        TenantId tenantId,
         IKeyVaultSecretProvider? secrets = null,
         IHostEnvironment? environment = null,
         ILogger? logger = null)
@@ -207,9 +202,7 @@ public sealed partial class GovernedSqlExecutor
         fields["auth.mode"] = db.Auth.Mode.ToString();
         if (db.Auth.Mode == Autheris.Domain.Options.DatabricksAuthMode.OAuthM2M)
         {
-            var clientId = db.Auth.Tenants.TryGetValue(tenantId.Value, out var tp) && !string.IsNullOrWhiteSpace(tp.ClientId)
-                ? tp.ClientId
-                : db.Auth.ClientId;
+            var clientId = db.Auth.ClientId;
             if (!string.IsNullOrWhiteSpace(clientId))
             {
                 fields["auth.clientId"] = clientId;
@@ -217,9 +210,7 @@ public sealed partial class GovernedSqlExecutor
         }
         else if (db.Auth.Mode == Autheris.Domain.Options.DatabricksAuthMode.Pat)
         {
-            var patRef = db.Auth.Tenants.TryGetValue(tenantId.Value, out var tp) && !string.IsNullOrWhiteSpace(tp.PatRef)
-                ? tp.PatRef
-                : db.Auth.PatRef;
+            var patRef = db.Auth.PatRef;
             if (!string.IsNullOrWhiteSpace(patRef))
             {
                 var pat = Autheris.Application.Security.SecretReferenceResolver.Resolve(secrets, patRef, environment, allowPlaintextInDevelopment: false, logger, "Databricks PAT");

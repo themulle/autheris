@@ -24,16 +24,13 @@ using Xunit;
 
 public sealed class CrossSourceRelationsAndChangesSinceTests
 {
-    private static readonly TenantId DefaultTenant = new("tenant-a");
-
-    private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-1001", string tenant = "tenant-a")
+    private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-1001")
     {
         var claims = new[]
         {
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("sub", sid),
-            new Claim("tenant_id", tenant)
+            new Claim("sub", sid)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -58,8 +55,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             [
                 new TableColumn { ColumnName = "order_id", DataType = "int" },
                 new TableColumn { ColumnName = "customer_id", DataType = "int" },
-                new TableColumn { ColumnName = "total_amount", DataType = "decimal" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "total_amount", DataType = "decimal" }
             ]
         };
     }
@@ -86,8 +82,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "name", DataType = "varchar" },
                 new TableColumn { ColumnName = "email", DataType = "varchar" },
-                new TableColumn { ColumnName = "region", DataType = "varchar" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
             {
@@ -136,9 +131,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customersMeta.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice GmbH", ["email"] = "alice@example.de", ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 20, ["name"] = "Bob Corp", ["email"] = "bob@example.us", ["region"] = "US", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 30, ["name"] = "Clara AG", ["email"] = "clara@example.de", ["region"] = "EU", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice GmbH", ["email"] = "alice@example.de", ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 20, ["name"] = "Bob Corp", ["email"] = "bob@example.us", ["region"] = "US" },
+            new Dictionary<string, object?> { ["id"] = 30, ["name"] = "Clara AG", ["email"] = "clara@example.de", ["region"] = "EU" }
         ]);
 
         var auditRepo = new FakeAuditLogRepository();
@@ -172,7 +167,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
 
         // Act
         var result = await resolver.ResolveRelationAsync(
-            new CrossSourceRelationRequest(relation, parentRows, user, DefaultTenant));
+            new CrossSourceRelationRequest(relation, parentRows, user));
 
         // Assert
         result.BatchesExecuted.Should().Be(2, "3 distinct keys with MaxBatchSize = 2 require 2 batches");
@@ -223,7 +218,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         };
 
         var act = () => resolver.ResolveRelationAsync(
-            new CrossSourceRelationRequest(relation, [], CreatePrincipal(), DefaultTenant));
+            new CrossSourceRelationRequest(relation, [], CreatePrincipal()));
 
         // Assert
         var ex = await act.Should().ThrowAsync<CrossSourceRelationException>();
@@ -278,7 +273,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         };
 
         var act = () => resolver.ResolveRelationAsync(
-            new CrossSourceRelationRequest(relation, [], CreatePrincipal(), DefaultTenant));
+            new CrossSourceRelationRequest(relation, [], CreatePrincipal()));
 
         // Assert
         var ex = await act.Should().ThrowAsync<CrossSourceRelationException>();
@@ -314,9 +309,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customersMeta.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU" }
         ]);
 
         var resolver = new CrossSourceRelationResolver(
@@ -343,7 +338,6 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 relation,
                 [],
                 CreatePrincipal(),
-                DefaultTenant,
                 SortByTargetColumns: ["name"]));
 
         var sortEx = await sortAct.Should().ThrowAsync<CrossSourceRelationException>();
@@ -384,7 +378,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var user = CreatePrincipal();
 
         // 1. Initial check without If-None-Match returns current ETag
-        var initial = await service.CheckTableModifiedAsync(customersMeta.Identifier, user, DefaultTenant);
+        var initial = await service.CheckTableModifiedAsync(customersMeta.Identifier, user);
         initial.SupportsChangeTracking.Should().BeTrue();
         initial.NotModified.Should().BeFalse();
         initial.ChangeToken.Should().NotBeNullOrWhiteSpace();
@@ -395,7 +389,6 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var second = await service.CheckTableModifiedAsync(
             customersMeta.Identifier,
             user,
-            DefaultTenant,
             ifNoneMatchToken: initial.ChangeToken);
 
         second.NotModified.Should().BeTrue();
@@ -408,7 +401,6 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var afterWrite = await service.CheckTableModifiedAsync(
             customersMeta.Identifier,
             user,
-            DefaultTenant,
             ifNoneMatchToken: initial.ChangeToken);
 
         afterWrite.NotModified.Should().BeFalse();
@@ -416,7 +408,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         afterWrite.ChangeToken.Should().NotBe(initial.ChangeToken);
 
         // 4. Table on a source without change tracking returns SupportsChangeTracking = false and null token
-        var unsupported = await service.CheckTableModifiedAsync(ordersMeta.Identifier, user, DefaultTenant);
+        var unsupported = await service.CheckTableModifiedAsync(ordersMeta.Identifier, user);
         unsupported.SupportsChangeTracking.Should().BeFalse();
         unsupported.ChangeToken.Should().BeNull();
     }
@@ -452,7 +444,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             new FakeAuditLogRepository());
 
         var user = CreatePrincipal("user-eu-1");
-        var cursorV10 = service.IssueCursor(customersKnownOnly.Identifier, user, DefaultTenant, syncVersion: 10L);
+        var cursorV10 = service.IssueCursor(customersKnownOnly.Identifier, user, syncVersion: 10L);
 
         // Changes between v10 and v15:
         // - id=1: Inserted in EU (matches RLS) -> should be in Upserted (with masked email)
@@ -472,7 +464,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 new Dictionary<string, object?> { ["id"] = 2 },
                 CdcOperation.Update,
                 ChangeVersion: 12L,
-                PreImage: new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU", ["tenant_id"] = "tenant-a" }));
+                PreImage: new Dictionary<string, object?> { ["id"] = 2, ["region"] = "EU" }));
 
         versionStore.RecordChange(
             customersKnownOnly.Identifier,
@@ -480,7 +472,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 new Dictionary<string, object?> { ["id"] = 3 },
                 CdcOperation.Delete,
                 ChangeVersion: 13L,
-                PreImage: new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU", ["tenant_id"] = "tenant-a" }));
+                PreImage: new Dictionary<string, object?> { ["id"] = 3, ["region"] = "EU" }));
 
         versionStore.RecordChange(
             customersKnownOnly.Identifier,
@@ -492,8 +484,8 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
 
         versionStore.SetCurrentRows(customersKnownOnly.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 1, ["name"] = "New EU Customer", ["email"] = "new@eu.example", ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 2, ["name"] = "Moved To US", ["email"] = "moved@us.example", ["region"] = "US", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 1, ["name"] = "New EU Customer", ["email"] = "new@eu.example", ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 2, ["name"] = "Moved To US", ["email"] = "moved@us.example", ["region"] = "US" }
         ]);
 
         var knownKeys = new List<IReadOnlyDictionary<string, object?>>
@@ -508,7 +500,6 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 customersKnownOnly.Identifier,
                 cursorV10,
                 user,
-                DefaultTenant,
                 KnownKeys: knownKeys));
 
         // Assert 1
@@ -529,7 +520,6 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
                 customersAllDeleted.Identifier,
                 cursorV10,
                 user,
-                DefaultTenant,
                 KnownKeys: null));
 
         var removedIdsAll = deltaAllDeleted.Removed.Select(r => Convert.ToInt32(r["id"])).ToList();
@@ -566,17 +556,17 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var personB = CreatePrincipal("S-1-5-21-PERSON-B");
 
         // 1. Cursor issued to Person A used by Person B -> CURSOR_CALLER_MISMATCH
-        var cursorA = service.IssueCursor(customersMeta.Identifier, personA, DefaultTenant, syncVersion: 30L);
+        var cursorA = service.IssueCursor(customersMeta.Identifier, personA, syncVersion: 30L);
         var mismatchAct = () => service.GetChangesSinceAsync(
-            new ChangesSinceRequest(customersMeta.Identifier, cursorA, personB, DefaultTenant));
+            new ChangesSinceRequest(customersMeta.Identifier, cursorA, personB));
 
         var mismatchEx = await mismatchAct.Should().ThrowAsync<GatewaySecurityException>();
         mismatchEx.Which.ErrorCode.Should().Be(ChangeDetectionErrorCodes.CursorCallerMismatch);
 
         // 2. Cursor with SyncVersion = 10 (< MinValidVersion = 20) -> CURSOR_EXPIRED
-        var expiredCursor = service.IssueCursor(customersMeta.Identifier, personA, DefaultTenant, syncVersion: 10L);
+        var expiredCursor = service.IssueCursor(customersMeta.Identifier, personA, syncVersion: 10L);
         var expiredAct = () => service.GetChangesSinceAsync(
-            new ChangesSinceRequest(customersMeta.Identifier, expiredCursor, personA, DefaultTenant));
+            new ChangesSinceRequest(customersMeta.Identifier, expiredCursor, personA));
 
         var expiredEx = await expiredAct.Should().ThrowAsync<GatewaySecurityException>();
         expiredEx.Which.ErrorCode.Should().Be(ChangeDetectionErrorCodes.CursorExpired);
@@ -637,9 +627,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
         var rowReader = new InMemoryCrossSourceRowReader();
         rowReader.SeedTable(customers.Identifier,
         [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice EU", ["region"] = "EU", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice US", ["region"] = "US", ["tenant_id"] = "tenant-a" },
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice NullRegion", ["region"] = null, ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice EU", ["region"] = "EU" },
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice US", ["region"] = "US" },
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice NullRegion", ["region"] = null }
         ]);
 
         var resolver = new CrossSourceRelationResolver(
@@ -662,7 +652,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             OrderRow(3, 10, "APAC") // matches the first key only
         };
 
-        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal(), DefaultTenant));
+        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
 
         result.ManyToOneByParentIndex[0]!["name"].Should().Be("Alice EU");
         result.ManyToOneByParentIndex[1]!["name"].Should().Be("Alice US");
@@ -683,7 +673,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             OrderRow(3, 10, DBNull.Value)
         };
 
-        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal(), DefaultTenant));
+        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
 
         result.ManyToOneByParentIndex.Should().OnlyContain(r => r == null);
         result.OneToManyByParentIndex.Should().OnlyContain(r => r.Count == 0);
@@ -703,7 +693,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             childRegionAccess: parentSide ? ColumnAccessLevel.Clear : level);
         var parentRows = new List<IReadOnlyDictionary<string, object?>> { OrderRow(1, 10, "EU") };
 
-        var act = () => resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal(), DefaultTenant));
+        var act = () => resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
 
         var ex = await act.Should().ThrowAsync<CrossSourceRelationException>();
         ex.Which.ErrorCode.Should().Be(CrossSourceRelationErrorCodes.CrossSourceRelationKeyNotClear);
@@ -714,9 +704,9 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
     public async Task ResolveRelation_ChildWithVirtualFilter_Forbidden()
     {
         // VF-02: a Virtual Filter is a subquery; the in-memory evaluation cannot enforce it, so the child read is refused.
-        var (resolver, relation, customers, pdp) = CreateTenantedResolver(
+        var (resolver, relation, customers, pdp) = CreateCustomerResolver(
         [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice", ["tenant_id"] = "tenant-a" }
+            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "Alice" }
         ]);
         pdp.SetDecision(customers.Identifier, TableAccessDecision.Allowed(
             customers.Identifier,
@@ -724,37 +714,12 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             hasUnconstrainedColumnAllow: true) with { MandatoryRowPredicateSql = "EXISTS (SELECT 1)", AppliedVirtualFilters = ["vf1"] });
         var parentRows = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["customer_id"] = 10 } };
 
-        var act = () => resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal(), DefaultTenant));
+        var act = () => resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal()));
 
         await act.Should().ThrowAsync<GatewayForbiddenException>();
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ResolveRelation_ChildRowWithNullOrOtherTenant_Dropped()
-    {
-        // VF-03: a row without a tenant value (NULL) or with another tenant never attaches.
-        var (resolver, relation, _, _) = CreateTenantedResolver(
-        [
-            new Dictionary<string, object?> { ["id"] = 10, ["name"] = "NullTenant", ["tenant_id"] = null },
-            new Dictionary<string, object?> { ["id"] = 20, ["name"] = "CaseTenant", ["tenant_id"] = "TENANT-A" },
-            new Dictionary<string, object?> { ["id"] = 30, ["name"] = "Own", ["tenant_id"] = "tenant-a" }
-        ]);
-        var parentRows = new List<IReadOnlyDictionary<string, object?>>
-        {
-            new Dictionary<string, object?> { ["customer_id"] = 10 },
-            new Dictionary<string, object?> { ["customer_id"] = 20 },
-            new Dictionary<string, object?> { ["customer_id"] = 30 }
-        };
-
-        var result = await resolver.ResolveRelationAsync(new CrossSourceRelationRequest(relation, parentRows, CreatePrincipal(), DefaultTenant));
-
-        result.ManyToOneByParentIndex[0].Should().BeNull();
-        result.ManyToOneByParentIndex[1].Should().BeNull();
-        result.ManyToOneByParentIndex[2]!["name"].Should().Be("Own");
-    }
-
-    private static (CrossSourceRelationResolver Resolver, TableRelation Relation, TableMetadata Customers, FakePolicyDecisionPoint Pdp) CreateTenantedResolver(
+    private static (CrossSourceRelationResolver Resolver, TableRelation Relation, TableMetadata Customers, FakePolicyDecisionPoint Pdp) CreateCustomerResolver(
         IEnumerable<IReadOnlyDictionary<string, object?>> customerRows)
     {
         var orders = CreateOrdersTable();
@@ -868,7 +833,7 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -876,7 +841,6 @@ public sealed class CrossSourceRelationsAndChangesSinceTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 

@@ -27,7 +27,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class ApproverEligibilityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Guid DomainId = Guid.NewGuid();
     private static readonly Sid OwnerGroupSid = new("group:S-1-5-21-OWNER-1");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
@@ -37,18 +36,15 @@ public sealed class ApproverEligibilityTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = TenantA,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = principal
         };
@@ -59,9 +55,9 @@ public sealed class ApproverEligibilityTests
     {
         var caps = new GovernanceCapabilities();
         var eligibility = new ApproverEligibility(caps);
-        var set = new ApproverSet(TenantA, ConsentRequestKind.Data, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: false, ItAdminEligible: false);
+        var set = new ApproverSet(ConsentRequestKind.Data, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: false, ItAdminEligible: false);
 
-        var itContext = ContextFor("user:it-admin", "TenantAdmin");
+        var itContext = ContextFor("user:it-admin", "GatewayAdmin");
         eligibility.Evaluate(itContext, set).ShouldBeNull();
         (await eligibility.EvaluateAsync(itContext, set)).ShouldBeNull();
     }
@@ -71,9 +67,9 @@ public sealed class ApproverEligibilityTests
     {
         var caps = new GovernanceCapabilities();
         var eligibility = new ApproverEligibility(caps);
-        var set = new ApproverSet(TenantA, ConsentRequestKind.Catalog, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: true, ItAdminEligible: true);
+        var set = new ApproverSet(ConsentRequestKind.Catalog, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: true, ItAdminEligible: true);
 
-        var itContext = ContextFor("user:it-admin", "TenantAdmin");
+        var itContext = ContextFor("user:it-admin", "GatewayAdmin");
         eligibility.Evaluate(itContext, set).ShouldBe(ApproverCapacity.ItAdmin);
         (await eligibility.EvaluateAsync(itContext, set)).ShouldBe(ApproverCapacity.ItAdmin);
     }
@@ -83,12 +79,12 @@ public sealed class ApproverEligibilityTests
     {
         var domainRepo = NullFake.Create<IGovernanceDomainRepository>((m, _) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(DomainId, TenantA, "Sales", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(DomainId, "Sales", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
 
         var caps = new GovernanceCapabilities(domainRepository: domainRepo);
         var eligibility = new ApproverEligibility(caps);
-        var set = new ApproverSet(TenantA, ConsentRequestKind.Catalog, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: true, ItAdminEligible: true);
+        var set = new ApproverSet(ConsentRequestKind.Catalog, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true, GovernanceEligible: true, ItAdminEligible: true);
 
         var multiRoleOwner = ContextFor("user:alice", "GovernanceAdmin", [OwnerGroupSid]);
         eligibility.Evaluate(multiRoleOwner, set).ShouldBe(ApproverCapacity.DataOwner);
@@ -108,7 +104,7 @@ public sealed class ApproverEligibilityTests
 
         var domainRepo = NullFake.Create<IGovernanceDomainRepository>((m, _) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(DomainId, TenantA, "Sales", null, null, currentOwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(DomainId, "Sales", null, null, currentOwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
 
         var protection = new StubProtectionProvider(() => new EffectiveProtection(
@@ -133,7 +129,6 @@ public sealed class ApproverEligibilityTests
             RequestedAt = now.AddHours(-1),
             RequestedValidFrom = now,
             RequestedValidTo = now.AddDays(30),
-            TenantId = TenantA,
             Version = 1,
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data
@@ -190,8 +185,8 @@ public sealed class ApproverEligibilityTests
 
         var workflowConfig = new RemovedScopeRouteRepo(
         [
-            new ConsentWorkflowRoute(TenantA.Value, WorkflowRouteScopeKind.Unknown, "owner-x", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, false, "admin", now),
-            new ConsentWorkflowRoute(TenantA.Value, (WorkflowRouteScopeKind)99, "sales", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, false, "admin", now)
+            new ConsentWorkflowRoute(WorkflowRouteScopeKind.Unknown, "owner-x", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, false, "admin", now),
+            new ConsentWorkflowRoute((WorkflowRouteScopeKind)99, "sales", ConsentWorkflowMode.External, Guid.NewGuid(), 30, 14, false, "admin", now)
         ]);
 
         var metadata = NullFake.Create<ITableMetadataRepository>((m, _) =>
@@ -216,10 +211,9 @@ public sealed class ApproverEligibilityTests
             workflowConfigRepository: workflowConfig,
             timeProvider: time);
 
-        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user:alice"), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "user:alice")], "Bearer"));
         var res = await engine.SubmitAsync(new PermissionRequestSubmission(
             caller,
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(OrdersTable),
             GranteeType.User,
@@ -234,31 +228,31 @@ public sealed class ApproverEligibilityTests
 
     private sealed class StubProtectionProvider(Func<EffectiveProtection> get) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(get());
     }
 
     private sealed class RemovedScopeRouteRepo(IReadOnlyList<ConsentWorkflowRoute> routes) : IConsentWorkflowConfigRepository, IConsentWorkflowAdminRepository
     {
-        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
             Task.FromResult<ExternalWorkflowSystem?>(null);
-        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(CancellationToken ct = default) =>
             Task.FromResult(routes);
-        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
         public Task<ConsentWorkflowRoute> UpsertWorkflowRouteAsync(ConsentWorkflowRoute route, long? expectedRowVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteWorkflowRouteAsync(TenantId tenantId, WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) =>
+        public Task<bool> DeleteWorkflowRouteAsync(WorkflowRouteScopeKind scopeKind, string scopeRef, CancellationToken ct = default) =>
             Task.FromResult(false);
         public Task<ExternalWorkflowSystem> UpsertExternalWorkflowSystemAsync(ExternalWorkflowSystem system, long? expectedRowVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) =>
+        public Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(Guid systemId, string actorSid, DateTimeOffset disabledAt, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(TenantId tenantId, Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId, string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) =>
+        public Task<ConsentRerouteResult> RerouteOpenRequestsAsync(Guid? fromSystemId, ConsentWorkflowMode? fromMode, ConsentWorkflowMode targetMode, Guid? targetSystemId, string actorSid, DateTimeOffset occurredAt, IReadOnlyList<Guid>? requestIds = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

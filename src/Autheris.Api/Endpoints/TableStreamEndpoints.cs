@@ -52,8 +52,17 @@ public static class TableStreamEndpoints
     private static readonly byte[] NewLineBytes = [(byte)'\n'];
     private static readonly JsonSerializerOptions JsonOptions = Autheris.Api.Serialization.ApiJson.Apply(new() { PropertyNameCaseInsensitive = true });
 
-    private static MaskingRule ScopeRuleForTenant(MaskingRule rule, string? tenant, string? defaultKeyId = null) =>
-        !string.IsNullOrWhiteSpace(tenant) && rule.IsHmac ? MaskingRule.CreateTenantScopedHmacRule(rule, tenant, defaultKeyId) : rule;
+    /// <summary>An HMAC rule keyed by its own key id, else <paramref name="defaultKeyId"/>, else <c>default</c>; every other rule unchanged.</summary>
+    private static MaskingRule ScopeHmacRule(MaskingRule rule, string? defaultKeyId = null) =>
+        rule.IsHmac
+            ? rule with
+            {
+                RuleType = "HMAC_SHA256",
+                HmacKeyId = !string.IsNullOrWhiteSpace(rule.HmacKeyId)
+                    ? rule.HmacKeyId
+                    : !string.IsNullOrWhiteSpace(defaultKeyId) ? defaultKeyId : "default"
+            }
+            : rule;
 
     public static IEndpointRouteBuilder MapTableStreamEndpoints(this IEndpointRouteBuilder app)
     {
@@ -172,13 +181,11 @@ public static class TableStreamEndpoints
             await TableNotFound().ExecuteAsync(httpContext).ConfigureAwait(false);
             return;
         }
-
-        var tenant = EndpointSecurity.GetRequestTenant(httpContext);
         var userSid = new Sid(rawCallerId);
         var callerSid = userSid.Value;
 
         // Non-existent, inactive, or hidden tables return 404 anti-enumeration parity
-        if (metadata == null || !await IsTableVisibleForStreamAsync(httpContext, tableId, metadata, tenant, userSid, ct).ConfigureAwait(false))
+        if (metadata == null || !await IsTableVisibleForStreamAsync(httpContext, tableId, metadata, userSid, ct).ConfigureAwait(false))
         {
             await TableNotFound().ExecuteAsync(httpContext).ConfigureAwait(false);
             return;
@@ -196,7 +203,6 @@ public static class TableStreamEndpoints
                 tableId,
                 metadata,
                 httpContext.User,
-                tenant,
                 clientIp,
                 request.Select,
                 ct,
@@ -206,7 +212,6 @@ public static class TableStreamEndpoints
         {
             usageRecorder?.Record(
                 new UsageFact(tableId, metadata.Table.SourceName ?? string.Empty, UsageOutcome.DenyAccess, 0, false, 0, Array.Empty<GrantRef>(), default),
-                tenant,
                 userSid);
             // Anti-enumeration parity: unauthorized table returns 404
             await TableNotFound().ExecuteAsync(httpContext).ConfigureAwait(false);
@@ -307,7 +312,7 @@ public static class TableStreamEndpoints
         PlannedTableRead planned;
         try
         {
-            planned = planner.PlanKeysetStream(request with { Limit = sliceLimit }, metadata, decision, tenant.Value, callerSid);
+            planned = planner.PlanKeysetStream(request with { Limit = sliceLimit }, metadata, decision, callerSid);
         }
         catch (InvalidCursorException ex)
         {
@@ -342,7 +347,6 @@ public static class TableStreamEndpoints
             {
                 usageRecorder?.Record(
                     new UsageFact(tableId, metadata.Table.SourceName ?? string.Empty, UsageOutcome.DenyRateLimit, 0, false, reservedCost, Array.Empty<GrantRef>(), default),
-                    tenant,
                     userSid);
                 if (!string.IsNullOrWhiteSpace(clientContext?.ResolvedScope))
                 {
@@ -386,7 +390,7 @@ public static class TableStreamEndpoints
                 var microBatch = new List<IReadOnlyDictionary<string, object?>>(256);
                 Dictionary<string, object?>? lastRowPk = null;
 
-                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, tenant, async (reader, token) =>
+                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, token) =>
                 {
                     int colCount = reader.FieldCount;
                     string[] colNames = new string[colCount];
@@ -407,6 +411,10 @@ public static class TableStreamEndpoints
                         var canon = metadata.GetColumn(pkCols[i])!.ColumnName;
                         pkOrdinals[i] = reader.GetOrdinal(canon);
                     }
+
+                    // The reader runs with CommandBehavior.SequentialAccess: every column is read once, in ordinal order, into this
+                    // buffer; the emitted values and the continuation key are taken from it (a second read of a column fails).
+                    var rowValues = new object?[colCount];
 
                     HashSet<string>? selectSet = request.Select is { Count: > 0 }
                         ? new HashSet<string>(request.Select, StringComparer.OrdinalIgnoreCase)
@@ -434,6 +442,11 @@ public static class TableStreamEndpoints
                             break;
                         }
 
+                        for (int i = 0; i < colCount; i++)
+                        {
+                            rowValues[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        }
+
                         var rowDict = new Dictionary<string, object?>(colCount, StringComparer.OrdinalIgnoreCase);
                         for (int i = 0; i < colCount; i++)
                         {
@@ -443,11 +456,11 @@ public static class TableStreamEndpoints
                                 continue;
                             }
 
-                            var val = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            var val = rowValues[i];
                             if (val != null && maskedCols.Contains(name))
                             {
                                 var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                                var scoped = ScopeRuleForTenant(rule, tenant.Value, maskingProvider.DefaultHmacKeyId);
+                                var scoped = ScopeHmacRule(rule, maskingProvider.DefaultHmacKeyId);
                                 val = maskingProvider.MaskValue(name, val, scoped);
                             }
                             rowDict[name] = val;
@@ -457,7 +470,7 @@ public static class TableStreamEndpoints
                         for (int i = 0; i < pkCols.Count; i++)
                         {
                             var pkName = pkCols[i];
-                            var pkVal = reader.IsDBNull(pkOrdinals[i]) ? null : reader.GetValue(pkOrdinals[i]);
+                            var pkVal = rowValues[pkOrdinals[i]];
                             lastRowPk[pkName] = pkVal;
                         }
 
@@ -495,7 +508,7 @@ public static class TableStreamEndpoints
                 if (lastRowPk != null && (hasMore || truncatedReason != null))
                 {
                     // Same factory and encoder the planner verifies continuation cursors with.
-                    var cursorContext = KeysetCursorContextFactory.ForBulkStream(tenant.Value, metadata, pkCols, callerSid, request, streamKey.Directions);
+                    var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
                     nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
                 }
             }
@@ -507,7 +520,7 @@ public static class TableStreamEndpoints
 
                 Dictionary<string, object?>? lastRowPk = null;
 
-                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, tenant, async (reader, token) =>
+                await sqlExecutionService.ExecuteGovernedQueryAsync(queryRequest, httpContext.User, async (reader, token) =>
                 {
                     int colCount = reader.FieldCount;
                     string[] colNames = new string[colCount];
@@ -528,6 +541,10 @@ public static class TableStreamEndpoints
                         var canon = metadata.GetColumn(pkCols[i])!.ColumnName;
                         pkOrdinals[i] = reader.GetOrdinal(canon);
                     }
+
+                    // The reader runs with CommandBehavior.SequentialAccess: every column is read once, in ordinal order, into this
+                    // buffer; the emitted values and the continuation key are taken from it (a second read of a column fails).
+                    var rowValues = new object?[colCount];
 
                     HashSet<string>? selectSet = request.Select is { Count: > 0 }
                         ? new HashSet<string>(request.Select, StringComparer.OrdinalIgnoreCase)
@@ -556,6 +573,11 @@ public static class TableStreamEndpoints
                             break;
                         }
 
+                        for (int i = 0; i < colCount; i++)
+                        {
+                            rowValues[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        }
+
                         jsonWriter.WriteStartObject();
                         for (int i = 0; i < colCount; i++)
                         {
@@ -565,11 +587,11 @@ public static class TableStreamEndpoints
                                 continue;
                             }
 
-                            var val = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            var val = rowValues[i];
                             if (val != null && maskedCols.Contains(name))
                             {
                                 var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                                var scoped = ScopeRuleForTenant(rule, tenant.Value, maskingProvider.DefaultHmacKeyId);
+                                var scoped = ScopeHmacRule(rule, maskingProvider.DefaultHmacKeyId);
                                 val = maskingProvider.MaskValue(name, val, scoped);
                             }
 
@@ -585,7 +607,7 @@ public static class TableStreamEndpoints
                         for (int i = 0; i < pkCols.Count; i++)
                         {
                             var pkName = pkCols[i];
-                            var pkVal = reader.IsDBNull(pkOrdinals[i]) ? null : reader.GetValue(pkOrdinals[i]);
+                            var pkVal = rowValues[pkOrdinals[i]];
                             lastRowPk[pkName] = pkVal;
                         }
 
@@ -618,7 +640,7 @@ public static class TableStreamEndpoints
                 if (lastRowPk != null && (hasMore || truncatedReason != null))
                 {
                     // Same factory and encoder the planner verifies continuation cursors with.
-                    var cursorContext = KeysetCursorContextFactory.ForBulkStream(tenant.Value, metadata, pkCols, callerSid, request, streamKey.Directions);
+                    var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
                     nextCursor = cursorEncoder.EncodeCursor(lastRowPk, cursorContext);
                 }
 
@@ -666,7 +688,6 @@ public static class TableStreamEndpoints
                 int actualCost = rateLimiter != null ? baseCost + (rowsEmitted * costPerRow) : 0;
                 usageRecorder?.Record(
                     new UsageFact(tableId, metadata.Table.SourceName ?? string.Empty, UsageOutcome.Allow, rowsEmitted, RowsMeasured: true, actualCost, GovernedQueryStages.ToGrantRefs(decision), sourceStats),
-                    tenant,
                     userSid);
                 SetResponseMetadata(httpContext.Response, "X-Rows-Streamed", rowsEmitted.ToString(CultureInfo.InvariantCulture));
                 if (!string.IsNullOrEmpty(nextCursor))
@@ -800,7 +821,6 @@ public static class TableStreamEndpoints
         HttpContext httpContext,
         TableIdentifier tableId,
         TableMetadata metadata,
-        TenantId tenant,
         Sid userSid,
         CancellationToken ct)
     {
@@ -812,7 +832,7 @@ public static class TableStreamEndpoints
         var visibility = httpContext.RequestServices?.GetService<ICatalogVisibilityService>();
         if (visibility is not null && VirtualSystemTables.Get(tableId) is null)
         {
-            var caller = new CatalogCaller(httpContext.User, tenant, CatalogChannel.Rest);
+            var caller = new CatalogCaller(httpContext.User, CatalogChannel.Rest);
             if (await visibility.FindVisibleAsync(caller, tableId, ct).ConfigureAwait(false) is not null)
             {
                 return true;
@@ -823,7 +843,7 @@ public static class TableStreamEndpoints
             return true;
         }
 
-        if (EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+        if (EndpointSecurity.IsGatewayAdmin(httpContext.User))
         {
             return true;
         }

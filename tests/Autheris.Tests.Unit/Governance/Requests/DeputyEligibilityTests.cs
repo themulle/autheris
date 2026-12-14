@@ -32,7 +32,7 @@ public sealed class DeputyEligibilityTests
         string requester = "user:requester",
         string grantee = "user:requester",
         bool governanceEligible = false) =>
-        new(TenantA, kind, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true,
+        new(kind, new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroupSid, OwnerGroupAssigned: true,
             GovernanceEligible: governanceEligible, ItAdminEligible: false, RequesterRef: requester, GranteeRef: grantee);
 
     [Fact]
@@ -140,12 +140,6 @@ public sealed class DeputyEligibilityTests
 
         (await eligibility.EvaluateAsync(ContextFor(Alice, groupStatus: GroupResolutionStatus.Degraded), DataSet())).ShouldBeNull();
         (await eligibility.EvaluateAsync(ContextFor(Alice, withRealm: false), DataSet())).ShouldBeNull("a bare identifier never matches");
-        (await eligibility.EvaluateAsync(ContextFor(Alice, tenant: TenantB), DataSet())).ShouldBeNull();
-
-        // The relation of another tenant never applies.
-        _relations.Rows.Clear();
-        _relations.Rows.Add(Relation(Alice, Bob, Now.AddDays(-1), Now.AddDays(10), tenant: TenantB));
-        (await eligibility.EvaluateAsync(ContextFor(Alice), DataSet())).ShouldBeNull();
     }
 
     [Fact]
@@ -179,7 +173,6 @@ public sealed class DeputyEligibilityTests
         var grant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user:someone"),
@@ -191,7 +184,6 @@ public sealed class DeputyEligibilityTests
         var bobsGrant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = grant.TableIdentifier,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(Bob.Reference),
@@ -205,7 +197,7 @@ public sealed class DeputyEligibilityTests
 
     private sealed class FixedProtection : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, System.Threading.CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, System.Threading.CancellationToken ct = default) =>
             ValueTask.FromResult(new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, DomainId),
                 OwnerGroupSid,

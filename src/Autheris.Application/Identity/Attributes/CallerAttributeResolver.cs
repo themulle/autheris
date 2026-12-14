@@ -25,7 +25,7 @@ using TrinoSqlEngine.Ast.Emit;
 /// <summary>
 /// The only caller of <see cref="ICallerAttributeProvider"/>(129 A-2, A-6, A-11). Per attribute: registry lookup, routing by
 /// subject kind (an application subject reads service sets only, a user never does), request memo, value cache (single flight, key
-/// material hashed and length-prefixed with subject kind, tenant, issuer and definition hash), bulkhead and circuit breaker per provider
+/// material hashed and length-prefixed with subject kind, issuer and definition hash), bulkhead and circuit breaker per provider
 /// kind (only infrastructure failures count), provider timeout, normalization through <see cref="ListParameterNormalizer"/> and the
 /// cardinality cap (never truncated). Every non-resolved state is a result, never an exception; no value reaches a log or a message.
 /// </summary>
@@ -50,8 +50,8 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
     private readonly IDisposable? _subscription;
     private long _flushGeneration;
 
-    /// <summary>Cluster channel carrying <c>A|tenant|attribute</c> and <c>S|tenant|subjectKey</c> invalidations (best effort; the TTL ceiling bounds a lost message).</summary>
-    public const string InvalidationChannel = "autheris:callerattr:invalidate";
+    /// <summary>Cluster channel carrying <c>A|attribute</c> and <c>S|subjectKey</c> invalidations (best effort; the TTL ceiling bounds a lost message).</summary>
+    public const string InvalidationChannel = "autheris:v2:callerattr:invalidate";
 
     public CallerAttributeResolver(
         ICallerAttributeRegistry registry,
@@ -84,16 +84,16 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
     {
         try
         {
-            var parts = message?.Split('|', 3);
-            if (parts is { Length: 3 } && parts[1].Length > 0 && parts[2].Length > 0)
+            var parts = message?.Split('|', 2);
+            if (parts is { Length: 2 } && parts[1].Length > 0)
             {
                 if (parts[0] == "A")
                 {
-                    BumpAttribute(new TenantId(parts[1]), parts[2]);
+                    BumpAttribute(parts[1]);
                 }
                 else if (parts[0] == "S")
                 {
-                    BumpSubject(new TenantId(parts[1]), parts[2]);
+                    BumpSubject(parts[1]);
                 }
             }
         }
@@ -105,11 +105,11 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         return Task.CompletedTask;
     }
 
-    private void BumpAttribute(TenantId tenant, string attributeName) =>
-        _attributeEpochs.AddOrUpdate(EpochKey(tenant.Value, attributeName), 1, static (_, v) => v + 1);
+    private void BumpAttribute(string attributeName) =>
+        _attributeEpochs.AddOrUpdate(attributeName, 1, static (_, v) => v + 1);
 
-    private void BumpSubject(TenantId tenant, string subjectKey) =>
-        _subjectEpochs.AddOrUpdate(EpochKey(tenant.Value, subjectKey.ToLowerInvariant()), 1, static (_, v) => v + 1);
+    private void BumpSubject(string subjectKey) =>
+        _subjectEpochs.AddOrUpdate(subjectKey.ToLowerInvariant(), 1, static (_, v) => v + 1);
 
     private void Publish(string message)
     {
@@ -160,9 +160,9 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         _cache.Dispose();
     }
 
-    public CallerSubject CreateSubject(ClaimsPrincipal? principal, TenantId tenant, bool longLived = false)
+    public CallerSubject CreateSubject(ClaimsPrincipal? principal, bool longLived = false)
     {
-        var subject = CallerSubjectFactory.Create(principal, tenant, _options);
+        var subject = CallerSubjectFactory.Create(principal, _options);
         if (principal is null || longLived || subject.Kind == CallerSubjectKind.None)
         {
             return subject;
@@ -171,16 +171,16 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         return subject with { RequestState = _states.GetValue(principal, _ => new CallerAttributeRequestState(_time, TimeSpan.FromSeconds(_options.RequestMemoSeconds))) };
     }
 
-    public void InvalidateAttribute(TenantId tenant, string attributeName)
+    public void InvalidateAttribute(string attributeName)
     {
-        BumpAttribute(tenant, attributeName);
-        Publish($"A|{tenant.Value}|{attributeName}");
+        BumpAttribute(attributeName);
+        Publish($"A|{attributeName}");
     }
 
-    public void InvalidateSubject(TenantId tenant, string subjectKey)
+    public void InvalidateSubject(string subjectKey)
     {
-        BumpSubject(tenant, subjectKey);
-        Publish($"S|{tenant.Value}|{subjectKey}");
+        BumpSubject(subjectKey);
+        Publish($"S|{subjectKey}");
     }
 
     public async ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct)
@@ -222,7 +222,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         foreach (var name in names.Distinct(StringComparer.Ordinal))
         {
             var result = await ResolveOneAsync(subject, name, snapshot, ct).ConfigureAwait(false);
-            if (snapshot.TryGetDefinition(subject.Tenant, name, out var registered))
+            if (snapshot.TryGetDefinition(name, out var registered))
             {
                 result = result with { DefinitionId = registered.Id };
             }
@@ -239,7 +239,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
     /// <summary>The provider kind as a metric tag; never the attribute name.</summary>
     private static string ProviderTag(CallerSubject subject, string name, CallerAttributeSnapshot snapshot) =>
         subject.Kind == CallerSubjectKind.Application ? ServiceSetKind
-        : snapshot.TryGetDefinition(subject.Tenant, name, out var definition) ? definition.Provider.Kind : "none";
+        : snapshot.TryGetDefinition(name, out var definition) ? definition.Provider.Kind : "none";
 
     private async ValueTask<CallerAttributeResult> ResolveOneAsync(CallerSubject subject, string name, CallerAttributeSnapshot snapshot, CancellationToken ct)
     {
@@ -248,7 +248,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
             return CallerAttributeResult.NoSubject();
         }
 
-        if (!snapshot.TryGetDefinition(subject.Tenant, name, out var definition))
+        if (!snapshot.TryGetDefinition(name, out var definition))
         {
             return CallerAttributeResult.Unknown();
         }
@@ -259,11 +259,10 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
             return await ResolveCoreAsync(subject, definition, ct).ConfigureAwait(false);
         }
 
-        string memoKey = EpochKey(subject.Tenant.Value, name);
         string hash = definition.ComputeDefinitionHash();
         var now = _time.GetUtcNow();
         var bound = TimeSpan.FromSeconds(Math.Min(definition.TtlSeconds, _options.RequestMemoSeconds));
-        if (state.TryGet(memoKey, out var entry) && entry.DefinitionHash == hash && entry.Generation == snapshot.Generation &&
+        if (state.TryGet(name, out var entry) && entry.DefinitionHash == hash && entry.Generation == snapshot.Generation &&
             now - entry.CreatedAt < bound && !entry.Result.IsCanceled && !entry.Result.IsFaulted)
         {
             return await entry.Result.WaitAsync(ct).ConfigureAwait(false);
@@ -272,7 +271,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
         // The shared work runs under a gateway-owned token (bounded by the provider timeout), never under the first caller's: a caller that
         // cancels leaves the memo task running for the other waiters and observes only its own cancellation.
         var task = ResolveSharedAsync(subject, definition);
-        state.Set(memoKey, new CallerAttributeRequestState.Entry(now, hash, snapshot.Generation, task));
+        state.Set(name, new CallerAttributeRequestState.Entry(now, hash, snapshot.Generation, task));
         return await task.WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -464,7 +463,7 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
     }
 
     /// <summary>
-    /// SHA-256 over length-prefixed material (BC-129-08): tenant, issuer, subject kind, subject key kind and key (or application id), attribute,
+    /// SHA-256 over length-prefixed material (BC-129-08): issuer, subject kind, subject key kind and key (or application id), attribute,
     /// definition hash and the epochs of the attribute and the subject. The hex form is 64 characters, never truncated.
     /// </summary>
     private static readonly SubjectKeyKind[] KeyKindOrder = [SubjectKeyKind.EntraObjectId, SubjectKeyKind.WindowsSid, SubjectKeyKind.Subject];
@@ -497,11 +496,10 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
             keyValue = subject.KeyFor(kind) ?? string.Empty;
         }
 
-        _attributeEpochs.TryGetValue(EpochKey(subject.Tenant.Value, definition.Name), out long attributeEpoch);
-        _subjectEpochs.TryGetValue(EpochKey(subject.Tenant.Value, keyValue.ToLowerInvariant()), out long subjectEpoch);
+        _attributeEpochs.TryGetValue(definition.Name, out long attributeEpoch);
+        _subjectEpochs.TryGetValue(keyValue.ToLowerInvariant(), out long subjectEpoch);
 
         var sb = new StringBuilder(CacheDomain);
-        AppendPart(sb, subject.Tenant.Value);
         AppendPart(sb, subject.Issuer ?? string.Empty);
         AppendPart(sb, subject.Kind.ToString());
         AppendPart(sb, providerKind);
@@ -515,8 +513,6 @@ public sealed class CallerAttributeResolver : ICallerAttributeResolver, ICallerA
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
-
-    private static string EpochKey(string tenant, string name) => $"{tenant.Length}:{tenant}|{name}";
 
     /// <summary>A cached result with the key hash it was stored under (defensive equality check on read).</summary>
     internal sealed record ResolvedAttributeEntry(string KeyHash, CallerAttributeResult Result);

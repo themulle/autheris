@@ -5649,7 +5649,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5679,7 +5679,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5731,7 +5731,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5747,7 +5747,7 @@
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -5770,7 +5770,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5807,7 +5807,7 @@
         {
           "Marker": ":p3",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5837,7 +5837,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5854,21 +5854,21 @@
       "Id": "dml-insert-009",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, tenantid, status FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\", \"Status\") SELECT \"ID\", \"TENANTID\", \"STATUS\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"ENTITLEMENTS\"",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-010",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid, status) SELECT id, 'acme', 'x' FROM entitlements WHERE orderid > 1",
       "Outcome": "ok",
-      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\", \"Status\") SELECT \"ID\", :p1, :p2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))) \"ENTITLEMENTS\" WHERE \"ORDERID\" > :p3",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\", \"Status\") SELECT \"ID\", :p1, :p2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"ENTITLEMENTS\" WHERE \"ORDERID\" > :p3",
       "Parameters": [
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -5892,25 +5892,48 @@
       "Id": "dml-insert-011",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) SELECT id, tenantid FROM entitlements",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\") SELECT \"ID\", \"TENANTID\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"ENTITLEMENTS\"",
+      "Parameters": []
     },
     {
       "Id": "dml-insert-012",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id, tenantid) VALUES (1, 'other')",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\", \"TenantId\") VALUES (:p1, :p2)",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        },
+        {
+          "Marker": ":p2",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        }
+      ]
     },
     {
       "Id": "dml-insert-013",
       "Group": "dml-insert",
       "Sql": "INSERT INTO orders (id) VALUES (1)",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "INSERT INTO \"dbo\".\"Orders\" (\"Id\") VALUES (:p1)",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-insert-014",
@@ -5937,7 +5960,7 @@
         {
           "Marker": ":p2",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "acme"
         },
@@ -6007,7 +6030,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"ID\" = :p2) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"ID\" = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6022,13 +6045,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6037,7 +6053,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x', region = 'EU' WHERE amount > 3",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1, \"Region\" = :p2 WHERE (\"AMOUNT\" > :p3) AND (\"TenantId\" = :p4 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p4 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1, \"Region\" = :p2 WHERE (\"AMOUNT\" > :p3)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6059,13 +6075,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": ":p4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6074,7 +6083,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET amount = amount + 1 WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Amount\" = \"AMOUNT\" + :p1 WHERE (\"ID\" = :p2) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Amount\" = \"AMOUNT\" + :p1 WHERE (\"ID\" = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6089,13 +6098,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6104,7 +6106,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = NULL WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = NULL WHERE (\"ID\" = :p1) AND (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = NULL WHERE (\"ID\" = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6112,13 +6114,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6127,7 +6122,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE dbo.orders SET status = 'x' WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"ID\" = :p2) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"ID\" = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6142,13 +6137,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "2"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6157,17 +6145,10 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = (SELECT max(status) FROM entitlements) WHERE id = 2",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = (SELECT MAX(\"STATUS\") FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))) \"ENTITLEMENTS\") WHERE (\"ID\" = :p2) AND (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = (SELECT MAX(\"STATUS\") FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"ENTITLEMENTS\") WHERE (\"ID\" = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        },
-        {
-          "Marker": ":p2",
           "Type": "Int32",
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
@@ -6180,7 +6161,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE id IN (SELECT orderid FROM entitlements)",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"ID\" IN (SELECT \"ORDERID\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))) \"ENTITLEMENTS\")) AND (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"ID\" IN (SELECT \"ORDERID\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"ENTITLEMENTS\"))",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6188,13 +6169,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6203,7 +6177,7 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'x' WHERE EXISTS (SELECT 1 FROM entitlements e WHERE e.orderid = orders.id)",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (EXISTS (SELECT :p2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))) \"E\" WHERE \"E\".\"ORDERID\" = \"ORDERS\".\"ID\")) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (EXISTS (SELECT :p2 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"E\" WHERE \"E\".\"ORDERID\" = \"ORDERS\".\"ID\"))",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6218,13 +6192,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6233,23 +6200,15 @@
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = lower(region) WHERE email IS NOT NULL",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = LOWER(\"REGION\") WHERE (\"EMAIL\" IS NOT NULL) AND (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))",
-      "Parameters": [
-        {
-          "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = LOWER(\"REGION\") WHERE (\"EMAIL\" IS NOT NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-update-011",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = CASE WHEN amount > 1 THEN 'big' ELSE 'small' END WHERE id = 3",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = CASE WHEN \"AMOUNT\" > :p1 THEN :p2 ELSE :p3 END WHERE (\"ID\" = :p4) AND (\"TenantId\" = :p5 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p5 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = CASE WHEN \"AMOUNT\" > :p1 THEN :p2 ELSE :p3 END WHERE (\"ID\" = :p4)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6278,13 +6237,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": ":p5",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6292,16 +6244,31 @@
       "Id": "dml-update-012",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET tenantid = 'other' WHERE id = 1",
-      "Outcome": "rejected",
-      "Parameters": [],
-      "ExceptionType": "SecurityException"
+      "Outcome": "ok",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"TenantId\" = :p1 WHERE (\"ID\" = :p2)",
+      "Parameters": [
+        {
+          "Marker": ":p1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "other"
+        },
+        {
+          "Marker": ":p2",
+          "Type": "Int32",
+          "Origin": "QueryLiteral",
+          "ValueType": "Int64",
+          "Value": "1"
+        }
+      ]
     },
     {
       "Id": "dml-update-013",
       "Group": "dml-update",
       "Sql": "UPDATE orders SET status = 'it''s' WHERE region LIKE 'E%'",
       "Outcome": "ok",
-      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"REGION\" LIKE :p2) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "UPDATE \"dbo\".\"Orders\" SET \"Status\" = :p1 WHERE (\"REGION\" LIKE :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6316,13 +6283,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "E%"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6362,7 +6322,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" = :p1) AND (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6370,13 +6330,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6385,7 +6338,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM dbo.orders WHERE id = 1",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" = :p1) AND (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" = :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6393,13 +6346,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6408,7 +6354,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (1, 2, 3)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" IN (:p1, :p2, :p3)) AND (\"TenantId\" = :p4 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p4 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" IN (:p1, :p2, :p3))",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6430,13 +6376,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "3"
-        },
-        {
-          "Marker": ":p4",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6445,23 +6384,15 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id IN (SELECT orderid FROM entitlements)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" IN (SELECT \"ORDERID\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))) \"ENTITLEMENTS\")) AND (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))",
-      "Parameters": [
-        {
-          "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" IN (SELECT \"ORDERID\" FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"ENTITLEMENTS\"))",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-006",
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE EXISTS (SELECT 1 FROM entitlements e WHERE e.orderid = orders.id)",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (EXISTS (SELECT :p1 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\" WHERE (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))) \"E\" WHERE \"E\".\"ORDERID\" = \"ORDERS\".\"ID\")) AND (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (EXISTS (SELECT :p1 FROM (SELECT \"Id\" AS \"Id\", \"TenantId\" AS \"TenantId\", \"OrderId\" AS \"OrderId\" FROM \"dbo\".\"Entitlements\") \"E\" WHERE \"E\".\"ORDERID\" = \"ORDERS\".\"ID\"))",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6469,13 +6400,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "1"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6484,7 +6408,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE id = 1 AND status = 'x'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" = :p1 AND \"STATUS\" = :p2) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"ID\" = :p1 AND \"STATUS\" = :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6499,13 +6423,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6514,7 +6431,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE amount BETWEEN 1 AND 10",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"AMOUNT\" BETWEEN :p1 AND :p2) AND (\"TenantId\" = :p3 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p3 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"AMOUNT\" BETWEEN :p1 AND :p2)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6529,13 +6446,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "Int64",
           "Value": "10"
-        },
-        {
-          "Marker": ":p3",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6544,7 +6454,7 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE email LIKE 'x%'",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"EMAIL\" LIKE :p1) AND (\"TenantId\" = :p2 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p2 AS VARCHAR2(4000))))",
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"EMAIL\" LIKE :p1)",
       "Parameters": [
         {
           "Marker": ":p1",
@@ -6552,13 +6462,6 @@
           "Origin": "QueryLiteral",
           "ValueType": "String",
           "Value": "x%"
-        },
-        {
-          "Marker": ":p2",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
         }
       ]
     },
@@ -6567,16 +6470,8 @@
       "Group": "dml-delete",
       "Sql": "DELETE FROM orders WHERE region IS NULL",
       "Outcome": "ok",
-      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"REGION\" IS NULL) AND (\"TenantId\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TenantId\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))",
-      "Parameters": [
-        {
-          "Marker": ":p1",
-          "Type": "String",
-          "Origin": "Tenant",
-          "ValueType": "String",
-          "Value": "acme"
-        }
-      ]
+      "Expected": "DELETE FROM \"dbo\".\"Orders\" WHERE (\"REGION\" IS NULL)",
+      "Parameters": []
     },
     {
       "Id": "dml-delete-011",
@@ -7154,9 +7049,9 @@
     {
       "Id": "identifier-007",
       "Group": "identifier",
-      "Sql": "SELECT a AS \"\u00e9t\u00e9\" FROM t",
+      "Sql": "SELECT a AS \"été\" FROM t",
       "Outcome": "ok",
-      "Expected": "SELECT \"A\" AS \"\u00e9t\u00e9\" FROM \"T\"",
+      "Expected": "SELECT \"A\" AS \"été\" FROM \"T\"",
       "Parameters": []
     },
     {
@@ -7209,7 +7104,7 @@
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }
@@ -7257,7 +7152,7 @@
         {
           "Marker": ":p1",
           "Type": "String",
-          "Origin": "Tenant",
+          "Origin": "Mask",
           "ValueType": "String",
           "Value": "acme"
         }

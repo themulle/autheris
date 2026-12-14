@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 /// F-GOV-14: dedicated, size-limited cache of authorized key sets. Separate from the shared
 /// <see cref="Microsoft.Extensions.Caching.Memory.IMemoryCache"/> so large key sets cannot evict access profiles; every entry carries its estimated size.
 /// Loads are single-flight per cache key (CR-07): concurrent cold calls of one key share one in-flight load, and a slow
-/// key source of one filter or tenant never delays the load of another cache key. A failed load is seen by its waiters
+/// key source of one filter never delays the load of another cache key. A failed load is seen by its waiters
 /// and never cached. The shared load is not tied to the first caller's cancellation (each caller only stops waiting);
 /// it is bounded by its own timeout. The mechanism is the generic <see cref="SingleFlightKeySetCache{TValue}"/> (issue #107).
 /// </summary>

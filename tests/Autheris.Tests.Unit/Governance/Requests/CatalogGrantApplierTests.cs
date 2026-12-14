@@ -40,7 +40,6 @@ public sealed class CatalogGrantApplierTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             RequesterSid = new Sid("user:alice"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "user:alice",
@@ -59,7 +58,6 @@ public sealed class CatalogGrantApplierTests
         refs[0].ContainerKind.ShouldBe(ContainerKind.Domain);
         refs[0].ContainerId.ShouldBe(containerId);
         saved.ShouldNotBeNull();
-        saved.TenantId.ShouldBe(new TenantId("tenant-a"));
         saved.ContainerKind.ShouldBe(ContainerKind.Domain);
         saved.ContainerId.ShouldBe(containerId);
         saved.ApproverCapacity.ShouldBe(ApproverCapacity.ItAdmin);
@@ -74,7 +72,6 @@ public sealed class CatalogGrantApplierTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             RequesterSid = new Sid("user:alice"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "user:alice",

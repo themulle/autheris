@@ -61,7 +61,6 @@ public sealed class BasicAuthSessionTests
                             Username = "alice",
                             Password = password,
                             Sid = sid,
-                            TenantId = "tenant-a",
                             Roles = roles ?? ["Analyst"]
                         }
                     ]
@@ -286,7 +285,7 @@ public sealed class BasicAuthSessionTests
         var principal = result.Principal!;
         principal.Identity!.AuthenticationType.ShouldBe(BasicAuthSession.SchemeName);
         principal.Identity.Name.ShouldBe("alice");
-        principal.FindFirst("tenant_id")!.Value.ShouldBe("tenant-a");
+        principal.FindFirst("tenant_id").ShouldBeNull();
         principal.FindFirst(ClaimTypes.PrimarySid)!.Value.ShouldBe("S-1-5-21-BASIC-ALICE");
         principal.FindFirst(BasicAuthSession.AuthMethodClaimType)!.Value.ShouldBe(BasicAuthSession.AuthMethodSession);
         principal.FindFirst(BasicAuthSession.JtiClaimType).ShouldNotBeNull();
@@ -420,7 +419,7 @@ public sealed class BasicAuthSessionTests
         var result = await handler.AuthenticateAsync();
         result.Succeeded.ShouldBeTrue();
         result.Principal!.Identity!.Name.ShouldBe("alice");
-        result.Principal.FindFirst("tenant_id")!.Value.ShouldBe("tenant-a");
+        result.Principal.FindFirst("tenant_id").ShouldBeNull();
         result.Principal.FindFirst(BasicAuthSession.AuthMethodClaimType)!.Value.ShouldBe(BasicAuthSession.AuthMethodBasic);
     }
 

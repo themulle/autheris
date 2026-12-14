@@ -62,7 +62,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var targetUrl = await ResolveTargetUrlAsync(message.TenantId, ct).ConfigureAwait(false);
+        var targetUrl = await ResolveTargetUrlAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(targetUrl))
         {
             return true;
@@ -71,9 +71,8 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         if (!NotificationWebhookUrlUtility.TryValidateHttpsUrl(targetUrl, out var targetUri, out _))
         {
             _logger?.LogWarning(
-                "Governance notification webhook skipped for event {EventType} in tenant {TenantId}: target URL rejected (HTTPS required).",
-                message.EventType,
-                message.TenantId);
+                "Governance notification webhook skipped for event {EventType}: target URL rejected (HTTPS required).",
+                message.EventType);
             await RecordFinalFailureAuditAsync(message, hostHash: null, statusCode: null, "INVALID_SCHEME_OR_URL", attempts: 0, ct).ConfigureAwait(false);
             return false;
         }
@@ -81,9 +80,8 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         if (_httpClientFactory is null)
         {
             _logger?.LogWarning(
-                "Governance notification HTTP client is unavailable for event {EventType} in tenant {TenantId}.",
-                message.EventType,
-                message.TenantId);
+                "Governance notification HTTP client is unavailable for event {EventType}.",
+                message.EventType);
             return false;
         }
 
@@ -160,9 +158,8 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
         }
 
         _logger?.LogWarning(
-            "Governance notification delivery failed for event {EventType} in tenant {TenantId} ({ErrorCode}, HTTP {StatusCode}) after {Attempts} attempt(s).",
+            "Governance notification delivery failed for event {EventType} ({ErrorCode}, HTTP {StatusCode}) after {Attempts} attempt(s).",
             message.EventType,
-            message.TenantId,
             errorCode,
             lastStatusCode,
             attemptsMade);
@@ -202,18 +199,17 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             TargetTable = "governance_notifications",
             Decision = stateLabel,
             TraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson,
-            TenantId = TenantId.Platform
+            DetailsJson = detailsJson
         }, ct).ConfigureAwait(false);
     }
 
-    private async Task<string?> ResolveTargetUrlAsync(string tenantIdRaw, CancellationToken ct)
+    private async Task<string?> ResolveTargetUrlAsync(CancellationToken ct)
     {
-        if (_policyProvider is not null && _urlProtector is not null && TenantId.TryParse(tenantIdRaw, out var tenantId))
+        if (_policyProvider is not null && _urlProtector is not null)
         {
             try
             {
-                var policy = await _policyProvider.GetEffectiveAsync(tenantId, ct).ConfigureAwait(false);
+                var policy = await _policyProvider.GetEffectiveAsync(ct).ConfigureAwait(false);
                 if (policy.NotificationWebhookConfigured && !string.IsNullOrWhiteSpace(policy.NotificationWebhookUrlProtected))
                 {
                     return _urlProtector.Unprotect(policy.NotificationWebhookUrlProtected);
@@ -222,8 +218,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger?.LogWarning(
-                    "Unable to unprotect tenant notification webhook configuration for tenant {TenantId} ({ErrorType}).",
-                    tenantIdRaw,
+                    "Unable to unprotect the notification webhook configuration ({ErrorType}).",
                     ex.GetType().Name);
                 return null;
             }
@@ -245,7 +240,6 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             return;
         }
 
-        var tenant = TenantId.TryParse(message.TenantId, out var validTenant) ? validTenant : TenantId.Platform;
         var detailsJson = JsonSerializer.Serialize(new
         {
             channel = "governance_notifications",
@@ -265,8 +259,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
             TargetTable = "governance_notifications",
             Decision = "FAILED",
             TraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            DetailsJson = detailsJson,
-            TenantId = tenant
+            DetailsJson = detailsJson
         }, ct).ConfigureAwait(false);
     }
 }

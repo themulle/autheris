@@ -7,16 +7,15 @@ namespace Autheris.Application.Common.Interfaces;
 
 public interface IConsentCacheService
 {
-    Task<TableAccessDecision?> GetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default);
+    Task<TableAccessDecision?> GetCachedDecisionAsync(Sid userSid, TableIdentifier table, string? contextHash = null, CancellationToken ct = default);
 
     Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(
-        TenantId tenant,
         Sid userSid,
         IReadOnlyList<TableIdentifier> tables,
         string? contextHash = null,
         CancellationToken ct = default);
 
-    Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default);
+    Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash = null, CancellationToken ct = default);
 
     /// <summary>
     /// RR-L4-06: Captures the cache state that a decision about to be computed for <paramref name="table"/> depends on (table
@@ -24,7 +23,7 @@ public interface IConsentCacheService
     /// store and passed to the compare-and-set overload of <c>SetCachedDecisionAsync</c>. Returns <c>null</c> when the
     /// implementation does not support snapshots.
     /// </summary>
-    Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+    Task<ConsentCacheLoadSnapshot?> GetLoadSnapshotAsync(TableIdentifier table, CancellationToken ct = default)
         => Task.FromResult<ConsentCacheLoadSnapshot?>(null);
 
     /// <summary>
@@ -32,8 +31,8 @@ public interface IConsentCacheService
     /// consents were loaded, and the entry carries the captured state; a revocation that happened between loading and caching
     /// therefore never gets "laundered" into a current-looking cache entry. A null snapshot caches unconditionally.
     /// </summary>
-    Task SetCachedDecisionAsync(TenantId tenant, Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? snapshot, CancellationToken ct = default)
-        => SetCachedDecisionAsync(tenant, userSid, table, decision, ttl, contextHash, ct);
+    Task SetCachedDecisionAsync(Sid userSid, TableIdentifier table, TableAccessDecision decision, TimeSpan ttl, string? contextHash, ConsentCacheLoadSnapshot? snapshot, CancellationToken ct = default)
+        => SetCachedDecisionAsync(userSid, table, decision, ttl, contextHash, ct);
 
     Task ClearL1CacheAsync(CancellationToken ct = default);
 
@@ -87,9 +86,9 @@ public interface IConsentCacheService
 /// </summary>
 /// <param name="Epoch">The table's invalidation epoch.</param>
 /// <param name="LocalGlobalGeneration">The node-local global invalidation generation.</param>
-/// <param name="LocalTenantGeneration">The node-local tenant invalidation generation.</param>
+/// <param name="LocalTenantGeneration">Not set by the cache (always 0).</param>
 /// <param name="ClusterGlobalGeneration">The cluster-wide global invalidation generation.</param>
-/// <param name="ClusterTenantGeneration">The cluster-wide tenant invalidation generation.</param>
+/// <param name="ClusterTenantGeneration">Not set by the cache (always 0).</param>
 /// <param name="ClusterGenerationsKnown">False when the cluster generations could not be read; the decision is then not shared.</param>
 /// <param name="Catalog">The catalog version, when the cache keys decisions by catalog version.</param>
 public readonly record struct ConsentCacheLoadSnapshot(

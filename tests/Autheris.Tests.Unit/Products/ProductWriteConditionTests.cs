@@ -38,7 +38,7 @@ public sealed class ProductWriteConditionTests
         await Should.ThrowAsync<ResourcePreconditionFailedException>(() =>
             _h.Service.UpdateSettingsAsync(_h.Caller(ProductHarness.Alice), "sales", "orders_view", "x", null, ifMatch: ["999"]));
 
-        var stored = await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view");
+        var stored = await _h.Store.GetProductAsync("sales", "orders_view");
         stored!.Version.ShouldBe(product.Version);
         stored.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
         _h.Audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.OwnerGroupAssigned || e.EventType == AuditEventTypes.ProductSettingsChanged);
@@ -75,7 +75,7 @@ public sealed class ProductWriteConditionTests
         await Should.ThrowAsync<ResourcePreconditionFailedException>(() =>
             _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders) with { IfMatch = [EntityTagMatch.Any] }));
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class ProductWriteConditionTests
         preview.OwnerGroupSid.ShouldBe(ProductHarness.Bob);
         settings.Description.ShouldBe("preview");
         put.Description.ShouldBe("preview");
-        var stored = await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view");
+        var stored = await _h.Store.GetProductAsync("sales", "orders_view");
         stored!.Version.ShouldBe(product.Version);
         stored.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
         stored.Description.ShouldBe(product.Description);
@@ -114,7 +114,7 @@ public sealed class ProductWriteConditionTests
         var result = await ProductEndpoints.SetOwnerGroupAsync("sales.orders_view", context, _h.Service);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class ProductWriteConditionTests
             context.Response.Headers.ETag.ToString().ShouldBeEmpty();
         }
 
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public sealed class ProductWriteConditionTests
         var stale = AdminContext("""{"ownerGroupSid":"S-1-5-21-1003"}""", ifMatch: dry.Response.Headers.ETag.ToString());
         await ExecuteAsync(stale, await ProductEndpoints.SetOwnerGroupAsync("sales.orders_view", stale, _h.Service));
         stale.Response.StatusCode.ShouldBe(StatusCodes.Status412PreconditionFailed);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Version.ShouldBe(product.Version + 1);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Version.ShouldBe(product.Version + 1);
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class ProductWriteConditionTests
         var preview = await _h.Service.PutAsync(_h.Put(_h.Caller(ProductHarness.Alice), ProductHarness.CustomerOrders) with { DryRun = true });
 
         preview.Version.ShouldBe(0);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
     }
 
     private static DefaultHttpContext AdminContext(string body, string query = "", string? ifMatch = null)
@@ -199,10 +199,8 @@ public sealed class ProductWriteConditionTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = ProductHarness.Admin,
-            TenantId = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["DataProductAdmin"]),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(["DataProductAdmin"]),
             AuthenticationScheme = "Test"
         };
         context.Request.QueryString = new QueryString(query);

@@ -37,7 +37,7 @@ public sealed class DeclarativeHttpSecurityTests
         };
 
         Should.Throw<SecurityException>(() =>
-            _executor.BuildUrl(descriptor, arguments, tenant: null));
+            _executor.BuildUrl(descriptor, arguments));
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class DeclarativeHttpSecurityTests
             ["role"] = "ClusterAdmin"
         };
 
-        var url = _executor.BuildUrl(descriptor, arguments, tenant: null);
+        var url = _executor.BuildUrl(descriptor, arguments);
 
         url.ShouldContain("search=books");
         url.ShouldNotContain("tenant_id=spoofed_tenant");

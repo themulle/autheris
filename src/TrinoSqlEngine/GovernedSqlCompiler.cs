@@ -170,7 +170,7 @@ internal sealed class GovernedSqlCompiler
         var keyBuilder = CompileCacheKey.Build(request, sql.Span, caps, _engine.MaxQueryLength);
         var policy = request.Policy;
         var guards = EffectiveDmlGuards(policy.Dml);
-        var typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, policy.Tenant, caps) { Dml = guards, Write = policy.Write, PerCellColumns = policy.PerCellColumns };
+        var typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, caps) { Dml = guards, Write = policy.Write, PerCellColumns = policy.PerCellColumns };
 
         string keyHash = CompiledSqlTemplateCache.HashOf(keyBuilder);
         var template = _cache.Find(keyBuilder, keyHash);
@@ -188,7 +188,7 @@ internal sealed class GovernedSqlCompiler
         if (template is not null)
         {
             // A rehydration attempt may have added values; start clean. A plain miss reuses the context (CR-ADG-12).
-            typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, policy.Tenant, caps) { Dml = guards, Write = policy.Write, PerCellColumns = policy.PerCellColumns };
+            typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, caps) { Dml = guards, Write = policy.Write, PerCellColumns = policy.PerCellColumns };
         }
 
         // 3. token guards + parse
@@ -346,7 +346,7 @@ internal sealed class GovernedSqlCompiler
             };
 
         // 10. output budget
-        // Only policy expansion (row filters, tenant predicates, masks, guards) is charged to the factor. Not charged: the marker text of
+        // Only policy expansion (row filters, masks, guards) is charged to the factor. Not charged: the marker text of
         // the lists that were actually expanded (from the expander counter, never from the request shapes) and the unmasked catalog
         // columns of each governed projection, measured by the generator on the text it emitted from the catalog entry. Neither is
         // caller-controlled text, and the second grows with the width of the table rather than with the statement (#1676).
@@ -867,8 +867,6 @@ internal sealed class GovernedSqlCompiler
             RejectMaskedColumnsInPredicates = true,
             // DML guards of the request (DmlGuardOptions.Strict by default); the coverage verifier proves what they require.
             EnforceWithCheckOption = guards.EnforceWithCheckOption,
-            RequireTenantColumnInInsert = guards.RequireTenantColumnInInsert,
-            DisallowTenantColumnModificationInUpdate = guards.DisallowTenantColumnModificationInUpdate,
             RejectUnfilteredDml = guards.RejectUnfilteredDml,
             RejectMaskedColumnsInDml = guards.RejectMaskedColumnsInDml,
             RejectConsentFilteredInsert = guards.RejectConsentFilteredInsert,

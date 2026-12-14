@@ -6,7 +6,6 @@ using System.Linq;
 using Autheris.Api.Security;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Identity;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -23,22 +22,20 @@ internal static class TestIdentityPipeline
         IRoleResolver? roleResolver = null,
         IFunctionalRightMapper? mapper = null,
         ILogger<IdentityPipeline>? logger = null,
-        ITenantResolver? tenantResolver = null,
         IGroupSidResolver? groupResolver = null,
         GatewayOptions? options = null)
     {
         var gatewayOptions = Options.Create(options ?? new GatewayOptions());
         groupResolver ??= new GroupSidResolver(roleResolver, Enumerable.Empty<IRoleProvider>(), gatewayOptions);
-        return new IdentityPipeline(registry, groupResolver, roleResolver, mapper, tenantResolver, gatewayOptions, logger);
+        return new IdentityPipeline(registry, groupResolver, roleResolver, mapper, gatewayOptions, logger);
     }
 
-    /// <summary>A registry whose default realm takes groups from the token and binds the fixed tenant <c>tenant-a</c>.</summary>
+    /// <summary>A registry whose default realm takes groups from the token.</summary>
     public static IIdentityRealmRegistry TokenRealm(IdentityRealmKind kind = IdentityRealmKind.EntraWorkforce, params GatewayRole[] allowedGatewayRoles)
     {
         var realm = new IdentityRealm(
             "token-realm",
             kind,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
             groupSource: RealmGroupSource.Token,
             allowedGatewayRoles: allowedGatewayRoles.Length == 0 ? null : new HashSet<GatewayRole>(allowedGatewayRoles));
         return new FakeIdentityRealmRegistry(realm);
@@ -49,10 +46,9 @@ internal static class TestIdentityPipeline
         IRoleResolver? roleResolver = null,
         IFunctionalRightMapper? mapper = null,
         ILogger<IdentityPipeline>? logger = null,
-        ITenantResolver? tenantResolver = null,
         IGroupSidResolver? groupResolver = null,
         GatewayOptions? options = null) =>
-        new(Create(registry, roleResolver, mapper, logger, tenantResolver, groupResolver, options));
+        new(Create(registry, roleResolver, mapper, logger, groupResolver, options));
 
     /// <summary>Stubs both resolver entry points: the group resolver uses the chain, the pipeline asks for roles by identity.</summary>
     public static void StubResolution(IRoleResolver resolver, Autheris.Domain.Identity.RoleResolution resolution)

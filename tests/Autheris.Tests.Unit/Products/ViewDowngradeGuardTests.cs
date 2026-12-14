@@ -16,7 +16,6 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ViewDowngradeGuardTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid GovSid = new("S-1-5-21-100-200-300-10");
     private static readonly Sid OwnerSid = new("S-1-5-21-100-200-300-20");
     private static readonly Sid ItSid = new("S-1-5-21-100-200-300-30");
@@ -33,7 +32,6 @@ public sealed class ViewDowngradeGuardTests
         var table = new TableIdentifier("crm", "public", "customers");
         var product = new DataProduct(
             Guid.NewGuid(),
-            TenantA,
             "sales",
             "customer_summary",
             DataProductKind.View,
@@ -66,11 +64,10 @@ public sealed class ViewDowngradeGuardTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(groups),
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -113,7 +110,7 @@ public sealed class ViewDowngradeGuardTests
     public async Task It_refused()
     {
         var (guard, _, audit, product) = Build();
-        var itCaller = Caller(ItSid, "TenantAdmin");
+        var itCaller = Caller(ItSid, "GatewayAdmin");
 
         var ex = await Should.ThrowAsync<ProductException>(() => guard.GuardAndAuditAsync(
             itCaller,
@@ -165,7 +162,6 @@ public sealed class ViewDowngradeGuardTests
 
         var row = audit.Entries.Where(e => e.EventType == AuditEventTypes.ViewDowngraded).ShouldHaveSingleItem();
         row.ActorSid.ShouldBe(GovSid);
-        row.TenantId.ShouldBe(TenantA);
         row.Decision.ShouldBe("ALLOW");
         row.TargetTable.ShouldBe("products.sales.customer_summary");
         row.TargetColumn.ShouldBe("email");

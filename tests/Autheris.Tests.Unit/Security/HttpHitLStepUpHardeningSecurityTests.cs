@@ -31,14 +31,12 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
 
     private static HitLStepUpRequest Req(
         ClaimsPrincipal principal,
-        string tenant,
         string? ticket,
         bool throwOnDeny = false,
         params TableIdentifier[] tables) =>
         new(
             Surface,
             principal,
-            tenant,
             "agent-alice",
             tables.Select(static t => new HitLStepUpTableTarget(t)).ToList(),
             SuppliedTicketId: ticket,
@@ -87,19 +85,19 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var fx = new HitLHttpTestFixture();
         var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
 
-        var first = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, false, TableA, TableB));
+        var first = await enforcer.EnforceAsync(Req(fx.AgentAlice, null, false, TableA, TableB));
         first.IsChallenge.ShouldBeTrue();
         first.BlockedTable.ShouldBe(TableA);
         await fx.ApproveAsync(first.TicketId!, Approver);
 
-        var second = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", first.TicketId, false, TableA, TableB));
+        var second = await enforcer.EnforceAsync(Req(fx.AgentAlice, first.TicketId, false, TableA, TableB));
         second.Allowed.ShouldBeFalse();
         second.IsChallenge.ShouldBeTrue();
         second.BlockedTable.ShouldBe(TableB);
         second.TicketId.ShouldNotBe(first.TicketId);
 
         var stillApproved = await fx.ApprovalService.FindApprovedTicketAsync(
-            Surface, "default", "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload));
+            Surface, "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload));
         stillApproved.ShouldNotBeNull();
         stillApproved.ApprovalId.ShouldBe(first.TicketId);
     }
@@ -110,8 +108,8 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var fx = new HitLHttpTestFixture();
         var justA = HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload);
         var justB = HitLStepUpEnforcer.ComputeJustification(Surface, TableB, Payload);
-        var challengeA = await fx.ApprovalService.CreateChallengeAsync(Surface, "default", "agent-alice", TableA, justA);
-        var challengeB = await fx.ApprovalService.CreateChallengeAsync(Surface, "default", "agent-alice", TableB, justB);
+        var challengeA = await fx.ApprovalService.CreateChallengeAsync(Surface, "agent-alice", TableA, justA);
+        var challengeB = await fx.ApprovalService.CreateChallengeAsync(Surface, "agent-alice", TableB, justB);
         await fx.ApproveAsync(challengeA.ApprovalId, Approver);
         await fx.ApproveAsync(challengeB.ApprovalId, Approver);
 
@@ -121,13 +119,13 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var enforcer = Build(fx, racing, fx.ProtectionProvider, fx.MetadataRepo, ctx);
 
         await Should.ThrowAsync<GatewayForbiddenException>(async () =>
-            await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", challengeA.ApprovalId, true, TableA, TableB)));
+            await enforcer.EnforceAsync(Req(fx.AgentAlice, challengeA.ApprovalId, true, TableA, TableB)));
 
-        var stillApproved = await fx.ApprovalService.FindApprovedTicketAsync(Surface, "default", "agent-alice", TableA, justA);
+        var stillApproved = await fx.ApprovalService.FindApprovedTicketAsync(Surface, "agent-alice", TableA, justA);
         stillApproved.ShouldNotBeNull();
         stillApproved.ApprovalId.ShouldBe(challengeA.ApprovalId);
         (await fx.ApprovalService.TryConsumeApprovedTicketAsync(
-            challengeA.ApprovalId, Surface, "default", "agent-alice", TableA, justA)).ShouldBeTrue();
+            challengeA.ApprovalId, Surface, "agent-alice", TableA, justA)).ShouldBeTrue();
     }
 
     private sealed class RacingApprovalService(
@@ -136,8 +134,8 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         string stolenTicketId,
         string stolenJustification) : IHitLStepUpApprovalService
     {
-        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
-            => inner.RequestStepUpApprovalAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+        public Task<HitLApprovalResult> RequestStepUpApprovalAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.RequestStepUpApprovalAsync(toolName, requesterSid, targetTable, justification, ct);
 
         public Task<HitLApprovalResult> ApproveStepUpRequestAsync(string approvalId, HitLApproverContext approver, CancellationToken ct = default)
             => inner.ApproveStepUpRequestAsync(approvalId, approver, ct);
@@ -151,28 +149,28 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         public Task<HitLApprovalTicket?> GetTicketAsync(string approvalId, CancellationToken ct = default)
             => inner.GetTicketAsync(approvalId, ct);
 
-        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets(string? tenantId = null)
-            => inner.GetPendingTickets(tenantId);
+        public IReadOnlyList<HitLApprovalTicket> GetPendingTickets()
+            => inner.GetPendingTickets();
 
-        public Task<HitLApprovalTicket> CreateChallengeAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
-            => inner.CreateChallengeAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+        public Task<HitLApprovalTicket> CreateChallengeAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.CreateChallengeAsync(toolName, requesterSid, targetTable, justification, ct);
 
-        public async Task<HitLApprovalTicket?> FindApprovedTicketAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+        public async Task<HitLApprovalTicket?> FindApprovedTicketAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
         {
-            var found = await inner.FindApprovedTicketAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+            var found = await inner.FindApprovedTicketAsync(toolName, requesterSid, targetTable, justification, ct);
             if (found is not null && targetTable == stolenTable)
             {
-                (await inner.TryConsumeApprovedTicketAsync(stolenTicketId, toolName, tenantId, requesterSid, targetTable, stolenJustification, ct)).ShouldBeTrue();
+                (await inner.TryConsumeApprovedTicketAsync(stolenTicketId, toolName, requesterSid, targetTable, stolenJustification, ct)).ShouldBeTrue();
             }
 
             return found;
         }
 
-        public Task<HitLApprovalTicket?> FindPendingTicketAsync(string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
-            => inner.FindPendingTicketAsync(toolName, tenantId, requesterSid, targetTable, justification, ct);
+        public Task<HitLApprovalTicket?> FindPendingTicketAsync(string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.FindPendingTicketAsync(toolName, requesterSid, targetTable, justification, ct);
 
-        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string tenantId, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
-            => inner.TryConsumeApprovedTicketAsync(approvalId, toolName, tenantId, requesterSid, targetTable, justification, ct);
+        public Task<bool> TryConsumeApprovedTicketAsync(string approvalId, string toolName, string requesterSid, TableIdentifier targetTable, string? justification = null, CancellationToken ct = default)
+            => inner.TryConsumeApprovedTicketAsync(approvalId, toolName, requesterSid, targetTable, justification, ct);
 
         public Task<bool> TryConsumeApprovedTicketsAsync(IReadOnlyList<HitLTicketConsumeRequest> requests, CancellationToken ct = default)
             => inner.TryConsumeApprovedTicketsAsync(requests, ct);
@@ -182,7 +180,6 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         new(
             Surface,
             fx.AgentAlice,
-            "default",
             "agent-alice",
             [new HitLStepUpTableTarget(TableA)],
             SuppliedTicketId: ticket,
@@ -202,7 +199,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         denied.ErrorCode.ShouldBe("ACCESS_DENIED");
 
         var stillApproved = await fx.ApprovalService.FindApprovedTicketAsync(
-            Surface, "default", "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, "payload-a"));
+            Surface, "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, "payload-a"));
         stillApproved.ShouldNotBeNull();
         stillApproved.ApprovalId.ShouldBe(challenge.TicketId);
     }
@@ -238,18 +235,18 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
     {
         var fx = new HitLHttpTestFixture();
         var challenge = await fx.ApprovalService.CreateChallengeAsync(
-            Surface, "default", "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload));
+            Surface, "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload));
         await fx.ApproveAsync(challenge.ApprovalId, Approver);
         var approved = await fx.ApprovalService.FindApprovedTicketAsync(
-            Surface, "default", "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload));
+            Surface, "agent-alice", TableA, HitLStepUpEnforcer.ComputeJustification(Surface, TableA, Payload));
         approved.ShouldNotBeNull();
 
         var consumeCalls = 0;
         var consumed = false;
         var svc = Substitute.For<IHitLStepUpApprovalService>();
-        svc.FindApprovedTicketAsync(default!, default!, default!, default, default, default)
+        svc.FindApprovedTicketAsync(default!, default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromResult<HitLApprovalTicket?>(consumed ? null : approved));
-        svc.TryConsumeApprovedTicketAsync(default!, default!, default!, default!, default, default, default)
+        svc.TryConsumeApprovedTicketAsync(default!, default!, default!, default, default, default)
             .ReturnsForAnyArgs(async _ =>
             {
                 await Task.Yield();
@@ -273,8 +270,8 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var enforcer = Build(fx, svc, fx.ProtectionProvider, fx.MetadataRepo, ctx);
 
         var results = await Task.WhenAll(
-            Task.Run(async () => await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", approved.ApprovalId, false, TableA))),
-            Task.Run(async () => await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", approved.ApprovalId, false, TableA))));
+            Task.Run(async () => await enforcer.EnforceAsync(Req(fx.AgentAlice, approved.ApprovalId, false, TableA))),
+            Task.Run(async () => await enforcer.EnforceAsync(Req(fx.AgentAlice, approved.ApprovalId, false, TableA))));
 
         results.ShouldAllBe(static r => r.Allowed);
         consumeCalls.ShouldBe(1);
@@ -287,30 +284,17 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var enforcer = Build(fx, null, fx.ProtectionProvider, fx.MetadataRepo, new HitLStepUpTicketContext());
 
         var ex = await Should.ThrowAsync<GatewayForbiddenException>(async () =>
-            await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, true, TableA)));
+            await enforcer.EnforceAsync(Req(fx.AgentAlice, null, true, TableA)));
         ex.Message.ShouldBe("Step-up approval is unavailable.");
 
-        var denied = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, false, TableA));
+        var denied = await enforcer.EnforceAsync(Req(fx.AgentAlice, null, false, TableA));
         denied.Allowed.ShouldBeFalse();
 
-        (await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, true, HitLHttpTestFixture.PublicTable))).Allowed.ShouldBeTrue();
+        (await enforcer.EnforceAsync(Req(fx.AgentAlice, null, true, HitLHttpTestFixture.PublicTable))).Allowed.ShouldBeTrue();
 
         // Step-up applies whatever the token scope (#1720): a caller without a restricted scope is denied fail-closed too.
         await Should.ThrowAsync<GatewayForbiddenException>(async () =>
-            await enforcer.EnforceAsync(Req(fx.HumanCarol, "default", null, true, TableA)));
-    }
-
-    [Fact]
-    public async Task Enforcer_UnparsableTenant_TreatedAsRestricted()
-    {
-        var fx = new HitLHttpTestFixture();
-        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
-
-        (await enforcer.IsTableStepUpRestrictedAsync(HitLHttpTestFixture.PublicTable, null, null, "bad tenant!")).ShouldBeTrue();
-        (await enforcer.IsTableStepUpRestrictedAsync(HitLHttpTestFixture.PublicTable, null, null, "default")).ShouldBeFalse();
-
-        var outcome = await enforcer.EnforceAsync(Req(fx.AgentAlice, "bad tenant!", null, false, HitLHttpTestFixture.PublicTable));
-        outcome.Allowed.ShouldBeFalse();
+            await enforcer.EnforceAsync(Req(fx.HumanCarol, null, true, TableA)));
     }
 
     [Fact]
@@ -319,7 +303,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var fx = new HitLHttpTestFixture();
         var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
         var request = new HitLStepUpRequest(
-            Surface, null, "default", "agent-alice", [new HitLStepUpTableTarget(TableA)], CanonicalPayload: Payload, ThrowOnDeny: false);
+            Surface, null, "agent-alice", [new HitLStepUpTableTarget(TableA)], CanonicalPayload: Payload, ThrowOnDeny: false);
 
         var outcome = await enforcer.EnforceAsync(request);
 
@@ -332,12 +316,12 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
     {
         var fx = new HitLHttpTestFixture();
         var svc = Substitute.For<IHitLStepUpApprovalService>();
-        svc.FindApprovedTicketAsync(default!, default!, default!, default, default, default)
+        svc.FindApprovedTicketAsync(default!, default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromException<HitLApprovalTicket?>(new InvalidOperationException("store down")));
         var enforcer = Build(fx, svc, fx.ProtectionProvider, fx.MetadataRepo, new HitLStepUpTicketContext());
 
         await Should.ThrowAsync<InvalidOperationException>(async () =>
-            await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, true, TableA)));
+            await enforcer.EnforceAsync(Req(fx.AgentAlice, null, true, TableA)));
     }
 
     [Fact]
@@ -347,7 +331,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var enforcer = Build(fx, fx.ApprovalService, new ThrowingProtectionProvider(), fx.MetadataRepo, new HitLStepUpTicketContext());
 
         await Should.ThrowAsync<InvalidOperationException>(async () =>
-            await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, true, TableA)));
+            await enforcer.EnforceAsync(Req(fx.AgentAlice, null, true, TableA)));
     }
 
     [Fact]
@@ -360,7 +344,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var enforcer = Build(fx, fx.ApprovalService, fx.ProtectionProvider, repo, new HitLStepUpTicketContext());
 
         await Should.ThrowAsync<InvalidOperationException>(async () =>
-            await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, true, HitLHttpTestFixture.PublicTable)));
+            await enforcer.EnforceAsync(Req(fx.AgentAlice, null, true, HitLHttpTestFixture.PublicTable)));
     }
 
     [Fact]
@@ -368,7 +352,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
     {
         var fx = new HitLHttpTestFixture();
         var svc = Substitute.For<IHitLStepUpApprovalService>();
-        svc.FindApprovedTicketAsync(default!, default!, default!, default, default, default)
+        svc.FindApprovedTicketAsync(default!, default!, default, default, default)
             .ReturnsForAnyArgs(_ => Task.FromException<HitLApprovalTicket?>(new InvalidOperationException("store down")));
         fx.ApprovalServiceOverride = svc;
 
@@ -387,21 +371,6 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
 
         status.ShouldBeGreaterThanOrEqualTo(400);
         (body ?? string.Empty).ShouldNotContain("\"data\":[{");
-    }
-
-    [Fact]
-    public async Task Ticket_FromOtherTenant_Rejected()
-    {
-        var fx = new HitLHttpTestFixture();
-        var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
-        var challenge = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, false, TableA));
-        await fx.ApproveAsync(challenge.TicketId!, Approver);
-
-        var other = await fx.CreateEnforcer(new HitLStepUpTicketContext())
-            .EnforceAsync(Req(fx.AgentAlice, "other-tenant", challenge.TicketId, false, TableA));
-
-        other.Allowed.ShouldBeFalse();
-        other.IsChallenge.ShouldBeFalse();
     }
 
     [Fact]
@@ -432,7 +401,7 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         ], "TestAuth"));
         var enforcer = fx.CreateEnforcer(new HitLStepUpTicketContext());
 
-        var outcome = await enforcer.EnforceAsync(Req(principal, "default", null, false, TableA));
+        var outcome = await enforcer.EnforceAsync(Req(principal, null, false, TableA));
 
         outcome.Allowed.ShouldBeFalse();
         outcome.IsChallenge.ShouldBeTrue();
@@ -444,24 +413,24 @@ public sealed class HttpHitLStepUpHardeningSecurityTests
         var fx = new HitLHttpTestFixture();
         var ctx = new HitLStepUpTicketContext();
         var enforcer = fx.CreateEnforcer(ctx);
-        var challenge = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", null, false, TableA));
+        var challenge = await enforcer.EnforceAsync(Req(fx.AgentAlice, null, false, TableA));
         await fx.ApproveAsync(challenge.TicketId!, Approver);
 
         // Duplicate table references (subqueries) and repeated enforcement inside one scope use the single ticket once.
-        var first = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", challenge.TicketId, false, TableA, TableA));
-        var second = await enforcer.EnforceAsync(Req(fx.AgentAlice, "default", challenge.TicketId, false, TableA));
+        var first = await enforcer.EnforceAsync(Req(fx.AgentAlice, challenge.TicketId, false, TableA, TableA));
+        var second = await enforcer.EnforceAsync(Req(fx.AgentAlice, challenge.TicketId, false, TableA));
         first.Allowed.ShouldBeTrue();
         second.Allowed.ShouldBeTrue();
 
         var replay = await fx.CreateEnforcer(new HitLStepUpTicketContext())
-            .EnforceAsync(Req(fx.AgentAlice, "default", challenge.TicketId, false, TableA));
+            .EnforceAsync(Req(fx.AgentAlice, challenge.TicketId, false, TableA));
         replay.Allowed.ShouldBeFalse();
         replay.IsChallenge.ShouldBeFalse();
     }
 
     private sealed class ThrowingProtectionProvider : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             throw new InvalidOperationException("snapshot down");
     }
 }

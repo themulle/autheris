@@ -31,7 +31,6 @@ public sealed class ConsentRequest
     public string Status { get; set; } = "PENDING"; // PENDING, PENDING_SECOND_APPROVAL, APPROVED, REJECTED, EXPIRED, ESCALATED, PENDING_EXTERNAL_APPROVAL
     public DateTimeOffset RequestedAt { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset RequestedValidTo { get; init; }
-    public TenantId TenantId { get; set; }
     public string? ContextJson { get; set; }
     public List<string> RequesterIdentifiers { get; init; } = new();
     public List<ApprovalStep> ApprovalSteps { get; init; } = new();
@@ -86,7 +85,6 @@ public sealed class AuditLogEntry
     private string _detailsJson = "{}";
 
     public Guid Id { get; init; } = Guid.NewGuid();
-    public TenantId TenantId { get; init; }
     public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
     public string EventType { get; init; } = string.Empty;
     public Sid ActorSid { get; init; }

@@ -37,7 +37,6 @@ public sealed class DefaultCrossDomainAccessResolver : ICrossDomainAccessResolve
         ClaimsPrincipal principal,
         TableIdentifier table,
         TableMetadata metadata,
-        TenantId? tenant,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(principal);
@@ -54,9 +53,7 @@ public sealed class DefaultCrossDomainAccessResolver : ICrossDomainAccessResolve
         {
             throw new GatewayUnauthorizedException("Authentication is required to query tables.");
         }
-
-        var tenantId = tenant ?? principal.GetTenantId();
-        var secContext = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var secContext = SecurityPrincipalContext.FromPrincipal(principal);
         var request = new AccessRequest(
             secContext,
             metadata,

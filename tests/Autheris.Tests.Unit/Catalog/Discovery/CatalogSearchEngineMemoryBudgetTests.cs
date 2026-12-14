@@ -121,7 +121,6 @@ public sealed class CatalogSearchEngineMemoryBudgetTests
             tables.Add(new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = "tenant-a",
                 Table = new Table
                 {
                     Id = Guid.NewGuid(),

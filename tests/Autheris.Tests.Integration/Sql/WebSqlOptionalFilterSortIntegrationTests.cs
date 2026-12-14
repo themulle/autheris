@@ -17,7 +17,7 @@ public sealed class WebSqlOptionalFilterSortIntegrationTests
     private static Dictionary<string, object?> P(string name, string json) => new() { [name] = Json(json) };
 
     [RequiresContainerRuntimeFact]
-    public async Task OptionalFilter_JsonNull_ReturnsAllTenantRows()
+    public async Task OptionalFilter_JsonNull_ReturnsEveryRowOfTheRowPolicy()
     {
         await using var f = await CreateAsync();
         if (f is null) return;

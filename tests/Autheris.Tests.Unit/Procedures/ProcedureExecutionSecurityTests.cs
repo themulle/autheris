@@ -31,7 +31,6 @@ namespace Autheris.Tests.Unit.Procedures;
 public partial class ProcedureExecutionSecurityTests
 {
     private const string NotFound = "Procedure endpoint not found.";
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private const string Header = """
         name: get_orders
@@ -143,7 +142,7 @@ public partial class ProcedureExecutionSecurityTests
     {
         var claims = new List<Claim> { new(claimType, value) };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
-        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "test")));
+        return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")));
     }
 
     private static ClaimsPrincipal Anonymous() => new(new ClaimsIdentity());
@@ -178,7 +177,7 @@ public partial class ProcedureExecutionSecurityTests
             Identifier = ci.Arg<TableIdentifier>(),
             Columns = [new TableColumn { ColumnName = "order_id" }, new TableColumn { ColumnName = "secret" }, new TableColumn { ColumnName = "salary" }]
         });
-        e.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        e.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
         e.Resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
             .Returns(ci => TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel>(DefaultColumns, StringComparer.OrdinalIgnoreCase)));
@@ -194,7 +193,7 @@ public partial class ProcedureExecutionSecurityTests
     private static Dictionary<string, object?> Valid() => new() { ["customer_id"] = 7 };
 
     private static Task<GovernedProcedureResult> Run(Env e, string name = "get_orders", Dictionary<string, object?>? inputs = null, ClaimsPrincipal? user = null, CancellationToken ct = default) =>
-        e.Create().ExecuteAsync(name, inputs ?? Valid(), user ?? User(), Tenant, ct);
+        e.Create().ExecuteAsync(name, inputs ?? Valid(), user ?? User(), ct);
 
     private static void DenyConsent(Env e) =>
         e.Resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
@@ -358,7 +357,7 @@ public partial class ProcedureExecutionSecurityTests
 
         // the key column "order_id" is not in the result columns -> unusable key after visibility -> 503
         e.Invoker.ExecuteReadAsync(default!, default!, default!, default, default).ReturnsForAnyArgs(new RawProcedureResult(["salary"], [new object?[] { 1m }], false));
-        await Should.ThrowAsync<ProcedureUnavailableException>(() => svc.ExecuteAsync("get_orders", Valid(), User(), Tenant));
+        await Should.ThrowAsync<ProcedureUnavailableException>(() => svc.ExecuteAsync("get_orders", Valid(), User()));
         e.Gate.Outstanding.ShouldBe(0);
     }
 
@@ -436,12 +435,12 @@ public partial class ProcedureExecutionSecurityTests
     {
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         var limiter = new ProcedureDenialAuditLimiter(perMinute: 2, time);
-        limiter.TryAcquire("t", "s").ShouldBeTrue();
-        limiter.TryAcquire("t", "s").ShouldBeTrue();
-        limiter.TryAcquire("t", "s").ShouldBeFalse();
-        limiter.TryAcquire("t", "other").ShouldBeTrue();
+        limiter.TryAcquire("s").ShouldBeTrue();
+        limiter.TryAcquire("s").ShouldBeTrue();
+        limiter.TryAcquire("s").ShouldBeFalse();
+        limiter.TryAcquire("other").ShouldBeTrue();
         time.Advance(TimeSpan.FromSeconds(61));
-        limiter.TryAcquire("t", "s").ShouldBeTrue();
+        limiter.TryAcquire("s").ShouldBeTrue();
     }
 
     [Fact]
@@ -452,15 +451,15 @@ public partial class ProcedureExecutionSecurityTests
         var limiter = new ProcedureDenialAuditLimiter(perMinute: 2, time, maxTrackedKeys: 5);
         for (var i = 0; i < 5; i++)
         {
-            limiter.TryAcquire("t", "s" + i).ShouldBeTrue();
+            limiter.TryAcquire("s" + i).ShouldBeTrue();
         }
 
-        limiter.TryAcquire("t", "new").ShouldBeFalse();
+        limiter.TryAcquire("new").ShouldBeFalse();
         limiter.Dropped.ShouldBe(1);
         limiter.TrackedKeys.ShouldBe(5);
-        limiter.TryAcquire("t", "s0").ShouldBeTrue();
+        limiter.TryAcquire("s0").ShouldBeTrue();
         time.Advance(TimeSpan.FromSeconds(61));
-        limiter.TryAcquire("t", "new").ShouldBeTrue();
+        limiter.TryAcquire("new").ShouldBeTrue();
         limiter.TrackedKeys.ShouldBe(1);
     }
 
@@ -470,18 +469,18 @@ public partial class ProcedureExecutionSecurityTests
     {
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         var limiter = new ProcedureDenialAuditLimiter(perMinute: 2, time, maxTrackedKeys: 4);
-        limiter.TryAcquire("t", "a").ShouldBeTrue(); // sweep at t0, next sweep t0+60
-        limiter.TryAcquire("t", "b").ShouldBeTrue();
+        limiter.TryAcquire("a").ShouldBeTrue(); // sweep at t0, next sweep t0+60
+        limiter.TryAcquire("b").ShouldBeTrue();
         time.Advance(TimeSpan.FromSeconds(30));
-        limiter.TryAcquire("t", "c").ShouldBeTrue();
-        limiter.TryAcquire("t", "d").ShouldBeTrue();
+        limiter.TryAcquire("c").ShouldBeTrue();
+        limiter.TryAcquire("d").ShouldBeTrue();
         time.Advance(TimeSpan.FromSeconds(31)); // t0+61: a,b expired
-        limiter.TryAcquire("t", "e").ShouldBeTrue(); // sweep removes a,b
-        limiter.TryAcquire("t", "f").ShouldBeTrue(); // c,d,e,f: at cap
+        limiter.TryAcquire("e").ShouldBeTrue(); // sweep removes a,b
+        limiter.TryAcquire("f").ShouldBeTrue(); // c,d,e,f: at cap
         time.Advance(TimeSpan.FromSeconds(30)); // t0+91: c,d expired but the next sweep is only due at t0+121
-        limiter.TryAcquire("t", "g").ShouldBeFalse();
+        limiter.TryAcquire("g").ShouldBeFalse();
         time.Advance(TimeSpan.FromSeconds(30)); // t0+121
-        limiter.TryAcquire("t", "g").ShouldBeTrue();
+        limiter.TryAcquire("g").ShouldBeTrue();
     }
 
     [Fact]
@@ -492,7 +491,7 @@ public partial class ProcedureExecutionSecurityTests
         var granted = 0;
         Parallel.For(0, 2000, new ParallelOptions { MaxDegreeOfParallelism = 16 }, i =>
         {
-            if (limiter.TryAcquire("t", "s" + i))
+            if (limiter.TryAcquire("s" + i))
             {
                 Interlocked.Increment(ref granted);
             }
@@ -532,7 +531,7 @@ public partial class ProcedureExecutionSecurityTests
                 e.Audit.RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new IOException("audit down")));
                 var svc = new GovernedProcedureExecutionService(
                     e.Registry, e.Invoker, Microsoft.Extensions.Options.Options.Create(e.Options), e.Audit, e.Tables, e.Consents, e.Resolution, e.Masking, concurrencyGate: e.Gate);
-                await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() => svc.ExecuteAsync("get_orders", Valid(), User(), Tenant));
+                await Should.ThrowAsync<Autheris.Application.Audit.AuditUnavailableException>(() => svc.ExecuteAsync("get_orders", Valid(), User()));
                 break;
             default:
                 e.Gate.DenyOnCall = 2;
@@ -565,9 +564,9 @@ public partial class ProcedureExecutionSecurityTests
     }
 
     [Theory]
-    [InlineData("primary", "S-1-5-21-1001", "tenant-a|s-1-5-21-1001|sales.orders")]
-    [InlineData("sub", "user-sub-7", "tenant-a|user-sub-7|sales.orders")]
-    [InlineData("anonymous", "", "tenant-a|anonymous|sales.orders")]
+    [InlineData("primary", "S-1-5-21-1001", "s-1-5-21-1001|sales.orders")]
+    [InlineData("sub", "user-sub-7", "user-sub-7|sales.orders")]
+    [InlineData("anonymous", "", "anonymous|sales.orders")]
     [Trait("Category", "Security")]
     public async Task T_PROC152_07_Lease_KeyEqualsSqlPathKey_PrimarySidThenSubThenAnonymous(string kind, string value, string expectedKey)
     {
@@ -594,9 +593,9 @@ public partial class ProcedureExecutionSecurityTests
     {
         var e = Active();
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), new Claim("sub", "other")], "test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), new Claim("sub", "other")], "test")));
         await Run(e, user: user);
-        e.Gate.Calls.Single().Key.ShouldBe("tenant-a|s-1-5-21-1001|sales.orders");
+        e.Gate.Calls.Single().Key.ShouldBe("s-1-5-21-1001|sales.orders");
     }
 
     [Fact]
@@ -751,17 +750,17 @@ public partial class ProcedureExecutionSecurityTests
 
         await Should.ThrowAsync<KeyNotFoundException>(() => Run(e));
         await e.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
-        (await e.Create().IsVisibleAsync(e.Registry.GetAll().Single(), User(), Tenant)).ShouldBeFalse();
+        (await e.Create().IsVisibleAsync(e.Registry.GetAll().Single(), User())).ShouldBeFalse();
     }
 
     [Fact]
     public async Task IsVisibleAsync_VisibleOnlyWhenActive()
     {
         var active = Active();
-        (await active.Create().IsVisibleAsync(active.Registry.GetAll().Single(), User(), Tenant)).ShouldBeTrue();
+        (await active.Create().IsVisibleAsync(active.Registry.GetAll().Single(), User())).ShouldBeTrue();
 
         var pending = Active(markActive: false);
-        (await pending.Create().IsVisibleAsync(pending.Registry.GetAll().Single(), User(), Tenant)).ShouldBeFalse();
+        (await pending.Create().IsVisibleAsync(pending.Registry.GetAll().Single(), User())).ShouldBeFalse();
     }
 
     // ---------- WP-5: list and OpenAPI ----------
@@ -785,9 +784,9 @@ public partial class ProcedureExecutionSecurityTests
     {
         var registry = TwoProcedureRegistry(out _);
         var service = Substitute.For<IProcedureExecutionService>();
-        service.IsVisibleAsync(Arg.Is<RegisteredProcedure>(r => r.Definition.Name == "get_orders"), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        service.IsVisibleAsync(Arg.Is<RegisteredProcedure>(r => r.Definition.Name == "get_orders"), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
-        service.IsVisibleAsync(Arg.Is<RegisteredProcedure>(r => r.Definition.Name == "get_other"), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        service.IsVisibleAsync(Arg.Is<RegisteredProcedure>(r => r.Definition.Name == "get_other"), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new InvalidOperationException("evaluation failed"));
 
         // anonymous: empty paths, no evaluation at all
@@ -811,7 +810,7 @@ public partial class ProcedureExecutionSecurityTests
     {
         var registry = TwoProcedureRegistry(out _);
         var service = Substitute.For<IProcedureExecutionService>();
-        service.IsVisibleAsync(default!, default!, default, default).ReturnsForAnyArgs(Task.FromResult(false));
+        service.IsVisibleAsync(default!, default!, default).ReturnsForAnyArgs(Task.FromResult(false));
         var http = new DefaultHttpContext { User = User() };
 
         var open = await ProcedureEndpointRoutes.HandleOpenApi(http, new ProcedureCatalog(registry, service));
@@ -898,18 +897,18 @@ public partial class ProcedureExecutionSecurityTests
     /// <summary>Lets the route test choose the principal (the route reads <c>http.User</c>, which the helper fixes).</summary>
     private sealed class UserOverridingService(IProcedureExecutionService inner, ClaimsPrincipal user) : IProcedureExecutionService
     {
-        public Task<GovernedProcedureResult> ExecuteAsync(string name, IReadOnlyDictionary<string, object?>? rawInputs, ClaimsPrincipal _, TenantId tenantId, CancellationToken ct = default) =>
-            inner.ExecuteAsync(name, rawInputs, user, tenantId, ct);
+        public Task<GovernedProcedureResult> ExecuteAsync(string name, IReadOnlyDictionary<string, object?>? rawInputs, ClaimsPrincipal _, CancellationToken ct = default) =>
+            inner.ExecuteAsync(name, rawInputs, user, ct);
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal _, TenantId tenantId, CancellationToken ct = default) =>
-            inner.IsVisibleAsync(procedure, user, tenantId, ct);
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal _, CancellationToken ct = default) =>
+            inner.IsVisibleAsync(procedure, user, ct);
     }
 
     [Fact]
     public async Task Routes_Map429WithRetryAfter_And422GenericShape()
     {
         var service = Substitute.For<IProcedureExecutionService>();
-        service.ExecuteAsync(default!, default, default!, default, default).ThrowsAsyncForAnyArgs(new GatewayThrottledException(2));
+        service.ExecuteAsync(default!, default, default!, default).ThrowsAsyncForAnyArgs(new GatewayThrottledException(2));
         var throttled = await CallRoute(service, false, "x", null, null);
         throttled.Status.ShouldBe(429);
         throttled.RetryAfter.ShouldBe("2");
@@ -920,7 +919,7 @@ public partial class ProcedureExecutionSecurityTests
             t.RootElement.GetProperty("retryAfterSeconds").GetInt32().ShouldBe(2);
         }
 
-        service.ExecuteAsync(default!, default, default!, default, default).ThrowsAsyncForAnyArgs(new ProcedureBusinessException(50001, null, "abc123"));
+        service.ExecuteAsync(default!, default, default!, default).ThrowsAsyncForAnyArgs(new ProcedureBusinessException(50001, null, "abc123"));
         var business = await CallRoute(service, true, "x", null, "{}");
         business.Status.ShouldBe(422);
         using (var b = System.Text.Json.JsonDocument.Parse(business.Body))
@@ -939,7 +938,7 @@ public partial class ProcedureExecutionSecurityTests
         var factory = Substitute.For<ILoggerFactory>();
         factory.CreateLogger(Arg.Any<string>()).Returns(logger);
         var service = Substitute.For<IProcedureExecutionService>();
-        service.ExecuteAsync(default!, default, default!, default, default).ThrowsAsyncForAnyArgs(new SecurityException("legacy"));
+        service.ExecuteAsync(default!, default, default!, default).ThrowsAsyncForAnyArgs(new SecurityException("legacy"));
 
         var response = await CallRoute(service, false, "probe-name", "customer_id=value-zq4711qz", null, factory);
 
@@ -980,7 +979,7 @@ public partial class ProcedureExecutionSecurityTests
         var factory = Substitute.For<ILoggerFactory>();
         factory.CreateLogger(Arg.Any<string>()).Returns(logger);
         var service = Substitute.For<IProcedureExecutionService>();
-        service.ExecuteAsync(default!, default, default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException(SecretText, new InvalidOperationException(SecretText)));
+        service.ExecuteAsync(default!, default, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException(SecretText, new InvalidOperationException(SecretText)));
 
         var response = await CallRoute(service, false, "probe-name", null, null, factory);
 

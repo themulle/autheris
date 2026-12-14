@@ -15,7 +15,7 @@ public sealed partial class Query
 {
     /// <summary>
     /// Container tiles (business domains and data products) with the caller's catalog access state. Same service, page cap and
-    /// tenant derivation as the REST endpoints and the MCP tool; tiles carry metadata only.
+    /// caller derivation as the REST endpoints and the MCP tool; tiles carry metadata only.
     /// </summary>
     public async Task<IReadOnlyList<ContainerTile>> GetContainersAsync(
         string? kind = null,
@@ -25,7 +25,7 @@ public sealed partial class Query
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
         CancellationToken ct = default)
     {
-        var (principal, tenantId) = ResolveContainerCaller(httpContextAccessor, resolverContext);
+        var principal = ResolveContainerCaller(httpContextAccessor, resolverContext);
 
         ContainerKind? filter = null;
         if (!string.IsNullOrWhiteSpace(kind))
@@ -46,7 +46,7 @@ public sealed partial class Query
             return [];
         }
 
-        return await containerCatalog.ListAsync(tenantId, principal, filter, limit, ct).ConfigureAwait(false);
+        return await containerCatalog.ListAsync(principal, filter, limit, ct).ConfigureAwait(false);
     }
 
     /// <summary>One container tile. An unknown kind, an unknown id and an unwired service all answer null, exactly like a missing container.</summary>
@@ -58,16 +58,16 @@ public sealed partial class Query
         HotChocolate.Resolvers.IResolverContext? resolverContext = null,
         CancellationToken ct = default)
     {
-        var (principal, tenantId) = ResolveContainerCaller(httpContextAccessor, resolverContext);
+        var principal = ResolveContainerCaller(httpContextAccessor, resolverContext);
         if (containerCatalog is null || !TryParseContainerKind(kind, out var parsed))
         {
             return null;
         }
 
-        return await containerCatalog.GetAsync(tenantId, principal, parsed, id, ct).ConfigureAwait(false);
+        return await containerCatalog.GetAsync(principal, parsed, id, ct).ConfigureAwait(false);
     }
 
-    private static (ClaimsPrincipal Principal, TenantId Tenant) ResolveContainerCaller(
+    private static ClaimsPrincipal ResolveContainerCaller(
         IHttpContextAccessor httpContextAccessor, HotChocolate.Resolvers.IResolverContext? resolverContext)
     {
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
@@ -79,17 +79,7 @@ public sealed partial class Query
                 .Build());
         }
 
-        try
-        {
-            return (principal, principal.GetTenantId());
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
-                .Build());
-        }
+        return principal;
     }
 
     private static bool TryParseContainerKind(string? value, out ContainerKind kind)

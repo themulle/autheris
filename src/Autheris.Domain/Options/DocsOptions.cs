@@ -45,7 +45,7 @@ public sealed class DocsOptions
     /// <summary>Maximum total uncompressed size in bytes of a documentation bundle.</summary>
     public long MaxBundleUncompressedBytes { get; set; } = 104_857_600;
 
-    /// <summary>Per-tenant documentation storage quota settings (<c>Docs:Quota</c>).</summary>
+    /// <summary>Documentation storage quota settings (<c>Docs:Quota</c>).</summary>
     public DocsQuotaOptions Quota { get; set; } = new();
 
     /// <summary>Interval in seconds between documentation search index refreshes.</summary>
@@ -68,13 +68,13 @@ public sealed class DocsLegacyImportOptions
 }
 
 /// <summary>
-/// Tenant-level documentation quota limits.
+/// Documentation quota limits.
 /// </summary>
 public sealed class DocsQuotaOptions
 {
-    /// <summary>Maximum number of documentation entries permitted per tenant.</summary>
-    public int MaxDocumentsPerTenant { get; set; } = 1_000;
+    /// <summary>Maximum number of documentation entries permitted.</summary>
+    public int MaxDocuments { get; set; } = 1_000;
 
-    /// <summary>Maximum total documentation storage in bytes permitted per tenant.</summary>
-    public long MaxBytesPerTenant { get; set; } = 52_428_800;
+    /// <summary>Maximum total documentation storage in bytes permitted.</summary>
+    public long MaxBytes { get; set; } = 52_428_800;
 }

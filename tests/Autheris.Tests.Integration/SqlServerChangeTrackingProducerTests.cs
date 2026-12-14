@@ -297,26 +297,6 @@ public sealed class SqlServerChangeTrackingProducerTests : IAsyncLifetime
         rig.InnerStore.Only.Events.Select(e => e.Offset).ShouldBe(Enumerable.Range(1, 8).Select(i => (long)i));
     }
 
-    [Fact]
-    public async Task TenantMove_ProducesTheNewTenantEvent_NamingThePriorTenant()
-    {
-        if (!Available) return;
-        var name = NewName();
-        await _db!.CreateTableAsync(name);
-        var rig = NewRig(await _db.CreateLeastPrivilegeLoginAsync([name]), name);
-        await rig.Poller.PollTableChangesAsync(rig.Table, 1);
-        await _db.ExecuteAdminAsync($"INSERT dbo.[{name}] (Id, Name, TenantId) VALUES (1, N'r', N'acme')");
-        await rig.Poller.PollTableChangesAsync(rig.Table, 1);
-        await _db.ExecuteAdminAsync($"UPDATE dbo.[{name}] SET TenantId = N'globex' WHERE Id = 1");
-        await rig.Poller.PollTableChangesAsync(rig.Table, 1);
-
-        var moved = rig.InnerStore.Only.Events.Last();
-
-        moved.TenantScope.ShouldBe(CdcTenantScope.Row);
-        moved.TenantId.ShouldBe("globex");
-        moved.PriorTenantId.ShouldBe("acme");
-    }
-
     // ---- AC-4: expired watermark, produced deterministically
 
     private async Task<Rig> ExpiredRigAsync(CdcOnWatermarkExpired policy)

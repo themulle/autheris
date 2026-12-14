@@ -6,8 +6,8 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Api.Configuration.Validation;
 
 /// <summary>
-/// Fails start-up when WebSQL DML is enabled without the scoping prerequisites: every table must be tenant scoped
-/// (<c>DataSources:RequireTenantColumn</c>), statements must be bounded (<c>WebSql:MaxAffectedRows</c> greater than zero),
+/// Fails start-up when WebSQL DML is enabled without the scoping prerequisites: statements must be bounded
+/// (<c>WebSql:MaxAffectedRows</c> greater than zero),
 /// and write budget/idempotency settings must be strictly positive; also fails when <c>WriteConnectionString</c> is configured while DML is disabled.
 /// Failure messages name option paths only.
 /// </summary>
@@ -33,11 +33,6 @@ public sealed class WebSqlDmlOptionsValidator : IValidateOptions<GatewayOptions>
             }
 
             return failures.Count > 0 ? ValidateOptionsResult.Fail(failures) : ValidateOptionsResult.Success;
-        }
-
-        if (opts.DataSources?.RequireTenantColumn != true)
-        {
-            failures.Add("WebSql:AllowDml requires DataSources:RequireTenantColumn=true.");
         }
 
         var webSql = opts.WebSql;

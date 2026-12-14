@@ -35,14 +35,13 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
         }
     }
 
-    private HttpClient CreateClient(string? roles, string sid = "S-1-5-21-100-200-300-1001", string tenant = "tenant-default")
+    private HttpClient CreateClient(string? roles, string sid = "S-1-5-21-100-200-300-1001")
     {
         var client = _factory.CreateClient();
         if (roles is not null)
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         }
 
         return client;
@@ -52,7 +51,7 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
     [InlineData("/api/v1/me/usage")]
     [InlineData("/api/v1/usage/users")]
     [InlineData("/api/v1/usage/groups")]
-    [InlineData("/api/v1/usage/tenant")]
+    [InlineData("/api/v1/usage/summary")]
     [InlineData("/api/v1/usage/tables/default.sales.orders")]
     [InlineData("/api/v1/usage/sources")]
     [InlineData("/api/v1/usage/applications")]
@@ -64,9 +63,9 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
     }
 
     [Fact]
-    public async Task Tenant_admin_can_query_json_and_csv_usage_reports_with_no_store_headers()
+    public async Task Gateway_admin_can_query_json_and_csv_usage_reports_with_no_store_headers()
     {
-        var admin = CreateClient("TenantAdmin");
+        var admin = CreateClient("GatewayAdmin");
 
         var jsonRes = await admin.GetAsync("/api/v1/usage/users");
         jsonRes.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -84,35 +83,9 @@ public sealed class UsageReportEndpointsTests : IClassFixture<UsageReportEndpoin
     [Fact]
     public async Task Invalid_range_returns_400_usage_report_invalid_range()
     {
-        var admin = CreateClient("TenantAdmin");
+        var admin = CreateClient("GatewayAdmin");
         var res = await admin.GetAsync("/api/v1/usage/sources?from=2026-11-10&to=2026-11-01");
         res.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).ShouldContain(ApiErrorCodes.UsageReportInvalidRange);
-    }
-
-    [Fact]
-    public async Task ClusterAdminHeader_IsRequiredOnAdminReports()
-    {
-        var clusterAdmin = CreateClient("ClusterAdmin");
-
-        // without the tenant header a ClusterAdmin must name the tenant on a report that acts on exactly one tenant
-        (await clusterAdmin.GetAsync("/api/v1/usage/users")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-
-        // the legacy query parameter is not a selector
-        (await clusterAdmin.GetAsync("/api/v1/usage/users?tenant=tenant-default")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/usage/users");
-        request.Headers.Add("X-Tenant-ID", "tenant-default");
-        (await clusterAdmin.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task ClusterAdminHeader_ForeignHeaderOfTenantAdmin_Is403()
-    {
-        var admin = CreateClient("TenantAdmin");
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/usage/users");
-        request.Headers.Add("X-Tenant-ID", "tenant-other");
-
-        (await admin.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 }

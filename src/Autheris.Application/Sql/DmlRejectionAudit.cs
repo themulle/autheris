@@ -61,7 +61,7 @@ public static class DmlRejectionAudit
     /// The record of a refusal: the closed deny code, the optional policy reason code and the requested data source. No statement
     /// text, no parameter value and no exception message.
     /// </summary>
-    public static AuditLogEntry CreateEntry(TenantId tenantId, ClaimsPrincipal? user, string? dataSource, string denyCode, string? policyReason)
+    public static AuditLogEntry CreateEntry(ClaimsPrincipal? user, string? dataSource, string denyCode, string? policyReason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(denyCode);
         var details = new AuditDetailsBuilder()
@@ -76,7 +76,6 @@ public static class DmlRejectionAudit
 
         return new AuditLogEntry
         {
-            TenantId = tenantId,
             EventType = AuditEventTypes.WebSqlDmlRejected,
             ActorSid = user.GetUserSid() ?? new Sid("anonymous"),
             TargetTable = string.Empty,

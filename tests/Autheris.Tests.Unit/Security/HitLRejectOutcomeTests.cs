@@ -15,7 +15,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class HitLRejectOutcomeTests
 {
-    private static readonly HitLApproverContext Approver = new("S-1-5-21-STEWARD", ["S-1-5-21-STEWARD"], "tenant-a");
+    private static readonly HitLApproverContext Approver = new("S-1-5-21-STEWARD", ["S-1-5-21-STEWARD"]);
 
     private static HitLStepUpApprovalService Create(IDistributedClusterStateProvider? cluster = null) => new(
         Options.Create(new GatewayOptions { HitLStepUp = new HitLStepUpOptions { Enabled = true, ApprovalTimeoutSeconds = 30, RequireTotp2Fa = false } }),
@@ -24,8 +24,8 @@ public sealed class HitLRejectOutcomeTests
 
     private static string OpenTicket(HitLStepUpApprovalService service)
     {
-        _ = service.RequestStepUpApprovalAsync("query_table", "tenant-a", "S-1-5-21-REQUESTER", new TableIdentifier("sales", "dbo", "orders"));
-        return service.GetPendingTickets("tenant-a").Single().ApprovalId;
+        _ = service.RequestStepUpApprovalAsync("query_table", "S-1-5-21-REQUESTER", new TableIdentifier("sales", "dbo", "orders"));
+        return service.GetPendingTickets().Single().ApprovalId;
     }
 
     [Fact]

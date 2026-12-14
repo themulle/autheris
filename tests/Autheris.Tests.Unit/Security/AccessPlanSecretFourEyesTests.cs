@@ -49,7 +49,7 @@ public sealed class AccessPlanSecretFourEyesTests
     [InlineData(ProtectionClass.Internal, ProtectionClass.Secret)]
     public async Task Access_plan_on_secret_data_is_refused(ProtectionClass tableClass, ProtectionClass? columnClass)
     {
-        var ex = await Should.ThrowAsync<GrantPolicyViolationException>(() => Service(tableClass, columnClass).PlanAccessAsync(Request(), Admin, "tenant-a"));
+        var ex = await Should.ThrowAsync<GrantPolicyViolationException>(() => Service(tableClass, columnClass).PlanAccessAsync(Request(), Admin));
 
         ex.ErrorCode.ShouldBe(GrantErrorCodes.SecretRequiresFourEyes);
     }
@@ -57,7 +57,7 @@ public sealed class AccessPlanSecretFourEyesTests
     [Fact]
     public async Task Access_plan_on_non_secret_data_is_planned()
     {
-        var plan = await Service(ProtectionClass.Internal).PlanAccessAsync(Request(), Admin, "tenant-a");
+        var plan = await Service(ProtectionClass.Internal).PlanAccessAsync(Request(), Admin);
 
         plan.PlanId.ShouldNotBeNullOrWhiteSpace();
     }

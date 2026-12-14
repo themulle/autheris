@@ -50,7 +50,7 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
     {
         await using var cmd = conn.CreateCommand();
         if (tx is not null) cmd.Transaction = tx;
-        cmd.CommandText = $"SELECT table_id, provenance, tenant_id, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid AND provenance = @prov";
+        cmd.CommandText = $"SELECT table_id, provenance, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid AND provenance = @prov";
         AddParameter(cmd, "@tid", tableId.ToString());
         AddParameter(cmd, "@prov", provenance.ToDbString());
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -66,7 +66,7 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
     {
         await using var cmd = conn.CreateCommand();
         if (tx is not null) cmd.Transaction = tx;
-        cmd.CommandText = $"SELECT table_id, provenance, tenant_id, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid ORDER BY provenance";
+        cmd.CommandText = $"SELECT table_id, provenance, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid ORDER BY provenance";
         AddParameter(cmd, "@tid", tableId.ToString());
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var rows = new List<DiscoveryArtifacts>();
@@ -95,7 +95,7 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
                 await using var cmd = conn.CreateCommand();
                 if (tx is not null) cmd.Transaction = tx;
                 cmd.CommandText =
-                    $"SELECT table_id, provenance, tenant_id, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version " +
+                    $"SELECT table_id, provenance, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version " +
                     $"FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS " +
                     $"WHERE table_id IN ({ConsentSqlCore.BindIdInClause(cmd, "tid", chunk)}) ORDER BY table_id, provenance";
                 await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -118,14 +118,13 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
     private static DiscoveryArtifacts ReadArtifact(Guid tableId, DbDataReader reader)
     {
         var provenance = ArtifactProvenanceExtensions.Parse(reader.GetString(1));
-        var tenantId = reader.GetString(2);
-        var samples = reader.IsDBNull(3) ? null : reader.GetString(3);
-        var stats = reader.IsDBNull(4) ? null : reader.GetString(4);
-        var sha = reader.GetString(5);
-        var uploadedBy = reader.GetString(6);
-        var uploadedAt = UtcTimestamp.Read(reader, 7);
-        var schemaVersion = reader.GetInt32(8);
-        return new DiscoveryArtifacts(tableId, tenantId, samples, stats, sha, uploadedBy, uploadedAt, schemaVersion, provenance);
+        var samples = reader.IsDBNull(2) ? null : reader.GetString(2);
+        var stats = reader.IsDBNull(3) ? null : reader.GetString(3);
+        var sha = reader.GetString(4);
+        var uploadedBy = reader.GetString(5);
+        var uploadedAt = UtcTimestamp.Read(reader, 6);
+        var schemaVersion = reader.GetInt32(7);
+        return new DiscoveryArtifacts(tableId, samples, stats, sha, uploadedBy, uploadedAt, schemaVersion, provenance);
     }
 
     internal static async Task<bool> UpsertAsync(DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, DiscoveryArtifacts artifacts, Sid actor, CancellationToken ct = default)
@@ -141,7 +140,6 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
         {
             ("@tid", artifacts.TableId.ToString()),
             ("@prov", provenance),
-            ("@tenant", artifacts.TenantId),
             ("@samples", (object?)artifacts.SamplesJson ?? DBNull.Value),
             ("@stats", (object?)artifacts.StatisticsJson ?? DBNull.Value),
             ("@sha", artifacts.ContentSha256),
@@ -150,10 +148,9 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
             ("@ver", artifacts.SchemaVersion)
         };
 
-        // The artifact belongs to the tenant that wrote it first: an update never relabels tenant_id, and an artifact of another tenant is
-        // neither overwritten nor replaced (false, nothing written).
+        // Update the existing artifact of this provenance, otherwise insert it (a concurrent insert of the same key writes nothing).
         var updated = await ExecAsync(conn, tx,
-            $"UPDATE {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS SET samples_json = @samples, statistics_json = @stats, content_sha256 = @sha, uploaded_by = @by, uploaded_at = @at, schema_version = @ver WHERE table_id = @tid AND provenance = @prov AND tenant_id = @tenant",
+            $"UPDATE {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS SET samples_json = @samples, statistics_json = @stats, content_sha256 = @sha, uploaded_by = @by, uploaded_at = @at, schema_version = @ver WHERE table_id = @tid AND provenance = @prov",
             ct, parameters).ConfigureAwait(false);
         if (updated > 0)
         {
@@ -161,8 +158,8 @@ public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
         }
 
         var inserted = await ExecAsync(conn, tx,
-            $"INSERT INTO {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS (table_id, provenance, tenant_id, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version) " +
-            $"SELECT @tid, @prov, @tenant, @samples, @stats, @sha, @by, @at, @ver WHERE NOT EXISTS (SELECT 1 FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid AND provenance = @prov)",
+            $"INSERT INTO {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS (table_id, provenance, samples_json, statistics_json, content_sha256, uploaded_by, uploaded_at, schema_version) " +
+            $"SELECT @tid, @prov, @samples, @stats, @sha, @by, @at, @ver WHERE NOT EXISTS (SELECT 1 FROM {dialect.Prefix}CATALOG_DISCOVERY_ARTIFACTS WHERE table_id = @tid AND provenance = @prov)",
             ct, parameters).ConfigureAwait(false);
         return inserted > 0;
     }

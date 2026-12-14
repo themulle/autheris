@@ -60,14 +60,12 @@ public sealed partial class FederatedDuckDbExecutionService
     public Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default) =>
-        ValidateAsync(rawSql, user, tenantId, dataSourceName: null, parameters: null, transport: SqlTransports.WebSql, readOnlyRequired: false, ct);
+        ValidateAsync(rawSql, user, dataSourceName: null, parameters: null, transport: SqlTransports.WebSql, readOnlyRequired: false, ct);
 
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         IReadOnlyDictionary<string, object?>? parameters,
         string? transport = SqlTransports.WebSql,
@@ -129,7 +127,7 @@ public sealed partial class FederatedDuckDbExecutionService
             }
         }
 
-        var routing = await _router.RouteAsync(metadata, requestedDataSource: dataSourceName, tenantId, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
+        var routing = await _router.RouteAsync(metadata, requestedDataSource: dataSourceName, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
         if (routing.SourceClass != QuerySourceClass.CrossSource && routing.SourceClass != QuerySourceClass.Unsupported)
         {
             throw new WebSqlPolicyException("Query is not a cross-source query.");
@@ -146,7 +144,7 @@ public sealed partial class FederatedDuckDbExecutionService
             throw new WebSqlPolicyException($"Query references {routing.Tables.Count} tables, which exceeds the cross-source maximum of {maxTables}.");
         }
 
-        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, tenantId, isDml: false, ct, enforceStepUp: false).ConfigureAwait(false);
+        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, isDml: false, ct, enforceStepUp: false).ConfigureAwait(false);
 
         if (routing.SourceClass == QuerySourceClass.Unsupported)
         {
@@ -160,6 +158,6 @@ public sealed partial class FederatedDuckDbExecutionService
         var parameterContract = FederatedParameterContract.Create(parameters, parameterLimits);
         var statement = await ParseStatementAsync(sqlForAnalysis, ct).ConfigureAwait(false);
 
-        _planner.Plan(sqlForAnalysis, metadata, routing.Tables, decisions, crossSourceOptions, user, tenantId, virtualFilterPlans: null, statement: statement, parameters: parameterContract);
+        _planner.Plan(sqlForAnalysis, metadata, routing.Tables, decisions, crossSourceOptions, user, virtualFilterPlans: null, statement: statement, parameters: parameterContract);
     }
 }

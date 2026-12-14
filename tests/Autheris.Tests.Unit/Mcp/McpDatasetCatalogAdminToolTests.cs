@@ -21,7 +21,7 @@ public sealed class McpDatasetCatalogAdminToolTests
 {
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     private static readonly McpSessionContext Session = new(
-        "s1", "sp1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-99999999-500", Roles: ["ClusterAdmin"]);
+        "s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-99999999-500", Roles: ["ClusterAdmin"]);
 
     private readonly IAccessPlanningService _planning = Substitute.For<IAccessPlanningService>();
     private readonly IDatasetCatalogAdminService _datasets = Substitute.For<IDatasetCatalogAdminService>();
@@ -44,7 +44,7 @@ public sealed class McpDatasetCatalogAdminToolTests
     [Fact]
     public void SessionOfAClusterAdmin_ResolvesToGlobal_OtherRolesAndReadOnlyAreNoAdminToolUsers()
     {
-        CallerScopeResolver.Resolve(McpProtocolHandler.BuildPrincipalFromSession(Session), TenancyShape.Multi.Owner()).ShouldBe(CallerScope.Global);
+        CallerScopeResolver.Resolve(McpProtocolHandler.BuildPrincipalFromSession(Session)).ShouldBe(CallerScope.Global);
         McpAdminTools.CanUseAdminTools(Session with { Roles = ["GovernanceAdmin"] }, authBypassed: false).ShouldBeFalse();
         McpAdminTools.CanUseAdminTools(Session with { IsReadOnly = true }, authBypassed: false).ShouldBeFalse();
     }
@@ -98,7 +98,7 @@ public sealed class McpDatasetCatalogAdminToolTests
     [Fact]
     public async Task WithoutConfirmation_TheEditIsOnlyPlanned_AndTheServiceIsNotCalled()
     {
-        _planning.PlanAdminOperationAsync(default!, default!, default!, default!, default, default)
+        _planning.PlanAdminOperationAsync(default!, default!, default!, default!, default)
             .ReturnsForAnyArgs(new AdminPlanAccessResult("plan_9", "a.b.c", [], [], DateTimeOffset.UtcNow.AddMinutes(10)));
 
         var result = await Run("""{"dataset":"a.b.c","tags":["x"]}""");
@@ -108,14 +108,14 @@ public sealed class McpDatasetCatalogAdminToolTests
         result.ContentJson.ShouldContain("plan_9");
         _datasets.ReceivedCalls().ShouldBeEmpty();
         await _planning.Received(1).PlanAdminOperationAsync(
-            McpAdminTools.SetDatasetCatalog, "a.b.c", Arg.Is<string>(d => d.Length == 64), "S-1-5-21-99999999-500", "tenant-a", Arg.Any<CancellationToken>());
-        await _planning.DidNotReceiveWithAnyArgs().ConsumeAdminOperationAsync(default!, default!, default!, default!, default, default);
+            McpAdminTools.SetDatasetCatalog, "a.b.c", Arg.Is<string>(d => d.Length == 64), "S-1-5-21-99999999-500", Arg.Any<CancellationToken>());
+        await _planning.DidNotReceiveWithAnyArgs().ConsumeAdminOperationAsync(default!, default!, default!, default!, default);
     }
 
     [Fact]
     public async Task ARejectedConfirmation_RunsNothing()
     {
-        _planning.ConsumeAdminOperationAsync(default!, default!, default!, default!, default, default)
+        _planning.ConsumeAdminOperationAsync(default!, default!, default!, default!, default)
             .ReturnsForAnyArgs<Task>(_ => throw new System.Security.SecurityException("The confirmed plan does not match this operation and its arguments."));
 
         var result = await Run("""{"dataset":"a.b.c","tags":["x"],"planId":"plan_1","confirmationToken":"tok"}""");

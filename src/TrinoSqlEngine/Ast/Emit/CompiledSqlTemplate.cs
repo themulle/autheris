@@ -31,7 +31,7 @@ public sealed record SqlSlot(
     BindFamily? RequiredFamily = null);
 
 /// <summary>
-/// Value-free cached compile output (INV-12). It holds the SQL text and slot descriptors; tenant, policy and
+/// Value-free cached compile output (INV-12). It holds the SQL text and slot descriptors; policy and
 /// mask values are rebound from the current request on every hit. It is only created from verified output.
 /// </summary>
 public sealed record CompiledSqlTemplate(
@@ -135,7 +135,7 @@ public sealed record CompiledSqlTemplate(
                 hasKeysetSlot = true;
                 value = KeysetValueFor(slot, keysetValues);
             }
-            else if (slot.Origin is ParameterOrigin.Tenant or ParameterOrigin.Policy or ParameterOrigin.Mask)
+            else if (slot.Origin is ParameterOrigin.Policy or ParameterOrigin.Mask)
             {
                 if (slot.SourceName is null || !policyValues.TryGetValue(slot.SourceName, out var current) || current.Type != slot.Type)
                 {
@@ -252,7 +252,7 @@ public sealed class CompiledSqlTemplateCache
         }
         finally
         {
-            System.Buffers.ArrayPool<char>.Shared.Return(rented, clearArray: true);   // holds the key material (tenant, policy)
+            System.Buffers.ArrayPool<char>.Shared.Return(rented, clearArray: true);   // holds the key material (policy values)
         }
     }
 
@@ -277,7 +277,7 @@ public sealed class CompiledSqlTemplateCache
             }
             finally
             {
-                System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);   // holds the key material (tenant, policy)
+                System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);   // holds the key material (policy values)
             }
         }
 
@@ -379,7 +379,7 @@ public sealed class CompiledSqlTemplateCache
 
 /// <summary>
 /// Canonical serialization of the entire <see cref="CompileRequest"/>. Every property takes part, so a new
-/// property can never be forgotten: an unknown property type throws. Providers, catalog and the tenant value are excluded; they
+/// property can never be forgotten: an unknown property type throws. Providers, catalog and the bound values are excluded; they
 /// are validated per table on a hit (policy shape fingerprints) or rebound (values).
 /// </summary>
 public static class CompileCacheKey
@@ -529,10 +529,6 @@ public static class CompileCacheKey
                 sb.Append('{');
                 foreach (var item in strings.OrderBy(x => x, StringComparer.Ordinal)) Write(sb, item, false);
                 sb.Append('}');
-                return;
-            case TenantBinding tenant:
-                // The tenant VALUE is deliberately not part of the key: the template is value-free and rebound per request.
-                sb.Append("tenant(").Append(tenant.ParameterName).Append(',').Append(tenant.Type).Append(')');
                 return;
             case KeysetCandidate candidate:
                 sb.Append("keyset(");

@@ -13,7 +13,6 @@ public enum GrantRecordType
 }
 
 public sealed record GrantRecord(
-    string TenantId,
     long Seq,
     Guid Id,
     GrantRecordType RecordType,

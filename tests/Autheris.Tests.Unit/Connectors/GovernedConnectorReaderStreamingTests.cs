@@ -92,7 +92,6 @@ public sealed class GovernedConnectorReaderStreamingTests
         var connector = CreateMockConnector(10);
         var session = new ConnectorSessionContext(
             new ClaimsPrincipal(),
-            new TenantId("t1"),
             TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
             ["Id", "Customer"],
             new Dictionary<string, object?>());
@@ -118,7 +117,6 @@ public sealed class GovernedConnectorReaderStreamingTests
         var decision = TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
         var session = new ConnectorSessionContext(
             new ClaimsPrincipal(),
-            new TenantId("t1"),
             decision,
             ["Id", "Customer", "Amount"],
             new Dictionary<string, object?>());
@@ -146,7 +144,6 @@ public sealed class GovernedConnectorReaderStreamingTests
         var decision = TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
         var session = new ConnectorSessionContext(
             new ClaimsPrincipal(),
-            new TenantId("t1"),
             decision,
             ["Id", "Customer", "Amount"],
             new Dictionary<string, object?>());

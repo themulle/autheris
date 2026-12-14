@@ -16,12 +16,11 @@ public sealed partial class ExternalCatalogReader
     private async Task<(IReadOnlyList<TableMetadata> Visible, Dictionary<TableIdentifier, EffectiveProtection> Protections)>
         FilterAppScopeAndContainersAsync(
             ClaimsPrincipal user,
-            TenantId tenantId,
             IReadOnlyList<TableMetadata> allTables,
             CancellationToken ct)
     {
-        var virtualFiltered = DiscoveryTenantScope.DropForeignVirtualTables(allTables, tenantId);
-        var inScope = await FilterInScopeTablesAsync(virtualFiltered, tenantId, ct).ConfigureAwait(false);
+        var virtualFiltered = DiscoveryScope.DropForeignVirtualTables(allTables);
+        var inScope = await FilterInScopeTablesAsync(virtualFiltered, ct).ConfigureAwait(false);
 
         if (_containerVisibility is null)
         {
@@ -39,46 +38,38 @@ public sealed partial class ExternalCatalogReader
             candidateSet[t.Identifier] = t;
         }
 
-        // Own-container tables (such as Open DataProducts / SemanticModels owned by tenant) participate cleanly in container visibility.
+        // Own-container tables (such as Open DataProducts / SemanticModels) participate cleanly in container visibility.
         foreach (var t in virtualFiltered)
         {
             if (t.Table.IsActive &&
-                !candidateSet.ContainsKey(t.Identifier) &&
-                !CatalogTenantOwnership.IsOwnedByAnotherTenant(t, tenantId))
+                !candidateSet.ContainsKey(t.Identifier))
             {
                 candidateSet[t.Identifier] = t;
             }
         }
 
         var combined = new List<TableMetadata>(candidateSet.Values);
-        var protections = await ResolveProtectionsAsync(tenantId, combined, ct).ConfigureAwait(false);
-        var visible = await FilterContainerVisibleTablesAsync(user, tenantId, combined, protections, ct).ConfigureAwait(false);
+        var protections = await ResolveProtectionsAsync(combined, ct).ConfigureAwait(false);
+        var visible = await FilterContainerVisibleTablesAsync(user, combined, protections, ct).ConfigureAwait(false);
         return (visible, protections);
     }
 
     private async Task<bool> IsAppObjectReadableInTenantAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         TableMetadata table,
         CancellationToken ct)
     {
-        if (SemanticVirtualTables.IsInSemanticDomain(table.Identifier) &&
-            !SemanticVirtualTables.BelongsToTenant(table, tenantId))
-        {
-            return false;
-        }
-
-        if (CatalogTenantOwnership.IsOwnedByAnotherTenant(table, tenantId))
+        if (!DiscoveryScope.IsInScope(table))
         {
             return false;
         }
 
         if (_containerVisibility is not null)
         {
-            return await IsAppTableContainerVisibleAsync(user, tenantId, table.Identifier, ct).ConfigureAwait(false);
+            return await IsAppTableContainerVisibleAsync(user, table.Identifier, ct).ConfigureAwait(false);
         }
 
-        return await IsTableInTenantScopeAsync(table, tenantId, ct).ConfigureAwait(false);
+        return await IsTableInTenantScopeAsync(table, ct).ConfigureAwait(false);
     }
 
     private static ExternalCatalogOriginDto? ToOriginDto(IReadOnlyList<TableIdentifier>? origins) =>
@@ -88,26 +79,23 @@ public sealed partial class ExternalCatalogReader
 
     private async Task<ExternalCatalogOriginDto?> ResolveSingleOriginAsync(
         TableMetadata table,
-        TenantId tenantId,
         OriginVisibility originVisibility,
         CancellationToken ct)
     {
         var origins = await SemanticOriginResolver.ResolveSingleAsync(
-            table, tenantId, originVisibility, _semanticCatalog, _metadataRepository, _productRepository, ct).ConfigureAwait(false);
+            table, originVisibility, _semanticCatalog, _metadataRepository, _productRepository, ct).ConfigureAwait(false);
         return ToOriginDto(origins);
     }
 
     private Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>> ResolveBatchOriginsAsync(
         IReadOnlyList<TableMetadata> tables,
-        TenantId tenantId,
         OriginVisibility originVisibility,
         CancellationToken ct) =>
         SemanticOriginResolver.ResolveBatchAsync(
-            tables, tenantId, originVisibility, _semanticCatalog, _metadataRepository, _productRepository, ct);
+            tables, originVisibility, _semanticCatalog, _metadataRepository, _productRepository, ct);
 
     private async Task<DiscoverySemanticInfo?> ResolveAppSemanticAsync(
         TableMetadata table,
-        TenantId tenantId,
         bool compact,
         CancellationToken ct)
     {
@@ -118,7 +106,7 @@ public sealed partial class ExternalCatalogReader
         }
 
         var full = await SemanticDiscoveryEnricher.BuildForTableAsync(
-            table, tenantId, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);
+            table, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);
         if (full is null)
         {
             return null;
@@ -130,7 +118,6 @@ public sealed partial class ExternalCatalogReader
     private async Task AttachAppOriginsAndCompactSemanticsAsync(
         List<ExternalCatalogObjectDto> dtos,
         IReadOnlyList<TableMetadata> pageTables,
-        TenantId tenantId,
         OriginVisibility originVisibility,
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>? precomputedSemanticOrigins = null)
@@ -140,12 +127,12 @@ public sealed partial class ExternalCatalogReader
             return;
         }
 
-        var originsByTable = precomputedSemanticOrigins ?? await ResolveBatchOriginsAsync(pageTables, tenantId, originVisibility, ct).ConfigureAwait(false);
+        var originsByTable = precomputedSemanticOrigins ?? await ResolveBatchOriginsAsync(pageTables, originVisibility, ct).ConfigureAwait(false);
         for (var i = 0; i < dtos.Count && i < pageTables.Count; i++)
         {
             var tbl = pageTables[i];
             var origin = originsByTable.TryGetValue(tbl.Identifier, out var list) ? ToOriginDto(list) : null;
-            var compactSemantic = await ResolveAppSemanticAsync(tbl, tenantId, compact: true, ct).ConfigureAwait(false);
+            var compactSemantic = await ResolveAppSemanticAsync(tbl, compact: true, ct).ConfigureAwait(false);
             if (origin is not null || compactSemantic is not null)
             {
                 dtos[i] = dtos[i] with

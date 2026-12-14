@@ -93,7 +93,6 @@ public sealed class WriteRuleModelTests
         {
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("corp", "sales", "orders"),
-            TenantId = "tenant-1",
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-user-1"),
@@ -112,7 +111,6 @@ public sealed class WriteRuleModelTests
         {
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("corp", "sales", "orders"),
-            TenantId = "tenant-1",
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-user-1"),
@@ -131,7 +129,6 @@ public sealed class WriteRuleModelTests
         {
             ProfileId = "prof-1",
             Name = "Wildcard Profile",
-            TenantId = "tenant-1",
             TargetTables = ["corp.*"],
             WriteRules = [new AccessProfileWriteRule(Guid.NewGuid(), new TableIdentifier("corp", "sales", "orders"), WriteOperation.Insert, ["name"], WriteRowScope.OwnRows)]
         };
@@ -153,7 +150,6 @@ public sealed class WriteRuleModelTests
         {
             ProfileId = "prof-1",
             Name = "Exact Profile",
-            TenantId = "tenant-1",
             TargetTables = ["corp.sales.orders"],
             WriteRules = [new AccessProfileWriteRule(Guid.NewGuid(), new TableIdentifier("corp", "sales", "orders"), WriteOperation.Insert, ["name"], WriteRowScope.OwnRows)]
         };

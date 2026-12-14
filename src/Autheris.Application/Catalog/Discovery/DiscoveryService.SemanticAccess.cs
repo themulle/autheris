@@ -14,19 +14,19 @@ using Microsoft.Extensions.Logging;
 
 public sealed partial class DiscoveryService
 {
-    // Issue #1761: the semantic read decision per (tenant, model table) of this request; null means "not granted".
-    private readonly Dictionary<(TenantId, TableIdentifier), TableAccessDecision?> _semanticReadMemo = [];
+    // Issue #1761: the semantic read decision per model table of this request; null means "not granted".
+    private readonly Dictionary<TableIdentifier, TableAccessDecision?> _semanticReadMemo = [];
     private SemanticModelAccessDecider? _semanticAccessDecider;
 
     /// <summary>
-    /// Issue #1761: true for a semantic model of the caller's tenant. Its access state is the read decision of the semantic query path
+    /// Issue #1761: true for a semantic model of the domain schema. Its access state is the read decision of the semantic query path
     /// (<see cref="SemanticModelAccessDecider"/>), not the decision on the virtual table: the model is queried through its backing table.
     /// </summary>
     private static bool IsCallerSemanticModel(TableMetadata table, CatalogCaller caller) =>
-        SemanticVirtualTables.BelongsToTenant(table, caller.Tenant);
+        SemanticVirtualTables.BelongsToDomain(table);
 
     /// <summary>
-    /// Issue #1761: the semantic read decision of every semantic model of the caller's tenant in <paramref name="tables"/>, keyed by table.
+    /// Issue #1761: the semantic read decision of every semantic model in <paramref name="tables"/>, keyed by table.
     /// A missing catalog, model, backing table or decision dependency, and any failure, is "not granted" (null), never an allow.
     /// </summary>
     private async Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> DecideSemanticModelReadsAsync(
@@ -43,7 +43,7 @@ public sealed partial class DiscoveryService
             }
 
             result ??= [];
-            var key = (caller.Tenant, table.Identifier);
+            var key = table.Identifier;
             TableAccessDecision? decision;
             bool cached;
             lock (_memoLock)
@@ -77,7 +77,7 @@ public sealed partial class DiscoveryService
 
         try
         {
-            var model = await _semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, caller.Tenant, ct).ConfigureAwait(false);
+            var model = await _semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, ct).ConfigureAwait(false);
             if (model is null)
             {
                 return null;
@@ -85,7 +85,7 @@ public sealed partial class DiscoveryService
 
             _semanticAccessDecider ??= new SemanticModelAccessDecider(_decisionPoint, _consentRepository, _grantLimits, _timeProvider, _logger);
             var decision = await _semanticAccessDecider
-                .DecideModelReadAsync(caller.Principal, caller.Tenant, model, _metadataRepository, ct)
+                .DecideModelReadAsync(caller.Principal, model, _metadataRepository, ct)
                 .ConfigureAwait(false);
             return decision is { IsAllowed: true } ? decision : null;
         }

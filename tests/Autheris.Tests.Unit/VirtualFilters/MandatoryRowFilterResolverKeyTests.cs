@@ -33,14 +33,12 @@ public sealed class MandatoryRowFilterResolverKeyTests
             new Sid("S-1-5-21-USER1"),
             new HashSet<Sid> { new("S-1-5-21-G1"), new("S-1-5-21-G2") },
             new HashSet<string> { "FinanceUser", "Viewer" },
-            new TenantId("tenant_a"),
             meta);
 
         var q2 = new MandatoryFilterQuery(
             new Sid("S-1-5-21-USER1"),
             new HashSet<Sid> { new("S-1-5-21-G2"), new("S-1-5-21-G1") }, // different order
             new HashSet<string> { "Viewer", "FinanceUser" },               // different order
-            new TenantId("tenant_a"),
             meta);
 
         var key1 = new VirtualFilterMemoKey(100, q1);
@@ -59,14 +57,12 @@ public sealed class MandatoryRowFilterResolverKeyTests
             new Sid("S-1-5-21-USER1"),
             new HashSet<Sid>(),
             new HashSet<string> { "Viewer" },
-            new TenantId("tenant_a"),
             meta);
 
         var q2 = new MandatoryFilterQuery(
             new Sid("S-1-5-21-USER2"),
             new HashSet<Sid>(),
             new HashSet<string> { "Viewer" },
-            new TenantId("tenant_a"),
             meta);
 
         var key1 = new VirtualFilterMemoKey(100, q1);
@@ -84,7 +80,6 @@ public sealed class MandatoryRowFilterResolverKeyTests
             new Sid("S-1-5-21-USER1"),
             new HashSet<Sid>(),
             new HashSet<string> { "Viewer" },
-            new TenantId("tenant_a"),
             meta,
             AllUserSids: new HashSet<Sid> { new("S-1-5-21-USER1"), new("oid-1") });
 
@@ -92,7 +87,6 @@ public sealed class MandatoryRowFilterResolverKeyTests
             new Sid("S-1-5-21-USER1"),
             new HashSet<Sid>(),
             new HashSet<string> { "Viewer" },
-            new TenantId("tenant_a"),
             meta,
             AllUserSids: new HashSet<Sid> { new("S-1-5-21-USER1"), new("oid-2") });
 
@@ -112,7 +106,6 @@ public sealed class MandatoryRowFilterResolverKeyTests
         var profile = new VirtualFilterAccessProfile
         {
             Name = "prof1",
-            TenantId = new TenantId("tenant_a"),
             Scope = "*.*.*",
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-USER1"),
@@ -123,7 +116,6 @@ public sealed class MandatoryRowFilterResolverKeyTests
         var filter = new VirtualFilter
         {
             Name = "filter1",
-            TenantId = new TenantId("tenant_a"),
             Status = FilterApprovalStatus.Active,
             Source = "finance",
             KeyColumns = ["inv.tenant_id"]
@@ -147,7 +139,6 @@ public sealed class MandatoryRowFilterResolverKeyTests
             new Sid("S-1-5-21-USER1"),
             new HashSet<Sid>(),
             new HashSet<string>(),
-            new TenantId("tenant_a"),
             meta);
 
         var outcome1 = await resolver.ResolveAsync(q);

@@ -20,7 +20,6 @@ public sealed partial class McpToolExecutionHandler
     private async Task<string> ExecuteGetChangesAsync(
         JsonElement root,
         ClaimsPrincipal userPrincipal,
-        TenantId tenantId,
         string? clientIp,
         CancellationToken ct)
     {
@@ -58,7 +57,6 @@ public sealed partial class McpToolExecutionHandler
             Table: table,
             Cursor: cursor,
             User: userPrincipal,
-            TenantId: tenantId,
             KnownKeys: knownKeys,
             SelectColumns: select,
             ClientIp: clientIp,

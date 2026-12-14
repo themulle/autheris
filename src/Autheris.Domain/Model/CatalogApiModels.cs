@@ -162,7 +162,6 @@ public sealed record DatasourceRegistrationResult(
     string? ErrorMessage = null);
 
 public sealed record RequestContext(
-    TenantId TenantId,
     Sid SubjectId,
     IReadOnlyCollection<string>? Roles = null,
     string? CorrelationId = null,
@@ -172,13 +171,13 @@ public sealed record RequestContext(
 {
     public ClaimsPrincipal User { get; init; } = User ?? new ClaimsPrincipal(new ClaimsIdentity());
 
-    public RequestContext() : this(default, new Sid("anonymous"), null, null, new ClaimsPrincipal(new ClaimsIdentity()), null, null) { }
+    public RequestContext() : this(new Sid("anonymous"), null, null, new ClaimsPrincipal(new ClaimsIdentity()), null, null) { }
 
-    public RequestContext(ClaimsPrincipal user, TenantId tenantId, string? clientIp = null, string? language = null)
-        : this(tenantId, user.GetUserSid() ?? new Sid("anonymous"), System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(user.Claims, c => c.Type == ClaimTypes.Role), c => c.Value)), null, user, clientIp, language)
+    public RequestContext(ClaimsPrincipal user, string? clientIp = null, string? language = null)
+        : this(user.GetUserSid() ?? new Sid("anonymous"), System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(user.Claims, c => c.Type == ClaimTypes.Role), c => c.Value)), null, user, clientIp, language)
     {
     }
 
     public static RequestContext FromCaller(CallerSecurityContext caller, string? correlationId = null, string? language = null) =>
-        new(caller.Tenant, caller.UserSid, caller.Roles, correlationId, null, null, language);
+        new(caller.UserSid, caller.Roles, correlationId, null, null, language);
 }

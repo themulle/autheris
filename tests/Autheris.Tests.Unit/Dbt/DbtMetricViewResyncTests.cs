@@ -335,9 +335,7 @@ public sealed class DbtMetricViewResyncTests
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(govJson));
         var caller = new DbtGovernanceImportCaller(
-            new VirtualFilterActor(new Sid("S-ADMIN"), IsSync: false, null),
-            new TenantId("default"),
-            IsClusterAdmin: true);
+            new VirtualFilterActor(new Sid("S-ADMIN"), IsSync: false, null));
 
         var res = await svc.IngestGovernanceStreamAsync(stream, caller, dryRun: false);
         res.Success.ShouldBeTrue();

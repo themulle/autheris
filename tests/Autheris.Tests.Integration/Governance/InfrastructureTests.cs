@@ -40,14 +40,14 @@ public class InfrastructureTests : IDisposable
         });
 
         // 1. Initially nothing cached
-        var cached = await _cacheService.GetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table);
+        var cached = await _cacheService.GetCachedDecisionAsync(userSid, table);
         cached.ShouldBeNull();
 
         // 2. Set cache
-        await _cacheService.SetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table, decision, TimeSpan.FromMinutes(5));
+        await _cacheService.SetCachedDecisionAsync(userSid, table, decision, TimeSpan.FromMinutes(5));
 
         // 3. Cache hit
-        var hit = await _cacheService.GetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table);
+        var hit = await _cacheService.GetCachedDecisionAsync(userSid, table);
         hit.ShouldNotBeNull();
         hit.IsAllowed.ShouldBeTrue();
         hit.ColumnAccess["amount"].ShouldBe(ColumnAccessLevel.Clear);
@@ -56,7 +56,7 @@ public class InfrastructureTests : IDisposable
         await _epochService.InvalidateEpochAsync(table);
 
         // 5. Subsequent lookup fails because epoch has changed
-        var invalidated = await _cacheService.GetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table);
+        var invalidated = await _cacheService.GetCachedDecisionAsync(userSid, table);
         invalidated.ShouldBeNull();
     }
 
@@ -82,7 +82,6 @@ public class InfrastructureTests : IDisposable
         // Record 3 events
         await _repository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             EventType = "TABLE_QUERY",
             ActorSid = actorSid,
             TargetTable = "finance.dbo.finance_table_1",
@@ -93,7 +92,6 @@ public class InfrastructureTests : IDisposable
 
         await _repository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             EventType = "TABLE_QUERY",
             ActorSid = actorSid,
             TargetTable = "hr.dbo.hr_table_1",
@@ -104,7 +102,6 @@ public class InfrastructureTests : IDisposable
 
         await _repository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             EventType = "CONSENT_REVOKED",
             ActorSid = actorSid,
             TargetTable = "sales.dbo.sales_table_1",
@@ -138,7 +135,6 @@ public class InfrastructureTests : IDisposable
             {
                 await repo1.RecordAuditEventAsync(new AuditLogEntry
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     EventType = "INITIAL_EVENT_1",
                     ActorSid = actorSid,
                     TargetTable = "finance.dbo.finance_table_1",
@@ -147,7 +143,6 @@ public class InfrastructureTests : IDisposable
                 });
                 await repo1.RecordAuditEventAsync(new AuditLogEntry
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     EventType = "INITIAL_EVENT_2",
                     ActorSid = actorSid,
                     TargetTable = "finance.dbo.finance_table_1",
@@ -161,7 +156,6 @@ public class InfrastructureTests : IDisposable
             {
                 await repo2.RecordAuditEventAsync(new AuditLogEntry
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     EventType = "POST_RESTART_EVENT_3",
                     ActorSid = actorSid,
                     TargetTable = "finance.dbo.finance_table_1",
@@ -204,7 +198,6 @@ public class InfrastructureTests : IDisposable
 
         await _repository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             EventType = "CONFIG_CHANGE",
             ActorSid = actorSid,
             TargetTable = "finance.dbo.finance_table_1",
@@ -219,7 +212,6 @@ public class InfrastructureTests : IDisposable
         // Record subsequent event
         await newRepo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             EventType = "CONFIG_CHANGE",
             ActorSid = actorSid,
             TargetTable = "finance.dbo.finance_table_1",
@@ -241,7 +233,6 @@ public class InfrastructureTests : IDisposable
 
         await _repository.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = originalId,
             EventType = "CONFIG_CHANGE",
             ActorSid = actorSid,
@@ -282,7 +273,6 @@ public class InfrastructureTests : IDisposable
                 [
                     new VirtualFilter
                     {
-                        TenantId = Autheris.Tests.Common.TestTenants.Default,
                         Name = policyName,
                         Source = meta.Table.SourceName,
                         KeyColumns = [$"c.{targetColumn}"],
@@ -298,7 +288,6 @@ public class InfrastructureTests : IDisposable
 
         var consent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = targetTable,
             Effect = ConsentEffect.Allow,
@@ -320,7 +309,7 @@ public class InfrastructureTests : IDisposable
         created.ShouldNotBeNull();
 
         var loadedList = await _repository.GetActiveConsentsForSubjectsAsync(
-            new[] { userSid }, targetTable, DateTimeOffset.UtcNow, Autheris.Tests.Common.TestTenants.Default);
+            new[] { userSid }, targetTable, DateTimeOffset.UtcNow);
 
         var loaded = loadedList.FirstOrDefault(c => c.Id == consent.Id);
         loaded.ShouldNotBeNull();
@@ -351,7 +340,6 @@ public class InfrastructureTests : IDisposable
 
         var consent = await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -369,9 +357,7 @@ public class InfrastructureTests : IDisposable
         var userAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, userSid.Value),
-                new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, userSid.Value)            ], "test")));
         await _repository.RevokeConsentAsync(consent.Id, userSid, "Testing epoch increment", userAuth);
 
         var epochAfter = await _repository.GetTableEpochAsync(table);
@@ -385,14 +371,14 @@ public class InfrastructureTests : IDisposable
         var userSid = new Sid("S-1-5-21-EVICT-USER");
         var decision = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>());
 
-        await _cacheService.SetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table, decision, TimeSpan.FromMilliseconds(50));
+        await _cacheService.SetCachedDecisionAsync(userSid, table, decision, TimeSpan.FromMilliseconds(50));
         _cacheService.GetTrackedKeyCount(table).ShouldBe(1);
 
         // Accessing cache triggers expiration callback in MemoryCache, so poll through the cache until the entry has expired.
         await WaitHelper.WaitUntil(
             async () =>
             {
-                _ = await _cacheService.GetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table);
+                _ = await _cacheService.GetCachedDecisionAsync(userSid, table);
                 return _cacheService.GetTrackedKeyCount(table) == 0;
             },
             WaitHelper.HangGuard,
@@ -415,7 +401,6 @@ public class InfrastructureTests : IDisposable
 
         var consent = await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -426,7 +411,7 @@ public class InfrastructureTests : IDisposable
         });
 
         // Act: Query using querySid with different casing
-        var activeConsents = await _repository.GetActiveConsentsForSubjectsAsync(new[] { querySid }, table, DateTimeOffset.UtcNow, Autheris.Tests.Common.TestTenants.Default);
+        var activeConsents = await _repository.GetActiveConsentsForSubjectsAsync(new[] { querySid }, table, DateTimeOffset.UtcNow);
 
         // Assert: Must resolve the consent case-insensitively
         activeConsents.Count.ShouldBe(1);
@@ -465,7 +450,6 @@ public class InfrastructureTests : IDisposable
         var consentId = Guid.NewGuid();
         var consent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = consentId,
             TableId = meta.Table.Id,
             TableIdentifier = table,

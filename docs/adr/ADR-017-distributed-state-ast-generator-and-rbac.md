@@ -55,3 +55,5 @@ Reference: [F-DIALECT-02](../features/f-dialect-02-ast-sql-compiler.md).
 - Redis (or another cluster store) is an additional infrastructure dependency for multi-node operation.
 - Rollback of the compiler cutover needs a release, not a flag.
 - Admin-authored row-filter predicates are written in canonical (Trino) syntax.
+
+> **Addendum 2026-12-13 (#1851):** the compiler no longer injects tenant filters or forces a tenant on DML, and `TENANT_ID_COLLISION` and `Gateway:TenantIsolation` are removed (single governance domain).

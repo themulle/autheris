@@ -41,16 +41,15 @@ using Xunit;
 
 public sealed partial class ExternalCatalogSemanticCubeTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ProductOwnerGroup = new("S-1-5-21-900-100-512");
     private static readonly Sid CallerSid = new("S-1-5-21-900-100-42");
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     private static ClaimsPrincipal MakeUserCaller() =>
-        DiscoveryTestBuilder.User(CallerSid.Value, TenantA.Value, ["Analyst"]);
+        DiscoveryTestBuilder.User(CallerSid.Value, ["Analyst"]);
 
     private static ClaimsPrincipal MakeAppCaller() =>
-        ExternalCatalogTestHarness.BuildAppPrincipal(TenantA.Value, "catalog-sync-app", ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync-app", ExternalApiPermissions.CatalogRead);
 
     private static TableMetadata MakeBaseTable(string schema, string name, params (string Col, string Type)[] cols)
     {
@@ -58,7 +57,6 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("analytics", schema, name),
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = id,
@@ -80,7 +78,6 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("dbx", "analytics", "revenue_mv"),
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = id,
@@ -356,7 +353,6 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = orders.Identifier,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = CallerSid,
@@ -367,10 +363,10 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         }).GetAwaiter().GetResult();
         var domains = new TestDomainRepository();
         var openDomain = domains.UpsertAsync(
-            new GovernanceDomain(Guid.NewGuid(), TenantA, "open-analytics", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, FixedNow, FixedNow),
+            new GovernanceDomain(Guid.NewGuid(), "open-analytics", null, null, null, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1, FixedNow, FixedNow),
             expectedVersion: 0,
             ProductOwnerGroup).GetAwaiter().GetResult().Domain!;
-        domains.AssignTablesAsync(TenantA, openDomain.Id, [orders.Table.Id, customers.Table.Id, items.Table.Id, metricView.Table.Id], ProductOwnerGroup).GetAwaiter().GetResult();
+        domains.AssignTablesAsync(openDomain.Id, [orders.Table.Id, customers.Table.Id, items.Table.Id, metricView.Table.Id], ProductOwnerGroup).GetAwaiter().GetResult();
 
         var products = new InMemoryDataProductRepository();
         var ownership = new FakeDiscoveryOwnershipRepository();
@@ -378,7 +374,6 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         var notifier = new NoopChangeNotifier();
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true },
             WebSql = new WebSqlOptions { Enabled = webSql }
         });
@@ -458,8 +453,8 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     public async Task SemanticModels_AsDataProducts_EnforceFailClosedOwner_AndExposeFullCubeAcrossCatalogDiscoveryAndMcp()
     {
         using var rig = BuildRig();
-        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), TenantA, IsDataProductAdmin: false, ViaSyncPath: true);
-        var manifest = await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, syncCaller);
+        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), IsDataProductAdmin: false, ViaSyncPath: true);
+        var manifest = await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), syncCaller);
 
         // Ownerless secret_model produces structured import diagnostic and NO public visibility.
         manifest.ImportDiagnostics.ShouldNotBeNull();
@@ -467,23 +462,23 @@ public sealed partial class ExternalCatalogSemanticCubeTests
             d.Code == "OWNER_MISSING" &&
             string.Equals(d.ModelName, "secret_model", StringComparison.Ordinal));
 
-        var ordersProduct = await rig.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "orders");
+        var ordersProduct = await rig.Products.GetProductAsync(SemanticVirtualTables.Domain, "orders");
         ordersProduct.ShouldNotBeNull();
         ordersProduct.Kind.ShouldBe(DataProductKind.SemanticModel);
         ordersProduct.OwnerGroupSid.ShouldBe(ProductOwnerGroup);
         ordersProduct.Visibility.ShouldBe(CatalogVisibilityMode.Open);
         ordersProduct.BaseObjects.ShouldContain(new TableIdentifier("analytics", "public", "orders"));
 
-        var secretProduct = await rig.Products.GetProductAsync(TenantA, SemanticVirtualTables.Domain, "secret_model");
+        var secretProduct = await rig.Products.GetProductAsync(SemanticVirtualTables.Domain, "secret_model");
         secretProduct.ShouldBeNull();
 
         var caller = MakeUserCaller();
-        var semanticList = await rig.ExternalReader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL"));
+        var semanticList = await rig.ExternalReader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL"));
         semanticList.IsSuccess.ShouldBeTrue();
         var modelIds = semanticList.Value!.Items.Select(static i => i.ObjectId).ToList();
-        modelIds.ShouldContain(SemanticVirtualTables.IdentifierFor(TenantA, "orders").ToString());
-        modelIds.ShouldContain(SemanticVirtualTables.IdentifierFor(TenantA, "customers").ToString());
-        modelIds.ShouldNotContain(SemanticVirtualTables.IdentifierFor(TenantA, "secret_model").ToString());
+        modelIds.ShouldContain(SemanticVirtualTables.IdentifierFor("orders").ToString());
+        modelIds.ShouldContain(SemanticVirtualTables.IdentifierFor("customers").ToString());
+        modelIds.ShouldNotContain(SemanticVirtualTables.IdentifierFor("secret_model").ToString());
 
         // List endpoint returns compact cube summary (Counts only, null heavy arrays) plus origin & DataProduct container.
         var ordersCard = semanticList.Value.Items.Single(i => i.Name == "orders");
@@ -502,13 +497,13 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         ordersCard.Semantic.Facts.ShouldBeNull();
 
         // Ownerless secret_model fails closed on single-object endpoint too (reveals nothing).
-        var secretId = SemanticVirtualTables.IdentifierFor(TenantA, "secret_model").ToString();
-        var secretGet = await rig.ExternalReader.GetObjectAsync(caller, TenantA, secretId);
+        var secretId = SemanticVirtualTables.IdentifierFor("secret_model").ToString();
+        var secretGet = await rig.ExternalReader.GetObjectAsync(caller, secretId);
         secretGet.IsSuccess.ShouldBeFalse();
 
         // Single-object endpoint returns the complete cube even without base-table data consent (zero rows exposed).
-        var ordersVirtualId = SemanticVirtualTables.IdentifierFor(TenantA, "orders");
-        var detail = await rig.ExternalReader.GetObjectAsync(caller, TenantA, ordersVirtualId.ToString());
+        var ordersVirtualId = SemanticVirtualTables.IdentifierFor("orders");
+        var detail = await rig.ExternalReader.GetObjectAsync(caller, ordersVirtualId.ToString());
         detail.IsSuccess.ShouldBeTrue();
         detail.Value!.Kind.ShouldBe("SEMANTIC_MODEL");
         detail.Value.Origin.ShouldBe(new ExternalCatalogOriginDto("analytics", "public", "orders"));
@@ -572,12 +567,12 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     public async Task FacetsOriginFilter_AndDatabricksMetricViewCube_MatchAcrossUserAndAppOnly()
     {
         using var rig = BuildRig();
-        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), TenantA, IsDataProductAdmin: false, ViaSyncPath: true);
-        await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, syncCaller);
+        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), IsDataProductAdmin: false, ViaSyncPath: true);
+        await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), syncCaller);
 
         foreach (var caller in new[] { MakeUserCaller(), MakeAppCaller() })
         {
-            var facets = await rig.ExternalReader.GetFacetsAsync(caller, TenantA);
+            var facets = await rig.ExternalReader.GetFacetsAsync(caller);
             facets.IsSuccess.ShouldBeTrue();
             var analyticsDomain = facets.Value!.Domains.Single(d => d.Domain == "analytics");
             // 3 base tables + 3 visible semantic models (orders, customers, order_items) grouped under analytics/public!
@@ -585,14 +580,12 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
             var filteredByOrigin = await rig.ExternalReader.ListObjectsAsync(
                 caller,
-                TenantA,
                 new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL", Domain: "analytics", Schema: "public"));
             filteredByOrigin.IsSuccess.ShouldBeTrue();
             filteredByOrigin.Value!.Items.Count.ShouldBe(3);
 
             var emptyOrigin = await rig.ExternalReader.ListObjectsAsync(
                 caller,
-                TenantA,
                 new ExternalCatalogListQuery(Kind: "SEMANTIC_MODEL", Domain: "hr"));
             emptyOrigin.IsSuccess.ShouldBeTrue();
             emptyOrigin.Value!.Items.ShouldBeEmpty();
@@ -600,14 +593,14 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
         // Databricks metric_view (?kind=metric_view) produces the exact same cube structure in Catalog, Discovery & MCP.
         var user = MakeUserCaller();
-        var mvList = await rig.ExternalReader.ListObjectsAsync(user, TenantA, new ExternalCatalogListQuery(Kind: "METRIC_VIEW"));
+        var mvList = await rig.ExternalReader.ListObjectsAsync(user, new ExternalCatalogListQuery(Kind: "METRIC_VIEW"));
         mvList.IsSuccess.ShouldBeTrue();
         var mvCard = mvList.Value!.Items.ShouldHaveSingleItem();
         mvCard.Kind.ShouldBe("METRIC_VIEW");
         mvCard.Semantic!.Counts!.Metrics.ShouldBe(1);
         mvCard.Semantic.Metrics.ShouldBeNull();
 
-        var mvGet = await rig.ExternalReader.GetObjectAsync(user, TenantA, "dbx.analytics.revenue_mv");
+        var mvGet = await rig.ExternalReader.GetObjectAsync(user, "dbx.analytics.revenue_mv");
         mvGet.IsSuccess.ShouldBeTrue();
         var mvCube = mvGet.Value!.Semantic!;
         mvCube.Backend.ShouldBe("databricks_metric_view");
@@ -654,21 +647,18 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     {
         private readonly List<Consent> _items = [];
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
-            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => (c.TableIdentifier == table || c.IsPatternGrant) && c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => (c.TableIdentifier == table || c.IsPatternGrant) && c.GranteeSid is { } g && set.Contains(g) && (true) && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             var at = atTime ?? FixedNow;
             var set = subjects.ToHashSet();
-            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) && (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(_items.Where(c => c.GranteeSid is { } g && set.Contains(g) && (true) && (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at))).ToList());
         }
-
-        public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(TenantId tenantId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TableIdentifier>>(_items.Where(c => c.TenantId == tenantId && c.Effect == ConsentEffect.Allow && !c.IsRevoked).Select(static c => c.TableIdentifier).Distinct().ToList());
 
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult(_items.FirstOrDefault(c => c.Id == consentId));
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) { _items.Add(consent); return Task.FromResult(consent); }
@@ -695,22 +685,20 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
     private sealed class NoopWorkflowConfigRepo : IConsentWorkflowConfigRepository
     {
-        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
             Task.FromResult<ExternalWorkflowSystem?>(null);
     }
 
     private sealed class NoopCatalogChangeStore : ICatalogChangeStore
     {
-        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(new Dictionary<string, CatalogObjectVersionRow>());
-        public Task<long> ApplyVersionChangesAsync(TenantId tenantId, IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
+        public Task<long> ApplyVersionChangesAsync(IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
             Task.FromResult(0L);
-        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(TenantId tenantId, long sinceSeq, int limit, CancellationToken ct = default) =>
+        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(long sinceSeq, int limit, CancellationToken ct = default) =>
             Task.FromResult(new CatalogChangesFeedResult([], 0));
-        public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 
     private sealed class NoopExecutionService : IGatewayExecutionService
@@ -722,45 +710,45 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
     private sealed class TestDomainRepository : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated, stored));
         }
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
-            Task.FromResult(_domains.Remove((tenant, domainId)));
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+            Task.FromResult(_domains.Remove(domainId));
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue((tenant, Guid.Empty), out var d))
+            if (!_domains.TryGetValue(Guid.Empty, out var d))
             {
-                d = new GovernanceDomain(Guid.Empty, tenant, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, FixedNow, FixedNow);
-                _domains[(tenant, Guid.Empty)] = d;
+                d = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, FixedNow, FixedNow);
+                _domains[Guid.Empty] = d;
             }
             return Task.FromResult(d);
         }
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
-            foreach (var tableId in tableIds) _tableToDomain[(tenant, tableId)] = domainId;
+            foreach (var tableId in tableIds) _tableToDomain[tableId] = domainId;
             return Task.CompletedTask;
         }
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var domain))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var domain))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, domain.Id),

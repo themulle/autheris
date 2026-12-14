@@ -23,7 +23,6 @@ public sealed class ProductDefinerRewriterTests
 {
     private static readonly TableMetadata OrdersTable = Table("orders", "id", "total");
     private static readonly TableMetadata SecretsTable = Table("secrets", "id", "value");
-    private static readonly TableMetadata TenantTable = Table("tenant_orders", "id", "tenant_id");
 
     private static TableMetadata Table(string name, params string[] columns) => SqlTable("default", "public", name, columns);
 
@@ -54,7 +53,7 @@ public sealed class ProductDefinerRewriterTests
         ClaimsPrincipal user,
         bool plannedTableRead = true,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision>? planned = null) =>
-        rewriter.RewriteCoreAsync(sql, user, Tenant, dataSourceName: null, dmlContext: null, default,
+        rewriter.RewriteCoreAsync(sql, user, dataSourceName: null, dmlContext: null, default,
             plannedTableRead: plannedTableRead, transport: SqlTransports.WebSql, plannedTableDecisions: planned);
 
     [Fact]
@@ -101,7 +100,7 @@ public sealed class ProductDefinerRewriterTests
         var (rewriter, pdp) = Build(OrdersTable);
         var definer = Definer(OrdersTable);
         using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [OrdersTable.Identifier] = DefinerDecision(OrdersTable) });
-        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tid", Tenant.Value!), new Claim("sub", "caller")], "TestAuth"));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "caller")], "TestAuth"));
 
         await Should.ThrowAsync<Exception>(() => Rewrite(rewriter, "SELECT id FROM orders", caller));
 
@@ -118,20 +117,6 @@ public sealed class ProductDefinerRewriterTests
         await Should.ThrowAsync<Exception>(() => Rewrite(rewriter, "SELECT id FROM orders", definer.Principal, plannedTableRead: false));
 
         pdp.Calls.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task InDefinerScope_TenantColumnPredicateStillApplied()
-    {
-        var (rewriter, pdp) = Build(TenantTable);
-        var definer = Definer(TenantTable);
-        using var scope = ProductDefinerReadScope.Enter(definer, new Dictionary<TableIdentifier, TableAccessDecision> { [TenantTable.Identifier] = DefinerDecision(TenantTable) });
-
-        var rewrite = await Rewrite(rewriter, "SELECT id FROM tenant_orders", definer.Principal);
-
-        pdp.Calls.ShouldBe(0);
-        rewrite.Compiled.Sql.ShouldContain("tenant_id");
-        rewrite.Compiled.Parameters.ShouldNotBeEmpty();
     }
 
     [Fact]

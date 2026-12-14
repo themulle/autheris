@@ -41,7 +41,7 @@ public sealed partial class HitLStepUpApprovalService
         {
             var single = requests[0];
             return await TryConsumeApprovedTicketAsync(
-                single.ApprovalId, single.ToolName, single.TenantId, single.RequesterSid, single.TargetTable, single.Justification, ct).ConfigureAwait(false);
+                single.ApprovalId, single.ToolName, single.RequesterSid, single.TargetTable, single.Justification, ct).ConfigureAwait(false);
         }
 
         var items = new BatchItem[requests.Count];
@@ -157,7 +157,7 @@ public sealed partial class HitLStepUpApprovalService
             foreach (var item in items)
             {
                 var r = item.Request;
-                if (!CanConsumeLocked(item.Entry, now, r.ToolName, r.TenantId, r.RequesterSid, r.TargetTable, r.Justification,
+                if (!CanConsumeLocked(item.Entry, now, r.ToolName, r.RequesterSid, r.TargetTable, r.Justification,
                         holdsClusterMarker: heldMarkers != null && heldMarkers.Contains(item.Entry.Ticket.ApprovalId)))
                 {
                     return false;

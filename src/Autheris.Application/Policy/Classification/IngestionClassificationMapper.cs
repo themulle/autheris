@@ -36,7 +36,7 @@ public static class IngestionClassificationMapper
     };
 
     public static IReadOnlyDictionary<string, int> BuiltInCodeRanks { get; } =
-        ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions
+        ClassificationAccessResolver.BuiltInCatalog().Definitions
             .ToDictionary(static kv => kv.Key, static kv => kv.Value.RestrictionRank, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

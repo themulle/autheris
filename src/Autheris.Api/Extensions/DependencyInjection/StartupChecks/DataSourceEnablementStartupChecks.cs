@@ -8,7 +8,7 @@ using Autheris.Application.Sql.Services;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Logging;
 
-/// <summary>Startup checks that relate mappings, procedures and tenant lists to the channel-neutral data source allowlist.</summary>
+/// <summary>Startup checks that relate mappings and procedures to the channel-neutral data source allowlist.</summary>
 internal static class DataSourceEnablementStartupChecks
 {
     /// <summary>Runs every check of this class.</summary>
@@ -17,7 +17,6 @@ internal static class DataSourceEnablementStartupChecks
         ValidateReservedDataSourceNames(options);
         ValidateMappingKeysEnabled(options);
         ValidateProcedureSourcesEnabled(options, logger);
-        WarnTenantEntriesNotEnabled(options, logger);
     }
 
     /// <summary>
@@ -45,24 +44,6 @@ internal static class DataSourceEnablementStartupChecks
             {
                 throw new ValidationException(
                     $"Gateway:WebSql:DataSourceMappings:{key} maps a data source that is not enabled; add '{key}' to Gateway:DataSources:Allowlist.");
-            }
-        }
-    }
-
-    /// <summary>A tenant list can only narrow the global enablement; an entry that is not enabled can never grant access.</summary>
-    internal static void WarnTenantEntriesNotEnabled(GatewayOptions options, ILogger? logger)
-    {
-        foreach (var entry in options.WebSql.TenantDataSourceAllowlist.Values
-                     .SelectMany(list => list ?? [])
-                     .Where(name => !string.IsNullOrWhiteSpace(name) && name != "*")
-                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                     .Order(StringComparer.Ordinal))
-        {
-            if (!DataSourceEnablement.IsEnabled(options, entry))
-            {
-                logger?.LogWarning(
-                    "Gateway:WebSql:TenantDataSourceAllowlist names data source '{DataSource}', which is not enabled in Gateway:DataSources:Allowlist; the entry has no effect.",
-                    entry);
             }
         }
     }

@@ -32,7 +32,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TrinoSqlEngine;
@@ -95,49 +94,44 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
 
     public Task<BoundedRowWriteResult> InsertRowAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> row,
         string idempotencyKey,
         AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default) =>
-        ExecuteAsync(BoundedRowWriteOperation.Insert, principal, tenantId, table, key: null, values: row, idempotencyKey, transport, ct);
+        ExecuteAsync(BoundedRowWriteOperation.Insert, principal, table, key: null, values: row, idempotencyKey, transport, ct);
 
     public Task<BoundedRowWriteResult> UpsertRowAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> row,
         string idempotencyKey,
         AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default) =>
-        ExecuteAsync(BoundedRowWriteOperation.Upsert, principal, tenantId, table, key: null, values: row, idempotencyKey, transport, ct);
+        ExecuteAsync(BoundedRowWriteOperation.Upsert, principal, table, key: null, values: row, idempotencyKey, transport, ct);
 
     public Task<BoundedRowWriteResult> UpdateRowByPkAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> key,
         IReadOnlyDictionary<string, object?> patch,
         string idempotencyKey,
         AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default) =>
-        ExecuteAsync(BoundedRowWriteOperation.UpdateByPk, principal, tenantId, table, key: key, values: patch, idempotencyKey, transport, ct);
+        ExecuteAsync(BoundedRowWriteOperation.UpdateByPk, principal, table, key: key, values: patch, idempotencyKey, transport, ct);
 
     public Task<BoundedRowWriteResult> DeleteRowByPkAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?> key,
         string idempotencyKey,
         AccessTransport transport = AccessTransport.GraphQl,
         CancellationToken ct = default) =>
-        ExecuteAsync(BoundedRowWriteOperation.DeleteByPk, principal, tenantId, table, key: key, values: null, idempotencyKey, transport, ct);
+        ExecuteAsync(BoundedRowWriteOperation.DeleteByPk, principal, table, key: key, values: null, idempotencyKey, transport, ct);
 
     private async Task<BoundedRowWriteResult> ExecuteAsync(
         BoundedRowWriteOperation operation,
         ClaimsPrincipal principal,
-        TenantId tenantId,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?>? key,
         IReadOnlyDictionary<string, object?>? values,
@@ -162,9 +156,8 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             throw new BoundedRowWriteException("READ_ONLY_TOKEN", "Read-only tokens cannot execute writes.");
         }
 
-        var validTenant = ValidateTenant(tenantId);
-        var secContext = SecurityPrincipalContext.FromPrincipal(principal, validTenant);
-        if (!secContext.IsAuthenticated || secContext.TenantClaimInvalid || string.IsNullOrWhiteSpace(secContext.UserSid.Value))
+        var secContext = SecurityPrincipalContext.FromPrincipal(principal);
+        if (!secContext.IsAuthenticated || string.IsNullOrWhiteSpace(secContext.UserSid.Value))
         {
             throw new BoundedRowWriteException("UNAUTHORIZED", "A valid authenticated subject is required.");
         }
@@ -175,8 +168,8 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         }
 
         var trimmedKey = NormalizeIdempotencyKey(idempotencyKey);
-        string payloadHash = ComputePayloadHash(operation, validTenant, secContext.UserSid, table, key, values);
-        string scopedIdempotencyKey = $"bounded-write:{validTenant.Value}:{secContext.UserSid.Value}:{table}:{operation}:{trimmedKey}";
+        string payloadHash = ComputePayloadHash(operation, secContext.UserSid, table, key, values);
+        string scopedIdempotencyKey = $"bounded-write:{secContext.UserSid.Value}:{table}:{operation}:{trimmedKey}";
 
         var (reservedByCaller, replayResult) = await ReserveOrReplayIdempotencyAsync(
             scopedIdempotencyKey, payloadHash, ct).ConfigureAwait(false);
@@ -191,7 +184,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             return await ExecuteReservedCoreAsync(
                 operation,
                 transport,
-                validTenant,
                 secContext,
                 table,
                 key,
@@ -216,7 +208,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
     private async Task<BoundedRowWriteResult> ExecuteReservedCoreAsync(
         BoundedRowWriteOperation operation,
         AccessTransport transport,
-        TenantId validTenant,
         SecurityPrincipalContext secContext,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?>? key,
@@ -228,12 +219,12 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         CancellationToken ct)
     {
         var metadata = await _metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, validTenant) || metadata is null)
+        if (!CatalogTargetEligibility.IsEligibleTarget(metadata) || metadata is null)
         {
             throw new BoundedRowWriteException("TARGET_NOT_FOUND", "Target dataset was not found.");
         }
 
-        var policy = await _writePolicies.GetAsync(validTenant, metadata.Table.Id, ct).ConfigureAwait(false);
+        var policy = await _writePolicies.GetAsync(metadata.Table.Id, ct).ConfigureAwait(false);
         if (policy is null || !policy.AllowsWrites)
         {
             throw new BoundedRowWriteException("TARGET_NOT_WRITABLE", "Target dataset does not have an active table write policy.");
@@ -258,28 +249,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         var effectiveValues = new Dictionary<string, object?>(clientValues, StringComparer.OrdinalIgnoreCase);
         if (operation is BoundedRowWriteOperation.Insert or BoundedRowWriteOperation.Upsert)
         {
-            ApplyServerStampedColumns(policy, catalogByName, secContext, validTenant, effectiveValues);
-        }
-
-        // Enforce tenant column if present on table.
-        string? tenantCol = metadata.TenantColumnName;
-        if (!string.IsNullOrWhiteSpace(tenantCol))
-        {
-            if (effectiveValues.TryGetValue(tenantCol, out var suppliedTenant) &&
-                suppliedTenant is not null &&
-                !string.Equals(Convert.ToString(suppliedTenant, CultureInfo.InvariantCulture), validTenant.Value, StringComparison.Ordinal))
-            {
-                throw new BoundedRowWriteException("ACCESS_DENIED", "Tenant column value does not match the caller tenant.");
-            }
-
-            if (operation is BoundedRowWriteOperation.Insert or BoundedRowWriteOperation.Upsert)
-            {
-                effectiveValues[tenantCol] = validTenant.Value;
-            }
-            else if (operation == BoundedRowWriteOperation.UpdateByPk && effectiveValues.ContainsKey(tenantCol))
-            {
-                throw new BoundedRowWriteException("VALIDATION_ERROR", "The tenant column cannot be modified by an update.");
-            }
+            ApplyServerStampedColumns(policy, catalogByName, secContext, effectiveValues);
         }
 
         // Extract and validate PK map for UpdateByPk / DeleteByPk / Upsert.
@@ -346,7 +316,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         // budget, row check or connection, recorded as such.
         if (!GovernedDmlSupport.IsTransactional(targetDialect))
         {
-            await TryAuditDenialAsync(validTenant, secContext.UserSid, table, operation, transport, BoundedRowWriteErrorCodes.DmlNotSupportedForSource, trimmedKey, ct).ConfigureAwait(false);
+            await TryAuditDenialAsync(secContext.UserSid, table, operation, transport, BoundedRowWriteErrorCodes.DmlNotSupportedForSource, trimmedKey, ct).ConfigureAwait(false);
             throw new BoundedRowWriteException(
                 BoundedRowWriteErrorCodes.DmlNotSupportedForSource,
                 GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.DmlNotSupportedForSource));
@@ -363,7 +333,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         {
             if (primaryPredicate is null)
             {
-                await TryAuditDenialAsync(validTenant, secContext.UserSid, table, operation, transport, "ROW_POLICY_EXPRESSION_NOT_ALLOWED", trimmedKey, ct).ConfigureAwait(false);
+                await TryAuditDenialAsync(secContext.UserSid, table, operation, transport, "ROW_POLICY_EXPRESSION_NOT_ALLOWED", trimmedKey, ct).ConfigureAwait(false);
                 throw new BoundedRowWriteException("ROW_POLICY_EXPRESSION_NOT_ALLOWED", "The row-level security policy must be a typed predicate for pre-execution verification.");
             }
 
@@ -378,23 +348,23 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             }
             catch (DmlCheckOptionViolationException ex)
             {
-                await TryAuditDenialAsync(validTenant, secContext.UserSid, table, operation, transport, "ROW_CHECK_VIOLATION", trimmedKey, ct).ConfigureAwait(false);
+                await TryAuditDenialAsync(secContext.UserSid, table, operation, transport, "ROW_CHECK_VIOLATION", trimmedKey, ct).ConfigureAwait(false);
                 throw new BoundedRowWriteException("ROW_CHECK_VIOLATION", "The written row does not satisfy the row-level security policy.", ex);
             }
             catch (SqlCompileNotSupportedException ex)
             {
-                await TryAuditDenialAsync(validTenant, secContext.UserSid, table, operation, transport, "ROW_POLICY_EXPRESSION_NOT_ALLOWED", trimmedKey, ct).ConfigureAwait(false);
+                await TryAuditDenialAsync(secContext.UserSid, table, operation, transport, "ROW_POLICY_EXPRESSION_NOT_ALLOWED", trimmedKey, ct).ConfigureAwait(false);
                 throw new BoundedRowWriteException("ROW_POLICY_EXPRESSION_NOT_ALLOWED", "The row-level security policy cannot be evaluated pre-execution for this write.", ex);
             }
             catch (SecurityException ex)
             {
-                await TryAuditDenialAsync(validTenant, secContext.UserSid, table, operation, transport, "ROW_CHECK_VIOLATION", trimmedKey, ct).ConfigureAwait(false);
+                await TryAuditDenialAsync(secContext.UserSid, table, operation, transport, "ROW_CHECK_VIOLATION", trimmedKey, ct).ConfigureAwait(false);
                 throw new BoundedRowWriteException("ROW_CHECK_VIOLATION", "The written row does not satisfy the row-level security policy.", ex);
             }
         }
 
         // Enforce write rate/row budget.
-        await AcquireWriteBudgetAsync(validTenant, secContext.UserSid.Value, decision.WriteGrant?.MaxRowsPerStatement ?? policy.MaxRowsPerStatement, ct).ConfigureAwait(false);
+        await AcquireWriteBudgetAsync(secContext.UserSid.Value, decision.WriteGrant?.MaxRowsPerStatement ?? policy.MaxRowsPerStatement, ct).ConfigureAwait(false);
 
         // Build parameterized SQL strictly from catalog identifiers & SELECT RLS predicate AST.
         var orderedEffectiveValues = effectiveValues
@@ -414,11 +384,11 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             {
                 BoundedRowWriteOperation.Insert => BoundedWriteSqlBuilder.BuildInsert(targetDialect, metadata, orderedEffectiveValues),
                 BoundedRowWriteOperation.Upsert => BoundedWriteSqlBuilder.BuildUpsert(
-                    targetDialect, metadata, orderedEffectiveValues, pkColumns, updateProtected, tenantCol, validTenant, effectiveRowPolicy),
+                    targetDialect, metadata, orderedEffectiveValues, pkColumns, updateProtected, effectiveRowPolicy),
                 BoundedRowWriteOperation.UpdateByPk => BoundedWriteSqlBuilder.BuildUpdateByPk(
-                    targetDialect, metadata, orderedPkValues, orderedEffectiveValues, tenantCol, validTenant, effectiveRowPolicy),
+                    targetDialect, metadata, orderedPkValues, orderedEffectiveValues, effectiveRowPolicy),
                 BoundedRowWriteOperation.DeleteByPk => BoundedWriteSqlBuilder.BuildDeleteByPk(
-                    targetDialect, metadata, orderedPkValues, tenantCol, validTenant, effectiveRowPolicy),
+                    targetDialect, metadata, orderedPkValues, effectiveRowPolicy),
                 _ => throw new BoundedRowWriteException("VALIDATION_ERROR", "Unsupported write operation.")
             };
         }
@@ -441,7 +411,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             writeConnOptions,
             dbDialect,
             builtCommand,
-            validTenant,
             secContext.UserSid,
             table,
             operation,
@@ -468,7 +437,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         DataSourceConnectionOptions writeConnOptions,
         DatabaseDialect dbDialect,
         BuiltBoundedWriteCommand builtCommand,
-        TenantId tenantId,
         Sid userSid,
         TableIdentifier table,
         BoundedRowWriteOperation operation,
@@ -486,7 +454,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             tx = await _sessionInitializer.InitializeSessionAsync(
                 connection,
                 dbDialect,
-                tenantId,
                 userSid: userSid.Value,
                 purpose: "bounded_row_write",
                 requireTransaction: true,
@@ -533,7 +500,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 if (_writeBudgetStore is not null)
                 {
                     bool withinBudget = await _writeBudgetStore
-                        .TryRecordAffectedRowsAsync(tenantId, userSid.Value, accountedRows, _options.Value.WebSql.WriteRowsPerHour, boundedCt)
+                        .TryRecordAffectedRowsAsync(userSid.Value, accountedRows, _options.Value.WebSql.WriteRowsPerHour, boundedCt)
                         .ConfigureAwait(false);
                     if (!withinBudget)
                     {
@@ -542,7 +509,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 }
 
                 // Fail-closed outcome audit BEFORE commit on transactional engines (rolls back if audit fails).
-                await RecordWriteAuditAsync(tenantId, userSid, table, operation, transport, "ALLOW", rawAffected, idempotencyKey, boundedCt).ConfigureAwait(false);
+                await RecordWriteAuditAsync(userSid, table, operation, transport, "ALLOW", rawAffected, idempotencyKey, boundedCt).ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
 
             if (tx is not null)
@@ -603,8 +570,7 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             var updateCols = (writtenColumns ?? [])
                 .Where(c => !pkSet.Contains(c)
                     && !stampedSet.Contains(c)
-                    && !rlsCols.Contains(c.ToLowerInvariant())
-                    && (string.IsNullOrWhiteSpace(metadata.TenantColumnName) || !string.Equals(c, metadata.TenantColumnName, StringComparison.OrdinalIgnoreCase)))
+                    && !rlsCols.Contains(c.ToLowerInvariant()))
                 .ToArray();
 
             var updateDecision = await _decisionPoint.DecideAsync(
@@ -646,13 +612,13 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         throw new BoundedRowWriteException("ACCESS_DENIED", "Write access to the target dataset is denied.");
     }
 
-    private async Task AcquireWriteBudgetAsync(TenantId tenantId, string subjectSid, long? policyMaxRows, CancellationToken ct)
+    private async Task AcquireWriteBudgetAsync(string subjectSid, long? policyMaxRows, CancellationToken ct)
     {
         if (_writeBudgetStore is null) return;
         var webSql = _options.Value.WebSql;
         var limit = WriteBudgetLimit.FromOptions(webSql, policyMaxRows);
 
-        var acq = await _writeBudgetStore.TryAcquireStatementAsync(tenantId, subjectSid, limit, ct).ConfigureAwait(false);
+        var acq = await _writeBudgetStore.TryAcquireStatementAsync(subjectSid, limit, ct).ConfigureAwait(false);
         if (!acq.Allowed)
         {
             throw new BoundedRowWriteException("WRITE_BUDGET_EXHAUSTED", "Write statement rate limit exceeded.");
@@ -722,7 +688,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         TableWritePolicy policy,
         Dictionary<string, TableColumn> catalogByName,
         SecurityPrincipalContext secContext,
-        TenantId tenantId,
         Dictionary<string, object?> targetValues)
     {
         if (policy.ServerStampedColumns is null || policy.ServerStampedColumns.Count == 0)
@@ -740,7 +705,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             object? stampedValue = TableWriteServerStampKinds.Normalize(stampKind) switch
             {
                 TableWriteServerStampKinds.CallerSid => secContext.UserSid.Value,
-                TableWriteServerStampKinds.TenantId => tenantId.Value,
                 TableWriteServerStampKinds.UtcNow => _time.GetUtcNow().UtcDateTime,
                 TableWriteServerStampKinds.PrimaryGroupSid => secContext.GroupSids.Count > 0
                     ? secContext.GroupSids.OrderBy(static s => s.Value, StringComparer.Ordinal).First().Value
@@ -797,30 +761,11 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         }
 
         foreach (var rlsCol in rlsPolicyColumns) set.Add(rlsCol);
-        if (!string.IsNullOrWhiteSpace(metadata.TenantColumnName)) set.Add(metadata.TenantColumnName);
         return set;
-    }
-
-    private static TenantId ValidateTenant(TenantId tenant)
-    {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
-        {
-            throw new BoundedRowWriteException("INVALID_TENANT", "A valid tenant identifier is required.");
-        }
-
-        try
-        {
-            return new TenantId(StoredTenant.RequireWritable(tenant));
-        }
-        catch (ArgumentException)
-        {
-            throw new BoundedRowWriteException("INVALID_TENANT", "A valid writable tenant identifier is required.");
-        }
     }
 
     private static string ComputePayloadHash(
         BoundedRowWriteOperation operation,
-        TenantId tenantId,
         Sid userSid,
         TableIdentifier table,
         IReadOnlyDictionary<string, object?>? key,
@@ -829,7 +774,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         var canonical = new
         {
             op = operation.ToString(),
-            tenant = tenantId.Value,
             user = userSid.Value,
             table = table.ToString(),
             key = key?.OrderBy(static k => k.Key, StringComparer.OrdinalIgnoreCase).Select(static k => new { k.Key, Value = Convert.ToString(k.Value, CultureInfo.InvariantCulture) }),
@@ -849,7 +793,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
         transport == AccessTransport.Rest ? "REST" : "GraphQL";
 
     private async Task RecordWriteAuditAsync(
-        TenantId tenantId,
         Sid actorSid,
         TableIdentifier table,
         BoundedRowWriteOperation operation,
@@ -869,7 +812,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
             TargetTable = table.ToString(),
             Decision = decision,
             TraceId = System.Diagnostics.Activity.Current?.Id ?? Guid.NewGuid().ToString("N"),
-            TenantId = tenantId,
             DetailsJson = JsonSerializer.Serialize(new
             {
                 transport = AuditTransportName(transport),
@@ -881,7 +823,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
     }
 
     private async Task TryAuditDenialAsync(
-        TenantId tenantId,
         Sid actorSid,
         TableIdentifier table,
         BoundedRowWriteOperation operation,
@@ -902,7 +843,6 @@ public sealed partial class BoundedRowWriteService : IBoundedRowWriteService
                 TargetTable = table.ToString(),
                 Decision = "DENY",
                 TraceId = System.Diagnostics.Activity.Current?.Id ?? Guid.NewGuid().ToString("N"),
-                TenantId = tenantId,
                 DetailsJson = JsonSerializer.Serialize(new
                 {
                     transport = AuditTransportName(transport),

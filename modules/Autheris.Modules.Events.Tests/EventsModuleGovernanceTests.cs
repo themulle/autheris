@@ -56,8 +56,7 @@ public sealed class EventsModuleGovernanceTests
                 new Consent
                 {
                     TableIdentifier = Orders, Effect = ConsentEffect.Allow, GranteeType = GranteeType.User,
-                    GranteeSid = new Sid("S-1-5-21-CREATOR"), TenantId = new TenantId("tenant-a"),
-                    ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30),
+                    GranteeSid = new Sid("S-1-5-21-CREATOR"),                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30),
                     ColumnRules =
                     [
                         new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
@@ -68,7 +67,7 @@ public sealed class EventsModuleGovernanceTests
             ]
             : [];
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
 
         var epoch = new Autheris.Infrastructure.Cache.EpochValidationService();
@@ -129,13 +128,13 @@ public sealed class EventsModuleGovernanceTests
         services.AddEventsModule(new ConfigurationBuilder().Build());
 
         await store.RegisterSubscriptionAsync(new CloudEventWebhookSubscription(
-            "sub-1", "tenant-a", "https://example.test/h", "*", [], "enc:v1:x",
+            "sub-1", "https://example.test/h", "*", [], "enc:v1:x",
             CreatedBySid: "S-1-5-21-CREATOR", CreatedByGroupSids: ["G-1"], CreatedByRoles: ["Analyst"], CreatedAt: Now));
         return new Host(services.BuildServiceProvider(), outbox, store);
     }
 
     private static CdcEvent Event() =>
-        new("pg_orders_1", Orders, CdcOperation.Insert, "tenant-a", null,
+        new("pg_orders_1", Orders, CdcOperation.Insert, null,
             new Dictionary<string, object?> { ["id"] = 7, ["name"] = "visible", ["ssn"] = "123-45-6789" }, Now);
 
     [Fact]
@@ -159,7 +158,7 @@ public sealed class EventsModuleGovernanceTests
     public async Task Cdc_stream_applies_row_filter_and_masking_when_loaded_as_module()
     {
         var host = await LoadModuleOverHost(withConsent: true);
-        var subscription = (await host.Store.ListSubscriptionsAsync("tenant-a")).Single();
+        var subscription = (await host.Store.ListSubscriptionsAsync()).Single();
         var principal = CdcSubscriptionPrincipal.TryBuild(subscription, new FakeTimeProvider(Now), new CdcWebhooksOptions()).ShouldNotBeNull();
 
         using var scope = host.Provider.CreateScope();

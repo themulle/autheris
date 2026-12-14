@@ -17,7 +17,7 @@ public sealed class InMemoryCdcEventChannelTests
     private static readonly TimeSpan GuardTimeout = TimeSpan.FromSeconds(5);
 
     private static CdcEvent CreateEvent(string id) =>
-        new(id, new TableIdentifier("default", "public", "orders"), CdcOperation.Insert, "tenant-a", null, null, DateTimeOffset.UtcNow);
+        new(id, new TableIdentifier("default", "public", "orders"), CdcOperation.Insert, null, null, DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task SubscribeAsync_DoesNotPrefillPreviouslyPublishedEvents()

@@ -18,7 +18,6 @@ namespace Autheris.Benchmarks;
 /// </summary>
 public sealed class VirtualFilterResolverBenchmark
 {
-    private static readonly TenantId Tenant = new("tenant_lwe");
     private static readonly Sid User = new("S-1-5-21-LWE-DAVID");
     private static readonly HashSet<Sid> Groups = [new("S-1-5-21-GROUP-CRANES")];
     private static readonly HashSet<string> Roles = ["CraneAnalyst", "Reader"];
@@ -42,7 +41,6 @@ public sealed class VirtualFilterResolverBenchmark
     {
         var filters = Enumerable.Range(0, 40).Select(i => new VirtualFilter
         {
-            TenantId = Tenant,
             Name = $"filter_{i:00}",
             Source = "lwetem_prod",
             KeyColumns = [i % 2 == 0 ? "client.client_id" : "client.crane_serial_number"],
@@ -58,7 +56,6 @@ public sealed class VirtualFilterResolverBenchmark
         var schemas = new[] { "fms", "tem", "dm", "conf", "md" };
         var profiles = Enumerable.Range(0, 5).Select(p => new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = $"profile_{p}",
             GranteeType = p == 0 ? GranteeType.User : GranteeType.Group,
             GranteeSid = p == 0 ? User : Groups.First(),
@@ -88,7 +85,7 @@ public sealed class VirtualFilterResolverBenchmark
     public int Tables => _tables.Count;
 
     public ValueTask<MandatoryFilterOutcome> ResolveAsync(int i) =>
-        _resolver.ResolveAsync(new MandatoryFilterQuery(User, Groups, Roles, Tenant, _tables[i % _tables.Count]));
+        _resolver.ResolveAsync(new MandatoryFilterQuery(User, Groups, Roles, _tables[i % _tables.Count]));
 
     public static async Task RunAsync()
     {

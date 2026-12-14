@@ -56,7 +56,6 @@ public sealed partial class WriteConsentWorkflowTests
             RequestedAt = DateTimeOffset.UtcNow,
             RequestedValidFrom = DateTimeOffset.UtcNow,
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(14),
-            TenantId = Tenant,
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data,
             RequestedWriteRules = [insertRule, updateRule],
@@ -89,7 +88,6 @@ public sealed partial class WriteConsentWorkflowTests
             Id = grantId,
             TableId = tableId,
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester
         };
@@ -150,7 +148,6 @@ public sealed partial class WriteConsentWorkflowTests
             RequestedAt = DateTimeOffset.UtcNow,
             RequestedValidFrom = DateTimeOffset.UtcNow,
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(10),
-            TenantId = Tenant,
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data,
             RequestedWriteRules = [rule],
@@ -189,7 +186,6 @@ public sealed partial class WriteConsentWorkflowTests
             Id = grantId,
             TableId = tableId,
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester
         };
@@ -218,7 +214,6 @@ public sealed partial class WriteConsentWorkflowTests
         {
             ProfileId = profileId.ToString("D"),
             Name = "OrdersWriter",
-            TenantId = Tenant,
             TargetTables = [OrdersId.ToString()],
             RowScope = [new GrantRowScopeEntry("tenant_match", new Dictionary<string, JsonElement>(StringComparer.Ordinal))],
             WriteRules =
@@ -239,7 +234,6 @@ public sealed partial class WriteConsentWorkflowTests
         var request = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             RequesterSid = Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = Requester.Value,
@@ -274,7 +268,6 @@ public sealed partial class WriteConsentWorkflowTests
             Id = grantId,
             TableId = tableId,
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = Requester
         };

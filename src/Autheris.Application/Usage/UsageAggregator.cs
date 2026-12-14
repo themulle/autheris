@@ -172,7 +172,7 @@ public sealed class UsageAggregator : IUsageAggregator
             normalizedGroups,
             _options.MaxGroupsPerUser,
             _prioritizedGroupSids);
-        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, normalizedGroups, _options.BillingGroups);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(normalizedGroups, _options.BillingGroups);
         var app = caller is { IsClientAsserted: true }
             ? CallerLabelNormalizer.UnknownSentinel
             : CallerLabelNormalizer.NormalizeApplication(caller?.Application);
@@ -184,13 +184,12 @@ public sealed class UsageAggregator : IUsageAggregator
         gen.Enter();
         try
         {
-            gen.RecordGroupSet(identity.Tenant, groupSetId, filteredGroups);
+            gen.RecordGroupSet(groupSetId, filteredGroups);
 
             if (facts == null || facts.Count == 0)
             {
                 var outcome = UsageAttribution.MapStatusCodeToOutcome(statusCode, problemCode);
                 var key = new UsageSeriesKey(
-                    identity.Tenant,
                     dayUtc,
                     userKey,
                     groupSetId,
@@ -222,7 +221,6 @@ public sealed class UsageAggregator : IUsageAggregator
                 var tableId = fact.Table.ToString();
                 var dataSource = fact.DataSource ?? string.Empty;
                 var key = new UsageSeriesKey(
-                    identity.Tenant,
                     dayUtc,
                     userKey,
                     groupSetId,
@@ -271,7 +269,6 @@ public sealed class UsageAggregator : IUsageAggregator
                     {
                         RecordGrantEntry(
                             gen,
-                            identity.Tenant,
                             dayUtc,
                             dataSource,
                             tableId,
@@ -299,7 +296,6 @@ public sealed class UsageAggregator : IUsageAggregator
                             var effectiveGrant = isInvalid ? GrantRef.Invalid : grant;
                             RecordGrantEntry(
                                 gen,
-                                identity.Tenant,
                                 dayUtc,
                                 dataSource,
                                 tableId,
@@ -323,7 +319,6 @@ public sealed class UsageAggregator : IUsageAggregator
                     (!computeMs.HasValue || !costMicros.HasValue))
                 {
                     TryEnqueuePendingSourceQuery(new PendingSourceQuery(
-                        identity.Tenant,
                         dataSource,
                         fact.Source.SourceQueryId,
                         dayUtc,
@@ -340,9 +335,9 @@ public sealed class UsageAggregator : IUsageAggregator
         }
     }
 
-    public void RecordUnscoped(TenantId tenant, Sid actor, in UsageFact fact)
+    public void RecordUnscoped(Sid actor, in UsageFact fact)
     {
-        var identity = new UsageIdentity(tenant, actor, new HashSet<Sid>());
+        var identity = new UsageIdentity(actor, new HashSet<Sid>());
         Record(
             identity,
             DataSourceTransportFlags.None,
@@ -355,7 +350,6 @@ public sealed class UsageAggregator : IUsageAggregator
 
     private static void RecordGrantEntry(
         UsageGeneration gen,
-        TenantId tenant,
         DateOnly dayUtc,
         string dataSource,
         string tableId,
@@ -373,9 +367,8 @@ public sealed class UsageAggregator : IUsageAggregator
             UsageDiagnostics.AllowWithoutGrantCounter.Add(1);
         }
 
-        gen.RecordGrantRef(tenant, grant);
+        gen.RecordGrantRef(grant);
         var grantKey = new UsageGrantSeriesKey(
-            tenant,
             dayUtc,
             grant.GrantId,
             dataSource,
@@ -409,7 +402,6 @@ public sealed class UsageAggregator : IUsageAggregator
     }
 
     public void CollectQuotaUsage(
-        TenantId tenant,
         DateOnly fromUtc,
         DateOnly toUtc,
         ICollection<UsageQuotaSeriesEntry> destination,
@@ -421,7 +413,7 @@ public sealed class UsageAggregator : IUsageAggregator
         gen.Enter();
         try
         {
-            gen.CollectQuotaUsage(tenant, fromUtc, toUtc, destination, groupSets);
+            gen.CollectQuotaUsage(fromUtc, toUtc, destination, groupSets);
         }
         finally
         {
@@ -438,12 +430,12 @@ public sealed class UsageAggregator : IUsageAggregator
         {
             foreach (var entry in snapshot.GroupSets)
             {
-                gen.RecordGroupSet(entry.Key.Tenant, entry.Key.GroupSetId, entry.Value);
+                gen.RecordGroupSet(entry.Key, entry.Value);
             }
 
             foreach (var entry in snapshot.GrantRefs)
             {
-                gen.RecordGrantRef(entry.Key.Tenant, entry.Value);
+                gen.RecordGrantRef(entry.Value);
             }
 
             foreach (var entry in snapshot.Series)
@@ -488,7 +480,6 @@ public sealed class UsageAggregator : IUsageAggregator
                     }
 
                     var grantKey = new UsageGrantSeriesKey(
-                        key.Tenant,
                         key.DayUtc,
                         grantId,
                         key.DataSource,
@@ -564,8 +555,8 @@ public sealed class UsageAggregator : IUsageAggregator
         private readonly int _maxSeries;
         private readonly ConcurrentDictionary<UsageSeriesKey, UsageSeriesCounters> _series = new();
         private readonly ConcurrentDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> _grantSeries = new();
-        private readonly ConcurrentDictionary<(TenantId Tenant, string GroupSetId), IReadOnlyList<Sid>> _groupSets = new();
-        private readonly ConcurrentDictionary<(TenantId Tenant, string GrantId), GrantRef> _grantRefs = new();
+        private readonly ConcurrentDictionary<string, IReadOnlyList<Sid>> _groupSets = new();
+        private readonly ConcurrentDictionary<string, GrantRef> _grantRefs = new();
         public int ActiveWriters;
 
         public UsageGeneration(int maxSeries)
@@ -703,14 +694,14 @@ public sealed class UsageAggregator : IUsageAggregator
             return _grantSeries.GetOrAdd(key, _ => new UsageGrantSeriesCounters());
         }
 
-        public void RecordGroupSet(TenantId tenant, string groupSetId, IReadOnlyList<Sid> groups)
+        public void RecordGroupSet(string groupSetId, IReadOnlyList<Sid> groups)
         {
-            _groupSets.TryAdd((tenant, groupSetId), groups);
+            _groupSets.TryAdd(groupSetId, groups);
         }
 
-        public void RecordGrantRef(TenantId tenant, GrantRef grant)
+        public void RecordGrantRef(GrantRef grant)
         {
-            _grantRefs.TryAdd((tenant, grant.GrantId), grant);
+            _grantRefs.TryAdd(grant.GrantId, grant);
         }
 
         public UsageGenerationSnapshot ToSnapshot()
@@ -718,12 +709,11 @@ public sealed class UsageAggregator : IUsageAggregator
             return new UsageGenerationSnapshot(
                 new Dictionary<UsageSeriesKey, UsageSeriesCounters>(_series),
                 new Dictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters>(_grantSeries),
-                new Dictionary<(TenantId Tenant, string GroupSetId), IReadOnlyList<Sid>>(_groupSets),
-                new Dictionary<(TenantId Tenant, string GrantId), GrantRef>(_grantRefs));
+                new Dictionary<string, IReadOnlyList<Sid>>(_groupSets),
+                new Dictionary<string, GrantRef>(_grantRefs));
         }
 
         public void CollectQuotaUsage(
-            TenantId tenant,
             DateOnly fromUtc,
             DateOnly toUtc,
             ICollection<UsageQuotaSeriesEntry> destination,
@@ -731,7 +721,7 @@ public sealed class UsageAggregator : IUsageAggregator
         {
             foreach (var (key, counters) in _series)
             {
-                if (key.Tenant == tenant && key.DayUtc >= fromUtc && key.DayUtc <= toUtc)
+                if (key.DayUtc >= fromUtc && key.DayUtc <= toUtc)
                 {
                     destination.Add(new UsageQuotaSeriesEntry(
                         key.DayUtc,
@@ -752,9 +742,9 @@ public sealed class UsageAggregator : IUsageAggregator
                 }
             }
 
-            foreach (var ((t, groupSetId), sids) in _groupSets)
+            foreach (var (groupSetId, sids) in _groupSets)
             {
-                if (t == tenant && !groupSets.ContainsKey(groupSetId))
+                if (!groupSets.ContainsKey(groupSetId))
                 {
                     groupSets[groupSetId] = sids;
                 }

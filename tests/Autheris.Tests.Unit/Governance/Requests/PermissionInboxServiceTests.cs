@@ -22,7 +22,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed partial class PermissionInboxServiceTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Guid SalesDomain = Guid.NewGuid();
     private static readonly Guid HrDomain = Guid.NewGuid();
     private static readonly Sid SalesOwners = new("group:S-1-5-21-SALES-OWNERS");
@@ -36,7 +35,7 @@ public sealed partial class PermissionInboxServiceTests
         Sid[]? groups = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -45,11 +44,9 @@ public sealed partial class PermissionInboxServiceTests
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = TenantA,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -69,7 +66,6 @@ public sealed partial class PermissionInboxServiceTests
         UpdatedAt = updatedAt,
         RequestedValidFrom = DateTimeOffset.UnixEpoch,
         RequestedValidTo = DateTimeOffset.UnixEpoch.AddDays(30),
-        TenantId = TenantA,
         Version = 1,
         RequestKind = ConsentRequestKind.Data,
         GrantKind = PermissionGrantKind.Data
@@ -105,9 +101,9 @@ public sealed partial class PermissionInboxServiceTests
                 if (m.Name == nameof(IGovernanceDomainRepository.GetAsync))
                 {
                     DomainLookups++;
-                    var id = (Guid)args![1]!;
+                    var id = (Guid)args![0]!;
                     var owner = id == HrDomain ? HrOwners : SalesOwners;
-                    return Task.FromResult<GovernanceDomain?>(new GovernanceDomain(id, TenantA, "Domain", null, null, owner, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+                    return Task.FromResult<GovernanceDomain?>(new GovernanceDomain(id, "Domain", null, null, owner, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
                 }
 
                 if (m.Name == nameof(IGovernanceDomainRepository.ListDomainTablesAsync))
@@ -139,14 +135,14 @@ public sealed partial class PermissionInboxServiceTests
 
             var approvals = NullFake.Create<IConsentApprovalRepository>((m, args) =>
             {
-                if (m.Name != nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync))
+                if (m.Name != nameof(IConsentApprovalRepository.QueryConsentRequestsAsync))
                 {
                     return NullFake.UseDefault;
                 }
 
                 RequestPageQueries++;
                 var query = (ConsentRequestPageQuery)args![0]!;
-                IEnumerable<ConsentRequest> rows = ordered.Where(r => r.TenantId == query.TenantId);
+                IEnumerable<ConsentRequest> rows = ordered;
                 if (ConsentRequestCursor.TryDecode(query.Cursor, out var at, out var afterId))
                 {
                     rows = rows.Where(r =>
@@ -218,7 +214,7 @@ public sealed partial class PermissionInboxServiceTests
         var payroll = Pending(PayrollTable);
         var (service, _) = Create([orders, payroll]);
 
-        var page = await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, null, 50);
+        var page = await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), null, 50);
 
         var item = page.Items.ShouldHaveSingleItem();
         item.Request.Id.ShouldBe(orders.Id);
@@ -230,7 +226,7 @@ public sealed partial class PermissionInboxServiceTests
     {
         var (service, _) = Create([Pending(OrdersTable)]);
 
-        (await service.GetInboxAsync(ContextFor("user:mallory"), TenantA, null, 50)).Items.ShouldBeEmpty();
+        (await service.GetInboxAsync(ContextFor("user:mallory"), null, 50)).Items.ShouldBeEmpty();
     }
 
     [Fact]
@@ -238,7 +234,7 @@ public sealed partial class PermissionInboxServiceTests
     {
         var (service, _) = Create([Pending(OrdersTable, requester: "user:owner")]);
 
-        (await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, null, 50)).Items.ShouldBeEmpty();
+        (await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), null, 50)).Items.ShouldBeEmpty();
     }
 
     [Fact]
@@ -247,7 +243,7 @@ public sealed partial class PermissionInboxServiceTests
         var (service, _) = Create([Pending(OrdersTable)]);
 
         var page = await service.GetInboxAsync(
-            ContextFor("user:owner", groups: [SalesOwners], groupStatus: GroupResolutionStatus.Degraded), TenantA, null, 50);
+            ContextFor("user:owner", groups: [SalesOwners], groupStatus: GroupResolutionStatus.Degraded), null, 50);
 
         page.Items.ShouldBeEmpty();
     }
@@ -257,7 +253,7 @@ public sealed partial class PermissionInboxServiceTests
     {
         var (service, _) = Create([Pending(OrdersTable)], protectionThrows: true);
 
-        (await service.GetInboxAsync(ContextFor("user:dg", "GovernanceAdmin"), TenantA, null, 50)).Items.ShouldBeEmpty();
+        (await service.GetInboxAsync(ContextFor("user:dg", "GovernanceAdmin"), null, 50)).Items.ShouldBeEmpty();
     }
 
     [Fact]
@@ -266,7 +262,7 @@ public sealed partial class PermissionInboxServiceTests
         var many = Enumerable.Range(0, PermissionInboxService.MaxPageSize + 200).Select(_ => Pending(OrdersTable)).ToList();
         var (service, _) = Create(many);
 
-        var page = await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, null, int.MaxValue);
+        var page = await service.GetInboxAsync(ContextFor("user:owner", groups: [SalesOwners]), null, int.MaxValue);
 
         page.Items.Count.ShouldBe(PermissionInboxService.MaxPageSize);
     }
@@ -281,18 +277,18 @@ public sealed partial class PermissionInboxServiceTests
             ContextFor("user:owner", groups: [SalesOwners]),
             ContextFor("user:dg", "GovernanceAdmin"),
             ContextFor("user:mallory"),
-            ContextFor("user:it", "TenantAdmin"),
+            ContextFor("user:it", "GatewayAdmin"),
             ContextFor("user:owner", groups: [SalesOwners], groupStatus: GroupResolutionStatus.Degraded)
         };
 
         foreach (var caller in callers)
         {
-            var overview = await service.GetContainerGrantsAsync(caller, TenantA, domain, null, 50, false);
-            (await service.CanReadContainerGrantsAsync(caller, TenantA, domain)).ShouldBe(overview is not null);
+            var overview = await service.GetContainerGrantsAsync(caller, domain, null, 50, false);
+            (await service.CanReadContainerGrantsAsync(caller, domain)).ShouldBe(overview is not null);
         }
 
         var product = new ContainerRef(ContainerKind.DataProduct, SalesDomain);
-        (await service.CanReadContainerGrantsAsync(callers[0], TenantA, product)).ShouldBeFalse();
+        (await service.CanReadContainerGrantsAsync(callers[0], product)).ShouldBeFalse();
     }
 
     [Fact]
@@ -301,11 +297,11 @@ public sealed partial class PermissionInboxServiceTests
         var (service, queries) = Create([]);
         var container = new ContainerRef(ContainerKind.Domain, SalesDomain);
 
-        (await service.GetContainerGrantsAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, container, null, 50, false)).ShouldNotBeNull();
-        (await service.GetContainerGrantsAsync(ContextFor("user:dg", "GovernanceAdmin"), TenantA, container, null, 50, false)).ShouldNotBeNull();
-        (await service.GetContainerGrantsAsync(ContextFor("user:mallory"), TenantA, container, null, 50, false)).ShouldBeNull();
-        (await service.GetContainerGrantsAsync(ContextFor("user:it", "TenantAdmin"), TenantA, container, null, 50, false)).ShouldBeNull();
-        (await service.GetContainerGrantsAsync(ContextFor("user:owner", groups: [SalesOwners]), TenantA, new ContainerRef(ContainerKind.DataProduct, SalesDomain), null, 50, false)).ShouldBeNull();
+        (await service.GetContainerGrantsAsync(ContextFor("user:owner", groups: [SalesOwners]), container, null, 50, false)).ShouldNotBeNull();
+        (await service.GetContainerGrantsAsync(ContextFor("user:dg", "GovernanceAdmin"), container, null, 50, false)).ShouldNotBeNull();
+        (await service.GetContainerGrantsAsync(ContextFor("user:mallory"), container, null, 50, false)).ShouldBeNull();
+        (await service.GetContainerGrantsAsync(ContextFor("user:it", "GatewayAdmin"), container, null, 50, false)).ShouldBeNull();
+        (await service.GetContainerGrantsAsync(ContextFor("user:owner", groups: [SalesOwners]), new ContainerRef(ContainerKind.DataProduct, SalesDomain), null, 50, false)).ShouldBeNull();
 
         queries.Count.ShouldBe(2);
         queries[0].DomainId.ShouldBe(SalesDomain);
@@ -318,14 +314,14 @@ public sealed partial class PermissionInboxServiceTests
         var (service, queries) = Create([]);
 
         await service.GetContainerGrantsAsync(
-            ContextFor("user:dg", "GovernanceAdmin"), TenantA, new ContainerRef(ContainerKind.Domain, SalesDomain), null, int.MaxValue, false);
+            ContextFor("user:dg", "GovernanceAdmin"), new ContainerRef(ContainerKind.Domain, SalesDomain), null, int.MaxValue, false);
 
         queries.ShouldHaveSingleItem().PageSize.ShouldBe(PermissionInboxService.MaxPageSize);
     }
 
     private sealed class StubProtectionProvider(Func<TableIdentifier, EffectiveProtection> get) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(get(table));
     }
 }

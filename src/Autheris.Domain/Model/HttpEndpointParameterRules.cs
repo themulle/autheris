@@ -77,8 +77,6 @@ public static partial class HttpEndpointParameterRules
             descriptor.Parameters,
             descriptor.PathTemplate,
             descriptor.Pagination,
-            descriptor.TenantIdQueryParam,
-            descriptor.TenantIdHeaderName,
             descriptor.ApiKeyHeaderName,
             descriptor.BatchParamName);
     }
@@ -87,14 +85,10 @@ public static partial class HttpEndpointParameterRules
         IReadOnlyList<HttpEndpointParameter>? rawParameters,
         string? pathTemplate,
         HttpPaginationConfig? effectivePagination,
-        string? tenantIdQueryParam = null,
-        string? tenantIdHeaderName = null,
         string? apiKeyHeaderName = null,
         string? batchParamName = null)
     {
         var pathReserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        AddIfPresent(pathReserved, tenantIdQueryParam);
-        AddIfPresent(pathReserved, tenantIdHeaderName);
         AddIfPresent(pathReserved, apiKeyHeaderName);
 
         var queryReserved = new HashSet<string>(StaticReservedQueryParameterNames, StringComparer.OrdinalIgnoreCase)
@@ -102,8 +96,6 @@ public static partial class HttpEndpointParameterRules
             "limit",
             "offset"
         };
-        AddIfPresent(queryReserved, tenantIdQueryParam);
-        AddIfPresent(queryReserved, tenantIdHeaderName);
         AddIfPresent(queryReserved, apiKeyHeaderName);
         AddIfPresent(queryReserved, batchParamName);
         if (effectivePagination is not null && effectivePagination.Strategy != HttpPaginationStrategy.None)

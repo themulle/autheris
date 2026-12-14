@@ -191,15 +191,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         Expression? where,
         IReadOnlyList<Expression> onPredicates)
     {
-        // 1. Check active Tenant policy
-        if (entry.TenantColumn != null &&
-            string.Equals(entry.TenantColumn, reqCol, StringComparison.OrdinalIgnoreCase) &&
-            _typed.BuildTenantPredicate(entry) != null)
-        {
-            return true;
-        }
 
-        // 2. Check active Row-Level Security policy
+        // 1. Check active Row-Level Security policy
         if (_typed.RowFilters.ShouldApplyPolicy(entry.Identity))
         {
             var rlsPredicate = _typed.RowFilters.GetPredicate(entry.Identity);

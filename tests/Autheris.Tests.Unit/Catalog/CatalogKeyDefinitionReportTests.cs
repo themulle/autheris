@@ -48,7 +48,7 @@ public sealed class CatalogKeyDefinitionReportTests
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Id, Arg.Any<CancellationToken>()).Returns(Table());
         var consents = Substitute.For<IConsentRepository>();
-        var options = Wp0.Options(Autheris.Tests.Common.TenancyShape.Single);
+        var options = Wp0.Options();
         var service = new CatalogDiscoveryService(
             repo,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()),
@@ -59,7 +59,7 @@ public sealed class CatalogKeyDefinitionReportTests
             Substitute.For<ICatalogSearchEngine>(),
             NullLogger<CatalogDiscoveryService>.Instance);
 
-        var detail = await service.GetDatasetDetailAsync(Id, new RequestContext(new TenantId("t"), new Sid("user:x"), User: Wp0.User("user:x", null, ["GovernanceAdmin"])));
+        var detail = await service.GetDatasetDetailAsync(Id, new RequestContext(new Sid("user:x"), User: Wp0.User("user:x", ["GovernanceAdmin"])));
 
         detail.ShouldNotBeNull();
         detail.PrimaryKeys.ShouldBeEmpty();

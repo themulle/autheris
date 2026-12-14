@@ -28,7 +28,7 @@ public class ProductIdleDropService(
         MaxJitter: TimeSpan.FromSeconds(5));
 }
 
-/// <summary>One tick: pages the <c>onDemand</c> products of every tenant (current settings, never a stale copy) and drops the idle results of this node.</summary>
+/// <summary>One tick: pages all <c>onDemand</c> products (current settings, never a stale copy) and drops the idle results of this node.</summary>
 public sealed class ProductIdleDropJob(
     IOnDemandProductStore products,
     ProductLoadService loader,

@@ -64,7 +64,8 @@ internal sealed class ClientListFixture : IAsyncDisposable
         IFederatedQueryExecutionService? federated = null,
         bool crossSourceCatalog = false,
         string provider = "PostgreSql",
-        Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? timeZoneState = null)
+        Autheris.Application.Sql.TimeZones.ITimeZoneConversionState? timeZoneState = null,
+        bool statusRowPolicy = false)
     {
         const string connectionString = "Host=unused;Database=clientlist";
 
@@ -112,7 +113,6 @@ internal sealed class ClientListFixture : IAsyncDisposable
         var writeConsent = new Consent
         {
             TableIdentifier = orders.Identifier,
-            TenantId = new TenantId(TenantA),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-LIST-USER"),
             Effect = ConsentEffect.Allow,
@@ -127,12 +127,18 @@ internal sealed class ClientListFixture : IAsyncDisposable
         };
 
         var consentRepository = Substitute.For<IConsentRepository>();
-        consentRepository.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepository.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([writeConsent]));
 
         var consentResolution = Substitute.For<IConsentResolutionService>();
         consentResolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), callerScopes: Arg.Any<IReadOnlySet<string>?>())
-            .Returns(ci => TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true));
+            .Returns(ci =>
+            {
+                var allowed = TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+                return statusRowPolicy
+                    ? allowed.WithAdditionalRowPolicy(Autheris.Tests.Unit.GraphQL.TypedTreeRowPolicy.Text("status", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "open"))
+                    : allowed;
+            });
 
         var fixtureEntries = new List<AuditLogEntry>();
         var audit = Substitute.For<IAuditLogRepository>();
@@ -182,12 +188,11 @@ internal sealed class ClientListFixture : IAsyncDisposable
 
     public IReadOnlyList<AuditLogEntry> Audit => _entries;
 
-    public static ClaimsPrincipal User(string tenant = TenantA, bool writer = true)
+    public static ClaimsPrincipal User(bool writer = true)
     {
         return Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LIST-USER"),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, writer ? WriterRole : "Reader"),
                 new Claim("scp", "Sql.Write")
             ],
@@ -199,14 +204,14 @@ internal sealed class ClientListFixture : IAsyncDisposable
     public static GovernedSqlQueryRequest Request(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql, bool planned = false) =>
         new(sql, parameters, Transport: transport, PlannedTableRead: planned);
 
-    public async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA, string? transport = SqlTransports.WebSql, bool planned = false) =>
-        await Service.ExecuteQueryBufferedAsync(Request(sql, parameters, transport, planned), User(tenant), new TenantId(tenant));
+    public async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql, bool planned = false) =>
+        await Service.ExecuteQueryBufferedAsync(Request(sql, parameters, transport, planned), User());
 
-    public async Task<long[]> IdsAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA) =>
-        (await QueryAsync(sql, parameters, tenant)).Rows.Select(r => Convert.ToInt64(r["id"], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+    public async Task<long[]> IdsAsync(string sql, IReadOnlyDictionary<string, object?>? parameters) =>
+        (await QueryAsync(sql, parameters)).Rows.Select(r => Convert.ToInt64(r["id"], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
 
-    public Task ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string tenant = TenantA, string? transport = SqlTransports.WebSql) =>
-        Service.ExecuteGovernedQueryAsync(Request(sql, parameters, transport), User(tenant), new TenantId(tenant), (_, _) => Task.CompletedTask);
+    public Task ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, string? transport = SqlTransports.WebSql) =>
+        Service.ExecuteGovernedQueryAsync(Request(sql, parameters, transport), User(), (_, _) => Task.CompletedTask);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

@@ -53,8 +53,8 @@ public sealed class RequiredFilterColumnRuleTests
     private static TableAccessDecision Decision(string? rowFilter) =>
         TableAccessDecision.Allowed(Id, new Dictionary<string, ColumnAccessLevel>(), rowFilter, hasUnconstrainedColumnAllow: true);
 
-    private static bool Satisfied(TableMetadata meta, string? rowFilter, bool tenantCounts = true) =>
-        RequiredFilterColumnRule.IsSatisfied(meta, Decision(rowFilter), clientConstrainedColumns: null, tenantCounts);
+    private static bool Satisfied(TableMetadata meta, string? rowFilter) =>
+        RequiredFilterColumnRule.IsSatisfied(meta, Decision(rowFilter), clientConstrainedColumns: null);
 
     [Fact]
     [Trait("Category", "Security")]
@@ -99,15 +99,6 @@ public sealed class RequiredFilterColumnRuleTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void TenantColumn_SatisfiesOnlyWhenCounted()
-    {
-        var meta = Meta(["tenant_id"], tenantColumn: "tenant_id");
-        Satisfied(meta, null, tenantCounts: true).ShouldBeTrue();
-        Satisfied(meta, null, tenantCounts: false).ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void GroupSatisfied_WhenAllMembersSatisfied()
     {
         var meta = Meta([], [["region", "id"]]);
@@ -118,7 +109,7 @@ public sealed class RequiredFilterColumnRuleTests
     [Fact]
     public void ClientFilterColumns_Satisfy()
     {
-        RequiredFilterColumnRule.IsSatisfied(Meta(["region"]), Decision(null), ["REGION"], tenantColumnCounts: true).ShouldBeTrue();
+        RequiredFilterColumnRule.IsSatisfied(Meta(["region"]), Decision(null), ["REGION"]).ShouldBeTrue();
     }
 
     [Fact]
@@ -256,7 +247,7 @@ public sealed class RequiredFilterColumnRuleTests
     {
         var meta = Meta(["region"]);
         var dec = Decision(null);
-        RequiredFilterColumnRule.IsSatisfied(meta, dec, null, tenantColumnCounts: true).ShouldBeFalse();
+        RequiredFilterColumnRule.IsSatisfied(meta, dec, null).ShouldBeFalse();
     }
 
     [Fact]
@@ -287,7 +278,7 @@ public sealed class RequiredFilterColumnRuleTests
             new CatalogColumn("id", "integer"),
             new CatalogColumn("region", "varchar"));
         var catalog = new InMemoryTableCatalog([
-            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, null, ImmutableArray.Create("region"), 1)
+            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, ImmutableArray.Create("region"), 1)
         ], "dbo");
         var engine = new FastSqlEngine();
         var req = new CompileRequest
@@ -299,9 +290,7 @@ public sealed class RequiredFilterColumnRuleTests
             {
                 RowFilters = new NoPolicyProvider(),
                 Masks = new NoMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
 
         engine.Compile("SELECT id FROM orders WHERE region BETWEEN 'A' AND 'Z'".AsMemory(), req, default).ShouldNotBeNull();
@@ -332,7 +321,7 @@ public sealed class RequiredFilterColumnRuleTests
             new CatalogColumn("id", "integer"),
             new CatalogColumn("region", "varchar"));
         var catalog = new InMemoryTableCatalog([
-            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, null, ImmutableArray.Create("region"), 1)
+            new TableCatalogEntry(new TableIdentity("dbo", "orders"), cols, ImmutableArray.Create("region"), 1)
         ], "dbo");
         var engine = new FastSqlEngine();
         var req = new CompileRequest
@@ -346,7 +335,6 @@ public sealed class RequiredFilterColumnRuleTests
                 RowFilters = new NoPolicyProvider(),
                 Masks = new NoMaskProvider(),
                 Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Write = new DmlWritePermit(
                     DmlWriteOperation.Update,
                     new HashSet<string>(["id", "region"], StringComparer.OrdinalIgnoreCase),

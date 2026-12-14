@@ -76,13 +76,11 @@ public sealed class UsageGrantSecurityTests
         var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
-        var tenant = new TenantId("tenant-no-grant");
         var actor = new Sid("S-1-5-21-NO-GRANT");
         var table = new TableIdentifier("sales", "dbo", "orders");
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.Allow, 10, RowsMeasured: true, AnalysisCost: 0, Grants: [], Source: default),
-            tenant,
             actor);
 
         var snap = aggregator.Swap();
@@ -90,7 +88,7 @@ public sealed class UsageGrantSecurityTests
         var invalidSeries = snap.GrantSeries.Single();
         invalidSeries.Key.GrantId.ShouldBe(GrantRef.Invalid.GrantId);
         invalidSeries.Value.Accesses.ShouldBe(1);
-        snap.GrantRefs.ContainsKey((tenant, GrantRef.Invalid.GrantId)).ShouldBeTrue();
+        snap.GrantRefs.ContainsKey(GrantRef.Invalid.GrantId).ShouldBeTrue();
         Interlocked.Read(ref withoutGrantCount).ShouldBeGreaterThanOrEqualTo(1);
     }
 
@@ -103,7 +101,6 @@ public sealed class UsageGrantSecurityTests
         var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
-        var tenant = new TenantId("tenant-expired");
         var actor = new Sid("S-1-5-21-EXP");
         var table = new TableIdentifier("sales", "dbo", "invoices");
 
@@ -112,19 +109,17 @@ public sealed class UsageGrantSecurityTests
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.Allow, 5, RowsMeasured: true, AnalysisCost: 0, Grants: [expiredGrant], Source: default),
-            tenant,
             actor);
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.Allow, 3, RowsMeasured: true, AnalysisCost: 0, Grants: [notYetValidGrant], Source: default),
-            tenant,
             actor);
 
         var snap = aggregator.Swap();
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == "grant-expired");
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == "grant-future");
-        snap.GrantRefs.ContainsKey((tenant, "grant-expired")).ShouldBeFalse();
-        snap.GrantRefs.ContainsKey((tenant, "grant-future")).ShouldBeFalse();
+        snap.GrantRefs.ContainsKey("grant-expired").ShouldBeFalse();
+        snap.GrantRefs.ContainsKey("grant-future").ShouldBeFalse();
 
         var invalidEntry = snap.GrantSeries.Single(kv => kv.Key.GrantId == GrantRef.Invalid.GrantId);
         invalidEntry.Value.Accesses.ShouldBe(2);
@@ -204,8 +199,6 @@ public sealed class UsageGrantSecurityTests
                 await handler(reader, CancellationToken.None).ConfigureAwait(false);
             }
         });
-
-        var tenant = new TenantId("tenant-stream");
         var userSid = new Sid("S-1-5-21-STREAM-USER");
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/v1/tables/sales.dbo.orders/stream";
@@ -219,16 +212,13 @@ public sealed class UsageGrantSecurityTests
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", "stream-user"),
-            new Claim("tenant", tenant.Value),
             new Claim("sid", userSid.Value)
         ], "Bearer"));
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = userSid,
-            ResolvedTenant = tenant,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };
@@ -261,7 +251,7 @@ public sealed class UsageGrantSecurityTests
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == spoofedHeaderGrant);
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == spoofedQueryGrant);
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId == spoofedBodyGrant);
-        snap.GrantRefs.Keys.ShouldNotContain(k => k.GrantId.StartsWith("spoofed-", StringComparison.Ordinal));
+        snap.GrantRefs.Keys.ShouldNotContain(k => k.StartsWith("spoofed-", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -288,7 +278,6 @@ public sealed class UsageGrantSecurityTests
         var audit = new CapturingAuditWriter();
         await GovernedQueryStages.RecordTableReadAsync(
             audit,
-            new TenantId("default"),
             new Sid("S-1-5-21-AUDIT-USER"),
             table,
             allowed: true,
@@ -304,7 +293,6 @@ public sealed class UsageGrantSecurityTests
         var persisted = new AuditLogEntry
         {
             Id = entry.Id,
-            TenantId = entry.TenantId,
             OccurredAt = entry.OccurredAt,
             EventType = entry.EventType,
             ActorSid = entry.ActorSid,
@@ -345,8 +333,7 @@ public sealed class UsageGrantSecurityTests
             persisted.TargetColumn,
             persisted.Decision,
             persisted.TraceId,
-            persisted.DetailsJson,
-            persisted.TenantId.Value);
+            persisted.DetailsJson);
         recomputed.ShouldBe(persisted.EntryHash);
     }
 

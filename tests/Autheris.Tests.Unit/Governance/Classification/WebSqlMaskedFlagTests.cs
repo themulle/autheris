@@ -40,14 +40,12 @@ public sealed class WebSqlMaskedFlagTests
     [Fact]
     public async Task Masked_flag_is_strictly_boolean_and_carries_no_classification_or_mask_function()
     {
-        var tenant = new TenantId("tenant-1");
         var user = new Sid("S-1-5-21-USER-1");
         var tableId = new TableIdentifier("crm", "public", "patients");
         var ssnId = Guid.NewGuid();
         var meta = new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = tenant.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "public", TableName = "patients", IsActive = true },
             Columns =
             [
@@ -63,7 +61,6 @@ public sealed class WebSqlMaskedFlagTests
         var grant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             TableIdentifier = tableId,
             GranteeType = GranteeType.User,
             GranteeSid = user,
@@ -77,7 +74,7 @@ public sealed class WebSqlMaskedFlagTests
             ]
         };
 
-        var classRepo = new TestInMemoryClassificationStore(tenant.Value);
+        var classRepo = new TestInMemoryClassificationStore();
         await classRepo.UpsertClassificationMaskRuleAsync(new ClassificationMaskRule
         {
             Scope = ClassificationScopes.Global,
@@ -106,7 +103,7 @@ public sealed class WebSqlMaskedFlagTests
             timeProvider: time,
             classificationResolver: resolver);
 
-        var decision = await policy.DecideAsync(new TableAccessQuery(user, tenant, new HashSet<Sid>(), new HashSet<string>(), meta), CancellationToken.None);
+        var decision = await policy.DecideAsync(new TableAccessQuery(user, new HashSet<Sid>(), new HashSet<string>(), meta), CancellationToken.None);
         decision.ColumnAccess["ssn"].ShouldBe(ColumnAccessLevel.Mask);
         decision.MaskedColumnsAudit.ShouldContain(m => m.Column == "ssn" && m.MaskFunction == "HASH");
 
@@ -115,13 +112,10 @@ public sealed class WebSqlMaskedFlagTests
             [decision.ColumnAccess["ssn"] != ColumnAccessLevel.Clear, decision.ColumnAccess["city"] != ColumnAccessLevel.Clear]);
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, user.Value),
-            new Claim("sub", user.Value),
-            new Claim("tenant_id", tenant.Value)
-        ], "TestAuth"));
+            new Claim("sub", user.Value)        ], "TestAuth"));
         httpContext.Request.ContentType = "application/json";
         httpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new WebSqlEndpoints.WebSqlRequestDto("SELECT ssn, city FROM patients", null, "crm"))));
         httpContext.Response.Body = new MemoryStream();
@@ -150,14 +144,13 @@ public sealed class WebSqlMaskedFlagTests
     private sealed class FakeGovernedSqlService(IReadOnlyList<SqlResultColumn> columns, IReadOnlyList<bool> masked) : IGovernedSqlExecutionService
     {
         public Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenant,
-            Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> streamResult, CancellationToken ct = default) =>
+            GovernedSqlQueryRequest request, ClaimsPrincipal user,             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> streamResult, CancellationToken ct = default) =>
             streamResult(new EmptyTwoColumnReader(), new GovernedResultInfo(columns, masked.ToImmutableArray()), ct);
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 

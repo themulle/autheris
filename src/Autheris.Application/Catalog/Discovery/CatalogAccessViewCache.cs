@@ -20,7 +20,7 @@ using Microsoft.Extensions.Options;
 /// kept across requests so that list pages, facets and searches with <c>accessStatus</c> cost statements in proportion to the page.
 /// <list type="bullet">
 /// <item>Labels only: the view selects discovery set membership; page items and data requests are decided per request.</item>
-/// <item>The key is the tenant, the user, the channel and a hash over the caller's full claim set (<see cref="DiscoveryService"/>).</item>
+/// <item>The key is the user, the channel and a hash over the caller's full claim set (<see cref="DiscoveryService"/>).</item>
 /// <item>An entry carries the stamp read before its load: the invalidation generation, the catalog version and the virtual filter
 /// generation. A moved catalog or filter generation drops it; a moved invalidation generation re-decides the tables the invalidation log
 /// names, or drops the entry when the log cannot prove the set (compare-and-set, RR-L4-06).</item>
@@ -52,7 +52,7 @@ public sealed class CatalogAccessViewCache : IDisposable
         Autheris.Application.Plugins.Auth.IAuthPluginHost? authPlugins = null,
         Autheris.Application.Governance.Caching.GovernanceEpochProvider? governanceEpochs = null)
     {
-        // Protection gates and tenant access-policy settings decide Discover too; their changes advance the tenant governance epoch.
+        // Protection gates and access-policy settings decide Discover too; their changes advance the governance epoch.
         _governanceEpochs = governanceEpochs;
         // Authorization plugin hooks may decide on per-request inputs (client address) and audit every call: no cached view with hooks.
         var auth = gatewayOptions?.Value?.Plugins?.Auth;
@@ -89,7 +89,7 @@ public sealed class CatalogAccessViewCache : IDisposable
     /// The current stamp, read before a view is loaded or used; null when the view must be neither read nor written (no
     /// invalidation signal or a degraded one, no catalog version source, active authorization plugin hooks).
     /// </summary>
-    internal async ValueTask<AccessViewStamp?> ReadStampAsync(TenantId tenant, CancellationToken ct)
+    internal async ValueTask<AccessViewStamp?> ReadStampAsync(CancellationToken ct)
     {
         if (_authorizationHooksActive() || _epochs?.InvalidationGeneration is not { } generation || _catalogVersion is null)
         {
@@ -100,7 +100,7 @@ public sealed class CatalogAccessViewCache : IDisposable
         // older than the state (a rebuild), never newer.
         var catalog = await _catalogVersion.GetCatalogVersionAsync(ct).ConfigureAwait(false);
         var filters = _virtualFilters is null ? 0 : (await _virtualFilters.GetAsync(ct).ConfigureAwait(false)).Generation;
-        var governance = _governanceEpochs is null ? 0 : await _governanceEpochs.GetEpochAsync(tenant, ct).ConfigureAwait(false);
+        var governance = _governanceEpochs is null ? 0 : await _governanceEpochs.GetEpochAsync(ct).ConfigureAwait(false);
         if (await _epochs.GetClusterInvalidationSequenceAsync(ct).ConfigureAwait(false) is not { } cluster)
         {
             return null;
@@ -157,9 +157,9 @@ public sealed class CatalogAccessViewCache : IDisposable
     /// filters changed during the load or the invalidations since cannot be proven; invalidations the log does prove are re-decided by
     /// the next <see cref="TryGet"/>. Also not above the per-entry cap. Returns whether the cache holds the entry.
     /// </summary>
-    internal async ValueTask<bool> TrySetAsync(string key, TenantId tenant, AccessViewEntry entry, CancellationToken ct)
+    internal async ValueTask<bool> TrySetAsync(string key, AccessViewEntry entry, CancellationToken ct)
     {
-        var current = await ReadStampAsync(tenant, ct).ConfigureAwait(false);
+        var current = await ReadStampAsync(ct).ConfigureAwait(false);
         var size = entry.EstimateBytes();
         if (current is null || StaleSince(entry.Stamp, current) is null || size > _maxEntryBytes || entry.NotAfter <= Time.GetUtcNow())
         {

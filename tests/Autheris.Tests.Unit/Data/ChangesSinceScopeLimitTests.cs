@@ -27,7 +27,7 @@ public sealed class ChangesSinceScopeLimitTests
     }
 
     private static Task<ChangesSinceResponse> Run(GovernedChangeDetectionService service, string cursor) =>
-        service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, ChangesSinceDisclosureTests.User(), ChangesSinceDisclosureTests.Tenant));
+        service.GetChangesSinceAsync(new ChangesSinceRequest(Table, cursor, ChangesSinceDisclosureTests.User()));
 
     private static TableMetadata Customers() => ChangesSinceDisclosureTests.Customers(tenanted: false, policy: DeletedKeyPolicy.AllDeletedKeys);
 

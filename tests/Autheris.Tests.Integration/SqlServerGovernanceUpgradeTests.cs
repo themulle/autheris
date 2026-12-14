@@ -24,8 +24,7 @@ public sealed class SqlServerGovernanceUpgradeTests : GovernanceUpgradeTestsBase
     protected override string AddProbeColumnSql => "IF COL_LENGTH(N'dbo.CONSENTS', N'probe_388') IS NULL ALTER TABLE dbo.CONSENTS ADD probe_388 NVARCHAR(50) NULL";
     protected override string ProbeColumnCountSql => "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.CONSENTS') AND name = N'probe_388'";
     protected override string TriggerCountSql => "SELECT COUNT(*) FROM sys.triggers WHERE parent_id = OBJECT_ID(N'dbo.AUDIT_LOG_ENTRIES') AND is_disabled = 0";
-    protected override string TenantDefaultCountSql(string table) => $"SELECT COUNT(*) FROM sys.default_constraints dc INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id WHERE dc.parent_object_id = OBJECT_ID(N'dbo.{table}') AND c.name = N'tenant_id'";
-    protected override string RequestTenantNullableSql => "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.CONSENT_REQUESTS') AND name = N'tenant_id' AND is_nullable = 1";
+    protected override string TenantColumnCountSql => "SELECT COUNT(*) FROM sys.columns c INNER JOIN sys.tables t ON t.object_id = c.object_id WHERE c.name IN (N'tenant_id', N'owner_tenant_id', N'tenant_key', N'doc_tenant_id', N'tenant_scope', N'prior_tenant_id', N'event_tenant_id')";
     protected override string AuditHashesSql => "SELECT CONVERT(varchar(64), HASHBYTES('SHA2_256', CONVERT(nvarchar(max), (SELECT STRING_AGG(CONVERT(nvarchar(max), entry_hash), ',') WITHIN GROUP (ORDER BY seq) FROM dbo.AUDIT_LOG_ENTRIES))), 2)";
     protected override string TrueLiteral => "1";
     protected override string HistoryTableCountSql => "SELECT COUNT(*) FROM sys.tables WHERE name = N'autheris_schema_migrations'";

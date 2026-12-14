@@ -58,9 +58,8 @@ public sealed class DatasetIdChannelParityTests
     public void Short_Name_Parsers_Refuse_Alike_On_Rest_And_Mcp(string raw)
     {
         var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-            [new System.Security.Claims.Claim("tenant_id", "tenant-a")], "MCP"));
+            [new System.Security.Claims.Claim("sub", "user-a")], "MCP"));
         var ctx = Ctx();
-        ctx.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new Autheris.Domain.Common.TenantId("tenant-a");
 
         McpDatasetCatalog.TryParseDatasetFor(principal, raw, out _).ShouldBeFalse();
         RequestCatalogNames.TryParseRoute(ctx, raw, out _).ShouldBeFalse();

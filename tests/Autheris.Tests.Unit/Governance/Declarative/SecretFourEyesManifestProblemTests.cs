@@ -26,7 +26,6 @@ namespace Autheris.Tests.Unit.Governance.Declarative;
 [Trait("Category", "Security")]
 public sealed class SecretFourEyesManifestProblemTests
 {
-    private const string Tenant = "tenant-a";
     private const string FixedDetail = "The grant violates the grant rules.";
     private static readonly DateTimeOffset ValidUntil = new(DateTimeOffset.UtcNow.AddDays(30).UtcDateTime.Date, TimeSpan.Zero);
 
@@ -37,7 +36,6 @@ public sealed class SecretFourEyesManifestProblemTests
     private static ClaimsPrincipal Principal(string sid, string role) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", Tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete),
             new Claim(ClaimTypes.Role, role)
@@ -54,8 +52,7 @@ public sealed class SecretFourEyesManifestProblemTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(Body(tables)));
         context.Request.ContentType = "application/json";
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId(Tenant));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         return context;
     }
 
@@ -88,7 +85,7 @@ public sealed class SecretFourEyesManifestProblemTests
             });
         var protection = NullFake.Create<IProtectionSnapshotProvider>((_, args) =>
         {
-            var cls = _secretTables.Contains(((TableIdentifier)args![1]!).TableName) ? ProtectionClass.Secret : ProtectionClass.Internal;
+            var cls = _secretTables.Contains(((TableIdentifier)args![0]!).TableName) ? ProtectionClass.Secret : ProtectionClass.Internal;
             return new ValueTask<EffectiveProtection>(new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), null, cls, cls, null, new Dictionary<string, ColumnProtection>(), default));
         });
@@ -138,7 +135,7 @@ public sealed class SecretFourEyesManifestProblemTests
     public async Task Proposal_preview_and_submit_name_the_secret_policy(string query)
     {
         var (apply, proposals) = Services();
-        var context = Context(Principal("S-1-5-21-IT", "TenantAdmin"), query, "orders", "payroll");
+        var context = Context(Principal("S-1-5-21-IT", "GatewayAdmin"), query, "orders", "payroll");
 
         var (status, body) = await ExecuteAsync(await GovernanceEndpoints.ApplyOrProposeConsentManifestAsync(context, apply, proposals, CancellationToken.None), context);
 
@@ -151,7 +148,7 @@ public sealed class SecretFourEyesManifestProblemTests
     {
         _secretTables.Remove("ledger");
         var (apply, proposals) = Services();
-        var submit = Context(Principal("S-1-5-21-IT", "TenantAdmin"), string.Empty, "orders", "ledger");
+        var submit = Context(Principal("S-1-5-21-IT", "GatewayAdmin"), string.Empty, "orders", "ledger");
         (await ExecuteAsync(await GovernanceEndpoints.ApplyOrProposeConsentManifestAsync(submit, apply, proposals, CancellationToken.None), submit)).Status
             .ShouldBe(StatusCodes.Status202Accepted);
         var proposal = _proposals.All.ShouldHaveSingleItem();

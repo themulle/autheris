@@ -30,7 +30,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed partial class SecretFourEyesApprovalTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
     private static readonly Sid OwnerGroup = new("S-1-5-21-5-5-5-1001");
@@ -207,7 +206,7 @@ public sealed partial class SecretFourEyesApprovalTests
         // Without an owner group IT is an eligible approver of ordinary grants; for secret data only owner members and Data Governance decide.
         var h = new Harness(ProtectionClass.Secret);
 
-        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => h.Engine.DecideAsync(h.Approve(Actor("user:it-1", "TenantAdmin"))));
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() => h.Engine.DecideAsync(h.Approve(Actor("user:it-1", "GatewayAdmin"))));
 
         ex.StatusCode.ShouldBe(403);
         h.Store.Current.Status.ShouldBe("PENDING");
@@ -295,7 +294,7 @@ public sealed partial class SecretFourEyesApprovalTests
     public async Task Profile_assignment_covering_a_secret_table_needs_two_approvals()
     {
         var profileId = Guid.NewGuid();
-        var profile = new AccessProfile { ProfileId = profileId.ToString("D"), TenantId = Tenant, Name = "finance", TargetTables = ["sales.dbo.orders", "sales.*"] };
+        var profile = new AccessProfile { ProfileId = profileId.ToString("D"), Name = "finance", TargetTables = ["sales.dbo.orders", "sales.*"] };
         var h = new Harness(ProtectionClass.Secret, kind: ConsentRequestKind.ProfileAssignment, profile: profile, profileId: profileId);
 
         (await h.Engine.DecideAsync(h.Approve(Dg("user:dg-1")))).Request.Status.ShouldBe(SecretFourEyesRule.PendingSecondApproval);
@@ -309,7 +308,7 @@ public sealed partial class SecretFourEyesApprovalTests
     {
         // Pattern items never cover a secret table at evaluation time (see SecretFourEyesRuntimeTests), so they need no second approval.
         var profileId = Guid.NewGuid();
-        var profile = new AccessProfile { ProfileId = profileId.ToString("D"), TenantId = Tenant, Name = "finance", TargetTables = ["sales.*"] };
+        var profile = new AccessProfile { ProfileId = profileId.ToString("D"), Name = "finance", TargetTables = ["sales.*"] };
         var h = new Harness(ProtectionClass.Secret, kind: ConsentRequestKind.ProfileAssignment, profile: profile, profileId: profileId, withTable: false);
 
         (await h.Engine.DecideAsync(h.Approve(Dg("user:dg-1")))).Request.Status.ShouldBe("APPROVED");
@@ -323,9 +322,9 @@ public sealed partial class SecretFourEyesApprovalTests
         await h.Engine.DecideAsync(h.Approve(Dg("user:dg-1")));
         var inbox = h.Inbox();
 
-        var forFirst = await inbox.GetInboxAsync(Dg("user:dg-1"), Tenant, null, 50);
-        var forOther = await inbox.GetInboxAsync(Dg("user:dg-2"), Tenant, null, 50);
-        var forIt = await inbox.GetInboxAsync(Actor("user:it-1", "TenantAdmin"), Tenant, null, 50);
+        var forFirst = await inbox.GetInboxAsync(Dg("user:dg-1"), null, 50);
+        var forOther = await inbox.GetInboxAsync(Dg("user:dg-2"), null, 50);
+        var forIt = await inbox.GetInboxAsync(Actor("user:it-1", "GatewayAdmin"), null, 50);
 
         forFirst.Items.ShouldBeEmpty();
         forOther.Items.ShouldHaveSingleItem().Request.Status.ShouldBe(SecretFourEyesRule.PendingSecondApproval);
@@ -356,17 +355,14 @@ public sealed partial class SecretFourEyesApprovalTests
 
     private static SecurityPrincipalContext Actor(string sid, string role, IEnumerable<Sid>? groups = null, IEnumerable<Claim>? extraClaims = null)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", Tenant.Value), new(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, role) };
         claims.AddRange(extraClaims ?? []);
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = Tenant,
-            ResolvedTenant = Tenant,
             GroupSids = new HashSet<Sid>(groups ?? []),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -377,17 +373,17 @@ public sealed partial class SecretFourEyesApprovalTests
     {
         private readonly GovernanceCapabilities _inner = new();
 
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsGovernance(principal, tenant);
+        public bool IsGovernance(ClaimsPrincipal? principal) => _inner.IsGovernance(principal);
 
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsItAdmin(principal, tenant);
+        public bool IsItAdmin(ClaimsPrincipal? principal) => _inner.IsItAdmin(principal);
 
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(principal.GroupSids.Contains(OwnerGroup));
 
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(false);
 
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => false;
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }
 
     /// <summary>
@@ -474,7 +470,6 @@ public sealed partial class SecretFourEyesApprovalTests
             RequestedAt = r.RequestedAt,
             RequestedValidFrom = r.RequestedValidFrom,
             RequestedValidTo = validTo,
-            TenantId = r.TenantId,
             Version = version,
             RequestKind = r.RequestKind,
             GrantKind = r.GrantKind,
@@ -534,7 +529,6 @@ public sealed partial class SecretFourEyesApprovalTests
                 RequestedAt = Now.AddMinutes(-10),
                 RequestedValidFrom = Now,
                 RequestedValidTo = Now.AddDays(30),
-                TenantId = Tenant,
                 Version = 1,
                 RequestKind = kind,
                 GrantKind = kind == ConsentRequestKind.Unmask ? PermissionGrantKind.Unmask : PermissionGrantKind.Data,
@@ -551,7 +545,7 @@ public sealed partial class SecretFourEyesApprovalTests
                     (Func<IGovernanceTransaction, ConsentRequest, Task<PermissionDecisionRecord>>)args[2]!,
                     (Func<IGovernanceTransaction, PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<GrantRef>>>)args[3]!),
                 nameof(IConsentApprovalRepository.GetConsentRequestAsync) => Task.FromResult<ConsentRequest?>(Store.Current),
-                nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync) => Task.FromResult(Page((ConsentRequestPageQuery)args![0]!)),
+                nameof(IConsentApprovalRepository.QueryConsentRequestsAsync) => Task.FromResult(Page((ConsentRequestPageQuery)args![0]!)),
                 _ => NullFake.UseDefault
             });
 
@@ -628,7 +622,6 @@ public sealed partial class SecretFourEyesApprovalTests
                 RequestedGranteeType = current.RequestedGranteeType,
                 RequestedGranteeRef = current.RequestedGranteeRef,
                 Status = current.Status,
-                TenantId = current.TenantId,
                 Version = current.Version,
                 RequestKind = current.RequestKind,
                 RequestedAt = current.RequestedAt,

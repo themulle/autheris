@@ -23,7 +23,6 @@ public sealed partial class SemanticMetricQueryService
     private async Task<IReadOnlyList<PreparedFilterGroup>> BuildPreparedFilterGroupsAsync(
         ClaimsPrincipal principal,
         Sid userSid,
-        TenantId tenantId,
         MetricQueryRequest request,
         string? preferredBackend,
         IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
@@ -82,7 +81,6 @@ public sealed partial class SemanticMetricQueryService
             var mvCandidates = await ResolveMetricViewCandidatesAsync(
                 principal,
                 userSid,
-                tenantId,
                 fgJoin,
                 fgRequestedMetrics,
                 allCatalogMetrics,
@@ -155,7 +153,6 @@ public sealed partial class SemanticMetricQueryService
 
     private static async Task<SemanticBackendResult> ExecutePreparedFilterGroupsAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         MetricQueryRequest request,
         IReadOnlyList<DbtSemanticModel> allModels,
         IReadOnlyList<PreparedFilterGroup> preparedGroups,
@@ -165,7 +162,7 @@ public sealed partial class SemanticMetricQueryService
         if (preparedGroups.Count == 1)
         {
             var single = preparedGroups[0];
-            var result = await single.Backend.ExecuteAsync(principal, tenantId, single.QueryPlan, ct).ConfigureAwait(false);
+            var result = await single.Backend.ExecuteAsync(principal, single.QueryPlan, ct).ConfigureAwait(false);
             var slottedGroups = result.Groups.Select(r => AttachSlotsToRow(r, single.Group.Units)).ToList();
             var slottedTotals = result.Totals is not null ? AttachSlotsToRow(result.Totals, single.Group.Units) : null;
             return result with { Groups = slottedGroups, Totals = slottedTotals };
@@ -189,7 +186,7 @@ public sealed partial class SemanticMetricQueryService
         foreach (var prepared in preparedGroups)
         {
             var fg = prepared.Group;
-            var subResult = await prepared.Backend.ExecuteAsync(principal, tenantId, prepared.QueryPlan, ct).ConfigureAwait(false);
+            var subResult = await prepared.Backend.ExecuteAsync(principal, prepared.QueryPlan, ct).ConfigureAwait(false);
             usedBackends.Add(subResult.BackendName);
             usedEnforcements.Add(subResult.EnforcementMode);
 

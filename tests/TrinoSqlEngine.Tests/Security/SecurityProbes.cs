@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Data;
 using System.Security;
+using System.Text.RegularExpressions;
 using DuckDB.NET.Data;
 using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
@@ -45,36 +46,35 @@ internal static class SecurityProbes
             foreach (var d in dialects ?? Production) Add($"{name}[{d}]", control, () => run(d));
         }
 
-        // ---- tenant predicate at every scope (INV-3, plan 4.3) ------------------------------------------------------------
-        // Each scenario states how many tenant predicates the statement must carry. The count is read from the emitted text, so
-        // it holds even when the coverage verifier is switched off.
-        (string Name, string Sql, int Predicates, Action<ProbeEnv>? Prepare)[] reads =
+        // ---- row policy predicate at every scope (INV-3, plan 4.3) --------------------------------------------------------
+        // Each scenario states how many row policy predicates (Region = EU on orders) the statement must carry. The count is read
+        // from the emitted text, so it holds even when the coverage verifier is switched off.
+        (string Name, string Sql, int Predicates)[] reads =
         {
-            ("Root", "SELECT id FROM orders", 1, null),
-            ("Cte", "WITH c AS (SELECT id FROM orders) SELECT id FROM c", 1, null),
-            ("SetOperationBranch", "SELECT id FROM orders UNION ALL SELECT id FROM entitlements", 2, null),
-            ("ScalarSubquery", "SELECT id, (SELECT max(id) FROM entitlements) FROM orders", 2, null),
-            ("InSubquery", "SELECT id FROM orders WHERE id IN (SELECT orderid FROM entitlements)", 2, null),
-            ("ExistsSubquery", "SELECT id FROM orders WHERE EXISTS (SELECT 1 FROM entitlements WHERE entitlements.orderid = orders.id)", 2, null),
-            ("PolicySubquery", "SELECT id FROM orders", 2, env => env.PolicySubqueryPolicy()),
-            ("ConsentFilterWithinTenant", "SELECT id FROM orders", 1, env => env.RegionPolicy()),
-            ("CteNamedLikeAQuotedPhysicalName", "WITH \"ORDERS\" AS (SELECT 1 AS x) SELECT x FROM orders", 1, null)
+            ("Root", "SELECT id FROM orders", 1),
+            ("Cte", "WITH c AS (SELECT id FROM orders) SELECT id FROM c", 1),
+            ("SetOperationBranch", "SELECT id FROM entitlements UNION ALL SELECT id FROM orders", 1),
+            ("ScalarSubquery", "SELECT id, (SELECT max(id) FROM orders) FROM entitlements", 1),
+            ("InSubquery", "SELECT id FROM entitlements WHERE orderid IN (SELECT id FROM orders)", 1),
+            ("ExistsSubquery", "SELECT id FROM entitlements WHERE EXISTS (SELECT 1 FROM orders WHERE orders.id = entitlements.orderid)", 1),
+            ("CteNamedLikeAQuotedPhysicalName", "WITH \"ORDERS\" AS (SELECT 1 AS x) SELECT x FROM orders", 1)
         };
-        foreach (var (scenario, sql, predicates, prepare) in reads)
+        foreach (var (scenario, sql, predicates) in reads)
         {
-            PerDialect($"TenantPredicate_{scenario}", "tenant-predicate", d =>
+            PerDialect($"RowPolicyPredicate_{scenario}", "row-policy-scope", d =>
             {
                 var env = new ProbeEnv(d);
-                prepare?.Invoke(env);
-                TenantPredicates(env.Compile(sql), predicates);
+                env.RegionPolicy();
+                PolicyPredicates(env.Compile(sql), predicates);
             });
         }
 
-        PerDialect("TenantPredicate_UpdateAndDeleteTarget", "tenant-predicate", d =>
+        PerDialect("RowPolicyPredicate_UpdateAndDeleteTarget", "row-policy-scope", d =>
         {
             var env = new ProbeEnv(d);
-            TenantPredicates(env.Compile("UPDATE orders SET status = 'x' WHERE id = 1"), 1);
-            TenantPredicates(env.Compile("DELETE FROM orders WHERE id = 1"), 1);
+            env.RegionPolicy();
+            PolicyPredicates(env.Compile("UPDATE orders SET status = 'x' WHERE id = 1"), 1);
+            PolicyPredicates(env.Compile("DELETE FROM orders WHERE id = 1"), 1);
         });
 
         PerDialect("Merge_IsRejected_BeforeSecuring", "merge-rejected", d =>
@@ -83,7 +83,7 @@ internal static class SecurityProbes
             AssertMergeRejected(env, "MERGE INTO orders t USING entitlements s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'x'");
         }, MergeDialects);
 
-        PerDialect("ConsentFilter_AppliesInsideTheTenant", "tenant-predicate", d =>
+        PerDialect("RowPolicy_ValueIsBound", "row-policy-scope", d =>
         {
             var env = new ProbeEnv(d);
             env.RegionPolicy("EU");
@@ -103,6 +103,7 @@ internal static class SecurityProbes
         PerDialect("RowPolicy_RefusesARaisingExpression", "row-policy-expression", d =>
         {
             var env = new ProbeEnv(d);
+            env.RegionPolicy();
             // Cross-family coercion and DML raising expressions are refused on every dialect (fenced and unfenced).
             Assert.Throws<RowPolicyExpressionRejectedException>(() => env.Compile("SELECT id FROM orders WHERE id = '5'"));
             Assert.Throws<RowPolicyExpressionRejectedException>(() => env.Compile("UPDATE orders SET status = 'x' WHERE id + 1 > 3"));
@@ -164,11 +165,11 @@ internal static class SecurityProbes
             Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "open"));
         });
 
-        // ---- tenant comparison is byte-exact (SEC-ADG-04, INV-15) ---------------------------------------------------------
-        PerDialect("TenantComparison_IsByteExact", "tenant-compare", d =>
+        // ---- exact string comparison is byte-exact (SEC-ADG-04, INV-15) ----------------------------------------------------
+        PerDialect("ExactComparison_IsByteExact", "exact-compare", d =>
         {
             var caps = DialectCapabilityTable.Default.Get(d);
-            var predicate = TenantPredicateFactory.Build(caps, "TenantId", "t", SqlParameterType.String);
+            var predicate = ExactEqualityPredicateFactory.ExactEquals(caps, CodeColumn(), CodeValue());
             var conjuncts = Conjuncts(predicate);
             Assert.Equal(d switch
             {
@@ -186,13 +187,6 @@ internal static class SecurityProbes
         });
 
         // ---- DML guards ---------------------------------------------------------------------------------------------------
-        PerDialect("Dml_TenantColumnAssignment_IsRejected", "dml-tenant-column", d =>
-        {
-            var env = new ProbeEnv(d);
-            Assert.ThrowsAny<SecurityException>(() => env.Compile("UPDATE orders SET tenantid = 'other' WHERE id = 1"));
-            Assert.ThrowsAny<SecurityException>(() => env.Compile("UPDATE orders SET TENANTID = 'acme' WHERE id = 1"));
-        });
-
         PerDialect("Dml_PolicyColumnAssignment_IsRejected", "dml-policy-column", d =>
         {
             var env = new ProbeEnv(d);
@@ -263,22 +257,12 @@ internal static class SecurityProbes
         });
 
         // ---- plan cache poisoning (M-8, SEC-ADG-01) -----------------------------------------------------------------------------
-        PerDialect("Cache_Rebinds_TenantValueOfTheCurrentRequest", "cache-rebind", d =>
-        {
-            var env = new ProbeEnv(d);
-            Assert.Contains(env.Compile("SELECT id FROM orders", "acme").Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
-            var second = env.Compile("SELECT id FROM orders", "ACME");   // a hit: acme and ACME are different tenants
-            Assert.Equal(1, env.Engine.CompileCache.Stats.Hits);
-            Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "ACME"));
-            Assert.DoesNotContain(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
-        });
-
         PerDialect("Cache_Rebinds_PolicyValueOfTheCurrentPrincipal", "cache-rebind", d =>
         {
             var env = new ProbeEnv(d);
             env.RegionPolicy("EU");
             env.Compile("SELECT id FROM orders");
-            env.RegionPolicy("US");   // the second principal of the same tenant has another consent value
+            env.RegionPolicy("US");   // the second principal has another consent value
             var second = env.Compile("SELECT id FROM orders");
             Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "US"));
             Assert.DoesNotContain(second.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
@@ -301,12 +285,16 @@ internal static class SecurityProbes
         Add("Cache_KeyContainsTheTargetDialect", "cache-key", () =>
         {
             // PostgreSQL and DuckDB share one catalog shape, so only the key (not the table fingerprint) can tell them apart.
+            // The byte-exact string comparison of the INSERT check option is spelled per dialect (TEXTSEND on PostgreSQL, ENCODE on DuckDB).
+            const string insert = "INSERT INTO orders (id, region) VALUES (1, 'EU')";
             var env = new ProbeEnv(TargetSqlDialect.PostgreSql);
-            env.Engine.Compile("SELECT id FROM orders".AsMemory(), env.Request(), CancellationToken.None);
-            var other = env.Engine.Compile("SELECT id FROM orders".AsMemory(), env.Request(dialect: TargetSqlDialect.DuckDb), CancellationToken.None);
+            env.RegionPolicy();
+            var first = env.Engine.Compile(insert.AsMemory(), env.Request().WithTestWritePermit(insert), CancellationToken.None);
+            Assert.Contains("TEXTSEND", first.Sql, StringComparison.OrdinalIgnoreCase);
+            var other = env.Engine.Compile(insert.AsMemory(), env.Request(dialect: TargetSqlDialect.DuckDb).WithTestWritePermit(insert), CancellationToken.None);
             Assert.Equal(TargetSqlDialect.DuckDb, other.Dialect);
-            Assert.Contains("ENCODE(", other.Sql);
-            Assert.DoesNotContain("TEXTSEND", other.Sql);
+            Assert.Contains("ENCODE(", other.Sql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("TEXTSEND", other.Sql, StringComparison.OrdinalIgnoreCase);
         });
 
         Add("Cache_KeyContainsTheRowLimit", "cache-key", () =>
@@ -453,11 +441,11 @@ internal static class SecurityProbes
             });
         }
 
-        // ---- X0j: the Databricks tenant comparison never trusts the catalog collation (SEC-X1-10) --------------------------------
-        Add("TenantComparison_Databricks_IsBinaryEvenForAUtf8BinaryCatalogCollation", "tenant-compare", () =>
+        // ---- X0j: the Databricks exact comparison never trusts the catalog collation (SEC-X1-10) ---------------------------------
+        Add("ExactComparison_Databricks_IsBinaryEvenForAUtf8BinaryCatalogCollation", "exact-compare", () =>
         {
             var caps = DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks);
-            var predicate = TenantPredicateFactory.Build(caps, "TenantId", "t", SqlParameterType.String, columnCollation: "UTF8_BINARY");
+            var predicate = ExactEqualityPredicateFactory.ExactEquals(caps, CodeColumn(), CodeValue(), columnCollation: "UTF8_BINARY");
             Assert.True(predicate is BinaryExpression { Operator: BinaryOperator.Equal, Left: not ColumnReference },
                 "a plain column = value comparison would follow the column collation");
         });
@@ -468,6 +456,21 @@ internal static class SecurityProbes
     /// <summary>A rewriter used as the injector fault (it returns the statement unchanged when nothing matches).</summary>
     internal static Func<SqlStatement, SqlStatement> Rewrite(TrinoSqlEngine.Ast.Visitors.SqlAstRewriter rewriter) =>
         statement => (SqlStatement)rewriter.Visit(statement);
+
+    private static ColumnReference CodeColumn() => new(new SqlQualifiedName(new[] { new SqlIdentifier("Code", true) }));
+
+    private static PolicyParameterExpression CodeValue() => new("t", SqlParameterType.String);
+
+    /// <summary>
+    /// Every row policy predicate of the probes is "Region = :value" and mentions its bound policy marker once, so the number of
+    /// marker mentions in the emitted text is the number of injected predicates (independent of the coverage verifier).
+    /// </summary>
+    private static void PolicyPredicates(CompiledSql compiled, int expectedPredicates)
+    {
+        var markers = compiled.Parameters.Where(p => p.Origin == ParameterOrigin.Policy).Select(p => p.Marker).Distinct();
+        int mentions = markers.Sum(m => Regex.Count(compiled.Sql, Regex.Escape(m) + @"(?![\w$])"));
+        Assert.Equal(expectedPredicates, mentions);
+    }
 
     private static List<Expression> Conjuncts(Expression expression) => expression switch
     {

@@ -181,7 +181,6 @@ public sealed class Issues236And237GovernanceHotfixTests
         var metadata = CreateTableWithRequiredFilterGroups();
         var encoder = new KeysetCursorEncoder("super-secret-hmac-key-for-test-32bytes!");
         var context = new KeysetCursorContext(
-            TenantId: "tenant-gold",
             DataSource: "security",
             TableName: "audit_events",
             Direction: "Ascending",
@@ -200,11 +199,6 @@ public sealed class Issues236And237GovernanceHotfixTests
         var decoded = encoder.DecodeCursor(cursor, metadata, context);
         decoded.ShouldNotBeNull();
         Convert.ToInt64(decoded["id"]).ShouldBe(42L);
-
-        // Tampering TenantId fails closed
-        var wrongTenant = context with { TenantId = "tenant-silver" };
-        var exTenant = Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(cursor, metadata, wrongTenant));
-        exTenant.Message.ShouldContain("INVALID_CURSOR");
 
         // Tampering TableName fails closed
         var wrongTable = context with { TableName = "orders" };

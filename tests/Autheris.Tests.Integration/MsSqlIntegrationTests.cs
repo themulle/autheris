@@ -141,19 +141,19 @@ public class MsSqlIntegrationTests : IClassFixture<MsSqlContainerFixture>
             await setupCmd.ExecuteNonQueryAsync();
         }
 
-        // 2. Typed governed compile (tenant binding over a one-table catalog) for SQL Server
+        // 2. Typed governed compile (a row policy on the tenant data column over a one-table catalog) for SQL Server
         string sourceSql = "SELECT id, customername, totalamount FROM orders ORDER BY id OFFSET 1 LIMIT 2";
         var compiled = SingleTableGovernedCompile.Compile(
             TargetSqlDialect.SqlServer, "dbo", "Orders",
             [("Id", "int"), ("TenantId", "nvarchar(50)"), ("CustomerName", "nvarchar(100)"), ("TotalAmount", "decimal(18,2)")],
             "TenantId", "tenant-alpha", sourceSql);
 
-        // T-SQL specifics: bracket quoting, OFFSET/FETCH, and the tenant value as a bound parameter
+        // T-SQL specifics: bracket quoting, OFFSET/FETCH, and the row policy value as a bound parameter
         compiled.Sql.ShouldContain("[Orders]");
         compiled.Sql.ShouldContain("OFFSET");
         compiled.Sql.ShouldContain("FETCH NEXT");
         compiled.Sql.ShouldNotContain("tenant-alpha");
-        compiled.Parameters.ShouldContain(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant && Equals(p.Value, "tenant-alpha"));
+        compiled.Parameters.ShouldContain(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy && Equals(p.Value, "tenant-alpha"));
 
         // 4. Den generierten T-SQL-String direkt auf dem echten SQL Server ausführen!
         await using (var queryCmd = SingleTableGovernedCompile.BoundCommand(connection, compiled))

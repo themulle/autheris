@@ -24,13 +24,11 @@ public sealed class PerCellColumnSecurityTests
             new CatalogColumn("tenant_id", "varchar(64)"),
             new CatalogColumn("region", "varchar(32)"),
             new CatalogColumn("email", "varchar(128)")),
-            "tenant_id",
             1L),
         new TableCatalogEntry(AclId, ImmutableArray.Create(
             new CatalogColumn("id", "int"),
             new CatalogColumn("tenant_id", "varchar(64)"),
             new CatalogColumn("tag", "varchar(32)")),
-            "tenant_id",
             1L)
     ], "dbo");
 
@@ -56,7 +54,6 @@ public sealed class PerCellColumnSecurityTests
         var perCell = new StaticPerCellProvider(OrdersId, TwoSigPolicy());
         var policy = new GovernancePolicy
         {
-            Tenant = new TenantBinding("__autheris_tenant", "tenant-a", SqlParameterType.String),
             Catalog = catalog,
             RowFilters = new StaticRowFilterProvider(OrdersId, EqFilter("region", "p_union", "EU").Or(EqFilter("region", "p_union2", "US"))),
             Masks = new StaticMaskProvider(OrdersId, "email"),
@@ -77,7 +74,7 @@ public sealed class PerCellColumnSecurityTests
 
         // Verify SecurityCoverageVerifier rejects a tampered CASE WHEN condition on a secured AST.
         var caps = new DialectCapabilityTable().Get(TargetSqlDialect.PostgreSql);
-        var typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, policy.Tenant, caps)
+        var typed = new TypedPolicyContext(policy.Catalog, policy.RowFilters, policy.Masks, caps)
         {
             PerCellColumns = policy.PerCellColumns
         };

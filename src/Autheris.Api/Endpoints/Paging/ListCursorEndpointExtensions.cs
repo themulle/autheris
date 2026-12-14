@@ -13,9 +13,8 @@ internal static class ListCursorEndpointExtensions
     private const string InvalidCursorDetail = "The cursor is invalid.";
 
     /// <summary>
-    /// Builds the binding of <paramref name="routeId"/> from the authenticated security context (tenant and caller are never
-    /// taken from the request) and from the full non-paging query plus the route values. An empty tenant or caller
-    /// is refused before any cursor work.
+    /// Builds the binding of <paramref name="routeId"/> from the authenticated security context (the caller is never taken from
+    /// the request) and from the full non-paging query plus the route values. An empty caller is refused before any cursor work.
     /// </summary>
     public static bool TryCreateBinding(
         this HttpContext context,
@@ -27,17 +26,6 @@ internal static class ListCursorEndpointExtensions
         ArgumentException.ThrowIfNullOrEmpty(routeId);
 
         binding = null!;
-        string? boundTenant;
-        try
-        {
-            boundTenant = EndpointSecurity.GetSecurityContext(context).ResolvedTenant?.Value;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            problem = ApiProblems.Unauthorized(detail: "An authenticated caller identity is required.", httpContext: context);
-            return false;
-        }
-
         var caller = EndpointSecurity.GetCallerIdentity(context);
         if (string.IsNullOrWhiteSpace(caller))
         {
@@ -45,13 +33,7 @@ internal static class ListCursorEndpointExtensions
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(boundTenant))
-        {
-            problem = ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid boundTenant context is required.", context);
-            return false;
-        }
-
-        binding = new ListCursorBinding(boundTenant, caller, routeId, ComputeFilterHash(context));
+        binding = new ListCursorBinding(caller, routeId, ComputeFilterHash(context));
         problem = null;
         return true;
     }

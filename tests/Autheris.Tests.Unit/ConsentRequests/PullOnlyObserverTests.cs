@@ -31,7 +31,6 @@ using Xunit;
 
 public sealed class PullOnlyObserverTests
 {
-    private const string Tenant = "tenant-pull-observer";
     private static readonly DateTimeOffset FixedNow = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid ObserverId = Guid.Parse("cccccccc-0000-0000-0000-000000001343");
 
@@ -43,7 +42,7 @@ public sealed class PullOnlyObserverTests
             var protector = NullFake.Create<IWebhookSecretProtector>((method, args) => method.Name switch
             {
                 "get_" + nameof(IWebhookSecretProtector.IsAvailable) => true,
-                nameof(IWebhookSecretProtector.Protect) => "protected:" + args![2],
+                nameof(IWebhookSecretProtector.Protect) => "protected:" + args![1],
                 _ => NullFake.UseDefault
             });
             services.AddSingleton(protector);
@@ -54,7 +53,6 @@ public sealed class PullOnlyObserverTests
             RequestServices = services.BuildServiceProvider(),
             User = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("tenant_id", Tenant),
                 new Claim("sub", "S-1-5-21-1001"),
                 new Claim(ClaimTypes.Role, "GovernanceAdmin")
             ], "Test"))
@@ -225,7 +223,6 @@ public sealed class PullOnlyObserverTests
                 new PendingConsentEventDelivery(
                     eventId,
                     ObserverId,
-                    Tenant,
                     ConsentEventTypes.RequestCreated,
                     eventId.ToString("D"),
                     "{}",
@@ -246,7 +243,6 @@ public sealed class PullOnlyObserverTests
 
         var pullObserver = new ExternalWorkflowSystem(
             ObserverId,
-            Tenant,
             "Pull Observer",
             "pull-observer-client",
             WebhookUrl: string.Empty,

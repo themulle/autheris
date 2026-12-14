@@ -22,7 +22,6 @@ public sealed class PredicateBracketIdentifierTests
         var filter = new VirtualFilter
         {
             Name = "client_ch",
-            TenantId = new TenantId("default"),
             Source = "lwetem_prod",
             KeyColumns = ["c.client_id"],
             Structured = new StructuredFilterDefinition

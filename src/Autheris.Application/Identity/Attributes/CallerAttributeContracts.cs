@@ -44,7 +44,6 @@ public enum CallerAttributeOutcome
 /// <see cref="ToString"/> prints no identity data (ST-129-22).
 /// </summary>
 public sealed record CallerSubject(
-    TenantId Tenant,
     CallerSubjectKind Kind,
     string? ApplicationId,
     IReadOnlyList<Claim> Claims,
@@ -52,7 +51,7 @@ public sealed record CallerSubject(
     string? AuthenticationType,
     FrozenDictionary<SubjectKeyKind, string>? Keys = null)
 {
-    public static CallerSubject NoSubject(TenantId tenant) => new(tenant, CallerSubjectKind.None, null, [], null, null);
+    public static CallerSubject NoSubject() => new(CallerSubjectKind.None, null, [], null, null);
 
     /// <summary>The immutable key of <paramref name="kind"/>, or null when the caller has none of that kind.</summary>
     public string? KeyFor(SubjectKeyKind kind) => Keys is not null && Keys.TryGetValue(kind, out var key) ? key : null;
@@ -179,37 +178,37 @@ public interface ICallerAttributeResolver
     int BindReserve { get; }
 
     /// <summary>Builds the subject (BC-129-01). <paramref name="longLived"/> marks CDC, webhook and subscription principals: no request memo (BC-129-07).</summary>
-    CallerSubject CreateSubject(ClaimsPrincipal? principal, TenantId tenant, bool longLived = false);
+    CallerSubject CreateSubject(ClaimsPrincipal? principal, bool longLived = false);
 
     ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct);
 }
 
-/// <summary>Immutable view of the active registry; definitions of other tenants are never returned.</summary>
+/// <summary>Immutable view of the active registry.</summary>
 public sealed class CallerAttributeSnapshot
 {
     public static readonly CallerAttributeSnapshot Empty = new(0, [], []);
 
-    private readonly FrozenDictionary<(string Tenant, string Name), CallerAttributeDefinition> _definitions;
-    private readonly FrozenDictionary<(string Tenant, string Application, string Name), IReadOnlyList<string>> _serviceSets;
+    private readonly FrozenDictionary<string, CallerAttributeDefinition> _definitions;
+    private readonly FrozenDictionary<(string Application, string Name), IReadOnlyList<string>> _serviceSets;
 
     public CallerAttributeSnapshot(long generation, IEnumerable<CallerAttributeDefinition> activeDefinitions, IEnumerable<ServiceAttributeSet> activeServiceSets)
     {
         Generation = generation;
         _definitions = activeDefinitions
             .Where(d => d.Status == FilterApprovalStatus.Active)
-            .ToFrozenDictionary(d => (d.Tenant.Value, d.Name));
+            .ToFrozenDictionary(d => d.Name);
         _serviceSets = activeServiceSets
             .Where(s => s.Status == FilterApprovalStatus.Active)
-            .ToFrozenDictionary(s => (s.Tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(s.ApplicationId), s.AttributeName), s => s.Values);
+            .ToFrozenDictionary(s => (CallerAttributeNameRules.CanonicalApplicationId(s.ApplicationId), s.AttributeName), s => s.Values);
     }
 
     public long Generation { get; }
 
-    public bool TryGetDefinition(TenantId tenant, string name, out CallerAttributeDefinition definition) =>
-        _definitions.TryGetValue((tenant.Value, name), out definition!);
+    public bool TryGetDefinition(string name, out CallerAttributeDefinition definition) =>
+        _definitions.TryGetValue(name, out definition!);
 
-    public bool TryGetServiceSet(TenantId tenant, string applicationId, string name, out IReadOnlyList<string> values) =>
-        _serviceSets.TryGetValue((tenant.Value, CallerAttributeNameRules.CanonicalApplicationId(applicationId), name), out values!);
+    public bool TryGetServiceSet(string applicationId, string name, out IReadOnlyList<string> values) =>
+        _serviceSets.TryGetValue((CallerAttributeNameRules.CanonicalApplicationId(applicationId), name), out values!);
 
     public IEnumerable<CallerAttributeDefinition> Definitions => _definitions.Values;
 }
@@ -224,9 +223,9 @@ public interface ICallerAttributeRegistry
 /// <summary>Hook for admin refresh and (later) the SCIM lock/deprovision event of 07 (BC-129-14).</summary>
 public interface ICallerAttributeCacheInvalidator
 {
-    void InvalidateSubject(TenantId tenant, string subjectKey);
+    void InvalidateSubject(string subjectKey);
 
-    void InvalidateAttribute(TenantId tenant, string attributeName);
+    void InvalidateAttribute(string attributeName);
 }
 
 /// <summary>Name and identifier rules shared by the registry, the validators and the providers.</summary>

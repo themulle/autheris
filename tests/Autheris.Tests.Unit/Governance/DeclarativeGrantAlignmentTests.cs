@@ -21,7 +21,7 @@ public sealed class DeclarativeGrantAlignmentTests
     private const string Justification = "quarterly analytics access";
 
     private static ClaimsPrincipal Caller(string role = "GovernanceAdmin", params Claim[] extra) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, AdminSid), new Claim(ClaimTypes.Role, role), .. extra], "test"));
+        [new Claim(ClaimTypes.PrimarySid, AdminSid), new Claim(ClaimTypes.Role, role), .. extra], "test"));
 
     private static ITableMetadataRepository Tables(bool sensitive = false)
     {
@@ -307,7 +307,7 @@ public sealed class DeclarativeGrantAlignmentTests
         var sut = Sut(repo);
         var plan = await sut.ValidateAndDiffAsync(Caller(), Manifest(Policy()));
         var other = new ClaimsPrincipal(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OTHER"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OTHER"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
 
         await Should.ThrowAsync<ConsentApplyForbiddenException>(() => sut.ApplyAsync(plan, other));
         repo.ReplaceCalls.ShouldBe(0);

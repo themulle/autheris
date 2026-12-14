@@ -29,7 +29,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Common;
 using Autheris.Tests.Unit.Catalog.Discovery;
 using Autheris.Tests.Unit.ConsentRequests;
@@ -102,7 +101,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
     /// <summary>The cursor MAC is mandatory, so every harness signs with a key.</summary>
     public const string DefaultCursorSigningKey = "harness-default-cursor-signing-key-0123456789";
     public static ExternalCatalogTestHarness Create(
-        bool multiTenant = true,
         string? cursorSigningKey = null,
         CatalogDiscoveryOptions? discoveryOptions = null,
         IRateLimiterService? rateLimiter = null,
@@ -126,7 +124,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
 
         var gatewayOptions = new GatewayOptions
         {
-            Tenancy = multiTenant ? TenancyShape.Multi.Options() : TenancyShape.Single.Options(),
             RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = cursorSigningKey ?? DefaultCursorSigningKey } },
             GraphQL = maxResponseBytes is null
                 ? new GraphQLOptions()
@@ -209,12 +206,11 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             Clock,
             NullLogger<CatalogChangeIndexerHostedService>.Instance);
 
-    public Guid RegisterExternalSystem(string tenantId, string clientId, bool enabled)
+    public Guid RegisterExternalSystem(string clientId, bool enabled)
     {
         var id = Guid.NewGuid();
         WorkflowRepo.Systems.Add(new ExternalWorkflowSystem(
             id,
-            tenantId,
             clientId,
             clientId,
             "https://example.invalid/hook",
@@ -229,7 +225,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
     public TableMetadata AddTable(
         string domain,
         string name,
-        string? ownerTenantId = "tenant-a",
         bool hidden = false,
         string? schema = "dbo",
         DiscoveryObjectKind kind = DiscoveryObjectKind.Table,
@@ -238,7 +233,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         var baseTable = DiscoveryTestBuilder.MakeTable(
             domain,
             name,
-            ownerTenantId: ownerTenantId,
             hidden: hidden,
             objectKind: kind,
             schema: schema ?? "dbo",
@@ -246,7 +240,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         var table = new TableMetadata
         {
             Identifier = baseTable.Identifier,
-            OwnerTenantId = baseTable.OwnerTenantId,
             CatalogTags = baseTable.CatalogTags,
             Columns = baseTable.Columns,
             Table = new Table
@@ -267,7 +260,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         return table;
     }
 
-    public static ClaimsPrincipal BuildAppPrincipal(string? tenantId, string clientId, params string[] roles)
+    public static ClaimsPrincipal BuildAppPrincipal(string clientId, params string[] roles)
     {
         var claims = new List<Claim>
         {
@@ -275,10 +268,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             new("azp", clientId),
             new(ClaimTypes.NameIdentifier, clientId)
         };
-        if (tenantId is not null)
-        {
-            claims.Add(new Claim("tenant_id", tenantId));
-        }
 
         foreach (var role in roles)
         {
@@ -290,7 +279,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
     }
 
     public static ClaimsPrincipal BuildDelegatedUserPrincipal(
-        string? tenantId,
         string userSid,
         string? scopes = null,
         params string[] roles)
@@ -303,10 +291,6 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(
                 Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         };
-        if (tenantId is not null)
-        {
-            claims.Add(new Claim("tenant_id", tenantId));
-        }
 
         if (!string.IsNullOrWhiteSpace(scopes))
         {
@@ -556,7 +540,7 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         return FailDescriptionLoad ? throw new InvalidOperationException("description store down") : Task.CompletedTask;
     }
 
-    public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default) =>
+    public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries, IReadOnlyList<ConsentDescriptionUpdate>? descriptionUpdates, CancellationToken ct) =>
@@ -565,7 +549,6 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
 
     public Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(
         Sid userSid,
-        TenantId tenantId,
         DateTimeOffset since,
         CancellationToken ct = default)
     {
@@ -579,7 +562,6 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         IEnumerable<Sid> subjects,
         TableIdentifier table,
         DateTimeOffset atTime,
-        TenantId? tenantId,
         CancellationToken ct = default)
     {
         var sidSet = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -588,7 +570,7 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
                 && !c.IsRevoked
                 && c.ValidFrom <= atTime
                 && c.ValidTo > atTime
-                && (!tenantId.HasValue || c.TenantId == tenantId.Value)
+                && (true)
                 && (c.GranteeSid is not null && sidSet.Contains(c.GranteeSid.Value)))
             .ToList();
         return Task.FromResult<IReadOnlyList<Consent>>(list);
@@ -598,7 +580,6 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         IEnumerable<Sid> subjects,
         IEnumerable<string>? roles,
         DateTimeOffset? atTime,
-        TenantId? tenantId,
         CancellationToken ct = default)
     {
         ConsentReadCalls++;
@@ -606,30 +587,23 @@ internal sealed class InMemoryExternalConsentRepository : IConsentRepository, IC
         var list = Consents.Where(c =>
                 !c.IsRevoked
                 && (!atTime.HasValue || (c.ValidFrom <= atTime.Value && c.ValidTo > atTime.Value))
-                && (!tenantId.HasValue || c.TenantId == tenantId.Value)
+                && (true)
                 && c.GranteeSid is not null && sidSet.Contains(c.GranteeSid.Value))
             .ToList();
         return Task.FromResult<IReadOnlyList<Consent>>(list);
     }
 
-    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default)
+    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         var sids = subjects.Select(static s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult(Consents.Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-            c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom && c.GranteeSid is { } g && sids.Contains(g.Value))
+        return Task.FromResult(Consents.Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom && c.GranteeSid is { } g && sids.Contains(g.Value))
             .Select(static c => (DateTimeOffset?)c.ValidFrom).OrderBy(static d => d).FirstOrDefault());
     }
 
     public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
     {
-        var filtered = Consents.Where(c => c.TenantId == query.Tenant && (query.IncludeInactive || !c.IsRevoked)).ToList();
+        var filtered = Consents.Where(c => (query.IncludeInactive || !c.IsRevoked)).ToList();
         return Task.FromResult(new ConsentPage(filtered, null));
-    }
-
-    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(TenantId tenantId, CancellationToken ct = default)
-    {
-        var list = Consents.Where(c => c.TenantId == tenantId && !c.IsRevoked).Select(c => c.TableIdentifier).Distinct().ToList();
-        return Task.FromResult<IReadOnlyList<TableIdentifier>>(list);
     }
 
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();
@@ -645,14 +619,14 @@ internal sealed class InMemoryExternalApprovalRepository : IConsentApprovalRepos
 {
     public List<ConsentRequest> Requests { get; } = [];
 
-    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId) && (status is null || r.Status == status)).ToList());
+    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true) && (status is null || r.Status == status)).ToList());
 
     public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
     public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
 }
@@ -717,13 +691,13 @@ internal sealed class InMemoryExternalWorkflowRepository : IConsentWorkflowConfi
 {
     public List<ExternalWorkflowSystem> Systems { get; } = [];
 
-    public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+    public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
         Task.FromResult<ConsentWorkflowRoute?>(null);
 
-    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
-        Task.FromResult(Systems.FirstOrDefault(s => s.TenantId == tenantId && s.Id == systemId));
+    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
+        Task.FromResult(Systems.FirstOrDefault(s => s.Id == systemId));
 
-    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(TenantId tenantId, string clientId, CancellationToken ct = default) =>
+    public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default) =>
         Task.FromResult(Systems.FirstOrDefault(s =>
-            s.TenantId == tenantId && string.Equals(s.ClientId, clientId, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(s.ClientId, clientId, StringComparison.OrdinalIgnoreCase)));
 }

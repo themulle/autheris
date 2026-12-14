@@ -292,8 +292,26 @@ internal sealed partial class SqlMigrationStep
             }
         }
 
+        if (Version != TenantRemovalStepVersion || !string.Equals(Name, TenantRemovalStepName, StringComparison.Ordinal))
+        {
+            await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
+            return;
+        }
+
+        // Single governance domain (#1851): refuse before any statement when the data does not fit one domain or when a legacy audit or
+        // grant-record chain does not verify (fail closed). The verified heads are stored by the same transaction after the statements.
+        var postgreSql = string.Equals(Engine, "postgresql", StringComparison.Ordinal);
+        await TenantRemovalPrecondition.CheckAsync(ctx, postgreSql).ConfigureAwait(false);
+        var legacyHeads = await LegacyChainPrecondition.VerifyAsync(ctx, postgreSql).ConfigureAwait(false);
         await ExecuteBatchesAsync(ctx, Batches).ConfigureAwait(false);
+        await LegacyChainPrecondition.PersistHeadsAsync(ctx, postgreSql, legacyHeads).ConfigureAwait(false);
     }
+
+    /// <summary>The version of the step that removes the tenant dimension; its precondition runs before the statements.</summary>
+    internal const int TenantRemovalStepVersion = 4;
+
+    /// <summary>The name of that step. Version and name together identify it (a retired step family reused version 4 for another step).</summary>
+    internal const string TenantRemovalStepName = "remove_tenant_dimension";
 
     /// <summary>Runs each batch on the step transaction; a provider failure is annotated with the 1-based batch number and the statement prefix.</summary>
     internal static async Task ExecuteBatchesAsync(MigrationContext ctx, IReadOnlyList<string> batches)

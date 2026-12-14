@@ -7,8 +7,6 @@ using Autheris.Api.Errors;
 using Autheris.Api.Security;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.Governance.Grants.Records;
-using Autheris.Domain.Common;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,12 +18,12 @@ public static partial class ConsentWorkflowAdminEndpoints
         IGrantRecordExportService exportService,
         CancellationToken ct = default)
     {
-        if (!TryAuthorizeGrantRecordCaller(context, out var targetTenant, out var errorResult))
+        if (!TryAuthorizeGrantRecordCaller(context, out var errorResult))
         {
             return errorResult!;
         }
 
-        var bundle = await exportService.ExportForGrantAsync(targetTenant, grantId, ct).ConfigureAwait(false);
+        var bundle = await exportService.ExportForGrantAsync(grantId, ct).ConfigureAwait(false);
         return bundle is null
             ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, "Grant record was not found.", context)
             : Results.Ok(bundle);
@@ -33,28 +31,24 @@ public static partial class ConsentWorkflowAdminEndpoints
 
     private static bool TryAuthorizeGrantRecordCaller(
         HttpContext context,
-        out TenantId targetTenant,
         out IResult? errorResult)
     {
-        targetTenant = default;
-
         if (context.User?.Identity?.IsAuthenticated != true)
         {
             errorResult = ApiProblems.Unauthorized(httpContext: context);
             return false;
         }
 
-        if (!EndpointSecurity.IsCanonicalClusterAdmin(context.User) &&
+        if (!EndpointSecurity.IsGatewayAdmin(context.User) &&
             !GatewayPolicies.HasAnyRequestRole(context, [Autheris.Domain.Security.GatewayRole.GovernanceAdmin, Autheris.Domain.Security.GatewayRole.SecurityAuditor]))
         {
             errorResult = ApiProblems.Forbidden(
                 ApiErrorCodes.AccessDenied,
-                "Grant record export and verification require SecurityAuditor, GovernanceAdmin, TenantAdmin, or ClusterAdmin access.",
+                "Grant record export and verification require SecurityAuditor, GovernanceAdmin, or GatewayAdmin access.",
                 context);
             return false;
         }
 
-        targetTenant = EndpointSecurity.GetRequestTenant(context);
         errorResult = null;
         return true;
     }

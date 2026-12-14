@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Configuration;
 
@@ -66,6 +67,75 @@ public static class UnknownGatewayKeyGuard
         (GatewayConfigurationSchema.Root + ":Catalog:OpenLineage", "Gateway:Catalog:OpenLineage (removed; moved to Gateway:Lineage, provided by the lineage module)")
     ];
 
+    private const string SingleDomain = "removed; Autheris has a single governance domain";
+
+    // Tenancy configuration removed by the single-domain conversion: every matching key fails startup in every environment and names its
+    // replacement. Keys outside the Gateway root (Authentication:Realms) are matched too.
+    private static readonly (Regex Pattern, string Message)[] RemovedTenancyKeys =
+    [
+        (KeyPattern(@"Gateway:Tenancy(:.*)?"), $"Gateway:Tenancy ({SingleDomain}; delete the section)"),
+        (KeyPattern(@"Gateway:TenantIsolation(:.*)?"), $"Gateway:TenantIsolation ({SingleDomain}; the tenant registry is gone, delete the section)"),
+        (KeyPattern(@"Gateway:Authentication:ForwardAuth:(TenantHeader|TrustUpstreamTenant|AllowedTenantIds)(:.*)?"),
+            $"Gateway:Authentication:ForwardAuth:TenantHeader/TrustUpstreamTenant/AllowedTenantIds ({SingleDomain}; the upstream proxy is the admission authority)"),
+        (KeyPattern(@"Gateway:Authentication:BasicAuth:Users:[^:]+:TenantId"), $"Gateway:Authentication:BasicAuth:Users:*:TenantId ({SingleDomain})"),
+        (KeyPattern(@"(Gateway:)?Authentication:Realms:Realms:[^:]+:FixedTenantId"), $"Authentication:Realms:Realms:*:FixedTenantId ({SingleDomain})"),
+        (KeyPattern(@"(Gateway:)?Authentication:Realms:Realms:[^:]+:(TenantClaimName|TenantClaimMapping)(:.*)?"),
+            $"Authentication:Realms:Realms:*:TenantClaimName/TenantClaimMapping ({SingleDomain}; restrict admission with Authentication:Realms:Realms:*:Admission:ClaimName and Admission:AllowedValues)"),
+        (KeyPattern(@"Gateway:Federation:TenantHeaderName"), $"Gateway:Federation:TenantHeaderName ({SingleDomain}; no tenant header is forwarded to subgraphs)"),
+        (KeyPattern(@"Gateway:DataSources:(RequireTenantColumn|TenantColumnExemptTables)(:.*)?"),
+            $"Gateway:DataSources:RequireTenantColumn/TenantColumnExemptTables ({SingleDomain}; the automatic tenant column filter is gone, use per-table row filters)"),
+        (KeyPattern(@"Gateway:DataSources:Connections:[^:]+:Databricks:Auth:(Tenants|FallbackToGlobalPrincipal)(:.*)?"),
+            $"Gateway:DataSources:Connections:*:Databricks:Auth:Tenants/FallbackToGlobalPrincipal ({SingleDomain}; configure the principal on Databricks:Auth)"),
+        (KeyPattern(@"Gateway:WebSql:(TenantDataSourceAllowlist|TenantDataSourceAllowlistMode)(:.*)?"),
+            $"Gateway:WebSql:TenantDataSourceAllowlist/TenantDataSourceAllowlistMode ({SingleDomain}; use Gateway:DataSources:Allowlist)"),
+        (KeyPattern(@"Gateway:Webhooks:Subscriptions:[^:]+:(TenantId|IsClusterWide)"),
+            $"Gateway:Webhooks:Subscriptions:*:TenantId/IsClusterWide ({SingleDomain}; a subscription receives every matching event, platform events need IncludePlatformEvents)"),
+        (KeyPattern(@"Gateway:UsageAccounting:Quotas:[^:]+:Tenant"), $"Gateway:UsageAccounting:Quotas:*:Tenant ({SingleDomain}; use Scope Global)"),
+        (KeyPattern(@"Gateway:UsageAccounting:InitialTariffs:[^:]+:TenantId"), $"Gateway:UsageAccounting:InitialTariffs:*:TenantId ({SingleDomain}; a tariff applies to the whole domain)"),
+        (KeyPattern(@"Gateway:OpenMetadata:(DefaultTenantId|ServiceDatabaseToTenantMap)(:.*)?"), $"Gateway:OpenMetadata:DefaultTenantId/ServiceDatabaseToTenantMap ({SingleDomain})"),
+        (KeyPattern(@"Gateway:Catalog:SharedTables(:.*)?"), $"Gateway:Catalog:SharedTables ({SingleDomain}; every cataloged table is in scope)"),
+        (KeyPattern(@"Gateway:CustomQueryPoller:Pollers:[^:]+:(TenantColumn|OwnerTenantId)"), $"Gateway:CustomQueryPoller:Pollers:*:TenantColumn/OwnerTenantId ({SingleDomain})"),
+        (KeyPattern(@"Gateway:AsyncJobs:MaxConcurrentJobsPerTenant"), $"Gateway:AsyncJobs:MaxConcurrentJobsPerTenant ({SingleDomain}; use Gateway:AsyncJobs:MaxConcurrentJobs)"),
+        (KeyPattern(@"Gateway:AsyncJobs:MaxQueuedJobsPerTenant"), $"Gateway:AsyncJobs:MaxQueuedJobsPerTenant ({SingleDomain}; use Gateway:AsyncJobs:MaxQueuedJobs)"),
+        (KeyPattern(@"Gateway:ResourceGroups:(MaxConcurrentPerTenant|MaxConcurrentPerTenantPercent)"),
+            $"Gateway:ResourceGroups:MaxConcurrentPerTenant/MaxConcurrentPerTenantPercent ({SingleDomain}; the tier MaxConcurrency is the limit)"),
+        (KeyPattern(@"Gateway:ResourceGroups:MaxPersistentConnectionsPerTenant"), $"Gateway:ResourceGroups:MaxPersistentConnectionsPerTenant ({SingleDomain}; use Gateway:ResourceGroups:MaxPersistentConnections)"),
+        (KeyPattern(@"Gateway:GraphQL:MaxSubscriptionsPerTenant"), $"Gateway:GraphQL:MaxSubscriptionsPerTenant ({SingleDomain}; use Gateway:GraphQL:MaxSubscriptions)"),
+        (KeyPattern(@"Gateway:DuckDbOlap:MaxConcurrentQueriesPerTenant"), $"Gateway:DuckDbOlap:MaxConcurrentQueriesPerTenant ({SingleDomain}; use Gateway:DuckDbOlap:MaxConcurrentQueries)"),
+        (KeyPattern(@"(Gateway:)?Docs:Quota:MaxDocumentsPerTenant"), $"Docs:Quota:MaxDocumentsPerTenant ({SingleDomain}; use Docs:Quota:MaxDocuments)"),
+        (KeyPattern(@"(Gateway:)?Docs:Quota:MaxBytesPerTenant"), $"Docs:Quota:MaxBytesPerTenant ({SingleDomain}; use Docs:Quota:MaxBytes)"),
+        (KeyPattern(@"Gateway:Catalog:Discovery:TenantOverrides(:.*)?"), $"Gateway:Catalog:Discovery:TenantOverrides ({SingleDomain}; use Gateway:Catalog:Discovery:RequiredRoles and RequiredScopes)"),
+        (KeyPattern(@"Gateway:Events:CdcWebhooks:MaxSubscriptionsPerTenant"), $"Gateway:Events:CdcWebhooks:MaxSubscriptionsPerTenant ({SingleDomain}; use Gateway:Events:CdcWebhooks:MaxSubscriptions)"),
+        (KeyPattern(@"Gateway:Telemetry:(Metrics:)?IncludeTenant"), $"Gateway:Telemetry:IncludeTenant ({SingleDomain}; telemetry carries no tenant attribute)")
+    ];
+
+    private static Regex KeyPattern(string pattern) =>
+        new("^" + pattern + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    /// <summary>The messages of every removed tenancy key present in <paramref name="configuration"/> (deduplicated, configuration order).</summary>
+    public static IReadOnlyList<string> FindRemovedTenancyKeys(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var found = new List<string>();
+        foreach (var entry in configuration.AsEnumerable())
+        {
+            if (string.IsNullOrEmpty(entry.Key))
+            {
+                continue;
+            }
+
+            foreach (var (pattern, message) in RemovedTenancyKeys)
+            {
+                if (pattern.IsMatch(entry.Key) && !found.Contains(message))
+                {
+                    found.Add(message);
+                }
+            }
+        }
+
+        return found;
+    }
+
     private static readonly (string Key, string Message)[] AllRemovedKeysWithMessage = [.. RemovedProcedureDeclaredKeys, .. RemovedFlagKeys];
 
     private const string RemovedAuthzReplacement = "removed by ADR-020; data access is granted by grant records";
@@ -119,7 +189,7 @@ public static class UnknownGatewayKeyGuard
     // Runs before any module-section check: the removed key must be named even when the events module is absent or claims Gateway:Events.
     private static void ThrowIfRemovedEventBusKeys(IConfiguration configuration)
     {
-        var found = new List<string>();
+        var found = new List<string>(FindRemovedTenancyKeys(configuration));
         foreach (var (removedKey, message) in RemovedEventBusKeys)
         {
             if (configuration.AsEnumerable().Any(kv => string.Equals(kv.Key, removedKey, StringComparison.OrdinalIgnoreCase)))

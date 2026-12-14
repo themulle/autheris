@@ -24,13 +24,9 @@ using Xunit;
 [Trait("Category", "Security")]
 public class SecurityReviewG3EndpointAuthzTests
 {
-    private static DefaultHttpContext Ctx(string? tenant, string[] roles, IContainerOwnership? repo = null)
+    private static DefaultHttpContext Ctx(string[] roles, IContainerOwnership? repo = null)
     {
         var claims = roles.Select(r => new Claim(ClaimTypes.Role, r)).ToList();
-        if (!string.IsNullOrEmpty(tenant))
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-        }
         claims.Add(new Claim(ClaimTypes.PrimarySid, "S-1-5-21-OWNER"));
         var services = new ServiceCollection();
         if (repo != null) services.AddSingleton(repo);
@@ -42,29 +38,20 @@ public class SecurityReviewG3EndpointAuthzTests
     }
 
     [Fact]
-    public void A1_PlatformAdmin_IsTenantScopedNotCdcClusterAdmin()
-    {
-        var user = Ctx("tenant-a", ["TenantAdmin"]).User;
-        StreamingCdcEndpoints.IsCdcClusterAdmin(user).ShouldBeFalse();
-        StreamingCdcEndpoints.IsAuthorizedCdcIngestion(user).ShouldBeTrue();
-        StreamingCdcEndpoints.IsAuthorizedCdcIngestion(Ctx("tenant-a", ["PlatformAdmin"]).User).ShouldBeFalse();
-        StreamingCdcEndpoints.IsCdcClusterAdmin(Ctx("tenant-a", ["ClusterAdmin"]).User).ShouldBeTrue();
-    }
-
-    [Fact]
     public void Gateway_NameListRoleCheck_IsExactNotHierarchical()
     {
-        var consumer = Ctx("t", ["Consumer"]).User;
+        var consumer = Ctx(["Consumer"]).User;
         GatewayPolicies.HasAnyRole(consumer, GatewayPolicies.SchemaPublisherRoles).ShouldBeFalse();
         GatewayPolicies.HasAnyRole(consumer, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
 
-        GatewayPolicies.HasAnyRole(Ctx("t", ["SchemaPublisher"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
-        GatewayPolicies.HasAnyRole(Ctx("t", ["GovernanceAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
+        GatewayPolicies.HasAnyRole(Ctx(["SchemaPublisher"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
+        GatewayPolicies.HasAnyRole(Ctx(["GovernanceAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
 
-        GatewayPolicies.HasAnyRole(Ctx("t", ["TenantAdmin"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
-        GatewayPolicies.HasAnyRole(Ctx("t", ["TenantAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
-        GatewayPolicies.HasAnyRole(Ctx("t", ["ClusterAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
-        GatewayPolicies.HasAnyRole(Ctx("t", ["SchemaPublisher"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
+        GatewayPolicies.HasAnyRole(Ctx(["GatewayAdmin"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
+        GatewayPolicies.HasAnyRole(Ctx(["GatewayAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
+        // ClusterAdmin and TenantAdmin are accepted aliases of GatewayAdmin.
+        GatewayPolicies.HasAnyRole(Ctx(["ClusterAdmin"]).User, GatewayPolicies.ItAdminRoles).ShouldBeTrue();
+        GatewayPolicies.HasAnyRole(Ctx(["SchemaPublisher"]).User, GatewayPolicies.SchemaPublisherRoles).ShouldBeTrue();
     }
 
     [Fact]
@@ -78,9 +65,9 @@ public class SecurityReviewG3EndpointAuthzTests
         json.ShouldNotContain("SELECT");
         json.ShouldNotContain("\"ds\"");
 
-        SqlEndpointRoutes.IsListAdmin(Ctx("t", ["Reader"]).User).ShouldBeFalse();
-        SqlEndpointRoutes.IsListAdmin(Ctx("t", ["GovernanceAdmin"]).User).ShouldBeFalse();
-        SqlEndpointRoutes.IsListAdmin(Ctx(null, ["GovernanceAdmin"]).User).ShouldBeFalse();
+        SqlEndpointRoutes.IsListAdmin(Ctx(["Reader"]).User).ShouldBeFalse();
+        SqlEndpointRoutes.IsListAdmin(Ctx(["GovernanceAdmin"]).User).ShouldBeFalse();
+        SqlEndpointRoutes.IsListAdmin(Ctx(["GovernanceAdmin"]).User).ShouldBeFalse();
     }
 
     private static async Task<System.Text.Json.JsonElement> SqlEndpointOpenApiAsync(DefaultHttpContext context, params SqlEndpointDefinition[] definitions)
@@ -109,11 +96,10 @@ public class SecurityReviewG3EndpointAuthzTests
 
     [Theory]
     [InlineData("Reader")]
-    [InlineData("TenantAdmin")]
     [InlineData("GovernanceAdmin")]
     public async Task SqlEndpointOpenApi_NonAdmin_SeesParametersButNoBaseTableColumns(string role)
     {
-        var spec = await SqlEndpointOpenApiAsync(Ctx("t", [role]), SalaryEndpoint());
+        var spec = await SqlEndpointOpenApiAsync(Ctx([role]), SalaryEndpoint());
         var raw = spec.GetRawText();
 
         raw.ShouldContain("country");
@@ -126,7 +112,7 @@ public class SecurityReviewG3EndpointAuthzTests
     [Fact]
     public async Task SqlEndpointOpenApi_ClusterAdmin_SeesResultColumns()
     {
-        var spec = await SqlEndpointOpenApiAsync(Ctx("t", ["ClusterAdmin"]), SalaryEndpoint());
+        var spec = await SqlEndpointOpenApiAsync(Ctx(["ClusterAdmin"]), SalaryEndpoint());
         var items = spec.GetProperty("paths").GetProperty("/api/v1/queries/salaries").GetProperty("get")
             .GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json")
             .GetProperty("schema").GetProperty("items");
@@ -140,7 +126,7 @@ public class SecurityReviewG3EndpointAuthzTests
     [InlineData("GET", "DELETE FROM hr.salaries WHERE country = @country", false)]
     public async Task SqlEndpointOpenApi_DocumentsTheMethodsTheRoutesServe(string method, string sql, bool servedByGet)
     {
-        var spec = await SqlEndpointOpenApiAsync(Ctx("t", ["Reader"]), SalaryEndpoint(method, sql));
+        var spec = await SqlEndpointOpenApiAsync(Ctx(["Reader"]), SalaryEndpoint(method, sql));
         var path = spec.GetProperty("paths").GetProperty("/api/v1/queries/salaries");
 
         path.TryGetProperty("get", out _).ShouldBe(servedByGet);
@@ -151,15 +137,15 @@ public class SecurityReviewG3EndpointAuthzTests
     }
 
     [Fact]
-    public void OpenApi_TenantScopedRolesAreNotAdmins()
+    public void OpenApi_NonGatewayAdminRolesAreNotAdmins()
     {
-        foreach (var r in new[] { "TenantAdmin", "SchemaPublisher", "Consumer", "SecurityAuditor", "GovernanceAdmin" })
+        foreach (var r in new[] { "SchemaPublisher", "Consumer", "SecurityAuditor", "GovernanceAdmin" })
         {
-            ODataEndpoints.IsOpenApiAdmin(Ctx("t", [r]).User).ShouldBeFalse(r);
+            ODataEndpoints.IsOpenApiAdmin(Ctx([r]).User).ShouldBeFalse(r);
         }
 
-        ODataEndpoints.IsOpenApiAdmin(Ctx("t", ["ClusterAdmin"]).User).ShouldBeTrue();
-        ODataEndpoints.IsOpenApiAdmin(Ctx(null, ["GovernanceAdmin"]).User).ShouldBeFalse();
+        ODataEndpoints.IsOpenApiAdmin(Ctx(["ClusterAdmin"]).User).ShouldBeTrue();
+        ODataEndpoints.IsOpenApiAdmin(Ctx(["GovernanceAdmin"]).User).ShouldBeFalse();
     }
 
     [Fact]

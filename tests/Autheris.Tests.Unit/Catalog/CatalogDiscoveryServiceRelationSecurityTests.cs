@@ -31,34 +31,30 @@ using Xunit;
 public sealed class CatalogDiscoveryServiceRelationSecurityTests
 {
     private const string HiddenTarget = "vault_secrets";
-
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-1185");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier Orders = new("crm", "dbo", "orders");
     private static readonly TableIdentifier Customers = new("crm", "dbo", "customers");
     private static readonly TableIdentifier Vault = new("crm", "dbo", HiddenTarget);
 
-    private static TableMetadata Table(TableIdentifier id, string owner, string description, params string[] columns) => new()
+    private static TableMetadata Table(TableIdentifier id, bool hidden, string description, params string[] columns) => new()
     {
         Identifier = id,
-        OwnerTenantId = owner,
-        Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "dbo", TableName = id.TableName, DisplayName = id.TableName, Description = description, IsActive = true },
+        Table = new Table { Id = Guid.NewGuid(), SourceName = "crm", SchemaName = "dbo", TableName = id.TableName, DisplayName = id.TableName, Description = description, IsActive = true, DiscoveryHidden = hidden },
         Columns = columns.Select(c => new TableColumn { Id = Guid.NewGuid(), ColumnName = c, DataType = "int", DisplayName = c }).ToList()
     };
 
     private static TableMetadata[] Catalog() =>
     [
-        Table(Orders, Tenant.Value, "Sales order headers", "id", "customer_id", "vault_id"),
-        Table(Customers, Tenant.Value, "Customer accounts", "id"),
-        Table(Vault, "tenant-b", "Other tenant vault", "id")
+        Table(Orders, hidden: false, "Sales order headers", "id", "customer_id", "vault_id"),
+        Table(Customers, hidden: false, "Customer accounts", "id"),
+        Table(Vault, hidden: true, "Hidden vault", "id")
     ];
 
     private static Consent Grant(TableMetadata table) => new()
     {
         TableId = table.Table.Id,
         TableIdentifier = table.Identifier,
-        TenantId = Tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
@@ -88,8 +84,8 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
             NullLogger<CatalogSearchEngine>.Instance,
             new AdjustableClassificationTimeProvider(FixedNow));
         await engine.RebuildIndexAsync(tables);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
-        var consents = new TestInMemoryConsentRepository(tables.Where(t => t.OwnerTenantId == Tenant.Value).Select(Grant).ToList());
+        var options = new GatewayOptions { };
+        var consents = new TestInMemoryConsentRepository(tables.Where(t => !t.Table.DiscoveryHidden).Select(Grant).ToList());
 
         DiscoveryService? discovery = null;
         if (discoveryPath)
@@ -127,7 +123,7 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
     private static async Task<(CatalogSearchHit Hit, string Json)> SearchOrdersAsync(bool discoveryPath)
     {
         var service = await CreateAsync(discoveryPath);
-        var context = new RequestContext(Tenant, UserSid, User: DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value));
+        var context = new RequestContext(UserSid, User: DiscoveryTestBuilder.User(UserSid.Value));
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("orders", Mode: CatalogSearchMode.KeywordBm25), context);
 

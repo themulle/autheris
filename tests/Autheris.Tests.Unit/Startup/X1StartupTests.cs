@@ -128,7 +128,6 @@ public sealed class X1StartupTests
 
     private static VirtualFilter Filter(string name, string sql) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Name = name,
         Source = "erp",
         Sql = sql
@@ -181,7 +180,7 @@ public sealed class X1StartupTests
         var tables = global::Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(Substitute.For<ITableMetadataRepository>());
         tables.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([Orders()]));
         var profiles = Substitute.For<IAccessProfileRepository>();
-        profiles.GetAllProfilesAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        profiles.GetAllProfilesAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<AccessProfile>>([]));
         var virtualFilters = Substitute.For<IVirtualFilterRepository>();
         virtualFilters.LoadSnapshotAsync(Arg.Any<CancellationToken>())
@@ -190,7 +189,7 @@ public sealed class X1StartupTests
                 [Filter("p_bad", $"from main.orders o where [o].[name] = '{SecretValue}'")],
                 [])));
         var log = new CapturingLogger<DeniedTablesStartupReporter>();
-        var reporter = new DeniedTablesStartupReporter(tables, profiles, virtualFilters, Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }), log);
+        var reporter = new DeniedTablesStartupReporter(tables, profiles, virtualFilters, Microsoft.Extensions.Options.Options.Create(new GatewayOptions { }), log);
 
         await reporter.StartAsync(CancellationToken.None);
         await reporter.ExecuteTask!;   // the listing runs in the background

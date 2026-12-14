@@ -94,9 +94,6 @@ public sealed class ForwardAuthOptions
     /// <summary>HTTP header carrying the comma-delimited gateway role names.</summary>
     public string RolesHeader { get; init; } = "X-Forwarded-Roles";
 
-    /// <summary>HTTP header carrying the asserted tenant identifier.</summary>
-    public string TenantHeader { get; init; } = "X-Forwarded-Tenant";
-
     /// <summary>Key Vault secret reference for the shared HMAC/secret authenticating the upstream proxy.</summary>
     public string? SharedSecretKeyVaultRef { get; init; }
 
@@ -116,9 +113,8 @@ public sealed class ForwardAuthOptions
     public List<string> TrustedNetworks { get; init; } = [];
 
     /// <summary>
-    /// Allowlist of roles accepted from the (proxy-asserted) roles header. Matching uses the role name
-    /// after an optional "tenant:" prefix. Administrative roles (ClusterAdmin, TenantAdmin,
-    /// GovernanceAdmin, BreakGlassOperator) are never accepted from headers.
+    /// Allowlist of roles accepted from the (proxy-asserted) roles header. A prefixed value ("x:Role") grants nothing.
+    /// Administrative roles (GatewayAdmin and its aliases, GovernanceAdmin, BreakGlassOperator) are never accepted from headers.
     /// When not configured, GatewayUser and Consumer are accepted; a configured list replaces that
     /// default entirely. Nullable on purpose: the configuration binder appends to pre-filled lists, so a non-empty
     /// default could not be narrowed. An empty JSON array aborts the start (it would silently apply the default); a list containing only a
@@ -152,9 +148,9 @@ public sealed class ForwardAuthOptions
     private HashSet<string>? _allowedRoleSet;
     private byte[]? _sharedSecretDigest;
 
-    /// <summary>Configured, non-blank identity header names (user, email, groups, roles, tenant, user SID); computed once from options only.</summary>
+    /// <summary>Configured, non-blank identity header names (user, email, groups, roles, user SID); computed once from options only.</summary>
     public IReadOnlyList<string> IdentityHeaderNames => _identityHeaderNames ??=
-        [.. new[] { UserHeader, EmailHeader, GroupsHeader, RolesHeader, TenantHeader, UserSidHeader }.Where(h => !string.IsNullOrWhiteSpace(h))!];
+        [.. new[] { UserHeader, EmailHeader, GroupsHeader, RolesHeader, UserSidHeader }.Where(h => !string.IsNullOrWhiteSpace(h))!];
 
     /// <summary>The effective allowed roles as a case-insensitive set, built once.</summary>
     public IReadOnlySet<string> AllowedRoleSet => _allowedRoleSet ??= new HashSet<string>(GetEffectiveAllowedRoles(), StringComparer.OrdinalIgnoreCase);
@@ -164,14 +160,6 @@ public sealed class ForwardAuthOptions
         ? null
         : _sharedSecretDigest ??= System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(SharedSecret));
 
-    /// <summary>
-    /// SEC H-1: When true, the proxy-asserted tenant header (X-Forwarded-Tenant) is honored, provided it is in AllowedTenantIds.
-    /// When false (default), the tenant header is ignored and the principal falls back to Gateway:Tenancy:DefaultTenantId.
-    /// </summary>
-    public bool TrustUpstreamTenant { get; init; } = false;
-
-    /// <summary>SEC H-1: Allowlist of tenant IDs accepted from the tenant header when TrustUpstreamTenant is true. Must not be empty when TrustUpstreamTenant is true.</summary>
-    public List<string> AllowedTenantIds { get; init; } = [];
 }
 
 public sealed class BasicAuthOptions
@@ -266,7 +254,6 @@ public sealed class BasicAuthUserConfig
     public string Username { get; init; } = string.Empty;
     public string Password { get; init; } = string.Empty;
     public string? Sid { get; init; }
-    public string? TenantId { get; init; }
     public List<string> Roles { get; init; } = [];
     public List<string> GroupSids { get; init; } = [];
 }

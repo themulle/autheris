@@ -65,7 +65,7 @@ public sealed class ExactTruncationTests
         command.ExecuteReaderAsync(Arg.Any<CommandBehavior>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<DbDataReader>(Rows(rowsInDatabase)));
 
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(sql), WebSqlTwoPartNameDataSourceTests.CreateUser(), new TenantId(WebSqlTwoPartNameDataSourceTests.Tenant));
+            new GovernedSqlQueryRequest(sql), WebSqlTwoPartNameDataSourceTests.CreateUser());
 
         command.CommandText.ShouldContain(executedLimit);   // PostgreSQL emits the enforced limit inline (structural, not a user value)
         result.RowCount.ShouldBe(returned);

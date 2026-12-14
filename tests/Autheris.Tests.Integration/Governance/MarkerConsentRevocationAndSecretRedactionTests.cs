@@ -37,7 +37,6 @@ public sealed class MarkerConsentRevocationAndSecretRedactionTests : IDisposable
         meta.ShouldNotBeNull();
         return await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = SeededTable,
             ConsentRequestId = consentRequestId,

@@ -70,7 +70,6 @@ public sealed record CrossSourceRelationRequest(
     TableRelation Relation,
     IReadOnlyList<IReadOnlyDictionary<string, object?>> ParentRows,
     ClaimsPrincipal User,
-    TenantId TenantId,
     IReadOnlyList<string>? SelectColumns = null,
     IReadOnlyList<string>? SortByTargetColumns = null,
     int? PerParentLimit = null,
@@ -91,12 +90,11 @@ public sealed record CrossSourceRelationResult(
 
 /// <summary>
 /// VF-02: one governed key read of a cross-source relation. Every column name is checked against <see cref="Target"/> by the reader;
-/// <see cref="Tenant"/> and <see cref="UserSid"/> initialize the database session and the tenant predicate of a tenanted target.
+/// <see cref="UserSid"/> initializes the database session.
 /// </summary>
 public sealed record CrossSourceKeyReadRequest(
     TableMetadata Target,
     IReadOnlyList<string> JoinKeyColumns,
     IReadOnlyList<string> ProjectedColumns,
     IReadOnlyList<CompositeKey> Keys,
-    TenantId Tenant,
     string? UserSid);

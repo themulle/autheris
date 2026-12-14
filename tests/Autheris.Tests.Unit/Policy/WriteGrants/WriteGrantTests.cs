@@ -29,7 +29,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -42,7 +41,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WriteGrantTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-401");
     private static readonly TableIdentifier OrdersId = new("default", "public", "orders");
 
@@ -59,8 +57,7 @@ public sealed class WriteGrantTests
             new GovernedSqlQueryRequest(
                 "INSERT INTO orders (id, tenant_id, region, status, amount) VALUES (10, 'tenant-a', 'EU', 'OPEN', 50)",
                 Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         h.Connections.ExecutedCommands.Count.ShouldBe(1);
         h.Connections.CommittedTransactions.ShouldBe(1);
@@ -76,7 +73,7 @@ public sealed class WriteGrantTests
         ]);
         var h = CreateHarness(consents: [writeOnly]);
         var user = CreateUser();
-        var secContext = SecurityPrincipalContext.FromPrincipal(user, Tenant, clientIp: IPAddress.Loopback);
+        var secContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: IPAddress.Loopback);
 
         var readDecision = await h.Pdp.DecideAsync(
             new AccessRequest(secContext, h.Metadata, AccessOperation.Read, AccessTransport.WebSql),
@@ -87,13 +84,12 @@ public sealed class WriteGrantTests
         resolved.IsAllowed.ShouldBeFalse();
 
         CatalogVisibility.ComputeAccessStatus(OrdersId, [writeOnly]).ShouldBe("NONE");
-        CatalogVisibility.FilterForSubject([h.Metadata], [writeOnly], Tenant).ShouldBeEmpty();
+        CatalogVisibility.FilterForSubject([h.Metadata], [writeOnly]).ShouldBeEmpty();
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT id FROM orders", Transport: SqlTransports.WebSql),
-                user,
-                Tenant));
+                user));
     }
 
     [Fact]
@@ -114,14 +110,11 @@ public sealed class WriteGrantTests
 
         await h.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 999 WHERE id > 0", Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         var (sql, parameters) = h.Connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"region\"");
-        sql.ShouldContain("\"tenant_id\"");
         parameters.Values.ShouldContain("EU");
-        parameters.Values.ShouldContain("tenant-a");
     }
 
     [Fact]
@@ -136,13 +129,11 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT id FROM orders", Transport: SqlTransports.WebSql),
-                user,
-                Tenant));
+                user));
 
         await h.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 888 WHERE id > 0", Transport: SqlTransports.WebSql),
-            user,
-            Tenant);
+            user);
 
         var (sql, parameters) = h.Connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"region\"");
@@ -164,8 +155,7 @@ public sealed class WriteGrantTests
             new GovernedSqlQueryRequest(
                 "INSERT INTO orders (id, tenant_id, region, status, amount) VALUES (20, 'tenant-a', 'EU', 'OPEN', 50)",
                 Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
         var (insertSql, _) = h.Connections.ExecutedCommands[0];
         insertSql.ShouldContain("SELECT");
         insertSql.ShouldContain("WHERE");
@@ -176,13 +166,12 @@ public sealed class WriteGrantTests
                 new GovernedSqlQueryRequest(
                     "INSERT INTO orders (id, tenant_id, region, status, amount) VALUES (21, 'tenant-a', 'US', 'OPEN', 50)",
                     Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
         h.Connections.CommittedTransactions.ShouldBe(1);
     }
 
     [Fact]
-    public async Task Update_AllRows_keeps_tenant_and_mandatory_filters()
+    public async Task Update_AllRows_keeps_mandatory_filters()
     {
         var readConsent = CreateConsent(
             columnRules:
@@ -199,14 +188,11 @@ public sealed class WriteGrantTests
 
         await h.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 777 WHERE id > 0", Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         var (sql, parameters) = h.Connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldNotContain("\"region\"");
-        sql.ShouldContain("\"tenant_id\"");
         sql.ShouldContain("\"status\"");
-        parameters.Values.ShouldContain("tenant-a");
         parameters.Values.ShouldContain("OPEN");
         parameters.Values.ShouldNotContain("EU");
     }
@@ -222,15 +208,13 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             hDefault.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("DELETE FROM orders WHERE id = 1", Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
         hDefault.Connections.ExecutedCommands.ShouldBeEmpty();
 
         var hEnabled = CreateHarness(consents: [deleteConsent], allowDeleteGrants: true);
         await hEnabled.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("DELETE FROM orders WHERE id = 1", Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
         hEnabled.Connections.ExecutedCommands.Count.ShouldBe(1);
     }
 
@@ -248,15 +232,13 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<Exception>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("INSERT INTO orders (id, tenant_id, secret_note) VALUES (30, 'tenant-a', 'x')", Transport: SqlTransports.WebSql),
-                user,
-                Tenant));
+                user));
         h.Connections.ExecutedCommands.ShouldBeEmpty();
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("UPDATE orders SET id = 99 WHERE id = 1", Transport: SqlTransports.WebSql),
-                user,
-                Tenant));
+                user));
     }
 
     [Fact]
@@ -273,8 +255,7 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<DmlAffectedRowsLimitException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("UPDATE orders SET amount = 555 WHERE id > 0", Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
         h.Connections.CommittedTransactions.ShouldBe(0);
     }
 
@@ -290,8 +271,7 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<WebSqlPolicyException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("INSERT INTO orders (id, tenant_id, region, status, amount) VALUES (50, 'tenant-a', 'EU', 'OPEN', 50)", Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
     }
 
     [Fact]
@@ -307,8 +287,7 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
     }
 
     [Fact]
@@ -319,8 +298,7 @@ public sealed class WriteGrantTests
         await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             h.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
     }
 
     private static Consent CreateConsent(
@@ -333,7 +311,6 @@ public sealed class WriteGrantTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = OrdersId,
-            TenantId = Tenant,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
             Effect = ConsentEffect.Allow,
@@ -350,7 +327,6 @@ public sealed class WriteGrantTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, UserSid.Value),
-            new("tenant_id", Tenant.Value),
             new("scp", "Sql.Write"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
@@ -471,7 +447,7 @@ public sealed class WriteGrantTests
             return ValueTask.FromResult(outcome);
         }
 
-        public ValueTask<bool> HasActiveProfilesAsync(TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(true);
+        public ValueTask<bool> HasActiveProfilesAsync(CancellationToken ct = default) => ValueTask.FromResult(true);
     }
 
     private sealed class FakeMetadataRepo(TableMetadata table) : ITableMetadataRepository
@@ -489,15 +465,15 @@ public sealed class WriteGrantTests
         public List<AuditLogEntry> Entries { get; } = [];
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private sealed class FakeConsentRepo(params Consent[] consents) : IConsentRepository
     {
         public bool ShouldThrow { get; set; }
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             if (ShouldThrow)
             {
@@ -506,11 +482,11 @@ public sealed class WriteGrantTests
 
             var set = subjects.ToHashSet();
             IReadOnlyList<Consent> hits = consents
-                .Where(c => c.TableIdentifier.Equals(table) && (tenantId == null || c.TenantId == tenantId.Value) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value))
+                .Where(c => c.TableIdentifier.Equals(table) && (true) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value))
                 .ToList();
             return Task.FromResult(hits);
         }
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);

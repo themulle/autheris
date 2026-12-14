@@ -90,7 +90,7 @@ AI agents connected via the official Model Context Protocol server can invoke `s
 }
 ```
 
-A semantic model is also found by its metrics: the name, label, short label, synonyms, group path and description of each metric of the model (ratio and derived metrics included) are part of its search document, weighted like column names and column descriptions. A hit on a semantic model lists the matched metrics in `matched_metrics` (REST: `matchedMetrics`), at most five, those matching the most query terms. The metric texts are read from the tenant's semantic catalog when the index is built and are never stored in the catalog; a hit appears only for a model the caller may discover.
+A semantic model is also found by its metrics: the name, label, short label, synonyms, group path and description of each metric of the model (ratio and derived metrics included) are part of its search document, weighted like column names and column descriptions. A hit on a semantic model lists the matched metrics in `matched_metrics` (REST: `matchedMetrics`), at most five, those matching the most query terms. The metric texts are read from the semantic catalog when the index is built and are never stored in the catalog; a hit appears only for a model the caller may discover.
 
 `table` and `target_table` are the `domain.schema.table` dataset ids of the `search_catalog` listing; they can be passed to `describe_dataset` unchanged. `join_relations` (with `target_table`, `direction` `OUTGOING`/`INCOMING` and `join_condition`) and `recommended_next_step` are returned only with `includeJoins: true`.
 

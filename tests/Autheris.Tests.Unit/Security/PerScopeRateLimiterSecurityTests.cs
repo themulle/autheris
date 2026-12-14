@@ -31,7 +31,6 @@ public sealed class PerScopeRateLimiterSecurityTests
 
     private static ClaimsPrincipal CreatePrincipal(
         string userSid = "user-123",
-        string tenantId = "tenant-abc",
         string? clientId = "client-xyz",
         string? scopes = null,
         string? roles = null,
@@ -39,8 +38,7 @@ public sealed class PerScopeRateLimiterSecurityTests
     {
         var claims = new List<Claim>
         {
-            new("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", userSid),
-            new("http://schemas.microsoft.com/identity/claims/tenantid", tenantId)
+            new("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", userSid)
         };
 
         if (!string.IsNullOrWhiteSpace(clientId))
@@ -95,7 +93,6 @@ public sealed class PerScopeRateLimiterSecurityTests
         // Regular user presents elevated scope Admin.Elevated
         var unprivilegedCaller = CreatePrincipal(
             userSid: "usr-42",
-            tenantId: "tenant-1",
             roles: "RegularUser",
             scopes: "Admin.Elevated");
 
@@ -108,7 +105,6 @@ public sealed class PerScopeRateLimiterSecurityTests
         // Legitimate Admin user presenting the same scope elevates up to their Enterprise ceiling
         var adminCaller = CreatePrincipal(
             userSid: "usr-admin",
-            tenantId: "tenant-1",
             roles: "AdminUser",
             scopes: "Admin.Elevated");
 
@@ -175,19 +171,19 @@ public sealed class PerScopeRateLimiterSecurityTests
         var resolver = CreateResolver(tierOptions);
 
         // Case A: Token with no scopes at all
-        var noScopePrincipal = CreatePrincipal(userSid: "usr-noscope", tenantId: "tenant-x", clientId: "app-1", scopes: null);
+        var noScopePrincipal = CreatePrincipal(userSid: "usr-noscope", clientId: "app-1", scopes: null);
         var ctxNoScope = await resolver.ResolveAsync(noScopePrincipal, apiKey: null, clientIp: null);
 
         ctxNoScope.Tier.ShouldBe(ClientTier.Standard);
-        ctxNoScope.SubjectId.ShouldBe("user:tenant-x:usr-noscope:app-1");
+        ctxNoScope.SubjectId.ShouldBe("user:usr-noscope:app-1");
         ctxNoScope.ResolvedScope.ShouldBeNull();
 
         // Case B: Token with unmapped scopes
-        var unmappedPrincipal = CreatePrincipal(userSid: "usr-unmapped", tenantId: "tenant-x", clientId: "app-1", scopes: "Unknown.Scope Another.Scope");
+        var unmappedPrincipal = CreatePrincipal(userSid: "usr-unmapped", clientId: "app-1", scopes: "Unknown.Scope Another.Scope");
         var ctxUnmapped = await resolver.ResolveAsync(unmappedPrincipal, apiKey: null, clientIp: null);
 
         ctxUnmapped.Tier.ShouldBe(ClientTier.Standard);
-        ctxUnmapped.SubjectId.ShouldBe("user:tenant-x:usr-unmapped:app-1:default");
+        ctxUnmapped.SubjectId.ShouldBe("user:usr-unmapped:app-1:default");
         ctxUnmapped.ResolvedScope.ShouldBe("default");
 
         // Case C: Unrecognized tier string fails closed to Standard

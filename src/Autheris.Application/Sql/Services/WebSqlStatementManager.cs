@@ -38,7 +38,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
     private readonly int _maxTotalSessions;
     private readonly ConcurrentDictionary<string, StatementSession> _sessions = new(StringComparer.Ordinal);
     private readonly object _capacityLock = new();
-    private readonly Dictionary<(TenantId Tenant, string UserSid), int> _inFlightUserReservations = new();
+    private readonly Dictionary<string, int> _inFlightUserReservations = new();
     private int _inFlightGlobalReservations;
     private readonly Timer? _cleanupTimer;
     private long _statementCounter;
@@ -96,7 +96,6 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         Sid owner,
-        TenantId tenantId,
         TimeSpan waitTimeout,
         DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
         CancellationToken ct = default)
@@ -109,7 +108,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         }
 
         string userSid = owner.Value;
-        var reservationKey = (tenantId, userSid);
+        var reservationKey = userSid;
         ReserveCapacity(reservationKey);
         bool committed = false;
         CancellationTokenSource? sessionCts = null;
@@ -176,7 +175,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 try
                 {
                     sessionToken.ThrowIfCancellationRequested();
-                    return await ExecuteSessionAsync(scope, request, user, tenantId, ingress, sources, sessionToken).ConfigureAwait(false);
+                    return await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -184,7 +183,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 }
             }, CancellationToken.None);
 
-            var session = new StatementSession(statementId, tenantId, userSid, DateTimeOffset.UtcNow, sw, sessionCts, executionTask, ingress, sources);
+            var session = new StatementSession(statementId, userSid, DateTimeOffset.UtcNow, sw, sessionCts, executionTask, ingress, sources);
             CommitSession(reservationKey, session);
             committed = true;
 
@@ -209,7 +208,6 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         string statementId,
         ClaimsPrincipal user,
         Sid owner,
-        TenantId tenantId,
         TimeSpan waitTimeout,
         DataSourceTransportFlags ingress = DataSourceTransportFlags.None,
         CancellationToken ct = default)
@@ -226,18 +224,18 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             throw new KeyNotFoundException($"Statement '{statementId}' was not found or has expired.");
         }
 
-        ValidateSessionOwnership(session, owner, tenantId);
+        ValidateSessionOwnership(session, owner);
 
         // Issue #447: the statement is only served over the ingress that created it, and every page is
         // re-checked against the live source configuration. A denial returns a FAILED status without data.
-        if (await RecheckTransportAsync(session, owner, tenantId, ingress, ct).ConfigureAwait(false) is { } denied)
+        if (await RecheckTransportAsync(session, owner, ingress, ct).ConfigureAwait(false) is { } denied)
         {
             return denied;
         }
 
         var status = await WaitForSessionAsync(session, waitTimeout, ct).ConfigureAwait(false);
         if (status.State == "FINISHED" &&
-            await RecheckTransportAsync(session, owner, tenantId, ingress, ct).ConfigureAwait(false) is { } deniedAfterWait)
+            await RecheckTransportAsync(session, owner, ingress, ct).ConfigureAwait(false) is { } deniedAfterWait)
         {
             return deniedAfterWait;
         }
@@ -246,7 +244,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
     }
 
     private async Task<StatementExecutionStatus?> RecheckTransportAsync(
-        StatementSession session, Sid owner, TenantId tenantId, DataSourceTransportFlags ingress, CancellationToken ct)
+        StatementSession session, Sid owner, DataSourceTransportFlags ingress, CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var provider = scope.ServiceProvider;
@@ -258,11 +256,10 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 provider.GetService<IIngressTransportContext>()?.Set(ingress);
             }
 
-            // The audit context of this fresh scope carries the fetching caller, so the denial event names the right actor and tenant.
+            // The audit context of this fresh scope carries the fetching caller, so the denial event names the right actor.
             if (provider.GetService<Autheris.Domain.Audit.AuditContext>() is { } auditContext)
             {
                 auditContext.ActorSid = owner;
-                auditContext.TenantId = tenantId;
             }
 
             if (session.Ingress != ingress)
@@ -298,7 +295,6 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         string statementId,
         ClaimsPrincipal user,
         Sid owner,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(statementId);
@@ -313,7 +309,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             return Task.FromResult(false);
         }
 
-        ValidateSessionOwnership(session, owner, tenantId);
+        ValidateSessionOwnership(session, owner);
         session.IsCancelled = true;
         try { session.Cts.Cancel(); } catch (ObjectDisposedException) { }
         return Task.FromResult(true);
@@ -397,7 +393,6 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         IServiceScope scope,
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         DataSourceTransportFlags ingress,
         SourceHolder sources,
         CancellationToken sessionToken)
@@ -428,7 +423,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 decisionPoint,
                 Autheris.Application.Governance.Grants.IndividualGrantLimitsResolution.GetIndividualGrantLimits(scope.ServiceProvider));
             metadataResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-                request.Sql, user, tenantId, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
+                request.Sql, user, metadataRepo, consentRepo, _gatewayOptions, consentResolver, visibility, metadataRowLimit,
                 scope.ServiceProvider.GetService<Autheris.Application.Sql.TimeZones.ITimeZoneConversionState>(), sessionToken).ConfigureAwait(false);
         }
         if (metadataResult != null)
@@ -451,7 +446,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         var sqlService = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
         try
         {
-            var result = await sqlService.ExecuteQueryBufferedAsync(request, user, tenantId, sessionToken).ConfigureAwait(false);
+            var result = await sqlService.ExecuteQueryBufferedAsync(request, user, sessionToken).ConfigureAwait(false);
             var budget = request.ResultByteBudget ?? ResultByteBudget.BufferedDefault;
             budget.EnsureWithinBudget(result);
             return PrepareStatementResult(result);
@@ -595,15 +590,15 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         return result;
     }
 
-    private static void ValidateSessionOwnership(StatementSession session, Sid owner, TenantId tenantId)
+    private static void ValidateSessionOwnership(StatementSession session, Sid owner)
     {
-        if (!session.TenantId.Equals(tenantId) || !string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
+        if (!string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
         {
-            throw new SecurityException("Statement does not belong to the calling user or tenant.");
+            throw new SecurityException("Statement does not belong to the calling user.");
         }
     }
 
-    private void ReserveCapacity((TenantId Tenant, string UserSid) key)
+    private void ReserveCapacity(string key)
     {
         lock (_capacityLock)
         {
@@ -617,7 +612,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
             foreach (var s in _sessions.Values)
             {
-                if (s.UserSid == key.UserSid && s.TenantId == key.Tenant)
+                if (s.UserSid == key)
                 {
                     totalUserSessions++;
                     if (!s.ExecutionTask.IsCompleted) activeUserCount++;
@@ -628,7 +623,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             if (activeUserCount >= _maxSessionsPerUser)
             {
                 throw new Autheris.Domain.Exceptions.GatewayThrottledException(
-                    $"User '{key.UserSid}' has reached the limit of {_maxSessionsPerUser} concurrent active statements. Wait for existing statements to complete.",
+                    $"User '{key}' has reached the limit of {_maxSessionsPerUser} concurrent active statements. Wait for existing statements to complete.",
                     retryAfterSeconds: 5);
             }
 
@@ -672,12 +667,12 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         }
     }
 
-    private void ReleaseReservation((TenantId Tenant, string UserSid) key)
+    private void ReleaseReservation(string key)
     {
         lock (_capacityLock) { ReleaseReservationCore(key); }
     }
 
-    private void ReleaseReservationCore((TenantId Tenant, string UserSid) key)
+    private void ReleaseReservationCore(string key)
     {
         if (_inFlightUserReservations.TryGetValue(key, out int count))
         {
@@ -687,7 +682,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         if (_inFlightGlobalReservations > 0) _inFlightGlobalReservations--;
     }
 
-    private void CommitSession((TenantId Tenant, string UserSid) key, StatementSession session)
+    private void CommitSession(string key, StatementSession session)
     {
         lock (_capacityLock)
         {
@@ -764,7 +759,6 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
     private sealed class StatementSession(
         string statementId,
-        TenantId tenantId,
         string userSid,
         DateTimeOffset createdAt,
         Stopwatch stopwatch,
@@ -775,7 +769,6 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
     {
         public SourceHolder Sources { get; } = sources;
         public string StatementId { get; } = statementId;
-        public TenantId TenantId { get; } = tenantId;
         public string UserSid { get; } = userSid;
         public DateTimeOffset CreatedAt { get; } = createdAt;
         public Stopwatch Stopwatch { get; } = stopwatch;

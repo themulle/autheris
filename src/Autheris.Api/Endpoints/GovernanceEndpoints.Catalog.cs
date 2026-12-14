@@ -20,14 +20,11 @@ public static partial class GovernanceEndpoints
 {
     internal static async Task<IResult> IngestOpenApiAsync(HttpContext context, IOpenApiIngestionUseCase ingestionUseCase)
     {
-        // Role first: an unprivileged caller gets 403 before any tenant resolution (a malformed tenant claim throws) or body read.
+        // Role first: an unprivileged caller gets 403 before the body is read.
         if (!ingestionUseCase.HasPublishRole(context.User))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
-
-        var callerTenant = EndpointSecurity.GetRequestTenant(context);
-        var isClusterAdmin = EndpointSecurity.IsCanonicalClusterAdmin(context.User);
 
         string? domain = context.Request.Query.TryGetValue("domain", out var dVal) && !string.IsNullOrWhiteSpace(dVal)
             ? dVal.ToString()
@@ -38,7 +35,7 @@ public static partial class GovernanceEndpoints
             : null;
 
         // Reject before the body is read; IngestAsync re-checks the same authorization.
-        if (!ingestionUseCase.IsAuthorized(context.User, callerTenant, isClusterAdmin, domain))
+        if (!ingestionUseCase.IsAuthorized(context.User, domain))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
@@ -55,7 +52,7 @@ public static partial class GovernanceEndpoints
         }
 
         var outcome = await ingestionUseCase.IngestAsync(
-            context.User, callerTenant, isClusterAdmin, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
+            context.User, domain, baseUrl, json, context.TraceIdentifier, context.RequestAborted);
         return outcome.Kind switch
         {
             OpenApiIngestionOutcomeKind.Forbidden => ApiProblems.Forbidden(httpContext: context),
@@ -85,7 +82,7 @@ public static partial class GovernanceEndpoints
         CancellationToken ct)
     {
         var isGovernance = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
-        var isIt = GatewayPolicies.HasRequestRole(context, GatewayRole.TenantAdmin);
+        var isIt = GatewayPolicies.HasRequestRole(context, GatewayRole.GatewayAdmin);
         if (!isGovernance && !isIt)
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "You do not have permission to apply declarative consent manifests.", context);
@@ -179,7 +176,7 @@ public static partial class GovernanceEndpoints
         }
     }
 
-    /// <summary>Amendment 6: a manifest proposal with its diff per grant (IT administration or Data Governance of the tenant).</summary>
+    /// <summary>Amendment 6: a manifest proposal with its diff per grant (IT administration or Data Governance).</summary>
     internal static async Task<IResult> GetManifestProposalAsync(HttpContext context, Guid id, [Microsoft.AspNetCore.Mvc.FromServices] ManifestProposalService proposals, CancellationToken ct)
     {
         try

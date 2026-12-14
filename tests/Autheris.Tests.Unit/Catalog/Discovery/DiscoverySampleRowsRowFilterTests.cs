@@ -41,7 +41,7 @@ public sealed class DiscoverySampleRowsRowFilterTests
     public async Task Row_restricted_caller_gets_no_uploaded_samples_on_rest_and_graphql(string kind)
     {
         var (service, _, audit, table) = CreateChannels(req => Restrict(Allowed(req.Object.Identifier), kind), ArtifactProvenance.Upload);
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var rest = await service.GetSamplesAsync(user, table.Identifier.ToString(), surface: DiscoverySurface.Rest);
         rest.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
@@ -64,7 +64,7 @@ public sealed class DiscoverySampleRowsRowFilterTests
     {
         var (service, _, _, table) = CreateChannels(req => Restrict(Allowed(req.Object.Identifier), kind), ArtifactProvenance.Upload);
 
-        var res = await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER", "tenant-a"), table.Identifier.ToString());
+        var res = await service.GetSamplesAsync(DiscoveryTestBuilder.User("S-USER"), table.Identifier.ToString());
 
         res.Payload!.Available.ShouldBeFalse();
         JsonSerializer.Serialize(res.Payload).ShouldNotContain(Canary, Case.Sensitive);
@@ -76,7 +76,7 @@ public sealed class DiscoverySampleRowsRowFilterTests
         var (service, discovery, _, table) = CreateChannels(
             req => Allowed(req.Object.Identifier) with { CombinedRowFilterSql = "region = 'EU'" },
             ArtifactProvenance.Import);
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
         res.Payload!.Available.ShouldBeFalse();
@@ -91,7 +91,7 @@ public sealed class DiscoverySampleRowsRowFilterTests
     public async Task Row_restricted_caller_gets_no_row_count_or_size_on_rest_and_graphql(string kind)
     {
         var (_, discovery, _, table) = CreateChannels(req => Restrict(Allowed(req.Object.Identifier), kind), ArtifactProvenance.Upload);
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var rest = await discovery.GetAsync(table.Identifier, DiscoveryTestBuilder.Caller(user));
         rest.ShouldNotBeNull();
@@ -114,7 +114,7 @@ public sealed class DiscoverySampleRowsRowFilterTests
     public async Task Unrestricted_caller_keeps_samples_and_row_count()
     {
         var (service, discovery, audit, table) = CreateChannels(req => Allowed(req.Object.Identifier), ArtifactProvenance.Upload);
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         var res = await service.GetSamplesAsync(user, table.Identifier.ToString());
         res.Payload!.Available.ShouldBeTrue();
@@ -174,13 +174,12 @@ public sealed class DiscoverySampleRowsRowFilterTests
     {
         var tables = new FakeDiscoveryTableRepository();
         var table = DiscoveryTestBuilder.MakeTable(
-            "sales", "orders", ownerTenantId: "tenant-a", columns: [("id", false, false), ("note", false, false)]);
+            "sales", "orders", columns: [("id", false, false), ("note", false, false)]);
         tables.Tables.Add(table);
 
         var store = new FakeDiscoveryArtifactStore();
         store.ScopedArtifacts[(table.Table.Id, provenance)] = new DiscoveryArtifacts(
             table.Table.Id,
-            "tenant-a",
             SamplesJson: $$"""[{"id":1,"note":"{{Canary}}"},{"id":2,"note":"{{Canary}}_2"}]""",
             StatisticsJson: provenance == ArtifactProvenance.Import
                 ? null
@@ -202,7 +201,7 @@ public sealed class DiscoverySampleRowsRowFilterTests
             new FakeDiscoveryOwnershipRepository(),
             audit,
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings { MaxSampleRows = 5 } }),
             decisionPoint: pdp);
         var discovery = DiscoveryTestBuilder.CreateService(tables: tables, pdp: pdp, artifacts: store);

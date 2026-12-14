@@ -41,7 +41,7 @@ public sealed class PageEnvelopeSerializationTests
     public void Derived_Report_Keeps_Metadata_And_Drops_Legacy_Fields()
     {
         var report = new UsageReportResponse(
-            "users", "tenant-a", new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 2), UsageGroupBy.User, false, null, null, [], null);
+            "users", new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 2), UsageGroupBy.User, false, null, null, [], null);
 
         var json = JsonSerializer.SerializeToElement(report, Web);
         var names = json.EnumerateObject().Select(static p => p.Name).ToList();

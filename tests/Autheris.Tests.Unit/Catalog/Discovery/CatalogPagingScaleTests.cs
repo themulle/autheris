@@ -98,10 +98,10 @@ public sealed class CatalogPagingScaleTests
 
     private sealed class StubProcedureCatalog(IReadOnlyList<RegisteredProcedure> entries) : IProcedureCatalog
     {
-        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct)
             => Task.FromResult(entries);
 
-        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct)
             => Task.FromResult(entries.FirstOrDefault(e => string.Equals(e.Definition.Name, name, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -118,7 +118,7 @@ public sealed class CatalogPagingScaleTests
         for (var i = 0; i < count; i++)
         {
             var domain = $"d{i % domainBuckets:00}";
-            list.Add(DiscoveryTestBuilder.MakeTable(domain, $"t{i:0000}", ownerTenantId: "tenant-a"));
+            list.Add(DiscoveryTestBuilder.MakeTable(domain, $"t{i:0000}"));
         }
 
         return list;
@@ -138,7 +138,7 @@ public sealed class CatalogPagingScaleTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             procedureCatalog: procedureCatalog,
             logger: NullLogger<DiscoveryService>.Instance,
@@ -152,7 +152,7 @@ public sealed class CatalogPagingScaleTests
         var snapshot = CatalogSnapshot.Create(new CatalogVersion(1, 1), tables, []);
         var snapshots = new StubSnapshotProvider(snapshot);
         var service = CreateDiscoveryService(repo, snapshotProvider: snapshots);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var list = await service.ListAsync(new DiscoveryQuery(First: 25, After: 50), caller);
         var fetched = await service.GetAsync(tables[10].Identifier, caller);
@@ -178,7 +178,7 @@ public sealed class CatalogPagingScaleTests
         var tables = MakeTables(50);
         var repo = new CountingTableRepository(tables);
         var service = CreateDiscoveryService(repo);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var fetched = await service.GetAsync(tables[25].Identifier, caller);
 
@@ -194,7 +194,7 @@ public sealed class CatalogPagingScaleTests
         var tables = MakeTables(100, domainBuckets: 4);
         var repo = new CountingTableRepository(tables);
         var service = CreateDiscoveryService(repo);
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var list = await service.ListAsync(new DiscoveryQuery(Domain: "d01", First: 10), caller);
         var keyset = await service.ListKeysetAsync(new DiscoveryKeysetQuery(Domain: "d02", First: 10), caller);
@@ -244,7 +244,7 @@ public sealed class CatalogPagingScaleTests
             procedureCatalog: procCatalog,
             discoveryService: discovery);
 
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
 
         // Filter to domain d00 (200 tables, 0 matching procedures): should page cleanly and only decide 25 tables (4 ops each = 100).
         var domainPage = await mcp.ListDatasetsAsync(user, search: null, domain: "d00", offset: 150, limit: 25);
@@ -274,7 +274,7 @@ public sealed class CatalogPagingScaleTests
             new NoopExecutionService(),
             discoveryService: discovery);
 
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
         var overview = await mcp.ListDatasetsAsync(
             user,
             search: null,
@@ -308,7 +308,6 @@ public sealed class CatalogPagingScaleTests
             {
                 Id = Guid.NewGuid(),
                 GranteeSid = new Sid("S-USER"),
-                TenantId = new TenantId("tenant-a"),
                 TableIdentifier = t.Identifier,
                 Effect = ConsentEffect.Allow,
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1)
@@ -333,7 +332,7 @@ public sealed class CatalogPagingScaleTests
             new NoopExecutionService(),
             discoveryService: discovery);
 
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-USER");
         var page = await mcp.ListDatasetsAsync(user, search: null, domain: null, offset: 100, limit: 40);
 
         page.Total.ShouldBe(500);
@@ -354,12 +353,12 @@ public sealed class CatalogPagingScaleTests
         var catalogService = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             logger: NullLogger<CatalogDiscoveryService>.Instance,
             discoveryService: discovery);
 
-        var user = DiscoveryTestBuilder.User("S-USER", "tenant-a");
-        var ctx = new RequestContext(new TenantId("tenant-a"), new Sid("S-USER"), [], null, user);
+        var user = DiscoveryTestBuilder.User("S-USER");
+        var ctx = new RequestContext(new Sid("S-USER"), [], null, user);
 
         var allDatasets = await catalogService.ListDatasetsAsync(ctx);
         allDatasets.Count.ShouldBe(250);
@@ -371,7 +370,7 @@ public sealed class CatalogPagingScaleTests
         doc.RootElement.GetProperty("datasets").GetArrayLength().ShouldBe(250);
 
         var provider = new McpResourceProvider(catalogService, dispatcher);
-        var session = new McpSessionContext("s-1", "sp-1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-USER");
+        var session = new McpSessionContext("s-1", "sp-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-USER");
         var summary = await provider.ReadAsync("autheris://catalog/summary", session);
         summary.Text.ShouldContain("Total Datasets: 250 across 5 business domains.");
     }
@@ -389,7 +388,6 @@ public sealed class CatalogPagingScaleTests
         {
             Id = Guid.NewGuid(),
             TableId = Guid.Empty,
-            TenantId = new TenantId("tenant-a"),
             ObjectPattern = "d00.*.*",
             DataSource = "d00",
             WorkflowMode = ConsentWorkflowMode.Internal,
@@ -407,7 +405,7 @@ public sealed class CatalogPagingScaleTests
             ownership.AuthorizedApproversByTable[t.Identifier] = ["S-OWNER-1"];
         }
 
-        var options = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var options = Options.Create(new GatewayOptions { });
         var pdp = new AccessDecisionPoint(
             options,
             new ConsentResolutionService(logger: NullLogger<ConsentResolutionService>.Instance),
@@ -428,7 +426,7 @@ public sealed class CatalogPagingScaleTests
             logger: NullLogger<DiscoveryService>.Instance,
             snapshotProvider: snapshots);
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
         var page = await discovery.ListAsync(new DiscoveryQuery(First: 25, Access: DiscoveryAccessState.Granted), caller);
 
         page.TotalCount.ShouldBe(totalTables);

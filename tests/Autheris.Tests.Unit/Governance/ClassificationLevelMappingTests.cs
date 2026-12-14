@@ -26,7 +26,6 @@ namespace Autheris.Tests.Unit.Governance;
 [Trait("Category", "Security")]
 public sealed class ClassificationLevelMappingTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ProposerSid = new("S-1-5-21-100-200-300-11");
     private static readonly Sid ReviewerSid = new("S-1-5-21-100-200-300-22");
     private static readonly Sid ItSid = new("S-1-5-21-100-200-300-33");
@@ -37,8 +36,7 @@ public sealed class ClassificationLevelMappingTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value)
+            new(ClaimTypes.PrimarySid, sid.Value)
         };
         foreach (var role in roles)
         {
@@ -112,8 +110,7 @@ public sealed class ClassificationLevelMappingTests
                 new("email", "varchar", "L3_CONFIDENTIAL", 3, "EMAIL", "MASK", 0.95, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: ClassificationScopes.PiiCode)
             ],
             T0,
-            ProposedBySid: ProposerSid.Value,
-            TenantId: TenantA);
+            ProposedBySid: ProposerSid.Value);
 
         var request = new TableClassificationApprovalRequest(
             proposal.ProposalId,
@@ -126,7 +123,6 @@ public sealed class ClassificationLevelMappingTests
                 new("email", "OVERRIDE", "L1_PUBLIC", 1, "NONE", EffectiveProtectionClass: ProtectionClass.Public)
             ],
             Justification: "Requester trying to lower own proposal.",
-            TenantId: TenantA,
             Caller: PrincipalFor(ProposerSid, "GovernanceAdmin"));
 
         var result = await sm.TransitionAsync(proposal, request);
@@ -144,7 +140,6 @@ public sealed class ClassificationLevelMappingTests
         var meta = new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns =
             [
@@ -155,10 +150,10 @@ public sealed class ClassificationLevelMappingTests
 
         var domains = Substitute.For<IGovernanceDomainRepository>();
         var container = new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, IsValid: true);
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
-        domains.GetContainerForTableAsync(TenantA, tableId, Arg.Any<CancellationToken>()).Returns(container);
-        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "CRM", null, null, OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>()).Returns(container);
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((null, new Dictionary<string, ObjectProtection>()));
 
         var tables = new InMemoryTableMetadataRepository(meta);
@@ -171,7 +166,7 @@ public sealed class ClassificationLevelMappingTests
         var domainService = new GovernanceDomainService(domains, tables, consents, audit, caps, timeProvider: new FakeTimeProvider(T0), columnStore: columnStore);
 
         var columnService = new ColumnClassificationService(
-            domainService, tables, new TestInMemoryClassificationStore(TenantA.Value), columnStore, caps, new FakeTimeProvider(T0));
+            domainService, tables, new TestInMemoryClassificationStore(), columnStore, caps, new FakeTimeProvider(T0));
         var options = new GatewayOptions { Classification = new ClassificationOptions() };
         var sm = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(options),
@@ -192,8 +187,7 @@ public sealed class ClassificationLevelMappingTests
                 new("notes", "varchar", "L2_INTERNAL", 2, null, "NONE", 1.0, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Internal, ProposedMaskCategory: null)
             ],
             T0,
-            ProposedBySid: ProposerSid.Value,
-            TenantId: TenantA);
+            ProposedBySid: ProposerSid.Value);
 
         // IT admin must be refused classification approval.
         var byIt = await sm.TransitionAsync(
@@ -205,8 +199,7 @@ public sealed class ClassificationLevelMappingTests
                 "DATA_GOVERNANCE_REVIEWER",
                 "APPROVE",
                 [],
-                TenantId: TenantA,
-                Caller: PrincipalFor(ItSid, "TenantAdmin")));
+                Caller: PrincipalFor(ItSid, "GatewayAdmin")));
         byIt.Success.ShouldBeFalse();
         byIt.ErrorCode.ShouldBe("CLASSIFY_FORBIDDEN");
         columnStore.TableWrites.ShouldBeEmpty();
@@ -221,7 +214,6 @@ public sealed class ClassificationLevelMappingTests
                 "DATA_GOVERNANCE_REVIEWER",
                 "APPROVE",
                 [],
-                TenantId: TenantA,
                 Caller: PrincipalFor(ReviewerSid, "GovernanceAdmin")));
         byDg.Success.ShouldBeTrue(byDg.Message);
         var tableWrite = columnStore.TableWrites.ShouldHaveSingleItem();
@@ -243,16 +235,15 @@ public sealed class ClassificationLevelMappingTests
         var meta = new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = [new TableColumn { TableId = tableId, ColumnName = "notes", DataType = "varchar" }]
         };
         var domains = Substitute.For<IGovernanceDomainRepository>();
-        domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
-        domains.GetContainerForTableAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "CRM", null, null, OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, IsValid: true));
-        domains.GetProtectionAsync(TenantA, tableId, Arg.Any<CancellationToken>())
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), new Dictionary<string, ObjectProtection>()));
         var tables = new InMemoryTableMetadataRepository(meta);
         var consents = Autheris.Tests.Unit.Security.NullFake.Create<IConsentRepository>();
@@ -263,7 +254,7 @@ public sealed class ClassificationLevelMappingTests
         };
         var domainService = new GovernanceDomainService(domains, tables, consents, new InMemoryAuditWriter(), caps, timeProvider: new FakeTimeProvider(T0), columnStore: columnStore);
         var columnService = new ColumnClassificationService(
-            domainService, tables, new TestInMemoryClassificationStore(TenantA.Value), columnStore, caps, new FakeTimeProvider(T0));
+            domainService, tables, new TestInMemoryClassificationStore(), columnStore, caps, new FakeTimeProvider(T0));
         var sm = new ClassificationWorkflowStateMachine(
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Classification = new ClassificationOptions() }),
             NullLogger<ClassificationWorkflowStateMachine>.Instance,
@@ -279,14 +270,12 @@ public sealed class ClassificationLevelMappingTests
             "PENDING_OWNER_REVIEW",
             [new("notes", "varchar", "L2_INTERNAL", 2, null, "NONE", 1.0, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Internal, ProposedMaskCategory: null)],
             T0,
-            ProposedBySid: ProposerSid.Value,
-            TenantId: TenantA);
+            ProposedBySid: ProposerSid.Value);
 
         var result = await sm.TransitionAsync(
             proposal,
             new TableClassificationApprovalRequest(
-                proposal.ProposalId, table, ReviewerSid, "DATA_GOVERNANCE_REVIEWER", "APPROVE", [], TenantId: TenantA,
-                Caller: PrincipalFor(ReviewerSid, "GovernanceAdmin")));
+                proposal.ProposalId, table, ReviewerSid, "DATA_GOVERNANCE_REVIEWER", "APPROVE", [],                 Caller: PrincipalFor(ReviewerSid, "GovernanceAdmin")));
 
         result.Success.ShouldBeTrue(result.Message);
         var skipped = result.SkippedColumns.ShouldHaveSingleItem();

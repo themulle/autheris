@@ -358,7 +358,7 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
         long resumeOffset,
         string reason = "retention") =>
         new(
-            new CdcStreamEventRecord(id, resumeOffset - 1, 0, CdcStreamEventKind.Gap, null, CdcTenantScope.Unresolved, null, null,
+            new CdcStreamEventRecord(id, resumeOffset - 1, 0, CdcStreamEventKind.Gap, null,
                 new CdcProtectedBlob(string.Empty, []), DateTimeOffset.MinValue),
             null,
             new CdcControlPayload(reason, fromOffset, resumeOffset, null),

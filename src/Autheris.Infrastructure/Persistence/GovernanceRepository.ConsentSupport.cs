@@ -6,25 +6,13 @@ using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 public partial class GovernanceRepository
 {
-    public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) =>
-        DeleteConsentRequestCoreAsync(tenantId: null, requestId, ct);
-
-    public Task DeleteConsentRequestAsync(TenantId tenantId, Guid requestId, CancellationToken ct = default) =>
-        DeleteConsentRequestCoreAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests)), requestId, ct);
-
-    private async Task DeleteConsentRequestCoreAsync(TenantId? tenantId, Guid requestId, CancellationToken ct)
+    public async Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            var effectiveTenant = tenantId
-                ?? (await ConsentSqlCore.ReadConsentRequestAsync(conn, tx, ConsentSql.SelectConsentRequestByIdSql, requestId, loadSteps: false, ct).ConfigureAwait(false))?.TenantId;
-            if (effectiveTenant is { } validTenant)
-            {
-                await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, tx, validTenant, requestId, ct).ConfigureAwait(false);
-            }
-
+            await ConsentSqlCore.DeleteConsentRequestRowsAsync(conn, tx, requestId, ct).ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
         }
         catch
@@ -42,12 +30,12 @@ public partial class GovernanceRepository
 
     /// <summary>
     /// Owner check of the repository-level request decisions: <paramref name="approverSid"/> must be exactly the owner group of the domain
-    /// the table is explicitly assigned to in <paramref name="tenant"/>. Group membership is not expanded here and the Unassigned domain never
+    /// the table is explicitly assigned to. Group membership is not expanded here and the Unassigned domain never
     /// qualifies, so this is never broader than <c>IContainerOwnership</c> (fail closed).
     /// </summary>
-    private async Task<bool> IsContainerOwnerGroupInternalAsync(TenantId tenant, TableIdentifier table, Sid approverSid, CancellationToken ct)
+    private async Task<bool> IsContainerOwnerGroupInternalAsync(TableIdentifier table, Sid approverSid, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant) || string.IsNullOrWhiteSpace(approverSid.Value))
+        if (string.IsNullOrWhiteSpace(approverSid.Value))
         {
             return false;
         }
@@ -55,7 +43,6 @@ public partial class GovernanceRepository
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = ContainerOwnerGroupForTableSql;
-        cmd.AddBound("@tenantId", tenant.Value);
         cmd.AddBound("@unassignedId", Guid.Empty.ToString("D"));
         cmd.AddBound("@domain", table.Domain);
         cmd.AddBound("@schema", table.Schema);
@@ -67,8 +54,8 @@ public partial class GovernanceRepository
 
     private const string ContainerOwnerGroupForTableSql = @"SELECT COUNT(*)
 FROM TABLES t
-INNER JOIN GOVERNANCE_DOMAIN_TABLES dt ON dt.table_id = t.id AND dt.tenant_id = @tenantId
-INNER JOIN GOVERNANCE_DOMAINS d ON d.tenant_id = dt.tenant_id AND d.id = dt.domain_id
+INNER JOIN GOVERNANCE_DOMAIN_TABLES dt ON dt.table_id = t.id
+INNER JOIN GOVERNANCE_DOMAINS d ON d.id = dt.domain_id
 WHERE LOWER(t.source_name) = LOWER(@domain) AND LOWER(t.schema_name) = LOWER(@schema) AND LOWER(t.table_name) = LOWER(@table)
   AND t.is_active = 1
   AND d.id <> @unassignedId

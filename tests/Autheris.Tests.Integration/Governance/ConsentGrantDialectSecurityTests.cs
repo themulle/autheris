@@ -13,8 +13,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class ConsentGrantDialectSecurityTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid Admin = new("S-1-5-21-ADMIN");
 
     private readonly PostgreSqlGovernanceRepository _repo = GovernanceTestDatabase.CreateRepository(new EpochValidationService());
@@ -45,9 +43,9 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
         })).Table.Id;
     }
 
-    private Consent UserConsent(string sid, TenantId tenant) => new()
+    private Consent UserConsent(string sid) => new()
     {
-        TableId = _tableId, TableIdentifier = _table, TenantId = tenant, GranteeType = GranteeType.User, GranteeSid = new Sid(sid), Effect = ConsentEffect.Allow,
+        TableId = _tableId, TableIdentifier = _table, GranteeType = GranteeType.User, GranteeSid = new Sid(sid), Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(30), CreatedBySid = Admin
     };
 
@@ -57,16 +55,14 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
     {
         // ARCH-MNT-22-T-04 (PostgreSQL).
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
         var epochBefore = await _repo.GetTableEpochAsync(_table);
         var auditBefore = (await _repo.GetAuditLogEntriesAsync(100)).Count(e => e.EventType == "CONSENT_REVOKED");
 
         var mallory = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MALLORY"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MALLORY")            ], "test")));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() => _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-MALLORY"), "nope", mallory));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() => _repo.ReplaceConsentsAsync([consent.Id], [], new Sid("S-1-5-21-MALLORY"), "nope", mallory));
 
@@ -77,27 +73,25 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task Revoke_ById_Cannot_Revoke_Other_Tenant_Consent()
+    public async Task Revoke_ById_RevokesOnlyTheAddressedConsent()
     {
-        // ARCH-MNT-22-T-05 (PostgreSQL): the revoke-by-id exemption (SC-04 a) touches exactly the addressed row; the other tenant's consent stays active,
-        // and the audit entry carries the tenant read from the addressed (locked) row.
+        // ARCH-MNT-22-T-05 (PostgreSQL): the revoke-by-id exemption (SC-04 a) touches exactly the addressed (locked) row; a sibling consent of the
+        // same grantee on the same table stays active, and the revocation is audited.
         await EnsureTableAsync();
-        var mine = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantA));
-        var foreign = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantB));
-        var tenantAAdmin = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
+        var mine = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
+        var sibling = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
+        var governanceAdmin = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Admin.Value),
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "GovernanceAdmin")            ], "test")));
 
-        await _repo.ReplaceConsentsAsync([mine.Id], [], Admin, "revoke tenant-a only", tenantAAdmin);
+        await _repo.ReplaceConsentsAsync([mine.Id], [], Admin, "revoke the addressed consent only", governanceAdmin);
 
         (await _repo.GetConsentByIdAsync(mine.Id))!.IsRevoked.ShouldBeTrue();
-        (await _repo.GetConsentByIdAsync(foreign.Id))!.IsRevoked.ShouldBeFalse();
-        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, DateTimeOffset.UtcNow, TenantB)).Select(c => c.Id).ShouldBe([foreign.Id]);
-        (await _repo.GetAuditLogEntriesAsync(100)).ShouldContain(e => e.EventType == "CONSENT_REVOKED" && e.TenantId == TenantA);
+        (await _repo.GetConsentByIdAsync(sibling.Id))!.IsRevoked.ShouldBeFalse();
+        (await _repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-Alice")], _table, DateTimeOffset.UtcNow)).Select(c => c.Id).ShouldBe([sibling.Id]);
+        (await _repo.GetAuditLogEntriesAsync(100)).ShouldContain(e => e.EventType == "CONSENT_REVOKED");
     }
 
     [Trait("Category", "Security")]
@@ -106,14 +100,12 @@ public sealed class ConsentGrantDialectSecurityTests : IDisposable
     {
         // The audit decision literal is "REVOKED" in every dialect (DEF-03).
         await EnsureTableAsync();
-        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice", TenantA));
+        var consent = await _repo.CreateConsentAsync(UserConsent("S-1-5-21-Alice"));
 
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice"),
-                new System.Security.Claims.Claim("tenant_id", TenantA.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-Alice")            ], "test")));
         await _repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-Alice"), "self", aliceAuth);
 
         (await _repo.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeTrue();

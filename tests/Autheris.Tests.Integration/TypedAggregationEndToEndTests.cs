@@ -123,15 +123,11 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
         });
     }
 
-    private static HttpClient Client(WebApplicationFactory<Program> host, string roles = "Reader", string tenant = "tenant_e2e")
+    private static HttpClient Client(WebApplicationFactory<Program> host, string roles = "Reader")
     {
         var c = host.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-E2E-AGG");
         c.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
-
-        // The semantic manifest import acts on the request tenant, so a ClusterAdmin names it (#1816); it equals the claim tenant here.
-        c.DefaultRequestHeaders.Add("X-Tenant-ID", tenant);
         c.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return c;
     }
@@ -223,7 +219,7 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
     public async Task Manifest_ImportedBeforeARestart_AnswersQueryMetricsAfterTheRestart()
     {
         var first = await StartHostAsync();
-        var import = await Client(first, roles: "GovernanceAdmin,ClusterAdmin,DbtAdmin")
+        var import = await Client(first, roles: "GovernanceAdmin,GatewayAdmin,DbtAdmin")
             .PostAsync("/api/v1/integrations/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json"));
         import.StatusCode.ShouldBe(HttpStatusCode.OK, await import.Content.ReadAsStringAsync());
 
@@ -239,18 +235,5 @@ public sealed class TypedAggregationEndToEndTests : IClassFixture<TypedAggregati
         var value = group.GetProperty("values")[0];
         value.GetProperty("alias").GetString().ShouldBe("revenue");
         data.GetProperty("metricDefinitions")[0].GetProperty("label").GetString().ShouldBe("Revenue");
-    }
-
-    [Fact]
-    public async Task Metric_OfAnotherTenant_IsUnknown()
-    {
-        var host = await StartHostAsync();
-        (await Client(host, roles: "GovernanceAdmin,ClusterAdmin,DbtAdmin", tenant: "tenant_a")
-            .PostAsync("/api/v1/integrations/dbt/semantic-manifest", new StringContent(Manifest, Encoding.UTF8, "application/json")))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        using var doc = await GraphQlAsync(Client(host, tenant: "tenant_b"), "{ queryMetrics(metrics: [\"revenue\"]) { count } }");
-
-        doc.RootElement.ToString().ShouldContain("UNKNOWN_METRIC");
     }
 }

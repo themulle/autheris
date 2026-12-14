@@ -34,7 +34,7 @@ public sealed partial class QueryAnalysisService
         IReadOnlyList<string>? extraValidationColumns = null)
     {
         if (!tableLookup.TryGetValue(rawDatasetName, out var table) ||
-            !Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(table, effectivePrincipal.GetTenantId(), allowDiscoveryHidden: true))
+            !Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(table, allowDiscoveryHidden: true))
         {
             outcome.Diagnostics.Add(UnknownDatasetDiagnostic(rawDatasetName, queryName));
             return;
@@ -383,8 +383,7 @@ public sealed partial class QueryAnalysisService
 
         if (_accessProfileRepository != null)
         {
-            var tenantId = effectivePrincipal.GetTenantId();
-            var profiles = await _accessProfileRepository.GetProfilesForSubjectAsync(tenantId, effectiveSid.Value, ct).ConfigureAwait(false);
+            var profiles = await _accessProfileRepository.GetProfilesForSubjectAsync(effectiveSid.Value, ct).ConfigureAwait(false);
             if (profiles.Count > 0)
             {
                 outcome.HasMandatoryVirtualFilters = true;
@@ -444,7 +443,7 @@ public sealed partial class QueryAnalysisService
 
     /// <summary>
     /// Issue #127: predicted level per column, resolved once per table by the data-path resolver so the analysis never
-    /// promises more than the execution delivers. Consents are restricted to the principal's tenant. An impersonated target has
+    /// promises more than the execution delivers. An impersonated target has
     /// no known token: the prediction is the minimum of the evaluation without scopes and the evaluation with every scope named
     /// by a rule of the table. A resolver failure denies every column.
     /// </summary>
@@ -464,15 +463,13 @@ public sealed partial class QueryAnalysisService
         var resolverAllowed = false;
         try
         {
-            var tenantId = principal.GetTenantId();
-            var tenantConsents = activeConsents.Where(c => c.TenantId == tenantId).ToList();
             var groups = principal.GetGroupSids();
             var roles = principal.GetUserRoles();
 
             var evaluations = new List<IReadOnlySet<string>> { scopeContext.Scopes };
             if (scopeContext.TargetImpersonated)
             {
-                var worstCase = CatalogColumnAccessResolver.AllRuleScopes(table, tenantConsents);
+                var worstCase = CatalogColumnAccessResolver.AllRuleScopes(table, activeConsents);
                 if (worstCase.Count > 0)
                 {
                     evaluations.Add(worstCase);
@@ -486,10 +483,10 @@ public sealed partial class QueryAnalysisService
                 }
             }
 
-            levels = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, tenantConsents, evaluations[0]);
+            levels = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, activeConsents, evaluations[0]);
             for (var i = 1; i < evaluations.Count; i++)
             {
-                var other = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, tenantConsents, evaluations[i]);
+                var other = CatalogColumnAccessResolver.ResolveGranted(_consentResolution, table, sid, groups, roles, activeConsents, evaluations[i]);
                 foreach (var (column, level) in other)
                 {
                     if (level < levels[column])

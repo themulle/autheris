@@ -78,7 +78,7 @@ At every start in `Apply` and `Verify` mode the migration runner compares the ac
 Governance schema drift on PostgreSQL database 'gov': the schema does not match this build (applied migrations: 0001; pending: none).
   missing table      TABLE_PRIMARY_KEY_COLUMNS
   missing column     CONSENT_COLUMN_RULES.applicable_scopes (expected TEXT, family string)
-  wrong primary key  ACCESS_PROFILES (expected tenant_id, profile_id; found id)
+  wrong primary key  ACCESS_PROFILES (expected profile_id; found id)
   wrong index        AUDIT_LOG_ENTRIES.idx_audit_seq (expected UNIQUE (seq); found (seq))
 Autheris upgrades governance schemas only forward from the v1.5.0 baseline. Restore the matching backup or load the data into a current schema; see docs/features/f-gov-12-multi-engine-governance-storage.md#schema-shape-verification.
 ```
@@ -99,13 +99,12 @@ The catalog stores declared primary keys and indexes of governed tables in `TABL
 
 ## Consent Query Indexes
 
-The consent lookup of the request path (`GetActiveConsentsForSubjectsAsync`) filters in SQL by tenant, table, revocation flag and grantee instead of loading every consent of a table. Both baselines create:
+The consent lookup of the request path (`GetActiveConsentsForSubjectsAsync`) filters in SQL by table, revocation flag and grantee instead of loading every consent of a table. The baselines with migration step 0004 create:
 
 | Index | Columns |
 | :--- | :--- |
-| `ix_consents_tenant_table` | `CONSENTS (tenant_id, table_id, is_revoked)` |
-| `ix_consents_tenant_grantee` | `CONSENTS (tenant_id, grantee_sid_norm, is_revoked)` |
-| `ix_consents_tenant_role` | `CONSENTS (tenant_id, role_name)` |
+| `ix_consents_table` | `CONSENTS (table_id, is_revoked)` |
+| `ix_consents_grantee` | `CONSENTS (grantee_sid_norm, is_revoked)` |
 | `ix_consent_column_rules_consent`, `ix_consent_row_filters_consent` | `consent_id` of the rule tables |
 | `ix_column_masking_rules_column` | `COLUMN_MASKING_RULES (table_column_id)` |
 | `ix_role_members_member` | `ROLE_MEMBERS (member_sid)` |

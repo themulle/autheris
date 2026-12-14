@@ -3,7 +3,6 @@ namespace Autheris.Application.Identity.Validators;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options.Security;
 using Autheris.Domain.Security;
@@ -74,14 +73,6 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
             failures.Add($"{prefix}:SubjectRoles requires at least one issuer.");
         }
 
-        var hasFixedTenant = !string.IsNullOrWhiteSpace(config.FixedTenantId)
-            && TenantId.TryParse(config.FixedTenantId, out var fixedTenant)
-            && !TenantId.IsReserved(fixedTenant);
-        if (!hasFixedTenant)
-        {
-            failures.Add($"{prefix}:SubjectRoles requires a valid FixedTenantId (fixed tenant binding only).");
-        }
-
         if (config.GroupSource != RealmGroupSource.Resolver)
         {
             failures.Add($"{prefix}:SubjectRoles requires GroupSource Resolver.");
@@ -111,7 +102,7 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var hasClusterAdmin = false;
+        var hasGatewayAdmin = false;
         for (var i = 0; i < subjectRoles.Count; i++)
         {
             var entry = subjectRoles[i];
@@ -123,19 +114,19 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
             }
 
             ValidateSubject(entryPrefix, entry.Subject, seen, failures);
-            hasClusterAdmin |= ValidateRoles(entryPrefix, entry.Roles, ceiling, failures);
+            hasGatewayAdmin |= ValidateRoles(entryPrefix, entry.Roles, ceiling, failures);
         }
 
-        if (hasClusterAdmin)
+        if (hasGatewayAdmin)
         {
             if (!config.AllowPrivilegedSubjectRoles)
             {
-                failures.Add($"{prefix}:SubjectRoles grants ClusterAdmin; AllowPrivilegedSubjectRoles must be true.");
+                failures.Add($"{prefix}:SubjectRoles grants GatewayAdmin; AllowPrivilegedSubjectRoles must be true.");
             }
 
             if (config.Audiences is not { Count: > 0 })
             {
-                failures.Add($"{prefix}:SubjectRoles grants ClusterAdmin; Audiences must not be empty.");
+                failures.Add($"{prefix}:SubjectRoles grants GatewayAdmin; Audiences must not be empty.");
             }
         }
     }
@@ -186,7 +177,7 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
             failures.Add($"{entryPrefix}:Roles has more than {SubjectRoleMapper.MaxRolesPerEntry} entries.");
         }
 
-        var clusterAdmin = false;
+        var gatewayAdmin = false;
         for (var j = 0; j < roles.Count; j++)
         {
             if (!SubjectRoleMapper.TryParseRoleName(roles[j], out var role))
@@ -200,10 +191,10 @@ public sealed class SubjectRoleOptionsValidator(ILogger<SubjectRoleOptionsValida
                 failures.Add($"{entryPrefix}:Roles:{j} is not listed in AllowedGatewayRoles.");
             }
 
-            clusterAdmin |= role == GatewayRole.ClusterAdmin;
+            gatewayAdmin |= role == GatewayRole.GatewayAdmin;
         }
 
-        return clusterAdmin;
+        return gatewayAdmin;
     }
 
     private static void ValidateJwks(string prefix, IdentityRealmConfigOptions config, StaticJwksSource jwks, List<string> failures)

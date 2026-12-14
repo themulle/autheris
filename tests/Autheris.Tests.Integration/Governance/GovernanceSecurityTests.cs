@@ -57,7 +57,7 @@ public class GovernanceSecurityTests : IDisposable
             claims.Add(new Claim(ClaimTypes.Role, r));
         }
 
-        var identity = new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth", ClaimTypes.Name, ClaimTypes.Role);
+        var identity = new ClaimsIdentity(claims, "TestAuth", ClaimTypes.Name, ClaimTypes.Role);
         var principal = new ClaimsPrincipal(identity);
         // WP-0: the decision resolvers resolve the guard and the grant policy from the request services (GetRequiredService).
         var context = new DefaultHttpContext { User = principal, RequestServices = DecisionServicesForTests };
@@ -66,16 +66,9 @@ public class GovernanceSecurityTests : IDisposable
 
     private static readonly IServiceProvider DecisionServicesForTests = Autheris.Tests.Unit.ConsentRequests.DecisionServices.Build();
 
-    private static IHttpContextAccessor CreateAccessorWithTenant(Sid userSid, TenantId tenantId, params string[] roles)
-    {
-        var accessor = CreateAccessor(userSid, roles);
-        accessor.HttpContext!.Items["TenantId"] = tenantId;
-        return accessor;
-    }
-
-    /// <summary>#1009 D13: makes <paramref name="owner"/> the owner group of the container of <paramref name="table"/> (default tenant).</summary>
+    /// <summary>#1009 D13: makes <paramref name="owner"/> the owner group of the container of <paramref name="table"/>.</summary>
     private async Task MakeOwnerAsync(TableMetadata meta, Sid owner) =>
-        await ContainerOwnerSeed.SetOwnerAsync(_repository.RawConnection(), Autheris.Tests.Common.TestTenants.Default.Value, meta.Table.Id, owner.Value);
+        await ContainerOwnerSeed.SetOwnerAsync(_repository.RawConnection(), meta.Table.Id, owner.Value);
 
     /// <summary>One decision through the engine's atomic CAS (issue #1132: the repository has no approval-step API of its own).</summary>
     private Task<Autheris.Application.Governance.Requests.DecisionCasResult> DecideAsync(ConsentRequest req, Sid approver, string newStatus = "APPROVED") =>
@@ -98,7 +91,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = requesterSid,
@@ -142,7 +134,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var reqFinance = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = metaFinance.Table.Id,
             TableIdentifier = tableFinance,
             RequesterSid = requester,
@@ -154,7 +145,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var reqSales = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = metaSales.Table.Id,
             TableIdentifier = tableSales,
             RequesterSid = requester,
@@ -164,7 +154,7 @@ public class GovernanceSecurityTests : IDisposable
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(14)
         });
 
-        var pendingForFinanceOwner = await _repository.GetPendingRequestsForApproverAsync(ownerFinance, Autheris.Tests.Common.TestTenants.Default);
+        var pendingForFinanceOwner = await _repository.GetPendingRequestsForApproverAsync(ownerFinance);
 
         pendingForFinanceOwner.ShouldContain(r => r.Id == reqFinance.Id);
         pendingForFinanceOwner.ShouldNotContain(r => r.Id == reqSales.Id);
@@ -184,7 +174,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = requester,
@@ -219,7 +208,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var consent = await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -232,7 +220,7 @@ public class GovernanceSecurityTests : IDisposable
         // Calling repo.RevokeConsentAsync directly without authorization must throw ConsentRevocationForbiddenException
         await Should.ThrowAsync<ConsentRevocationForbiddenException>(async () =>
         {
-            await _repository.RevokeConsentAsync(consent.Id, attackerSid, "Malicious direct revocation", ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, attackerSid.Value), new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)], "test"))));
+            await _repository.RevokeConsentAsync(consent.Id, attackerSid, "Malicious direct revocation", ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, attackerSid.Value)], "test"))));
         });
     }
 
@@ -248,7 +236,6 @@ public class GovernanceSecurityTests : IDisposable
 
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = requesterSid,
@@ -411,33 +398,6 @@ public class GovernanceSecurityTests : IDisposable
             NSubstitute.Arg.Any<System.Threading.CancellationToken>());
     }
 
-    [Fact]
-    public async Task Consents_PersistAndRetrieve_TenantIdCorrectly()
-    {
-        var table = new TableIdentifier("finance", "dbo", "finance_table_1");
-        var meta = await _repository.GetTableMetadataAsync(table);
-        meta.ShouldNotBeNull();
-
-        var granteeSid = new Sid("S-1-5-21-TENANT-ISOLATED-GRANTEE");
-        var tenantAlpha = new TenantId("tenant-isolated-alpha");
-
-        var consent = await _repository.CreateConsentAsync(new Consent
-        {
-            TableId = meta.Table.Id,
-            TableIdentifier = table,
-            Effect = ConsentEffect.Allow,
-            GranteeType = GranteeType.User,
-            GranteeSid = granteeSid,
-            ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
-            ValidTo = DateTimeOffset.UtcNow.AddDays(30),
-            TenantId = tenantAlpha
-        });
-
-        var retrieved = await _repository.GetConsentByIdAsync(consent.Id);
-        retrieved.ShouldNotBeNull();
-        retrieved.TenantId.ShouldBe(tenantAlpha);
-    }
-
     // ---------- security review 2026-10-05 (recheck 3): E-9, R3-1, R2-5 ----------
 
     private async Task<ConsentRequest> CreateExternalRequestAsync(string requester)
@@ -448,7 +408,6 @@ public class GovernanceSecurityTests : IDisposable
 
         return await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             RequesterSid = new Sid(requester),
@@ -482,7 +441,7 @@ public class GovernanceSecurityTests : IDisposable
         var meta = await _repository.GetTableMetadataAsync(table);
         var req = await _repository.CreateConsentRequestAsync(new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default, TableId = meta!.Table.Id, TableIdentifier = table,
+TableId = meta!.Table.Id, TableIdentifier = table,
             RequesterSid = new Sid("S-1-5-21-REQ-E9B"), RequestedGranteeType = GranteeType.User, RequestedGranteeRef = "S-1-5-21-REQ-E9B",
             BusinessJustification = "internal request", RequestedValidTo = DateTimeOffset.UtcNow.AddDays(7), WorkflowMode = ConsentWorkflowMode.Internal
         });

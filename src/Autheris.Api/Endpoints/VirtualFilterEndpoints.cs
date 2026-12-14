@@ -29,7 +29,7 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Virtual filters (docs/plans/2026-10-08-umsetzungsplan-virtuelle-filter.md, phase 2): administration API.
 /// FilterAdmin maintains filters, Data Governance (GovernanceAdmin) alone maintains access profiles (declarative grants, decision D5),
-/// FilterSync applies the state of the file repository (Talos), GovernanceAdmin and SecurityAuditor read. Callers stay within their tenant; only ClusterAdmin acts across tenants.
+/// FilterSync applies the state of the file repository (Talos), GovernanceAdmin and SecurityAuditor read.
 /// </summary>
 public static partial class VirtualFilterEndpoints
 {
@@ -66,7 +66,6 @@ public static partial class VirtualFilterEndpoints
         group.MapGet("/config-sync/status", (HttpContext context, VirtualFilterAdministrationService service, IOptions<GatewayOptions>? options) =>
             ConfigSyncStatusAsync(context, service, options))
             .RequireAuthorization(GatewayPolicies.VirtualFilterRead)
-            .WithClusterWideScope("A ClusterAdmin sees the sync status of every tenant (or of the tenant it selects); tenant administrators are confined to their tenant by the handler.")
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
         group.MapGet("/effective-filters", (HttpContext context, IEffectiveFilterInspector inspector) =>
             EffectiveFiltersAsync(context, inspector))
@@ -89,7 +88,7 @@ public static partial class VirtualFilterEndpoints
 
     /// <summary>
     /// Phase 6: for <c>user</c> (SID, optional <c>groups</c> and <c>roles</c> as comma separated lists) and <c>table</c>
-    /// (domain.schema.table) of the request tenant, which bindings apply, which columns are missing, what supersedes what, the decision and
+    /// (domain.schema.table), which bindings apply, which columns are missing, what supersedes what, the decision and
     /// the SQL in the table's dialect. Without <c>table</c>: one item per catalog object, paged with <c>cursor</c> and <c>limit</c>.
     /// </summary>
     internal static async Task<IResult> EffectiveFiltersAsync(HttpContext context, IEffectiveFilterInspector inspector)
@@ -173,8 +172,7 @@ public static partial class VirtualFilterEndpoints
             return await AuditDeniedAsync(context, security, role).ConfigureAwait(false);
         }
 
-        var roles = new HashSet<string>(security.TenantRoles, StringComparer.OrdinalIgnoreCase);
-        roles.UnionWith(security.ClusterRoles);
+        var roles = new HashSet<string>(security.Roles, StringComparer.OrdinalIgnoreCase);
         if (security.HasRole(GatewayRole.GovernanceAdmin))
         {
             roles.Add(nameof(GatewayRole.GovernanceAdmin));
@@ -189,13 +187,12 @@ public static partial class VirtualFilterEndpoints
     }
 
     /// <summary>
-    /// The tenant-bound Data Governance capacity of the caller for <paramref name="tenant"/>; false when it cannot be established (no
-    /// capability service, unauthenticated, invalid tenant claim or a role that is not valid for the tenant).
+    /// The Data Governance capacity of the caller; false when it cannot be established (no capability service or unauthenticated).
     /// </summary>
-    private static bool IsDataGovernance(HttpContext context, SecurityPrincipalContext security, TenantId tenant)
+    private static bool IsDataGovernance(HttpContext context, SecurityPrincipalContext security)
     {
         var capabilities = context.RequestServices.GetService<IGovernanceCapabilities>();
-        return capabilities is not null && !security.TenantClaimInvalid && capabilities.IsGovernance(context.User, tenant);
+        return capabilities is not null && capabilities.IsGovernance(context.User);
     }
 
     private static async Task<IResult> AuditDeniedAsync(HttpContext context, SecurityPrincipalContext security, GatewayRole requiredRole)
@@ -206,7 +203,6 @@ public static partial class VirtualFilterEndpoints
             EventType = "VIRTUAL_FILTER_ADMIN_DENIED",
             TargetTable = context.Request.Path.Value ?? "virtual_filter",
             ActorSid = security.UserSid,
-            TenantId = security.TenantId,
             Decision = "DENY",
             DetailsJson = JsonSerializer.Serialize(new { error = "Forbidden: missing required role", requiredRole = requiredRole.ToString() }),
             OccurredAt = TimeProvider.System.GetUtcNow()

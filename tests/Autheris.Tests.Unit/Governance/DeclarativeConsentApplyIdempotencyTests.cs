@@ -22,7 +22,7 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     private static readonly DateTimeOffset Until = DateTimeOffset.UtcNow.AddDays(30);
 
     private static ClaimsPrincipal Admin() => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
 
     private static ITableMetadataRepository Tables()
     {
@@ -240,7 +240,6 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
         await h.Repo.CreateConsentAsync(new Consent
         {
             TableIdentifier = Orders,
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(Group),
@@ -262,7 +261,6 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
     private static Consent Stored(IReadOnlyList<ConsentColumnRule> rules, IReadOnlyList<ConsentRowFilter>? filters = null) => new()
     {
         TableIdentifier = Orders,
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.Group,
         GranteeSid = new Sid(Group),
@@ -289,7 +287,6 @@ public sealed class DeclarativeConsentApplyIdempotencyTests
         ObjectPattern = "default.sales.*",
         DataSource = "default",
         ColumnSetMode = ColumnSetMode.AllNonHidden,
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.Group,
         GranteeSid = new Sid(Group),

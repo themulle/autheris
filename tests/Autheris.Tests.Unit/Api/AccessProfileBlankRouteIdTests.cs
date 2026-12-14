@@ -27,7 +27,6 @@ using Xunit;
 /// </summary>
 public sealed class AccessProfileBlankRouteIdTests
 {
-    private const string Tenant = "tenant-1";
 
     private static DefaultHttpContext Context(InMemoryAuditWriter audit)
     {
@@ -51,10 +50,8 @@ public sealed class AccessProfileBlankRouteIdTests
         ctx.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CALLER"),
-            TenantId = new TenantId(Tenant),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string> { "GovernanceAdmin" },
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string> { "GovernanceAdmin" },
             AuthenticationScheme = "Bearer",
         };
         ctx.Response.Body = new MemoryStream();
@@ -66,7 +63,7 @@ public sealed class AccessProfileBlankRouteIdTests
         var repo = new InMemoryAccessProfileRepository();
         await repo.UpsertProfileAsync(new AccessProfile
         {
-            ProfileId = "p1", Name = "finance-readers", TenantId = new TenantId(Tenant), TargetTables = ["a.b"], Assignments = TestAssign.Users(),
+            ProfileId = "p1", Name = "finance-readers", TargetTables = ["a.b"], Assignments = TestAssign.Users(),
         });
         return repo;
     }
@@ -114,7 +111,7 @@ public sealed class AccessProfileBlankRouteIdTests
 
         unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
         blank.ShouldBe(unknown);
-        (await repo.GetAllProfilesAsync(new TenantId(Tenant), CancellationToken.None)).Count.ShouldBe(1);
+        (await repo.GetAllProfilesAsync(CancellationToken.None)).Count.ShouldBe(1);
         blankAudit.Entries.ShouldBeEmpty();
     }
 }

@@ -139,7 +139,7 @@ public sealed class DocSearchAndMcpToolsTests
             NullLogger<AiDataGuardrailService>.Instance,
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, docSearchService: searchService, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var sessionContext = new McpSessionContext("session-1", "client-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-david", Roles: ["DataConsumer"]);
+        var sessionContext = new McpSessionContext("session-1", "client-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-david", Roles: ["DataConsumer"]);
         var request = new McpToolCallRequest("search_docs", """{"query": "kubernetes"}""", "session-1", "req-1");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, sessionContext);

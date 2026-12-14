@@ -70,10 +70,10 @@ public sealed class PluginTrustTests
 
 internal sealed class FixedConsentRepository(IReadOnlyList<Consent> consents) : IConsentRepository
 {
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
         Task.FromResult(consents);
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
         Task.FromResult(consents);
 
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) =>
@@ -146,7 +146,6 @@ public sealed class NarrowingTests
 
         var query = new TableAccessQuery(
             new Sid("S-1-5-21-10"),
-            new TenantId("tenant-a"),
             new HashSet<Sid>(),
             new HashSet<string> { "Employee" },
             metadata,
@@ -171,10 +170,9 @@ public sealed class PluginEnrichmentTests
 
         var context = new PluginSecurityContext
         {
-            TenantId = new TenantId("tenant-a"),
             UserSid = new Sid("S-1-5-21-55"),
             GroupSids = new HashSet<Sid>(),
-            ExistingTenantRoles = new HashSet<string>(),
+            ExistingRoles = new HashSet<string>(),
             Claims = [],
             AuthenticationScheme = "Bearer",
         };
@@ -214,7 +212,6 @@ public sealed class PluginEnrichmentTests
 
         var query = new TableAccessQuery(
             context.UserSid,
-            context.TenantId,
             new HashSet<Sid>(),
             new HashSet<string>(sanitized.AddedRoles),
             metadata,

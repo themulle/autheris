@@ -14,7 +14,6 @@ public sealed record SubgraphCanaryRule(
     int WeightPercent = 0,
     string? HeaderValueMatch = null,
     string? RequiredRole = null,
-    IReadOnlyList<string>? AllowedTenants = null,
     bool IsEnabled = true
 );
 

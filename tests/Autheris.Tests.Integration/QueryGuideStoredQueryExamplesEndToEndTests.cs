@@ -72,7 +72,6 @@ public sealed class QueryGuideStoredQueryExamplesEndToEndTests : IClassFixture<Q
             {
                 TableId = orders.Table.Id,
                 TableIdentifier = OrdersId,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = new Sid(ReadersGroupSid),

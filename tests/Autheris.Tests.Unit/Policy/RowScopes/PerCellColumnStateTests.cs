@@ -37,7 +37,6 @@ namespace Autheris.Tests.Unit.Policy.RowScopes;
 [Trait("Category", "Security")]
 public sealed class PerCellColumnStateTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-100-200");
     private static readonly TableIdentifier OrdersId = new("prod", "dbo", "orders");
     private static readonly TableIdentity OrdersIdentity = new("dbo", "orders");
@@ -328,7 +327,6 @@ public sealed class PerCellColumnStateTests
 
     private static ClaimsPrincipal Subscriber() => new(new ClaimsIdentity(
     [
-        new Claim("tenant_id", Tenant.Value),
         new Claim(ClaimTypes.PrimarySid, UserSid.Value)
     ]));
 
@@ -337,12 +335,10 @@ public sealed class PerCellColumnStateTests
             EventId: id,
             Table: OrdersId,
             Operation: CdcOperation.Insert,
-            TenantId: Tenant.Value,
             Before: null,
             After: new Dictionary<string, object?>
             {
                 ["id"] = rowId,
-                ["tenant_id"] = Tenant.Value,
                 ["region"] = region,
                 ["tier"] = tier,
                 ["email"] = email,
@@ -398,7 +394,6 @@ public sealed class PerCellColumnStateTests
     private static Consent MakeConsent((string Col, string Val) filter, params (string Col, ColumnAccessLevel Lvl)[] cols) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
         Effect = ConsentEffect.Allow,
@@ -411,7 +406,6 @@ public sealed class PerCellColumnStateTests
     private static Consent MakeUnfilteredConsent(params (string Col, ColumnAccessLevel Lvl)[] cols) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
         Effect = ConsentEffect.Allow,
@@ -423,7 +417,6 @@ public sealed class PerCellColumnStateTests
     private static Consent MakeScopeConsent(string policyName, string tagVal, params (string Col, ColumnAccessLevel Lvl)[] cols) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
         Effect = ConsentEffect.Allow,
@@ -435,7 +428,6 @@ public sealed class PerCellColumnStateTests
 
     private static VirtualFilter LiveFilter(string name) => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = "prod",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -453,7 +445,6 @@ public sealed class PerCellColumnStateTests
     {
         ProfileId = $"prof-{mode}",
         Name = mode.ToString(),
-        TenantId = Tenant,
         MaskingMode = mode,
         TargetTables = ["*.*"]
     };
@@ -495,11 +486,9 @@ public sealed class PerCellColumnStateTests
         IsAuthenticated = true,
         AuthenticationScheme = "Test",
         UserSid = UserSid,
-        ResolvedTenant = Tenant,
         GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         Claims = []
     };
 
@@ -510,7 +499,7 @@ public sealed class PerCellColumnStateTests
         TableMetadata? metadata = null)
     {
         var policy = CreateTableAccessPolicy(consents, snapshot, profiles);
-        var query = new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), metadata ?? OrdersMetadata(), Claims: []);
+        var query = new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), metadata ?? OrdersMetadata(), Claims: []);
         return await policy.DecideAsync(query, CancellationToken.None);
     }
 
@@ -567,7 +556,6 @@ public sealed class PerCellColumnStateTests
         var factory = new GovernancePolicyFactory(new FixedCatalogProvider(catalog), metaRepo, Options.Create(DefaultOptions()));
         var policy = await factory.CreateAsync(new GovernedPolicyInput(
             "prod",
-            Tenant,
             new Dictionary<TableIdentity, TableAccessDecision> { [OrdersIdentity] = decision },
             new HashSet<TableIdentity>(),
             GovernedSubqueryStrategy.Correlated)
@@ -597,7 +585,6 @@ public sealed class PerCellColumnStateTests
     private static TableCatalogEntry ToCatalogEntry(TableMetadata meta, TableIdentity id) => new(
         id,
         meta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-        meta.TenantColumnName,
         1L);
 
     private sealed class FixedSnapshotProvider(VirtualFilterSnapshot snapshot) : IVirtualFilterSnapshotProvider
@@ -618,9 +605,8 @@ public sealed class PerCellColumnStateTests
         {
             var query = new TableAccessQuery(
                 request.Subject.UserSid,
-                request.Subject.TenantId,
                 request.Subject.GroupSids,
-                request.Subject.TenantRoles,
+                request.Subject.Roles,
                 request.Object,
                 Claims: request.Subject.Claims ?? [],
                 RequestedColumns: request.Columns,
@@ -643,17 +629,17 @@ public sealed class PerCellColumnStateTests
 
     private sealed class FakeAccessProfileRepository(IReadOnlyList<AccessProfile> profiles) : IAccessProfileRepository
     {
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(profiles.FirstOrDefault(p => p.ProfileId == profileId));
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(profiles.FirstOrDefault(p => p.ProfileId == profileId));
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeactivatedProfileAssignment>>([]);
     }
 

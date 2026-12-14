@@ -30,9 +30,6 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         var req = await GetConsentRequestAsync(requestId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Request {requestId} not found.");
 
-        TenantScope.RequireTenant(req.TenantId, nameof(GovernanceTable.ConsentRequests));
-        StoredTenant.RequireWritable(req.TenantId);
-
         if (req.WorkflowMode != ConsentWorkflowMode.External)
         {
             throw new InvalidOperationException($"Request {requestId} is in internal workflow mode and cannot be rejected through external channels.");
@@ -47,7 +44,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, req.TenantId, ct).ConfigureAwait(false);
+            string currentStatus = await ConsentSqlCore.ReadRequestStatusOrThrowAsync(conn, tx, SelectRequestStatusForUpdateSql, requestId, ct).ConfigureAwait(false);
             if (!ConsentApprovalPolicy.IsRejectableStatus(currentStatus))
             {
                 throw new Autheris.Application.Governance.ConsentRequests.ConsentRequestStatusConflictException(requestId);
@@ -81,91 +78,80 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
     public async Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(
         Guid externalSystemId,
         string externalReference,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentRequests));
         if (string.IsNullOrWhiteSpace(externalReference))
         {
             return null;
         }
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var id = await ConsentSqlCore.FindRequestIdByExternalReferenceAsync(conn, externalSystemId, externalReference, tenantId, ct).ConfigureAwait(false);
+        var id = await ConsentSqlCore.FindRequestIdByExternalReferenceAsync(conn, externalSystemId, externalReference, ct).ConfigureAwait(false);
         if (id == null) return null;
-        var request = await GetConsentRequestAsync(tenantId, id.Value, ct).ConfigureAwait(false);
-        return request != null && request.TenantId == tenantId ? request : null;
+        return await GetConsentRequestAsync(id.Value, ct).ConfigureAwait(false);
     }
 
-    public async Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default)
+    public async Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ConsentWorkflowRoutes));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = ConsentSql.SelectWorkflowRoutesByTenantSql;
-        cmd.AddBound("@tenant", tenantId.Value);
+        cmd.CommandText = ConsentSql.SelectWorkflowRoutesSql;
 
         var routes = new List<ConsentWorkflowRoute>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             routes.Add(new ConsentWorkflowRoute(
-                StoredTenant.Parse(reader.GetString(0)).Value,
-                ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(1), out var scopeKind) ? scopeKind : WorkflowRouteScopeKind.Unknown,
-                reader.GetString(2),
-                ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(3), "CONSENT_WORKFLOW_ROUTES.mode"),
-                ConsentWorkflowSql.ReadOptionalGuid(reader, 4),
+                ConsentWorkflowSqlMapping.TryParseRouteScopeKind(reader.GetString(0), out var scopeKind) ? scopeKind : WorkflowRouteScopeKind.Unknown,
+                reader.GetString(1),
+                ConsentWorkflowSql.RequireWorkflowMode(reader.GetString(2), "CONSENT_WORKFLOW_ROUTES.mode"),
+                ConsentWorkflowSql.ReadOptionalGuid(reader, 3),
+                Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture),
                 Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
-                Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture),
-                Convert.ToInt32(reader.GetValue(7), CultureInfo.InvariantCulture) == 1,
-                reader.GetString(8),
-                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 9) ?? TimeProvider.System.GetUtcNow()));
+                Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) == 1,
+                reader.GetString(7),
+                ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? TimeProvider.System.GetUtcNow()));
         }
 
-        // Removed (data owner, data source) and unknown scope kinds are inert; only the tenant route applies here.
-        return routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Tenant);
+        // Removed (data owner, data source) and unknown scope kinds are inert; only the global route applies here.
+        return routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
     }
 
-    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default)
+    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ExternalWorkflowSystems));
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = ConsentSql.SelectExternalWorkflowSystemByIdSql;
         cmd.AddBound("@id", systemId.ToString());
-        cmd.AddBound("@tenant", tenantId.Value);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadExternalWorkflowSystem(reader) : null;
     }
 
-    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(TenantId tenantId, string clientId, CancellationToken ct = default)
+    public async Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemByClientIdAsync(string clientId, CancellationToken ct = default)
     {
-        TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.ExternalWorkflowSystems));
         if (string.IsNullOrWhiteSpace(clientId))
         {
             return null;
         }
 
         const string selectByClientIdSql =
-            @"SELECT id, tenant_id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
+            @"SELECT id, name, client_id, webhook_url, webhook_secret_protected, enabled, created_by, created_at, disabled_at, system_role, row_version
               FROM EXTERNAL_WORKFLOW_SYSTEMS
-              WHERE tenant_id = @tenant AND LOWER(client_id) = LOWER(@clientId)";
+              WHERE LOWER(client_id) = LOWER(@clientId)";
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = selectByClientIdSql;
-        cmd.AddBound("@tenant", tenantId.Value);
         cmd.AddBound("@clientId", clientId.Trim());
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadExternalWorkflowSystem(reader) : null;
     }
 
-    public async Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+    public async Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        TenantScope.RequireTenant(query.TenantId, nameof(GovernanceTable.ConsentRequests));
 
         var effectiveLimit = Math.Clamp(query.Limit, 1, 200);
         var (cursorUpdatedAt, cursorId) = DecodeConsentRequestCursor(query.Cursor);
@@ -177,16 +163,15 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
 
         // PostgreSQL: updated_at is TIMESTAMPTZ NOT NULL (step 0015) and requested_at is text, so COALESCE over both cannot be typed;
         // the page orders by updated_at alone, which is what the COALESCE yields for every row.
-        const string selectTenantConsentRequestsPgSql =
+        const string selectConsentRequestsPgSql =
             @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                      r.business_justification, r.status, r.requested_at, r.requested_valid_to,
-                     t.source_name, t.schema_name, t.table_name, r.tenant_id,
+                     t.source_name, t.schema_name, t.table_name,
                      r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
                      r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
               FROM CONSENT_REQUESTS r
               LEFT JOIN TABLES t ON r.table_id = t.id
-              WHERE r.tenant_id = @tenantId
-                AND (@status IS NULL OR UPPER(r.status) = @status OR UPPER(r.status) = @additionalStatus)
+              WHERE (@status IS NULL OR UPPER(r.status) = @status OR UPPER(r.status) = @additionalStatus)
                 AND (@externalSystemId IS NULL OR r.external_system_id = @externalSystemId)
                 AND (@updatedSince IS NULL OR r.updated_at >= @updatedSince)
                 AND (@domain IS NULL OR LOWER(t.source_name) = LOWER(@domain))
@@ -197,16 +182,15 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
               ORDER BY r.updated_at DESC, r.id DESC
               LIMIT @take";
 
-        const string selectTenantConsentRequestsSqlServerSql =
+        const string selectConsentRequestsSqlServerSql =
             @"SELECT r.id, r.table_id, r.requester_sid, r.requested_grantee_type, r.requested_grantee_ref,
                      r.business_justification, r.status, r.requested_at, r.requested_valid_to,
-                     t.source_name, t.schema_name, t.table_name, r.tenant_id,
+                     t.source_name, t.schema_name, t.table_name,
                      r.requester_identifiers_json, r.context_json, r.requested_write_rules_json,
                      r.version, r.workflow_mode, r.external_system_id, r.external_reference, r.requested_valid_from, r.updated_at, r.request_kind, r.profile_id, r.grant_kind, r.target_columns, r.container_kind, r.container_id, r.approver_capacity, r.self_grant, r.bundle_id, r.decided_by, r.decided_at
               FROM CONSENT_REQUESTS r
               LEFT JOIN TABLES t ON r.table_id = t.id
-              WHERE r.tenant_id = @tenantId
-                AND (@status IS NULL OR UPPER(r.status) = @status OR UPPER(r.status) = @additionalStatus)
+              WHERE (@status IS NULL OR UPPER(r.status) = @status OR UPPER(r.status) = @additionalStatus)
                 AND (@externalSystemId IS NULL OR r.external_system_id = @externalSystemId)
                 AND (@updatedSince IS NULL OR COALESCE(r.updated_at, r.requested_at) >= @updatedSince)
                 AND (@domain IS NULL OR LOWER(t.source_name) = LOWER(@domain))
@@ -220,10 +204,9 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = _dialect is SqlServerGovernanceDialect
-            ? selectTenantConsentRequestsSqlServerSql
-            : selectTenantConsentRequestsPgSql;
+            ? selectConsentRequestsSqlServerSql
+            : selectConsentRequestsPgSql;
 
-        cmd.AddBound("@tenantId", query.TenantId.Value);
         cmd.AddBound("@status", (object?)normalizedStatus ?? DBNull.Value, System.Data.DbType.String);
         cmd.AddBound("@additionalStatus", (object?)normalizedAdditionalStatus ?? DBNull.Value, System.Data.DbType.String);
         cmd.AddBound("@externalSystemId", (object?)externalSystemStr ?? DBNull.Value, System.Data.DbType.String);
@@ -266,18 +249,17 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
     private static ExternalWorkflowSystem ReadExternalWorkflowSystem(DbDataReader reader) =>
         new(
             Guid.Parse(reader.GetString(0)),
-            StoredTenant.Parse(reader.GetString(1)).Value,
+            reader.GetString(1),
             reader.GetString(2),
             reader.GetString(3),
             reader.GetString(4),
-            reader.GetString(5),
-            Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) == 1,
-            reader.GetString(7),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8) ?? TimeProvider.System.GetUtcNow(),
-            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 9),
-            ExternalWorkflowSystemRoleMapping.FromSqlString(reader.IsDBNull(10) ? null : reader.GetString(10)))
+            Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture) == 1,
+            reader.GetString(6),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 7) ?? TimeProvider.System.GetUtcNow(),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 8),
+            ExternalWorkflowSystemRoleMapping.FromSqlString(reader.IsDBNull(9) ? null : reader.GetString(9)))
         {
-            RowVersion = ReadRowVersion(reader, 11)
+            RowVersion = ReadRowVersion(reader, 10)
         };
 
     /// <summary>The <c>row_version</c> column at <paramref name="ordinal"/>, or 0 when the query did not select it.</summary>

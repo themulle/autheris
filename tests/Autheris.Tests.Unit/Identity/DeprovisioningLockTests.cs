@@ -51,7 +51,7 @@ public sealed class DeprovisioningLockTests
         var context = CreateContextWithUser("user-locked");
 
         _identityStore.IsSubjectLockedAsync(
-            new TenantId("tenant-1"), "workforce-entra", "user-locked", Arg.Any<CancellationToken>())
+"workforce-entra", "user-locked", Arg.Any<CancellationToken>())
             .Returns(true);
 
         await middleware.InvokeAsync(context, _identityStore);
@@ -67,7 +67,7 @@ public sealed class DeprovisioningLockTests
         var context = CreateContextWithUser("user-active");
 
         _identityStore.IsSubjectLockedAsync(
-            new TenantId("tenant-1"), "workforce-entra", "user-active", Arg.Any<CancellationToken>())
+"workforce-entra", "user-active", Arg.Any<CancellationToken>())
             .Returns(false);
 
         await middleware.InvokeAsync(context, _identityStore);
@@ -83,7 +83,7 @@ public sealed class DeprovisioningLockTests
         var context = CreateContextWithUser("user-active");
 
         _identityStore.IsSubjectLockedAsync(
-            new TenantId("tenant-1"), "workforce-entra", "user-active", Arg.Any<CancellationToken>())
+"workforce-entra", "user-active", Arg.Any<CancellationToken>())
             .ThrowsAsync(new TimeoutException("Database connection timeout during lockout check"));
 
         await middleware.InvokeAsync(context, _identityStore);
@@ -99,11 +99,11 @@ public sealed class DeprovisioningLockTests
         var revocation = new StubRevocation(new GrantRevocationResult(0, 0, 0, Failed: 1, Truncated: false));
         var service = new IdentityDeprovisioningService(_identityStore, revocation);
 
-        var act = () => service.DeprovisionAndLockSubjectAsync(new TenantId("tenant-1"), "workforce-entra", "user-1", "SCIM_DEPROVISION", "SCIM_PUT");
+        var act = () => service.DeprovisionAndLockSubjectAsync("workforce-entra", "user-1", "SCIM_DEPROVISION", "SCIM_PUT");
 
         await Should.ThrowAsync<GrantRevocationIncompleteException>(act);
         await _identityStore.Received(1).AddLockAsync(Arg.Any<Autheris.Domain.Identity.ScimLock>(), Arg.Any<CancellationToken>());
-        await _identityStore.DidNotReceive().RemoveLockAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _identityStore.DidNotReceive().RemoveLockAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class DeprovisioningLockTests
         var revocation = new StubRevocation(new GrantRevocationResult(1, 0, 0, 0, false));
         var service = new IdentityDeprovisioningService(_identityStore, revocation);
 
-        await service.DeprovisionAndLockSubjectAsync(new TenantId("tenant-1"), "workforce-entra", "user-1", "SCIM_DEPROVISION", "SCIM_PUT");
+        await service.DeprovisionAndLockSubjectAsync("workforce-entra", "user-1", "SCIM_DEPROVISION", "SCIM_PUT");
 
         revocation.Subjects.ShouldBe([new Sid("user-1"), new Sid("workforce-entra|user-1")]);
     }
@@ -122,12 +122,11 @@ public sealed class DeprovisioningLockTests
     [Trait("Category", "Security")]
     public async Task Bare_subject_form_skipped_when_user_key_exists_in_another_realm()
     {
-        var tenant = new TenantId("tenant-1");
-        _identityStore.UserKeyExistsInOtherRealmAsync(tenant, "workforce-entra", "user-1", Arg.Any<CancellationToken>()).Returns(true);
+        _identityStore.UserKeyExistsInOtherRealmAsync("workforce-entra", "user-1", Arg.Any<CancellationToken>()).Returns(true);
         var revocation = new StubRevocation(new GrantRevocationResult(1, 0, 0, 0, false));
         var service = new IdentityDeprovisioningService(_identityStore, revocation);
 
-        await service.DeprovisionAndLockSubjectAsync(tenant, "workforce-entra", "user-1", "SCIM_DEPROVISION", "SCIM_PUT");
+        await service.DeprovisionAndLockSubjectAsync("workforce-entra", "user-1", "SCIM_DEPROVISION", "SCIM_PUT");
 
         revocation.Subjects.ShouldBe([new Sid("workforce-entra|user-1")]);
     }
@@ -136,7 +135,7 @@ public sealed class DeprovisioningLockTests
     {
         public List<Sid> Subjects { get; } = [];
 
-        public Task<GrantRevocationResult> RevokeAllForSubjectAsync(TenantId tenant, Sid subject, string reason, CancellationToken ct = default)
+        public Task<GrantRevocationResult> RevokeAllForSubjectAsync(Sid subject, string reason, CancellationToken ct = default)
         {
             Subjects.Add(subject);
             return Task.FromResult(result);

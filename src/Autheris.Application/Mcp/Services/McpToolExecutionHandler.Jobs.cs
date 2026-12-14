@@ -31,7 +31,6 @@ public sealed partial class McpToolExecutionHandler
         string toolName,
         JsonElement root,
         ClaimsPrincipal userPrincipal,
-        TenantId tenantId,
         CancellationToken ct)
     {
         // Without the job manager (async jobs not hosted) the tools answer like an unknown tool, never revealing the feature.
@@ -44,17 +43,17 @@ public sealed partial class McpToolExecutionHandler
         {
             if (string.Equals(toolName, McpDatasetTools.SubmitQueryJob, StringComparison.OrdinalIgnoreCase))
             {
-                return await SubmitQueryJobAsync(root, userPrincipal, tenantId, ct).ConfigureAwait(false);
+                return await SubmitQueryJobAsync(root, userPrincipal, ct).ConfigureAwait(false);
             }
 
-            // Owner check first: an unknown, malformed, foreign-owner and foreign-tenant job id all answer JOB_NOT_FOUND.
+            // Owner check first: an unknown, malformed and foreign-owner job id all answer JOB_NOT_FOUND.
             var owner = AsyncJobOwner.Resolve(userPrincipal);
             if (owner is null || !TryReadJobId(root, out var jobId))
             {
                 return McpToolError.Serialize(McpErrorCodes.JobNotFound, string.Empty);
             }
 
-            var job = await _jobManager.GetJobAsync(jobId, tenantId, owner, ct).ConfigureAwait(false);
+            var job = await _jobManager.GetJobAsync(jobId, owner, ct).ConfigureAwait(false);
             if (job is null)
             {
                 return McpToolError.Serialize(McpErrorCodes.JobNotFound, string.Empty);
@@ -65,8 +64,8 @@ public sealed partial class McpToolExecutionHandler
                 return JsonSerializer.Serialize(JobStatus(job), JsonOpts);
             }
 
-            var cancelled = await _jobManager.CancelJobAsync(jobId, tenantId, owner, ct).ConfigureAwait(false);
-            var after = cancelled ? await _jobManager.GetJobAsync(jobId, tenantId, owner, ct).ConfigureAwait(false) : job;
+            var cancelled = await _jobManager.CancelJobAsync(jobId, owner, ct).ConfigureAwait(false);
+            var after = cancelled ? await _jobManager.GetJobAsync(jobId, owner, ct).ConfigureAwait(false) : job;
             return JsonSerializer.Serialize(new
             {
                 jobId,
@@ -87,7 +86,7 @@ public sealed partial class McpToolExecutionHandler
         }
     }
 
-    private async Task<string> SubmitQueryJobAsync(JsonElement root, ClaimsPrincipal userPrincipal, TenantId tenantId, CancellationToken ct)
+    private async Task<string> SubmitQueryJobAsync(JsonElement root, ClaimsPrincipal userPrincipal, CancellationToken ct)
     {
         var sql = root.TryGetProperty("sql", out var sqlProp) && sqlProp.ValueKind == JsonValueKind.String ? sqlProp.GetString() : null;
         if (string.IsNullOrWhiteSpace(sql))
@@ -123,7 +122,7 @@ public sealed partial class McpToolExecutionHandler
         AsyncJobDescriptor job;
         try
         {
-            job = await _jobManager!.SubmitJobAsync(request, userPrincipal, tenantId, DataSourceTransportFlags.Mcp, ct).ConfigureAwait(false);
+            job = await _jobManager!.SubmitJobAsync(request, userPrincipal, DataSourceTransportFlags.Mcp, ct).ConfigureAwait(false);
         }
         catch (AsyncJobInvalidFormatException)
         {

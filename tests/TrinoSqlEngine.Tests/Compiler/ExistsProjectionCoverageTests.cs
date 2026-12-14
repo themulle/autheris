@@ -50,9 +50,7 @@ public class ExistsProjectionCoverageTests
         {
             RowFilters = _rowFilters,
             Masks = _masks,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     [Fact]

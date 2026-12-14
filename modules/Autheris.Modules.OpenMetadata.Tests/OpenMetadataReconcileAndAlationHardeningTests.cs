@@ -84,7 +84,6 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         Guid? consentRequestId = null) => new()
     {
         ConsentRequestId = consentRequestId,
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         Id = Guid.NewGuid(),
         TableIdentifier = table,
         GranteeType = type,
@@ -154,7 +153,6 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         bool activateNewTables = true,
         string webhookSecret = "") => new()
     {
-        DefaultTenantId = "default-tenant",
         Enabled = true,
         AutoCreateConsents = autoCreate,
         ServiceFilter = serviceFilter,
@@ -755,7 +753,7 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
             Options.Create(new GatewayOptions
             {
                 Catalog = new DataCatalogOptions { Provider = provider, ActivateNewTables = activateNewTables },
-                OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", ActivateNewTables = activateNewTables }
+                OpenMetadata = new OpenMetadataOptions { ActivateNewTables = activateNewTables }
             }),
             new InMemoryAuditWriter(), NullLogger<DataCatalogSyncService>.Instance);
 
@@ -783,7 +781,7 @@ public sealed class OpenMetadataReconcileAndAlationHardeningTests
         var logger = new CapturingLogger<OpenMetadataClient>();
         var options = Options.Create(new GatewayOptions
         {
-            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", ServerUrl = "https://om.corp.example/api/v1", AuthToken = "raw-om-token-ABC" }
+            OpenMetadata = new OpenMetadataOptions { ServerUrl = "https://om.corp.example/api/v1", AuthToken = "raw-om-token-ABC" }
         });
 
         _ = new OpenMetadataClient(new HttpClient(new StubHttpMessageHandler(_ => Json("{}"))), options, logger, provider, Env(Environments.Development));

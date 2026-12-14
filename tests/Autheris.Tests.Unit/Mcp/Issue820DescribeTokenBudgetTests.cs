@@ -51,7 +51,6 @@ public sealed class Issue820DescribeTokenBudgetTests
         return new TableMetadata
         {
             Identifier = Wide,
-            OwnerTenantId = "tenant-a",
             Table = new Table
             {
                 Id = tableId,
@@ -84,7 +83,7 @@ public sealed class Issue820DescribeTokenBudgetTests
         return new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), Substitute.For<IGatewayExecutionService>(), discoveryService: discovery);
     }
 
-    private static System.Security.Claims.ClaimsPrincipal User => DiscoveryTestBuilder.User("S-1-USER", "tenant-a");
+    private static System.Security.Claims.ClaimsPrincipal User => DiscoveryTestBuilder.User("S-1-USER");
 
     private static async Task<string> DescribeWireAsync(McpDatasetCatalog catalog, bool brief = false, IReadOnlyList<string>? names = null)
     {
@@ -347,7 +346,7 @@ public sealed class Issue820DescribeTokenBudgetTests
     }
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
     private static AiDataGuardrailService Guardrail(string executorResult, int maxTokens = DefaultMaxTokens, string? smallResult = null)
     {

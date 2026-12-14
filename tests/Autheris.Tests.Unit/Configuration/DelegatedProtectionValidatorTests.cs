@@ -178,13 +178,11 @@ public sealed class DelegatedProtectionValidatorTests
     [Fact]
     public async Task CatalogDiscovery_register_datasource_uses_wired_protection_provider_and_refuses_confidential_delegated()
     {
-        var tenant = new TenantId("tenant-a");
         var currentClass = ProtectionClass.Confidential;
-        var snapshotProvider = new RecordingProtectionProvider((_, _) => Protection(currentClass));
+        var snapshotProvider = new RecordingProtectionProvider((_) => Protection(currentClass));
 
         var options = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -216,7 +214,7 @@ public sealed class DelegatedProtectionValidatorTests
         var discoveryService = scope.ServiceProvider.GetRequiredService<ICatalogDiscoveryService>();
 
         var request = new DatasourceRegistrationRequest("orders", "uc-prod", SpecContent: """{"openapi":"3.0.0"}""");
-        var ctx = new RequestContext(tenant, new Sid("S-1-5-21-ADM"), Roles: ["GovernanceAdmin"]);
+        var ctx = new RequestContext(new Sid("S-1-5-21-ADM"), Roles: ["GovernanceAdmin"]);
 
         var ex = await Should.ThrowAsync<ValidationException>(() => discoveryService.RegisterDatasourceAsync(request, ctx));
         ex.Message.ShouldContain(DelegatedProtectionValidator.ErrorCode);
@@ -240,9 +238,7 @@ public sealed class DelegatedProtectionValidatorTests
         var ex = await Should.ThrowAsync<ValidationException>(() =>
             delegatedSvc.RegisterDatasourceAsync(
                 new AdminRegisterDatasourceRequest("orders", "uc-prod"),
-                "S-1-5-21-ADM",
-                "tenant-a",
-                isClusterAdmin: true));
+                "S-1-5-21-ADM"));
         ex.Message.ShouldContain(DelegatedProtectionValidator.ErrorCode);
 
         var defenceInDepthSvc = new AccessPlanningService(
@@ -251,16 +247,13 @@ public sealed class DelegatedProtectionValidatorTests
 
         var ok = await defenceInDepthSvc.RegisterDatasourceAsync(
             new AdminRegisterDatasourceRequest("orders", "uc-prod"),
-            "S-1-5-21-ADM",
-            "tenant-a",
-            isClusterAdmin: true);
+            "S-1-5-21-ADM");
         ok.DatasourceId.ShouldBe("uc-prod.orders");
     }
 
     [Fact]
     public async Task GovernanceDomain_update_and_assign_tables_enforce_delegated_protection()
     {
-        var tenant = new TenantId("tenant-a");
         var domainId = Guid.NewGuid();
         var tableId = Guid.NewGuid();
         var now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
@@ -274,7 +267,6 @@ public sealed class DelegatedProtectionValidatorTests
         var delegatedTable = new TableMetadata
         {
             Identifier = new TableIdentifier("uc-prod", "dbo", "orders"),
-            OwnerTenantId = tenant.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -299,32 +291,30 @@ public sealed class DelegatedProtectionValidatorTests
 
         var govCaller = SecurityPrincipalContext.FromPrincipal(
             new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GOV"), new Claim("tenant_id", tenant.Value), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
-                "Bearer")),
-            tenant) with
+                [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GOV"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
+                "Bearer"))) with
         { GroupResolutionStatus = GroupResolutionStatus.Complete };
 
-        var confidentialDomain = new GovernanceDomain(domainId, tenant, "ConfDomain", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, now, now);
-        domains.GetAsync(tenant, domainId, Arg.Any<CancellationToken>()).Returns(confidentialDomain);
-        domains.GetProtectionAsync(tenant, tableId, Arg.Any<CancellationToken>())
+        var confidentialDomain = new GovernanceDomain(domainId, "ConfDomain", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, now, now);
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>()).Returns(confidentialDomain);
+        domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(((ObjectProtection?)null, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>()));
 
-        var assignDenied = await service.AssignTablesAsync(govCaller, tenant, domainId, [tableId]);
+        var assignDenied = await service.AssignTablesAsync(govCaller, domainId, [tableId]);
         assignDenied.Status.ShouldBe(DomainServiceStatus.Invalid);
         assignDenied.ErrorCode.ShouldBe(DelegatedProtectionValidator.ErrorCode);
-        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default, default!, default, default);
+        await domains.DidNotReceiveWithAnyArgs().AssignTablesAsync(default, default!, default, default);
 
         var internalDomain = confidentialDomain with { DefaultClass = ProtectionClass.Internal };
-        domains.GetAsync(tenant, domainId, Arg.Any<CancellationToken>()).Returns(internalDomain);
-        var assignAllowed = await service.AssignTablesAsync(govCaller, tenant, domainId, [tableId]);
+        domains.GetAsync(domainId, Arg.Any<CancellationToken>()).Returns(internalDomain);
+        var assignAllowed = await service.AssignTablesAsync(govCaller, domainId, [tableId]);
         assignAllowed.Status.ShouldBe(DomainServiceStatus.Ok);
 
-        domains.GetContainerForTableAsync(tenant, tableId, Arg.Any<CancellationToken>())
+        domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), null, ProtectionClass.Internal, CatalogVisibilityMode.OnRequest, IsValid: true));
 
         var updateDenied = await service.UpdateDomainAsync(
             govCaller,
-            tenant,
             domainId,
             expectedVersion: 1,
             new UpdateGovernanceDomainInput("ConfDomain", DefaultClass: ProtectionClass.Confidential));
@@ -333,14 +323,14 @@ public sealed class DelegatedProtectionValidatorTests
         await domains.DidNotReceiveWithAnyArgs().UpsertAsync(default!, default, default, default);
     }
 
-    private sealed class RecordingProtectionProvider(Func<TenantId, TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
+    private sealed class RecordingProtectionProvider(Func<TableIdentifier, EffectiveProtection> factory) : IProtectionSnapshotProvider
     {
         public List<TableIdentifier> RequestedTables { get; } = [];
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             RequestedTables.Add(table);
-            return ValueTask.FromResult(factory(tenant, table));
+            return ValueTask.FromResult(factory(table));
         }
     }
 

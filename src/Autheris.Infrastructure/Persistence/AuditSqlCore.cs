@@ -28,7 +28,8 @@ internal readonly record struct AuditPurgePlanStatements(
 internal readonly record struct AuditChainVerificationResult(
     bool Success,
     long Position,
-    string FinalHash);
+    string FinalHash,
+    long LegacyThroughSeq = 0);
 
 /// <summary>
 /// Engine-neutral statement execution, parameter binding, row hydration, and cryptographic verification
@@ -53,8 +54,7 @@ internal static class AuditSqlCore
         DetailsJson = reader.GetString(o + 8),
         PrevHash = reader.GetString(o + 9),
         EntryHash = reader.GetString(o + 10),
-        TenantId = StoredTenant.ParseAudit(reader.IsDBNull(o + 11) ? null : reader.GetString(o + 11)),
-        ChainSequence = reader.FieldCount > o + 12 && !reader.IsDBNull(o + 12) ? reader.GetInt64(o + 12) : null
+        ChainSequence = reader.FieldCount > o + 11 && !reader.IsDBNull(o + 11) ? reader.GetInt64(o + 11) : null
     };
 
     public static AuditPurgeCheckpoint ReadPurgeCheckpoint(DbDataReader reader, int o = 0) => new(
@@ -84,8 +84,7 @@ internal static class AuditSqlCore
         string? targetColumn,
         string? decision,
         string? traceId,
-        string? detailsJson,
-        string? tenantId)
+        string? detailsJson)
     {
         return AuditChainEngine.ComputeEntryHash(
             hmacKey,
@@ -99,8 +98,7 @@ internal static class AuditSqlCore
             targetColumn,
             decision,
             traceId,
-            detailsJson,
-            tenantId);
+            detailsJson);
     }
 
     public static string ComputeAnchorSignature(byte[] anchorKey, long sequence, string entryHash, DateTimeOffset updatedAt)
@@ -293,17 +291,12 @@ internal static class AuditSqlCore
         DbConnection conn,
         string sql,
         int limit,
-        TenantId? tenantId,
         CancellationToken ct)
     {
         var list = new List<AuditLogEntry>();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         cmd.AddBound("@lim", Math.Max(1, limit));
-        if (tenantId != null)
-        {
-            cmd.AddBound("@tenantId", tenantId.Value.Value);
-        }
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -321,7 +314,6 @@ internal static class AuditSqlCore
         Sid? actorSid,
         DateTimeOffset? since,
         int limit,
-        TenantId? tenantId,
         CancellationToken ct)
     {
         var list = new List<AuditLogEntry>();
@@ -342,11 +334,6 @@ internal static class AuditSqlCore
         {
             whereClauses.Add("occurred_at >= @since");
             cmd.AddBound("@since", UtcTimestamp.ToText(since.Value));
-        }
-        if (tenantId != null)
-        {
-            whereClauses.Add("tenant_id = @tenantId");
-            cmd.AddBound("@tenantId", tenantId.Value.Value);
         }
 
         var whereSql = whereClauses.Count > 0 ? "WHERE " + string.Join(" AND ", whereClauses) : "";
@@ -373,12 +360,6 @@ internal static class AuditSqlCore
 
         await using var cmd = conn.CreateCommand();
         var where = new List<string> { "seq IS NOT NULL" };
-        if (query.Tenant is { } tenant)
-        {
-            where.Add("tenant_id = @tenantId");
-            cmd.AddBound("@tenantId", tenant.Value);
-        }
-
         if (!string.IsNullOrWhiteSpace(query.TargetTable))
         {
             where.Add("LOWER(target_table) = LOWER(@targetTable)");
@@ -414,7 +395,7 @@ internal static class AuditSqlCore
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             var entry = ReadAuditEntry(reader);
-            entry.ChainSequence = reader.GetInt64(12);
+            entry.ChainSequence = reader.GetInt64(11);
             items.Add(entry);
         }
 
@@ -550,13 +531,21 @@ internal static class AuditSqlCore
         string knownHash,
         byte[]? hmacKey,
         Action<string> flagViolation,
-        CancellationToken ct)
+        CancellationToken ct,
+        AuditChainRebaseState? rebase = null)
     {
         var expectedPrevHash = checkpoint != null ? checkpoint.SurvivingPrevHash : AuditGenesisHash;
         long position = checkpoint != null ? checkpoint.FirstSurvivingSequence - 1 : 0;
         string? hashAtKnownSeq = null;
         bool anchorEntryMatched = false;
         bool readAnyRows = false;
+
+        // After the single-domain conversion the entries up to the legacy audit head use the legacy layout: they were verified by the
+        // conversion and are checked here only for sequence, stored links and the verified head. The genesis entry links to a keyed digest
+        // over the verified heads instead of its predecessor.
+        long legacyThroughSeq = rebase?.LegacyAuditSeq ?? 0;
+        bool genesisSeen = false;
+        bool scannedBefore = false;
 
         if (anchor != null && anchor.Sequence == position)
         {
@@ -585,15 +574,6 @@ internal static class AuditSqlCore
             var prevHash = reader.GetString(9);
             var entryHash = reader.GetString(10);
             long? sequence = reader.IsDBNull(11) ? null : reader.GetInt64(11);
-            var storedTenant = reader.IsDBNull(12) ? null : reader.GetString(12);
-
-            if (!StoredTenant.IsValidAudit(storedTenant))
-            {
-                flagViolation("Audit entry carries an invalid stored tenant (STORED_TENANT_INVALID).");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
-            }
-
-            var tenantId = storedTenant!;
 
             // SEC H-17: every row carries a gap-free sequence number equal to its ordinal position.
             if (!sequence.HasValue)
@@ -614,31 +594,60 @@ internal static class AuditSqlCore
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
+            if (rebase != null && sequence.Value == rebase.GenesisSeq)
+            {
+                if (!string.Equals(eventType, AuditEventTypes.AuditChainRebased, StringComparison.Ordinal))
+                {
+                    flagViolation($"The audit chain rebase genesis at position {position} is not a {AuditEventTypes.AuditChainRebased} entry.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+
+                // The heads digest takes the entry before the genesis when entries were written between the legacy head and the genesis;
+                // when that entry was purged, the signed purge checkpoint already carries the genesis link.
+                if (scannedBefore || position - 1 <= legacyThroughSeq)
+                {
+                    expectedPrevHash = AuditChainRebase.ComputeGenesisPrevHash(
+                        hmacKey, AuditChainRebase.GenesisHeads(rebase.Heads, position - 1, expectedPrevHash));
+                }
+
+                genesisSeen = true;
+            }
+
             if (!FixedTimeEqualsString(prevHash, expectedPrevHash))
             {
                 flagViolation($"Broken prev_hash chain at position {position} (id {id}). Expected {expectedPrevHash}, got {prevHash}.");
                 return new AuditChainVerificationResult(false, position, expectedPrevHash);
             }
 
-            var computedHash = ComputeAuditEntryHash(
-                hmacKey,
-                sequence,
-                id,
-                prevHash,
-                occurredAt,
-                eventType,
-                actorSid,
-                targetTable,
-                targetColumn,
-                decision,
-                traceId,
-                detailsJson,
-                tenantId);
-
-            if (!FixedTimeEqualsString(entryHash, computedHash))
+            if (sequence.Value <= legacyThroughSeq)
             {
-                flagViolation($"Invalid entry_hash at position {position} (id {id}). Hash does not match row payload.");
-                return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                if (sequence.Value == legacyThroughSeq && !FixedTimeEqualsString(entryHash, rebase!.LegacyAuditHash))
+                {
+                    flagViolation($"The legacy audit head at position {position} does not match the head verified at migration.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+            }
+            else
+            {
+                var computedHash = ComputeAuditEntryHash(
+                    hmacKey,
+                    sequence,
+                    id,
+                    prevHash,
+                    occurredAt,
+                    eventType,
+                    actorSid,
+                    targetTable,
+                    targetColumn,
+                    decision,
+                    traceId,
+                    detailsJson);
+
+                if (!FixedTimeEqualsString(entryHash, computedHash))
+                {
+                    flagViolation($"Invalid entry_hash at position {position} (id {id}). Hash does not match row payload.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
             }
 
             if (anchor != null && anchor.Sequence == position)
@@ -657,6 +666,13 @@ internal static class AuditSqlCore
             }
 
             expectedPrevHash = entryHash;
+            scannedBefore = true;
+        }
+
+        if (rebase != null && !genesisSeen && (rebase.GenesisSeq is null || checkpoint == null || checkpoint.FirstSurvivingSequence <= rebase.GenesisSeq))
+        {
+            flagViolation("The audit chain rebase genesis entry is missing.");
+            return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 
         if (checkpoint != null && (!readAnyRows || position < checkpoint.FirstSurvivingSequence))
@@ -677,7 +693,7 @@ internal static class AuditSqlCore
             return new AuditChainVerificationResult(false, position, expectedPrevHash);
         }
 
-        return new AuditChainVerificationResult(true, position, expectedPrevHash);
+        return new AuditChainVerificationResult(true, position, expectedPrevHash, Math.Min(legacyThroughSeq, position));
     }
 
     public const long AuditChainAdvisoryLockKey = 0x41555448_41554454L; // "AUTH" "AUDT"
@@ -761,7 +777,6 @@ internal static class AuditSqlCore
                 cmd.AddBound(string.Concat("@det", k), (object?)r.DetailsJson ?? DBNull.Value, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@prev", k), r.PrevHash, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@hash", k), r.EntryHash, System.Data.DbType.String);
-                cmd.AddBound(string.Concat("@tenantId", k), r.TenantId, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@seq", k), r.Seq, System.Data.DbType.Int64);
             }
 
@@ -781,13 +796,12 @@ internal static class AuditSqlCore
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = dialect is SqlServerGovernanceDialect
-                ? "INSERT INTO dbo.AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at, tenant_id) VALUES (@id, @batch, @err, @failed, @tenant)"
-                : "INSERT INTO AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at, tenant_id) VALUES (@id, @batch, @err, @failed, @tenant)";
+                ? "INSERT INTO dbo.AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at) VALUES (@id, @batch, @err, @failed)"
+                : "INSERT INTO AUDIT_DEAD_LETTER (id, batch_json, error_message, failed_at) VALUES (@id, @batch, @err, @failed)";
             cmd.AddBound("@id", Guid.NewGuid().ToString("N"), System.Data.DbType.String);
             cmd.AddBound("@batch", AuditDeadLetterSerializer.SerializeBatch(batch), System.Data.DbType.String);
             cmd.AddBound("@err", errorReason, System.Data.DbType.String);
             cmd.AddBound("@failed", UtcTimestamp.Now(), System.Data.DbType.DateTimeOffset);
-            cmd.AddBound("@tenant", batch.FirstOrDefault()?.TenantId.Value ?? TenantId.Platform.Value, System.Data.DbType.String);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             return true;
         }
@@ -874,6 +888,16 @@ internal static class AuditSqlCore
     public static void LogChainViolation(string reason, ILogger? logger)
     {
         logger?.LogCritical("AUDIT CHAIN INTEGRITY VIOLATION: {Reason}", reason);
+    }
+
+    public static void LogChainRebased(long genesisSeq, int heads, ILogger? logger)
+    {
+        logger?.LogWarning("Audit chain rebased after the single-domain conversion: genesis entry at seq {Sequence} anchors {HeadCount} chain heads verified at migration.", genesisSeq, heads);
+    }
+
+    public static void LogLegacyEntriesVerifiedAtMigration(long legacyThroughSeq, ILogger? logger)
+    {
+        logger?.LogInformation("Audit entries up to seq {Sequence} are legacy entries, verified at migration; the chain is verified from the rebase genesis on.", legacyThroughSeq);
     }
 
     public static void LogPipelineRecovered(ILogger? logger)

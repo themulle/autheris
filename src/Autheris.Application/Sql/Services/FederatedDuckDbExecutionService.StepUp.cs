@@ -15,7 +15,6 @@ public sealed partial class FederatedDuckDbExecutionService
     private async Task EnforceFederatedStepUpAsync(
         bool enforceStepUp,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Sid userSid,
         IReadOnlyList<ResolvedSourceTable> tables,
         IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
@@ -38,7 +37,6 @@ public sealed partial class FederatedDuckDbExecutionService
             new HitLStepUpRequest(
                 Surface: "http:sql",
                 Principal: user,
-                TenantId: tenantId.Value,
                 RequesterSid: userSid.Value,
                 Tables: targets,
                 CanonicalPayload: rawSql),

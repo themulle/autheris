@@ -37,13 +37,11 @@ using Xunit;
 
 public sealed class WebSqlPagingTests
 {
-    private static ClaimsPrincipal CreateUser(string sid = "user-1", string tenant = "tenant-1") =>
+    private static ClaimsPrincipal CreateUser(string sid = "user-1") =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("sub", sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim("sub", sid)            ],
             "TestAuth")));
 
     private static TableMetadata CustomersTable(string schema = "crm", string source = "crm") => new()
@@ -139,7 +137,7 @@ public sealed class WebSqlPagingTests
             .Returns(ci => Task.FromResult<TableMetadata?>(CustomersTable(ci.Arg<TableIdentifier>().Schema, ci.Arg<TableIdentifier>().Domain)));
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -391,14 +389,13 @@ public sealed class WebSqlPagingTests
     {
         var (service, _, _) = CreatePipeline();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         var request = new GovernedSqlQueryRequest(
             "UPDATE crm.customers SET name = 'Bob' WHERE id = 1",
             Page: new SqlPageWindow(0, 100, 1));
 
         await Should.ThrowAsync<SqlPagingUnsupportedException>(async () =>
-            await service.ExecuteQueryBufferedAsync(request, user, tenant));
+            await service.ExecuteQueryBufferedAsync(request, user));
     }
 
     [Fact]
@@ -411,13 +408,12 @@ public sealed class WebSqlPagingTests
             TokenLifetimeMinutes = 15
         }, fakeRows: 100);
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         var request = new GovernedSqlQueryRequest(
             "SELECT id, name FROM crm.customers ORDER BY id",
             Page: new SqlPageWindow(80, 50, 2));
 
-        var result = await service.ExecuteQueryBufferedAsync(request, user, tenant);
+        var result = await service.ExecuteQueryBufferedAsync(request, user);
 
         result.PagingUnavailable.ShouldBe("offset_limit");
         result.Next.ShouldBeNull();
@@ -428,13 +424,12 @@ public sealed class WebSqlPagingTests
     {
         var (service, _, _) = CreatePipeline();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         var request = new GovernedSqlQueryRequest(
             "SELECT id FROM crm.customers",
             Page: new SqlPageWindow(0, 100, 1));
 
-        var result = await service.ExecuteQueryBufferedAsync(request, user, tenant);
+        var result = await service.ExecuteQueryBufferedAsync(request, user);
 
         result.PagingUnavailable.ShouldBe("order_by_required");
         result.Next.ShouldBeNull();
@@ -445,13 +440,12 @@ public sealed class WebSqlPagingTests
     {
         var (service, _, _) = CreatePipeline();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         var request = new GovernedSqlQueryRequest(
             "SELECT id FROM crm.customers ORDER BY id LIMIT 50",
             Page: new SqlPageWindow(0, 100, 1));
 
-        var result = await service.ExecuteQueryBufferedAsync(request, user, tenant);
+        var result = await service.ExecuteQueryBufferedAsync(request, user);
 
         result.PagingUnavailable.ShouldBe("statement_has_limit");
         result.Next.ShouldBeNull();
@@ -462,13 +456,12 @@ public sealed class WebSqlPagingTests
     {
         var (service, _, _) = CreatePipeline();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
 
         var request = new GovernedSqlQueryRequest(
             "SELECT id FROM crm.customers ORDER BY id",
             Page: new SqlPageWindow(0, 1000, 1));
 
-        var result = await service.ExecuteQueryBufferedAsync(request, user, tenant);
+        var result = await service.ExecuteQueryBufferedAsync(request, user);
 
         // Synthetic reader produces fewer than 1000 rows, so HasMore is false -> Next is null
         result.Next.ShouldBeNull();
@@ -506,7 +499,7 @@ public sealed class WebSqlPagingTests
     {
         var first = await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(DemoPagedSql, DataSourceName: dataSource, Page: new SqlPageWindow(0, 2, 1), OnPageOutcome: _ => { }),
-            CreateUser(), new TenantId("tenant-1"));
+            CreateUser());
         first.Next.ShouldNotBeNullOrEmpty();
         return first;
     }
@@ -520,7 +513,7 @@ public sealed class WebSqlPagingTests
 
         var second = await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(DemoPagedSql, NextToken: first.Next, OnPageOutcome: _ => { }),
-            CreateUser(), new TenantId("tenant-1"));
+            CreateUser());
 
         second.Page.ShouldNotBeNull();
         second.Page.Number.ShouldBe(2);
@@ -535,7 +528,7 @@ public sealed class WebSqlPagingTests
 
         var second = await service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(DemoPagedSql, DataSourceName: "demo", NextToken: first.Next, OnPageOutcome: _ => { }),
-            CreateUser(), new TenantId("tenant-1"));
+            CreateUser());
 
         second.Page.ShouldNotBeNull();
         second.Page.Number.ShouldBe(2);
@@ -552,6 +545,6 @@ public sealed class WebSqlPagingTests
         await Should.ThrowAsync<SqlPagingTokenInvalidException>(async () =>
             await service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(DemoPagedSql, DataSourceName: "demo", NextToken: first.Next, OnPageOutcome: _ => { }),
-                CreateUser(), new TenantId("tenant-1")));
+                CreateUser()));
     }
 }

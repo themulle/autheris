@@ -45,7 +45,6 @@ public class DmlCoverageTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = DmlCompileTests.CatalogFor(dialect),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             Dml = dml ?? DmlGuardOptions.Strict
         }
     }.WithTestWritePermit(sql), CancellationToken.None);
@@ -65,32 +64,37 @@ public class DmlCoverageTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Delete_WithoutTheInjectedPredicates_IsRejectedByTheVerifier(TargetSqlDialect dialect) =>
+    public void Delete_WithoutTheInjectedPredicates_IsRejectedByTheVerifier(TargetSqlDialect dialect)
+    {
+        EuPolicy();
         Mutant(dialect, "DELETE FROM orders WHERE id = 1", s =>
             ((DeleteStatement)s) with { Where = new BinaryExpression(Col("id"), BinaryOperator.Equal, new LiteralExpression(1L, LiteralType.Integer)) });
+    }
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Update_WithTheTenantPredicateRemoved_OrWithTheWrongScope_IsRejectedByTheVerifier(TargetSqlDialect dialect)
+    public void Update_WithThePolicyPredicateRemoved_OrWithTheWrongScope_IsRejectedByTheVerifier(TargetSqlDialect dialect)
     {
+        EuPolicy();
         Mutant(dialect, "UPDATE orders SET status = 'x' WHERE id = 1", s =>
             ((UpdateStatement)s) with { Where = new ParenthesizedExpression(new BinaryExpression(Col("id"), BinaryOperator.Equal, new LiteralExpression(1L, LiteralType.Integer))) });
         Mutant(dialect, "UPDATE orders SET status = 'x' WHERE id = 1", s =>
         {
             var u = (UpdateStatement)s;
-            var tenant = new SecurityPredicateExpression(new LiteralExpression(true, LiteralType.Boolean), new SecurityPredicateId("dbo.Orders", 0), SecurityScope.Root);
-            return u with { Where = new BinaryExpression(((BinaryExpression)u.Where!).Left, BinaryOperator.And, tenant) };
+            var policy = new SecurityPredicateExpression(new LiteralExpression(true, LiteralType.Boolean), new SecurityPredicateId("dbo.Orders", 1), SecurityScope.Root);
+            return u with { Where = new BinaryExpression(((BinaryExpression)u.Where!).Left, BinaryOperator.And, policy) };
         });
     }
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Update_WithAnAddedTenantOrMaskedAssignment_IsRejectedByTheVerifier(TargetSqlDialect dialect)
+    public void Update_WithAnAddedPolicyColumnOrMaskedAssignment_IsRejectedByTheVerifier(TargetSqlDialect dialect)
     {
+        EuPolicy();
         Mutant(dialect, "UPDATE orders SET status = 'x' WHERE id = 1", s =>
         {
             var u = (UpdateStatement)s;
-            return u with { Assignments = u.Assignments.Append(new UpdateAssignment(new SqlIdentifier("TenantId", true), new LiteralExpression("other", LiteralType.String))).ToList() };
+            return u with { Assignments = u.Assignments.Append(new UpdateAssignment(new SqlIdentifier("Region", true), new LiteralExpression("US", LiteralType.String))).ToList() };
         });
         Mutant(dialect, "UPDATE orders SET status = 'x' WHERE id = 1", s =>
         {
@@ -106,14 +110,8 @@ public class DmlCoverageTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Insert_WithTheTenantReplacedByALiteral_OrAColumnMissing_IsRejectedByTheVerifier(TargetSqlDialect dialect)
+    public void Insert_WithAColumnMissing_IsRejectedByTheVerifier(TargetSqlDialect dialect)
     {
-        Mutant(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'acme')", s =>
-        {
-            var i = (InsertStatement)s;
-            var values = (ValuesQueryBody)i.Source;
-            return i with { Source = values with { Rows = new[] { new RowValueExpression(new Expression[] { new LiteralExpression(1L, LiteralType.Integer), new LiteralExpression("other", LiteralType.String) }) } } };
-        });
         Mutant(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'acme')", s =>
         {
             var i = (InsertStatement)s;

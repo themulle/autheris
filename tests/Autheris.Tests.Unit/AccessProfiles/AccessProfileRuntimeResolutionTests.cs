@@ -35,7 +35,6 @@ using Xunit;
 public sealed class AccessProfileRuntimeResolutionTests
 {
     private static readonly TableIdentifier TelemetryTable = new("telemetry", "tem", "gps_position");
-    private static readonly TenantId TenantLiebherr = new("liebherr");
 
     private static TableMetadata CreateTelemetryTableMetadata()
     {
@@ -99,7 +98,7 @@ public sealed class AccessProfileRuntimeResolutionTests
 
     private static AccessProfile Profile(string id, MaskingPolicyMode mode, params AccessProfileAssignment[] assignments)
     {
-        var p = new AccessProfile { ProfileId = id, Name = id, TenantId = TenantLiebherr, MaskingMode = mode, TargetTables = ["tem.*"], CreatedAt = DateTimeOffset.UtcNow };
+        var p = new AccessProfile { ProfileId = id, Name = id, MaskingMode = mode, TargetTables = ["tem.*"], CreatedAt = DateTimeOffset.UtcNow };
         p.Assignments.AddRange(assignments);
         return p;
     }
@@ -116,7 +115,7 @@ public sealed class AccessProfileRuntimeResolutionTests
     }
 
     private static TableAccessQuery Query(string sid, string[]? groups = null, string[]? roles = null, string[]? allSids = null) => new(
-        new Sid(sid), TenantLiebherr, (groups ?? []).Select(g => new Sid(g)).ToHashSet(), (roles ?? []).ToHashSet(), CreateTelemetryTableMetadata(),
+        new Sid(sid), (groups ?? []).Select(g => new Sid(g)).ToHashSet(), (roles ?? []).ToHashSet(), CreateTelemetryTableMetadata(),
         AllUserSids: allSids?.Select(s => new Sid(s)).ToHashSet());
 
     [Theory]

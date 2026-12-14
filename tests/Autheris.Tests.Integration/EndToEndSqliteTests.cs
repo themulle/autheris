@@ -131,7 +131,6 @@ public sealed class EndToEndSqliteTests : IClassFixture<EndToEndSqliteTests.Fixt
         {
             c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-E2E-USER");
             c.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            c.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_e2e");
         }
         return c;
     }

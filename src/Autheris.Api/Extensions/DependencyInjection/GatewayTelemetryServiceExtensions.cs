@@ -72,7 +72,6 @@ public static class GatewayTelemetryServiceExtensions
             tracing.AddSource("Microsoft.AspNetCore");
 
             tracing.AddProcessor(new SpanRedactionProcessor());
-            tracing.AddProcessor(new TenantEnrichmentProcessor(telemetryOptions.IncludeTenant));
 
             var traceEndpoint = ResolveOtlpEndpoint(telemetryOptions, "TRACES");
             if (!string.IsNullOrWhiteSpace(traceEndpoint) && telemetryOptions.Otlp.Traces)
@@ -140,7 +139,7 @@ public static class GatewayTelemetryServiceExtensions
             otelLogging.ParseStateValues = true;
             otelLogging.IncludeFormattedMessage = false;
 
-            otelLogging.AddProcessor(new LogRedactionProcessor(telemetryOptions.IncludeTenant));
+            otelLogging.AddProcessor(new LogRedactionProcessor());
             otelLogging.AddProcessor(new BatchLogRecordExportProcessor(new JsonStdoutLogExporter()));
 
             var logEndpoint = ResolveOtlpEndpoint(telemetryOptions, "LOGS");

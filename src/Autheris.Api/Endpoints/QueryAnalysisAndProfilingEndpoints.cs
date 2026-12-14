@@ -121,20 +121,7 @@ public static class QueryAnalysisAndProfilingEndpoints
             {
                 return SafeErrorResults.BadRequest("INVALID_ANALYSIS_REQUEST", "TargetRoles requires TargetSubjectId.", httpContext);
             }
-
-            // Administrator and simulation roles in TargetRoles are dropped; the service never applies administrator semantics to a target.
-            // GOV-10: the simulated target inherits the caller's tenant (fail closed when the tenant cannot be resolved).
-            string callerTenant;
-            try
-            {
-                callerTenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
-            }
-            catch (System.Security.SecurityException)
-            {
-                return SafeErrorResults.Problem(StatusCodes.Status403Forbidden, "FORBIDDEN", "Access denied by governance policy.", httpContext);
-            }
-
-            targetPrincipal = QueryAnalysisService.CreateSimulatedTargetPrincipal(request.TargetSubjectId!, request.TargetRoles, callerTenant);
+            targetPrincipal = QueryAnalysisService.CreateSimulatedTargetPrincipal(request.TargetSubjectId!, request.TargetRoles);
         }
 
         try

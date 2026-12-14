@@ -87,7 +87,7 @@ public sealed class SecurityReviewG5GovernanceTests
             await repo.ActivateConsentAsync(request.Id, new Sid("ITSM_SERVICENOW:inst"));
 
             (await repo.GetConsentRequestAsync(request.Id))!.Status.ShouldBe("PENDING_EXTERNAL_APPROVAL");
-            (await repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-G5")], request.TableIdentifier, DateTimeOffset.UtcNow, request.TenantId))
+            (await repo.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-G5")], request.TableIdentifier, DateTimeOffset.UtcNow))
                 .ShouldBeEmpty();
         }
     }
@@ -127,9 +127,7 @@ public sealed class SecurityReviewG5GovernanceTests
             Status = status,
             WorkflowMode = status == "PENDING_EXTERNAL_APPROVAL" ? ConsentWorkflowMode.External : ConsentWorkflowMode.Internal,
             ExternalSystemId = status == "PENDING_EXTERNAL_APPROVAL" ? Guid.Parse("11111111-2222-3333-4444-555555555555") : null,
-            ExternalReference = status == "PENDING_EXTERNAL_APPROVAL" ? $"EXT-{Guid.NewGuid():N}" : null,
-            TenantId = new TenantId("tenant-a")
-        });
+            ExternalReference = status == "PENDING_EXTERNAL_APPROVAL" ? $"EXT-{Guid.NewGuid():N}" : null        });
         return (repo, created);
     }
 }

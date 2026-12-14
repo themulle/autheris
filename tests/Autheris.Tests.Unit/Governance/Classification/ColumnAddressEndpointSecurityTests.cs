@@ -95,19 +95,16 @@ public sealed partial class ColumnAddressEndpointSecurityTests
     }
 
     [Fact]
-    public async Task Patch_ForeignTenantColumn_Returns404SameBodyAsUnknown()
+    public async Task Patch_UnknownColumnAndUnknownDataset_Return404WithOneBody()
     {
-        var foreign = Create(tableOwnerTenant: "tenant-b");
-        var own = Create();
+        var f = Create();
 
-        var foreignResponse = await PatchRendered(foreign, GovernanceAdmin(), ColumnDottedId);
-        var unknownColumn = await PatchRendered(own, GovernanceAdmin(), "crm.public.orders.nope");
-        var unknownDataset = await PatchRendered(own, GovernanceAdmin(), "crm.public.missing.email");
+        var unknownColumn = await PatchRendered(f, GovernanceAdmin(), "crm.public.orders.nope");
+        var unknownDataset = await PatchRendered(f, GovernanceAdmin(), "crm.public.missing.email");
 
-        foreignResponse.Status.ShouldBe(StatusCodes.Status404NotFound);
-        unknownColumn.ShouldBe(foreignResponse);
-        unknownDataset.ShouldBe(foreignResponse);
-        foreign.Store.Writes.ShouldBeEmpty();
+        unknownColumn.Status.ShouldBe(StatusCodes.Status404NotFound);
+        unknownDataset.ShouldBe(unknownColumn);
+        f.Store.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -156,10 +153,10 @@ public sealed partial class ColumnAddressEndpointSecurityTests
     }
 
     [Fact]
-    public async Task Patch_SameTenantInvisibleDataset_Returns404()
+    public async Task Patch_InvisibleDataset_Returns404()
     {
-        // A table without an owner tenant is only manageable through the container authority the stranger does not hold.
-        var f = Create(tableOwnerTenant: null);
+        // A table is only manageable through the container authority the stranger does not hold.
+        var f = Create();
 
         var (status, _) = await PatchRendered(f, Stranger(), ColumnDottedId);
 
@@ -183,7 +180,6 @@ public sealed partial class ColumnAddressEndpointSecurityTests
         f.Tables.Add(new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = "tenant-a",
             Table = new Table { Id = f.TableId, SourceName = "crm", SchemaName = "public", TableName = "orders", IsActive = true },
             Columns =
             [
@@ -225,22 +221,6 @@ public sealed partial class ColumnAddressEndpointSecurityTests
         Status(await Put(f, http, ColumnId.ToString())).ShouldBe(StatusCodes.Status400BadRequest);
         f.Classifications.ColumnMaskOverrides.ShouldBeEmpty();
         f.Tables.GetCalls.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task MaskOverridePut_ForeignTenant_Returns404()
-    {
-        var foreign = Create(tableOwnerTenant: "tenant-b");
-        var own = Create();
-        var foreignHttp = WithAudit(Http(GovernanceAdmin()));
-        var unknownHttp = WithAudit(Http(GovernanceAdmin()));
-
-        var foreignResponse = await Render(await Put(foreign, foreignHttp, ColumnDottedId), foreignHttp);
-        var unknown = await Render(await Put(own, unknownHttp, "crm.public.orders.nope"), unknownHttp);
-
-        foreignResponse.Status.ShouldBe(StatusCodes.Status404NotFound);
-        unknown.ShouldBe(foreignResponse);
-        foreign.Classifications.ColumnMaskOverrides.ShouldBeEmpty();
     }
 
     [Fact]

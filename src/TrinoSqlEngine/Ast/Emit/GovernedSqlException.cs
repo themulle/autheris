@@ -37,7 +37,6 @@ public static class GovernedSqlErrorCodes
 
     /// <summary>Statement-level rules that do not depend on whether a table exists (DDL, function not permitted, read-only token, missing writer role).</summary>
     public const string PolicyViolation = "SQL_POLICY_VIOLATION";
-    public const string TenantIdCollision = "TENANT_ID_COLLISION";
     public const string AffectedRowsLimit = "DML_AFFECTED_ROWS_LIMIT";
     public const string CompilerInvariant = "SQL_COMPILER_INVARIANT";
     public const string Timeout = "SQL_TIMEOUT";
@@ -94,7 +93,7 @@ public static class GovernedSqlErrorCodes
     public static string FixedMessage(string code) => code switch
     {
         MethodNotAllowed => "This SQL endpoint cannot be executed via HTTP GET.",
-        WriteBudgetExhausted => "Write budget exhausted for this tenant and identity. Retry after the budget window resets.",
+        WriteBudgetExhausted => "Write budget exhausted for this identity. Retry after the budget window resets.",
         DmlWriteConnectionMissing => "DML execution is not enabled for this data source because no dedicated write connection string is configured.",
         DmlNotSupportedForSource => "DML is not supported on this data source: it has no transactional affected-row check.",
         QueryCostExceeded => "The statement cost exceeds the allowed limit. Lower the LIMIT or page with page.size, add a filter or use fewer joins.",
@@ -120,7 +119,6 @@ public static class GovernedSqlErrorCodes
         ReservedIdentifier => "The statement uses an identifier that is reserved by the gateway.",
         PolicyDenied => "Access to a referenced table or column is denied.",
         PolicyViolation => "The SQL statement was rejected by the gateway security policy.",
-        TenantIdCollision => "Access denied.",
         AffectedRowsLimit => "The statement would change more rows than permitted.",
         CompilerInvariant => "The statement could not be processed.",
         Timeout => "The SQL statement exceeded the execution time limit. Narrow the query (filter, fewer columns, LIMIT) or contact support with the trace id.",

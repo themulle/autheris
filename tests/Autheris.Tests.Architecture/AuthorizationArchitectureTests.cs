@@ -212,7 +212,7 @@ public sealed class AuthorizationArchitectureTests
                             || f.RelativePath.StartsWith("src/Autheris.Application/Federation/", StringComparison.Ordinal)))
             .Where(f => System.Text.RegularExpressions.Regex.IsMatch(
                 f.Text,
-                @"\bIsAdmin\s*\(|GatewayRole\.(ClusterAdmin|GovernanceAdmin)|IGatewayRoleEvaluator",
+                @"\bIsAdmin\s*\(|GatewayRole\.(GatewayAdmin|GovernanceAdmin)|IGatewayRoleEvaluator",
                 System.Text.RegularExpressions.RegexOptions.CultureInvariant))
             .Select(f => f.RelativePath)
             .ToList();

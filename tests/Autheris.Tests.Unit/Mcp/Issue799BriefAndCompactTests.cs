@@ -57,7 +57,6 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
         return new TableMetadata
         {
             Identifier = Wide,
-            OwnerTenantId = "tenant-a",
             Table = new Table
             {
                 Id = tableId,
@@ -92,7 +91,7 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
         return new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), Substitute.For<IGatewayExecutionService>(), discoveryService: discovery);
     }
 
-    private static System.Security.Claims.ClaimsPrincipal User => DiscoveryTestBuilder.User("S-1-USER", "tenant-a");
+    private static System.Security.Claims.ClaimsPrincipal User => DiscoveryTestBuilder.User("S-1-USER");
 
     private static async Task<string> DescribeWireAsync(McpDatasetCatalog catalog, bool brief, McpDescribeNarrowing.Request? narrowing = null)
     {
@@ -178,7 +177,6 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
             return new TableMetadata
             {
                 Identifier = t.Identifier,
-                OwnerTenantId = t.OwnerTenantId,
                 CatalogTags = ["2_internal", "erp"],
                 Columns = t.Columns,
                 Table = new Table
@@ -253,7 +251,7 @@ public sealed class Issue799BriefAndCompactTests(ITestOutputHelper output)
     private static McpToolDefinition Tool(string name) => McpDatasetTools.Definitions().First(t => t.Name == name);
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     [Fact]
     public async Task Executor_DescribeBrief_SerializesTheBriefWireShape()

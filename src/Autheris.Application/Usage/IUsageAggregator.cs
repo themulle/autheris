@@ -41,7 +41,6 @@ public interface IUsageAggregator
         string? problemCode = null);
 
     void RecordUnscoped(
-        TenantId tenant,
         Sid actor,
         in UsageFact fact);
 
@@ -69,9 +68,8 @@ public interface IUsageAggregator
     /// <summary>Validates that <paramref name="sourceCostUnit"/> matches the expected unit configured for <paramref name="dataSource"/>.</summary>
     bool IsSourceCostUnitValid(string dataSource, string? sourceCostUnit);
 
-    /// <summary>Copies unflushed series and group-set entries for <paramref name="tenant"/> within the UTC window for quota evaluation.</summary>
+    /// <summary>Copies unflushed series and group-set entries within the UTC window for quota evaluation.</summary>
     void CollectQuotaUsage(
-        TenantId tenant,
         DateOnly fromUtc,
         DateOnly toUtc,
         ICollection<UsageQuotaSeriesEntry> destination,

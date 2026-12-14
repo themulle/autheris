@@ -13,10 +13,10 @@ public sealed class CdcWebhooksOptions
     /// <summary>Enables the CDC webhook subscription endpoints and the delivery service. Default: <c>true</c>.</summary>
     public bool Enabled { get; init; } = true;
 
-    /// <summary>Maximum number of subscriptions per tenant (hard limit, answered with 429).</summary>
-    public int MaxSubscriptionsPerTenant { get; init; } = 100;
+    /// <summary>Maximum number of subscriptions (hard limit, answered with 429).</summary>
+    public int MaxSubscriptions { get; init; } = 100;
 
-    /// <summary>How long the delivery service caches the subscriptions of one tenant.</summary>
+    /// <summary>How long the delivery service caches the subscriptions.</summary>
     public int SubscriptionCacheSeconds { get; init; } = 5;
 
     /// <summary>

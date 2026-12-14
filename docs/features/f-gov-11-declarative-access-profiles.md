@@ -17,7 +17,6 @@ Access profiles are persisted on every governance engine (PostgreSQL, SQL Server
 ```sql
 CREATE TABLE access_profiles (
     profile_id VARCHAR(128) NOT NULL,
-    tenant_id VARCHAR(64) NOT NULL,
     name VARCHAR(256) NOT NULL,
     masking_mode VARCHAR(32) NOT NULL DEFAULT 'Default',   -- Strict | Default | Unmasked
     target_tables TEXT NOT NULL DEFAULT '["*.*"]',          -- JSON array of table patterns, e.g. ["tem.gps_position", "md.*"]
@@ -26,12 +25,11 @@ CREATE TABLE access_profiles (
     created_by VARCHAR(256) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     valid_to TIMESTAMPTZ NULL,
-    PRIMARY KEY (tenant_id, profile_id)
+    PRIMARY KEY (profile_id)
 );
 
 CREATE TABLE access_profile_assignments (
     profile_id VARCHAR(128) NOT NULL,
-    tenant_id VARCHAR(64) NOT NULL,
     subject VARCHAR(256) NOT NULL,
     subject_type VARCHAR(32) NOT NULL DEFAULT 'USER',       -- USER | GROUP | ROLE
     subject_norm VARCHAR(256) NULL,                         -- upper-invariant subject for case-insensitive lookup
@@ -43,10 +41,10 @@ CREATE TABLE access_profile_assignments (
     justification TEXT NULL,
     kind VARCHAR(32) NOT NULL DEFAULT 'STANDARD',           -- STANDARD
     renewal_count INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (tenant_id, profile_id, subject_type, subject),
-    FOREIGN KEY (tenant_id, profile_id) REFERENCES access_profiles (tenant_id, profile_id) ON DELETE CASCADE
+    PRIMARY KEY (profile_id, subject_type, subject),
+    FOREIGN KEY (profile_id) REFERENCES access_profiles (profile_id) ON DELETE CASCADE
 );
--- lookup index on (tenant_id, subject_type, subject_norm)
+-- lookup index on (subject_type, subject_norm)
 ```
 
 The SQL Server baseline uses the equivalent types. `AccessProfile.Assignments` carries the typed assignments (users, groups, roles) with their approvals and expiry; it is the only source of who holds a profile. There is no plain subject list: a bulk-consent request that carries `assignedSubjects` is answered with 400 `ACCESS_PROFILE_PLAIN_SUBJECTS_REMOVED` before any store call.
@@ -90,12 +88,12 @@ The effective expiry of an assignment is `min(expires_at, assigned_at + maximum)
 
 | Method | Behaviour |
 | :--- | :--- |
-| `GetProfilesForSubjectAsync(tenant, subject)` | Effective profiles of one user subject (SID or alias), ordered by precedence. Used on the request path (`TableAccessPolicy`, query analysis, `AccessProfileCache`). |
-| `GetProfilesForSubjectsAsync(tenant, users, groups, roles)` | Effective profiles found through the caller's user ids, groups and roles, ordered by precedence. Expired, unapproved `Unmasked` and over-limit assignments are not returned. A store failure throws; it never returns an empty list. |
+| `GetProfilesForSubjectAsync(subject)` | Effective profiles of one user subject (SID or alias), ordered by precedence. Used on the request path (`TableAccessPolicy`, query analysis, `AccessProfileCache`). |
+| `GetProfilesForSubjectsAsync(users, groups, roles)` | Effective profiles found through the caller's user ids, groups and roles, ordered by precedence. Expired, unapproved `Unmasked` and over-limit assignments are not returned. A store failure throws; it never returns an empty list. |
 | `UpsertProfileAsync(profile)` | Stores the profile and reconciles its assignments in one transaction. Typed assignments are authoritative: they are validated, their period restarts now, and every stored assignment that is not in the list is removed (an empty list clears them all). |
-| `AssignProfileAsync(tenant, profileId, assignment)` | Adds or replaces one assignment (period starts now). Throws `AccessProfileAssignmentRejectedException` and stores nothing when a rule is violated. |
-| `ApproveAssignmentAsync(tenant, profileId, type, subject, approver)` | Records the second person. The grantee never approves; for `Unmasked` and break-glass the requester does not either. An assignment can be approved once (`ALREADY_APPROVED`). |
-| `RenewAssignmentAsync(tenant, profileId, type, subject, newExpiresAt, approver)` | Renewal with a new approval (never by the grantee), restarts the period and increments `renewal_count`. Break-glass is not renewable. |
+| `AssignProfileAsync(profileId, assignment)` | Adds or replaces one assignment (period starts now). Throws `AccessProfileAssignmentRejectedException` and stores nothing when a rule is violated. |
+| `ApproveAssignmentAsync(profileId, type, subject, approver)` | Records the second person. The grantee never approves; for `Unmasked` and break-glass the requester does not either. An assignment can be approved once (`ALREADY_APPROVED`). |
+| `RenewAssignmentAsync(profileId, type, subject, newExpiresAt, approver)` | Renewal with a new approval (never by the grantee), restarts the period and increments `renewal_count`. Break-glass is not renewable. |
 | `RemoveAssignmentAsync(...)` / `DeleteProfileAsync(...)` | Removes one assignment / the profile and all its assignments. |
 
 Rejection codes (`AccessProfileAssignmentRejectedException.Code`): `INDIVIDUAL_GRANT_REQUIRES_EXPIRY`, `GRANT_EXPIRY_IN_THE_PAST`, `GRANT_EXCEEDS_MAXIMUM_DURATION`, `UNMASKED_REQUIRES_FOUR_EYES`, `BREAK_GLASS_REQUIRES_JUSTIFICATION`, `APPROVER_MUST_DIFFER`, `RENEWAL_BY_GRANTEE_FORBIDDEN`, `BREAK_GLASS_NOT_RENEWABLE`, `ASSIGNMENT_KIND_CONFLICT`, `ALREADY_APPROVED`.
@@ -110,8 +108,8 @@ Rejection codes (`AccessProfileAssignmentRejectedException.Code`): `INDIVIDUAL_G
 
 ### Caching
 
-- Profiles are cached in the shared L1 memory cache per tenant, policy epoch and subject with a 5-minute TTL. Entries are sized in estimated bytes (256 bytes plus 1 KB per profile plus the key), so they count correctly against `Caching:L1MemoryCache:SizeLimitMb`.
-- A profile change through the API invalidates the tenant's entries cluster-wide (`IAccessProfileCache.InvalidateTenantAsync`).
+- Profiles are cached in the shared L1 memory cache per policy epoch and subject with a 5-minute TTL. Entries are sized in estimated bytes (256 bytes plus 1 KB per profile plus the key), so they count correctly against `Caching:L1MemoryCache:SizeLimitMb`.
+- A profile change through the API invalidates every cached profile cluster-wide.
 
 ---
 
@@ -145,7 +143,7 @@ Authorization: Bearer <DataOwner-or-GovernanceAdmin-Token>
 | `validDays` | 1 to 180. For individual subjects the resulting expiry is additionally checked by the grant policy against the class maximum (for example 90 days when a matched table is sensitive or cannot be classified). |
 | `justification` | At least 15 characters. |
 
-The profile is stored first, then the assignment is created through `AssignProfileAsync`. When the grant policy or the assignment rules reject the request, the profile is deleted again (no unassigned profile remains) and the response is `400` with the error code (`{ "error": "...", "message": "...", "maxValidTo": "..." }`). A successful grant writes a required `CONSENT_GRANTED` audit event and invalidates the tenant's profile cache.
+The profile is stored first, then the assignment is created through `AssignProfileAsync`. When the grant policy or the assignment rules reject the request, the profile is deleted again (no unassigned profile remains) and the response is `400` with the error code (`{ "error": "...", "message": "...", "maxValidTo": "..." }`). A successful grant writes a required `CONSENT_GRANTED` audit event and invalidates the profile cache.
 
 ---
 
@@ -172,7 +170,7 @@ Access profile assignments materialise as grants, and every grant is listed by t
 | `mine` | `true` lists the caller's own grants and those of the caller's groups. Not combinable with `granteeRef.id`. |
 | `clamped` | `true` lists only individual grants whose effective expiry was clamped ([F-GOV-22](f-gov-22-time-bound-individual-grants.md)). |
 
-A filter that is repeated or empty, and the parameter names of earlier grant listings (`table`, `grantee`, `granteeType`, `includeInactive`, `pageSize`, ...), are refused with `400`. An unknown, foreign-tenant or hidden `objectId` or `domainId` returns one `404`. The route requires `ConsentRead`; every read writes a summarized `AUTHZ_GRANTS_LIST` audit event that names the view and the filter names, never their values.
+A filter that is repeated or empty, and the parameter names of earlier grant listings (`table`, `grantee`, `granteeType`, `includeInactive`, `pageSize`, ...), are refused with `400`. An unknown or hidden `objectId` or `domainId` returns one `404`. The route requires `ConsentRead`; every read writes a summarized `AUTHZ_GRANTS_LIST` audit event that names the view and the filter names, never their values.
 
 Every item carries `id`, `objectId`, `grantKind`, `effect`, `granteeRef`, `validFrom`, `validTo`, `effectiveValidTo`, `isActive`, `targetColumns` and `description`. Owner, reviewer, auditor and administrator views add `approvedBy`, `grantSource`, `consentRequestId`, `operations`, `rowFilterIds`, `renewalCount`, `clamped` and, for clamped grants, a `message`; auditor and administrator views also add `revokedAt`, `revokeReason`, `grantRecordSeq` and `profileAssignmentId`, and the administrator view adds `provisioning`. The page carries `items` and `nextCursor` (null on the last page).
 
@@ -180,7 +178,7 @@ The audit trail has the same paging model: see `GET /api/v1/governance/audit` in
 
 ## 8. Runtime Resolution, Approval and Expiry
 
-- **Resolution.** `TableAccessPolicy` resolves profiles with ONE `GetProfilesForSubjectsAsync` call that carries every identity of the caller (SIDs and aliases), its groups and its roles, so group and role mappings take effect at runtime and the profile of the first SID cannot hide the profiles of the others. `IAccessProfileCache.GetProfilesForSubjectsAsync` caches by tenant, epoch and a SHA-256 hash of the normalised subject set (typed, upper-case, ordered). Among all matching, active profiles the most restrictive wins (Strict, Default, Unmasked).
+- **Resolution.** `TableAccessPolicy` resolves profiles with ONE `GetProfilesForSubjectsAsync` call that carries every identity of the caller (SIDs and aliases), its groups and its roles, so group and role mappings take effect at runtime and the profile of the first SID cannot hide the profiles of the others. `IAccessProfileCache.GetProfilesForSubjectsAsync` caches by epoch and a SHA-256 hash of the normalised subject set (typed, upper-case, ordered). Among all matching, active profiles the most restrictive wins (Strict, Default, Unmasked).
 - **Cached profiles are re-checked.** `AccessProfile.IsActive` stays true only while at least one loaded assignment is effective: its clamped expiry, the 24 h approval window of an unapproved break-glass exception and the recertification below are evaluated at use, not only when the profile is loaded.
 - **Recertification.** A standing `Unmasked` group/role mapping lapses 90 days after `ApprovedAt`; a mapping without an approval time is not effective. A renewal sets a new `ApprovedAt`.
-- **Decision endpoint.** `POST /api/v1/governance/access-profiles/{id}/assignments/{assignmentId}/decision` with `{ "action": "APPROVE" | "REJECT", "reason" }` (`GovernanceAdmin`; `Idempotency-Key` supported). Only a pending assignment of a profile that needs approval can be decided; any other assignment answers `409`. The approver must differ from the requester (`CreatedBy`) and the grantee; for an individual `Unmasked` user grant the decider must be data owner or delegate of every matched table, for either decision (an unavailable ownership source is a 503). An approval is a Tier-A `CONSENT_APPROVED` audit event and a rejection a `CONSENT_DENIED` event, both written in the decision transaction (an unavailable audit store is a 503 and nothing is committed); the reason text is never audited, only its length. An approval invalidates the cached profiles of the tenant (a failed invalidation is a 503 plus `PROFILE_INVALIDATION_FAILED`).
+- **Decision endpoint.** `POST /api/v1/governance/access-profiles/{id}/assignments/{assignmentId}/decision` with `{ "action": "APPROVE" | "REJECT", "reason" }` (`GovernanceAdmin`; `Idempotency-Key` supported). Only a pending assignment of a profile that needs approval can be decided; any other assignment answers `409`. The approver must differ from the requester (`CreatedBy`) and the grantee; for an individual `Unmasked` user grant the decider must be data owner or delegate of every matched table, for either decision (an unavailable ownership source is a 503). An approval is a Tier-A `CONSENT_APPROVED` audit event and a rejection a `CONSENT_DENIED` event, both written in the decision transaction (an unavailable audit store is a 503 and nothing is committed); the reason text is never audited, only its length. An approval invalidates every cached profile (a failed invalidation is a 503 plus `PROFILE_INVALIDATION_FAILED`).

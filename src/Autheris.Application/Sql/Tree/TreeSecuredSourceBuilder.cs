@@ -17,8 +17,8 @@ namespace Autheris.Application.Sql.Tree;
 /// <summary>
 /// SQLA-06 follow-up (SQLA06F-C1..C9): builds the secured source of one tree table whose typed row policy needs the engine pipeline (a
 /// correlated consent subquery, a key-source virtual filter). It reuses the WebSQL pipeline: <see cref="GovernancePolicyFactory"/> admits the
-/// table and its subquery dependents, the engine compiles <c>SELECT &lt;catalog columns&gt; FROM table</c> with the tenant wrapper, the policy
-/// and the coverage proof. Everything is built per request from the request's tenant; nothing is cached here (C2). Every failure maps to the
+/// table and its subquery dependents, the engine compiles <c>SELECT &lt;catalog columns&gt; FROM table</c> with the policy and the
+/// coverage proof. Everything is built per request; nothing is cached here (C2). Every failure maps to the
 /// fixed <c>TREE_ROW_POLICY_UNSUPPORTED</c> denial without an inner message (C7); the caller's cancellation propagates unchanged.
 /// </summary>
 public sealed class TreeSecuredSourceBuilder(
@@ -71,7 +71,6 @@ public sealed class TreeSecuredSourceBuilder(
 
         var input = new GovernedPolicyInput(
             dataSourceName,
-            access.Tenant,
             new Dictionary<TableIdentity, TableAccessDecision> { [identity] = decision },
             new HashSet<TableIdentity>(),
             GovernedSubqueryStrategy.Correlated)
@@ -82,13 +81,13 @@ public sealed class TreeSecuredSourceBuilder(
 
         var builtPolicy = await policyFactory.CreateAsync(input, ct).ConfigureAwait(false);
 
-        // C5/C6: masks stay in the tree's outer projection; the secured source applies tenant and policy only.
+        // C5/C6: masks stay in the tree's outer projection; the secured source applies the policy only.
         var policy = builtPolicy with { Masks = TreeNoMasks.Instance, TablesWithMaskedColumns = FrozenSet<string>.Empty };
         var request = CompileRequestFactory.Create(
             policy, target, new WebSqlOptions(), isDml: false, enforcedMaxRows: 0, SqlFunctionAllowlists.Build(target, null));
 
         var compiled = engine.Compile(sql.AsMemory(), request, ct);
-        Validate(compiled, identity, target, access);
+        Validate(compiled, identity, target);
 
         // F4 at build time: a dry run of the remap proves the markers before the tree compiler ever sees the source.
         var dry = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -106,7 +105,7 @@ public sealed class TreeSecuredSourceBuilder(
         return new TreeSecuredSource(compiled.Sql, compiled.Parameters, target);
     }
 
-    private static void Validate(CompiledSql compiled, TableIdentity identity, TargetSqlDialect target, ResolvedTableAccess access)
+    private static void Validate(CompiledSql compiled, TableIdentity identity, TargetSqlDialect target)
     {
         if (compiled.StatementClass != SqlStatementClass.Select || compiled.Dialect != target)
         {
@@ -114,9 +113,7 @@ public sealed class TreeSecuredSourceBuilder(
         }
 
         var policyId = new SecurityPredicateId(identity.ToString(), 1);
-        var tenantId = new SecurityPredicateId(identity.ToString(), 0);
-        if (!compiled.AppliedPredicates.Contains(policyId)
-            || (!string.IsNullOrWhiteSpace(access.Metadata.TenantColumnName) && !compiled.AppliedPredicates.Contains(tenantId)))
+        if (!compiled.AppliedPredicates.Contains(policyId))
         {
             throw TreeSecuredSourceMarkers.Denied();
         }
@@ -135,14 +132,6 @@ public sealed class TreeSecuredSourceBuilder(
 
             switch (parameter.Origin)
             {
-                case ParameterOrigin.Tenant:
-                    // C3: every tenant value is the tenant of this table's access (the outer tree tenant conjunct stays as well).
-                    if (parameter.Value is not string tenant || !string.Equals(tenant, access.Tenant.Value, StringComparison.Ordinal))
-                    {
-                        throw TreeSecuredSourceMarkers.Denied();
-                    }
-
-                    break;
                 case ParameterOrigin.Policy or ParameterOrigin.QueryLiteral:
                     break;
                 default:

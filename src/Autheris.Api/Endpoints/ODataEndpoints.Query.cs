@@ -45,9 +45,8 @@ public static partial class ODataEndpoints
             return ODataError(StatusCodes.Status404NotFound, ODataErrorCodes.ResourceNotFound, ODataErrorCodes.FixedMessage(ODataErrorCodes.ResourceNotFound)!);
         }
 
-        // DT-A-7: the name resolves within the caller's authorized table set (the default tenant, the catalog owner, sees every table;
-        // every other tenant only its own domain and the shared "default" domain; an unresolved tenant sees nothing). The handler caches
-        // that set per principal, so a flat request does not read the catalog again.
+        // DT-A-7: the name resolves within the caller's authorized table set. The handler caches that set per principal, so a flat
+        // request does not read the catalog again.
         var table = await odataHandler.ResolveEntitySetAsync(context.User, entitySetName, context.RequestAborted).ConfigureAwait(false);
         if (table is not { } tableId)
         {
@@ -84,7 +83,7 @@ public static partial class ODataEndpoints
             return UnknownEntitySet();
         }
 
-        // A short product route (/products/<schema>/<name>) names the product object of the request tenant.
+        // A short product route (/products/<schema>/<name>) names the product object of the catalog.
         tableId = RequestCatalogNames.Expand(context, tableId);
         domain = tableId.Domain;
         schema = tableId.Schema;

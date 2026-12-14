@@ -39,7 +39,6 @@ public sealed partial class AdaptiveCardPayloadFormatter
         ArgumentNullException.ThrowIfNull(message);
 
         var eventType = SanitizePlainText(message.EventType, 64);
-        var tenantId = SanitizePlainText(message.TenantId, 64);
         var subject = SanitizePlainText(message.SubjectOrGroupId, MaxTextFieldLength);
         var summary = SanitizePlainText(message.Summary, MaxTextFieldLength);
         var obj = string.IsNullOrWhiteSpace(message.ObjectName) ? null : SanitizePlainText(message.ObjectName, MaxTextFieldLength);
@@ -50,7 +49,6 @@ public sealed partial class AdaptiveCardPayloadFormatter
         {
             var jsonPayload = new JsonNotificationEnvelope(
                 eventType,
-                tenantId,
                 subject,
                 summary,
                 obj,
@@ -62,7 +60,6 @@ public sealed partial class AdaptiveCardPayloadFormatter
         var facts = new List<AdaptiveCardFact>
         {
             new("Event", eventType),
-            new("Tenant", tenantId),
             new("Subject", subject),
             new("OccurredAtUtc", timestamp)
         };
@@ -170,7 +167,6 @@ public sealed partial class AdaptiveCardPayloadFormatter
 
     private sealed record JsonNotificationEnvelope(
         string EventType,
-        string TenantId,
         string Subject,
         string Summary,
         string? Object,

@@ -36,7 +36,7 @@ public sealed partial class TableAccessPolicy
             // The cache keys every decision by the catalog version itself (current version on reads, snapshot version on writes).
             contextHash = IConsentCacheService.ComputeSubjectContextHash(query.GroupSids, query.Roles, scopes, alternateUserSids);
 
-            var cached = await _cacheService!.GetCachedDecisionAsync(query.Tenant, query.UserSid, table, contextHash, ct).ConfigureAwait(false);
+            var cached = await _cacheService!.GetCachedDecisionAsync(query.UserSid, table, contextHash, ct).ConfigureAwait(false);
             if (cached != null && !IsUntypedConsentFilter(cached, query.Metadata))
             {
                 return await WithTypedConsentPolicyAsync(cached, query, ct).ConfigureAwait(false);
@@ -44,7 +44,7 @@ public sealed partial class TableAccessPolicy
         }
 
         // RR-L4-06: cache state snapshot BEFORE loading consents (compare-and-set on cache write)
-        var loadSnapshot = useCache ? await _cacheService!.GetLoadSnapshotAsync(query.Tenant, table, ct).ConfigureAwait(false) : null;
+        var loadSnapshot = useCache ? await _cacheService!.GetLoadSnapshotAsync(table, ct).ConfigureAwait(false) : null;
         var subjects = query.GetEffectiveSubjectSids();
         var now = _timeProvider.GetUtcNow();
         // Issue #1043: a batch of decisions reads the consents once (ConsentBatchPrefetch re-applies the per-table rules at `now`).
@@ -52,18 +52,16 @@ public sealed partial class TableAccessPolicy
         // snapshot above, so the compare-and-set (RR-L4-06) could not detect a revoke in between.
         List<Consent> prefetchedConsents = [];
         var fromPrefetch = query.ConsentPrefetch is { } consentPrefetch &&
-            consentPrefetch.TryGetActiveConsents(subjects, table, now, query.Tenant, out prefetchedConsents);
+            consentPrefetch.TryGetActiveConsents(subjects, table, now, out prefetchedConsents);
         IReadOnlyList<Consent> loadedConsents = fromPrefetch
             ? prefetchedConsents
-            : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, query.Tenant, ct).ConfigureAwait(false);
-        var activeConsents = loadedConsents
-            .Where(c => c.TenantId == query.Tenant) // multi-tenancy isolation
-            .ToList();
+            : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
+        var activeConsents = loadedConsents.ToList();
         if (query.SupplementalConsents is { Count: > 0 } supplemental)
         {
             foreach (var extra in supplemental)
             {
-                if (extra.TenantId == query.Tenant && activeConsents.All(existing => existing.Id != extra.Id))
+                if (activeConsents.All(existing => existing.Id != extra.Id))
                 {
                     activeConsents.Add(extra);
                 }
@@ -147,7 +145,7 @@ public sealed partial class TableAccessPolicy
                                  ? query.Protection.TableClass > Autheris.Domain.Security.ProtectionClass.Internal
                                  : _protectionProvider is null);
                 var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHigh, activeConsents, _timeProvider.GetUtcNow(), _grantLimits);
-                await _cacheService!.SetCachedDecisionAsync(query.Tenant, query.UserSid, table, decision, ttl, contextHash!, loadSnapshot, ct).ConfigureAwait(false);
+                await _cacheService!.SetCachedDecisionAsync(query.UserSid, table, decision, ttl, contextHash!, loadSnapshot, ct).ConfigureAwait(false);
             }
         }
 
@@ -345,7 +343,6 @@ public sealed partial class TableAccessPolicy
         }
 
         var compileRequest = new Autheris.Application.Policy.RowScopes.RowScopeCompileRequest(
-            query.Tenant,
             query.UserSid,
             query.GroupSids,
             query.Metadata,
@@ -402,7 +399,6 @@ public sealed partial class TableAccessPolicy
     {
         var table = query.Metadata.Identifier;
         var outcome = await compiler.CompileHardPoliciesOnlyAsync(
-            query.Tenant,
             query.UserSid,
             query.GroupSids,
             query.Metadata,
@@ -511,7 +507,7 @@ public sealed partial class TableAccessPolicy
     internal static async Task<(Autheris.Application.Identity.Attributes.CallerAttributeSet? Set, Autheris.Application.Identity.Attributes.CallerAttributePadding? Padding)> ResolveAttributeSetAsync(
         Autheris.Application.Identity.Attributes.ICallerAttributeResolver resolver, IReadOnlyCollection<string> names, TableAccessQuery query, CancellationToken ct)
     {
-        var subject = resolver.CreateSubject(query.Principal, query.Tenant);
+        var subject = resolver.CreateSubject(query.Principal);
         var (set, padding) = await Autheris.Application.Identity.Attributes.CallerAttributeRecipes.ResolveAsync(resolver, subject, names, ct).ConfigureAwait(false);
         return (set, padding);
     }
@@ -653,8 +649,6 @@ public sealed partial class TableAccessPolicy
         {
             return [];
         }
-
-        var tenant = query.Tenant;
         if (string.IsNullOrWhiteSpace(query.UserSid.Value))
         {
             return [];
@@ -678,8 +672,8 @@ public sealed partial class TableAccessPolicy
             : null);
 
         IReadOnlyList<AccessProfile>? profiles = cache != null
-            ? await cache.GetProfilesForSubjectsAsync(tenant, users, groups, roles, ct).ConfigureAwait(false)
-            : await accessProfileRepository!.GetProfilesForSubjectsAsync(tenant, users, groups, roles, ct).ConfigureAwait(false);
+            ? await cache.GetProfilesForSubjectsAsync(users, groups, roles, ct).ConfigureAwait(false)
+            : await accessProfileRepository!.GetProfilesForSubjectsAsync(users, groups, roles, ct).ConfigureAwait(false);
 
         if (profiles == null || profiles.Count == 0)
         {

@@ -49,8 +49,6 @@ public sealed partial class GovernedTreeQueryService
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
-
-        var tenant = principal.GetTenantId().Value;
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {
@@ -59,8 +57,8 @@ public sealed partial class GovernedTreeQueryService
 
         // The count only reuses the decision the page statement of this operation was authorised with. It never asks the resolver again
         // and writes no audit entry or usage fact of its own.
-        if (!_memos.TryGetValue($"{operationId}|{tenant}|{userSid}", out var memo)
-            || !memo.AccessByTable.TryGetValue((root.Table, tenant, userSid), out var access)
+        if (!_memos.TryGetValue($"{operationId}|{userSid}", out var memo)
+            || !memo.AccessByTable.TryGetValue((root.Table, userSid), out var access)
             || !access.Decision.IsAllowed)
         {
             throw new GatewayForbiddenException("Access denied.");
@@ -94,14 +92,9 @@ public sealed partial class GovernedTreeQueryService
         {
             throw new InvalidOperationException($"Catalog dialect '{access.Metadata.Dialect}' of '{access.Metadata.Identifier}' does not match the provider '{connOptions.Provider}' of data source '{sourceName}'.");
         }
-
-        var tenantColumn = TableMetadata.RequireTenantColumnOrThrow(
-            access.Metadata,
-            _options.DataSources?.RequireTenantColumn == true,
-            _options.DataSources?.TenantColumnExemptTables);
         var treeAccess = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [root.Table] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn, tenantColumn == null ? null : access.Tenant.Value)
+            [root.Table] = new TreeTableAccess(access.Metadata, access.Decision)
         };
 
         TreeSqlCompiler.Validate(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
@@ -117,7 +110,7 @@ public sealed partial class GovernedTreeQueryService
         var compiled = TreeSqlCompiler.CompileCount(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
 
         using var lease = await AcquireReadSlotAsync(memo, access, ct).ConfigureAwait(false);
-        var text = await RunAsync(compiled, connOptions, dialect, access.Tenant, access.UserSid.Value, purpose: null, ct).ConfigureAwait(false);
+        var text = await RunAsync(compiled, connOptions, dialect, access.UserSid.Value, purpose: null, ct).ConfigureAwait(false);
         if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 0)
         {
             throw new InvalidOperationException("The count statement returned a non-numeric result.");

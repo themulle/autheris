@@ -46,17 +46,15 @@ using Xunit;
 
 public sealed class McpQuerySqlCostQuotaTests
 {
-    private const string Tenant = "tenant-1";
     private const string UserSid = "S-1-5-21-1402-1";
 
     private static McpToolDefinition QuerySqlTool =>
         McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.QuerySql);
 
-    private static McpSessionContext CreateSession(string userSid = UserSid, string tenantId = Tenant) =>
+    private static McpSessionContext CreateSession(string userSid = UserSid) =>
         new(
             SessionId: "mcp-sess-1402",
             ServicePrincipalId: "agent-client",
-            TenantId: tenantId,
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: userSid,
@@ -66,15 +64,13 @@ public sealed class McpQuerySqlCostQuotaTests
             IsReadOnly: false,
             AdditionalClaims: new Dictionary<string, string>());
 
-    private static ClaimsPrincipal CreateHttpUser(string userSid = UserSid, string tenantId = Tenant) =>
+    private static ClaimsPrincipal CreateHttpUser(string userSid = UserSid) =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, userSid),
                 new Claim(ClaimTypes.NameIdentifier, userSid),
                 new Claim(ClaimTypes.Role, "Consumer"),
                 new Claim("client_id", "agent-client"),
-                new Claim("tenant_id", tenantId),
-                new Claim("tid", tenantId),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
             ],
@@ -268,7 +264,6 @@ public sealed class McpQuerySqlCostQuotaTests
         var (mcp, sqlService, connFactory, _, _) = CreateHarness(maxStatementCost: 100, maxTokensCapacity: 10_000);
         var session = CreateSession();
         var httpUser = CreateHttpUser();
-        var tenant = new TenantId(Tenant);
 
         const string expensiveSql = "SELECT o.id, c.name FROM sales.public.orders o JOIN sales.public.customers c ON o.cid = c.id";
         const string cheapSql = "SELECT id, name FROM sales.public.orders LIMIT 5";
@@ -291,8 +286,7 @@ public sealed class McpQuerySqlCostQuotaTests
             var httpEx = await Should.ThrowAsync<SqlCostExceededException>(() =>
                 sqlService.ExecuteQueryBufferedAsync(
                     new GovernedSqlQueryRequest(expensiveSql, Transport: SqlTransports.WebSql),
-                    httpUser,
-                    tenant));
+                    httpUser));
             httpEx.EstimatedCost.ShouldBe(mcpEstimated);
             httpEx.MaxAllowedCost.ShouldBe(mcpMaxAllowed);
             connFactory.CreateCalls.Count.ShouldBe(0);
@@ -308,8 +302,7 @@ public sealed class McpQuerySqlCostQuotaTests
 
         var httpCheap = await sqlService.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(cheapSql, Transport: SqlTransports.WebSql),
-            httpUser,
-            tenant);
+            httpUser);
         httpCheap.RowCount.ShouldBe(1);
     }
 
@@ -327,7 +320,6 @@ public sealed class McpQuerySqlCostQuotaTests
             executionSecondCost: 0);
         var session = CreateSession();
         var httpUser = CreateHttpUser();
-        var tenant = new TenantId(Tenant);
         const string cheapSql = "SELECT id, name FROM sales.public.orders LIMIT 5";
 
         // 1. First query via MCP query_sql succeeds and consumes 30 of the 50-token bucket (20 left).
@@ -341,8 +333,7 @@ public sealed class McpQuerySqlCostQuotaTests
         var webSqlEx = await Should.ThrowAsync<SqlQuotaExhaustedException>(() =>
             sqlService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(cheapSql, Transport: SqlTransports.WebSql),
-                httpUser,
-                tenant));
+                httpUser));
         webSqlEx.RetryAfterSeconds.ShouldBeGreaterThan(0);
 
         // 3. Another MCP query_sql call is also rejected with RATE_LIMIT_EXCEEDED and retryAfterSeconds.
@@ -373,7 +364,6 @@ public sealed class McpQuerySqlCostQuotaTests
             enableCrossSource: true);
         var session = CreateSession();
         var httpUser = CreateHttpUser();
-        var tenant = new TenantId(Tenant);
 
         const string expensiveFederatedSql =
             "SELECT o.id, s.order_id FROM sales.public.orders o JOIN warehouse.public.shipments s ON o.id = s.order_id";
@@ -392,8 +382,7 @@ public sealed class McpQuerySqlCostQuotaTests
             var httpEx = await Should.ThrowAsync<SqlCostExceededException>(() =>
                 sqlService.ExecuteQueryBufferedAsync(
                     new GovernedSqlQueryRequest(expensiveFederatedSql, Transport: SqlTransports.WebSql),
-                    httpUser,
-                    tenant));
+                    httpUser));
             httpEx.EstimatedCost.ShouldBe(est);
             httpEx.MaxAllowedCost.ShouldBe(max);
             staging.CallCount.ShouldBe(0);
@@ -422,8 +411,7 @@ public sealed class McpQuerySqlCostQuotaTests
         var bucketEx = await Should.ThrowAsync<SqlQuotaExhaustedException>(() =>
             cheapSqlService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT id, name FROM sales.public.orders LIMIT 1", Transport: SqlTransports.WebSql),
-                httpUser,
-                tenant));
+                httpUser));
         bucketEx.RetryAfterSeconds.ShouldBeGreaterThan(0);
     }
 
@@ -471,8 +459,7 @@ public sealed class McpQuerySqlCostQuotaTests
 
         var result = await sqlService.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("SELECT id, name FROM sales.public.orders LIMIT 1", Transport: SqlTransports.Mcp, PlannedTableRead: true),
-            CreateHttpUser(),
-            new TenantId(Tenant));
+            CreateHttpUser());
 
         result.RowCount.ShouldBe(1);
         recordingQuota.Calls.ShouldBeEmpty();
@@ -515,7 +502,6 @@ public sealed class McpQuerySqlCostQuotaTests
         public Task<IReadOnlyList<OlapTableSource>> StageAsync(
             IReadOnlyList<StagingTableRequest> tables,
             ClaimsPrincipal user,
-            TenantId tenantId,
             FederationBudget budget,
             CancellationToken ct = default)
         {

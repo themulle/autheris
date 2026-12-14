@@ -25,8 +25,6 @@ public sealed partial class DecisionTraceCoverageArchitectureTests
         (new(@"\.WithMandatoryPredicate\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.VirtualFilter),
         (new(@"\.WithAdditionalRowPolicy\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.GrantRowScope),
         (new(@"\.WithAdditionalRowFilter\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.RowFilter),
-        (new(@"RequireTenantColumnOrThrow\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.TenantColumn),
-        (new(@"TenantColumnScope\.Resolve\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.TenantColumn),
         (new(@"new HitLStepUpRequiredException\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.HitLStepUp),
         (new(@"MetricViewStatementGuard\.Enforce\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.MinimumGroupSize),
         (new(@"EnsureRequiredFilterColumnsSatisfied\(", RegexOptions.CultureInvariant), DecisionTraceMechanism.RequiredFilterColumns),

@@ -6,7 +6,7 @@ Virtual Filters ([F-GOV-09](f-gov-09-virtual-filters.md)) restrict the rows of a
 
 F-GOV-14 lets a data steward bind a SQL-backed Virtual Filter to a Web-API table and still query it through the **WebSQL cross-source path**:
 
-- The gateway loads the authorized key set from the filter's SQL key source (tenant-isolated, bounded, cached).
+- The gateway loads the authorized key set from the filter's SQL key source (bounded, cached).
 - Every row received from the upstream is checked against that key set in the gateway before it is staged into DuckDB (hash semi-join). This is the only mechanism that decides what is returned.
 - Optimizations (Tier 0, Tier 1, Tier 2) only change **what is requested upstream**: no call at all for an empty key set or an unauthorized point lookup, or only the authorized keys when the API supports it. They never replace the semi-join.
 - Everything that cannot be enforced exactly is denied with a stable `VF_*` code (fail closed).
@@ -33,7 +33,7 @@ FederatedDuckDbExecutionService.ExecuteFederatedInternalAsync
        otherwise      -> merge the pushdown argument (a name clash is a denial)
                          GovernedConnectorReader.ReadAsync
                            raw upstream rows -> VirtualFilterEnforcement.Apply (semi-join)
-                           residual row filters (consent, RLS, ABAC, tenant), masking, byte limit
+                           residual row filters (consent, RLS, ABAC), masking, byte limit
   7. DuckDB runs the unmodified user query over the staged tables
 ```
 
@@ -42,7 +42,7 @@ FederatedDuckDbExecutionService.ExecuteFederatedInternalAsync
 | `MandatoryRowFilterResolver` | Single policy decision point: decides which (filter, binding) pairs apply to a table (grantee, target pattern, `Supersedes`). The federation path never re-resolves profiles. |
 | `VirtualFilterFederationPlanner` | Validates the pairs, loads the key sets, selects the tier and produces one `VirtualFilterTablePlan` per protected HTTP table. |
 | `SqlVirtualFilterKeySetProvider` + `StructuredFilterKeyQueryBuilder` | Runs the filter's key query in the SQL key source and canonicalizes the keys. |
-| `VirtualFilterKeySetCache` | Dedicated, size-limited, tenant-isolated, single-flight key set cache. |
+| `VirtualFilterKeySetCache` | Dedicated, size-limited, single-flight key set cache. |
 | `VirtualFilterPointLookupExtractor` / `VirtualFilterPointLookupKeys` | Detects point lookups in the user query (Tier 1). |
 | `HttpKeyPushdownCapability` / `VirtualFilterPushdownSelector` | Derives what the endpoint can take and which keys to push (Tier 1 hit, Tier 2). |
 | `VirtualFilterEnforcement` | The gateway semi-join; created only by the planner. |
@@ -110,11 +110,10 @@ Other types (date/time, boolean, floating point, binary) are denied with `VF_KEY
 `SqlVirtualFilterKeySetProvider` renders `SELECT DISTINCT <keys> FROM <from> [JOIN ...] WHERE <conditions> AND <key> IS NOT NULL` from the structured definition and runs it in the key source with bound parameters.
 
 - Supported key source dialects: SQL Server and PostgreSQL. All tables of the definition must be SQL tables of one data source.
-- The key query is tenant-isolated: every table with a tenant column is restricted to the caller's tenant; a table without a tenant column is refused when `DataSources:RequireTenantColumn` is on and the table is not exempt. A filter of another tenant is refused.
 - The key set does not depend on the principal (structured filters contain no principal reference).
 - At most `MaxAuthorizedKeys` keys are read; one more denies with `VF_KEY_SET_TOO_LARGE`. A key set is never truncated. The key query has its own timeout (`KeyQueryTimeoutSeconds`).
-- The cache key contains the tenant, the filter id, the definition hash, the key columns and the key types, so a changed definition never reuses an old set. The cache is separate from the shared memory cache (its own size limit `KeyCacheSizeLimitBytes`), so large key sets cannot evict other entries.
-- Loads are **single-flight per cache key**: concurrent cold calls for one key share one in-flight load; a slow key source of one filter or tenant never delays the load of another cache key. A failed load is seen by its waiters and is not cached. The shared load is not tied to the first caller's cancellation and is bounded by `KeyQueryTimeoutSeconds`.
+- The cache key contains the filter id, the definition hash, the key columns and the key types, so a changed definition never reuses an old set. The cache is separate from the shared memory cache (its own size limit `KeyCacheSizeLimitBytes`), so large key sets cannot evict other entries.
+- Loads are **single-flight per cache key**: concurrent cold calls for one key share one in-flight load; a slow key source of one filter never delays the load of another cache key. A failed load is seen by its waiters and is not cached. The shared load is not tied to the first caller's cancellation and is bounded by `KeyQueryTimeoutSeconds`.
 - Revocation latency: a key removed in the key source stays authorized for at most `KeyCacheTtlSeconds` (default 30 s, maximum 300 s).
 
 ### 2.6 Tier 2 pushdown through the endpoint capability
@@ -127,7 +126,7 @@ Pushdown capability is derived from the existing `HttpEndpointDescriptor` fields
 | `JsonBodyArray` | One `POST` with a JSON array body | |
 | `ParallelSingleRequests` | One `GET` per key into the `{PrimaryKeyField}` placeholder of `PathTemplate` | Path lookup (section 2.7). At most `MaxPathLookupRequests` keys. |
 
-No capability exists when `BatchType` is `None`, `BatchParamName` is empty, malformed or reserved (tenant or API key parameter names), `PrimaryKeyField` is empty, or the endpoint is paged (a pushdown would bypass pagination and miss rows). Values must be non-empty, at most 256 characters and free of control characters; path lookup values must not contain `/`, `\` or `..`.
+No capability exists when `BatchType` is `None`, `BatchParamName` is empty, malformed or reserved (reserved gateway or API key parameter names), `PrimaryKeyField` is empty, or the endpoint is paged (a pushdown would bypass pagination and miss rows). Values must be non-empty, at most 256 characters and free of control characters; path lookup values must not contain `/`, `\` or `..`.
 
 The key count must be at most `min(binding.MaxPushdownKeys, VirtualFilters:Federation:MaxPushdownKeys)`. A pushdown argument whose name already exists in the session arguments is denied (`VF_PUSHDOWN_ARGUMENT_CONFLICT`). A binding that sets `PushdownFormat` must match the endpoint capability (`CommaSeparated` for `QueryParameterList`, `PostBatch` for `JsonBodyArray`); `RepeatedParam` and `ODataIn` are not supported formats, so such a binding reads Tier 3 under `Adaptive` and is denied under `PushdownOnly`. A non-2xx upstream answer (including 413 and 414) fails the query; a partial result is never returned.
 
@@ -322,9 +321,9 @@ Every denial is a `GatewaySecurityException` with a stable code. The WebSQL endp
 | Code | HTTP | Meaning |
 |---|---|---|
 | `VF_PATTERN_EVALUATION_FAILED` | 403 | A binding's target pattern is invalid, unsupported, overlong or timed out. |
-| `VF_ENFORCEMENT_UNAVAILABLE` | 403 | A Virtual Filter applies but a required component or the decision's bindings are missing; or the caller has no subject identity while the tenant has active Virtual Filter profiles (consent bypass). |
+| `VF_ENFORCEMENT_UNAVAILABLE` | 403 | A Virtual Filter applies but a required component or the decision's bindings are missing; or the caller has no subject identity while active Virtual Filter profiles exist (consent bypass). |
 | `VF_ENFORCEMENT_INCOMPLETE` | 403 | An applied (filter, binding) pair is not covered by the enforcement, the enforcement belongs to another table, or the row filter was changed outside the supported helper. |
-| `VF_KEY_SOURCE_UNSUPPORTED` | 403 | Stage-2 SQL filter, filter with a validity window, non-SQL or untenanted key source table, tables in different data sources, unsupported dialect, invalid definition, or a filter of another tenant. |
+| `VF_KEY_SOURCE_UNSUPPORTED` | 403 | Stage-2 SQL filter, filter with a validity window, non-SQL key source table, tables in different data sources, unsupported dialect, or invalid definition. |
 | `VF_KEY_TYPE_MISMATCH` | 403 | A key column has a catalog type that cannot be compared safely, or the key counts differ. |
 | `VF_KEY_SET_TOO_LARGE` | 403 | More than `MaxAuthorizedKeys` authorized keys. |
 | `VF_BINDING_MISCONFIGURED` | 403 | A binding maps a key to a column the protected object does not have, or to an invalid identifier. |
@@ -343,7 +342,7 @@ These channels do not federate. A table that cannot attest a database-side filte
 
 ### 4.3 Consent bypass, identity and transport
 
-- Virtual Filters also apply when the consent bypass is active. If the caller has no subject identity (the synthetic identity matches no grantee) and the tenant has active Virtual Filter profiles, the query is denied with `VF_ENFORCEMENT_UNAVAILABLE` instead of running unfiltered. Without a consent bypass, a missing identity or missing consent services deny the query.
+- Virtual Filters also apply when the consent bypass is active. If the caller has no subject identity (the synthetic identity matches no grantee) and active Virtual Filter profiles exist, the query is denied with `VF_ENFORCEMENT_UNAVAILABLE` instead of running unfiltered. Without a consent bypass, a missing identity or missing consent services deny the query.
 - **Transport gate:** the cross-source path only runs for the transports in `WebSql:CrossSource:AllowedTransports` (default `WebSql`, `Trino`); a request that names another transport is denied.
 - Cross-source queries are off until `WebSql:CrossSource:Enabled` is set. DML is rejected.
 

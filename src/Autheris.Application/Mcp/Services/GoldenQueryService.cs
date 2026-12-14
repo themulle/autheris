@@ -22,12 +22,9 @@ public sealed class GoldenQueryService : IGoldenQueryService
     private readonly bool _enabled;
     private readonly IGoldenQueryRepository? _repository;
     private readonly ICatalogVersionProvider? _versionProvider;
-    private readonly ConcurrentDictionary<string, StoreSnapshot> _storeCache = new(StringComparer.Ordinal);
+    private StoreSnapshot? _storeCache;
 
-    /// <summary>Tenant-keyed store snapshots kept at once; the cache is cleared when exceeded.</summary>
-    private const int MaxCachedTenants = 1024;
-
-    /// <summary>Caller independent store entries of one tenant at one catalog version; caller filters run after this read.</summary>
+    /// <summary>Caller independent store entries at one catalog version; caller filters run after this read.</summary>
     private sealed record StoreSnapshot(CatalogVersion Version, IReadOnlyList<GoldenQuery> Entries, IReadOnlySet<string> ConfigCopyIds);
 
     /// <param name="demoData">Without a switch (direct construction) the built-in demo queries are registered, as before.</param>
@@ -114,7 +111,6 @@ public sealed class GoldenQueryService : IGoldenQueryService
     }
 
     public async ValueTask<GoldenQueryCandidateSet> GetCandidateQueriesAsync(
-        TenantId? tenant,
         string? domain,
         string? tableName,
         CancellationToken ct = default)
@@ -124,7 +120,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             return GoldenQueryCandidateSet.Known([]);
         }
 
-        var candidates = await LoadMergedCandidatesAsync(tenant, domain, tableName, ct).ConfigureAwait(false);
+        var candidates = await LoadMergedCandidatesAsync(domain, tableName, ct).ConfigureAwait(false);
         return GoldenQueryCandidateSet.Known(candidates);
     }
 
@@ -140,7 +136,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             return [];
         }
 
-        var candidates = await LoadMergedCandidatesAsync(context.Tenant, domain, tableName, ct).ConfigureAwait(false);
+        var candidates = await LoadMergedCandidatesAsync(domain, tableName, ct).ConfigureAwait(false);
 
         // Caller visibility first, cap second: hidden entries cannot crowd out visible ones.
         return candidates
@@ -150,12 +146,11 @@ public sealed class GoldenQueryService : IGoldenQueryService
     }
 
     private async ValueTask<IReadOnlyList<GoldenQuery>> LoadMergedCandidatesAsync(
-        TenantId? tenant,
         string? domain,
         string? tableName,
         CancellationToken ct)
     {
-        var snapshot = await LoadStoreSnapshotAsync(tenant, ct).ConfigureAwait(false);
+        var snapshot = await LoadStoreSnapshotAsync(ct).ConfigureAwait(false);
         var merged = new Dictionary<string, GoldenQuery>(StringComparer.OrdinalIgnoreCase);
         foreach (var stored in snapshot.Entries)
         {
@@ -237,11 +232,10 @@ public sealed class GoldenQueryService : IGoldenQueryService
         }
     }
 
-    private async ValueTask<StoreSnapshot> LoadStoreSnapshotAsync(TenantId? caller, CancellationToken ct)
+    private async ValueTask<StoreSnapshot> LoadStoreSnapshotAsync(CancellationToken ct)
     {
         var empty = new StoreSnapshot(default, [], new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        // No tenant, no entries: a missing, default or reserved (platform) tenant never reads the store.
-        if (_repository is null || caller is not { } tenant || string.IsNullOrWhiteSpace(tenant.Value) || TenantId.IsReserved(tenant))
+        if (_repository is null)
         {
             return empty;
         }
@@ -251,12 +245,12 @@ public sealed class GoldenQueryService : IGoldenQueryService
             CatalogVersion? version = _versionProvider is null
                 ? null
                 : await _versionProvider.GetCatalogVersionAsync(ct).ConfigureAwait(false);
-            if (version is { } current && _storeCache.TryGetValue(tenant.Value, out var hit) && hit.Version == current)
+            if (version is { } current && Volatile.Read(ref _storeCache) is { } hit && hit.Version == current)
             {
                 return hit;
             }
 
-            var rows = await _repository.GetForTenantAsync(tenant, ct).ConfigureAwait(false);
+            var rows = await _repository.GetAllEntriesAsync(ct).ConfigureAwait(false);
             var entries = rows
                 .Select(r => new GoldenQuery(r.SourceKey, r.Domain, r.TableName, r.Title, r.Description ?? string.Empty, r.QueryText, r.VariablesJson, [r.Source.ToString().ToLowerInvariant()], r.UpdatedAt) { FromStore = true })
                 .ToList();
@@ -267,12 +261,7 @@ public sealed class GoldenQueryService : IGoldenQueryService
             var snapshot = new StoreSnapshot(version ?? default, entries, configCopies);
             if (version is not null)
             {
-                if (_storeCache.Count >= MaxCachedTenants)
-                {
-                    _storeCache.Clear();
-                }
-
-                _storeCache[tenant.Value] = snapshot;
+                Volatile.Write(ref _storeCache, snapshot);
             }
 
             return snapshot;

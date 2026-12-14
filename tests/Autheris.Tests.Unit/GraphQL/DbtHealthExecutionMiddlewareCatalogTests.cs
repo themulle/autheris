@@ -85,7 +85,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     }
 
     private static ClaimsPrincipal Caller() =>
-        new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
 
     private static ITableAccessResolver AllowingResolver(ClaimsPrincipal principal, List<TableIdentifier>? resolved = null) =>
         new StubTableAccessResolver((_, id) =>
@@ -95,7 +95,6 @@ public class DbtHealthExecutionMiddlewareCatalogTests
             return new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                TestTenants.Default,
                 new Sid("user-1"),
                 principal);
         });
@@ -148,7 +147,6 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         // The manifest maps model "orders" to sales.mart.orders; an error run result quarantines that real table id.
         var targetMap = new DbtTestTargetMap();
         targetMap.Replace(
-            TestTenants.Default,
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase)
             {
                 ["model.shop.orders"] = OrdersId,
@@ -161,7 +159,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
             """;
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(runResults)))
         {
-            await circuitBreaker.RecordRunResultsAsync(stream, TestTenants.Default);
+            await circuitBreaker.RecordRunResultsAsync(stream);
         }
 
         (await circuitBreaker.GetTableHealthAsync(OrdersId)).Status.ShouldBe(DbtModelHealthStatus.Quarantined);
@@ -207,11 +205,11 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     [Trait("Category", "Security")]
     public async Task DbtHealthMiddleware_UnmappedCatalogModelGuessedKey_ReturnsTableInQuarantine()
     {
-        // No manifest mapping: the circuit breaker stores the model's health under (tenant, "default", model).
+        // No manifest mapping: the circuit breaker stores the model's health under ("default", "default", model).
         var principal = Caller();
         var json = await ExecuteAsync(
             "{ salesOrders { id } }",
-            QuarantinedOnly(new TableIdentifier(TestTenants.DefaultId, "default", "orders")),
+            QuarantinedOnly(new TableIdentifier("default", "default", "orders")),
             AllowingResolver(principal),
             principal);
 
@@ -224,9 +222,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
     {
         // A model "status" is quarantined under its fallback key; selecting the column "status" of a healthy table reads no such model.
         var principal = Caller();
-        var circuitBreaker = QuarantinedOnly(
-            new TableIdentifier(TestTenants.DefaultId, "default", "status"),
-            new TableIdentifier("default", "default", "status"));
+        var circuitBreaker = QuarantinedOnly(new TableIdentifier("default", "default", "status"));
 
         var json = await ExecuteAsync("{ customers { id status } salesOrders { status } }", circuitBreaker, AllowingResolver(principal), principal);
 
@@ -242,7 +238,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         var principal = Caller();
         var json = await ExecuteAsync(
             "mutation { customers(table: \"orders\") }",
-            QuarantinedOnly(new TableIdentifier(TestTenants.DefaultId, "default", "orders")),
+            QuarantinedOnly(new TableIdentifier("default", "default", "orders")),
             AllowingResolver(principal),
             principal);
 
@@ -270,13 +266,12 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         // The model is mapped, so a stale health entry under the guessed key of the field or table name does not apply.
         var targetMap = new DbtTestTargetMap();
         targetMap.Replace(
-            TestTenants.Default,
             new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase) { ["orders"] = OrdersId },
             new Dictionary<string, IReadOnlyList<string>>());
         var principal = Caller();
         var circuitBreaker = QuarantinedOnly(
-            new TableIdentifier(TestTenants.DefaultId, "default", "orders"),
-            new TableIdentifier(TestTenants.DefaultId, "default", "salesOrders"));
+            new TableIdentifier("default", "default", "orders"),
+            new TableIdentifier("default", "default", "salesOrders"));
 
         var json = await ExecuteAsync("{ salesOrders { id } }", circuitBreaker, AllowingResolver(principal), principal, targetMap);
 
@@ -299,7 +294,7 @@ public class DbtHealthExecutionMiddlewareCatalogTests
         public Task<IReadOnlyDictionary<TableIdentifier, DbtHealthState>> GetAllHealthStatesAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, TenantId tenant, CancellationToken ct = default) =>
+        public Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task ResetTableHealthAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();

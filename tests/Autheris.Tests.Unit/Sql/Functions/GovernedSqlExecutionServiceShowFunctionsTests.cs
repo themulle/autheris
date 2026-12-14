@@ -25,10 +25,10 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
     {
         public int Calls { get; private set; }
 
-        public Task<SqlFunctionSet> ResolveAsync(IReadOnlyList<string> sources, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
+        public Task<SqlFunctionSet> ResolveAsync(IReadOnlyList<string> sources, ClaimsPrincipal user, CancellationToken ct) =>
             throw new NotSupportedException();
 
-        public Task<GovernedSqlResult> ShowAsync(string sql, ClaimsPrincipal user, TenantId tenantId, int? rowLimit, CancellationToken ct)
+        public Task<GovernedSqlResult> ShowAsync(string sql, ClaimsPrincipal user, int? rowLimit, CancellationToken ct)
         {
             Calls++;
             var set = SqlFunctionScopeResolver.Resolve(
@@ -53,7 +53,7 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
         var reference = new FakeReference();
         var service = Create(reference);
 
-        var result = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS"), User(), Tenant);
+        var result = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS"), User());
 
         reference.Calls.ShouldBe(1);
         result.Columns.ShouldContain("Function");
@@ -71,7 +71,6 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
         await service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest("show functions"),
             User(),
-            Tenant,
             async (DbDataReader reader, GovernedResultInfo info, CancellationToken token) =>
             {
                 for (var i = 0; i < reader.FieldCount; i++) columns.Add(reader.GetName(i));
@@ -89,7 +88,7 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
     {
         var service = Create(reference: null);
 
-        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS"), User(), Tenant));
+        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS"), User()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe("SQL_STATEMENT_NOT_PERMITTED");   // the pipeline refuses SHOW like any non-SELECT statement
@@ -101,7 +100,7 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
     {
         // No connection factory exists: any attempt to reach a source would throw instead of answering.
         var service = Create(new FakeReference());
-        var result = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS FROM crm", DataSourceName: "other"), User(), Tenant);
+        var result = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS FROM crm", DataSourceName: "other"), User());
         result.Rows.ShouldNotBeEmpty();
     }
 
@@ -111,7 +110,7 @@ public sealed class GovernedSqlExecutionServiceShowFunctionsTests
         var reference = new FakeReference();
         var service = Create(reference, webSqlEnabled: false);
 
-        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS"), User(), Tenant));
+        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SHOW FUNCTIONS"), User()));
 
         reference.Calls.ShouldBe(0);
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();

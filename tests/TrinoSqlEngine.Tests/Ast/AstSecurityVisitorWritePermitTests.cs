@@ -39,7 +39,6 @@ public sealed class AstSecurityVisitorWritePermitTests
                 RowFilters = _rowFilters,
                 Masks = _masks,
                 Catalog = DmlCompileTests.CatalogFor(TargetSqlDialect.SqlServer),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict,
                 Write = write,
                 TablesWithConsentRowFilter = consentRowFilterTables ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -230,19 +229,6 @@ public sealed class AstSecurityVisitorWritePermitTests
         var ex = Assert.Throws<SecurityException>(() =>
             Compile("UPDATE orders SET region = 'US' WHERE id = 1", write: permit));
         Assert.Contains("A column referenced by the row policy must not be assigned.", ex.Message);
-    }
-
-    [Fact]
-    public void TenantColumn_Update_StillRejected()
-    {
-        var permit = new DmlWritePermit(
-            DmlWriteOperation.Update,
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "tenantid", "status" },
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-
-        var ex = Assert.Throws<SecurityException>(() =>
-            Compile("UPDATE orders SET tenantid = 'acme' WHERE id = 1", write: permit));
-        Assert.Contains("The tenant column must not be modified by an UPDATE statement.", ex.Message);
     }
 
     [Fact]

@@ -17,7 +17,6 @@ public sealed class AuditWriterGroupCommitTests
 {
     private static AuditLogEntry Entry(int i) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = AuditEventTypes.AuditConfigChanged,
         ActorSid = new Sid($"S-1-5-21-ADMIN-{i}"),
         TargetTable = "governance",
@@ -52,10 +51,10 @@ public sealed class AuditWriterGroupCommitTests
             if (Fault != null) throw Fault;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);

@@ -10,14 +10,14 @@ using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Bounded in-memory OAuth and PAT token cache keyed by (dataSourceName, tenantId, mode, principalId, callerHash).
+/// Bounded in-memory OAuth and PAT token cache keyed by (dataSourceName, mode, principalId, callerHash).
 /// Backed by an owned MemoryCache with SizeLimit to prevent unbounded memory growth.
-/// Implements IDisposable and tracks keys per (dataSource, tenant) for targeted eviction.
+/// Implements IDisposable and tracks keys per data source for targeted eviction.
 /// </summary>
 public sealed class DatabricksTokenCache : IDisposable
 {
     private readonly MemoryCache _cache;
-    private readonly ConcurrentDictionary<(string DataSource, string TenantId), ConcurrentDictionary<string, long>> _keysBySourceTenant = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, long>> _keysBySource = new(StringComparer.Ordinal);
     private long _entrySequence;
     private readonly int _maxEntries;
     private readonly TimeProvider _timeProvider;
@@ -57,12 +57,12 @@ public sealed class DatabricksTokenCache : IDisposable
         _cache = new MemoryCache(memoryCacheOptions);
     }
 
-    public static string BuildKey(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash) =>
-        $"{dataSourceName.ToLowerInvariant()}|{tenantId ?? "-"}|{mode}|{principalId}|{callerHash ?? string.Empty}";
+    public static string BuildKey(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash) =>
+        $"{dataSourceName.ToLowerInvariant()}|{mode}|{principalId}|{callerHash ?? string.Empty}";
 
-    internal bool TryGet(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash, DateTimeOffset now, out string token)
+    internal bool TryGet(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash, DateTimeOffset now, out string token)
     {
-        var key = BuildKey(dataSourceName, tenantId, mode, principalId, callerHash);
+        var key = BuildKey(dataSourceName, mode, principalId, callerHash);
         if (_cache.TryGetValue(key, out string? cached) && !string.IsNullOrEmpty(cached))
         {
             token = cached;
@@ -73,12 +73,12 @@ public sealed class DatabricksTokenCache : IDisposable
         return false;
     }
 
-    internal void Set(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash, string token, DateTimeOffset expiresAt)
+    internal void Set(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash, string token, DateTimeOffset expiresAt)
     {
-        var key = BuildKey(dataSourceName, tenantId, mode, principalId, callerHash);
-        var group = (dataSourceName.ToLowerInvariant(), tenantId ?? "-");
+        var key = BuildKey(dataSourceName, mode, principalId, callerHash);
+        var group = dataSourceName.ToLowerInvariant();
 
-        var sourceKeys = _keysBySourceTenant.GetOrAdd(group, _ => new ConcurrentDictionary<string, long>(StringComparer.Ordinal));
+        var sourceKeys = _keysBySource.GetOrAdd(group, _ => new ConcurrentDictionary<string, long>(StringComparer.Ordinal));
         var entrySeq = Interlocked.Increment(ref _entrySequence);
         sourceKeys[key] = entrySeq;
 
@@ -97,14 +97,14 @@ public sealed class DatabricksTokenCache : IDisposable
                     return;
                 }
 
-                if (state is (string ds, string tid, string kStr, long seq))
+                if (state is (string ds, string kStr, long seq))
                 {
-                    if (_keysBySourceTenant.TryGetValue((ds, tid), out var set))
+                    if (_keysBySource.TryGetValue(ds, out var set))
                     {
                         set.TryRemove(new KeyValuePair<string, long>(kStr, seq));
                         if (set.IsEmpty)
                         {
-                            _keysBySourceTenant.TryRemove(new KeyValuePair<(string DataSource, string TenantId), ConcurrentDictionary<string, long>>((ds, tid), set));
+                            _keysBySource.TryRemove(new KeyValuePair<string, ConcurrentDictionary<string, long>>(ds, set));
                         }
                     }
                 }
@@ -113,93 +113,73 @@ public sealed class DatabricksTokenCache : IDisposable
             {
                 _onPostEviction?.Invoke(reason);
             }
-        }, (group.Item1, group.Item2, key, entrySeq));
+        }, (group, key, entrySeq));
 
         _cache.Set(key, token, entryOptions);
     }
 
-    public void Evict(string dataSourceName, string? tenantOrPrincipalId = null)
+    public void Evict(string dataSourceName, string? principalId = null)
     {
         var ds = dataSourceName.ToLowerInvariant();
-        if (tenantOrPrincipalId is null)
+        if (principalId is null)
         {
-            foreach (var keyPair in _keysBySourceTenant.Keys)
+            if (_keysBySource.TryRemove(ds, out var keys))
             {
-                if (string.Equals(keyPair.DataSource, ds, StringComparison.OrdinalIgnoreCase))
+                foreach (var key in keys.Keys)
                 {
-                    if (_keysBySourceTenant.TryRemove(keyPair, out var keys))
-                    {
-                        foreach (var key in keys.Keys)
-                        {
-                            _cache.Remove(key);
-                        }
-                    }
+                    _cache.Remove(key);
                 }
             }
+
             return;
         }
 
-        var group = (ds, tenantOrPrincipalId);
-        if (_keysBySourceTenant.TryRemove(group, out var tenantKeys))
+        if (_keysBySource.TryGetValue(ds, out var set))
         {
-            foreach (var key in tenantKeys.Keys)
+            foreach (var key in set.Keys)
             {
-                _cache.Remove(key);
-            }
-        }
-
-        foreach (var keyPair in _keysBySourceTenant.Keys)
-        {
-            if (string.Equals(keyPair.DataSource, ds, StringComparison.OrdinalIgnoreCase))
-            {
-                if (_keysBySourceTenant.TryGetValue(keyPair, out var set))
+                var parts = key.Split('|');
+                if (parts.Length >= 3 && string.Equals(parts[2], principalId, StringComparison.Ordinal))
                 {
-                    foreach (var key in set.Keys)
-                    {
-                        var parts = key.Split('|');
-                        if (parts.Length >= 4 && string.Equals(parts[3], tenantOrPrincipalId, StringComparison.Ordinal))
-                        {
-                            _cache.Remove(key);
-                            set.TryRemove(key, out _);
-                        }
-                    }
+                    _cache.Remove(key);
+                    set.TryRemove(key, out _);
                 }
             }
         }
     }
 
-    internal void Remove(string dataSourceName, string? tenantId, DatabricksAuthMode mode, string principalId, string? callerHash = null)
+    internal void Remove(string dataSourceName, DatabricksAuthMode mode, string principalId, string? callerHash = null)
     {
-        var key = BuildKey(dataSourceName, tenantId, mode, principalId, callerHash);
+        var key = BuildKey(dataSourceName, mode, principalId, callerHash);
         _cache.Remove(key);
-        var group = (dataSourceName.ToLowerInvariant(), tenantId ?? "-");
-        if (_keysBySourceTenant.TryGetValue(group, out var set))
+        var group = dataSourceName.ToLowerInvariant();
+        if (_keysBySource.TryGetValue(group, out var set))
         {
             set.TryRemove(key, out _);
             if (set.IsEmpty)
             {
-                _keysBySourceTenant.TryRemove(group, out _);
+                _keysBySource.TryRemove(group, out _);
             }
         }
     }
 
     internal bool TryGet(string host, string clientId, DateTimeOffset now, out string token) =>
-        TryGet(host, null, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, now, out token);
+        TryGet(host, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, now, out token);
 
     internal bool TryGet(string host, string clientId, string? callerHash, DateTimeOffset now, out string token) =>
-        TryGet(host, null, DatabricksAuthMode.OAuthM2M, clientId, callerHash, now, out token);
+        TryGet(host, DatabricksAuthMode.OAuthM2M, clientId, callerHash, now, out token);
 
     internal void Set(string host, string clientId, string token, DateTimeOffset expiresAt) =>
-        Set(host, null, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, token, expiresAt);
+        Set(host, DatabricksAuthMode.OAuthM2M, clientId, string.Empty, token, expiresAt);
 
     internal void Set(string host, string clientId, string? callerHash, string token, DateTimeOffset expiresAt) =>
-        Set(host, null, DatabricksAuthMode.OAuthM2M, clientId, callerHash, token, expiresAt);
+        Set(host, DatabricksAuthMode.OAuthM2M, clientId, callerHash, token, expiresAt);
 
     public void Evict(string host, string clientId, string? callerHash)
     {
         if (callerHash is not null)
         {
-            Remove(host, null, DatabricksAuthMode.OAuthM2M, clientId, callerHash);
+            Remove(host, DatabricksAuthMode.OAuthM2M, clientId, callerHash);
             return;
         }
 
@@ -211,7 +191,7 @@ public sealed class DatabricksTokenCache : IDisposable
         if (_disposed) return;
         _disposed = true;
         _cache.Dispose();
-        _keysBySourceTenant.Clear();
+        _keysBySource.Clear();
     }
 
     private sealed class TimeProviderClock(TimeProvider time) : ISystemClock

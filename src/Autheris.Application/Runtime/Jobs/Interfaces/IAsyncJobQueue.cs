@@ -31,8 +31,8 @@ public interface IAsyncJobQueue
     ValueTask SweepOrphanedScratchFilesAsync(CancellationToken ct);
 
     /// <summary>
-    /// Applies a cancel request that another node published for a job running here. Ignored unless tenant and requester
-    /// match the local job entry.
+    /// Applies a cancel request that another node published for a job running here. Ignored unless the requester
+    /// matches the local job entry.
     /// </summary>
     ValueTask ApplyCancelSignalAsync(AsyncJobCancelSignal signal, CancellationToken ct);
 

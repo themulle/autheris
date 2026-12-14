@@ -58,35 +58,33 @@ public sealed class RecordingConsentRepository : IConsentRepository
         lock (_gate) { return _consents.Where(c => !_revokedIds.Contains(c.Id)).ToList(); }
     }
 
-    private bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
-        c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
+    private bool IsSubjectConsent(Consent c, HashSet<Sid> sids, DateTimeOffset at) =>
+        c.GranteeSid is { } g && sids.Contains(g) && (true) &&
         (c.IsActive(at, GrantLimits) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
 
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
     {
-        if (tenantId is null) { throw new ArgumentException("A tenant is required.", nameof(tenantId)); }
-        return GetActiveConsentsForSubjectsCore(subjects, table, atTime, tenantId);
+        return GetActiveConsentsForSubjectsCore(subjects, table, atTime);
     }
 
-    private Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsCore(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId)
+    private Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsCore(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime)
     {
         var sids = subjects.ToHashSet();
         return Task.FromResult<IReadOnlyList<Consent>>(ActiveSnapshot()
-            .Where(c => (c.IsPatternGrant || c.TableIdentifier == table) && IsSubjectConsent(c, sids, tenantId, atTime))
+            .Where(c => (c.IsPatternGrant || c.TableIdentifier == table) && IsSubjectConsent(c, sids, atTime))
             .ToList());
     }
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
     {
-        if (tenantId is null) { throw new ArgumentException("A tenant is required.", nameof(tenantId)); }
-        return GetAllActiveConsentsForSubjectsCore(subjects, atTime, tenantId);
+        return GetAllActiveConsentsForSubjectsCore(subjects, atTime);
     }
 
-    private Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsCore(IEnumerable<Sid> subjects, DateTimeOffset? atTime, TenantId? tenantId)
+    private Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsCore(IEnumerable<Sid> subjects, DateTimeOffset? atTime)
     {
         var sids = subjects.ToHashSet();
         var at = atTime ?? DateTimeOffset.UtcNow;
-        return Task.FromResult<IReadOnlyList<Consent>>(ActiveSnapshot().Where(c => IsSubjectConsent(c, sids, tenantId, at)).ToList());
+        return Task.FromResult<IReadOnlyList<Consent>>(ActiveSnapshot().Where(c => IsSubjectConsent(c, sids, at)).ToList());
     }
 
     public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default)

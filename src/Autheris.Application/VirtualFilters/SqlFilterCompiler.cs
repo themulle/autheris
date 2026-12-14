@@ -30,9 +30,8 @@ public static partial class SqlFilterCompiler
     private const string TargetAlias = "target";
 
     /// <summary>
-    /// SR-L-11: the reserved value a sql definition compares the tenant column of every tenanted source table with:
-    /// <c>alias.tenant_id = '{{tenant}}'</c> in a conjunctive position. The gateway replaces it with the caller's tenant (a bound
-    /// parameter in the typed form); the tenant never comes from the filter text.
+    /// The retired reserved tenant value of a sql definition. Autheris has a single governance domain, so a definition that still uses
+    /// it is rejected at validation and at compile (fail closed) with a message that names the placeholder.
     /// </summary>
     public const string TenantPlaceholder = "{{tenant}}";
 
@@ -94,8 +93,6 @@ public static partial class SqlFilterCompiler
         VirtualFilter filter,
         IReadOnlyList<TableMetadata> catalog,
         IReadOnlyList<string>? allowedReferenceTables = null,
-        bool requireTenantColumn = false,
-        IEnumerable<string>? tenantColumnExemptTables = null,
         Autheris.Application.Identity.Attributes.CallerAttributeSnapshot? callerAttributes = null)
     {
         ArgumentNullException.ThrowIfNull(filter);
@@ -172,7 +169,6 @@ public static partial class SqlFilterCompiler
         }
 
         var sourceTables = new List<TableMetadata>();
-        var tenanted = new List<(TableAccessTarget Table, string Column)>();
         var sourceByAlias = new Dictionary<string, TableMetadata>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in metadata.ReferencedTables)
         {
@@ -212,22 +208,6 @@ public static partial class SqlFilterCompiler
                 string.Equals(t.Identifier.TableName, table.TableName, StringComparison.OrdinalIgnoreCase));
             sourceTables.Add(catalogued ?? throw Reject(filter, $"the table '{table.FullName}' is unknown in the catalog of '{filter.Source}'."));
             sourceByAlias[table.Alias ?? table.TableName] = catalogued;
-
-            // SR-L-11: a tenanted source table must be compared with the reserved tenant value (checked on the AST below).
-            string? tenantCol;
-            try
-            {
-                tenantCol = VirtualFilterTenantColumns.Resolve(catalogued, requireTenantColumn, tenantColumnExemptTables);
-            }
-            catch (InvalidOperationException ex)
-            {
-                throw Reject(filter, ex.Message);
-            }
-
-            if (tenantCol != null)
-            {
-                tenanted.Add((table, tenantCol));
-            }
         }
 
         foreach (var function in metadata.FunctionCalls ?? [])
@@ -272,10 +252,13 @@ public static partial class SqlFilterCompiler
         {
             throw Reject(filter, "virtual filter definition must contain a WHERE predicate.");
         }
+        if (filter.Sql?.Contains(TenantPlaceholder, StringComparison.Ordinal) == true)
+        {
+            throw Reject(filter, $"the retired placeholder '{TenantPlaceholder}' is not supported: Autheris has a single governance domain, remove the tenant comparison.");
+        }
         RejectNestedQueries(select, filter);
         RejectDuplicateQualifiers(spec, filter);
         ValidateAstPredicates(spec.Where, filter);
-        RequireTenantBinding(filter, tenanted, spec.Where);
         if (callerNames.Count > 0)
         {
             ValidateCallerPlaceholders(filter, select, spec.Where, callerAttributes!, sourceByAlias);
@@ -286,7 +269,7 @@ public static partial class SqlFilterCompiler
         try
         {
             // The translation check runs on the definition with harmless values for the sentinels; the stored definition keeps the placeholders.
-            Compile(validated with { Sql = Substitute(CallerPlaceholders.WithHarmlessValues(fragment), "validation") }, dialect);
+            Compile(validated with { Sql = CallerPlaceholders.WithHarmlessValues(fragment) }, dialect);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not ArgumentException)
         {
@@ -311,7 +294,7 @@ public static partial class SqlFilterCompiler
 
         foreach (var (name, inList, column) in uses)
         {
-            if (!attributes.TryGetDefinition(filter.TenantId, name, out var definition))
+            if (!attributes.TryGetDefinition(name, out var definition))
             {
                 throw Reject(filter, "a caller attribute of the definition is not registered and active.");
             }
@@ -333,23 +316,8 @@ public static partial class SqlFilterCompiler
     }
 
     /// <summary>
-    /// SR-L-11: every tenanted source table needs a conjunct <c>alias.&lt;tenantcolumn&gt; = '{{tenant}}'</c> in the WHERE clause; a
-    /// mere reference, a literal or another column does not bind the tenant.
-    /// </summary>
-    private static void RequireTenantBinding(VirtualFilter filter, IReadOnlyList<(TableAccessTarget Table, string Column)> tenanted, Expression where)
-    {
-        foreach (var (table, column) in tenanted)
-        {
-            if (!IsTenantBound(where, table.Alias ?? table.TableName, column))
-            {
-                throw Reject(filter, $"the source table '{table.FullName}' has the tenant column '{column}', which must be compared with the reserved tenant value as a WHERE conjunct: {table.Alias ?? table.TableName}.{column} = '{TenantPlaceholder}'.");
-            }
-        }
-    }
-
-    /// <summary>
     /// VF-01: the definition is one flat query. Any nested select (EXISTS, IN (SELECT ...), scalar subquery, derived table, LATERAL, CTE) is rejected,
-    /// because an inner alias can shadow the outer one and make a tenant conjunct refer to the wrong table.
+    /// because an inner alias can shadow the outer one and make a conjunct refer to the wrong table.
     /// </summary>
     private static void RejectNestedQueries(SelectStatement select, VirtualFilter filter)
     {
@@ -435,79 +403,40 @@ public static partial class SqlFilterCompiler
         }
     }
 
-    private static bool IsTenantBound(Expression expression, string qualifier, string column) => expression switch
-    {
-        ParenthesizedExpression p => IsTenantBound(p.Expression, qualifier, column),
-        BinaryExpression { Operator: BinaryOperator.And } conjunction =>
-            IsTenantBound(conjunction.Left, qualifier, column) || IsTenantBound(conjunction.Right, qualifier, column),
-        BinaryExpression { Operator: BinaryOperator.Equal } eq =>
-            IsTenantComparison(eq.Left, eq.Right, qualifier, column) || IsTenantComparison(eq.Right, eq.Left, qualifier, column),
-        _ => false
-    };
-
-    private static bool IsTenantComparison(Expression columnSide, Expression valueSide, string qualifier, string column) =>
-        columnSide is ColumnReference { Name.Parts.Count: >= 2 } reference &&
-        string.Equals(reference.Name.Parts[^1].Value, column, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(reference.Name.Parts[^2].Value, qualifier, StringComparison.OrdinalIgnoreCase) &&
-        valueSide is LiteralExpression { Type: LiteralType.String, Value: string text } &&
-        string.Equals(text, TenantPlaceholder, StringComparison.Ordinal);
-
-    /// <summary>The definition with the reserved tenant value replaced by the quoted <paramref name="tenant"/> (escaped; the typed form binds it).</summary>
-    private static string Substitute(string fragment, string tenant) =>
-        fragment.Replace($"'{TenantPlaceholder}'", "'" + tenant.Replace("'", "''", StringComparison.Ordinal) + "'", StringComparison.Ordinal);
-
-    /// <summary>
-    /// The definition ready to compile: with a <paramref name="tenant"/> context every tenanted source table must still compare its
-    /// tenant column with the reserved value (a stored definition that does not is denied, never skipped), and the value becomes the
-    /// caller's tenant. Without a context a definition that uses the reserved value is refused (fail closed).
-    /// </summary>
-    private static VirtualFilter BindTenant(VirtualFilter filter, VirtualFilterTenantContext? tenant)
+    /// <summary>A definition that still uses the retired reserved tenant value is refused (fail closed).</summary>
+    private static void RejectTenantPlaceholder(VirtualFilter filter)
     {
         var fragment = filter.Sql ?? throw new InvalidOperationException($"The virtual filter '{filter.Name}' has no sql definition.");
-        if (tenant == null)
+        if (fragment.Contains(TenantPlaceholder, StringComparison.Ordinal))
         {
-            if (fragment.Contains(TenantPlaceholder, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException($"The virtual filter '{filter.Name}' uses the reserved tenant value but no tenant is bound.");
-            }
+            throw new InvalidOperationException(
+                $"The virtual filter '{filter.Name}' uses the retired placeholder '{TenantPlaceholder}'; Autheris has a single governance domain, remove the tenant comparison from the definition.");
+        }
+    }
 
-            return filter;
+    /// <summary>
+    /// VF-01 at compile time: a stored definition with a nested query or ambiguous qualifiers is denied, never skipped (the definition may
+    /// predate a validation rule or bypass the write path).
+    /// </summary>
+    private static void RevalidateStoredDefinition(VirtualFilter filter)
+    {
+        RejectTenantPlaceholder(filter);
+        var (tree, _) = FastSqlEngine.Default.Parse(Statement(filter.Sql!).AsMemory(), null, CancellationToken.None);
+        var ast = new TrinoSqlEngine.Ast.Builder.SqlAstBuilder(BuilderOptions()).BuildStatement(tree);
+        if (ast is not SelectStatement { Body: QuerySpecification { Where: not null } spec } select)
+        {
+            throw new InvalidOperationException($"The virtual filter '{filter.Name}' did not compile to a correlated subquery.");
         }
 
-        var metadata = FastSqlEngine.Default.Analyze(Statement(fragment).AsMemory());
-        var tenanted = new List<(TableAccessTarget Table, string Column)>();
-        foreach (var table in metadata.ReferencedTables)
+        try
         {
-            var column = tenant.TenantColumnOf(new TableIdentifier(filter.Source, table.Schema ?? string.Empty, table.TableName));
-            if (column != null)
-            {
-                tenanted.Add((table, column));
-            }
+            RejectNestedQueries(select, filter);
+            RejectDuplicateQualifiers(spec, filter);
         }
-
-        if (tenanted.Count > 0)
+        catch (ArgumentException ex)
         {
-            var (tree, _) = FastSqlEngine.Default.Parse(Statement(fragment).AsMemory(), null, CancellationToken.None);
-            var ast = new TrinoSqlEngine.Ast.Builder.SqlAstBuilder(BuilderOptions()).BuildStatement(tree);
-            if (ast is not SelectStatement { Body: QuerySpecification { Where: not null } spec })
-            {
-                throw new InvalidOperationException($"The virtual filter '{filter.Name}' did not compile to a correlated subquery.");
-            }
-
-            try
-            {
-                // VF-01: a stored definition with a nested query or ambiguous qualifiers is denied at compile, never skipped.
-                RejectNestedQueries((SelectStatement)ast, filter);
-                RejectDuplicateQualifiers(spec, filter);
-                RequireTenantBinding(filter, tenanted, spec.Where);
-            }
-            catch (ArgumentException ex)
-            {
-                throw new InvalidOperationException(ex.Message, ex);
-            }
+            throw new InvalidOperationException(ex.Message, ex);
         }
-
-        return filter with { Sql = Substitute(fragment, tenant.Tenant) };
     }
 
     private static void ValidateAstPredicates(Expression expr, VirtualFilter filter)
@@ -684,7 +613,7 @@ public static partial class SqlFilterCompiler
     }
 
     /// <summary>EXISTS predicate of the SQL definition in <paramref name="dialect"/>, correlated with <c>autheris_target</c>.</summary>
-    public static string Compile(VirtualFilter filter, DatabaseDialect dialect, VirtualFilterTenantContext? tenant = null)
+    public static string Compile(VirtualFilter filter, DatabaseDialect dialect)
     {
         ArgumentNullException.ThrowIfNull(filter);
         if (CallerPlaceholders.Contains(filter.Sql) || RowPolicyParameterBinder.ContainsSqlParameters(filter.Sql) || filter.Parameters.Count > 0)
@@ -693,7 +622,7 @@ public static partial class SqlFilterCompiler
             return CallerAttributeFilterText;
         }
 
-        filter = BindTenant(filter, tenant);
+        RevalidateStoredDefinition(filter);
         var fragment = filter.Sql ?? throw new InvalidOperationException($"The virtual filter '{filter.Name}' has no sql definition.");
         var target = Sql.SqlDialectMapper.ToTargetDialect(dialect);
         var generated = GenerateInline(Statement(fragment), target);
@@ -722,7 +651,7 @@ public static partial class SqlFilterCompiler
     /// <exception cref="InvalidOperationException">The definition has no sql, or does not compile to a correlated subquery.</exception>
     public static PolicyPredicate CompileTyped(
         VirtualFilter filter, DatabaseDialect dialect, ISqlEngine engine, string parameterPrefix = DefaultTypedParameterPrefix,
-        VirtualFilterTenantContext? tenant = null, IReadOnlyDictionary<string, JsonElement>? parameterValues = null)
+        IReadOnlyDictionary<string, JsonElement>? parameterValues = null)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(engine);
@@ -736,7 +665,7 @@ public static partial class SqlFilterCompiler
         if (CallerPlaceholders.Contains(filter.Sql))
             filter = filter with { Sql = CallerPlaceholders.Rewrite(filter.Sql!, out _) };
 
-        filter = BindTenant(filter, tenant);
+        RevalidateStoredDefinition(filter);
         var fragment = filter.Sql ?? throw new InvalidOperationException($"The virtual filter '{filter.Name}' has no sql definition.");
         var target = Sql.SqlDialectMapper.ToTargetDialect(dialect);
         var (tree, _) = engine.Parse(Statement(fragment).AsMemory(), SqlTokenSecurityOptions.ForDialect(target), CancellationToken.None);

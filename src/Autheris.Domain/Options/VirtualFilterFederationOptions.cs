@@ -4,7 +4,7 @@ namespace Autheris.Domain.Options;
 
 /// <summary>
 /// F-GOV-14: Virtual Filters on Web-API tables in WebSQL cross-source queries (<c>VirtualFilters:Federation</c>).
-/// Authorized key sets are loaded from the filter's SQL key source, bounded and cached per tenant and definition.
+/// Authorized key sets are loaded from the filter's SQL key source, bounded and cached per definition.
 /// </summary>
 public sealed class VirtualFilterFederationOptions
 {

@@ -26,19 +26,17 @@ internal static class SemanticImportGovernanceHelper
       "metrics": [] }
     """;
 
-    private static readonly TenantId Tenant = Autheris.Tests.Common.TestTenants.Default;
-
     internal static TableMetadata Stored(Func<TableMetadata, TableMetadata> stricten)
     {
         var id = Guid.NewGuid();
-        var identifier = SemanticVirtualTables.IdentifierFor(Tenant, "orders_source");
+        var identifier = SemanticVirtualTables.IdentifierFor("orders_source");
         var baseMeta = new TableMetadata
         {
             Identifier = identifier,
             Table = new Table
             {
                 Id = id,
-                SchemaName = SemanticVirtualTables.SchemaFor(Tenant),
+                SchemaName = SemanticVirtualTables.SchemaFor(),
                 TableName = "orders_source",
                 DocumentationSource = SemanticVirtualTables.SourceMarker,
                 IsActive = true
@@ -59,10 +57,10 @@ internal static class SemanticImportGovernanceHelper
         repository.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(stored);
         repository.UpsertTableMetadataAsync(Arg.Do<TableMetadata>(m => written = m), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
-        var single = SemanticCatalogTestKit.Mode(Autheris.Tests.Common.TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var service = new DbtSemanticManifestIngestionService(new InMemorySemanticCatalog(single),
             NullLogger<DbtSemanticManifestIngestionService>.Instance, repository, gatewayOptions: single);
-        await service.ParseAndIngestAsync(Manifest, Tenant);
+        await service.ParseAndIngestAsync(Manifest);
         written.ShouldNotBeNull();
         return written;
     }

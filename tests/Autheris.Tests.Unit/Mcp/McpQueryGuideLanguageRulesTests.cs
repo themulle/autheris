@@ -28,7 +28,6 @@ public sealed class McpQueryGuideLanguageRulesTests
                 new TableCatalogEntry(
                     T,
                     [new CatalogColumn("x", "INTEGER"), new CatalogColumn("created_at", "TIMESTAMP"), new CatalogColumn("Menge kg", "DOUBLE"), new CatalogColumn("label", "VARCHAR")],
-                    null,
                     1)
             ],
             "main");
@@ -45,8 +44,7 @@ public sealed class McpQueryGuideLanguageRulesTests
                     AllowedFunctions = SqlFunctionAllowlists.EffectiveWebSql(dialect, null),
                     Policy = new GovernancePolicy
                     {
-                        RowFilters = none, Masks = none, Catalog = catalog, Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
-                    },
+                        RowFilters = none, Masks = none, Catalog = catalog,                     },
                 },
                 CancellationToken.None);
             return null;

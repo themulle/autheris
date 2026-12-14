@@ -43,12 +43,11 @@ public sealed class Issue271SecurityAuditVerificationTests
         return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 
-    private static McpSessionContext CreateSession(string sessionId, string userId, string tenantId, IReadOnlyList<string>? roles = null)
+    private static McpSessionContext CreateSession(string sessionId, string userId, IReadOnlyList<string>? roles = null)
     {
         return new McpSessionContext(
             SessionId: sessionId,
             ServicePrincipalId: userId,
-            TenantId: tenantId,
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: userId,
@@ -104,8 +103,7 @@ public sealed class Issue271SecurityAuditVerificationTests
                     ValidUntil: DateTimeOffset.UtcNow.AddDays(30))
             ]);
 
-        var identity = new ClaimsIdentity([DefaultTenantCaller.Claim, 
-            new Claim(ClaimTypes.PrimarySid, actorSid),
+        var identity = new ClaimsIdentity([            new Claim(ClaimTypes.PrimarySid, actorSid),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "TestAuth");
         var caller = new ClaimsPrincipal(identity);
@@ -154,7 +152,7 @@ public sealed class Issue271SecurityAuditVerificationTests
             .Returns(new DepositDocResult(true, null, "Created", Version: 1));
 
         // 1. Tenant admin (GovernanceAdmin without ClusterAdmin) cannot deposit for global app
-        var tenantSession = CreateSession("session-1", "user-1", "tenant-a", roles: ["GovernanceAdmin"]);
+        var tenantSession = CreateSession("session-1", "user-1", roles: ["GovernanceAdmin"]);
         var jsonArgs = JsonSerializer.Serialize(new
         {
             appId = "autheris",
@@ -166,7 +164,7 @@ public sealed class Issue271SecurityAuditVerificationTests
         forbiddenResult.ShouldContain("Forbidden");
 
         // 2. ClusterAdmin is permitted, and no filesystem path is returned
-        var clusterSession = CreateSession("session-2", "admin-1", "system", roles: ["ClusterAdmin"]);
+        var clusterSession = CreateSession("session-2", "admin-1", roles: ["ClusterAdmin"]);
         var allowedResult = await McpDocTools.ExecuteDepositDocumentationAsync(docStore, jsonArgs, clusterSession, CancellationToken.None);
         allowedResult.ShouldContain("\"success\": true");
         allowedResult.ShouldNotContain("filePath", Case.Insensitive);
@@ -177,7 +175,7 @@ public sealed class Issue271SecurityAuditVerificationTests
     {
         var lineageStore = Substitute.For<ILineageGraphStore>();
         lineageStore.GetNode("secret_tenant_b_data")
-            .Returns(new LineageNode("secret_tenant_b_data", "SecretData", LineageNodeType.Table, [], TenantId: "tenant-b"));
+            .Returns(new LineageNode("secret_tenant_b_data", "SecretData", LineageNodeType.Table, []));
 
         var handler = new McpToolExecutionHandler(
             Substitute.For<IGovernedSqlExecutionService>(),
@@ -187,7 +185,7 @@ public sealed class Issue271SecurityAuditVerificationTests
             lineageStore,
             new InMemoryTableMetadataRepository());
 
-        var sessionTenantA = CreateSession("s1", "userA", "tenant-a", roles: ["Viewer"]);
+        var sessionTenantA = CreateSession("s1", "userA", roles: ["Viewer"]);
         var toolDef = new McpToolDefinition(McpDatasetTools.GetDataLineage, "Lineage", "{}", "Lineage");
 
         var response = await handler.ExecuteToolAsync(
@@ -220,7 +218,6 @@ public sealed class Issue271SecurityAuditVerificationTests
 
         var consentRepo = Substitute.For<IConsentRepository>();
         var userSid = new Sid("S-1-5-21-TEST");
-        var tenantId = new TenantId("tenant-1");
 
         // Consent with explicit Deny on base_salary
         var denyConsent = new Consent
@@ -228,7 +225,6 @@ public sealed class Issue271SecurityAuditVerificationTests
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = tableId,
-            TenantId = tenantId,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1),
@@ -239,22 +235,19 @@ public sealed class Issue271SecurityAuditVerificationTests
             ]
         };
 
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns([denyConsent]);
 
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns([denyConsent]);
 
         var identity = new ClaimsIdentity([
-            new Claim(ClaimTypes.PrimarySid, userSid.Value),
-            new Claim("tenant_id", tenantId.Value)
-        ], "TestAuth");
+            new Claim(ClaimTypes.PrimarySid, userSid.Value)        ], "TestAuth");
         var principal = new ClaimsPrincipal(identity);
 
         var result = await TrinoMetadataQueryHandler.TryExecuteAsync(
             "SELECT * FROM information_schema.columns WHERE table_name = 'salaries'",
             principal,
-            tenantId,
             metaRepo,
             consentRepo,
             gatewayOptions: null,

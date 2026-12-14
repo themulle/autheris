@@ -8,7 +8,7 @@ using Autheris.Domain.Model;
 using TrinoSqlEngine.Ast.Emit;
 
 /// <summary>
-/// Static values per <c>(tenant, application id, attribute)</c>for application-only callers (129 A-5.3, BC-129-02). Only an
+/// Static values per <c>(application id, attribute)</c> for application-only callers (129 A-5.3, BC-129-02). Only an
 /// <see cref="CallerSubjectKind.Application"/> subject reads it, and only an active (approved) set applies. The application id was
 /// taken from one fixed-precedence claim and canonicalised by the subject factory; conflicting candidates left it empty.
 /// </summary>
@@ -31,7 +31,7 @@ public sealed class ServiceAttributeProvider : ICallerAttributeProvider
         }
 
         var snapshot = await _registry.GetAsync(ct).ConfigureAwait(false);
-        if (!snapshot.TryGetServiceSet(subject.Tenant, subject.ApplicationId, definition.Name, out var values) || values.Count == 0)
+        if (!snapshot.TryGetServiceSet(subject.ApplicationId, definition.Name, out var values) || values.Count == 0)
         {
             return CallerAttributeResult.Missing();
         }

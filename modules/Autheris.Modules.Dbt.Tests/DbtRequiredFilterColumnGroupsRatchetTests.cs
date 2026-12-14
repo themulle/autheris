@@ -26,18 +26,13 @@ public sealed class DbtRequiredFilterColumnGroupsRatchetTests
 {
     private static readonly TableIdentifier CustomersId = new("warehouse", "analytics", "customers");
     private static readonly DbtGovernanceImportCaller NonAdminCaller = new(
-        new VirtualFilterActor(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true),
-        new TenantId("warehouse"),
-        IsClusterAdmin: false);
+        new VirtualFilterActor(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true));
     private static readonly DbtGovernanceImportCaller AdminGovernanceCaller = new(
-        new VirtualFilterActor(new Sid("S-1-5-21-GOVADMIN"), IsSync: false),
-        new TenantId("warehouse"),
-        IsClusterAdmin: false);
+        new VirtualFilterActor(new Sid("S-1-5-21-GOVADMIN"), IsSync: false));
 
     private static TableMetadata CreateStoredTable(params string[][] groups) => new()
     {
         Identifier = CustomersId,
-        OwnerTenantId = "warehouse",
         Table = new Table
         {
             Id = Guid.NewGuid(),

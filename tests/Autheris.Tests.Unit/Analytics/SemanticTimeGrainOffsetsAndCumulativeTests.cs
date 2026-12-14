@@ -38,13 +38,11 @@ using Xunit;
 
 public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
 {
-    private static readonly TenantId Tenant = TestTenants.Default;
 
     private static ClaimsPrincipal MakeCaller() =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1388"),
-            new Claim("tenant_id", TestTenants.Default.Value),
             new Claim(ClaimTypes.Role, "Analyst")
         ], "TestAuth"));
 
@@ -241,7 +239,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         var monthly = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(
                 "SELECT metric_time__month, total_cost FROM semantic.metrics WHERE metric_time__month >= '2026-04-01' GROUP BY metric_time__month ORDER BY metric_time__month ASC LIMIT 3"),
-            MakeCaller(), Tenant);
+            MakeCaller());
 
         monthly.RowCount.ShouldBe(3);
         monthly.Rows[0]["metric_time__month"].ShouldBe("2026-04-01");
@@ -254,7 +252,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         var yearly = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(
                 "SELECT metric_time__year, total_cost FROM semantic.metrics GROUP BY metric_time__year ORDER BY metric_time__year ASC"),
-            MakeCaller(), Tenant);
+            MakeCaller());
 
         yearly.RowCount.ShouldBe(2);
         yearly.Rows[0]["metric_time__year"].ShouldBe("2025-01-01");
@@ -266,7 +264,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         var byCostDate = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(
                 "SELECT cost_date__year, total_cost FROM semantic.metrics GROUP BY cost_date__year ORDER BY cost_date__year ASC"),
-            MakeCaller(), Tenant);
+            MakeCaller());
         byCostDate.RowCount.ShouldBe(2);
         byCostDate.Rows[1]["total_cost"].ShouldBe(520m);
 
@@ -294,7 +292,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         var (_, _, webSql, _) = await BuildHarnessAsync();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeCaller(), Tenant));
+            webSql.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql), MakeCaller()));
 
         ex.Code.ShouldBe(SemanticWebSqlParser.TimeGrainNotAllowedCode);
         SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();
@@ -379,7 +377,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
             new GovernedSqlQueryRequest(
                 "SELECT metric_time__month, total_cost, cost_yoy_diff, cost_vs_jan_diff " +
                 "FROM semantic.metrics WHERE metric_time__month >= '2026-06-01' GROUP BY metric_time__month ORDER BY metric_time__month ASC"),
-            MakeCaller(), Tenant);
+            MakeCaller());
 
         result.RowCount.ShouldBe(3);
 
@@ -410,7 +408,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
             new GovernedSqlQueryRequest(
                 "SELECT metric_time__year, total_cost, total_units, cost_per_unit " +
                 "FROM semantic.metrics GROUP BY metric_time__year ORDER BY metric_time__year ASC"),
-            MakeCaller(), Tenant);
+            MakeCaller());
 
         result.RowCount.ShouldBe(2);
 
@@ -449,7 +447,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
             new GovernedSqlQueryRequest(
                 "SELECT metric_time__month, total_cost, ytd_cost, rolling_3m_cost " +
                 "FROM semantic.metrics WHERE metric_time__month >= '2026-06-01' GROUP BY metric_time__month ORDER BY metric_time__month ASC"),
-            MakeCaller(), Tenant);
+            MakeCaller());
 
         result.RowCount.ShouldBe(2);
         result.Rows[0]["metric_time__month"].ShouldBe("2026-06-01");
@@ -519,18 +517,18 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         }
         """;
 
-        var opts = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var opts = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(opts);
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, gatewayOptions: opts);
 
-        var ex = await Should.ThrowAsync<SemanticManifestInvalidException>(() => ingestion.ParseAndIngestAsync(badJson, Tenant));
+        var ex = await Should.ThrowAsync<SemanticManifestInvalidException>(() => ingestion.ParseAndIngestAsync(badJson));
         ex.ErrorCodes.ShouldContain("OFFSET_INVALID");
         ex.ErrorCodes.ShouldContain("CUMULATIVE_INVALID");
     }
 
     private static async Task<(InMemorySemanticCatalog Catalog, SemanticMetricQueryService MetricService, SemanticWebSqlExecutionService WebSql, ConfigurablePdp Pdp)> BuildHarnessAsync()
     {
-        var opts = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var opts = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(opts);
 
         var tables = CreateTables();
@@ -541,7 +539,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
         }
 
         var ingestion = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repo, gatewayOptions: opts);
-        await ingestion.ParseAndIngestAsync(TimeManifestJson, Tenant);
+        await ingestion.ParseAndIngestAsync(TimeManifestJson);
 
         var pdp = new ConfigurablePdp(tables);
         var sqlExec = new InMemoryAnalyticalSqlService();
@@ -655,7 +653,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
 
     private sealed class InMemoryAnalyticalSqlService : IGovernedSqlExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             var sql = request.Sql;
             if (sql.Contains("time_spine", StringComparison.OrdinalIgnoreCase))
@@ -746,7 +744,7 @@ public sealed class SemanticTimeGrainOffsetsAndCumulativeTests
             return new GovernedSqlResult(sql, [dimAlias, measAlias, "__autheris_group_count"], outRows, outRows.Count, 1);
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class ConfigurablePdp(IReadOnlyList<TableMetadata> tables) : IAccessDecisionPoint

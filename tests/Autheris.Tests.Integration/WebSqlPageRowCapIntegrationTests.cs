@@ -22,7 +22,6 @@ using Xunit;
 /// <summary>A tier's <c>MaxResultRows</c> bounds a requested WebSQL page size: the page never delivers more rows than a plain read of that tier.</summary>
 public sealed class WebSqlPageRowCapIntegrationTests : IClassFixture<WebSqlPageRowCapIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant_cap";
     private const int Cap = 5;
 
     private readonly HostFixture _factory;
@@ -36,8 +35,8 @@ public sealed class WebSqlPageRowCapIntegrationTests : IClassFixture<WebSqlPageR
         public HostFixture()
         {
             _dbPath = PostgresDataSource.Create("cap", """
-                CREATE TABLE cap_items (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO cap_items SELECT g, 'tenant_cap' FROM generate_series(1, 40) g;
+                CREATE TABLE cap_items (id INTEGER PRIMARY KEY, region TEXT);
+                INSERT INTO cap_items SELECT g, 'eu' FROM generate_series(1, 40) g;
                 """, "public");
         }
 
@@ -81,13 +80,12 @@ public sealed class WebSqlPageRowCapIntegrationTests : IClassFixture<WebSqlPageR
                 Identifier = new TableIdentifier("default", "public", "cap_items"),
                 PrimaryKeyColumns = ["id"],
                 ReplaceKeyDefinition = true,
-                Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }],
+                Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }, new TableColumn { ColumnName = "region", DataType = "varchar" }],
             });
         }
 
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-CAP-1");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
 
         var response = await client.PostAsJsonAsync("/api/v1/sql", new { sql = "SELECT id FROM cap_items ORDER BY id", page = new { size = 50 } });
         var body = await response.Content.ReadAsStringAsync();

@@ -22,7 +22,6 @@ public sealed class GrantRecordCanonicalizerTests
         var recordedUtc = new DateTimeOffset(2026, 11, 14, 10, 0, 1, TimeSpan.Zero);
 
         var recordUtc = new GrantRecord(
-            TenantId: "tenant-alpha",
             Seq: 7,
             Id: id,
             RecordType: GrantRecordType.Issued,
@@ -76,6 +75,7 @@ public sealed class GrantRecordCanonicalizerTests
         var sortedKeys = keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
         keys.ShouldBe(sortedKeys);
         keys.ShouldBe([
+            "canonical",
             "consent_id",
             "decided_at",
             "decision_json",
@@ -92,7 +92,6 @@ public sealed class GrantRecordCanonicalizerTests
             "requested_by",
             "scope_json",
             "seq",
-            "tenant_id",
             "valid_from",
             "valid_until"
         ]);

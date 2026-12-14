@@ -278,5 +278,5 @@ public sealed class WebSqlFunctionsEndpointTests
     }
 
     private static ClaimsPrincipal ClaimsWithScope(string scope) =>
-        Autheris.Tests.Unit.Catalog.Wp0.User("S-1-5-21-USER", Tenant.Value, extra: new Claim("scope", scope));
+        Autheris.Tests.Unit.Catalog.Wp0.User("S-1-5-21-USER", extra: new Claim("scope", scope));
 }

@@ -18,14 +18,12 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ClassificationDecisionEndpointTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly TableIdentifier Table = new("crm", "public", "customers");
 
     private readonly InMemoryClassificationProposalStore _store = new();
     private readonly RecordingStateMachine _stateMachine = new();
 
-    private async Task<TableClassificationProposal> SeedAsync(TenantId tenant, string? ownerSid = "S-1-5-21-OWNER")
+    private async Task<TableClassificationProposal> SeedAsync(string? ownerSid = "S-1-5-21-OWNER")
     {
         var proposal = new TableClassificationProposal(
             Guid.NewGuid(),
@@ -33,18 +31,16 @@ public sealed class ClassificationDecisionEndpointTests
             ownerSid,
             "PENDING_OWNER_REVIEW",
             [new ColumnClassificationProposal("email", "varchar(255)", "L2_INTERNAL", 2, "EMAIL", "EMAIL_DOMAIN_RETAIN", 0.95, false)],
-            DateTimeOffset.UtcNow,
-            TenantId: tenant);
+            DateTimeOffset.UtcNow);
         await _store.SaveProposalAsync(proposal);
         return proposal;
     }
 
-    private static DefaultHttpContext Context(string sid, TenantId tenant, string role, string body)
+    private static DefaultHttpContext Context(string sid, string role, string body)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", tenant.Value),
             new Claim(ClaimTypes.Role, role)
         ], "Bearer"));
         var context = new DefaultHttpContext
@@ -53,8 +49,7 @@ public sealed class ClassificationDecisionEndpointTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
             TraceIdentifier = "fixed-trace"
         };
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, tenant);
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
         context.Request.Path = "/api/v1/governance/classification/proposals/decision";
         context.Request.ContentType = "application/json";
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
@@ -77,25 +72,13 @@ public sealed class ClassificationDecisionEndpointTests
     public async Task Reject_NonReviewer_Forbidden_SameAsApprove(string body)
     {
         // SEC-1621-1/2: an in-tenant non-reviewer gets 403 for every action, including an invalid one.
-        var proposal = await SeedAsync(TenantA);
-        var context = Context("S-1-5-21-CONSUMER", TenantA, "Consumer", body);
+        var proposal = await SeedAsync();
+        var context = Context("S-1-5-21-CONSUMER", "Consumer", body);
 
         var (status, _) = await DecideAsync(proposal.ProposalId, context);
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
         _stateMachine.Requests.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task ForeignTenantProposal_Equals_Unknown()
-    {
-        // SEC-1621-7
-        var proposal = await SeedAsync(TenantA);
-        var foreign = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-B", TenantB, "GovernanceAdmin", """{"action":"REJECT"}"""));
-        var unknown = await DecideAsync(Guid.NewGuid(), Context("S-1-5-21-ADMIN-B", TenantB, "GovernanceAdmin", """{"action":"REJECT"}"""));
-
-        foreign.ShouldBe(unknown);
-        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
     }
 
     [Theory]
@@ -105,12 +88,12 @@ public sealed class ClassificationDecisionEndpointTests
     [InlineData("""{"action":"REJECT","reviewerSid":"S-1-5-21-SOMEONE-ELSE"}""")]
     public async Task ClientProposalOrReviewerSidMismatch_Returns400(string body)
     {
-        var proposal = await SeedAsync(TenantA);
+        var proposal = await SeedAsync();
 
-        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", body));
+        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", "GovernanceAdmin", body));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
-        (await _store.GetProposalByIdAsync(proposal.ProposalId, TenantA))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
+        (await _store.GetProposalByIdAsync(proposal.ProposalId))!.Status.ShouldBe("PENDING_OWNER_REVIEW");
     }
 
     [Theory]
@@ -119,9 +102,9 @@ public sealed class ClassificationDecisionEndpointTests
     [InlineData("")]
     public async Task InvalidAction_AfterGate_Returns400WithoutEcho(string body)
     {
-        var proposal = await SeedAsync(TenantA);
+        var proposal = await SeedAsync();
 
-        var (status, response) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", body));
+        var (status, response) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", "GovernanceAdmin", body));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         response.ShouldNotContain("Sentinel-7f3a");
@@ -132,9 +115,9 @@ public sealed class ClassificationDecisionEndpointTests
     [InlineData("""{"action":"REJECT","reason":"  "}""")]
     public async Task Reject_WithoutReasonOrComment_Returns400_NothingDecided(string body)
     {
-        var proposal = await SeedAsync(TenantA);
+        var proposal = await SeedAsync();
 
-        var (status, response) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", body));
+        var (status, response) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", "GovernanceAdmin", body));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         _stateMachine.Requests.ShouldBeEmpty();
@@ -144,9 +127,9 @@ public sealed class ClassificationDecisionEndpointTests
     [Fact]
     public async Task Reject_WhitespaceReason_WithOverallComment_UsesTheComment()
     {
-        var proposal = await SeedAsync(TenantA);
+        var proposal = await SeedAsync();
 
-        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", """{"action":"REJECT","reason":"  ","overallComment":"fine"}"""));
+        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", "GovernanceAdmin", """{"action":"REJECT","reason":"  ","overallComment":"fine"}"""));
 
         status.ShouldBe(StatusCodes.Status200OK);
         _stateMachine.Requests.ShouldHaveSingleItem().OverallComment.ShouldBe("fine");
@@ -155,9 +138,9 @@ public sealed class ClassificationDecisionEndpointTests
     [Fact]
     public async Task Reject_ByGovernanceMember_SendsRejectWithReasonAsComment()
     {
-        var proposal = await SeedAsync(TenantA);
+        var proposal = await SeedAsync();
 
-        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", """{"action":"REJECT","reason":"no","columnDecisions":[]}"""));
+        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", "GovernanceAdmin", """{"action":"REJECT","reason":"no","columnDecisions":[]}"""));
 
         status.ShouldBe(StatusCodes.Status200OK);
         var request = _stateMachine.Requests.ShouldHaveSingleItem();
@@ -169,9 +152,9 @@ public sealed class ClassificationDecisionEndpointTests
     [Fact]
     public async Task Approve_ByGovernanceMember_SendsApproveWithComment()
     {
-        var proposal = await SeedAsync(TenantA);
+        var proposal = await SeedAsync();
 
-        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", TenantA, "GovernanceAdmin", """{"action":"APPROVE","overallComment":"fine"}"""));
+        var (status, _) = await DecideAsync(proposal.ProposalId, Context("S-1-5-21-ADMIN-A", "GovernanceAdmin", """{"action":"APPROVE","overallComment":"fine"}"""));
 
         status.ShouldBe(StatusCodes.Status200OK);
         var request = _stateMachine.Requests.ShouldHaveSingleItem();

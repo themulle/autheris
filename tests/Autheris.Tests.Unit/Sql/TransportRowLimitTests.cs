@@ -54,7 +54,7 @@ public sealed class TransportRowLimitTests
         var (service, _, command) = WebSqlTwoPartNameDataSourceTests.CreateServiceWithCommand(WebSqlTwoPartNameDataSourceTests.CraneId);
         var request = new GovernedSqlQueryRequest(sql, RowLimit: withChannelLimit ? new SqlRowLimit(20, 50000) : null);
 
-        await service.ExecuteQueryBufferedAsync(request, WebSqlTwoPartNameDataSourceTests.CreateUser(), new TenantId(WebSqlTwoPartNameDataSourceTests.Tenant));
+        await service.ExecuteQueryBufferedAsync(request, WebSqlTwoPartNameDataSourceTests.CreateUser());
 
         command.CommandText.ShouldContain("LIMIT " + expectedLimit);
     }

@@ -96,8 +96,7 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
 
         try
         {
-            var tenant = principal.GetTenantId();
-            var classifications = await _catalog.GetClassificationsAsync(tenant, ct).ConfigureAwait(false);
+            var classifications = await _catalog.GetClassificationsAsync(ct).ConfigureAwait(false);
             var catalogMap = new Dictionary<string, MaskingRule?>(classifications.Count, StringComparer.Ordinal);
             foreach (var (name, rule) in classifications)
             {

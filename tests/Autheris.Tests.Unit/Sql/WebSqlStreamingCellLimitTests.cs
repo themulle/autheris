@@ -31,7 +31,7 @@ public sealed class WebSqlStreamingCellLimitTests
 
         long overLimitChars = ResultByteBudget.DefaultBufferedResultMaxBytes / 2 + 1;
         var reader = new ResultByteBudgetBoundedValueTests.SequentialCellReader(new ResultByteBudgetBoundedValueTests.VirtualText(overLimitChars));
-        var sqlService = new StubGovernedSqlExecutionService { OnStream = (_, _, _, writer, ct) => writer(reader, ct) };
+        var sqlService = new StubGovernedSqlExecutionService { OnStream = (_, _, writer, ct) => writer(reader, ct) };
         var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 1000 } };
 
         await WebSqlEndpoints.HandleWebSqlRequest(context, sqlService, Options.Create(options), NullLoggerFactory.Instance);

@@ -16,12 +16,11 @@ public sealed class ProfileAssignmentRevocationEventTests
 {
     private static readonly Sid Actor = new("S-1-5-21-ADMIN");
 
-    private static Consent SeedConsent(ProfileAssignmentTests.Fixture fx, Guid assignmentId, string name, TenantId? tenant = null)
+    private static Consent SeedConsent(ProfileAssignmentTests.Fixture fx, Guid assignmentId, string name)
     {
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant ?? ProfileAssignmentTests.Tenant,
             TableIdentifier = new TableIdentifier("pg", "sales", name),
             GranteeType = GranteeType.User,
             GranteeSid = ProfileAssignmentTests.Requester,
@@ -43,7 +42,7 @@ public sealed class ProfileAssignmentRevocationEventTests
         var b = SeedConsent(fx, assignment.Id, "items");
         fx.CallLog.Clear();
 
-        var count = await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "left the team");
+        var count = await fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "left the team");
 
         count.ShouldBe(2);
         var batch = fx.AppendedRevokedEvents.ShouldHaveSingleItem();
@@ -71,7 +70,7 @@ public sealed class ProfileAssignmentRevocationEventTests
         fx.Audits.Clear();
         var epochsBefore = fx.EpochBumps;
 
-        var count = await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "left the team");
+        var count = await fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "left the team");
 
         count.ShouldBe(1);
         fx.AppendedRevokedEvents.ShouldHaveSingleItem().Select(g => g.ConsentId).ShouldBe([winner.Id]);
@@ -89,8 +88,8 @@ public sealed class ProfileAssignmentRevocationEventTests
         var only = SeedConsent(fx, assignment.Id, "orders");
         fx.LoseRevokeRace.Add(only.Id);
 
-        (await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "x")).ShouldBe(0);
-        (await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, Guid.NewGuid(), Actor, "x")).ShouldBe(0);
+        (await fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "x")).ShouldBe(0);
+        (await fx.Maintenance.RevokeAssignmentAsync(Guid.NewGuid(), Actor, "x")).ShouldBe(0);
 
         fx.CallLog.ShouldNotContain("append");
         fx.AppendedRevokedEvents.ShouldBeEmpty();
@@ -106,7 +105,7 @@ public sealed class ProfileAssignmentRevocationEventTests
         fx.AppendFailure = new InvalidOperationException("append failed");
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "x"));
+            fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "x"));
 
         fx.CommitCount.ShouldBe(0);
         fx.Consents.ShouldAllBe(c => !c.IsRevoked);
@@ -120,26 +119,9 @@ public sealed class ProfileAssignmentRevocationEventTests
         var assignment = fx.SeedApprovedAssignment();
         SeedConsent(fx, assignment.Id, "orders");
 
-        (await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "x")).ShouldBe(1);
-        (await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "x")).ShouldBe(0);
+        (await fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "x")).ShouldBe(1);
+        (await fx.Maintenance.RevokeAssignmentAsync(assignment.Id, Actor, "x")).ShouldBe(0);
 
         fx.AppendedRevokedEvents.ShouldHaveSingleItem();
-    }
-
-    [Fact]
-    public async Task Revocation_skips_a_consent_of_another_tenant()
-    {
-        var fx = new ProfileAssignmentTests.Fixture { IgnoreTenantFilter = true };
-        var assignment = fx.SeedApprovedAssignment();
-        var own = SeedConsent(fx, assignment.Id, "orders");
-        var foreign = SeedConsent(fx, assignment.Id, "items", new TenantId("tenant-b"));
-        fx.Records.Clear();
-
-        var count = await fx.Maintenance.RevokeAssignmentAsync(ProfileAssignmentTests.Tenant, assignment.Id, Actor, "x");
-
-        count.ShouldBe(1);
-        fx.AppendedRevokedEvents.ShouldHaveSingleItem().Select(g => g.ConsentId).ShouldBe([own.Id]);
-        fx.Consents.Single(c => c.Id == foreign.Id).IsRevoked.ShouldBeFalse();
-        fx.Records.ShouldHaveSingleItem().ConsentId.ShouldBe(own.Id);
     }
 }

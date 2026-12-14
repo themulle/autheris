@@ -19,7 +19,7 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Unified governance repository.
 /// Persists and queries governance metadata across supported engines using <see cref="IGovernanceSqlDialect"/>.
-/// Enforces tenant scoping, safe parameterization, and confidentiality in logging.
+/// Enforces safe parameterization and confidentiality in logging.
 /// </summary>
 public partial class GovernanceRepository : IGovernanceRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider, IColumnCatalogVersionWriter
 {
@@ -196,17 +196,17 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         }
     }
 
-    public Task InitializeAsync(CancellationToken ct = default)
+    public async Task InitializeAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         if (Interlocked.Exchange(ref _initialized, 1) == 1)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         try
         {
-            InitializeAudit();
+            await InitializeAuditAsync(ct).ConfigureAwait(false);
             var shouldSeed = _options?.GovernanceDb?.SeedDemoData ?? (_environment != null && (string.Equals(_environment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase) || string.Equals(_environment.EnvironmentName, "Test", StringComparison.OrdinalIgnoreCase)));
             if (shouldSeed)
             {
@@ -220,8 +220,6 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
             Volatile.Write(ref _initialized, 0);
             throw;
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task<bool> PingAsync(CancellationToken ct = default)
@@ -535,12 +533,12 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
 
     /// <summary>
     /// Bumps the epoch of every table in <paramref name="tables"/> and broadcasts one full governance change for all of them
-    /// (catalog rows are not tenant-owned), instead of one broadcast per table.
+    /// instead of one broadcast per table.
     /// </summary>
     internal Task InvalidateTableEpochsAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct) =>
         tables.Count == 0
             ? Task.CompletedTask
-            : _writeInvalidator.InvalidateTablesAsync(null, tables, metadataInvalidator: InvalidateTableMetadata, ct: ct);
+            : _writeInvalidator.InvalidateTablesAsync(tables, metadataInvalidator: InvalidateTableMetadata, ct: ct);
 }
 
 /// <summary>
@@ -549,21 +547,8 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
 /// </summary>
 internal static class SqlCoreBinding
 {
-    /// <summary>
-    /// DT-SC-04: a tenant parameter never binds NULL, empty or whitespace.
-    /// </summary>
-    internal static void GuardTenantParameter(string name, object? value)
-    {
-        if ((string.Equals(name, "@tenantId", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "@tenant", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "@tenant_id", StringComparison.OrdinalIgnoreCase))
-            && (value is null || value is DBNull || (value is string text && string.IsNullOrWhiteSpace(text))))
-        {
-            throw new ArgumentException("A tenant is required; default(TenantId) is not a tenant.", nameof(value));
-        }
-    }
-
     public static DbParameter AddBound(this DbCommand cmd, string name, object? value, System.Data.DbType? dbType = null)
     {
-        GuardTenantParameter(name, value);
         var parameter = cmd.CreateParameter();
         parameter.ParameterName = name;
         // Instants are always bound in UTC (Npgsql rejects other offsets for TIMESTAMPTZ; SQL Server would keep them).

@@ -25,7 +25,6 @@ internal static class DecisionTraceContributors
         new ColumnMaskingTraceContributor(),
         new VirtualFilterTraceContributor(),
         new AuthorizationHookTraceContributor(),
-        new TenantColumnTraceContributor(gatewayOptions ?? Options.Create(new GatewayOptions())),
         new HitLStepUpTraceContributor(hitlStepUpEnforcer),
         new MinimumGroupSizeTraceContributor(analyticsOptions, protectionProvider),
         new RequiredFilterColumnsTraceContributor(),

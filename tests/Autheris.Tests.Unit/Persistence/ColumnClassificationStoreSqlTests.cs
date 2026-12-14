@@ -16,7 +16,6 @@ namespace Autheris.Tests.Unit.Persistence;
 [Trait("Category", "Security")]
 public sealed class ColumnClassificationStoreSqlTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
     private const string ColumnId = "col-1";
     private static readonly string TableId = Guid.NewGuid().ToString("D");
@@ -223,7 +222,7 @@ public sealed class ColumnClassificationStoreSqlTests
         h.Conn.Commands.ShouldContain(c => c.CommandText.Contains("GOVERNANCE_EPOCHS", StringComparison.Ordinal));
         h.Writer.BumpCalls.ShouldBe(1);
         h.Writer.PublishCalls.ShouldBe(1);
-        h.Writer.LastScope.ShouldBe(TenantA.Value);
+        h.Writer.LastScope.ShouldBe(ClassificationScopes.Local);
         h.Notifier.Events.Count.ShouldBe(1);
         h.Notifier.Events[0].TableId.ShouldBe(Guid.Parse(TableId));
     }
@@ -311,7 +310,7 @@ public sealed class ColumnClassificationStoreSqlTests
 
         result.Outcome.ShouldBe(ColumnWriteOutcome.Applied);
         var upsert = h.Conn.Commands.Single(c => c.CommandText.StartsWith("INSERT INTO OBJECT_PROTECTION", StringComparison.Ordinal));
-        upsert.CommandText.ShouldContain("ON CONFLICT (tenant_id, table_id, column_name) DO UPDATE", Case.Sensitive);
+        upsert.CommandText.ShouldContain("ON CONFLICT (table_id, column_name) DO UPDATE", Case.Sensitive);
         upsert.CommandText.ShouldContain("source = EXCLUDED.source", Case.Sensitive);
         upsert.CommandText.ShouldEndWith("WHERE " + GovernanceDomainStore.ColumnClassificationSql.RankOf("OBJECT_PROTECTION") + " <= @rank AND " + GovernanceDomainStore.ColumnClassificationSql.OwnSourceKeep("OBJECT_PROTECTION"), Case.Sensitive);
         upsert.Parameters.ShouldContain(p => p.Name == "@rank" && Equals(p.Value, 1));
@@ -495,7 +494,7 @@ public sealed class ColumnClassificationStoreSqlTests
     }
 
     private static TableProtectionWrite TableWrite(string source, ProtectionClass? declared, bool ownOnly = false, bool dryRun = false) =>
-        new(TenantA, Guid.Parse(TableId), new ObjectProtection(declared), declared ?? ProtectionClass.Confidential, source, "system:test", ownOnly, dryRun, FixedNow);
+        new(Guid.Parse(TableId), new ObjectProtection(declared), declared ?? ProtectionClass.Confidential, source, "system:test", ownOnly, dryRun, FixedNow);
 
     /// <summary>Reader queue of one table write: the locked table row, the Before row, then the cleanup candidates (class column of each override).</summary>
     private static (GovernanceDomainStore Store, RecordingDbConnection Conn, RecordingNotifier Notifier) TableHarness(
@@ -533,13 +532,13 @@ public sealed class ColumnClassificationStoreSqlTests
         ProtectionEdit? protection = null,
         bool ownOnly = false,
         bool dryRun = false) =>
-        new(TenantA, TenantA.Value, ColumnId, source, "system:test", set, add ?? [], remove ?? [], protection, ownOnly, dryRun, FixedNow);
+        new(ClassificationScopes.Local, ColumnId, source, "system:test", set, add ?? [], remove ?? [], protection, ownOnly, dryRun, FixedNow);
 
     private static IGovernanceSqlDialect Dialect(string dialect, RecordingDbConnection conn) =>
         dialect == "SqlServer" ? new SqlServerGovernanceDialect(() => conn) : new PostgreSqlGovernanceDialect(() => conn);
 
     /// <summary>
-    /// Reader queue of one ApplyAsync: the locked column row, the Before codes, the Before protection (a tenant is set), then the After codes and protection.
+    /// Reader queue of one ApplyAsync: the locked column row, the Before codes, the Before protection, then the After codes and protection.
     /// The blocker probe answers 1 (a higher-ranked row exists) when blocked, otherwise 0; every other scalar answers 1.
     /// </summary>
     private static (GovernanceDomainStore Store, RecordingDbConnection Conn, RecordingCatalogWriter Writer, RecordingNotifier Notifier) Harness(string dialect, bool blocked)
@@ -553,7 +552,7 @@ public sealed class ColumnClassificationStoreSqlTests
         conn.EnqueueReader(Table(["protection_class", "mask_category", "source"]));
         if (!blocked)
         {
-            conn.EnqueueReader(Table(["scope", "code", "source"], new[] { TenantA.Value, "PII", "ADMIN" }));
+            conn.EnqueueReader(Table(["scope", "code", "source"], new[] { ClassificationScopes.Local, "PII", "ADMIN" }));
             conn.EnqueueReader(Table(["protection_class", "mask_category", "source"]));
         }
 

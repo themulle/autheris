@@ -7,7 +7,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Autheris.Application.Sql.Services;
-using Autheris.Domain.Common;
 
 internal sealed record WebSqlMaterializationHandlePayload(
     [property: JsonPropertyName("v")] int Version,
@@ -15,14 +14,14 @@ internal sealed record WebSqlMaterializationHandlePayload(
     [property: JsonPropertyName("exp")] long AbsoluteExpiresUnixSeconds);
 
 /// <summary>
-/// Mints and verifies opaque, HMAC-SHA256 signed materialization handles bound to <c>(tenantId, userSid)</c>.
+/// Mints and verifies opaque, HMAC-SHA256 signed materialization handles bound to <c>userSid</c>.
 /// Verification uses constant-time comparison and never reveals why a foreign or tampered handle failed.
 /// </summary>
 public sealed class WebSqlMaterializationHandleCodec
 {
     public const int MaxHandleLength = 512;
     public const string HkdfInfo = "autheris/websql-materialization-handle/v1";
-    private static readonly byte[] MacLabel = "autheris-wsql-mat/v1"u8.ToArray();
+    private static readonly byte[] MacLabel = "autheris-wsql-mat/v2"u8.ToArray();
 
     private readonly CompiledSqlAuditDigester _auditDigester;
 
@@ -31,7 +30,7 @@ public sealed class WebSqlMaterializationHandleCodec
         _auditDigester = auditDigester ?? throw new ArgumentNullException(nameof(auditDigester));
     }
 
-    public string Encode(string materializationId, DateTimeOffset absoluteExpiresAt, TenantId tenantId, string userSid)
+    public string Encode(string materializationId, DateTimeOffset absoluteExpiresAt, string userSid)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(materializationId);
         ArgumentException.ThrowIfNullOrWhiteSpace(userSid);
@@ -39,14 +38,13 @@ public sealed class WebSqlMaterializationHandleCodec
         var payload = new WebSqlMaterializationHandlePayload(1, materializationId, absoluteExpiresAt.ToUnixTimeSeconds());
         var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         var payloadEncoded = Base64Url.EncodeToString(payloadBytes);
-        var mac = ComputeMac(payloadBytes, tenantId.Value, userSid);
+        var mac = ComputeMac(payloadBytes, userSid);
         var macEncoded = Base64Url.EncodeToString(mac);
         return payloadEncoded + "." + macEncoded;
     }
 
     public bool TryDecode(
         string? handle,
-        TenantId tenantId,
         string? userSid,
         out string materializationId,
         out DateTimeOffset absoluteExpiresAt)
@@ -84,7 +82,7 @@ public sealed class WebSqlMaterializationHandleCodec
             return false;
         }
 
-        var expectedMac = ComputeMac(payloadBytes, tenantId.Value, userSid);
+        var expectedMac = ComputeMac(payloadBytes, userSid);
         if (!CryptographicOperations.FixedTimeEquals(suppliedMac, expectedMac))
         {
             return false;
@@ -110,17 +108,14 @@ public sealed class WebSqlMaterializationHandleCodec
         return true;
     }
 
-    private byte[] ComputeMac(byte[] payloadBytes, string tenantId, string userSid)
+    private byte[] ComputeMac(byte[] payloadBytes, string userSid)
     {
         var key = _auditDigester.DerivePurposeKey(HkdfInfo);
         using var hmac = new HMACSHA256(key);
-        using var ms = new System.IO.MemoryStream(MacLabel.Length + payloadBytes.Length + tenantId.Length + userSid.Length + 8);
+        using var ms = new System.IO.MemoryStream(MacLabel.Length + payloadBytes.Length + userSid.Length + 8);
         ms.Write(MacLabel);
         ms.WriteByte(0);
         ms.Write(payloadBytes);
-        ms.WriteByte(0);
-        var tenantBytes = Encoding.UTF8.GetBytes(tenantId);
-        ms.Write(tenantBytes);
         ms.WriteByte(0);
         var sidBytes = Encoding.UTF8.GetBytes(userSid);
         ms.Write(sidBytes);

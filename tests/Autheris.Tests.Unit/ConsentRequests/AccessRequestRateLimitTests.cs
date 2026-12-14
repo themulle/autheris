@@ -36,7 +36,7 @@ public sealed class AccessRequestRateLimitTests
         GrantValidityPolicy.CreateDefault(),
         Array.Empty<IGrantEffectApplier>(),
         rateLimiter: limiter,
-        gatewayOptions: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
+        gatewayOptions: Options.Create(new GatewayOptions { }));
 
     private static IRateLimiterService Denying(int retryAfter)
     {
@@ -47,11 +47,11 @@ public sealed class AccessRequestRateLimitTests
     }
 
     private static ConsentRequestSubmission Command() => new(
-        "sales", "dbo", "orders", "Quarterly audit", 7, null, new Sid("S-1"), Wp0.User("S-1", "tenant-a"), new TenantId("tenant-a"));
+        "sales", "dbo", "orders", "Quarterly audit", 7, null, new Sid("S-1"), Wp0.User("S-1"));
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Submit_OverTheHourlyLimit_ThrowsRateLimitExceededWithRetryAfter_PerTenantAndSid()
+    public async Task Submit_OverTheHourlyLimit_ThrowsRateLimitExceededWithRetryAfter_PerSid()
     {
         var limiter = Denying(120);
 
@@ -60,14 +60,14 @@ public sealed class AccessRequestRateLimitTests
         ex.Code.ShouldBe("RATE_LIMIT_EXCEEDED");
         ex.RetryAfterSeconds.ShouldBe(120);
         await limiter.Received(1).CheckCostQuotaAsync(
-            "discovery-access-request:tenant-a:S-1", 1, Arg.Is<ClientQuotaPolicy>(p => p.MaxTokensCapacity == 30), Arg.Any<CancellationToken>());
+            "discovery-access-request:S-1", 1, Arg.Is<ClientQuotaPolicy>(p => p.MaxTokensCapacity == 30), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task RestCreateRequest_OverTheHourlyLimit_Answers429WithRetryAfter()
     {
-        var context = new DefaultHttpContext { User = Wp0.User("S-1", "tenant-a") };
+        var context = new DefaultHttpContext { User = Wp0.User("S-1") };
         context.RequestServices = new ServiceCollection().AddLogging().AddOptions().AddProblemDetails().BuildServiceProvider();
         context.Response.Body = new System.IO.MemoryStream();
         var body = new CreateConsentRequestBody(Domain: "sales", Schema: "dbo", TableName: "orders", Justification: "Quarterly audit", DurationDays: 7);

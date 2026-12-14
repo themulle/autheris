@@ -35,7 +35,7 @@ public sealed class AnsiDialectGenerator : SqlDialectGeneratorBase
         SupportsTryCast: false,
         LimitGuaranteed: false,
         InDbHmac: false,
-        TenantComparison: TenantComparisonStyle.TextSendBytea,
+        ExactComparison: ExactComparisonStyle.TextSendBytea,
         BindExpressionTemplates: FrozenDictionary<SqlParameterType, string>.Empty,
         Functions: DialectFunctionMap.Empty,
         AllowedTableFunctions: FrozenSet<string>.Empty,

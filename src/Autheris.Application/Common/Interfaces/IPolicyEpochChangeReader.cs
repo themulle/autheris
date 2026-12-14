@@ -12,18 +12,18 @@ namespace Autheris.Application.Common.Interfaces;
 /// </summary>
 public interface IPolicyEpochChangeReader
 {
-    /// <summary>The per-table policy epochs and the per-tenant governance epochs whose row was written at or after <paramref name="since"/>.</summary>
+    /// <summary>The per-table policy epochs and the domain governance epoch whose row was written at or after <paramref name="since"/>.</summary>
     Task<PolicyEpochChanges> GetChangesSinceAsync(DateTimeOffset since, CancellationToken ct = default);
 }
 
 /// <summary>One committed table policy epoch: the table row id, the table and its epoch.</summary>
 public sealed record PolicyEpochStamp(string TableId, TableIdentifier Table, long Epoch);
 
-/// <summary>One committed tenant governance epoch (access profiles, access policy settings and other tenant-wide governance).</summary>
-public sealed record TenantEpochStamp(string TenantId, long Epoch);
-
-/// <summary>The committed epochs read by <see cref="IPolicyEpochChangeReader"/>.</summary>
-public sealed record PolicyEpochChanges(IReadOnlyList<PolicyEpochStamp> Tables, IReadOnlyList<TenantEpochStamp> Tenants)
+/// <summary>
+/// The committed epochs read by <see cref="IPolicyEpochChangeReader"/>. <paramref name="DomainEpoch"/> is the domain governance epoch
+/// (access profiles, access policy settings and other domain-wide governance) when it was written in the read window, otherwise null.
+/// </summary>
+public sealed record PolicyEpochChanges(IReadOnlyList<PolicyEpochStamp> Tables, long? DomainEpoch)
 {
-    public static readonly PolicyEpochChanges Empty = new([], []);
+    public static readonly PolicyEpochChanges Empty = new([], null);
 }

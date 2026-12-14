@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary & Problem Statement
 
-High-throughput enterprise API gateways operating in multi-tenant environments encounter targeted denial-of-service, protocol surface sprawl, authentication scheme misconfiguration, audit attribution gaps, and enumeration side-channels:
+High-throughput enterprise API gateways encounter targeted denial-of-service, protocol surface sprawl, authentication scheme misconfiguration, audit attribution gaps, and enumeration side-channels:
 
 1. **Pre-Authentication Rate Limiter Starvation:** When unauthenticated IP rate limiting indiscriminately limits high-volume API consumers (such as batch analytical workers or internal microservices sharing an egress NAT IP), legitimate authenticated clients with valid Bearer credentials are unintentionally throttled.
 2. **Protocol Attack Surface Sprawl:** Enterprise environments that do not require legacy OData, bulk Arrow IPC export, Arrow IPC over HTTP, or Iceberg REST Catalog endpoints require zero-overhead protocol kill-switches that fail closed (HTTP 404) and hide disabled protocols from agentic MCP catalogs.

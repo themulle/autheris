@@ -18,7 +18,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 public abstract partial class ConsentWorkflowEventsContract
 {
     /// <summary>
-    /// Issue #1786: a purge that removes every event of a tenant never lets the sequence restart (the head row survives it), and a
+    /// Issue #1786: a purge that removes every event never lets the sequence restart (the head row survives it), and a
     /// consumer holding the last cursor receives the next event.
     /// </summary>
     [RequiresContainerRuntimeFact]
@@ -27,18 +27,18 @@ public abstract partial class ConsentWorkflowEventsContract
     {
         if (!Store.IsAvailable) return;
 
-        var seqs = await AppendEventsAsync(Store.TenantA, 3, FixedNow);
+        var seqs = await AppendEventsAsync(3, FixedNow);
         var cutoff = FixedNow.AddDays(1);
 
         (await Store.ConsentEventOutbox.PurgeExpiredEventsAsync(cutoff)).Should().Be(3);
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50)).Events.Should().BeEmpty();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[^1], 50, retentionCutoff: cutoff)).CursorExpired
+        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50)).Events.Should().BeEmpty();
+        (await Store.ConsentEventOutbox.ReadFeedAsync(seqs[^1], 50, retentionCutoff: cutoff)).CursorExpired
             .Should().BeFalse("a cursor at the head of an emptied log is current");
 
-        var next = await AppendEventAsync(Store.TenantA, FixedNow.AddDays(2));
+        var next = await AppendEventAsync(FixedNow.AddDays(2));
         next.Should().Be(seqs[^1] + 1);
 
-        var feed = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[^1], 50, retentionCutoff: cutoff);
+        var feed = await Store.ConsentEventOutbox.ReadFeedAsync(seqs[^1], 50, retentionCutoff: cutoff);
         feed.CursorExpired.Should().BeFalse();
         feed.Events.Select(e => e.Seq).Should().Equal(next);
     }
@@ -50,80 +50,81 @@ public abstract partial class ConsentWorkflowEventsContract
     {
         if (!Store.IsAvailable) return;
 
-        var observer = NewSystem(Store.TenantA.Value, "observer-stale-cursor", ExternalWorkflowSystemRole.Observer);
+        var observer = NewSystem("observer-stale-cursor", ExternalWorkflowSystemRole.Observer);
         await Store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(observer, null);
-        var seqs = await AppendEventsAsync(Store.TenantA, 4, FixedNow);
+        var seqs = await AppendEventsAsync(4, FixedNow);
         var cutoff = FixedNow.AddDays(1);
         await Store.ConsentEventOutbox.PurgeExpiredEventsAsync(cutoff);
 
         // Every event is purged: a cursor below the head now points into a gap that no read can fill.
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[0], 50, retentionCutoff: cutoff)).CursorExpired.Should().BeTrue();
+        (await Store.ConsentEventOutbox.ReadFeedAsync(seqs[0], 50, retentionCutoff: cutoff)).CursorExpired.Should().BeTrue();
 
-        var next = await AppendEventAsync(Store.TenantA, FixedNow.AddDays(2));
-        var stale = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[0], 50, retentionCutoff: cutoff);
+        var next = await AppendEventAsync(FixedNow.AddDays(2));
+        var stale = await Store.ConsentEventOutbox.ReadFeedAsync(seqs[0], 50, retentionCutoff: cutoff);
         stale.CursorExpired.Should().BeTrue();
         stale.Events.Should().BeEmpty();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[0], 50, observer.Id, cutoff)).CursorExpired.Should().BeTrue();
+        (await Store.ConsentEventOutbox.ReadFeedAsync(seqs[0], 50, observer.Id, cutoff)).CursorExpired.Should().BeTrue();
 
-        var adjacent = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[^1], 50, observer.Id, cutoff);
+        var adjacent = await Store.ConsentEventOutbox.ReadFeedAsync(seqs[^1], 50, observer.Id, cutoff);
         adjacent.CursorExpired.Should().BeFalse();
         adjacent.Events.Select(e => e.Seq).Should().Equal(next);
     }
 
-    /// <summary>Issue #1786: a cursor beyond the tenant head (or any cursor against an empty log) belongs to another sequence history.</summary>
+    /// <summary>Issue #1786: a cursor beyond the head (or any cursor against an empty log) belongs to another sequence history.</summary>
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
     public async Task Cursor_beyond_the_head_is_expired()
     {
         if (!Store.IsAvailable) return;
 
-        var seqs = await AppendEventsAsync(Store.TenantA, 2, FixedNow);
+        (await Store.ConsentEventOutbox.ReadFeedAsync(1, 50)).CursorExpired.Should().BeTrue("a cursor against a log that never had an event is foreign");
+        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50)).CursorExpired.Should().BeFalse();
 
-        var ahead = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[^1] + 5, 50);
+        var seqs = await AppendEventsAsync(2, FixedNow);
+
+        var ahead = await Store.ConsentEventOutbox.ReadFeedAsync(seqs[^1] + 5, 50);
         ahead.CursorExpired.Should().BeTrue();
         ahead.Events.Should().BeEmpty();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantB, 1, 50)).CursorExpired.Should().BeTrue();
 
-        var atHead = await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqs[^1], 50);
+        var atHead = await Store.ConsentEventOutbox.ReadFeedAsync(seqs[^1], 50);
         atHead.CursorExpired.Should().BeFalse();
         atHead.Events.Should().BeEmpty();
         atHead.NextSince.Should().Be(seqs[^1]);
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantB, 0, 50)).CursorExpired.Should().BeFalse();
+        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50)).CursorExpired.Should().BeFalse();
     }
 
-    /// <summary>Issue #1786: each tenant keeps its own head; another tenant's newer events never keep a tenant's old events alive, and an emptied tenant continues its own sequence.</summary>
+    /// <summary>Issue #1786: a purge removes only the events older than the cutoff; newer events stay readable, a cursor at the last purged
+    /// event stays current, a cursor below it expires, and the sequence continues after the head.</summary>
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Purge_keeps_each_tenant_head_separately()
+    public async Task Purge_keeps_newer_events_and_continues_the_sequence()
     {
         if (!Store.IsAvailable) return;
 
-        var seqsA = await AppendEventsAsync(Store.TenantA, 2, FixedNow);
-        var seqsB = await AppendEventsAsync(Store.TenantB, 2, FixedNow);
-        var newA = await AppendEventAsync(Store.TenantA, FixedNow.AddDays(10));
+        var old = await AppendEventsAsync(4, FixedNow);
+        var newer = await AppendEventAsync(FixedNow.AddDays(10));
         var cutoff = FixedNow.AddDays(5);
 
         (await Store.ConsentEventOutbox.PurgeExpiredEventsAsync(cutoff)).Should().Be(4);
 
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, 0, 50)).Events.Select(e => e.Seq).Should().Equal(newA);
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantB, 0, 50)).Events.Should().BeEmpty();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantB, seqsB[^1], 50, retentionCutoff: cutoff)).CursorExpired.Should().BeFalse();
-        (await Store.ConsentEventOutbox.ReadFeedAsync(Store.TenantA, seqsA[0], 50, retentionCutoff: cutoff)).CursorExpired.Should().BeTrue();
-        (await AppendEventAsync(Store.TenantB, FixedNow.AddDays(11))).Should().Be(seqsB[^1] + 1);
+        (await Store.ConsentEventOutbox.ReadFeedAsync(0, 50)).Events.Select(e => e.Seq).Should().Equal(newer);
+        (await Store.ConsentEventOutbox.ReadFeedAsync(old[^1], 50, retentionCutoff: cutoff)).CursorExpired.Should().BeFalse();
+        (await Store.ConsentEventOutbox.ReadFeedAsync(old[0], 50, retentionCutoff: cutoff)).CursorExpired.Should().BeTrue();
+        (await AppendEventAsync(FixedNow.AddDays(11))).Should().Be(newer + 1);
     }
 
-    private async Task<List<long>> AppendEventsAsync(TenantId tenant, int count, DateTimeOffset createdAt)
+    private async Task<List<long>> AppendEventsAsync(int count, DateTimeOffset createdAt)
     {
         var seqs = new List<long>(count);
         for (var i = 0; i < count; i++)
         {
-            seqs.Add(await AppendEventAsync(tenant, createdAt.AddSeconds(i)));
+            seqs.Add(await AppendEventAsync(createdAt.AddSeconds(i)));
         }
 
         return seqs;
     }
 
-    private Task<long> AppendEventAsync(TenantId tenant, DateTimeOffset createdAt) =>
+    private Task<long> AppendEventAsync(DateTimeOffset createdAt) =>
         Store.ConsentEventOutbox.AppendAsync(new ConsentEventWrite(
-            tenant.Value, Guid.NewGuid(), ConsentEventTypes.RequestUpdated, "req-" + Guid.NewGuid().ToString("N"), "{}", createdAt, null));
+            Guid.NewGuid(), ConsentEventTypes.RequestUpdated, "req-" + Guid.NewGuid().ToString("N"), "{}", createdAt, null));
 }

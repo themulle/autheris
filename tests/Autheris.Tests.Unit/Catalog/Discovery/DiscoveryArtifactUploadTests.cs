@@ -60,7 +60,6 @@ public sealed class DiscoveryArtifactUploadTests
         var orders = DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: "tenant-a",
             columns:
             [
                 ("id", false, false),
@@ -81,7 +80,7 @@ public sealed class DiscoveryArtifactUploadTests
             owners,
             audit,
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = settings }));
 
         return (service, tables, store, owners, audit);
@@ -120,7 +119,7 @@ public sealed class DiscoveryArtifactUploadTests
         """);
 
         // 1. Tenant-scoped CatalogArtifactUploader succeeds
-        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", "tenant-a", ["CatalogArtifactUploader"]);
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", ["CatalogArtifactUploader"]);
         var r1 = await service.UpsertAsync(uploader, tableId.ToString(), payload, "api");
         r1.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
         r1.SampleRowCount.ShouldBe(1);
@@ -138,12 +137,12 @@ public sealed class DiscoveryArtifactUploadTests
 
         // 3. Data owner succeeds without CatalogArtifactUploader role
         owners.OwnedTables.Add(tableId);
-        var owner = DiscoveryTestBuilder.User("S-OWNER", "tenant-a");
+        var owner = DiscoveryTestBuilder.User("S-OWNER");
         var r2 = await service.UpsertAsync(owner, tableId.ToString(), payload, "api");
         r2.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
 
         // 4. GovernanceAdmin succeeds
-        var admin = DiscoveryTestBuilder.User("S-ADMIN", "tenant-a", ["GovernanceAdmin"]);
+        var admin = DiscoveryTestBuilder.User("S-ADMIN", ["GovernanceAdmin"]);
         var r3 = await service.UpsertAsync(admin, tableId.ToString(), payload, "api");
         r3.Outcome.ShouldBe(DiscoveryArtifactOutcome.Ok);
     }
@@ -154,7 +153,7 @@ public sealed class DiscoveryArtifactUploadTests
         // SEC-1787-W2-5: an artifact stored for another tenant is neither overwritten nor relabelled; the caller gets Forbidden and no change is audited.
         var (service, tables, store, _, audit) = CreateHarness();
         store.RefuseUpserts = true;
-        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", "tenant-a", ["CatalogArtifactUploader"]);
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", ["CatalogArtifactUploader"]);
 
         var result = await service.UpsertAsync(
             uploader,
@@ -171,7 +170,7 @@ public sealed class DiscoveryArtifactUploadTests
     public async Task Upsert_UnauthorizedInTenantCaller_ReturnsForbidden()
     {
         var (service, tables, store, _, _) = CreateHarness();
-        var caller = DiscoveryTestBuilder.User("S-USER", "tenant-a", ["AiAgent"]);
+        var caller = DiscoveryTestBuilder.User("S-USER", ["AiAgent"]);
 
         var result = await service.UpsertAsync(
             caller,
@@ -184,26 +183,20 @@ public sealed class DiscoveryArtifactUploadTests
     }
 
     [Fact]
-    public async Task UpsertAndDelete_CrossTenantAndHiddenNonAdmin_MatchUnknownNotFound()
+    public async Task UpsertAndDelete_HiddenNonAdmin_MatchUnknownNotFound()
     {
         var (service, tables, store, _, _) = CreateHarness();
         var tableId = tables.Tables[0].Identifier.ToString();
         var body = Utf8("""{"schemaVersion":1,"samples":[{"id":1}]}""");
 
-        // Cross-tenant uploader gets indistinguishable NotFound
-        var foreignUploader = DiscoveryTestBuilder.User("S-OTHER", "tenant-b", ["CatalogArtifactUploader"]);
-        var crossTenant = await service.UpsertAsync(foreignUploader, tableId, body, "api");
-        var unknown = await service.UpsertAsync(foreignUploader, "sales.dbo.non_existent", body, "api");
-        crossTenant.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
-        unknown.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
-        crossTenant.Message.ShouldBe(unknown.Message);
-
-        // Hidden table for non-admin/non-owner uploader gets same NotFound
+        // Hidden table for non-admin/non-owner uploader gets the same NotFound as an unknown dataset
         tables.Tables[0] = tables.Tables[0] with { Table = tables.Tables[0].Table with { DiscoveryHidden = true } };
-        var sameTenantUploader = DiscoveryTestBuilder.User("S-UP", "tenant-a", ["CatalogArtifactUploader"]);
-        var hiddenPut = await service.UpsertAsync(sameTenantUploader, tableId, body, "api");
-        var hiddenDel = await service.DeleteAsync(sameTenantUploader, tableId, "api");
-        var unknownDel = await service.DeleteAsync(sameTenantUploader, "sales.dbo.non_existent", "api");
+        var uploader = DiscoveryTestBuilder.User("S-UP", ["CatalogArtifactUploader"]);
+        var hiddenPut = await service.UpsertAsync(uploader, tableId, body, "api");
+        var unknown = await service.UpsertAsync(uploader, "sales.dbo.non_existent", body, "api");
+        var hiddenDel = await service.DeleteAsync(uploader, tableId, "api");
+        var unknownDel = await service.DeleteAsync(uploader, "sales.dbo.non_existent", "api");
+        unknown.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
         hiddenPut.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
         hiddenPut.Message.ShouldBe(unknown.Message);
         hiddenDel.Outcome.ShouldBe(DiscoveryArtifactOutcome.NotFound);
@@ -227,7 +220,7 @@ public sealed class DiscoveryArtifactUploadTests
     public async Task Upsert_InvalidArtifacts_RejectedBeforePersistence(string json)
     {
         var (service, tables, store, _, audit) = CreateHarness();
-        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", "tenant-a", ["CatalogArtifactUploader"]);
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", ["CatalogArtifactUploader"]);
 
         var result = await service.UpsertAsync(uploader, tables.Tables[0].Identifier.ToString(), Utf8(json), "api");
 
@@ -245,7 +238,7 @@ public sealed class DiscoveryArtifactUploadTests
             s.MaxArtifactBytes = 200;
             s.MaxSampleRows = 2;
         });
-        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", "tenant-a", ["CatalogArtifactUploader"]);
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", ["CatalogArtifactUploader"]);
         var tableId = tables.Tables[0].Identifier.ToString();
 
         // 1. Body size > MaxArtifactBytes -> BODY_TOO_LARGE
@@ -291,7 +284,7 @@ public sealed class DiscoveryArtifactUploadTests
     public async Task AuditFailure_RollsBackUpsertAndDelete_AndDeleteIsIdempotent()
     {
         var (service, tables, store, _, audit) = CreateHarness();
-        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", "tenant-a", ["CatalogArtifactUploader"]);
+        var uploader = DiscoveryTestBuilder.User("S-UPLOADER", ["CatalogArtifactUploader"]);
         var table = tables.Tables[0];
         var tableKey = table.Identifier.ToString();
 

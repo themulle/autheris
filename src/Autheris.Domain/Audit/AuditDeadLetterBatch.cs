@@ -11,5 +11,4 @@ public sealed record AuditDeadLetterBatch(
     string Id,
     IReadOnlyList<AuditLogEntry> Entries,
     string ErrorMessage,
-    DateTimeOffset FailedAt,
-    string TenantId);
+    DateTimeOffset FailedAt);

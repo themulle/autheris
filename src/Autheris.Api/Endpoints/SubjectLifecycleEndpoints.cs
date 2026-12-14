@@ -29,22 +29,20 @@ public static class SubjectLifecycleEndpoints
         group.MapGet("/locks/{realmId}/{userKey}", async (
             string realmId,
             string userKey,
-            HttpContext httpContext,
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
-            var isLocked = await identityStore.IsSubjectLockedAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, userKey, ct).ConfigureAwait(false);
+            var isLocked = await identityStore.IsSubjectLockedAsync(realmId, userKey, ct).ConfigureAwait(false);
             return Results.Ok(new { userKey, realmId, isLocked });
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         group.MapDelete("/locks/{realmId}/{userKey}", async (
             string realmId,
             string userKey,
-            HttpContext httpContext,
             IIdentityStoreRepository identityStore,
             CancellationToken ct) =>
         {
-            await identityStore.RemoveLockAsync(EndpointSecurity.GetRequestTenant(httpContext), realmId, userKey, ct).ConfigureAwait(false);
+            await identityStore.RemoveLockAsync(realmId, userKey, ct).ConfigureAwait(false);
             return Results.NoContent();
         }).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
@@ -52,8 +50,7 @@ public static class SubjectLifecycleEndpoints
     }
 
     /// <summary>
-    /// Deprovisions and locks a subject of the request tenant. Only a canonical ClusterAdmin revokes the subject's tokens in every
-    /// tenant; for every other administrator the revocation is bound to the request tenant.
+    /// Deprovisions and locks a subject and revokes its tokens.
     /// </summary>
     internal static async Task<IResult> DeprovisionAsync(
         DeprovisionRequest request,
@@ -68,12 +65,10 @@ public static class SubjectLifecycleEndpoints
 
         var initiatorSid = httpContext.User.GetUserSid() ?? new Sid("ADMIN");
         await deprovisioningService.DeprovisionAsync(
-            EndpointSecurity.GetRequestTenant(httpContext),
             request.RealmId,
             request.UserKey,
             request.Reason ?? "Administrative deprovisioning",
             initiatorSid,
-            EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
             ct).ConfigureAwait(false);
 
         return Results.NoContent();

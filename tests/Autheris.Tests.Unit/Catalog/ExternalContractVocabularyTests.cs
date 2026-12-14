@@ -235,7 +235,6 @@ public sealed partial class ExternalContractVocabularyTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             TableIdentifier = new TableIdentifier("pg", "public", "orders"),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.ServicePrincipal,

@@ -43,20 +43,19 @@ public sealed record GoldenQueryStoreRecord(
     string ContentHash,
     DateTimeOffset UpdatedAt);
 
-/// <summary>Tenant-scoped persistence of golden queries; every call binds the tenant and rejects a default tenant.</summary>
+/// <summary>Persistence of golden queries.</summary>
 public interface IGoldenQueryRepository
 {
     /// <summary>
     /// Replaces the whole entry set of one table and source in one transaction (an empty list deletes the set) and bumps the catalog
-    /// content version so cached readers refresh. Other tenants, tables and sources are never touched.
+    /// content version so cached readers refresh. Other tables and sources are never touched.
     /// </summary>
     Task ReplaceForTableAsync(
-        TenantId tenant,
         string tableId,
         GoldenQuerySource source,
         IReadOnlyList<GoldenQueryStoreEntry> entries,
         CancellationToken ct = default);
 
-    /// <summary>All entries of the tenant that belong to active datasets.</summary>
-    Task<IReadOnlyList<GoldenQueryStoreRecord>> GetForTenantAsync(TenantId tenant, CancellationToken ct = default);
+    /// <summary>All entries that belong to active datasets.</summary>
+    Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(CancellationToken ct = default);
 }

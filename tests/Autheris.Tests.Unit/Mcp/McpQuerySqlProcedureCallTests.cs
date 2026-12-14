@@ -36,7 +36,6 @@ using Xunit;
 
 public sealed partial class McpQuerySqlProcedureCallTests
 {
-    private static readonly TenantId TestTenant = new("tenant-1");
     private static readonly TableIdentifier OrdersTable = new("salesdb", "sales", "auftraege");
     private static readonly TableIdentifier SecretTable = new("salesdb", "sales", "vertraulich");
     private static readonly TableIdentifier InactiveTable = new("salesdb", "sales", "inaktiv");
@@ -48,7 +47,6 @@ public sealed partial class McpQuerySqlProcedureCallTests
         new(
             SessionId: "sess-1471",
             ServicePrincipalId: "agent-sql",
-            TenantId: TestTenant.Value!,
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: sid,
@@ -209,7 +207,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallWithNamedBoundParameter_ExecutesViaMcpTransportAndFormatsWebSqlEnvelope()
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
-        var proc = new StubProcedureExecutionService((name, inputs, _, _) =>
+        var proc = new StubProcedureExecutionService((name, inputs, _) =>
         {
             name.ShouldBe("auftraege_im_gebiet");
             inputs!["gebiet"]!.ToString().ShouldBe("Nord");
@@ -273,7 +271,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
             })
             .ToList();
 
-        var proc = new StubProcedureExecutionService((_, inputs, _, _) =>
+        var proc = new StubProcedureExecutionService((_, inputs, _) =>
         {
             inputs!["gebiet"]!.ToString().ShouldBe("Sued");
             inputs["limit"].ShouldBe(2);
@@ -392,14 +390,13 @@ public sealed partial class McpQuerySqlProcedureCallTests
                 "auftraege_im_gebiet",
                 new Dictionary<string, object?> { ["gebiet"] = "Nord", ["limit"] = 25 },
                 PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-                    [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001"), new Claim("tid", TestTenant.Value!)],
-                    "Test"))),
-                TestTenant);
+                    [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1001")],
+                    "Test"))));
         }
 
         var directFacts = await Autheris.Application.Sql.Tree.SqlDatasetFacts.ResolveAsync(
             new SingleTableVisibility(ordersMeta),
-            new CatalogCaller(new ClaimsPrincipal(), TestTenant, CatalogChannel.Rest),
+            new CatalogCaller(new ClaimsPrincipal(), CatalogChannel.Rest),
             directResult.DatasetFacts,
             CancellationToken.None);
 
@@ -420,7 +417,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     public async Task QuerySql_CallWithIncompatibleOptions_RejectedFailClosed()
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
-        var proc = new StubProcedureExecutionService((_, _, _, _) =>
+        var proc = new StubProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must not execute."));
         var (guardrail, _, _, _, _) = CreatePipeline(registry, proc, options: EnabledOptions(maxAllowedRows: 50));
 
@@ -450,7 +447,7 @@ public sealed partial class McpQuerySqlProcedureCallTests
     {
         var registry = ActiveRegistry(MakeRegionProcedure());
         Exception nextException = new ProcedureBusinessException(50001, "1", mappedCode: "PROCEDURE_CUST_CODE", mappedMessage: "Sensitive business detail");
-        var proc = new StubProcedureExecutionService((_, _, _, _) => Task.FromException<GovernedProcedureResult>(nextException));
+        var proc = new StubProcedureExecutionService((_, _, _) => Task.FromException<GovernedProcedureResult>(nextException));
         var (guardrail, _, _, _, _) = CreatePipeline(registry, proc);
         var args = JsonSerializer.Serialize(new
         {
@@ -544,36 +541,36 @@ public sealed partial class McpQuerySqlProcedureCallTests
 
     private sealed class StaticProcedureCatalog(InMemoryProcedureRegistry registry) : IProcedureCatalog
     {
-        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
+        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<RegisteredProcedure>>(registry.GetAll());
 
-        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
-            Task.FromResult(registry.TryGet(tenantId, name, out var reg) || registry.TryGet(name, out reg) ? reg : null);
+        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct) =>
+            Task.FromResult(registry.TryGet(name, out var reg) || registry.TryGet(name, out reg) ? reg : null);
     }
 
     private sealed class CountingSqlService : IGovernedSqlExecutionService
     {
         public int CallCount { get; private set; }
 
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             CallCount++;
             throw new NotSupportedException();
         }
 
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             CallCount++;
             throw new NotSupportedException();
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             CallCount++;
             throw new NotSupportedException();
         }
 
-        public async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        public async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
         {
             CallCount++;
             await Task.CompletedTask;
@@ -583,12 +580,12 @@ public sealed partial class McpQuerySqlProcedureCallTests
 #pragma warning restore CS0162
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, string? dataSourceName, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, string? dataSourceName, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class StubProcedureExecutionService(
-        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, TenantId, Task<GovernedProcedureResult>> handler)
+        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, Task<GovernedProcedureResult>> handler)
         : IProcedureExecutionService
     {
         public int CallCount { get; private set; }
@@ -598,15 +595,14 @@ public sealed partial class McpQuerySqlProcedureCallTests
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
             LastTransport = ProcedureCallScope.Transport;
-            return handler(name, rawInputs, user, tenantId);
+            return handler(name, rawInputs, user);
         }
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(procedure.State == ProcedureState.Active);
     }
 

@@ -9,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 
 public sealed partial class ProcedureInvoker
@@ -42,11 +41,6 @@ public sealed partial class ProcedureInvoker
                 throw new InvalidOperationException(ProcedureConnectionProvider.UnsupportedDialectMessage(_connections.ResolveName(definition)));
             }
 
-            if (!TenantId.TryParse(security.TenantId, out var tenant))
-            {
-                throw new GatewayForbiddenException("Invalid tenant identity.");
-            }
-
             DbTransaction? transaction = null;
             try
             {
@@ -57,12 +51,12 @@ public sealed partial class ProcedureInvoker
                     init.CommandTimeout = 30;
                     init.CommandText = "SET XACT_ABORT ON; SET LOCK_TIMEOUT " + settings.LockTimeoutMs.ToString(CultureInfo.InvariantCulture) + ";";
                     await init.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                    await _sessionInitializer.InitializeSessionAsync(connection, tx: null, dialect, tenant, userSid: security.UserSid, purpose: security.Purpose, ct: ct).ConfigureAwait(false);
+                    await _sessionInitializer.InitializeSessionAsync(connection, tx: null, dialect, userSid: security.UserSid, purpose: security.Purpose, ct: ct).ConfigureAwait(false);
                 }
                 else if (dialect == DatabaseDialect.PostgreSql)
                 {
                     transaction = await _sessionInitializer.InitializeSessionAsync(
-                        connection, dialect, tenant, userSid: security.UserSid, purpose: security.Purpose, requireTransaction: true, ct: ct).ConfigureAwait(false);
+                        connection, dialect, userSid: security.UserSid, purpose: security.Purpose, requireTransaction: true, ct: ct).ConfigureAwait(false);
                 }
 
                 await using var cmd = connection.CreateCommand();

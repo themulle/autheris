@@ -108,10 +108,7 @@ public sealed class DeclarativeHttpDataSourceExecutorTests
             AccessDecision: decision,
             Arguments: arguments,
             RequestedFields: ["id", "name"],
-            RequestHeaders: requestHeaders,
-            // MISC-13: the gateway-resolved context tenant is what gets pushed down; these tests derive it from the principal's tenant claim.
-            Tenant: principal.FindFirst("tenant_id")?.Value is { } tenantValue ? new TenantId(tenantValue) : default(TenantId?)
-        );
+            RequestHeaders: requestHeaders        );
     }
 
     [Fact]
@@ -170,7 +167,7 @@ public sealed class DeclarativeHttpDataSourceExecutorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_PushesDownTenantAndUserIdentityHeaders()
+    public async Task ExecuteAsync_PushesDownUserIdentityHeader_AndNoTenantHeader()
     {
         var (executor, requests) = CreateExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -180,9 +177,7 @@ public sealed class DeclarativeHttpDataSourceExecutorTests
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.crm.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdHeaderName = "X-Tenant-ID"
-        };
+            PathTemplate = "/v1/customers"        };
         var metadata = CreateTestMetadata(descriptor);
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -197,40 +192,9 @@ public sealed class DeclarativeHttpDataSourceExecutorTests
 
         requests.Count.ShouldBe(1);
         var req = requests[0];
-        req.Headers.Contains("X-Tenant-ID").ShouldBeTrue();
-        req.Headers.GetValues("X-Tenant-ID").First().ShouldBe("tenant-xyz");
+        req.Headers.Contains("X-Tenant-ID").ShouldBeFalse();
         req.Headers.Contains("X-User-Sid").ShouldBeTrue();
         req.Headers.GetValues("X-User-Sid").First().ShouldBe("S-1-5-21-999");
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PushesDownTenantIdQueryParam()
-    {
-        var (executor, requests) = CreateExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("[]", Encoding.UTF8, "application/json")
-        });
-
-        var descriptor = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://api.crm.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdQueryParam = "tid"
-        };
-        var metadata = CreateTestMetadata(descriptor);
-
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-999"),
-            new Claim("tenant_id", "tenant-456")
-        ], "Test"));
-
-        var context = CreateContext(metadata, principal: principal);
-
-        await executor.ExecuteAsync(context);
-
-        requests.Count.ShouldBe(1);
-        requests[0].RequestUri!.Query.ShouldContain("tid=tenant-456");
     }
 
     [Fact]

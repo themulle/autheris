@@ -40,7 +40,7 @@ public sealed class OpenMetadataWebhookCollisionTests
         var options = new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
-            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", Enabled = true, WebhookSecret = Secret }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true, WebhookSecret = Secret }
         };
         var service = new OpenMetadataSyncService(
             client, metadataRepo, new RecordingConsentRepository(), epochRepo,
@@ -78,7 +78,7 @@ public sealed class OpenMetadataWebhookCollisionTests
         var options = new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
-            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", Enabled = true, WebhookSecret = Secret }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true, WebhookSecret = Secret }
         };
         var service = new OpenMetadataSyncService(
             client, metadataRepo, new RecordingConsentRepository(), epochRepo,
@@ -122,7 +122,7 @@ public sealed class OpenMetadataWebhookCollisionTests
         var options = Options.Create(new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
-            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", Enabled = true, WebhookSecret = Secret }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true, WebhookSecret = Secret }
         });
         using var memoryCache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions
         {

@@ -61,8 +61,7 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
         var adminAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"),
-                new System.Security.Claims.Claim("tenant_id", "tenant-a")
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-ADMIN")
             ], "test")));
         await Should.ThrowAsync<KeyNotFoundException>(() =>
             repo.RevokeConsentAsync(Guid.NewGuid(), new Sid("S-1-5-21-ADMIN"), "test", adminAuth));
@@ -88,11 +87,10 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
         return (tableId, meta.Table.Id);
     }
 
-    private static Consent UserConsent(TableIdentifier table, Guid tableId, string sid, string tenant) => new()
+    private static Consent UserConsent(TableIdentifier table, Guid tableId, string sid) => new()
     {
         TableId = tableId,
         TableIdentifier = table,
-        TenantId = new TenantId(tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
         Effect = ConsentEffect.Allow,
@@ -110,13 +108,12 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
 
         await using var repo = NewRepository();
         var (table, tableId) = await CreateRevokeTableAsync(repo);
-        var consent = await repo.CreateConsentAsync(UserConsent(table, tableId, "S-1-5-21-ALICE", "tenant-a"));
+        var consent = await repo.CreateConsentAsync(UserConsent(table, tableId, "S-1-5-21-ALICE"));
 
         var malloryAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MALLORY"),
-                new System.Security.Claims.Claim("tenant_id", "tenant-a")
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-MALLORY")
             ], "test")));
         await Should.ThrowAsync<Autheris.Domain.Exceptions.ConsentRevocationForbiddenException>(() =>
             repo.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-MALLORY"), "nope", malloryAuth));
@@ -126,28 +123,27 @@ public sealed class SqlServerConsentContractTests : IAsyncLifetime
         (await repo.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeFalse();
     }
 
-    /// <summary>ARCH-MNT-22-T-05: revoke by id (the row-locked tenant filter exemption) revokes exactly the addressed consent, never another tenant's.</summary>
+    /// <summary>ARCH-MNT-22-T-05: revoke by id (row-locked) revokes exactly the addressed consent, never a sibling consent of the same grantee.</summary>
     [Trait("Category", "Security")]
     [Fact]
-    public async Task Revoke_ById_Cannot_Revoke_Other_Tenant_Consent()
+    public async Task Revoke_ById_RevokesOnlyTheAddressedConsent()
     {
         if (!_available) return;
 
         await using var repo = NewRepository();
         var (table, tableId) = await CreateRevokeTableAsync(repo);
         var alice = new Sid("S-1-5-21-ALICE");
-        var mine = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value, "tenant-a"));
-        var foreign = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value, "tenant-b"));
+        var mine = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value));
+        var sibling = await repo.CreateConsentAsync(UserConsent(table, tableId, alice.Value));
 
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, alice.Value),
-                new System.Security.Claims.Claim("tenant_id", "tenant-a")
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, alice.Value)
             ], "test")));
-        await repo.ReplaceConsentsAsync([mine.Id], [], alice, "self revoke of tenant-a only", aliceAuth);
+        await repo.ReplaceConsentsAsync([mine.Id], [], alice, "self revoke of the addressed consent only", aliceAuth);
 
         (await repo.GetConsentByIdAsync(mine.Id))!.IsRevoked.ShouldBeTrue();
-        (await repo.GetConsentByIdAsync(foreign.Id))!.IsRevoked.ShouldBeFalse();
+        (await repo.GetConsentByIdAsync(sibling.Id))!.IsRevoked.ShouldBeFalse();
     }
 }

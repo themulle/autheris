@@ -22,7 +22,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
 
     private readonly IOptions<UsageAccountingOptions> _options;
     private readonly IScimGroupStore? _groupStore;
-    private readonly BoundedCache<(string TenantId, string GroupSid), string> _cache;
+    private readonly BoundedCache<string, string> _cache;
 
     public UsageGroupNameResolver(
         IOptions<UsageAccountingOptions> options,
@@ -31,13 +31,13 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _groupStore = groupStore;
-        _cache = new BoundedCache<(string TenantId, string GroupSid), string>(
+        _cache = new BoundedCache<string, string>(
             CacheCapacity,
             CacheTtl,
             timeProvider ?? TimeProvider.System);
     }
 
-    public async Task<string> ResolveGroupNameAsync(TenantId tenant, string groupSid, CancellationToken ct = default)
+    public async Task<string> ResolveGroupNameAsync(string groupSid, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(groupSid))
         {
@@ -50,7 +50,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
             return trimmed;
         }
 
-        var cacheKey = (tenant.Value, trimmed);
+        var cacheKey = trimmed;
         if (_cache.TryGet(cacheKey, out var cached))
         {
             return cached;
@@ -66,7 +66,7 @@ public sealed class UsageGroupNameResolver : IUsageGroupNameResolver
         if (_groupStore is not null)
         {
             var canonicalSid = new Sid(trimmed);
-            string? dbName = await _groupStore.GetGroupDisplayNameBySidAsync(tenant, canonicalSid, ct).ConfigureAwait(false);
+            string? dbName = await _groupStore.GetGroupDisplayNameBySidAsync(canonicalSid, ct).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(dbName))
             {
                 _cache.Set(cacheKey, dbName);

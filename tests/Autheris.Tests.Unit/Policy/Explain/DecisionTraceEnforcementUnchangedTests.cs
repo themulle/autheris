@@ -89,9 +89,9 @@ public sealed class DecisionTraceEnforcementUnchangedTests
         var applicable = new StepUpFixture();
         var enforcing = new StepUpFixture();
 
-        var applies = await applicable.Enforcer.AppliesAsync(target, principal, "tenant-a", CancellationToken.None);
+        var applies = await applicable.Enforcer.AppliesAsync(target, principal, CancellationToken.None);
         var outcome = await enforcing.Enforcer.EnforceAsync(
-            new HitLStepUpRequest(surface, principal, "tenant-a", "sid-1", [target], ThrowOnDeny: false),
+            new HitLStepUpRequest(surface, principal, "sid-1", [target], ThrowOnDeny: false),
             CancellationToken.None);
 
         applies.ShouldBeTrue();

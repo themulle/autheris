@@ -84,7 +84,7 @@ public sealed class VirtualFilterStrategyMatrixTests
         var plans = await planner.PlanAsync(new SqlAstBuilder(new AstBuilderOptions
         {
             AllowedFunctions = TrinoSqlEngine.SqlFunctionAllowlists.WithDateTranslation(TrinoSqlEngine.SqlFunctionAllowlists.DuckDb)
-        }).BuildStatement(tree), tables, new Dictionary<TableIdentifier, TableAccessDecision> { [table.Identifier] = decision }, Tenant, CancellationToken.None);
+        }).BuildStatement(tree), tables, new Dictionary<TableIdentifier, TableAccessDecision> { [table.Identifier] = decision }, CancellationToken.None);
         return plans.ShouldHaveSingleItem().Value;
     }
 

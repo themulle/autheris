@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class FederatedHttpAuthModeAllowlistTests
 {
-    private const string Tenant = "tenant_test";
 
     private static ClaimsPrincipal User() =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")], "Test"));
@@ -87,7 +86,7 @@ public sealed class FederatedHttpAuthModeAllowlistTests
     private static async Task ShouldPassAuthGateAsync(FederatedStagingService service, HttpAuthMode mode)
     {
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
-            await service.StageAsync([HttpRequest(mode)], User(), new TenantId(Tenant), Budget()));
+            await service.StageAsync([HttpRequest(mode)], User(), Budget()));
         ex.ErrorCode.ShouldBe("CONNECTOR_UNAVAILABLE");
     }
 
@@ -97,7 +96,7 @@ public sealed class FederatedHttpAuthModeAllowlistTests
         var (service, registry) = Create(["None"]);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
-            await service.StageAsync([HttpRequest(HttpAuthMode.StaticApiKey)], User(), new TenantId(Tenant), Budget()));
+            await service.StageAsync([HttpRequest(HttpAuthMode.StaticApiKey)], User(), Budget()));
 
         ex.ErrorCode.ShouldBe("HTTP_AUTH_MODE_DENIED");
         registry.ReceivedCalls().ShouldBeEmpty();
@@ -109,7 +108,7 @@ public sealed class FederatedHttpAuthModeAllowlistTests
         var (service, _) = Create(["ClientCredentials"]);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
-            await service.StageAsync([HttpRequest(HttpAuthMode.None)], User(), new TenantId(Tenant), Budget()));
+            await service.StageAsync([HttpRequest(HttpAuthMode.None)], User(), Budget()));
 
         ex.ErrorCode.ShouldBe("HTTP_AUTH_MODE_DENIED");
     }
@@ -141,7 +140,7 @@ public sealed class FederatedHttpAuthModeAllowlistTests
         var (service, _) = listed ? Create(["ForwardBearerToken"]) : Create(null);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
-            await service.StageAsync([HttpRequest(HttpAuthMode.ForwardBearerToken)], User(), new TenantId(Tenant), Budget()));
+            await service.StageAsync([HttpRequest(HttpAuthMode.ForwardBearerToken)], User(), Budget()));
 
         ex.ErrorCode.ShouldBe("AUTH_MODE_UNSUPPORTED");
     }

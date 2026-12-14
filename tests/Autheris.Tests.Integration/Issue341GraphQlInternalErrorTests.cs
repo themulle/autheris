@@ -120,7 +120,6 @@ public sealed class Issue341GraphQlInternalErrorTests : IClassFixture<Issue341Gr
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-SIM");
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sim");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
 
         using var content = new StringContent(JsonSerializer.Serialize(new { query }), Encoding.UTF8, "application/json");

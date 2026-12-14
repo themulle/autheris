@@ -24,10 +24,10 @@ public sealed class ConsentPagingConventionTests
     private static readonly Sid BobSid = new("S-1-5-21-700-1002");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
 
-    private static ClaimsPrincipal Person(Sid sid, string tenant = TenantA) =>
-        ConsentApiTestHarness.BuildPrincipal("user", tenant, sid.Value, roles: ["reader"]);
+    private static ClaimsPrincipal Person(Sid sid) =>
+        ConsentApiTestHarness.BuildPrincipal("user", sid.Value, roles: ["reader"]);
 
-    private static Consent Grant(int n, Sid grantee, string tenant = TenantA, bool revoked = false, PermissionGrantKind kind = PermissionGrantKind.Data) => new()
+    private static Consent Grant(int n, Sid grantee, bool revoked = false, PermissionGrantKind kind = PermissionGrantKind.Data) => new()
     {
         // Ids ascend with n, so the keyset order of the store is the seeding order.
         Id = new Guid(n, 0, 0, new byte[8]),
@@ -39,7 +39,6 @@ public sealed class ConsentPagingConventionTests
         ValidFrom = ConsentApiTestHarness.FixedNow.AddDays(-1),
         ValidTo = ConsentApiTestHarness.FixedNow.AddDays(30),
         IsRevoked = revoked,
-        TenantId = new TenantId(tenant),
     };
 
     private static void SeedGrants(ConsentApiTestHarness harness, int count, Sid grantee)
@@ -58,11 +57,11 @@ public sealed class ConsentPagingConventionTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Cursor_Replayed_On_Other_Route_Tenant_Filter_Returns_400()
+    public async Task Cursor_Replayed_On_Other_Route_Caller_Filter_Returns_400()
     {
         await using var harness = ConsentApiTestHarness.Create();
         SeedGrants(harness, 3, AliceSid);
-        harness.Store.Consents.Add(Grant(10, AliceSid, TenantB));
+        harness.Store.Consents.Add(Grant(10, AliceSid));
         var alice = Person(AliceSid);
 
         var first = await harness.ListGrantsAsync(alice, query: [("limit", "1")]);
@@ -76,7 +75,6 @@ public sealed class ConsentPagingConventionTests
         var replays = new Dictionary<string, ExecutedEndpointResponse>
         {
             ["other filter"] = await harness.ListGrantsAsync(alice, ("limit", "1"), ("cursor", cursor), ("grantKind", "DATA")),
-            ["other tenant"] = await harness.ListGrantsAsync(Person(AliceSid, TenantB), query: [("limit", "1"), ("cursor", cursor)]),
             ["other caller"] = await harness.ListGrantsAsync(Person(BobSid), query: [("limit", "1"), ("cursor", cursor)]),
             ["other route"] = await harness.ListRequestsAsync(alice, ("limit", "1"), ("cursor", cursor)),
             ["tampered"] = await harness.ListGrantsAsync(alice, query: [("limit", "1"), ("cursor", cursor[..^2] + (cursor[^2] == 'A' ? "B" : "A") + cursor[^1])]),
@@ -120,14 +118,14 @@ public sealed class ConsentPagingConventionTests
     public async Task Events_SinceSeq_Only_Own_Tenant_Visible_Items()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var otherSystem = harness.RegisterExternalSystem(TenantA, "other-client", true);
-        var tenantBSystem = harness.RegisterExternalSystem(TenantB, "tenant-b-client", true);
+        var otherSystem = harness.RegisterExternalSystem("other-client", true);
+        var tenantBSystem = harness.RegisterExternalSystem("tenant-b-client", true);
         var now = ConsentApiTestHarness.FixedNow;
-        harness.Store.AddEvent(TenantA, 10, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-1", "{}", now, harness.RegisteredSystemId);
-        harness.Store.AddEvent(TenantA, 11, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-2", "{}", now, otherSystem);
-        harness.Store.AddEvent(TenantA, 12, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-3", "{}", now, harness.RegisteredSystemId);
-        harness.Store.AddEvent(TenantB, 13, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-4", "{}", now, tenantBSystem);
-        var reader = ConsentApiTestHarness.BuildAppPrincipal(TenantA, harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
+        harness.Store.AddEvent(10, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-1", "{}", now, harness.RegisteredSystemId);
+        harness.Store.AddEvent(11, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-2", "{}", now, otherSystem);
+        harness.Store.AddEvent(12, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-3", "{}", now, harness.RegisteredSystemId);
+        harness.Store.AddEvent(13, ConsentEventTypes.RequestCreated, "S-1-5-21-USER-4", "{}", now, tenantBSystem);
+        var reader = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
 
         var feed = await harness.GetEventsAsync(reader, sinceSeq: 9);
 
@@ -211,7 +209,7 @@ public sealed class ConsentPagingConventionTests
         await using var harness = ConsentApiTestHarness.Create();
         const string Value = "73917";
         var query = new[] { (name, Value) };
-        var reader = ConsentApiTestHarness.BuildAppPrincipal(TenantA, harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
+        var reader = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
 
         var response = route switch
         {

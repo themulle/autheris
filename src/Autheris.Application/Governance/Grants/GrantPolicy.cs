@@ -219,7 +219,7 @@ public sealed class GrantPolicy(
         return GrantTimeMath.MinLimit(combined, legacySpan)!.Value;
     }
 
-    private TimeSpan ResolveCapacityLimit(ApproverCapacity capacity, TenantAccessPolicy? tenantPolicy)
+    private TimeSpan ResolveCapacityLimit(ApproverCapacity capacity, AccessPolicy? tenantPolicy)
     {
         var deploymentDays = capacity switch
         {
@@ -251,7 +251,7 @@ public sealed class GrantPolicy(
         return GrantTimeMath.DaysToSpan(Math.Max(1, effectiveDays));
     }
 
-    private ProtectionClass ResolveSelfGrantCeiling(TenantAccessPolicy? tenantPolicy)
+    private ProtectionClass ResolveSelfGrantCeiling(AccessPolicy? tenantPolicy)
     {
         var deploymentCeiling = _accessPolicy.SelfGrantCeiling is ProtectionClass.Public or ProtectionClass.Internal or ProtectionClass.Confidential
             ? _accessPolicy.SelfGrantCeiling

@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ConsentBatchPrefetchTests
 {
-    private static readonly TenantId Tenant = new("tenant-consent-prefetch");
     private static readonly DateTimeOffset ReadAt = new(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
     private static readonly Sid User = new("S-1-5-21-7-7-7-1001");
     private static readonly Sid Group = new("S-1-5-21-7-7-7-3001");
@@ -30,7 +29,6 @@ public sealed class ConsentBatchPrefetchTests
     private static Consent Grant(TableIdentifier table, Sid grantee, DateTimeOffset from, DateTimeOffset to, ConsentEffect effect = ConsentEffect.Allow) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Tenant,
         TableIdentifier = table,
         GranteeType = grantee == Group ? GranteeType.Group : GranteeType.User,
         GranteeSid = grantee,
@@ -41,7 +39,7 @@ public sealed class ConsentBatchPrefetchTests
     };
 
     private static Task<ConsentBatchPrefetch> LoadAsync(IReadOnlyList<Consent> consents, params Sid[] subjects) =>
-        ConsentBatchPrefetch.LoadAsync(new TestInMemoryConsentRepository(consents), subjects, [Orders, Invoices], Tenant, ReadAt, IndividualGrantLimits.Unbounded, default);
+        ConsentBatchPrefetch.LoadAsync(new TestInMemoryConsentRepository(consents), subjects, [Orders, Invoices], ReadAt, IndividualGrantLimits.Unbounded, default);
 
     [Fact]
     public async Task Decision_SeesTheConsentsOfItsTableAndSubjects()
@@ -51,11 +49,11 @@ public sealed class ConsentBatchPrefetchTests
         var otherTable = Grant(Invoices, User, ReadAt.AddDays(-1), ReadAt.AddDays(1));
         var prefetch = await LoadAsync([userGrant, groupGrant, otherTable], User, Group);
 
-        prefetch.TryGetActiveConsents([User, Group], Orders, ReadAt, Tenant, out var both).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User, Group], Orders, ReadAt, out var both).ShouldBeTrue();
         both.Select(static c => c.Id).ShouldBe([userGrant.Id, groupGrant.Id], ignoreOrder: true);
 
         // A decision that reads with fewer subjects (e.g. the classification step with user SIDs only) gets only their consents.
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt, Tenant, out var userOnly).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt, out var userOnly).ShouldBeTrue();
         userOnly.Select(static c => c.Id).ShouldBe([userGrant.Id]);
     }
 
@@ -65,9 +63,9 @@ public sealed class ConsentBatchPrefetchTests
         var expiring = Grant(Orders, User, ReadAt.AddDays(-1), ReadAt.AddSeconds(2));
         var prefetch = await LoadAsync([expiring], User);
 
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(1), Tenant, out var before).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(1), out var before).ShouldBeTrue();
         before.Count.ShouldBe(1);
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(3), Tenant, out var after).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(3), out var after).ShouldBeTrue();
         after.ShouldBeEmpty();
     }
 
@@ -77,23 +75,21 @@ public sealed class ConsentBatchPrefetchTests
         var starting = Grant(Orders, User, ReadAt.AddSeconds(1), ReadAt.AddDays(1));
         var prefetch = await LoadAsync([starting], User);
 
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(2), Tenant, out var consents).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(2), out var consents).ShouldBeTrue();
         consents.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task OtherSubject_OtherTenant_OtherTable_OrEarlierTime_IsNotAnswered()
+    public async Task OtherSubject_OtherTable_OrEarlierTime_IsNotAnswered()
     {
         var prefetch = await ConsentBatchPrefetch.LoadAsync(
             new TestInMemoryConsentRepository([Grant(Orders, User, ReadAt.AddDays(-1), ReadAt.AddDays(1))]),
-            [User], [Orders], Tenant, ReadAt, IndividualGrantLimits.Unbounded, default);
+            [User], [Orders], ReadAt, IndividualGrantLimits.Unbounded, default);
 
-        prefetch.TryGetActiveConsents([User, Stranger], Orders, ReadAt, Tenant, out _).ShouldBeFalse();
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt, new TenantId("tenant-other"), out _).ShouldBeFalse();
-        prefetch.TryGetActiveConsents([User], Invoices, ReadAt, Tenant, out _).ShouldBeFalse();
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(-1), Tenant, out _).ShouldBeFalse();
-        prefetch.TryGetActivePatternConsents(new TenantId("tenant-other"), ReadAt, out _).ShouldBeFalse();
-        prefetch.TryGetActivePatternConsents(Tenant, ReadAt.AddSeconds(-1), out _).ShouldBeFalse();
+        prefetch.TryGetActiveConsents([User, Stranger], Orders, ReadAt, out _).ShouldBeFalse();
+        prefetch.TryGetActiveConsents([User], Invoices, ReadAt, out _).ShouldBeFalse();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt.AddSeconds(-1), out _).ShouldBeFalse();
+        prefetch.TryGetActivePatternConsents(ReadAt.AddSeconds(-1), out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -103,9 +99,9 @@ public sealed class ConsentBatchPrefetchTests
         var futureDeny = Grant(Orders, User, ReadAt.AddDays(1), ReadAt.AddDays(2), ConsentEffect.Deny);
         // filterWindow: false returns the consents as stored (the repository's own row filter is covered by the integration tests).
         var repository = new TestInMemoryConsentRepository([futureDeny], filterWindow: false);
-        var prefetch = await ConsentBatchPrefetch.LoadAsync(repository, [User], [Orders], Tenant, ReadAt, IndividualGrantLimits.Unbounded, default);
+        var prefetch = await ConsentBatchPrefetch.LoadAsync(repository, [User], [Orders], ReadAt, IndividualGrantLimits.Unbounded, default);
 
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt, Tenant, out var consents).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt, out var consents).ShouldBeTrue();
         consents.Select(static c => c.Id).ShouldBe([futureDeny.Id]);
     }
 
@@ -114,9 +110,9 @@ public sealed class ConsentBatchPrefetchTests
     {
         var prefetch = await LoadAsync([Grant(Orders, User, ReadAt.AddDays(-1), ReadAt.AddDays(1))], User);
 
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt + ConsentBatchPrefetch.MaxAge, Tenant, out _).ShouldBeTrue();
-        prefetch.TryGetActiveConsents([User], Orders, ReadAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromMilliseconds(1), Tenant, out _).ShouldBeFalse();
-        prefetch.TryGetActivePatternConsents(Tenant, ReadAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromMilliseconds(1), out _).ShouldBeFalse();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt + ConsentBatchPrefetch.MaxAge, out _).ShouldBeTrue();
+        prefetch.TryGetActiveConsents([User], Orders, ReadAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromMilliseconds(1), out _).ShouldBeFalse();
+        prefetch.TryGetActivePatternConsents(ReadAt + ConsentBatchPrefetch.MaxAge + TimeSpan.FromMilliseconds(1), out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -125,7 +121,6 @@ public sealed class ConsentBatchPrefetchTests
         static Consent PatternGrant(Sid grantee, PermissionGrantKind kind = PermissionGrantKind.Data, ConsentEffect effect = ConsentEffect.Allow, DateTimeOffset? from = null) => new()
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             DataSource = "sales",
             ObjectPattern = "sales.dbo.*",
             TableIdentifier = default,
@@ -145,18 +140,18 @@ public sealed class ConsentBatchPrefetchTests
         var inner = new TestInMemoryConsentRepository(allPatterns);
         var spy = new PatternMethodRecordingRepo(inner, allPatterns);
 
-        var prefetch = await ConsentBatchPrefetch.LoadAsync(spy, [User, Group], [Orders], Tenant, ReadAt, IndividualGrantLimits.Unbounded, default);
+        var prefetch = await ConsentBatchPrefetch.LoadAsync(spy, [User, Group], [Orders], ReadAt, IndividualGrantLimits.Unbounded, default);
 
         spy.SubjectFilteredPatternCalls.ShouldBe(1);
         spy.UnfilteredPatternCalls.ShouldBe(0);
 
-        prefetch.TryGetActivePatternConsents([User], Tenant, ReadAt, out var userOnly).ShouldBeTrue();
+        prefetch.TryGetActivePatternConsents([User], ReadAt, out var userOnly).ShouldBeTrue();
         userOnly.Select(static c => c.Id).ShouldBe([userData.Id]);
 
-        prefetch.TryGetActivePatternConsents([User, Group], Tenant, ReadAt, out var both).ShouldBeTrue();
+        prefetch.TryGetActivePatternConsents([User, Group], ReadAt, out var both).ShouldBeTrue();
         both.Select(static c => c.Id).ShouldBe([userData.Id, groupData.Id], ignoreOrder: true);
 
-        prefetch.TryGetActivePatternConsents([User, Stranger], Tenant, ReadAt, out _).ShouldBeFalse();
+        prefetch.TryGetActivePatternConsents([User, Stranger], ReadAt, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -168,7 +163,6 @@ public sealed class ConsentBatchPrefetchTests
         {
             Id = Guid.NewGuid(),
             TableId = Guid.Empty,
-            TenantId = Tenant,
             ObjectPattern = "sales.*.*",
             DataSource = "sales",
             WorkflowMode = ConsentWorkflowMode.Internal,
@@ -183,7 +177,6 @@ public sealed class ConsentBatchPrefetchTests
         {
             Id = Guid.NewGuid(),
             TableId = Guid.Empty,
-            TenantId = Tenant,
             ObjectPattern = "sales.*.*",
             DataSource = "sales",
             WorkflowMode = ConsentWorkflowMode.Internal,
@@ -204,7 +197,6 @@ public sealed class ConsentBatchPrefetchTests
             new TestInMemoryConsentRepository([grantA, grantB]),
             [User],
             [Orders, Invoices],
-            Tenant,
             ReadAt,
             IndividualGrantLimits.Unbounded,
             default,
@@ -229,7 +221,6 @@ public sealed class ConsentBatchPrefetchTests
             new TestInMemoryConsentRepository([Grant(Orders, User, ReadAt.AddDays(-1), ReadAt.AddDays(1))]),
             [User],
             [Orders, Invoices],
-            Tenant,
             ReadAt,
             IndividualGrantLimits.Unbounded,
             default,
@@ -279,36 +270,36 @@ public sealed class ConsentBatchPrefetchTests
         public int UnfilteredPatternCalls { get; private set; }
 
         public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>>> GetActiveConsentsForSubjectsBatchAsync(
-            IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default) =>
-            inner.GetActiveConsentsForSubjectsBatchAsync(subjects, tables, atTime, tenantId, ct);
+            IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, CancellationToken ct = default) =>
+            inner.GetActiveConsentsForSubjectsBatchAsync(subjects, tables, atTime, ct);
 
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
-            inner.GetActiveConsentsForSubjectsAsync(subjects, table, atTime, tenantId, ct);
+            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
+            inner.GetActiveConsentsForSubjectsAsync(subjects, table, atTime, ct);
 
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
-            inner.GetAllActiveConsentsForSubjectsAsync(subjects, roles, atTime, tenantId, ct);
+            IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
+            inner.GetAllActiveConsentsForSubjectsAsync(subjects, roles, atTime, ct);
 
-        public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default)
         {
             UnfilteredPatternCalls++;
-            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && c.IsActive(atTime, IndividualGrantLimits.Unbounded)).ToList());
         }
 
-        public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default)
         {
             UnfilteredPatternCalls++;
-            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && c.TenantId == tenantId && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
+            return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c => c.IsPatternGrant && (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());
         }
 
         public Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
-            IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
         {
             SubjectFilteredPatternCalls++;
             var set = subjects.ToHashSet();
             return Task.FromResult<IReadOnlyList<Consent>>(allConsents.Where(c =>
-                c.IsPatternGrant && c.TenantId == tenantId &&
+                c.IsPatternGrant &&
                 c.GrantKind == PermissionGrantKind.Data &&
                 c.GranteeSid is { } sid && set.Contains(sid) &&
                 (c.IsActive(atTime, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime))).ToList());

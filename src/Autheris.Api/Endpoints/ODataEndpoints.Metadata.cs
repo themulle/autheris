@@ -43,7 +43,7 @@ public static partial class ODataEndpoints
     /// successful result are returned as Apache Parquet; error results stay OData JSON.
     /// </summary>
     internal static bool IsOpenApiAdmin(ClaimsPrincipal? user)
-        => EndpointSecurity.IsCanonicalClusterAdmin(user);
+        => EndpointSecurity.IsGatewayAdmin(user);
 
     private const string SwaggerUiVersion = "5.33.2";
 

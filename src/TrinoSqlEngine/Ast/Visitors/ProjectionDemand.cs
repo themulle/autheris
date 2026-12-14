@@ -12,7 +12,7 @@ using TrinoSqlEngine.Ast.Nodes;
 /// The analysis is deliberately name-based and scope-free: every identifier of the statement (column references in any scope, aliases,
 /// <c>USING</c> columns, function names, qualifiers) is a candidate, compared case-insensitively, so a reference through a correlated
 /// subquery, a CTE, a join key, <c>ORDER BY</c>, <c>GROUP BY</c>, <c>HAVING</c>, a window or a set operation is always covered. Policies
-/// need nothing from the projection: row filters, tenant predicates, per-cell conditions and flag joins read the physical table inside
+/// need nothing from the projection: row filters, per-cell conditions and flag joins read the physical table inside
 /// the derived table. Over-inclusion only costs text.
 /// </para>
 /// <para>

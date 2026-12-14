@@ -37,7 +37,6 @@ public sealed record DataSourceExecutionContext(
     IReadOnlyDictionary<string, string[]>? RequestHeaders = null,
     int Limit = 1000,
     int Offset = 0,
-    TenantId? Tenant = null,
     IDictionary<string, object?>? Items = null
 )
 {

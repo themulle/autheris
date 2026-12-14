@@ -24,7 +24,7 @@ public sealed class ScimMassChangeBlockedException(int retryAfterSeconds)
 
 /// <summary>
 /// 06-FU-02 (WAVE3-SCIM-SC-01..06): minimal fail-closed guard against SCIM mass deprovisioning. Counts distinct users locked by
-/// SCIM (sources <see cref="ScimSources"/>) per tenant and realm in the window, using the shared lock table (cluster-wide), and blocks
+/// SCIM (sources <see cref="ScimSources"/>) per realm in the window, using the shared lock table (cluster-wide), and blocks
 /// further SCIM deactivations or deletes above the limit. Admin and manual locks are neither counted nor blocked. A count failure
 /// propagates, so the SCIM operation fails closed. Concurrent nodes may overshoot by at most the in-flight requests (no distributed lock).
 /// </summary>
@@ -40,7 +40,7 @@ public sealed class ScimMassChangeGuard
     private readonly IAuditWriter _auditWriter;
     private readonly TimeProvider _time;
     private readonly ILogger<ScimMassChangeGuard> _logger;
-    private readonly ConcurrentDictionary<(string Tenant, string Realm), DateTimeOffset> _lastReported = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastReported = new(StringComparer.Ordinal);
 
     public ScimMassChangeGuard(
         IIdentityStoreRepository repository,
@@ -57,7 +57,7 @@ public sealed class ScimMassChangeGuard
     }
 
     /// <summary>Call before <c>DeprovisioningService.DeprovisionAndLockSubjectAsync</c> for a SCIM-originated deactivation or delete.</summary>
-    public async Task EnsureAllowedAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task EnsureAllowedAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         var settings = _options.CurrentValue.Scim?.MassChangeProtection ?? new ScimMassChangeProtectionOptions();
         if (!settings.Enabled)
@@ -66,7 +66,7 @@ public sealed class ScimMassChangeGuard
         }
 
         // An already-locked user is an idempotent repeat: the lock row is upserted, so it is neither counted again nor blocked.
-        if (await _repository.IsSubjectLockedAsync(tenantId, realmId, userKey, ct).ConfigureAwait(false))
+        if (await _repository.IsSubjectLockedAsync(realmId, userKey, ct).ConfigureAwait(false))
         {
             return;
         }
@@ -74,7 +74,7 @@ public sealed class ScimMassChangeGuard
         var now = _time.GetUtcNow();
         var window = TimeSpan.FromMinutes(settings.WindowMinutes);
         var stats = await _repository.CountLocksSinceAsync(
-            tenantId, realmId, ScimSources, now - window, settings.MaxDestructiveOperations, ct).ConfigureAwait(false);
+realmId, ScimSources, now - window, settings.MaxDestructiveOperations, ct).ConfigureAwait(false);
         if (stats.Count < settings.MaxDestructiveOperations)
         {
             return;
@@ -87,15 +87,15 @@ public sealed class ScimMassChangeGuard
         }
 
         var retrySeconds = (int)Math.Clamp(retryAfter, 1, window.TotalSeconds);
-        await ReportAsync(tenantId, realmId, stats.Count, settings, now, window, ct).ConfigureAwait(false);
+        await ReportAsync(realmId, stats.Count, settings, now, window, ct).ConfigureAwait(false);
         throw new ScimMassChangeBlockedException(retrySeconds);
     }
 
     private async Task ReportAsync(
-        TenantId tenantId, string realmId, int count, ScimMassChangeProtectionOptions settings, DateTimeOffset now, TimeSpan window, CancellationToken ct)
+string realmId, int count, ScimMassChangeProtectionOptions settings, DateTimeOffset now, TimeSpan window, CancellationToken ct)
     {
         // At most one audit event and one log line per realm per window, so a flood of blocked requests cannot flood either.
-        var key = (tenantId.Value, realmId);
+        var key = realmId;
         DateTimeOffset? previous = null;
         while (true)
         {
@@ -124,14 +124,12 @@ public sealed class ScimMassChangeGuard
 
         var entry = new AuditLogEntry
         {
-            TenantId = tenantId,
             EventType = BlockedEventType,
             ActorSid = new Sid("SCIM"),
             TargetTable = "IDENTITY_LOCKS",
             Decision = "DENY",
             DetailsJson = JsonSerializer.Serialize(new
             {
-                tenant_id = tenantId.Value,
                 realm_id = realmId,
                 count,
                 limit = settings.MaxDestructiveOperations,
@@ -151,7 +149,7 @@ public sealed class ScimMassChangeGuard
             }
             else
             {
-                _lastReported.TryRemove(new KeyValuePair<(string Tenant, string Realm), DateTimeOffset>(key, now));
+                _lastReported.TryRemove(new KeyValuePair<string, DateTimeOffset>(key, now));
             }
 
             throw;

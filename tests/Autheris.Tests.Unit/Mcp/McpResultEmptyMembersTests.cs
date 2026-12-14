@@ -35,7 +35,6 @@ using Xunit.Abstractions;
 /// </summary>
 public sealed class McpResultEmptyMembersTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
 
     // Members that stay present even when null: clients index them without a presence check.
@@ -58,13 +57,12 @@ public sealed class McpResultEmptyMembersTests
         _golden.GetGoldenQueriesAsync(Arg.Any<GoldenQueryReadContext>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IReadOnlyList<GoldenQuery>>([]));
         // The caller holds an Allow consent with every column Clear, so describe_dataset runs the value-profile path.
-        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(
             [
                 new Consent
                 {
                     TableIdentifier = Orders,
-                    TenantId = new TenantId(Tenant),
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("S-1-USER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -111,10 +109,10 @@ public sealed class McpResultEmptyMembersTests
         ?? throw new InvalidOperationException($"Tool '{name}' is not defined.");
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", Tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
     /// <summary>Paths of members whose value is null or an object without members (array elements and dictionary entries of rows excluded by the caller).</summary>
     private static List<string> NullOrEmptyMembers(JsonElement element, string path = "$")
@@ -219,7 +217,7 @@ public sealed class McpResultEmptyMembersTests
     public async Task QuerySql_NullCell_StaysNull_AndNullMembersAreOmitted()
     {
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("SELECT id, note FROM sales.public.orders", ["id", "note"],
                 [new Dictionary<string, object?> { ["id"] = 1, ["note"] = null }], 1, 5));
         var handler = new McpToolExecutionHandler(

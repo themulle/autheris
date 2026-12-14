@@ -38,12 +38,6 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var scope = CurrentScope;
         var conjuncts = new List<Expression>(2);
 
-        var tenant = typed.BuildTenantPredicate(entry);
-        if (tenant is not null)
-        {
-            RowPolicyApplied = true;
-            conjuncts.Add(new SecurityPredicateExpression(tenant, new SecurityPredicateId(tid.ToString(), 0), scope));
-        }
 
         bool referencesTarget = false;
         SqlIdentifier? rewrittenAlias = fromSource.Alias;
@@ -52,7 +46,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             RowPolicyApplied = true;
             var predicate = typed.RowFilters.GetPredicate(tid);
             typed.AddValues(predicate.Parameters);
-            var expression = (Expression)new PolicySubqueryTenantRewriter(typed).Visit(predicate.Expression);
+            var expression = (Expression)new PolicySubqueryRewriter(typed).Visit(predicate.Expression);
             expression = (Expression)new PolicyColumnTypeAnnotator(entry).Visit(expression);
             referencesTarget = AstReflection.Collect<ColumnReference>(expression).Any(static c =>
                 c.Name.Parts.Count >= 2 &&

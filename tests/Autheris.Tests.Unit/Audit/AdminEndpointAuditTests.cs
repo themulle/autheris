@@ -28,10 +28,8 @@ public sealed class AdminEndpointAuditTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN1"),
-            TenantId = new TenantId("home"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string> { "ClusterAdmin" },
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         return context;

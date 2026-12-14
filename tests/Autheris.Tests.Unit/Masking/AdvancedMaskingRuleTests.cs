@@ -129,17 +129,12 @@ public class AdvancedMaskingRuleTests
         };
 
         var lat = 48.298197967;
-        var tenant = "tenant-prod-1";
 
-        var result1 = ColumnMaskingProvider.MaskValue(lat, rule, tenant);
-        var result2 = ColumnMaskingProvider.MaskValue(lat, rule, tenant);
+        var result1 = ColumnMaskingProvider.MaskValue(lat, rule);
+        var result2 = ColumnMaskingProvider.MaskValue(lat, rule);
 
         result1.ShouldNotBeNull();
         result1.ShouldBe(result2);
-
-        // Different tenant yields different jitter
-        var resultDifferentTenant = ColumnMaskingProvider.MaskValue(lat, rule, "tenant-prod-2");
-        resultDifferentTenant.ShouldNotBe(result1);
 
         // Coordinate was perturbed but within reasonable delta (~500m jitter is ~0.0045 degrees)
         var delta = Math.Abs((double)result1! - lat);
@@ -249,11 +244,10 @@ public class AdvancedMaskingRuleTests
         };
 
         var value = "user-12345";
-        var tenant = "tenant-a";
 
         // Unkeyed in-memory masking shares SQL BuildUnkeyedMaskSpec and never reveals more than the SQL path.
-        var token1 = ColumnMaskingProvider.MaskValue(value, rule, tenant)?.ToString();
-        var token2 = ColumnMaskingProvider.MaskValue("user-99999", rule, tenant)?.ToString();
+        var token1 = ColumnMaskingProvider.MaskValue(value, rule)?.ToString();
+        var token2 = ColumnMaskingProvider.MaskValue("user-99999", rule)?.ToString();
 
         token1.ShouldBe("***");
         token2.ShouldBe("***");

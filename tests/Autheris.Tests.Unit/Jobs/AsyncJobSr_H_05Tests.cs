@@ -55,15 +55,15 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: options);
         var sql = Substitute.For<IGovernedSqlExecutionService>();
         GovernedSqlQueryRequest? captured = null;
-        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1)));
         var services = new ServiceCollection();
         services.AddScoped(_ => sql);
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
-        var d = await manager.SubmitJobAsync(request, User(), new TenantId("t"));
+        var d = await manager.SubmitJobAsync(request, User());
         await worker.StartAsync(CancellationToken.None);
         await WaitHelper.WaitUntil(() => captured is not null, TimeSpan.FromSeconds(10));
-        await WaitHelper.WaitUntil(async () => (await manager.GetJobAsync(d.JobId, new TenantId("t"), "alice"))?.State == AsyncJobState.Completed, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
+        await WaitHelper.WaitUntil(async () => (await manager.GetJobAsync(d.JobId, "alice"))?.State == AsyncJobState.Completed, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
         await worker.StopAsync(CancellationToken.None);
         captured.ShouldNotBeNull();
         return captured;
@@ -100,7 +100,7 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var options = Opts();
         var sql = Substitute.For<IGovernedSqlExecutionService>();
         GovernedSqlQueryRequest? captured = null;
-        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1)));
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: options);
         var services = new ServiceCollection();
@@ -108,7 +108,7 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
 
         var request = new AsyncQueryJobRequest("SELECT 1", MaxRows: int.MaxValue, Timeout: TimeSpan.FromDays(30));
-        var descriptor = new AsyncJobDescriptor("j1", "t", "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow);
+        var descriptor = new AsyncJobDescriptor("j1", "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow);
         using var jobCts = new CancellationTokenSource();
         var ch = typeof(AsyncQueryJobManager).GetField("_channel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var channel = (System.Threading.Channels.Channel<AsyncJobExecutionItem>)ch.GetValue(manager)!;
@@ -127,7 +127,7 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: Opts(maxTimeout: 60));
 
-        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", MaxRows: int.MaxValue, Timeout: TimeSpan.FromDays(365)), User(), new TenantId("t"));
+        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", MaxRows: int.MaxValue, Timeout: TimeSpan.FromDays(365)), User());
 
         manager.Reader.TryRead(out var item).ShouldBeTrue();
         item!.Request.Timeout.ShouldBe(TimeSpan.FromSeconds(60));
@@ -140,7 +140,7 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: Opts(defTimeout: 20));
 
-        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Timeout: timeout), User(), new TenantId("t"));
+        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Timeout: timeout), User());
 
         manager.Reader.TryRead(out var item).ShouldBeTrue();
         item!.Request.Timeout.ShouldBe(TimeSpan.FromSeconds(20));
@@ -158,7 +158,7 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
     {
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: Opts(maxTimeout: 60));
 
-        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Timeout: TimeSpan.FromSeconds(5)), User(), new TenantId("t"));
+        await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Timeout: TimeSpan.FromSeconds(5)), User());
 
         manager.Reader.TryRead(out var item).ShouldBeTrue();
         item!.Request.Timeout.ShouldBe(TimeSpan.FromSeconds(5));
@@ -170,11 +170,11 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: Opts(purgeMinutes: 1));
         var options = Options.Create(new GatewayOptions { AsyncJobs = new AsyncJobOptions { PurgeIntervalMinutes = 1, RetentionHours = 0 } });
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
-        var d = new AsyncJobDescriptor("old", "t", "alice", "q", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow.AddHours(-2), CompletedAt: DateTimeOffset.UtcNow.AddHours(-2));
+        var d = new AsyncJobDescriptor("old", "alice", "q", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow.AddHours(-2), CompletedAt: DateTimeOffset.UtcNow.AddHours(-2));
         manager.UpdateJob(d);
 
         await worker.PurgeOnceAsync(CancellationToken.None);
 
-        (await manager.GetJobAsync("old", new TenantId("t"), "alice")).ShouldBeNull();
+        (await manager.GetJobAsync("old", "alice")).ShouldBeNull();
     }
 }

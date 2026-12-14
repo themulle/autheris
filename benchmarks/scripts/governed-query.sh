@@ -290,7 +290,6 @@ RUN_ENV=(
   -e GQ_HMAC_KEY
   -e Gateway__RestApi__BulkStream__SigningKey
   -e Gateway__Audit__ChainAnchorPath=/app/data/audit-chain.anchor
-  -e Gateway__Tenancy__DefaultTenantId=gqbench
   -e Gateway__Governance__GrantRecords__SigningKey
   -e Gateway__SqlEndpoints__Directory=/app/data/queries
   -e Gateway__GovernanceDb__Provider=PostgreSql
@@ -300,7 +299,6 @@ RUN_ENV=(
   -e Gateway__Authentication__BasicAuth__Enabled=true
   -e Gateway__Authentication__RequireKerberosOnly=false
   -e Authentication__Realms__Realms__basic__Kind=Basic
-  -e Authentication__Realms__Realms__basic__FixedTenantId=gqbench
   -e Authentication__Realms__Realms__basic__Provisioning=None
   -e Authentication__Realms__Realms__basic__AllowedGatewayRoles__0=GovernanceAdmin
   -e Gateway__Authentication__BasicAuth__Users__0__Username=gq-admin
@@ -314,7 +312,6 @@ RUN_ENV=(
   -e Gateway__Authentication__ForwardAuth__TrustUpstreamSids=true
   -e Gateway__Authentication__ForwardAuth__AllowedRoles__0=Consumer
   -e Authentication__Realms__Realms__proxy__Kind=ForwardAuth
-  -e Authentication__Realms__Realms__proxy__FixedTenantId=gqbench
   -e Authentication__Realms__Realms__proxy__Provisioning=None
   -e Authentication__Realms__Realms__proxy__AllowedGatewayRoles__0=Consumer
   # Source, endpoint and rate-limit settings of the throwaway instance.

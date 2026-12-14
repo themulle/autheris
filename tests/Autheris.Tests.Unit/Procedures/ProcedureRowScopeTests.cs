@@ -28,8 +28,6 @@ public class ProcedureRowScopeTests
         row_scope_key: serial_number
         """;
 
-    private static readonly TenantId Tenant = new("tenant-a");
-
     // ---------- parser ----------
 
     [Fact]
@@ -74,7 +72,7 @@ public class ProcedureRowScopeTests
                 Arg.Any<IReadOnlyList<object?[]>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { RowScopeKeys.Normalize(["200"])! }));
 
-        var result = await f.Create().ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create().ExecuteAsync("get_cranes", null, User());
 
         result.RowCount.ShouldBe(1);
         await f.RowScope.Received(1).GetAllowedKeysAsync(
@@ -105,11 +103,11 @@ public class ProcedureRowScopeTests
 
         if (allowed)
         {
-            (await f.Create().ExecuteAsync("get_cranes", null, User(), Tenant)).RowCount.ShouldBe(1);
+            (await f.Create().ExecuteAsync("get_cranes", null, User())).RowCount.ShouldBe(1);
         }
         else
         {
-            await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User(), Tenant));
+            await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User()));
             await f.RowScope.DidNotReceiveWithAnyArgs().GetAllowedKeysAsync(default!, default!, default!, default!, default!, default!, default);
         }
     }
@@ -161,7 +159,7 @@ public class ProcedureRowScopeTests
 
     private static ClaimsPrincipal User() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
         new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LWE-DAVID"), DefaultTenantCaller.Claim], "test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LWE-DAVID")], "test")));
 
     private static Fixture Active(
         string header = Header,
@@ -174,7 +172,7 @@ public class ProcedureRowScopeTests
         f.Registry.MarkActive(def.Name, new ProcedureValidationResult(true, [], ["serial_number", "name"], ["md.crane"], new Dictionary<string, string>()));
 
         f.Tables.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(CraneTable());
-        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        f.Consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
 
         var columns = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase)
@@ -213,7 +211,7 @@ public class ProcedureRowScopeTests
     {
         var f = Active();
 
-        var result = await f.Create().ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create().ExecuteAsync("get_cranes", null, User());
 
         result.RowCount.ShouldBe(2);
         result.Rows.Select(r => r["serial_number"]).ShouldBe(["200", "300"]);
@@ -225,7 +223,7 @@ public class ProcedureRowScopeTests
     {
         var f = Active();
 
-        await f.Create().ExecuteAsync("get_cranes", null, User(), Tenant);
+        await f.Create().ExecuteAsync("get_cranes", null, User());
 
         await f.RowScope.Received(1).GetAllowedKeysAsync(
             Arg.Any<ProcedureDefinition>(),
@@ -233,7 +231,7 @@ public class ProcedureRowScopeTests
             Arg.Is<TableAccessDecision>(d => d.CombinedRowFilterSql!.Contains("is_delivered")),
             Arg.Is<IReadOnlyList<string>>(k => k.SequenceEqual(new[] { "serial_number" })),
             Arg.Is<IReadOnlyList<object?[]>>(c => c.Count == 4),
-            Arg.Is<ProcedureSecurityContext>(s => s.TenantId == "tenant-a" && s.UserSid == "S-1-5-21-LWE-DAVID"),
+            Arg.Is<ProcedureSecurityContext>(s => s.UserSid == "S-1-5-21-LWE-DAVID"),
             Arg.Any<CancellationToken>());
     }
 
@@ -246,7 +244,7 @@ public class ProcedureRowScopeTests
                 Arg.Any<IReadOnlyList<object?[]>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { RowScopeKeys.Normalize(["active-a", "200"])! }));
 
-        var result = await f.Create().ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create().ExecuteAsync("get_cranes", null, User());
 
         result.RowCount.ShouldBe(1);
         result.Rows[0]["name"].ShouldBe("active-a");
@@ -257,7 +255,7 @@ public class ProcedureRowScopeTests
     {
         var f = Active(Header.Replace("row_scope_key: serial_number", string.Empty));
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create().ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create().ExecuteAsync("get_cranes", null, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -266,7 +264,7 @@ public class ProcedureRowScopeTests
     {
         var f = Active();
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create(withResolver: false).ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => f.Create(withResolver: false).ExecuteAsync("get_cranes", null, User()));
         await f.Invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
     }
 
@@ -277,7 +275,7 @@ public class ProcedureRowScopeTests
     {
         var f = Active(keyAccess: access);
 
-        await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User()));
         await f.RowScope.DidNotReceiveWithAnyArgs().GetAllowedKeysAsync(default!, default!, default!, default!, default!, default!, default);
     }
 
@@ -288,7 +286,7 @@ public class ProcedureRowScopeTests
         f.Invoker.ExecuteReadAsync(Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new RawProcedureResult(["name"], [new object?[] { "x" }], false));
 
-        await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User()));
     }
 
     [Fact]
@@ -300,7 +298,7 @@ public class ProcedureRowScopeTests
                 Arg.Any<IReadOnlyList<object?[]>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlySet<string>>>(_ => throw new InvalidOperationException("db down"));
 
-        await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User(), Tenant));
+        await Should.ThrowAsync<ProcedureUnavailableException>(() => f.Create().ExecuteAsync("get_cranes", null, User()));
         f.AuditEntries.ShouldContain(a => a.EventType == "PROCEDURE_FAILED");
     }
 
@@ -309,7 +307,7 @@ public class ProcedureRowScopeTests
     {
         var f = Active(rowFilter: null!);
 
-        var result = await f.Create().ExecuteAsync("get_cranes", null, User(), Tenant);
+        var result = await f.Create().ExecuteAsync("get_cranes", null, User());
 
         result.RowCount.ShouldBe(4);
         await f.RowScope.DidNotReceiveWithAnyArgs().GetAllowedKeysAsync(default!, default!, default!, default!, default!, default!, default);

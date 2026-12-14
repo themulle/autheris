@@ -97,9 +97,9 @@ internal static class MaskGuardMutationFixtures
         var catalog = new InMemoryTableCatalog(
             new[]
             {
-                new TableCatalogEntry(Customers, unknown ? ImmutableArray<CatalogColumn>.Empty : Cols("id:int", "email:varchar(128)", "tenantid:varchar(64)", "name:varchar(64)"), null, 1),
-                new TableCatalogEntry(Accounts, unknown ? ImmutableArray<CatalogColumn>.Empty : Cols("id:int", "tenantid:varchar(64)", "name:varchar(64)"), null, 1),
-                new TableCatalogEntry(Orders, unknown ? ImmutableArray<CatalogColumn>.Empty : Cols("id:int", "tenantid:varchar(64)", "region:varchar(64)", "amount:decimal(10,2)"), null, 1)
+                new TableCatalogEntry(Customers, unknown ? ImmutableArray<CatalogColumn>.Empty : Cols("id:int", "email:varchar(128)", "tenantid:varchar(64)", "name:varchar(64)"), 1),
+                new TableCatalogEntry(Accounts, unknown ? ImmutableArray<CatalogColumn>.Empty : Cols("id:int", "tenantid:varchar(64)", "name:varchar(64)"), 1),
+                new TableCatalogEntry(Orders, unknown ? ImmutableArray<CatalogColumn>.Empty : Cols("id:int", "tenantid:varchar(64)", "region:varchar(64)", "amount:decimal(10,2)"), 1)
             },
             "dbo");
         var rowFilters = new DictPolicyProvider();
@@ -111,7 +111,6 @@ internal static class MaskGuardMutationFixtures
             catalog,
             rowFilters,
             new DictMaskProvider(),
-            new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             DialectCapabilityTable.Default.Get(dialect));
 
         return new AstSecurityVisitor(

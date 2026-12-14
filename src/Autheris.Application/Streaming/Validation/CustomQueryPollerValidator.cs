@@ -66,7 +66,6 @@ public sealed class CustomQueryPollerValidator
         sb.Append(poller.StreamName).Append('\0');
         sb.Append(poller.Table).Append('\0');
         sb.Append(poller.DataSource).Append('\0');
-        sb.Append(poller.OwnerTenantId).Append('\0');
         sb.Append(poller.QueryTemplate).Append('\0');
         if (poller.KeyColumns is not null)
         {

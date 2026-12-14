@@ -9,7 +9,6 @@ using System;
 /// </summary>
 public sealed record EuAiActArticle10Certificate(
     string CertificateId,
-    string TenantId,
     DateTimeOffset IssuedAtUtc,
     string Specification,
     AuditLineageSummary AuditLineage,

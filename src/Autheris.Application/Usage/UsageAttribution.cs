@@ -11,6 +11,9 @@ public static class UsageAttribution
 {
     public const string NoneGroupSetId = "none";
     public const string UnassignedBillingGroup = "unassigned";
+
+    /// <summary>The only supported key of <c>Gateway:UsageAccounting:BillingGroups</c>: the ordered billing group SIDs of the domain.</summary>
+    public const string BillingGroupsKey = "*";
     public const int DefaultMaxGroupsPerUser = 256;
 
     public static readonly IReadOnlyList<string> DefaultExcludedGroupSidPrefixes =
@@ -183,7 +186,6 @@ public static class UsageAttribution
     }
 
     public static string ResolveBillingGroup(
-        TenantId tenant,
         IReadOnlyCollection<Sid>? userGroupSids,
         IReadOnlyDictionary<string, List<string>>? billingGroups)
     {
@@ -192,17 +194,7 @@ public static class UsageAttribution
             return UnassignedBillingGroup;
         }
 
-        List<string>? configured = null;
-        if (billingGroups.TryGetValue(tenant.Value, out var tenantList))
-        {
-            configured = tenantList;
-        }
-        else if (billingGroups.TryGetValue("*", out var wildcardList))
-        {
-            configured = wildcardList;
-        }
-
-        if (configured == null || configured.Count == 0)
+        if (!billingGroups.TryGetValue(BillingGroupsKey, out var configured) || configured == null || configured.Count == 0)
         {
             return UnassignedBillingGroup;
         }

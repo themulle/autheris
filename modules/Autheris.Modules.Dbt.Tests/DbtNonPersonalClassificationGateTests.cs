@@ -26,7 +26,6 @@ using Xunit;
 public sealed class DbtNonPersonalClassificationGateTests
 {
     private static readonly TableIdentifier TargetTable = new("warehouse", "analytics", "orders_mart");
-    private static readonly TenantId TenantA = new("warehouse");
 
     private static GatewayOptions BuildOptions(bool activateNewTables = false)
     {
@@ -34,7 +33,6 @@ public sealed class DbtNonPersonalClassificationGateTests
         sources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
         return new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = activateNewTables },
             DataSources = sources
         };
@@ -67,12 +65,9 @@ public sealed class DbtNonPersonalClassificationGateTests
 
     private static DbtGovernanceImportCaller MakeCaller(
         string actorSid = "user:alice",
-        bool isClusterAdmin = false,
         bool isGovernanceAdmin = true) =>
         new(
             new VirtualFilterActor(new Sid(actorSid), IsSync: false, null),
-            TenantA,
-            IsClusterAdmin: isClusterAdmin,
             IsGovernanceAdmin: isGovernanceAdmin);
 
     private static string BuildFirstImportManifest(
@@ -397,7 +392,6 @@ public sealed class DbtNonPersonalClassificationGateTests
             storedMinGroupSize: null,
             storedNonPersonal: false,
             auditWriter,
-            TenantA,
             hasStanding: true,
             warnings,
             NullLogger.Instance,
@@ -445,7 +439,6 @@ public sealed class DbtNonPersonalClassificationGateTests
         var seeded = new TableMetadata
         {
             Identifier = TargetTable,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = tableId,

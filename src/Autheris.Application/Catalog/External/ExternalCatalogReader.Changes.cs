@@ -22,7 +22,6 @@ public sealed partial class ExternalCatalogReader
 
     public async Task<ExternalCatalogResult<ExternalCatalogChangesResponseDto>> GetChangesAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         long sinceSeq,
         int limit,
         string? cursor = null,
@@ -44,7 +43,7 @@ public sealed partial class ExternalCatalogReader
         var purgeGap = false;
         if (cursor is not null)
         {
-            if (!CatalogChangesCursor.TryUnseal(_cursorKey, tenantId.Value, callerScope, cursor, now, out var sealedSince, out var sealedPosition, out var sealedBest, out var sealedGap))
+            if (!CatalogChangesCursor.TryUnseal(_cursorKey, callerScope, cursor, now, out var sealedSince, out var sealedPosition, out var sealedBest, out var sealedGap))
             {
                 return ExternalCatalogResult.Fail<ExternalCatalogChangesResponseDto>(400, "INVALID_CURSOR", InvalidCursorMessage);
             }
@@ -65,8 +64,8 @@ public sealed partial class ExternalCatalogReader
         //
         // Expiry is decided from the window rows themselves (a purge gap before the first row, see CatalogChangesFeedResult), never from a
         // separate MIN(seq) read, so it cannot race the retention purge. It is reported only together with a change the caller may see: a
-        // purge gap followed by hidden changes alone is not answered with 410 (that would let a free sinceSeq probe the tenant's retained floor,
-        // which in a quiet tenant is its head, or tell a caller that something it cannot see changed). Without a visible change the page is
+        // purge gap followed by hidden changes alone is not answered with 410 (that would let a free sinceSeq probe the retained floor,
+        // which in a quiet catalog is its head, or tell a caller that something it cannot see changed). Without a visible change the page is
         // otherwise answered exactly like a page without a gap; a cursor carries the gap sealed, so the 410 still arrives with the first visible
         // change after it and no visible change is ever skipped silently.
         var items = new List<ExternalCatalogChangeDto>(clampedLimit);
@@ -74,7 +73,7 @@ public sealed partial class ExternalCatalogReader
         var lastWindowFull = false;
         for (var window = 0; window < MaxChangeWindowsPerPage && items.Count < clampedLimit; window++)
         {
-            var feed = await _changeStore.ReadCatalogChangesAsync(tenantId, scanned, clampedLimit, ct).ConfigureAwait(false);
+            var feed = await _changeStore.ReadCatalogChangesAsync(scanned, clampedLimit, ct).ConfigureAwait(false);
             purgeGap |= feed.CursorExpired;
             lastWindowFull = false;
             if (feed.Changes.Count == 0)
@@ -82,7 +81,7 @@ public sealed partial class ExternalCatalogReader
                 break;
             }
 
-            items.AddRange(await FilterVisibleChangesAsync(user, tenantId, feed.Changes, ct).ConfigureAwait(false));
+            items.AddRange(await FilterVisibleChangesAsync(user, feed.Changes, ct).ConfigureAwait(false));
             var lastSeq = feed.Changes[^1].Seq;
             if (feed.Changes.Count < clampedLimit || lastSeq <= scanned)
             {
@@ -109,7 +108,7 @@ public sealed partial class ExternalCatalogReader
         var nextSinceSeq = Math.Max(Math.Max(best, sinceSeq), items.Count == 0 ? 0L : items.Max(static c => c.Seq));
         if (items.Count < clampedLimit && lastWindowFull && scanned > readFrom)
         {
-            nextCursor = CatalogChangesCursor.Seal(_cursorKey, tenantId.Value, callerScope, sinceSeq, scanned, nextSinceSeq, now, purgeGap);
+            nextCursor = CatalogChangesCursor.Seal(_cursorKey, callerScope, sinceSeq, scanned, nextSinceSeq, now, purgeGap);
         }
 
         return ExternalCatalogResult.Ok(new ExternalCatalogChangesResponseDto(items, nextSinceSeq, nextCursor));
@@ -117,7 +116,6 @@ public sealed partial class ExternalCatalogReader
 
     private async Task<List<ExternalCatalogChangeDto>> FilterVisibleChangesAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyList<CatalogChangeRecord> changes,
         CancellationToken ct)
     {
@@ -132,15 +130,15 @@ public sealed partial class ExternalCatalogReader
             }
         }
 
-        var inScopeTables = await FilterInScopeTablesAsync(referencedTables, tenantId, ct).ConfigureAwait(false);
+        var inScopeTables = await FilterInScopeTablesAsync(referencedTables, ct).ConfigureAwait(false);
         if (_containerVisibility is not null)
         {
-            var protectionsByTable = await ResolveProtectionsAsync(tenantId, inScopeTables, ct).ConfigureAwait(false);
-            inScopeTables = await FilterContainerVisibleTablesAsync(user, tenantId, inScopeTables, protectionsByTable, ct).ConfigureAwait(false);
+            var protectionsByTable = await ResolveProtectionsAsync(inScopeTables, ct).ConfigureAwait(false);
+            inScopeTables = await FilterContainerVisibleTablesAsync(user, inScopeTables, protectionsByTable, ct).ConfigureAwait(false);
         }
 
         var visibleActiveIds = inScopeTables.Select(static t => t.Identifier).ToHashSet();
-        var visibility = await ResolveCallerVisibilityAsync(user, tenantId, inScopeTables, ct).ConfigureAwait(false);
+        var visibility = await ResolveCallerVisibilityAsync(user, inScopeTables, ct).ConfigureAwait(false);
         ContainerVisibilitySnapshot? removalSnapshot = null;
 
         var items = new List<ExternalCatalogChangeDto>(changes.Count);
@@ -168,12 +166,12 @@ public sealed partial class ExternalCatalogReader
                 var inactive = await _metadataRepository.GetTableMetadataAsync(removedId, ct).ConfigureAwait(false);
                 if (inactive is not null)
                 {
-                    if (!await IsTableInTenantScopeAsync(inactive, tenantId, ct).ConfigureAwait(false))
+                    if (!await IsTableInTenantScopeAsync(inactive, ct).ConfigureAwait(false))
                     {
                         continue;
                     }
 
-                    var inactiveVis = await ResolveCallerVisibilityAsync(user, tenantId, [inactive], ct).ConfigureAwait(false);
+                    var inactiveVis = await ResolveCallerVisibilityAsync(user, [inactive], ct).ConfigureAwait(false);
                     if (!CanViewHiddenTable(inactive, inactiveVis))
                     {
                         continue;
@@ -188,13 +186,13 @@ public sealed partial class ExternalCatalogReader
                     continue;
                 }
 
-                removalSnapshot ??= await _containerVisibility.GetAsync(tenantId, user, ct).ConfigureAwait(false);
+                removalSnapshot ??= await _containerVisibility.GetAsync(user, ct).ConfigureAwait(false);
                 if (!removalSnapshot.IsAvailable)
                 {
                     continue;
                 }
 
-                var removedProt = await _protectionProvider.GetAsync(tenantId, removedTableId, ct).ConfigureAwait(false);
+                var removedProt = await _protectionProvider.GetAsync(removedTableId, ct).ConfigureAwait(false);
                 if (!IsTableVisibleInContainer(removalSnapshot, removedTableId, removedProt))
                 {
                     continue;

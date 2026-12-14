@@ -46,7 +46,7 @@ public sealed class PolicyEpochDatabaseReconciliationTests
     private static PolicyEpochDatabaseReconciler Reconciler(
         EpochValidationService replica, FakeEpochStore store, TimeProvider time, int reconcileSeconds = 10, AccessProfileCache? profiles = null) =>
         new(replica, () => store, Microsoft.Extensions.Options.Options.Create(Config(reconcileSeconds)), time,
-            invalidateTenant: profiles is null ? null : profiles.InvalidateTenant, invalidateAllTenants: profiles is null ? null : profiles.InvalidateAll);
+            invalidateAccessProfiles: profiles is null ? null : profiles.InvalidateAll);
 
     [Fact]
     public async Task Revocation_is_observed_by_other_replica_when_redis_bump_is_lost()
@@ -173,13 +173,11 @@ public sealed class PolicyEpochDatabaseReconciliationTests
     [Fact]
     public async Task AccessProfile_change_is_observed_by_other_replica_when_redis_bump_is_lost()
     {
-        var tenant = new TenantId("tenant-ap");
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-13T10:00:00Z", CultureInfo.InvariantCulture));
         var repository = new InMemoryAccessProfileRepository();
         await repository.UpsertProfileAsync(new AccessProfile
         {
             ProfileId = "analysts",
-            TenantId = tenant,
             Name = "Analysts",
             TargetTables = ["corp.public.orders"],
             Assignments = Autheris.Tests.TestAssign.Users("alice"),
@@ -190,34 +188,32 @@ public sealed class PolicyEpochDatabaseReconciliationTests
         using var reader = new AccessProfileCache(
             repository, new InMemoryClusterStateProvider(time), memory, Microsoft.Extensions.Options.Options.Create(Config()), timeProvider: time);
         var store = new FakeEpochStore();
-        store.CommitTenant(tenant.Value, 4);
+        store.CommitDomain(4);
         var reconciler = Reconciler(Replica(new FakeRedis(), time), store, time, profiles: reader);
         (await reconciler.ReconcileOnceAsync(CancellationToken.None)).ShouldBeTrue();
 
-        (await reader.GetProfilesAsync(tenant, "alice")).ShouldHaveSingleItem();
+        (await reader.GetProfilesAsync("alice")).ShouldHaveSingleItem();
 
-        // Another replica removes the assignment and bumps the tenant governance epoch in the same transaction, then dies before its
+        // Another replica removes the assignment and bumps the domain governance epoch in the same transaction, then dies before its
         // post-commit invalidation (no cluster epoch bump, no announcement).
-        await repository.RemoveAssignmentAsync(tenant, "analysts", AccessProfileSubjectType.User, "alice");
-        store.CommitTenant(tenant.Value, 5);
+        await repository.RemoveAssignmentAsync("analysts", AccessProfileSubjectType.User, "alice");
+        store.CommitDomain(5);
         time.Advance(TimeSpan.FromSeconds(6));
-        (await reader.GetProfilesAsync(tenant, "alice")).ShouldHaveSingleItem("without the database read the stale profile is still served");
+        (await reader.GetProfilesAsync("alice")).ShouldHaveSingleItem("without the database read the stale profile is still served");
 
         time.Advance(reconciler.Interval);
         (await reconciler.ReconcileOnceAsync(CancellationToken.None)).ShouldBeTrue();
-        (await reader.GetProfilesAsync(tenant, "alice")).ShouldBeEmpty();
+        (await reader.GetProfilesAsync("alice")).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task AccessProfile_owner_grant_change_is_observed_by_other_replica_when_redis_bump_is_lost()
     {
-        var tenant = new TenantId("tenant-og");
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-13T10:00:00Z", CultureInfo.InvariantCulture));
         var repository = new InMemoryAccessProfileRepository();
         await repository.UpsertProfileAsync(new AccessProfile
         {
             ProfileId = "owners",
-            TenantId = tenant,
             Name = "Owners",
             TargetTables = ["corp.public.orders"],
             Assignments = Autheris.Tests.TestAssign.Users("bob"),
@@ -231,43 +227,43 @@ public sealed class PolicyEpochDatabaseReconciliationTests
         var replica = Replica(redis, time);
         var store = new FakeEpochStore();
         store.Commit("t-1", Orders, 2);
-        store.CommitTenant(tenant.Value, 7);
+        store.CommitDomain(7);
         var reconciler = Reconciler(replica, store, time, profiles: profiles);
         (await reconciler.ReconcileOnceAsync(CancellationToken.None)).ShouldBeTrue();
 
         var cached = await replica.GetCurrentEpochAsync(Orders);
-        (await profiles.GetProfilesAsync(tenant, "bob")).ShouldHaveSingleItem();
+        (await profiles.GetProfilesAsync("bob")).ShouldHaveSingleItem();
         var generation = replica.InvalidationGeneration;
 
-        // An owner grant revocation commits the table epoch and the tenant governance epoch in one transaction; the writer dies before
+        // An owner grant revocation commits the table epoch and the domain governance epoch in one transaction; the writer dies before
         // its post-commit invalidation.
-        await repository.RemoveAssignmentAsync(tenant, "owners", AccessProfileSubjectType.User, "bob");
+        await repository.RemoveAssignmentAsync("owners", AccessProfileSubjectType.User, "bob");
         store.Commit("t-1", Orders, 3);
-        store.CommitTenant(tenant.Value, 8);
+        store.CommitDomain(8);
         time.Advance(reconciler.Interval);
         (await reconciler.ReconcileOnceAsync(CancellationToken.None)).ShouldBeTrue();
 
         (await replica.IsEpochValidAsync(Orders, cached)).ShouldBeFalse();
-        (await profiles.GetProfilesAsync(tenant, "bob")).ShouldBeEmpty();
+        (await profiles.GetProfilesAsync("bob")).ShouldBeEmpty();
         generation.ShouldNotBeNull();
         var invalidated = replica.GetInvalidatedSince(generation.Value);
-        (invalidated is null || invalidated.Contains(PolicyInvalidationLog.AllTables)).ShouldBeTrue("a tenant-wide change invalidates every table in the log");
+        (invalidated is null || invalidated.Contains(PolicyInvalidationLog.AllTables)).ShouldBeTrue("a domain-wide change invalidates every table in the log");
     }
 
     [Theory]
-    [InlineData(false, "ON CONFLICT (tenant_id)")]
+    [InlineData(false, "ON CONFLICT (id)")]
     [InlineData(true, "MERGE GOVERNANCE_EPOCHS")]
     public async Task Owner_grant_epoch_bump_runs_inside_the_write_transaction(bool sqlServer, string expected)
     {
         using var conn = new Autheris.Tests.Unit.Sql.Policy.RecordingDbConnection();
         using var tx = conn.BeginTransaction();
 
-        await PolicyEpochStore.BumpTenantEpochAfterAsync(Task.CompletedTask, tx, sqlServer, "tenant-a", CancellationToken.None);
+        await PolicyEpochStore.BumpDomainEpochAfterAsync(Task.CompletedTask, tx, sqlServer, CancellationToken.None);
 
         var command = conn.Commands.ShouldHaveSingleItem();
         command.InTransaction.ShouldBeTrue();
         command.Text.ShouldContain(expected);
-        command.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value, "tenant-a"));
+        command.Parameters.ShouldContain(p => p.Name == "@updatedAt");
     }
 
     [Fact]
@@ -289,7 +285,7 @@ public sealed class PolicyEpochDatabaseReconciliationTests
     private sealed class FakeEpochStore : IPolicyEpochChangeReader
     {
         private readonly ConcurrentDictionary<string, PolicyEpochStamp> _rows = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, TenantEpochStamp> _tenants = new(StringComparer.Ordinal);
+        private long? _domainEpoch;
 
         public bool Fail { get; set; }
 
@@ -297,7 +293,7 @@ public sealed class PolicyEpochDatabaseReconciliationTests
 
         public void Commit(string tableId, TableIdentifier table, long epoch) => _rows[tableId] = new PolicyEpochStamp(tableId, table, epoch);
 
-        public void CommitTenant(string tenantId, long epoch) => _tenants[tenantId] = new TenantEpochStamp(tenantId, epoch);
+        public void CommitDomain(long epoch) => _domainEpoch = epoch;
 
         public Task<PolicyEpochChanges> GetChangesSinceAsync(DateTimeOffset since, CancellationToken ct = default)
         {
@@ -307,7 +303,7 @@ public sealed class PolicyEpochDatabaseReconciliationTests
                 return Task.FromException<PolicyEpochChanges>(new TimeoutException("governance database unavailable"));
             }
 
-            return Task.FromResult(new PolicyEpochChanges([.. _rows.Values], [.. _tenants.Values]));
+            return Task.FromResult(new PolicyEpochChanges([.. _rows.Values], _domainEpoch));
         }
     }
 

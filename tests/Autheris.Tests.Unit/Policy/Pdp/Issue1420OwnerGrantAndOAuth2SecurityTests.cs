@@ -57,7 +57,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid OwnerUserSid = new("S-1-5-21-1001-2002-3003-20");
     private static readonly Sid OtherUserSid = new("S-1-5-21-1001-2002-3003-30");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-2002-3003-512");
@@ -77,7 +76,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
             Id = Guid.NewGuid(),
             TableId = tableId,
             TableIdentifier = table.Identifier,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GrantSource = ConsentGrantSource.Owner,
             GrantKind = PermissionGrantKind.Data,
@@ -93,7 +91,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
             Id = Guid.NewGuid(),
             TableId = tableId,
             TableIdentifier = table.Identifier,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GrantSource = ConsentGrantSource.ConsentRequest,
             GrantKind = PermissionGrantKind.Data,
@@ -154,11 +151,10 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
     {
         var clock = new FakeTimeProvider(T0);
         var products = new InMemoryDataProductRepository();
-        var productObj = ProductSource.ObjectOf(TenantA, "sales", "customers_view");
+        var productObj = ProductSource.ObjectOf("sales", "customers_view");
 
         var product = new DataProduct(
             Id: Guid.NewGuid(),
-            Tenant: TenantA,
             Schema: "sales",
             Name: "customers_view",
             Kind: DataProductKind.View,
@@ -188,7 +184,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
         var productMeta = new TableMetadata
         {
             Identifier = productObj,
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -210,7 +205,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
                 Id = Guid.NewGuid(),
                 TableId = productMeta.Table.Id,
                 TableIdentifier = productObj,
-                TenantId = TenantA,
                 Effect = ConsentEffect.Allow,
                 GrantSource = ConsentGrantSource.Owner,
                 GrantKind = PermissionGrantKind.Data,
@@ -224,7 +218,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
                 Id = Guid.NewGuid(),
                 TableId = productMeta.Table.Id,
                 TableIdentifier = productObj,
-                TenantId = TenantA,
                 Effect = ConsentEffect.Allow,
                 GrantSource = ConsentGrantSource.ConsentRequest,
                 GrantKind = PermissionGrantKind.Data,
@@ -280,14 +273,14 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
         var descriptor = CreateOAuth2Descriptor("datasource:ext:tenant-a:orders:oauth2");
 
         await Should.ThrowAsync<HttpOAuth2TokenException>(() =>
-            failingProvider.GetAccessTokenAsync(descriptor, "tenant-a", forceRefresh: false, requiredDomain: "ext"));
+            failingProvider.GetAccessTokenAsync(descriptor, forceRefresh: false, requiredDomain: "ext"));
         failCalls.ShouldBe(1);
 
         // Even with forceRefresh=true, immediate calls are rejected by backoff without calling the IdP or extending the backoff delay.
         for (var i = 0; i < 10; i++)
         {
             var backoffEx = await Should.ThrowAsync<HttpOAuth2TokenException>(() =>
-                failingProvider.GetAccessTokenAsync(descriptor, "tenant-a", forceRefresh: true, requiredDomain: "ext"));
+                failingProvider.GetAccessTokenAsync(descriptor, forceRefresh: true, requiredDomain: "ext"));
             backoffEx.Message.ShouldContain("backoff");
         }
         failCalls.ShouldBe(1);
@@ -295,7 +288,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
         // Advance past the initial 1s backoff (proving those 10 rejected forceRefresh calls did not escalate ConsecutiveFailures to 10 -> 30s).
         clock.Advance(TimeSpan.FromSeconds(2));
         await Should.ThrowAsync<HttpOAuth2TokenException>(() =>
-            failingProvider.GetAccessTokenAsync(descriptor, "tenant-a", forceRefresh: true, requiredDomain: "ext"));
+            failingProvider.GetAccessTokenAsync(descriptor, forceRefresh: true, requiredDomain: "ext"));
         failCalls.ShouldBe(2);
 
         // Cooldown scenario: upstream API always returns 401 while IdP returns 200.
@@ -388,7 +381,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
         var oauthDesc = CreateOAuth2Descriptor("datasource:otherdomain:tenant-a:secret");
         await Should.ThrowAsync<SecurityException>(() =>
-            provider.GetAccessTokenAsync(oauthDesc, "tenant-a", forceRefresh: false, requiredDomain: "crm"));
+            provider.GetAccessTokenAsync(oauthDesc, forceRefresh: false, requiredDomain: "crm"));
 
         var executor = new DeclarativeHttpDataSourceExecutor(
             factory,
@@ -440,16 +433,16 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
         using var provider = CreateOAuthProvider(handler, secrets, clock);
         var descriptor = CreateOAuth2Descriptor("datasource:ext:s1");
 
-        var first = await provider.GetAccessTokenAsync(descriptor, "tenant-a", forceRefresh: false, requiredDomain: "ext");
+        var first = await provider.GetAccessTokenAsync(descriptor, forceRefresh: false, requiredDomain: "ext");
         first.ShouldBe("tok-1");
 
         // Still cached at +23h (< 24h - skew).
         clock.Advance(TimeSpan.FromHours(23));
-        (await provider.GetAccessTokenAsync(descriptor, "tenant-a", forceRefresh: false, requiredDomain: "ext")).ShouldBe("tok-1");
+        (await provider.GetAccessTokenAsync(descriptor, forceRefresh: false, requiredDomain: "ext")).ShouldBe("tok-1");
 
         // Expired after 24h despite int.MaxValue expires_in (~68 years unclamped).
         clock.Advance(TimeSpan.FromHours(1).Add(TimeSpan.FromSeconds(1)));
-        (await provider.GetAccessTokenAsync(descriptor, "tenant-a", forceRefresh: false, requiredDomain: "ext")).ShouldBe("tok-2");
+        (await provider.GetAccessTokenAsync(descriptor, forceRefresh: false, requiredDomain: "ext")).ShouldBe("tok-2");
 
         // Concurrently exercise >1,100 distinct keys to verify bounded _backoffs & race-free KeyLock release without crashes.
         var parallelTasks = Enumerable.Range(0, 1_100).Select(async i =>
@@ -465,7 +458,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
                 OAuth2 = new HttpOAuth2Config("https://idp.partner.example/oauth2/fail", "gw", null, HttpOAuth2ClientAuthMethod.ClientSecretBasic)
             };
             await Should.ThrowAsync<HttpOAuth2TokenException>(() =>
-                provider.GetAccessTokenAsync(d, "tenant-a", forceRefresh: false, requiredDomain: "ext"));
+                provider.GetAccessTokenAsync(d, forceRefresh: false, requiredDomain: "ext"));
         });
         await Task.WhenAll(parallelTasks);
     }
@@ -522,9 +515,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim("sid", "S-1-5-21-1000"),
-            new Claim("tid", TenantA.Value)
-        ], "TestAuth"));
+            new Claim("sid", "S-1-5-21-1000")        ], "TestAuth"));
         return new DataSourceExecutionContext(
             domain,
             metadata,
@@ -534,8 +525,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
             ["id"],
             null,
             0,
-            100,
-            TenantA);
+            100);
     }
 
     private static TableMetadata CreateSecretCustomersTable(Guid tableId)
@@ -550,7 +540,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("crm", "public", "customers"),
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = cols,
             ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
@@ -563,14 +552,14 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
     private static SecurityPrincipalContext BuildSecurityContext(Sid sid, IEnumerable<Sid> groups)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid.Value) };
         foreach (var g in groups)
         {
             claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g.Value));
         }
 
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
-        return SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA) with
+        return SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groups.ToHashSet(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
@@ -579,7 +568,7 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
 
     private static TableAccessQuery CreateAccessQuery(Sid userSid, IEnumerable<Sid> groups, TableMetadata meta, EffectiveProtection protection)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, userSid.Value), new("tenant_id", TenantA.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, userSid.Value) };
         foreach (var g in groups)
         {
             claims.Add(IdentityClaimIssuers.CreateGroupSidClaim(g.Value));
@@ -588,7 +577,6 @@ public sealed class Issue1420OwnerGrantAndOAuth2SecurityTests
         var principal = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
         return new TableAccessQuery(
             userSid,
-            TenantA,
             groups.ToHashSet(),
             new HashSet<string>(),
             meta,

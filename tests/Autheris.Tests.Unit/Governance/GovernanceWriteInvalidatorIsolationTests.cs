@@ -20,7 +20,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernanceWriteInvalidatorIsolationTests
 {
-    private static readonly TenantId Tenant = new("acme");
     private static readonly TableIdentifier[] Tables =
     [
         new("lake", "sales", "orders"),
@@ -30,7 +29,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task FirstTableBumpFails_RemainingTablesBumped_AndTenantBroadcastReached()
+    public async Task FirstTableBumpFails_RemainingTablesBumped_AndBroadcastReached()
     {
         var epochs = new ScriptedEpochService(failOn: Tables[0]);
         var notifier = new RecordingNotifier();
@@ -39,13 +38,13 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var invalidator = new GovernanceWriteInvalidator(epochs, notifier, () => [target], bus);
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(
-            () => invalidator.InvalidateTablesAsync(Tenant, Tables, new CatalogVersion(3, 4)));
+            () => invalidator.InvalidateTablesAsync(Tables, new CatalogVersion(3, 4)));
 
         ex.Message.ShouldContain("orders");
         epochs.Bumped.ShouldBe([Tables[1], Tables[2]]);
         bus.Channels.ShouldContain(ICatalogVersionProvider.CatalogChangedEventChannel);
-        notifier.Events.Single().TenantId.ShouldBe(Tenant.Value);
-        target.Tenants.ShouldBe([Tenant.Value]);
+        notifier.Events.ShouldHaveSingleItem();
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -56,7 +55,7 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var notifier = new RecordingNotifier();
         var invalidator = new GovernanceWriteInvalidator(epochs, notifier);
 
-        var ex = await Should.ThrowAsync<AggregateException>(() => invalidator.InvalidateTablesAsync(Tenant, Tables));
+        var ex = await Should.ThrowAsync<AggregateException>(() => invalidator.InvalidateTablesAsync(Tables));
 
         ex.InnerExceptions.Count.ShouldBe(2);
         epochs.Bumped.ShouldBe([Tables[1]]);
@@ -74,10 +73,10 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var target = new RecordingTarget();
         var invalidator = new GovernanceWriteInvalidator(epochs, notifier, () => [target]);
 
-        await Should.ThrowAsync<OperationCanceledException>(() => invalidator.InvalidateTablesAsync(Tenant, Tables, ct: cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => invalidator.InvalidateTablesAsync(Tables, ct: cts.Token));
 
-        notifier.Events.Single().TenantId.ShouldBe(Tenant.Value);
-        target.Tenants.ShouldBe([Tenant.Value]);
+        notifier.Events.ShouldHaveSingleItem();
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -92,10 +91,10 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var invalidator = new GovernanceWriteInvalidator(changeNotifier: notifier, cacheInvalidators: () => [target], eventBus: bus);
 
         await Should.ThrowAsync<OperationCanceledException>(
-            () => invalidator.InvalidateWideAsync(Tenant, invalidateAccessProfiles: true, ct: cts.Token));
+            () => invalidator.InvalidateWideAsync(invalidateAccessProfiles: true, ct: cts.Token));
 
-        notifier.Events.Single().TenantId.ShouldBe(Tenant.Value);
-        target.Tenants.ShouldBe([Tenant.Value]);
+        notifier.Events.ShouldHaveSingleItem();
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -105,9 +104,9 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var target = new RecordingTarget();
         var invalidator = new GovernanceWriteInvalidator(changeNotifier: new RecordingNotifier { Fail = true }, cacheInvalidators: () => [target]);
 
-        await Should.ThrowAsync<InvalidOperationException>(() => invalidator.InvalidateWideAsync(Tenant));
+        await Should.ThrowAsync<InvalidOperationException>(() => invalidator.InvalidateWideAsync());
 
-        target.Tenants.ShouldBe([Tenant.Value]);
+        target.Invalidations.ShouldBe(["*"]);
     }
 
     [Fact]
@@ -117,10 +116,10 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
         var notifier = new RecordingNotifier();
         var invalidator = new GovernanceWriteInvalidator(epochs, notifier);
 
-        await invalidator.InvalidateTablesAsync(null, Tables);
+        await invalidator.InvalidateTablesAsync(Tables);
 
         epochs.Bumped.ShouldBe(Tables);
-        notifier.Events.Single().IsFullInvalidation.ShouldBeTrue();
+        notifier.Events.Single().IsFullInvalidation.ShouldBeFalse();
     }
 
     private sealed class ScriptedEpochService(params TableIdentifier[] failOn) : IEpochValidationService
@@ -168,11 +167,9 @@ public sealed class GovernanceWriteInvalidatorIsolationTests
 
     private sealed class RecordingTarget : IGovernanceCacheInvalidator
     {
-        public List<string> Tenants { get; } = [];
+        public List<string> Invalidations { get; } = [];
 
-        public void InvalidateTenant(string tenantId) => Tenants.Add(tenantId);
-
-        public void InvalidateAll() => Tenants.Add("*");
+        public void InvalidateAll() => Invalidations.Add("*");
     }
 
     private sealed class RecordingEventBus : IEventBus

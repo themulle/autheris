@@ -16,34 +16,33 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class GovernanceClassificationEndpointsReviewerTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid OwnerSid = new("S-1-5-21-1001-30");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-512");
     private static readonly TableIdentifier CustomersTable = new("crm", "public", "customers");
 
     private sealed class StubDomainRepo(Guid domainId) : IGovernanceDomainRepository
     {
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GovernanceDomain>>([]);
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid id, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult<GovernanceDomain?>(id == domainId
-                ? new GovernanceDomain(domainId, TenantA, "Sales", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
+                ? new GovernanceDomain(domainId, "Sales", null, null, OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
                 : null);
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid id, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid id, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid id, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid id, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(new ContainerDefaults(
                 new ContainerRef(ContainerKind.Domain, domainId),
                 OwnerGroupSid,
@@ -61,7 +60,6 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
         var tables = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = CustomersTable,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "customers", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email", DataType = "varchar" }]
         });
@@ -78,7 +76,6 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, OwnerSid.Value),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "Consumer")
         ], "Bearer"));
 
@@ -96,11 +93,9 @@ public sealed class GovernanceClassificationEndpointsReviewerTests
         withPreResolved.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = OwnerSid,
-            ResolvedTenant = TenantA,
             GroupSids = new HashSet<Sid> { OwnerGroupSid },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string> { "Consumer" },
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string> { "Consumer" },
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Principal = principal

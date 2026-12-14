@@ -67,7 +67,7 @@ public interface IGrantExpiryStore
         CancellationToken ct = default);
 
     /// <summary>
-    /// Undecided requests of all tenants submitted at or before <paramref name="requestedAtOrBefore"/>, one keyset page ordered by
+    /// Undecided requests submitted at or before <paramref name="requestedAtOrBefore"/>, one keyset page ordered by
     /// submission time and id (oldest first), starting after <paramref name="after"/> and holding at most <paramref name="limit"/> rows.
     /// </summary>
     Task<IReadOnlyList<ConsentRequest>> GetOpenPendingRequestsAsync(

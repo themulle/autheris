@@ -265,7 +265,7 @@ public sealed class DbtModuleContractTests
             services.AddSingleton(NSubstitute.Substitute.For<IDbtTestTargetMap>());
             services.AddSingleton(NSubstitute.Substitute.For<IDbtSemanticManifestIngestionService>());
             services.AddSingleton(NSubstitute.Substitute.For<ISemanticCatalogService>());
-            services.AddSingleton(SemanticTenancy.FromOptions(null));
+            services.AddSingleton(SemanticCatalogScope.Instance);
             _provider = services.BuildServiceProvider();
             ServiceProvider = _provider;
         }

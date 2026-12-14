@@ -30,11 +30,10 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpSemanticResourcePaginationTests
 {
-    private const string Tenant = "tenant-a";
     private const string UserSid = "S-1-5-21-MCP-PAGER";
 
     private static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSid), new Claim("tenant_id", Tenant)], "MCP"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, UserSid)], "MCP"));
 
     private static TableMetadata MakeTable(string domain, string schema, string name, int documentedColumns)
     {
@@ -54,7 +53,6 @@ public sealed class McpSemanticResourcePaginationTests
     {
         TableIdentifier = id,
         Effect = ConsentEffect.Allow,
-        TenantId = new TenantId(Tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(UserSid),
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -322,10 +320,10 @@ public sealed class McpSemanticResourcePaginationTests
         private readonly List<Consent> _consents = [.. initial];
         public void Add(Consent consent) => _consents.Add(consent);
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(_consents.Where(c => c.TableIdentifier == table).ToList());
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(_consents.ToList());
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();

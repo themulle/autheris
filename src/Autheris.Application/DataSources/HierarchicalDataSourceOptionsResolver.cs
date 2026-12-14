@@ -323,18 +323,6 @@ public sealed class HierarchicalDataSourceOptionsResolver : IDataSourceOptionsRe
                 AddName(mapped, names);
             }
         }
-
-        if (webSql.TenantDataSourceAllowlist != null)
-        {
-            foreach (var list in webSql.TenantDataSourceAllowlist.Values)
-            {
-                if (list == null) continue;
-                foreach (var name in list)
-                {
-                    AddName(name, names);
-                }
-            }
-        }
     }
 
     private static void AddName(string? name, HashSet<string> names)

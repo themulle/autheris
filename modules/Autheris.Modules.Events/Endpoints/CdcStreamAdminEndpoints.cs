@@ -30,40 +30,33 @@ public static class CdcStreamAdminEndpoints
     {
         app.MapGet("/streams", (HttpContext context, CdcStreamAdminService service, CancellationToken ct) => ListAsync(context, service, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/streams/{id}/resync", (
                 string id, bool? discardUnreadable, string? confirmStreamId, HttpContext context, CdcStreamAdminService service, IAuditWriter audit, CancellationToken ct)
             => ResyncAsync(id, discardUnreadable ?? false, confirmStreamId, context, service, audit, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamResync);
 
         app.MapPost("/streams/{id}/rotate-image-key", (
                 string id, HttpContext context, CdcStreamAdminService service, IAuditWriter audit, CancellationToken ct)
             => RotateImageKeyAsync(id, context, service, audit, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamKeyRotated);
 
         app.MapPost("/streams/{id}/reset-watermark", (
                 string id, ResetWatermarkRequest request, HttpContext context, CdcStreamAdminService service, IAuditWriter audit, CancellationToken ct)
             => ResetWatermarkAsync(id, request, context, service, audit, ct))
             .RequireAuthorization(GovernanceAdminPolicy)
-            .WithModuleClusterWideScope(StreamsAreGlobal)
             .WithModuleAudit(AuditLevel.Full, AuditEventTypes.CdcStreamWatermarkReset);
     }
-
-    /// <summary>The governed CDC streams belong to no tenant, so a ClusterAdmin administers them without selecting one.</summary>
-    internal const string StreamsAreGlobal = "The governed CDC streams are global and belong to no tenant.";
 
     /// <summary>Name of the host policy that admits global governance administrators (equal to the host policy constant).</summary>
     internal const string GovernanceAdminPolicy = "GovernanceAdmin";
 
     private static bool IsAuthorizedAdmin(HttpContext context)
     {
-        return ClusterAdminPolicy.IsCanonicalClusterAdmin(context.User);
+        return GatewayAdminPolicy.IsGatewayAdmin(context.User);
     }
 
     internal static async Task<IResult> ListAsync(HttpContext context, CdcStreamAdminService service, CancellationToken ct)
@@ -186,19 +179,8 @@ public static class CdcStreamAdminEndpoints
 
     private static async Task RecordAsync(HttpContext context, IAuditWriter audit, string eventType, object details)
     {
-        TenantId tenant;
-        try
-        {
-            tenant = EventsProblems.RequestContext(context).GetRequestTenant(context);
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            tenant = TenantId.Platform; // audit-only record of a caller without a tenant (DT-A-6)
-        }
-
         await audit.RecordAsync(new AuditLogEntry
         {
-            TenantId = tenant,
             EventType = eventType,
             ActorSid = context.User.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = string.Empty,

@@ -70,9 +70,9 @@ public sealed class AccessPlanStoreTests
         var nodeA = Node(new ClusterAccessPlanStore(state));
         var nodeB = Node(new ClusterAccessPlanStore(state));
 
-        var plan = await nodeA.PlanAccessAsync(Request(), Admin, "tenant-a");
+        var plan = await nodeA.PlanAccessAsync(Request(), Admin);
         var token = await ConfirmAsync(nodeB, plan.PlanId);
-        var result = await nodeB.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin, "tenant-a");
+        var result = await nodeB.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin);
 
         result.Success.ShouldBeTrue();
         (await nodeA.GetPlanAsync(plan.PlanId)).ShouldNotBeNull();
@@ -85,12 +85,12 @@ public sealed class AccessPlanStoreTests
         var nodeA = Node(new ClusterAccessPlanStore(state));
         var nodeB = Node(new ClusterAccessPlanStore(state));
 
-        var plan = await nodeA.PlanAccessAsync(Request(), Admin, "tenant-a");
+        var plan = await nodeA.PlanAccessAsync(Request(), Admin);
         var token = await ConfirmAsync(nodeA, plan.PlanId);
-        await nodeA.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin, "tenant-a");
+        await nodeA.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin);
 
         await Should.ThrowAsync<SecurityException>(() =>
-            nodeB.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin, "tenant-a"));
+            nodeB.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin));
     }
 
     [Fact]
@@ -117,11 +117,11 @@ public sealed class AccessPlanStoreTests
         var nodeA = Node(new ClusterAccessPlanStore(state));
         var nodeB = Node(new ClusterAccessPlanStore(state), otherProvider);
 
-        var plan = await nodeA.PlanAccessAsync(Request(), Admin, "tenant-a");
+        var plan = await nodeA.PlanAccessAsync(Request(), Admin);
         var token = await ConfirmAsync(nodeA, plan.PlanId);
 
         await Should.ThrowAsync<SecurityException>(() =>
-            nodeB.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin, "tenant-a"));
+            nodeB.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), Admin));
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class AccessPlanStoreTests
     public async Task Apply_WhenStateUnavailable_Throws()
     {
         var state = new InMemoryClusterStateProvider();
-        var plan = await Node(new ClusterAccessPlanStore(state)).PlanAccessAsync(Request(), Admin, "tenant-a");
+        var plan = await Node(new ClusterAccessPlanStore(state)).PlanAccessAsync(Request(), Admin);
 
         var broken = Substitute.For<IDistributedClusterStateProvider>();
         broken.GetAsync<StoredAccessPlan>(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -178,7 +178,7 @@ public sealed class AccessPlanStoreTests
         var node = Node(new ClusterAccessPlanStore(broken));
 
         await Should.ThrowAsync<ClusterStateUnavailableException>(() =>
-            node.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, "token"), Admin, "tenant-a"));
+            node.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, "token"), Admin));
         await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
     }
 
@@ -215,7 +215,7 @@ public sealed class AccessPlanStoreTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             Auth: new DatasourceAuthDto("apiKey", Secret: "plain-secret"));
 
-        await Should.ThrowAsync<InvalidOperationException>(() => service.RegisterDatasourceAsync(request, Admin, isClusterAdmin: true));
+        await Should.ThrowAsync<InvalidOperationException>(() => service.RegisterDatasourceAsync(request, Admin));
     }
 
     [Fact]
@@ -226,10 +226,10 @@ public sealed class AccessPlanStoreTests
         var request = new AdminRegisterDatasourceRequest("crane", "telemetry",
             Auth: new DatasourceAuthDto("apiKey", Secret: "plain-secret"));
 
-        var result = await service.RegisterDatasourceAsync(request, Admin, isClusterAdmin: true);
+        var result = await service.RegisterDatasourceAsync(request, Admin);
 
-        result.SecretRef.ShouldBe("datasource:telemetry:_platform:crane:auth_secret");
-        provider.Received(1).SetSecret("datasource:telemetry:_platform:crane:auth_secret", Arg.Any<byte[]>());
+        result.SecretRef.ShouldBe("datasource:telemetry:crane:auth_secret");
+        provider.Received(1).SetSecret("datasource:telemetry:crane:auth_secret", Arg.Any<byte[]>());
     }
 
     private sealed class MutableTimeProvider : TimeProvider

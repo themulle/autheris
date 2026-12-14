@@ -67,9 +67,7 @@ public sealed class DbtSyncSkipUnchangedTests
         {
             var options = new GatewayOptions
             {
-                Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = false },
-                Tenancy = new TenancyOptions { DefaultTenantId = "warehouse" }
-            };
+                Dbt = new DbtOptions { CreateMissingTables = true, ActivateNewTables = false }            };
             options.DataSources.Connections["warehouse"] = new DataSourceConnectionOptions { Provider = "PostgreSql" };
             ColumnService = new InMemoryColumnClassificationService(
                 ClassificationRows,
@@ -192,13 +190,13 @@ public sealed class DbtSyncSkipUnchangedTests
                     return Task.CompletedTask;
                 });
 
-            GoldenQueryRepo.GetForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            GoldenQueryRepo.GetAllEntriesAsync(Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
                     var all = GoldenQueries.Values.SelectMany(x => x).ToList();
                     return Task.FromResult<IReadOnlyList<GoldenQueryStoreRecord>>(all);
                 });
-            GoldenQueryRepo.ReplaceForTableAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<GoldenQuerySource>(), Arg.Any<IReadOnlyList<GoldenQueryStoreEntry>>(), Arg.Any<CancellationToken>())
+            GoldenQueryRepo.ReplaceForTableAsync(Arg.Any<string>(), Arg.Any<GoldenQuerySource>(), Arg.Any<IReadOnlyList<GoldenQueryStoreEntry>>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
                     GoldenQueryReplaceCalls++;

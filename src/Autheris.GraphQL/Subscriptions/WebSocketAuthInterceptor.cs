@@ -140,20 +140,9 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                     }
                 }
 
-                // DT-SC-10: connection_init applies the same tenant gate as HTTP: the claims transformation stamped the resolved tenant; an
-                // invalid claim, or no tenant for a principal that is not a canonical ClusterAdmin, is rejected (both deployment shapes).
-                var tokenClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(validatedPrincipal);
-                TenantId? tokenTenant = tokenClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? (TenantId?)tokenClaim.Tenant : null;
-                if (tokenClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid ||
-                    (tokenTenant is null && !Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(validatedPrincipal)))
-                {
-                    _logger.LogWarning("WebSocket connection_init rejected: Token tenant unresolved or invalid.");
-                    return ConnectionStatus.Reject("Token tenant unresolved");
-                }
-
                 // A deprovisioned subject is refused on connection_init as on every HTTP request: the upgrade may have been anonymous,
                 // so the subject lock middleware never saw this principal. Store failures fail closed.
-                if (await IsSubjectLockedAtConnectAsync(httpContext, validatedPrincipal, tokenTenant, cancellationToken).ConfigureAwait(false)
+                if (await IsSubjectLockedAtConnectAsync(httpContext, validatedPrincipal, cancellationToken).ConfigureAwait(false)
                     is { } lockRejection)
                 {
                     return lockRejection;
@@ -170,21 +159,6 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
 
                 if (httpContext != null)
                 {
-                    // GQL-1: Prevent mixed identities between upgrade handshake and connection_init token
-                    TenantId? upgradeTenant = httpContext.Items.TryGetValue("TenantId", out var tidObj) && tidObj is TenantId tid
-                        ? tid
-                        : (httpUser != null && Autheris.Domain.Tenancy.TenantClaimReader.Read(httpUser) is { Kind: Autheris.Domain.Tenancy.ClaimTenantKind.Valid } upgradeClaim
-                            ? (TenantId?)upgradeClaim.Tenant
-                            : null);
-
-                    if (isHttpAuthenticated && upgradeTenant != tokenTenant)
-                    {
-                        _logger.LogWarning(
-                            "WebSocket connection_init rejected: Token tenant '{TokenTenant}' does not match upgrade tenant '{UpgradeTenant}'.",
-                            tokenTenant, upgradeTenant);
-                        return ConnectionStatus.Reject("Cross-tenant token mismatch");
-                    }
-
                     var upgradeSid = httpUser?.GetUserSid();
                     var tokenSid = validatedPrincipal.GetUserSid();
 
@@ -195,7 +169,7 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                         return ConnectionStatus.Reject("Token missing subject identifier (SID)");
                     }
 
-                    // R-GQL-8: If HTTP upgrade was authenticated, token subject must match upgrade subject (regardless of tenant)
+                    // R-GQL-8: If HTTP upgrade was authenticated, token subject must match upgrade subject
                     if (isHttpAuthenticated && upgradeSid != null && !string.Equals(upgradeSid.Value.Value, tokenSid.Value.Value, StringComparison.OrdinalIgnoreCase))
                     {
                         _logger.LogWarning(
@@ -214,14 +188,8 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                     }
 
                     httpContext.User = validatedPrincipal;
-                    if (tokenTenant is { } itemTenant)
-                    {
-                        httpContext.Items["TenantId"] = itemTenant;
-                    }
-
                     httpContext.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(
                         validatedPrincipal,
-                        overrideTenant: tokenTenant,
                         clientIp: httpContext.Connection.RemoteIpAddress);
 
                     ScheduleSessionExpiry(httpContext, tokenExpiry);
@@ -230,12 +198,10 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
 
                 if (session is HotChocolate.IHasContextData sessionHasContext)
                 {
-                    sessionHasContext.ContextData["TenantId"] = tokenTenant;
                     sessionHasContext.ContextData[nameof(ClaimsPrincipal)] = validatedPrincipal;
                 }
                 if (session.Connection is HotChocolate.IHasContextData connHasContext)
                 {
-                    connHasContext.ContextData["TenantId"] = tokenTenant;
                     connHasContext.ContextData[nameof(ClaimsPrincipal)] = validatedPrincipal;
                 }
 
@@ -433,7 +399,7 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
     }
 
     private async Task<ConnectionStatus?> IsSubjectLockedAtConnectAsync(
-        HttpContext? httpContext, ClaimsPrincipal principal, TenantId? tokenTenant, CancellationToken cancellationToken)
+        HttpContext? httpContext, ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         var identityStore = httpContext?.RequestServices?.GetService<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
         if (identityStore is null)
@@ -452,7 +418,7 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
         try
         {
             if (await Autheris.Application.Identity.SubjectLockLookup.IsLockedAsync(
-                    identityStore, tokenTenant ?? TenantId.Platform, realmId, candidateKeys, cancellationToken).ConfigureAwait(false))
+                    identityStore, realmId, candidateKeys, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogWarning("WebSocket connection_init rejected: Subject is administratively locked.");
                 return ConnectionStatus.Reject("Subject locked");
@@ -661,25 +627,10 @@ public sealed class WebSocketAuthInterceptor : DefaultSocketSessionInterceptor
                 return false;
             }
 
-            var tenantClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(_principal);
-            if (tenantClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-            {
-                if (!_disposed)
-                {
-                    _logger.LogWarning("WebSocket session closed: tenant claim invalid during group revalidation (fail-closed).");
-                    _httpContext.Abort();
-                    return true;
-                }
-
-                return false;
-            }
-
-            var tenant = tenantClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? tenantClaim.Tenant : default;
-
             Autheris.Application.Identity.GroupResolution resolution;
             try
             {
-                resolution = await _groupSidResolver.ResolveAsync(_principal, realm, tenant, scheme, _token).ConfigureAwait(false);
+                resolution = await _groupSidResolver.ResolveAsync(_principal, realm, scheme, _token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (_token.IsCancellationRequested)
             {

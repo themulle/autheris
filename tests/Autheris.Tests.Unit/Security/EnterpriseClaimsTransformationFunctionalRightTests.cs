@@ -27,10 +27,9 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
         var realm = new IdentityRealm(
             "resolver-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
             groupSource: RealmGroupSource.Resolver);
         registry.GetDefaultRealm().Returns(realm);
-        registry.GetRealm("resolver-realm").Returns(realm); // DT-A-3: the tenant resolver looks the stamped realm up by id
+        registry.GetRealm("resolver-realm").Returns(realm);
         return registry;
     }
 
@@ -44,13 +43,13 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
     }
 
     private static ClaimsPrincipal Principal() =>
-        new(new ClaimsIdentity([new Claim("oid", "user-1"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
+        new(new ClaimsIdentity([new Claim("oid", "user-1")], "TestAuth"));
 
     [Fact]
     public async Task ClaimsTransformation_OnlyMapperApprovedRights_BecomeClaims()
     {
         var mapper = Substitute.For<IFunctionalRightMapper>();
-        mapper.GetRightsForGroupsAndRolesAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        mapper.GetRightsForGroupsAndRolesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlySet<FunctionalRight>>(new HashSet<FunctionalRight> { FunctionalRight.DataExport }));
         var transformation = TestIdentityPipeline.Transformation(Registry(), Resolver(), mapper);
 
@@ -66,17 +65,17 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
         // The real mapper is the authority: a saved mapping that would confer an IT or governance capacity yields no claim (SEC-1009-30),
         // while an operational right of the same group does.
         var repository = Substitute.For<IFunctionalRightRepository>();
-        FunctionalRightMapping Row(FunctionalRight right) => new(new TenantId("tenant-a"), "resolver-realm", "S-1-5-21-1-2-3-1100", right,
+        FunctionalRightMapping Row(FunctionalRight right) => new("resolver-realm", "S-1-5-21-1-2-3-1100", right,
             ApprovedBy: "approver", ApprovedAt: DateTimeOffset.UtcNow, RecertClass: "Standard", CreatedBy: "approver", CreatedAt: DateTimeOffset.UtcNow);
-        repository.GetApprovedMappingsForGroupsAndRolesAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        repository.GetApprovedMappingsForGroupsAndRolesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([Row(FunctionalRight.SecurityAdmin), Row(FunctionalRight.GovernanceAdmin), Row(FunctionalRight.DataExport)]);
         var registry = Registry();
         var rights = await new FunctionalRightMapper(repository, registry)
-            .GetRightsForGroupsAndRolesAsync(new TenantId("tenant-a"), "resolver-realm", ["S-1-5-21-1-2-3-1100"]);
+            .GetRightsForGroupsAndRolesAsync("resolver-realm", ["S-1-5-21-1-2-3-1100"]);
         rights.ShouldBe([FunctionalRight.DataExport]);
 
         var mapper = Substitute.For<IFunctionalRightMapper>();
-        mapper.GetRightsForGroupsAndRolesAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        mapper.GetRightsForGroupsAndRolesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(rights));
         var transformation = TestIdentityPipeline.Transformation(registry, Resolver(), mapper);
 
@@ -89,7 +88,7 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
     public async Task ClaimsTransformation_MapperFails_IssuesNoFunctionalRightClaims()
     {
         var mapper = Substitute.For<IFunctionalRightMapper>();
-        mapper.GetRightsForGroupsAndRolesAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+        mapper.GetRightsForGroupsAndRolesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlySet<FunctionalRight>>>(_ => throw new InvalidOperationException("store down"));
         var transformation = TestIdentityPipeline.Transformation(Registry(), Resolver(), mapper);
 

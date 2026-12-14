@@ -10,7 +10,7 @@ using Autheris.Domain.Common;
 using TrinoSqlEngine.Ast.Emit;
 
 /// <summary>
-/// <see cref="ISqlCompileParityCheck"/> over <see cref="IGovernedSqlExecutionService.ValidateAsync(string, ClaimsPrincipal, TenantId, string?, CancellationToken)"/>.
+/// <see cref="ISqlCompileParityCheck"/> over <see cref="IGovernedSqlExecutionService.ValidateAsync(string, ClaimsPrincipal, string?, CancellationToken)"/>.
 /// The error is mapped with the mapper every execution surface uses, so code, fixed message, position, subject and hint are the ones execution answers.
 /// </summary>
 public sealed class GovernedSqlCompileParityCheck(IGovernedSqlExecutionService execution) : ISqlCompileParityCheck
@@ -35,7 +35,6 @@ public sealed class GovernedSqlCompileParityCheck(IGovernedSqlExecutionService e
             var hints = await execution.ValidateWithHintsAsync(
                 sql,
                 principal,
-                principal.GetTenantId(),
                 dataSourceName,
                 readOnlyRequired,
                 ct).ConfigureAwait(false);

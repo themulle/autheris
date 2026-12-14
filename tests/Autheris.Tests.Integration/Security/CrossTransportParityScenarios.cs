@@ -51,30 +51,27 @@ internal sealed partial class CrossTransportParityHarness
 
         return
         [
-            new(ParityScenarioId.S01_UserGrant, user, TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true)),
-            new(ParityScenarioId.S02_GroupGrant, groupUser, TenantA, table, [AllowGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true)),
-            new(ParityScenarioId.S03_RoleGrantIgnored, CompleteUser(BobSid, roles: ["Analyst"]), TenantA, table, [], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S04_DenyWinsOverAllow, groupUser, TenantA, table, [AllowUser(BobSid, now), DenyGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S05_WriteConsentDoesNotGrantRead, user, TenantA, table, [WriteOnlyConsent(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S06_DegradedGroupsDeny, degradedUser, TenantA, table, [AllowGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S07_ExpiredConsentDenied, user, TenantA, table, [AllowUser(AliceSid, now, validFrom: now.AddDays(-5), validTo: now.AddDays(-1))], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S08_RevokedConsentDenied, user, TenantA, table, [AllowUser(AliceSid, now, revoked: true)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S09_TenantMismatchDenied, user, TenantA, table, [AllowUser(AliceSid, now, tenant: TenantB)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S10_RowFilterApplied, user, TenantA, table, [AllowUser(AliceSid, now, rowFilters: [RegionFilter()])], [], VirtualFilterSnapshot.Empty, false, false, new(true, HasRowFilter: true, SsnMasked: true)),
-            new(ParityScenarioId.S11_MandatoryVirtualFilterApplied, user, TenantA, table, [AllowUser(AliceSid, now)], [], RegionMandatorySnapshot(), false, false, new(true, HasMandatoryFilter: true, SsnMasked: true)),
-            new(ParityScenarioId.S12_UnresolvedCallerAttribute, user, TenantA, table, [AllowUser(AliceSid, now, rowFilters: [AttributeFilter()])], [], VirtualFilterSnapshot.Empty, true, false, new(true, HasRowFilter: true, SsnMasked: true, MatchesNoRows: true)),
-            new(ParityScenarioId.S13_StrictProfileMasking, user, TenantA, table, [AllowUser(AliceSid, now)], [StrictProfile(AliceSid, now)], VirtualFilterSnapshot.Empty, false, false, new(true, SsnDenied: true)),
-            new(ParityScenarioId.S14_ColumnDenyRule, user, TenantA, table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnRule(ColumnAccessLevel.Deny)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnDenied: true)),
-            new(ParityScenarioId.S15_ClientIpIsNoCoreGrantDimension, user, TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, true, new(true, SsnMasked: true)),
-            new(ParityScenarioId.S16_RestrictedScopeDenied, user, TenantA, table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnScopeRule("Agent.Read", ColumnAccessLevel.Clear)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnDenied: true)),
-            new(ParityScenarioId.S17_RestrictedScopeCleared, CompleteUser(AliceSid, scopes: ["Agent.Read"]), TenantA, table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnScopeRule("Agent.Read", ColumnAccessLevel.Clear)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, ColumnConstrainedGrant: true)),
-            new(ParityScenarioId.S18_DelegatedEnforcementMode, user, TenantA, DelegatedTable(), [AllowUser(AliceSid, now, rowFilters: [RegionFilter()])], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true, DelegatedSource: true)),
-            new(ParityScenarioId.S19_UnauthenticatedDenied, new ClaimsPrincipal(new ClaimsIdentity()), TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S20_InvalidTenantClaimDenied, InvalidTenantUser(AliceSid), TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S21_MissingUserSidDenied, MissingSidUser(), TenantA, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S22_ForeignTenantObject, user, TenantA, DefaultOrdersTable(), [AllowUser(AliceSid, now, tenant: TenantB)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
-            new(ParityScenarioId.S23_SecretTablePiiSnapshotMasked, user, TenantA, OrdersTableWithoutClassifications(), [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
-            new(ParityScenarioId.S24_SecretTableUngrantedDenied, CompleteUser(BobSid), TenantA, OrdersTableWithoutClassifications(), [], [], VirtualFilterSnapshot.Empty, false, false, new(false), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
+            new(ParityScenarioId.S01_UserGrant, user, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true)),
+            new(ParityScenarioId.S02_GroupGrant, groupUser, table, [AllowGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true)),
+            new(ParityScenarioId.S03_RoleGrantIgnored, CompleteUser(BobSid, roles: ["Analyst"]), table, [], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S04_DenyWinsOverAllow, groupUser, table, [AllowUser(BobSid, now), DenyGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S05_WriteConsentDoesNotGrantRead, user, table, [WriteOnlyConsent(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S06_DegradedGroupsDeny, degradedUser, table, [AllowGroup(GroupSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S07_ExpiredConsentDenied, user, table, [AllowUser(AliceSid, now, validFrom: now.AddDays(-5), validTo: now.AddDays(-1))], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S08_RevokedConsentDenied, user, table, [AllowUser(AliceSid, now, revoked: true)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S10_RowFilterApplied, user, table, [AllowUser(AliceSid, now, rowFilters: [RegionFilter()])], [], VirtualFilterSnapshot.Empty, false, false, new(true, HasRowFilter: true, SsnMasked: true)),
+            new(ParityScenarioId.S11_MandatoryVirtualFilterApplied, user, table, [AllowUser(AliceSid, now)], [], RegionMandatorySnapshot(), false, false, new(true, HasMandatoryFilter: true, SsnMasked: true)),
+            new(ParityScenarioId.S12_UnresolvedCallerAttribute, user, table, [AllowUser(AliceSid, now, rowFilters: [AttributeFilter()])], [], VirtualFilterSnapshot.Empty, true, false, new(true, HasRowFilter: true, SsnMasked: true, MatchesNoRows: true)),
+            new(ParityScenarioId.S13_StrictProfileMasking, user, table, [AllowUser(AliceSid, now)], [StrictProfile(AliceSid, now)], VirtualFilterSnapshot.Empty, false, false, new(true, SsnDenied: true)),
+            new(ParityScenarioId.S14_ColumnDenyRule, user, table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnRule(ColumnAccessLevel.Deny)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnDenied: true)),
+            new(ParityScenarioId.S15_ClientIpIsNoCoreGrantDimension, user, table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, true, new(true, SsnMasked: true)),
+            new(ParityScenarioId.S16_RestrictedScopeDenied, user, table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnScopeRule("Agent.Read", ColumnAccessLevel.Clear)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnDenied: true)),
+            new(ParityScenarioId.S17_RestrictedScopeCleared, CompleteUser(AliceSid, scopes: ["Agent.Read"]), table, [AllowUser(AliceSid, now, colRules: ColumnRulesWith(SsnScopeRule("Agent.Read", ColumnAccessLevel.Clear)))], [], VirtualFilterSnapshot.Empty, false, false, new(true, ColumnConstrainedGrant: true)),
+            new(ParityScenarioId.S18_DelegatedEnforcementMode, user, DelegatedTable(), [AllowUser(AliceSid, now, rowFilters: [RegionFilter()])], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true, DelegatedSource: true)),
+            new(ParityScenarioId.S19_UnauthenticatedDenied, new ClaimsPrincipal(new ClaimsIdentity()), table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S21_MissingUserSidDenied, MissingSidUser(), table, [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(false)),
+            new(ParityScenarioId.S23_SecretTablePiiSnapshotMasked, user, OrdersTableWithoutClassifications(), [AllowUser(AliceSid, now)], [], VirtualFilterSnapshot.Empty, false, false, new(true, SsnMasked: true), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
+            new(ParityScenarioId.S24_SecretTableUngrantedDenied, CompleteUser(BobSid), OrdersTableWithoutClassifications(), [], [], VirtualFilterSnapshot.Empty, false, false, new(false), Protection: new(ProtectionClass.Secret, ClassificationScopes.PiiCode)),
             ..BuildGrantModelScenarios(now)
         ];
     }
@@ -87,24 +84,22 @@ internal sealed partial class CrossTransportParityHarness
             NullConsentCacheService.Instance, authPluginHost: host);
 
     internal static SecurityPrincipalContext SubjectWithClientIp(ParityScenario s, IPAddress clientIp) =>
-        SecurityPrincipalContext.FromPrincipal(s.Principal, s.EffectiveTenant, clientIp: clientIp);
+        SecurityPrincipalContext.FromPrincipal(s.Principal, clientIp: clientIp);
 
     private static TableMetadata OrdersTableWithoutClassifications() => new()
     {
         Identifier = OrdersId,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "PostgreSql", IsActive = true },
-        TenantColumnName = "tenant_id",
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "region", DataType = "varchar" },
-            new TableColumn { ColumnName = "ssn", DataType = "varchar" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+            new TableColumn { ColumnName = "ssn", DataType = "varchar" }
         ]
     };
 
     private static ProtectionScope? CreateProtectionScope(
-        ParityProtectionSetup? setup, ITableMetadataRepository metaRepo, TenantId tenant, params TableMetadata[] tables)
+        ParityProtectionSetup? setup, ITableMetadataRepository metaRepo, params TableMetadata[] tables)
     {
         if (setup is null)
         {
@@ -115,14 +110,14 @@ internal sealed partial class CrossTransportParityHarness
         var domainId = Guid.Parse("99999999-1111-2222-3333-444444444444");
         var now = DateTimeOffset.UtcNow;
         domainRepo.Seed(new GovernanceDomain(
-            domainId, tenant, "ParitySecret", null, null, null,
+            domainId, "ParitySecret", null, null, null,
             setup.TableClass, CatalogVisibilityMode.OnRequest, false, 1, now, now));
         foreach (var table in tables)
         {
-            domainRepo.Assign(tenant, domainId, table.Table.Id);
+            domainRepo.Assign(domainId, table.Table.Id);
             if (!string.IsNullOrWhiteSpace(setup.SsnMaskCategory))
             {
-                domainRepo.SetColumnProtection(tenant, table.Table.Id, "ssn", new ObjectProtection(setup.TableClass, setup.SsnMaskCategory));
+                domainRepo.SetColumnProtection(table.Table.Id, "ssn", new ObjectProtection(setup.TableClass, setup.SsnMaskCategory));
             }
         }
 
@@ -143,50 +138,50 @@ internal sealed partial class CrossTransportParityHarness
 
     private sealed class InMemoryParityDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
-        private readonly Dictionary<(TenantId, Guid), Dictionary<string, ObjectProtection>> _columnProtections = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, Dictionary<string, ObjectProtection>> _columnProtections = [];
 
-        public void Seed(GovernanceDomain domain) => _domains[(domain.Tenant, domain.Id)] = domain;
-        public void Assign(TenantId tenant, Guid domainId, Guid tableId) => _tableToDomain[(tenant, tableId)] = domainId;
-        public void SetColumnProtection(TenantId tenant, Guid tableId, string col, ObjectProtection prot)
+        public void Seed(GovernanceDomain domain) => _domains[domain.Id] = domain;
+        public void Assign(Guid domainId, Guid tableId) => _tableToDomain[tableId] = domainId;
+        public void SetColumnProtection(Guid tableId, string col, ObjectProtection prot)
         {
-            if (!_columnProtections.TryGetValue((tenant, tableId), out var map))
+            if (!_columnProtections.TryGetValue(tableId, out var map))
             {
                 map = new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
-                _columnProtections[(tenant, tableId)] = map;
+                _columnProtections[tableId] = map;
             }
             map[col] = prot;
         }
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant, Guid tableId, CancellationToken ct = default)
+Guid tableId, CancellationToken ct = default)
         {
-            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue((tenant, tableId), out var map)
+            IReadOnlyDictionary<string, ObjectProtection> cols = _columnProtections.TryGetValue(tableId, out var map)
                 ? map
                 : new Dictionary<string, ObjectProtection>(StringComparer.OrdinalIgnoreCase);
             return Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, cols));
         }
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             Task.CompletedTask;
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var dom))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var dom))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, dom.Id),
@@ -203,13 +198,11 @@ internal sealed partial class CrossTransportParityHarness
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("ssn"),
         Identifier = OrdersId,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "PostgreSql", IsActive = true },
-        TenantColumnName = "tenant_id",
         Columns =
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "region", DataType = "varchar" },
-            new TableColumn { ColumnName = "ssn", DataType = "varchar" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+            new TableColumn { ColumnName = "ssn", DataType = "varchar" }
         ]
     };
 
@@ -226,7 +219,6 @@ internal sealed partial class CrossTransportParityHarness
             SourceType = table.Table.SourceType,
             IsActive = table.Table.IsActive
         },
-        TenantColumnName = table.TenantColumnName,
         Columns = table.Columns,
         ColumnClassifications = table.ColumnClassifications,
         ColumnMaskingRules = table.ColumnMaskingRules
@@ -235,7 +227,6 @@ internal sealed partial class CrossTransportParityHarness
     private static Consent CopyForTable(Consent c, TableIdentifier table) => new()
     {
         TableIdentifier = table,
-        TenantId = c.TenantId,
         GranteeType = c.GranteeType,
         GranteeSid = c.GranteeSid,
         Effect = c.Effect,
@@ -251,7 +242,6 @@ internal sealed partial class CrossTransportParityHarness
     {
         Identifier = OrdersId,
         Table = new Table { Id = Guid.NewGuid(), SourceName = "default", SchemaName = "main", TableName = "orders", SourceType = "Databricks", EnforcementMode = EnforcementMode.Delegated, IsActive = true },
-        TenantColumnName = "tenant_id",
         Columns = DefaultOrdersTable().Columns,
         ColumnClassifications = DefaultOrdersTable().ColumnClassifications
     };
@@ -262,7 +252,6 @@ internal sealed partial class CrossTransportParityHarness
         {
             new(ClaimTypes.PrimarySid, sid.Value),
             new("sub", sid.Value),
-            new("tenant_id", TenantA.Value),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
         };
@@ -276,33 +265,21 @@ internal sealed partial class CrossTransportParityHarness
     [
         new(ClaimTypes.PrimarySid, sid.Value),
         new("sub", sid.Value),
-        new("tenant_id", TenantA.Value),
         GroupResolutionClaims.CreateMarker(),
         GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Degraded),
         new(ClaimTypes.GroupSid, group.Value, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
     ], "Bearer"));
 
-    private static ClaimsPrincipal InvalidTenantUser(Sid sid) => new(new ClaimsIdentity(
-    [
-        new(ClaimTypes.PrimarySid, sid.Value),
-        new("sub", sid.Value),
-        new("tenant_id", "invalid!tenant/name"),
-        GroupResolutionClaims.CreateMarker(),
-        GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
-    ], "Bearer"));
-
     private static ClaimsPrincipal MissingSidUser() => new(new ClaimsIdentity(
     [
-        new("tenant_id", TenantA.Value),
         GroupResolutionClaims.CreateMarker(),
         GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
     ], "Bearer"));
 
     private static Consent AllowUser(Sid sid, DateTimeOffset now, DateTimeOffset? validFrom = null, DateTimeOffset? validTo = null,
-        bool revoked = false, TenantId? tenant = null, IReadOnlyList<ConsentRowFilter>? rowFilters = null, IReadOnlyList<ConsentColumnRule>? colRules = null) => new()
+        bool revoked = false, IReadOnlyList<ConsentRowFilter>? rowFilters = null, IReadOnlyList<ConsentColumnRule>? colRules = null) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = tenant ?? TenantA,
         GranteeType = GranteeType.User,
         GranteeSid = sid,
         Effect = ConsentEffect.Allow,
@@ -316,7 +293,6 @@ internal sealed partial class CrossTransportParityHarness
     private static Consent AllowGroup(Sid groupSid, DateTimeOffset now) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = TenantA,
         GranteeType = GranteeType.Group,
         GranteeSid = groupSid,
         Effect = ConsentEffect.Allow,
@@ -327,7 +303,6 @@ internal sealed partial class CrossTransportParityHarness
     private static Consent DenyGroup(Sid groupSid, DateTimeOffset now) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = TenantA,
         GranteeType = GranteeType.Group,
         GranteeSid = groupSid,
         Effect = ConsentEffect.Deny,
@@ -338,7 +313,6 @@ internal sealed partial class CrossTransportParityHarness
     private static Consent WriteOnlyConsent(Sid sid, DateTimeOffset now) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = TenantA,
         GranteeType = GranteeType.User,
         GranteeSid = sid,
         Effect = ConsentEffect.Allow,
@@ -357,7 +331,6 @@ internal sealed partial class CrossTransportParityHarness
     [
         new() { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
         new() { ColumnName = "region", AccessLevel = ColumnAccessLevel.Clear },
-        new() { ColumnName = "tenant_id", AccessLevel = ColumnAccessLevel.Clear },
         ssnRule
     ];
 
@@ -368,7 +341,6 @@ internal sealed partial class CrossTransportParityHarness
     {
         ProfileId = "strict-1",
         Name = "Strict",
-        TenantId = TenantA,
         MaskingMode = MaskingPolicyMode.Strict,
         TargetTables = ["*.*"],
         Assignments = [new AccessProfileAssignment { SubjectType = AccessProfileSubjectType.User, Subject = sid.Value, AssignedAt = now.AddDays(-1), ExpiresAt = now.AddDays(30) }]
@@ -378,7 +350,6 @@ internal sealed partial class CrossTransportParityHarness
     {
         var filter = new VirtualFilter
         {
-            TenantId = TenantA,
             Name = "vf_region",
             Source = "default",
             KeyColumns = ["orders.region"],
@@ -391,7 +362,6 @@ internal sealed partial class CrossTransportParityHarness
         };
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = TenantA,
             Name = "vf_prof",
             GranteeSid = AliceSid,
             Scope = "default.*.*",
@@ -414,10 +384,10 @@ internal sealed partial class CrossTransportParityHarness
 
     internal sealed class InMemoryConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId && (c.IsPatternGrant || c.TableIdentifier.Equals(table))).ToList());
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TenantId == tenantId).ToList());
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => (c.IsPatternGrant || c.TableIdentifier.Equals(table))).ToList());
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => true).ToList());
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
@@ -430,18 +400,18 @@ internal sealed partial class CrossTransportParityHarness
 
     private sealed class InMemoryAccessProfileRepo(IReadOnlyList<AccessProfile> profiles) : IAccessProfileRepository
     {
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult<AccessProfile?>(null);
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult<AccessProfile?>(null);
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<AccessProfile>>(profiles.Where(p => p.TenantId == tenantId).ToList());
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => Task.FromResult(assignment);
-        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<AccessProfile>>(profiles.Where(p => true).ToList());
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => Task.FromResult(assignment);
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeactivatedProfileAssignment>>([]);
     }
 
@@ -449,8 +419,8 @@ internal sealed partial class CrossTransportParityHarness
     {
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -482,8 +452,8 @@ internal sealed partial class CrossTransportParityHarness
         public bool IsEnabled => true;
         public CallerAttributePadding Padding => CallerAttributePadding.Default;
         public int BindReserve => 8;
-        public CallerSubject CreateSubject(ClaimsPrincipal? principal, TenantId tenant, bool longLived = false) =>
-            new(tenant, principal is null ? CallerSubjectKind.None : CallerSubjectKind.User, null,
+        public CallerSubject CreateSubject(ClaimsPrincipal? principal, bool longLived = false) =>
+            new(principal is null ? CallerSubjectKind.None : CallerSubjectKind.User, null,
                 principal?.Claims.ToList() ?? [], null, principal?.Identity?.AuthenticationType);
         public ValueTask<CallerAttributeSet> ResolveAsync(CallerSubject subject, IReadOnlyCollection<string> names, CancellationToken ct) =>
             failResolution
@@ -503,7 +473,7 @@ internal sealed partial class CrossTransportParityHarness
         {
             var meta = await repo.GetTableMetadataAsync(OrdersId, ct);
             var cols = meta?.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray() ?? [];
-            return new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("main", "orders"), cols, "tenant_id", 1)], "main");
+            return new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity("main", "orders"), cols, 1)], "main");
         }
     }
 
@@ -518,7 +488,7 @@ internal sealed partial class CrossTransportParityHarness
             context.Attestation = new Autheris.Domain.Connectors.ConnectorSecurityAttestation(RlsPushdownExecuted: true);
             return Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(
             [
-                new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789", ["tenant_id"] = "tenant-a" }
+                new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789" }
             ]);
         }
     }
@@ -537,7 +507,7 @@ internal sealed partial class CrossTransportParityHarness
 
     private sealed class StubStagingService : IFederatedStagingService
     {
-        public Task<IReadOnlyList<OlapTableSource>> StageAsync(IReadOnlyList<StagingTableRequest> tables, ClaimsPrincipal user, TenantId tenantId, FederationBudget budget, CancellationToken ct = default)
+        public Task<IReadOnlyList<OlapTableSource>> StageAsync(IReadOnlyList<StagingTableRequest> tables, ClaimsPrincipal user, FederationBudget budget, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<OlapTableSource>>([]);
     }
 

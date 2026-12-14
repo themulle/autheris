@@ -63,7 +63,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
-        return new ClaimsPrincipal(new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
     // =========================================================================
@@ -312,7 +312,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         authz.FallbackPolicy.ShouldNotBeNull();
         authz.FallbackPolicy!.Requirements.ShouldContain(r => r is DenyAnonymousAuthorizationRequirement);
 
-        foreach (var policy in new[] { GatewayPolicies.GovernanceAdmin, GatewayPolicies.ItAdmin, GatewayPolicies.AuditRead, GatewayPolicies.ClusterAdmin, GatewayPolicies.AdminOnly, GatewayPolicies.SchemaPublisher })
+        foreach (var policy in new[] { GatewayPolicies.GovernanceAdmin, GatewayPolicies.ItAdmin, GatewayPolicies.AuditRead, GatewayPolicies.ItAdmin, GatewayPolicies.AdminOnly, GatewayPolicies.SchemaPublisher })
             authz.GetPolicy(policy).ShouldNotBeNull();
         foreach (var removed in new[] { "Approver", "PrivacyAdmin", "SchemaAdmin" })
             authz.GetPolicy(removed).ShouldBeNull();
@@ -330,14 +330,13 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var consumer = User("S-1-5-21-DEV", "Consumer");
         var govAdmin = User("S-1-5-21-GOV", "GovernanceAdmin");
         var clusterAdmin = User("S-1-5-21-ADMIN", "ClusterAdmin");
-        var anonymousWithRoleClaim = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Role, "ClusterAdmin")]));
+        var anonymousWithRoleClaim = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "ClusterAdmin")]));
 
-        (await authz.AuthorizeAsync(consumer, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(consumer, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
         (await authz.AuthorizeAsync(consumer, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
-        (await authz.AuthorizeAsync(anonymousWithRoleClaim, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeFalse();
+        (await authz.AuthorizeAsync(anonymousWithRoleClaim, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeFalse();
 
         (await authz.AuthorizeAsync(govAdmin, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeTrue();
-        (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ClusterAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.ItAdmin)).Succeeded.ShouldBeTrue();
         (await authz.AuthorizeAsync(clusterAdmin, GatewayPolicies.GovernanceAdmin)).Succeeded.ShouldBeFalse();
     }
@@ -345,11 +344,11 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     [Fact]
     public void M03_HasAnyRole_AcceptsRawRolesClaim()
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("roles", "SecurityAuditor")], "Bearer"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("roles", "SecurityAuditor")], "Bearer"));
 
         GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AuditReadRoles).ShouldBeTrue();
-        GatewayPolicies.HasAnyRole(principal, GatewayPolicies.ClusterAdminRoles).ShouldBeFalse();
-        GatewayPolicies.HasAnyRole(null, GatewayPolicies.ClusterAdminRoles).ShouldBeFalse();
+        GatewayPolicies.HasAnyRole(principal, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
+        GatewayPolicies.HasAnyRole(null, GatewayPolicies.ItAdminRoles).ShouldBeFalse();
     }
 
     // =========================================================================
@@ -401,41 +400,33 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
     }
 
     // =========================================================================
-    // H-07: Persistent connections do not occupy slots, limited per SID / tenant
+    // H-07: Persistent connections do not occupy slots, limited per SID
     // =========================================================================
 
     [Fact]
-    public void H07_PersistentConnectionLimiter_EnforcesPerPrincipalAndPerTenantLimits()
+    public void H07_PersistentConnectionLimiter_EnforcesPerPrincipalLimits()
     {
         var limiter = new PersistentConnectionLimiter(new ResourceGroupsOptions
         {
-            MaxPersistentConnectionsPerPrincipal = 2,
-            MaxPersistentConnectionsPerTenant = 3
+            MaxPersistentConnectionsPerPrincipal = 2
         });
 
-        var a1 = limiter.TryAcquire("sid:A", "t1");
-        var a2 = limiter.TryAcquire("sid:A", "t1");
+        var a1 = limiter.TryAcquire("sid:A");
+        var a2 = limiter.TryAcquire("sid:A");
         a1.ShouldNotBeNull();
         a2.ShouldNotBeNull();
 
         // Negative: third connection of the same principal is rejected
-        limiter.TryAcquire("sid:A", "t1").ShouldBeNull();
+        limiter.TryAcquire("sid:A").ShouldBeNull();
 
-        var b1 = limiter.TryAcquire("sid:B", "t1");
+        var b1 = limiter.TryAcquire("sid:B");
         b1.ShouldNotBeNull();
-
-        // Negative: tenant limit (3) reached for a fresh principal
-        limiter.TryAcquire("sid:C", "t1").ShouldBeNull();
-
-        // Other tenants are unaffected
-        using var other = limiter.TryAcquire("sid:C", "t2");
-        other.ShouldNotBeNull();
 
         // Releasing frees the slot again
         a1!.Dispose();
         a1.Dispose(); // idempotent
         limiter.GetPrincipalCount("sid:A").ShouldBe(1);
-        using var a3 = limiter.TryAcquire("sid:A", "t1");
+        using var a3 = limiter.TryAcquire("sid:A");
         a3.ShouldNotBeNull();
 
         a2!.Dispose();
@@ -453,7 +444,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
             }
         });
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
-        var slot = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "t1");
+        var slot = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive);
         slot.Success.ShouldBeTrue();
 
         var nextInvoked = false;
@@ -489,8 +480,8 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
         var limiter = new PersistentConnectionLimiter(options.Value.ResourceGroups);
 
-        // An already open SSE stream of the same principal/tenant
-        using var openStream = limiter.TryAcquire("sid:S-1-5-21-SSE", "tenant-a");
+        // An already open SSE stream of the same principal
+        using var openStream = limiter.TryAcquire("sid:S-1-5-21-SSE");
         openStream.ShouldNotBeNull();
 
         var nextInvoked = false;
@@ -504,7 +495,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Method = "GET"; httpContext.Request.Path = "/mcp/sse";
         httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(new Autheris.Api.Endpoints.IngressTransportMetadata(Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp)), "mcp-sse"));
-        httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
         httpContext.User = User("S-1-5-21-SSE");
         httpContext.Response.Body = new MemoryStream();
 
@@ -512,15 +502,6 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
 
         nextInvoked.ShouldBeFalse();
         httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
-    }
-
-    [Fact]
-    public void H07_ResolveTenantKey_UsesTenantIdObjectFromItems()
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
-
-        ResourceGroupMiddleware.ResolveTenantKey(httpContext).ShouldBe("tenant-a");
     }
 
     [Fact]

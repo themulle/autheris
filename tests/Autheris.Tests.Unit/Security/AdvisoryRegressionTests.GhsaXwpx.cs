@@ -33,16 +33,14 @@ public sealed partial class AdvisoryRegressionTests
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-HTTP"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim(ClaimTypes.GroupSid, "S-1-5-21-1-2-3-400", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline),
-            new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.GroupSid, "S-1-5-21-1-2-3-400", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline)
         ], "Bearer");
         var httpUser = new ClaimsPrincipal(httpIdentity);
 
         var mcpAppPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-MCP-APP"),
-            new Claim("idtyp", "app"),
-            new Claim("tenant_id", "tenant-a")
+            new Claim("idtyp", "app")
         ], "McpAuth"));
 
         var aggregation = new RecordingAggregationService();
@@ -56,7 +54,6 @@ public sealed partial class AdvisoryRegressionTests
         var relationRepo = new InMemoryTableRelationRepository();
 
         var httpContext = new DefaultHttpContext { User = httpUser };
-        httpContext.Items["TenantId"] = new TenantId("tenant-a");
         var accessor = new FixedHttpContextAccessor(httpContext);
 
         var services = new ServiceCollection();
@@ -154,7 +151,7 @@ public sealed partial class AdvisoryRegressionTests
     {
         public List<(Sid RequesterSid, string? Status)> RequesterLookups { get; } = [];
 
-        public Task<ConsentRequestPage> QueryTenantConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
+        public Task<ConsentRequestPage> QueryConsentRequestsAsync(ConsentRequestPageQuery query, CancellationToken ct = default)
         {
             RequesterLookups.Add((new Sid(query.RequesterSid!), query.Status));
             return Task.FromResult(new ConsentRequestPage([], null));
@@ -162,7 +159,7 @@ public sealed partial class AdvisoryRegressionTests
 
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -172,7 +169,7 @@ public sealed partial class AdvisoryRegressionTests
     {
         public int SyncCallCount { get; private set; }
 
-        public Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, TenantId? restrictToTenant = null, CancellationToken ct = default)
+        public Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, CancellationToken ct = default)
         {
             SyncCallCount++;
             throw new NotSupportedException();

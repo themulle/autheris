@@ -25,7 +25,7 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Application.Services;
 
 /// <summary>
-/// Acquires and caches OAuth2 client-credentials access tokens per data source and tenant with
+/// Acquires and caches OAuth2 client-credentials access tokens per data source with
 /// single-flight refresh, failure backoff, and strict outbound egress/secret-namespace enforcement.
 /// </summary>
 public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, IDisposable
@@ -110,14 +110,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
     public Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
-        string? tenantId = null,
         bool forceRefresh = false,
         CancellationToken ct = default) =>
-        GetAccessTokenAsync(descriptor, tenantId, forceRefresh, requiredDomain: null, ct);
+        GetAccessTokenAsync(descriptor, forceRefresh, requiredDomain: null, ct);
 
     public async Task<string> GetAccessTokenAsync(
         HttpEndpointDescriptor descriptor,
-        string? tenantId,
         bool forceRefresh,
         string? requiredDomain,
         CancellationToken ct = default)
@@ -139,7 +137,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
 
         var egressOptions = _gatewayOptions?.Value.Egress;
         var tokenUri = HttpOAuth2TokenUrlPolicy.ValidateStatic(oauth2.TokenUrl, descriptor.BaseUrl, egressOptions);
-        var cacheKey = BuildCacheKey(descriptor, oauth2, tenantId, requiredDomain);
+        var cacheKey = BuildCacheKey(descriptor, oauth2, requiredDomain);
         var requestStartedAt = _timeProvider.GetUtcNow();
 
         if (!forceRefresh &&
@@ -474,13 +472,11 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             });
     }
 
-    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? tenantId, string? requiredDomain)
+    private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? requiredDomain)
     {
-        var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? string.Empty : tenantId.Trim().ToLowerInvariant();
         var normalizedDomain = string.IsNullOrWhiteSpace(requiredDomain) ? string.Empty : requiredDomain.Trim().ToLowerInvariant();
         return string.Join(
             '\0',
-            normalizedTenant,
             normalizedDomain,
             descriptor.Id.ToString("N"),
             oauth2.TokenUrl.Trim(),

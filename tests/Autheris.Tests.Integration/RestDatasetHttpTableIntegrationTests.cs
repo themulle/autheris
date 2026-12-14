@@ -84,8 +84,6 @@ public abstract class RestDatasetHttpTableTestBase
             var settings = new Dictionary<string, string?>
             {
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
-                // The seeded table is owned by the shared test default tenant; claim-less test principals are assigned it.
-                ["Gateway:Tenancy:DefaultTenantId"] = Autheris.Tests.Common.TestTenants.Default.Value,
                 ["Gateway:WebSql:CrossSource:Enabled"] = crossSourceEnabled ? "true" : "false",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("IntegrationTestBillingPlugin"),
@@ -194,7 +192,6 @@ public abstract class RestDatasetHttpTableTestBase
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = saved.Table.Id,
             TableIdentifier = TableId,
             Effect = ConsentEffect.Allow,
@@ -240,7 +237,6 @@ public sealed class RestDatasetHttpTableIntegrationTests : RestDatasetHttpTableT
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
             await repo.CreateConsentAsync(new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableId = saved.Table.Id,
                 TableIdentifier = TableId,
                 Effect = ConsentEffect.Allow,
@@ -323,7 +319,6 @@ public sealed class RestDatasetHttpTableCrossSourceDisabledIntegrationTests : Re
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
             await repo.CreateConsentAsync(new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableId = saved.Table.Id,
                 TableIdentifier = TableId,
                 Effect = ConsentEffect.Allow,

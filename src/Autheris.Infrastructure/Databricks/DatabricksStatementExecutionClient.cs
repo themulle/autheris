@@ -257,7 +257,7 @@ public sealed partial class DatabricksStatementExecutionClient(
                 _credentialProvider.EvictToken(db, delegation);
                 if (retryAllowed)
                 {
-                    _credentialProvider.InvalidateSecret(db, delegation?.TenantId?.Value);
+                    _credentialProvider.InvalidateSecret(db);
                     var refreshedToken = await _credentialProvider.AcquireTokenAsync(db, delegation, ct).ConfigureAwait(false);
                     return await SendInternalAsync(db, refreshedToken, method, path, body, delegation, retryAllowed: false, ct).ConfigureAwait(false);
                 }

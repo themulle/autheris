@@ -35,7 +35,6 @@ public static partial class WebSqlEndpoints
         string? dataSource,
         IReadOnlyDictionary<string, object?>? parameters,
         bool dmlAllowed,
-        TenantId tenantId,
         int ttlSeconds,
         ILogger logger,
         CancellationToken ct) =>
@@ -45,7 +44,6 @@ public static partial class WebSqlEndpoints
             dataSource,
             parameters,
             dmlAllowed,
-            tenantId,
             ttlSeconds,
             logger,
             ct);

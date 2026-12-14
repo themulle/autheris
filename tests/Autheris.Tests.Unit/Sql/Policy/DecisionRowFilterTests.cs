@@ -305,7 +305,7 @@ public sealed class DecisionRowFilterTests
             [itemsMeta.Identifier] = TableAccessDecision.Allowed(itemsMeta.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
         };
 
-        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t1"));
+        var plan = SubtreeCompiler.Compile(subtree, decisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User);
         plan.Parameters.ShouldNotBeNull();
         plan.Parameters.Values.ShouldContain("EU");
 
@@ -314,7 +314,7 @@ public sealed class DecisionRowFilterTests
             [ordersMeta.Identifier] = typedDecision with { CombinedRowFilterSql = "region = 'US'" }
         };
         Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, driftedDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t1")))
+            SubtreeCompiler.Compile(subtree, driftedDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User))
             .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
 
         var unknownDecisions = new Dictionary<TableIdentifier, TableAccessDecision>(decisions)
@@ -322,7 +322,7 @@ public sealed class DecisionRowFilterTests
             [ordersMeta.Identifier] = AllowedOrders() with { RowPolicy = new UnknownRowPolicy(), CombinedRowFilterSql = null }
         };
         Should.Throw<GatewaySecurityException>(() =>
-            SubtreeCompiler.Compile(subtree, unknownDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User, new TenantId("t1")))
+            SubtreeCompiler.Compile(subtree, unknownDecisions, new CrossSourceOptions { Enabled = true }, Engine, PlannerTestIdentity.User))
             .ErrorCode.ShouldBe(GovernedSqlErrorCodes.PolicyDenied);
 
         var otherTable = new ResolvedSourceTable(
@@ -403,7 +403,7 @@ public sealed class DecisionRowFilterTests
         var meta = OrdersMeta(["region"]);
 
         var validTyped = AllowedOrders().WithAdditionalRowPolicy(TypedRegionPolicy("EU"));
-        RequiredFilterColumnRule.IsSatisfied(meta, validTyped, clientConstrainedColumns: null, tenantColumnCounts: false).ShouldBeTrue();
+        RequiredFilterColumnRule.IsSatisfied(meta, validTyped, clientConstrainedColumns: null).ShouldBeTrue();
 
         // Drifted CombinedRowFilterSql naming 'region' while typed policy is on 'status' must satisfy NOTHING.
         var namer = new PolicyParameterNamer("__rf_");
@@ -413,17 +413,17 @@ public sealed class DecisionRowFilterTests
             TargetSqlDialect.PostgreSql,
             Renderer);
         var drifted = AllowedOrders().WithAdditionalRowPolicy(statusPolicy) with { CombinedRowFilterSql = "region = 'EU'" };
-        RequiredFilterColumnRule.IsSatisfied(meta, drifted, clientConstrainedColumns: null, tenantColumnCounts: false).ShouldBeFalse();
+        RequiredFilterColumnRule.IsSatisfied(meta, drifted, clientConstrainedColumns: null).ShouldBeFalse();
         Should.Throw<RequiredFilterColumnMissingException>(() =>
-            RequiredFilterColumnRule.Enforce(meta, drifted, clientConstrainedColumns: null, tenantColumnCounts: false));
+            RequiredFilterColumnRule.Enforce(meta, drifted, clientConstrainedColumns: null));
 
         // Unknown IRowPolicy with CombinedRowFilterSql naming 'region' must satisfy NOTHING.
         var unknown = AllowedOrders("region = 'EU'") with { RowPolicy = new UnknownRowPolicy() };
-        RequiredFilterColumnRule.IsSatisfied(meta, unknown, clientConstrainedColumns: null, tenantColumnCounts: false).ShouldBeFalse();
+        RequiredFilterColumnRule.IsSatisfied(meta, unknown, clientConstrainedColumns: null).ShouldBeFalse();
 
         // Text-only (RowPolicy is null) still checks referenced identifiers in CombinedRowFilterSql.
         var textOnly = AllowedOrders("region = 'EU'");
-        RequiredFilterColumnRule.IsSatisfied(meta, textOnly, clientConstrainedColumns: null, tenantColumnCounts: false).ShouldBeTrue();
+        RequiredFilterColumnRule.IsSatisfied(meta, textOnly, clientConstrainedColumns: null).ShouldBeTrue();
     }
 
     private sealed class UnknownRowPolicy(string sql = "region = 'EU'") : IRowPolicy

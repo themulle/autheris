@@ -15,8 +15,8 @@ using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// AES-256-GCM envelope encryption of stream events and row images (99 D-A8). Events are bound by AAD to stream id, offset,
-/// kind, tenant scope, tenant id and prior tenant id: a payload moved to another position or tenant fails authentication.
+/// AES-256-GCM envelope encryption of stream events and row images (99 D-A8). Events are bound by AAD to stream id, offset
+/// and kind: a payload moved to another position fails authentication.
 /// An authentication failure is an integrity incident: counted, logged with stream id and offset only, and surfaced as
 /// <see cref="CdcStreamKeyUnavailableException"/> so that consumers fail closed without advancing.
 /// </summary>
@@ -41,17 +41,17 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
     }
 
     public async ValueTask<CdcProtectedBlob> ProtectEventAsync(
-        CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? tenantId, string? priorTenantId,
+        CdcStreamId id, long offset, CdcStreamEventKind kind,
         ReadOnlyMemory<byte> plaintext, CancellationToken ct = default)
     {
         var dek = await _keyring.AcquireForEncryptionAsync(id, CdcKeyPurpose.Payload, ct).ConfigureAwait(false);
-        return Seal(dek, plaintext.Span, EventAad(id, offset, kind, scope, tenantId, priorTenantId));
+        return Seal(dek, plaintext.Span, EventAad(id, offset, kind));
     }
 
     public async ValueTask<byte[]> UnprotectEventAsync(CdcStreamEventRecord record, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(record);
-        var aad = EventAad(record.StreamId, record.Offset, record.Kind, record.TenantScope, record.TenantId, record.PriorTenantId);
+        var aad = EventAad(record.StreamId, record.Offset, record.Kind);
         return await OpenAsync(record.StreamId, record.Payload, aad, record.Offset, ct).ConfigureAwait(false);
     }
 
@@ -85,11 +85,11 @@ public sealed class CdcStreamCrypto : ICdcStreamCrypto
         }
     }
 
-    /// <summary>AAD of an event payload: <c>cdc-evt|v1|stream|offset|kind|scope|tenant|priorTenant</c> (numeric enums, stable under renames).</summary>
-    public static byte[] EventAad(CdcStreamId id, long offset, CdcStreamEventKind kind, CdcTenantScope scope, string? tenantId, string? priorTenantId) =>
+    /// <summary>AAD of an event payload: <c>cdc-evt|v2|stream|offset|kind</c> (numeric enum, stable under renames).</summary>
+    public static byte[] EventAad(CdcStreamId id, long offset, CdcStreamEventKind kind) =>
         Encoding.UTF8.GetBytes(string.Create(
             CultureInfo.InvariantCulture,
-            $"cdc-evt|v1|{id.Value}|{offset}|{(int)kind}|{(int)scope}|{tenantId ?? string.Empty}|{priorTenantId ?? string.Empty}"));
+            $"cdc-evt|v2|{id.Value}|{offset}|{(int)kind}"));
 
     /// <summary>AAD of a row image: <c>cdc-img|v1|stream|fingerprintHex</c>.</summary>
     public static byte[] ImageAad(CdcStreamId id, byte[] fingerprint) =>

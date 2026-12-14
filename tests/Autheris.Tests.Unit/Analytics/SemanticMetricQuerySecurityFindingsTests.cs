@@ -45,7 +45,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SemanticMetricQuerySecurityFindingsTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string CallerSid = "S-1-5-21-SEC-METRIC-1";
     private const string ApproverSid = "S-1-5-21-APPROVER-1";
     private static readonly TableIdentifier OrdersId = new("analytics", "public", "orders");
@@ -204,7 +203,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         var consents = new[]
         {
             MakeConsent(OrdersId, ConsentEffect.Allow, "region", "amount", "order_id"),
-            MakeConsent(SemanticVirtualTables.IdentifierFor(TenantA, "orders"), ConsentEffect.Deny)
+            MakeConsent(SemanticVirtualTables.IdentifierFor("orders"), ConsentEffect.Deny)
         };
         var (service, auditRepo) = await ConsentHarness.CreateAsync(consents);
 
@@ -222,7 +221,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         var consents = new[]
         {
             MakeConsent(OrdersId, ConsentEffect.Allow, "region", "amount", "order_id"),
-            MakeConsent(ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "orders"), ConsentEffect.Deny)
+            MakeConsent(ProductSource.ObjectOf(SemanticVirtualTables.Domain, "orders"), ConsentEffect.Deny)
         };
         var (service, _) = await ConsentHarness.CreateAsync(consents);
 
@@ -261,7 +260,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         {
             MakeConsent(OrdersId, ConsentEffect.Allow, "order_id", "customer_id", "amount"),
             MakeConsent(CustomersId, ConsentEffect.Allow, "customer_id", "customer_tier"),
-            MakeConsent(SemanticVirtualTables.IdentifierFor(TenantA, "customers"), ConsentEffect.Deny)
+            MakeConsent(SemanticVirtualTables.IdentifierFor("customers"), ConsentEffect.Deny)
         };
         var (service, _) = await ConsentHarness.CreateAsync(consents, includeCustomersJoin: true);
 
@@ -276,8 +275,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new(ClaimTypes.Name, sid),
-            new("tenant_id", TenantA.Value)
+            new(ClaimTypes.Name, sid)
         };
         if (scopes.Length > 0)
         {
@@ -291,7 +289,6 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = target,
-        TenantId = TenantA,
         Effect = effect,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(CallerSid),
@@ -421,11 +418,10 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         {
             var opts = Options.Create(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
                 WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics" }
             });
             var catalog = new InMemorySemanticCatalog(opts);
-            await catalog.RegisterManifestAsync(MakeManifest(), TenantA);
+            await catalog.RegisterManifestAsync(MakeManifest());
 
             var orders = MakeOrdersTable();
             var metaRepo = includeCustomersJoin
@@ -510,7 +506,6 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         {
             var opts = Options.Create(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
                 WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "analytics" },
                 HitLStepUp = new HitLStepUpOptions
                 {
@@ -526,7 +521,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
             });
 
             var catalog = new InMemorySemanticCatalog(opts);
-            await catalog.RegisterManifestAsync(MakeManifest(), TenantA);
+            await catalog.RegisterManifestAsync(MakeManifest());
 
             var orders = MakeOrdersTable();
             var mv = new TableMetadata
@@ -609,7 +604,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
         public Task<HitLApprovalResult> ApproveAsync(string ticketId) =>
             _approvalService.ApproveStepUpRequestAsync(
                 ticketId,
-                new HitLApproverContext(ApproverSid, [ApproverSid], TenantA.Value, IsCrossTenantAdmin: false));
+                new HitLApproverContext(ApproverSid, [ApproverSid]));
 
         public Task<MetricQueryResult> QueryAsync(MetricQueryRequest request, string? ticketId = null)
         {
@@ -657,7 +652,7 @@ public sealed class SemanticMetricQuerySecurityFindingsTests
     {
         public Dictionary<TableIdentifier, ProtectionClass> Classes { get; } = new();
 
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default)
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
         {
             var cls = Classes.TryGetValue(table, out var found) ? found : ProtectionClass.Confidential;
             return ValueTask.FromResult(new EffectiveProtection(

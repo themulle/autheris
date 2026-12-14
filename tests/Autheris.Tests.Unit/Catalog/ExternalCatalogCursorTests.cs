@@ -19,8 +19,8 @@ public sealed class ExternalCatalogCursorTests
 {
     private const string PersistentSigningKey = "01234567890123456789012345678901-external-catalog";
 
-    private static ClaimsPrincipal Person(string sid = "S-1-5-21-CURSOR-USER", string tenant = "tenant-a") =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(tenant, sid, scopes: ExternalApiPermissions.CatalogRead);
+    private static ClaimsPrincipal Person(string sid = "S-1-5-21-CURSOR-USER") =>
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(sid, scopes: ExternalApiPermissions.CatalogRead);
 
     [Fact]
     public void EncodeAndDecode_RoundTripsKeyAndCount_WhenPersistentKeyIsConfigured()
@@ -31,7 +31,7 @@ public sealed class ExternalCatalogCursorTests
 
         var user = Person();
         var query = new ExternalCatalogListQuery(Domain: "sales", Kind: "view", PageSize: 10);
-        var binding = ExternalCatalogCursor.ComputeBinding(query, "view", null, null, new TenantId("tenant-a"), user);
+        var binding = ExternalCatalogCursor.ComputeBinding(query, "view", null, null, user);
 
         var encoded = ExternalCatalogCursor.Encode("sales.dbo.orders", 42, binding, key);
         ExternalCatalogCursor.TryDecode(encoded, binding, key, out var lastKey, out var count).ShouldBeTrue();
@@ -43,18 +43,18 @@ public sealed class ExternalCatalogCursorTests
     public async Task AppOnly_KeysetPaging_LoadsOwnersAndArtifactsForReturnedPageOnly()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
-        harness.RegisterExternalSystem("tenant-a", "sync-app", enabled: true);
+        harness.RegisterExternalSystem("sync-app", enabled: true);
 
         for (var i = 0; i < 6; i++)
         {
-            var tbl = harness.AddTable("pg", $"t_{i:00}", ownerTenantId: "tenant-a");
+            var tbl = harness.AddTable("pg", $"t_{i:00}");
             harness.Owners.AssignOwner(tbl.Identifier, $"S-OWN-{i}", $"Owner {i}");
             harness.Artifacts.Artifacts[tbl.Table.Id] = new DiscoveryArtifacts(
-                tbl.Table.Id, "tenant-a", "[{\"x\":1}]", null, "sha-" + i, "admin", ExternalCatalogTestHarness.FixedNow);
+                tbl.Table.Id, "[{\"x\":1}]", null, "sha-" + i, "admin", ExternalCatalogTestHarness.FixedNow);
         }
 
         var countingArtifacts = new CountingArtifactStore(harness.Artifacts);
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "sync-app", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("sync-app", ExternalApiPermissions.CatalogRead);
 
         var reader = new ExternalCatalogReader(
             harness.Tables,
@@ -68,7 +68,7 @@ public sealed class ExternalCatalogCursorTests
             harness.Clock,
             environment: new Autheris.Tests.Common.TestHostEnvironment());
 
-        var page1 = await reader.ListObjectsAsync(app, new TenantId("tenant-a"), new ExternalCatalogListQuery(PageSize: 2));
+        var page1 = await reader.ListObjectsAsync(app, new ExternalCatalogListQuery(PageSize: 2));
         page1.IsSuccess.ShouldBeTrue();
         page1.Value!.TotalCount.ShouldBe(6);
         page1.Value.Items.Select(static x => x.ObjectId).ShouldBe(["pg.dbo.t_00", "pg.dbo.t_01"]);
@@ -76,7 +76,7 @@ public sealed class ExternalCatalogCursorTests
         countingArtifacts.Reads.ShouldBe(1);
         countingArtifacts.BatchedTableIds.Count.ShouldBe(2);
 
-        var page2 = await reader.ListObjectsAsync(app, new TenantId("tenant-a"), new ExternalCatalogListQuery(PageSize: 2, Cursor: page1.Value.NextCursor));
+        var page2 = await reader.ListObjectsAsync(app, new ExternalCatalogListQuery(PageSize: 2, Cursor: page1.Value.NextCursor));
         page2.IsSuccess.ShouldBeTrue();
         page2.Value!.TotalCount.ShouldBe(6);
         page2.Value.Items.Select(static x => x.ObjectId).ShouldBe(["pg.dbo.t_02", "pg.dbo.t_03"]);

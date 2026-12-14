@@ -8,7 +8,6 @@ using Autheris.Application.Identity;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Interfaces;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,13 +45,11 @@ public sealed class SubjectLockoutMiddleware
             if (candidateKeys.Count > 0)
             {
                 var userKey = candidateKeys[0];
-                var tenantId = context.GetSecurityContext()?.ResolvedTenant
-                    ?? (TenantClaimReader.Read(context.User) is { Kind: ClaimTenantKind.Valid } c ? c.Tenant : TenantId.Platform);
 
                 bool isLocked;
                 try
                 {
-                    isLocked = await SubjectLockLookup.IsLockedAsync(identityStore, tenantId, realmId, candidateKeys, context.RequestAborted).ConfigureAwait(false);
+                    isLocked = await SubjectLockLookup.IsLockedAsync(identityStore, realmId, candidateKeys, context.RequestAborted).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

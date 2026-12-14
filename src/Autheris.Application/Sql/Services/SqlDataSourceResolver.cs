@@ -39,7 +39,7 @@ public sealed class SqlDataSourceResolver
 
     /// <summary>
     /// Whether <paramref name="exception"/> is the governed SQL denial of a source that is not enabled (also one removed from the allowlist at run
-    /// time), not allowed for the tenant or not mapped, or the transport gate's refusal of a source that is unknown or not enabled (reached when
+    /// time) or not mapped, or the transport gate's refusal of a source that is unknown or not enabled (reached when
     /// the source is disabled between the rewrite and the gate). Such a source's datasets are hidden from the catalog, so a channel that answers
     /// a missing dataset with its own fixed denial (REST data, MCP query_dataset, OData) answers this one the same way.
     /// </summary>
@@ -47,9 +47,9 @@ public sealed class SqlDataSourceResolver
         exception is WebSqlPolicyException { AuditDenyCode: DmlDenyCodes.DataSourceNotAllowed or DmlDenyCodes.DataSourceNotMapped }
             or Autheris.Domain.Exceptions.TransportNotAllowedException { SourceNotUsable: true };
 
-    public string ResolveAllowedDataSource(string? requested, TenantId tenantId)
+    public string ResolveAllowedDataSource(string? requested)
     {
-        string? denial = EvaluateAllowed(requested, tenantId, out string resolved);
+        string? denial = EvaluateAllowed(requested, out string resolved);
         if (denial != null)
         {
             throw new WebSqlPolicyException(denial) { AuditDenyCode = DmlDenyCodes.DataSourceNotAllowed };
@@ -62,20 +62,11 @@ public sealed class SqlDataSourceResolver
     /// non-throwing form of<see cref="ResolveAllowedDataSource"/> (one shared decision, in memory only) so a statement that
     /// names a source the caller may not use can be answered exactly like an unknown table.
     /// </summary>
-    public bool TryResolveAllowedDataSource(string? requested, TenantId tenantId, out string resolved) =>
-        EvaluateAllowed(requested, tenantId, out resolved) == null;
+    public bool TryResolveAllowedDataSource(string? requested, out string resolved) =>
+        EvaluateAllowed(requested, out resolved) == null;
 
-    private string? EvaluateAllowed(string? requested, TenantId tenantId, out string resolved)
-    {
-        if (!TryResolveGloballyEnabled(requested, out resolved))
-        {
-            return DataSourceNotEnabledMessage;
-        }
-
-        return GovernedSqlExecutionService.IsDataSourceAllowedForTenant(_options.Value.WebSql, tenantId, resolved, _logger)
-            ? null
-            : DataSourceNotEnabledMessage;
-    }
+    private string? EvaluateAllowed(string? requested, out string resolved) =>
+        TryResolveGloballyEnabled(requested, out resolved) ? null : DataSourceNotEnabledMessage;
 
     public string ResolveGloballyAllowedDataSource(string? requested)
     {
@@ -115,7 +106,7 @@ public sealed class SqlDataSourceResolver
         return false;
     }
 
-    /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>); the tenant allowlist is applied by the callers.</summary>
+    /// <summary>The global enablement decision (<see cref="DataSourceEnablement"/>).</summary>
     public static bool TryResolveGloballyAllowedDataSource(GatewayOptions gatewayOptions, string? requested, out string resolved) =>
         DataSourceEnablement.TryResolveEnabled(gatewayOptions, requested, out resolved);
 

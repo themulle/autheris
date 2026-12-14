@@ -42,11 +42,9 @@ public sealed record GrantListFilter(
 /// <summary>The facts about the caller the view resolution needs; all of them come from the verified request, never from a parameter.</summary>
 public sealed record GrantListCaller(
     SecurityPrincipalContext Context,
-    TenantId Tenant,
     bool IsServicePrincipal,
     bool HasConsentReadAppRole,
-    bool IsConsentReviewer,
-    bool IsCanonicalClusterAdmin);
+    bool IsConsentReviewer);
 
 public enum GrantListOutcome
 {

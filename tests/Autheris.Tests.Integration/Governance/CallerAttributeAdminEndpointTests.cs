@@ -4,7 +4,6 @@ using Autheris.Tests.Unit.Identity.Attributes;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CallerAttributeAdminEndpointTests : IDisposable
 {
-    private const string Tenant = "tenant_a";
 
     private readonly PostgreSqlGovernanceRepository _store = GovernanceTestDatabase.CreateRepository(
         Substitute.For<IEpochValidationService>(),
@@ -51,7 +49,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         _store.Dispose();
     }
 
-    private static HttpContext Context(string sid, object? body = null, string? query = null, string? tenant = null, params string[] roles)
+    private static HttpContext Context(string sid, object? body = null, string? query = null, params string[] roles)
     {
         var context = new DefaultHttpContext
         {
@@ -60,10 +58,8 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = new TenantId(tenant ?? Tenant),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(roles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
-            ClusterRoles = new HashSet<string>(roles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
+            Roles = new HashSet<string>(roles),
             AuthenticationScheme = "Test"
         };
         context.Response.Body = new MemoryStream();
@@ -99,7 +95,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
 
     [Theory]
     [InlineData("Consumer")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     [InlineData("FilterAdmin")]
     [InlineData("SecurityAuditor")]
     [InlineData("ItAdmin")]
@@ -127,7 +123,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
 
         status.ShouldBe(StatusCodes.Status200OK);
         JsonDocument.Parse(body).RootElement.GetProperty("status").GetString().ShouldBe("ACTIVE");
-        (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeTrue();
+        (await _registry.GetAsync(default)).TryGetDefinition("cost_center", out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -149,27 +145,17 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task OverrideTenantOfAClusterAdmin_IsTheRequestTenant()
-    {
-        // The request tenant (the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin) is resolved before the handler runs.
-        var cluster = Context("alice", ClaimsBody(), tenant: "tenant_b", roles: ["ClusterAdmin", "GovernanceAdmin"]);
-        (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", cluster, _service), cluster)).Status.ShouldBe(StatusCodes.Status200OK);
-    }
-
-    [Fact]
-    public async Task List_IsLimitedToTheTenant_AndCarriesNoValues()
+    public async Task List_CarriesNoValues()
     {
         var put = Context("alice", ClaimsBody(), roles: "GovernanceAdmin");
         await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", put, _service), put);
-        var other = Context("alice", ClaimsBody(), tenant: "tenant_b", roles: ["ClusterAdmin", "GovernanceAdmin"]);
-        await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", other, _service), other);
 
         var list = Context("auditor", roles: "SecurityAuditor");
         var (status, body) = await Run(await CallerAttributeAdminEndpoints.ListAsync(list, _service), list);
         status.ShouldBe(StatusCodes.Status200OK);
         var attributes = JsonDocument.Parse(body).RootElement.GetProperty("items");
         attributes.GetArrayLength().ShouldBe(1);
-        attributes[0].GetProperty("tenant").GetString().ShouldBe(Tenant);
+        attributes[0].TryGetProperty("tenant", out _).ShouldBeFalse();
 
         var denied = Context("nobody", roles: "Consumer");
         (await Run(await CallerAttributeAdminEndpoints.ListAsync(denied, _service), denied)).Status.ShouldBe(StatusCodes.Status403Forbidden);
@@ -208,11 +194,11 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
 
         var denied = Context("carol", roles: "Consumer");
         (await Run(await CallerAttributeAdminEndpoints.DeleteDefinitionAsync("cost_center", denied, _service), denied)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeTrue();
+        (await _registry.GetAsync(default)).TryGetDefinition("cost_center", out _).ShouldBeTrue();
 
         var del = Context("carol", roles: "GovernanceAdmin");
         (await Run(await CallerAttributeAdminEndpoints.DeleteDefinitionAsync("cost_center", del, _service), del)).Status.ShouldBe(StatusCodes.Status200OK);
-        (await _registry.GetAsync(default)).TryGetDefinition(new TenantId(Tenant), "cost_center", out _).ShouldBeFalse();
+        (await _registry.GetAsync(default)).TryGetDefinition("cost_center", out _).ShouldBeFalse();
     }
 
     // ---- simulation ------------------------------------------------------------------------------------------------------------------

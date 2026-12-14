@@ -18,7 +18,6 @@ using Xunit;
 /// </summary>
 public sealed class DiscoverySearchViewTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static readonly string[] Queries =
     [
@@ -59,8 +58,8 @@ public sealed class DiscoverySearchViewTests
     public void Compact_search_view_answers_every_verification_like_the_projected_search_view(Shape shape, string? language, bool hideMaskedText)
     {
         var (table, decision) = Build(shape);
-        var projected = DiscoveryAccessMapper.MapSearchView(table, decision, language, Tenant.Value, hideMaskedText);
-        var view = DiscoverySearchView.Create(table, decision, language, hideMaskedText, Tenant, procedureRegistry: null);
+        var projected = DiscoveryAccessMapper.MapSearchView(table, decision, language, hideMaskedText);
+        var view = DiscoverySearchView.Create(table, decision, language, hideMaskedText, procedureRegistry: null);
         var fromProjected = DiscoverySearchView.FromProjected(table, projected);
 
         foreach (var candidate in new[] { view, fromProjected })
@@ -91,7 +90,7 @@ public sealed class DiscoverySearchViewTests
     {
         var (table, decision) = Build(shape);
 
-        var view = DiscoverySearchView.Create(table, decision, language: null, hideMaskedTextForRestrictedScopes: false, Tenant, procedureRegistry: null);
+        var view = DiscoverySearchView.Create(table, decision, language: null, hideMaskedTextForRestrictedScopes: false, procedureRegistry: null);
 
         view.IsRestricted.ShouldBeTrue();
         DiscoveryVisibleTextMatcher.MatchesVisibleSearch(table, view, q).ShouldBeFalse();
@@ -102,10 +101,10 @@ public sealed class DiscoverySearchViewTests
     public void A_table_with_nothing_hidden_from_the_caller_gets_a_view_without_per_column_state()
     {
         var (table, decision) = Build(Shape.Unconstrained);
-        _ = DiscoverySearchView.Create(table, decision, language: null, hideMaskedTextForRestrictedScopes: false, Tenant, procedureRegistry: null);
+        _ = DiscoverySearchView.Create(table, decision, language: null, hideMaskedTextForRestrictedScopes: false, procedureRegistry: null);
 
         var before = GC.GetAllocatedBytesForCurrentThread();
-        var view = DiscoverySearchView.Create(table, decision, language: null, hideMaskedTextForRestrictedScopes: false, Tenant, procedureRegistry: null);
+        var view = DiscoverySearchView.Create(table, decision, language: null, hideMaskedTextForRestrictedScopes: false, procedureRegistry: null);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         view.IsRestricted.ShouldBeFalse();
@@ -148,7 +147,6 @@ public sealed class DiscoverySearchViewTests
         var table = new TableMetadata
         {
             Identifier = id,
-            OwnerTenantId = Tenant.Value,
             Table = new Table
             {
                 Id = Guid.NewGuid(),

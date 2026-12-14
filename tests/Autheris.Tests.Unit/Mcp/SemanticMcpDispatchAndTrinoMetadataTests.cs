@@ -31,7 +31,7 @@ using Xunit;
 
 public sealed class SemanticMcpDispatchAndTrinoMetadataTests
 {
-    private static readonly IOptions<GatewayOptions> SingleMode = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+    private static readonly IOptions<GatewayOptions> SingleMode = Options.Create(new GatewayOptions { });
 
     private static readonly DbtMetric SampleMetric = new(
         Name: "monthly_recurring_revenue",
@@ -75,7 +75,7 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
     public async Task McpToolExecutionHandler_And_AiDataGuardrailService_ShouldExecute_SemanticTools()
     {
         var catalog = new InMemorySemanticCatalog(SingleMode);
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([SampleModel], [SampleMetric], "1.2"), new TenantId("tenant-a"));
+        await catalog.RegisterManifestAsync(new DbtSemanticManifest([SampleModel], [SampleMetric], "1.2"));
 
         var metricQueryService = Substitute.For<ISemanticMetricQueryService>();
         metricQueryService.QueryMetricsAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<MetricQueryRequest>(), Arg.Any<CancellationToken>())
@@ -126,7 +126,6 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
         var session = new McpSessionContext(
             "sess-1",
             "sp-agent",
-            "tenant-a",
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-100");
@@ -148,28 +147,6 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
             session);
         queryResult.IsSuccess.Should().BeTrue();
         queryResult.ContentJson.Should().Contain("monthly_recurring_revenue");
-    }
-
-    [Fact]
-    public async Task InMemorySemanticCatalog_ShouldIsolateManifests_BetweenTenants()
-    {
-        var catalog = new InMemorySemanticCatalog();
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
-
-        var metricA = SampleMetric with { Name = "tenant_a_mrr" };
-        var metricB = SampleMetric with { Name = "tenant_b_arr" };
-
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([SampleModel], [metricA], "1.0"), tenantA);
-        await catalog.RegisterManifestAsync(new DbtSemanticManifest([SampleModel], [metricB], "2.0"), tenantB);
-
-        var listA = await catalog.ListMetricsAsync(null, tenantA);
-        var listB = await catalog.ListMetricsAsync(null, tenantB);
-
-        listA.Select(m => m.Name).Should().ContainSingle().Which.Should().Be("tenant_a_mrr");
-        listB.Select(m => m.Name).Should().ContainSingle().Which.Should().Be("tenant_b_arr");
-        (await catalog.GetMetricAsync("tenant_b_arr", tenantA)).Should().BeNull();
-        (await catalog.GetMetricAsync("tenant_a_mrr", tenantB)).Should().BeNull();
     }
 
     [Fact]
@@ -212,10 +189,10 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
         }
         """;
 
-        await ingestion.ParseAndIngestAsync(manifestJson, Autheris.Tests.Common.TestTenants.Default);
+        await ingestion.ParseAndIngestAsync(manifestJson);
 
         capturedMeta.Should().NotBeNull();
-        capturedMeta!.Identifier.Should().Be(new TableIdentifier("semantic", Autheris.Application.Catalog.Semantic.SemanticVirtualTables.TenantSchema(Autheris.Tests.Common.TestTenants.Default), "orders"));
+        capturedMeta!.Identifier.Should().Be(new TableIdentifier("semantic", Autheris.Application.Catalog.Semantic.SemanticVirtualTables.DomainSchema(), "orders"));
         capturedMeta.Table.Description.Should().Be("Orders semantic model");
         // Issue #111: the upsert ignores Table.Tags; the synthetic tags are imported as dbt dataset tags (see DbtDatasetTagTests).
         capturedMeta.Table.Tags.Should().BeEmpty();
@@ -256,21 +233,17 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
         var tableRepo = Substitute.For<ITableMetadataRepository>();
         tableRepo.StubAllTables(new IReadOnlyList<TableMetadata>[] { [visibleTable, hiddenTable] }[0]);
         Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.ServeCatalogReads(tableRepo);
-
-        var tenantId = new TenantId("tenant-a");
         var userSid = new Sid("S-1-5-21-200");
         var consentRepo = Substitute.For<IConsentRepository>();
         consentRepo.GetAllActiveConsentsForSubjectsAsync(
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>>(),
                 Arg.Any<DateTimeOffset>(),
-                tenantId,
                 Arg.Any<CancellationToken>())
             .Returns([
                 new Consent
                 {
                     Id = Guid.NewGuid(),
-                    TenantId = tenantId,
                     GranteeSid = userSid,
                     TableIdentifier = visibleTableId,
                     Effect = ConsentEffect.Allow
@@ -279,30 +252,28 @@ public sealed class SemanticMcpDispatchAndTrinoMetadataTests
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, userSid.Value),
-            new Claim("tid", tenantId.Value)
-        ], "Bearer"));
+            new Claim(ClaimTypes.PrimarySid, userSid.Value)        ], "Bearer"));
 
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(visibleTable, hiddenTable);
 
         var catalogsResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SHOW CATALOGS;", user, tenantId, tableRepo, consentRepo, null, null, visibility);
+            "SHOW CATALOGS;", user, tableRepo, consentRepo, null, null, visibility);
         catalogsResult.Should().NotBeNull();
         catalogsResult!.Columns.Should().BeEquivalentTo(["Catalog"]);
         catalogsResult.Rows.Select(r => r["Catalog"]?.ToString()).Should().BeEquivalentTo(["sales", "system"]);
 
         var schemasResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SHOW SCHEMAS FROM sales", user, tenantId, tableRepo, consentRepo, null, null, visibility);
+            "SHOW SCHEMAS FROM sales", user, tableRepo, consentRepo, null, null, visibility);
         schemasResult.Should().NotBeNull();
         schemasResult!.Rows.Select(r => r["Schema"]?.ToString()).Should().BeEquivalentTo(["information_schema", "public"]);
 
         var tablesResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SHOW TABLES FROM sales.public", user, tenantId, tableRepo, consentRepo, null, null, visibility);
+            "SHOW TABLES FROM sales.public", user, tableRepo, consentRepo, null, null, visibility);
         tablesResult.Should().NotBeNull();
         tablesResult!.Rows.Select(r => r["Table"]?.ToString()).Should().ContainSingle().Which.Should().Be("orders");
 
         var colsResult = await TrinoMetadataQueryHandler.TryExecuteAsync(
-            "SELECT * FROM information_schema.columns", user, tenantId, tableRepo, consentRepo, null, null, visibility);
+            "SELECT * FROM information_schema.columns", user, tableRepo, consentRepo, null, null, visibility);
         colsResult.Should().NotBeNull();
         colsResult!.Columns.Should().BeEquivalentTo(["table_catalog", "table_schema", "table_name", "column_name", "ordinal_position", "is_nullable", "data_type"]);
         colsResult.Rows.Select(r => r["column_name"]?.ToString()).Should().BeEquivalentTo(["id", "amount"]);

@@ -26,7 +26,6 @@ using Xunit;
 public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTokenBudgetShorteningEndToEndTests.HostFixture>
 {
     private const string UserSid = "S-1-MCP-BUDGET-USER";
-    private const string Tenant = "tenant_budget";
     private const int RowCount = 12;
     private static readonly TableIdentifier Rows = new("default", "main", "mcp_budget_rows");
     private static readonly TableIdentifier Wide = new("default", "main", "mcp_budget_wide");
@@ -90,7 +89,6 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -104,12 +102,11 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
 
     private Task SeedWideAsync() => SeedAsync(Wide, ("id", ColumnAccessLevel.Clear), ("blob", ColumnAccessLevel.Clear));
 
-    private HttpClient Client(string sid = UserSid, string tenant = Tenant)
+    private HttpClient Client(string sid = UserSid)
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         return client;
     }
 
@@ -230,7 +227,7 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task McpQuerySql_ShortenedCursor_OtherUserOrTenant_IsInvalidParams()
+    public async Task McpQuerySql_ShortenedCursor_OtherUser_IsInvalidParams()
     {
         await SeedRowsAsync();
         const string sql = "SELECT id, note FROM default.main.mcp_budget_rows ORDER BY id";
@@ -238,12 +235,9 @@ public sealed class McpTokenBudgetShorteningEndToEndTests : IClassFixture<McpTok
         var cursor = first.GetProperty("next").GetString();
 
         var (otherUserError, otherUser, _) = await CallAsync(Client("S-1-MCP-BUDGET-OTHER"), "query_sql", new { sql = sql, next = cursor });
-        var (otherTenantError, otherTenant, _) = await CallAsync(Client(tenant: "tenant_other"), "query_sql", new { sql = sql, next = cursor });
 
         otherUserError.ShouldBeTrue();
-        otherTenantError.ShouldBeTrue();
         otherUser.ToString().ShouldNotContain("nnnn");
-        otherTenant.ToString().ShouldNotContain("nnnn");
     }
 
     [Fact]

@@ -19,7 +19,7 @@ When onboarding new upstream databases (PostgreSQL, SQL Server, Oracle, Snowflak
 - **Zero-Data Probing**: Executes strictly isolated ping/handshake queries (e.g. `SELECT 1` or HTTP `HEAD`) without touching customer tables.
 - **SSRF Protection by Default**: Validates hostnames and IP addresses against `EgressUrlPolicy`. Disallows loopback (`127.0.0.0/8`), link-local (`169.254.0.0/16`), RFC 1918 private subnets, and IPv6 loopback (`::1`) unless explicitly permitted in dev environments.
 - **Automated Secret Scrubbing**: All connection errors, exception messages, and socket timeouts pass through `SecretScrubber`, redacting database passwords, API keys, and connection strings before returning them to the client.
-- **WORM Audit Trail**: Every connection test is recorded to the immutable audit log with tenant, user SID, target host, and result status.
+- **WORM Audit Trail**: Every connection test is recorded to the immutable audit log with user SID, target host, and result status.
 
 ---
 
@@ -27,7 +27,7 @@ When onboarding new upstream databases (PostgreSQL, SQL Server, Oracle, Snowflak
 
 ```mermaid
 flowchart TD
-    CLIENT["Admin Client<br/>POST /api/v1/catalog/datasources/{id}/test"] --> AUTH["Tenant & Role Check<br/>(ClusterAdmin or DomainOwner)"]
+    CLIENT["Admin Client<br/>POST /api/v1/catalog/datasources/{id}/test"] --> AUTH["Role Check<br/>(GatewayAdmin or DomainOwner)"]
     AUTH --> SSRF{"EgressUrlPolicy<br/>Check Host/IP"}
     
     SSRF -- Loopback / Cloud Metadata --> BLOCKED["SecurityException<br/>HTTP 400 Bad Request<br/>'Target IP/host is prohibited by egress policy.'"]
@@ -114,4 +114,4 @@ For SQL data sources the endpoint opens a real connection through the configured
 
 ## Listing Data Sources
 
-`GET /api/v1/catalog/datasources` (and the MCP tool `list_datasources`, the resource `autheris://catalog/datasources` and the `invoke_api` route of the same name) discloses endpoint base URLs and authentication state. It is restricted to `GovernanceAdmin` and `ClusterAdmin`; a `GovernanceAdmin` of a tenant sees only the data sources of the tables of its tenant. A `GovernanceAdmin` without a resolvable tenant receives `403` with the code `TENANT_UNRESOLVED` (no tenant claim and no `Gateway:Tenancy:DefaultTenantId`) or `TENANT_CLAIM_INVALID` (malformed claim).
+`GET /api/v1/catalog/datasources` (and the MCP tool `list_datasources`, the resource `autheris://catalog/datasources` and the `invoke_api` route of the same name) discloses endpoint base URLs and authentication state. It is restricted to `GovernanceAdmin` and `GatewayAdmin`; both see every data source of the deployment.

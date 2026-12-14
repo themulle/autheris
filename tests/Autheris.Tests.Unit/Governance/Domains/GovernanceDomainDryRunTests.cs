@@ -26,12 +26,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernanceDomainDryRunTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 9, 0, 0, TimeSpan.Zero);
     private static readonly Guid DomainId = Guid.Parse("eeeeeeee-0000-0000-0000-000000001619");
 
     private static readonly GovernanceDomain Stored = new(
-        DomainId, TenantA, "Sales", null, null, new Sid("S-1-5-21-1-2-3-512"), ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 3, Now, Now);
+        DomainId, "Sales", null, null, new Sid("S-1-5-21-1-2-3-512"), ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 3, Now, Now);
 
     private static (GovernanceDomainService Service, List<string> Calls, InMemoryAuditWriter Audit) Build(bool governance)
     {
@@ -56,13 +55,11 @@ public sealed class GovernanceDomainDryRunTests
     private static SecurityPrincipalContext Caller() => new()
     {
         UserSid = new Sid("user:gov"),
-        ResolvedTenant = TenantA,
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         IsAuthenticated = true,
-        Principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", TenantA.Value)], "Bearer"))
+        Principal = new ClaimsPrincipal(new ClaimsIdentity([], "Bearer"))
     };
 
     private static readonly string[] WriteMethods =
@@ -77,9 +74,9 @@ public sealed class GovernanceDomainDryRunTests
         var (service, calls, audit) = Build(governance: true);
         var input = new UpdateGovernanceDomainInput("Sales EU", null, null, null, null);
 
-        var update = await service.UpdateDomainAsync(Caller(), TenantA, DomainId, Stored.Version, input, dryRun: true);
-        var owner = await service.AssignOwnerGroupAsync(Caller(), TenantA, DomainId, "S-1-5-21-1-2-3-999", Stored.Version, dryRun: true);
-        var tables = await service.AssignTablesAsync(Caller(), TenantA, DomainId, tableIds: [], datasets: null, dryRun: true);
+        var update = await service.UpdateDomainAsync(Caller(), DomainId, Stored.Version, input, dryRun: true);
+        var owner = await service.AssignOwnerGroupAsync(Caller(), DomainId, "S-1-5-21-1-2-3-999", Stored.Version, dryRun: true);
+        var tables = await service.AssignTablesAsync(Caller(), DomainId, tableIds: [], datasets: null, dryRun: true);
 
         update.Status.ShouldBe(DomainServiceStatus.Ok);
         update.Value!.Name.ShouldBe("Sales EU");
@@ -91,8 +88,8 @@ public sealed class GovernanceDomainDryRunTests
         audit.Entries.ShouldBeEmpty();
 
         var (denied, deniedCalls, _) = Build(governance: false);
-        (await denied.UpdateDomainAsync(Caller(), TenantA, DomainId, Stored.Version, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Forbidden);
-        (await denied.AssignOwnerGroupAsync(Caller(), TenantA, DomainId, "S-1-5-21-1-2-3-999", null, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Forbidden);
+        (await denied.UpdateDomainAsync(Caller(), DomainId, Stored.Version, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Forbidden);
+        (await denied.AssignOwnerGroupAsync(Caller(), DomainId, "S-1-5-21-1-2-3-999", null, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Forbidden);
         deniedCalls.ShouldNotContain(m => Array.IndexOf(WriteMethods, m) >= 0);
     }
 
@@ -102,7 +99,7 @@ public sealed class GovernanceDomainDryRunTests
         var (service, calls, _) = Build(governance: true);
 
         var stale = await service.UpdateDomainAsync(
-            Caller(), TenantA, DomainId, Stored.Version + 5, new UpdateGovernanceDomainInput("Sales EU", null, null, null, null), dryRun: true);
+            Caller(), DomainId, Stored.Version + 5, new UpdateGovernanceDomainInput("Sales EU", null, null, null, null), dryRun: true);
 
         stale.Status.ShouldBe(DomainServiceStatus.VersionMismatch);
         stale.ErrorCode.ShouldBe("PRECONDITION_FAILED");
@@ -116,24 +113,24 @@ public sealed class GovernanceDomainDryRunTests
         var input = new UpdateGovernanceDomainInput("Sales EU", null, null, null, null);
 
         // GOV-3: the version (the ETag) of a dry run is the stored row's, never the prospective version + 1.
-        var update = await service.UpdateDomainAsync(Caller(), TenantA, DomainId, Stored.Version, input, dryRun: true);
-        var owner = await service.AssignOwnerGroupAsync(Caller(), TenantA, DomainId, "S-1-5-21-1-2-3-999", Stored.Version, dryRun: true);
+        var update = await service.UpdateDomainAsync(Caller(), DomainId, Stored.Version, input, dryRun: true);
+        var owner = await service.AssignOwnerGroupAsync(Caller(), DomainId, "S-1-5-21-1-2-3-999", Stored.Version, dryRun: true);
         update.Value!.Version.ShouldBe(Stored.Version);
         owner.Value!.Version.ShouldBe(Stored.Version);
 
         // The dry-run tag passes the precondition while the row is unchanged; a never-stored version + 1 is stale.
-        (await service.UpdateDomainAsync(Caller(), TenantA, DomainId, update.Value.Version, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Ok);
-        (await service.UpdateDomainAsync(Caller(), TenantA, DomainId, Stored.Version + 1, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.VersionMismatch);
-        (await service.AssignOwnerGroupAsync(Caller(), TenantA, DomainId, "S-1-5-21-1-2-3-999", Stored.Version + 1, dryRun: true)).Status
+        (await service.UpdateDomainAsync(Caller(), DomainId, update.Value.Version, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.Ok);
+        (await service.UpdateDomainAsync(Caller(), DomainId, Stored.Version + 1, input, dryRun: true)).Status.ShouldBe(DomainServiceStatus.VersionMismatch);
+        (await service.AssignOwnerGroupAsync(Caller(), DomainId, "S-1-5-21-1-2-3-999", Stored.Version + 1, dryRun: true)).Status
             .ShouldBe(DomainServiceStatus.VersionMismatch);
     }
 
     private sealed class FixedCapabilities(bool governance) : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => governance;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsGovernance(ClaimsPrincipal? principal) => governance;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }
 }

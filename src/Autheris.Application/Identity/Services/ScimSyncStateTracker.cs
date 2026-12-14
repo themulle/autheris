@@ -4,15 +4,14 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 
 public interface IScimSyncStateTracker
 {
-    Task RecordAuthenticatedContactAsync(TenantId tenantId, string realmId, bool isWrite, CancellationToken ct = default);
+    Task RecordAuthenticatedContactAsync(string realmId, bool isWrite, CancellationToken ct = default);
 
-    ValueTask<bool> IsSyncStaleAsync(TenantId tenantId, IdentityRealm realm, ScimRealmSyncState? state, CancellationToken ct = default);
+    ValueTask<bool> IsSyncStaleAsync(IdentityRealm realm, ScimRealmSyncState? state, CancellationToken ct = default);
 }
 
 public sealed class ScimSyncStateTracker(
@@ -23,10 +22,9 @@ public sealed class ScimSyncStateTracker(
 
     private readonly IScimProvisioningStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private readonly ConcurrentDictionary<(string TenantId, string RealmId), DateTimeOffset> _lastContactRecorded = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastContactRecorded = new(StringComparer.Ordinal);
 
     public async Task RecordAuthenticatedContactAsync(
-        TenantId tenantId,
         string realmId,
         bool isWrite,
         CancellationToken ct = default)
@@ -34,12 +32,12 @@ public sealed class ScimSyncStateTracker(
         ArgumentException.ThrowIfNullOrWhiteSpace(realmId);
 
         var now = _timeProvider.GetUtcNow();
-        var key = (tenantId.Value, realmId);
+        var key = realmId;
 
         if (isWrite)
         {
             _lastContactRecorded[key] = now;
-            await _store.UpsertRealmSyncStateAsync(tenantId, realmId, now, now, ct).ConfigureAwait(false);
+            await _store.UpsertRealmSyncStateAsync(realmId, now, now, ct).ConfigureAwait(false);
             return;
         }
 
@@ -49,11 +47,10 @@ public sealed class ScimSyncStateTracker(
         }
 
         _lastContactRecorded[key] = now;
-        await _store.UpsertRealmSyncStateAsync(tenantId, realmId, now, lastWriteAt: null, ct).ConfigureAwait(false);
+        await _store.UpsertRealmSyncStateAsync(realmId, now, lastWriteAt: null, ct).ConfigureAwait(false);
     }
 
     public ValueTask<bool> IsSyncStaleAsync(
-        TenantId tenantId,
         IdentityRealm realm,
         ScimRealmSyncState? state,
         CancellationToken ct = default)

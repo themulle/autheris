@@ -37,7 +37,6 @@ public sealed partial class McpDatasetCatalog
             _localizationOptions?.Value.DefaultLanguage);
         var caller = new CatalogCaller(
             principal,
-            McpCatalogVisibility.SafeTenantId(principal),
             CatalogChannel.Mcp);
 
         if (graphQlTarget is { } target)
@@ -112,7 +111,7 @@ public sealed partial class McpDatasetCatalog
             var procQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
                 Domain: domain,
                 Mode: ProcedureMode.Read);
-            var visibleProcs = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), procQuery, ct).ConfigureAwait(false);
+            var visibleProcs = await _procedureCatalog.ListVisibleAsync(principal, procQuery, ct).ConfigureAwait(false);
             foreach (var proc in visibleProcs.Where(p =>
                 p.Definition.Mode == ProcedureMode.Read &&
                 !string.IsNullOrWhiteSpace(p.Definition.ResultTable) &&
@@ -323,7 +322,6 @@ public sealed partial class McpDatasetCatalog
             _localizationOptions?.Value.DefaultLanguage);
         var caller = new CatalogCaller(
             principal,
-            McpCatalogVisibility.SafeTenantId(principal),
             CatalogChannel.Mcp);
 
         var obj = await _discoveryService!.GetAsync(id, caller, ct).ConfigureAwait(false)
@@ -698,7 +696,7 @@ public sealed partial class McpDatasetCatalog
             return sqlName!;
         }
 
-        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
+        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, ct).ConfigureAwait(false);
         return resolved is { } id
             ? DatasetId(id)
             : throw new TableNotFoundException(new TableIdentifier("_", "_", "_"));
@@ -736,7 +734,7 @@ public sealed partial class McpDatasetCatalog
             return await explanationService!.ExplainMyAccessAsync(principal, tableId, ct).ConfigureAwait(false);
         }
 
-        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
+        var resolved = graphQlMap is null ? null : await graphQlMap.ResolveRootFieldAsync(graphQlField!, ct).ConfigureAwait(false);
         if (resolved is not { } targetId)
         {
             return NotFoundAccessDto(graphQlField!);
@@ -776,7 +774,7 @@ public sealed partial class McpDatasetCatalog
     /// </summary>
     public static string SqlNameOf(TableIdentifier id, Autheris.Domain.Options.GatewayOptions? gatewayOptions = null)
     {
-        // A product or semantic model is queried by its short name; the tenant schema never leaves the server.
+        // A product or semantic model is queried by its short name; the domain schema never leaves the server.
         if (Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(id, out _, out _))
         {
             return Autheris.Application.Catalog.CatalogObjectNames.ShortName(id);

@@ -46,8 +46,8 @@ public sealed partial class CatalogDiscoveryService
         }
 
         // SR-H-03: a client-supplied SecretRef is never trusted as vault key; it must lie inside the datasource's own namespace.
-        // GHSA-v5c2: the namespace carries the owning tenant, so a ref can never address another tenant's secret.
-        var secretNamespace = $"{DatasourceSecretRefPolicy.DomainPrefix(request.Domain)}{context.TenantId.Value.ToLowerInvariant()}:{request.Name.ToLowerInvariant()}:";
+        // GHSA-v5c2: the namespace carries the data source domain and name, so a ref can never address another data source's secret.
+        var secretNamespace = $"{DatasourceSecretRefPolicy.DomainPrefix(request.Domain)}{request.Name.ToLowerInvariant()}:";
         DatasourceSecretRefPolicy.ValidateApiClientRef(request.Auth?.SecretRef, secretNamespace);
 
         if (!HttpEndpointConfigRules.TryBuildIngestionHttpOptions(request, out var httpOptions, out var httpOptionsError))
@@ -71,7 +71,7 @@ public sealed partial class CatalogDiscoveryService
             if (_protectionProvider is not null &&
                 TableIdentifier.TryCreate(request.Domain, probeSchema, request.Name, out var candidateTable))
             {
-                var snap = await _protectionProvider.GetAsync(context.TenantId, candidateTable, ct).ConfigureAwait(false);
+                var snap = await _protectionProvider.GetAsync(candidateTable, ct).ConfigureAwait(false);
                 Autheris.Application.Governance.Protection.DelegatedProtectionValidator.Validate(resolvedConn.EnforcementMode, request.Name, snap);
             }
             else
@@ -86,7 +86,6 @@ public sealed partial class CatalogDiscoveryService
             // R-55: Never leak raw secrets in AuditLog.
             var auditEntry = new AuditLogEntry
             {
-                TenantId = context.TenantId,
                 ActorSid = context.SubjectId,
                 EventType = AuditEventTypes.DatasourceRegistered,
                 TargetTable = $"{request.Domain}.*",

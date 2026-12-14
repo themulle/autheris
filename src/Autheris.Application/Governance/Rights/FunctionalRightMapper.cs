@@ -40,7 +40,6 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
 
     public async Task<IReadOnlySet<FunctionalRight>> GetRightsForCallerAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         string realmId,
         CancellationToken ct = default)
     {
@@ -60,13 +59,12 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
             groupsAndRoles.Add(role);
         }
 
-        var rights = await GetRightsForGroupsAndRolesAsync(tenantId, realmId, groupsAndRoles, ct).ConfigureAwait(false);
+        var rights = await GetRightsForGroupsAndRolesAsync(realmId, groupsAndRoles, ct).ConfigureAwait(false);
         // NL-SC-01: a GatewayRole claim never implies a right; roles reach rights only through configured, approved assignments.
         return new HashSet<FunctionalRight>(rights);
     }
 
     public async Task<IReadOnlySet<FunctionalRight>> GetRightsForGroupsAndRolesAsync(
-        TenantId tenantId,
         string realmId,
         IReadOnlyCollection<string> groupsAndRoles,
         CancellationToken ct = default)
@@ -79,7 +77,7 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
         var realm = _realmRegistry.GetRealm(realmId);
 
         var mappings = await _repository.GetApprovedMappingsForGroupsAndRolesAsync(
-            tenantId, realmId, groupsAndRoles, ct).ConfigureAwait(false);
+realmId, groupsAndRoles, ct).ConfigureAwait(false);
 
         var rights = new HashSet<FunctionalRight>();
         foreach (var mapping in mappings)
@@ -106,17 +104,15 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
 
     public async Task<bool> HasRightAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         string realmId,
         FunctionalRight right,
         CancellationToken ct = default)
     {
-        var rights = await GetRightsForCallerAsync(principal, tenantId, realmId, ct).ConfigureAwait(false);
+        var rights = await GetRightsForCallerAsync(principal, realmId, ct).ConfigureAwait(false);
         return rights.Contains(right);
     }
 
     public async Task<FunctionalRightMapping> SaveMappingAsync(
-        TenantId tenantId,
         string realmId,
         string groupOrRole,
         FunctionalRight right,
@@ -130,7 +126,6 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
 
         // Single approval (Amendment 2): the save of a governance admin is the approval, so the mapping is effective immediately.
         var mapping = new FunctionalRightMapping(
-            tenantId,
             realmId,
             groupOrRole,
             right,
@@ -145,14 +140,13 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
         // Compensating control: a writer never maps a right to an own identifier, group or role.
         SelfWideningGuard.EnsureDoesNotWidenOwnAccess(writer, [groupOrRole]);
 
-        var before = await _repository.GetMappingAsync(tenantId, realmId, groupOrRole, right, ct).ConfigureAwait(false);
-        await RecordChangeAsync(writer, tenantId, "SECURITY_FUNCTIONAL_MAPPING_SAVED", HashOf(before), HashOf(mapping), ct).ConfigureAwait(false);
+        var before = await _repository.GetMappingAsync(realmId, groupOrRole, right, ct).ConfigureAwait(false);
+        await RecordChangeAsync(writer, "SECURITY_FUNCTIONAL_MAPPING_SAVED", HashOf(before), HashOf(mapping), ct).ConfigureAwait(false);
         await _repository.CreateMappingAsync(mapping, ct).ConfigureAwait(false);
         return mapping;
     }
 
     public async Task DeleteMappingAsync(
-        TenantId tenantId,
         string realmId,
         string groupOrRole,
         FunctionalRight right,
@@ -161,21 +155,21 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentException.ThrowIfNullOrWhiteSpace(writer.SubjectKey);
-        var before = await _repository.GetMappingAsync(tenantId, realmId, groupOrRole, right, ct).ConfigureAwait(false);
-        await RecordChangeAsync(writer, tenantId, "SECURITY_FUNCTIONAL_MAPPING_DELETED", HashOf(before), null, ct).ConfigureAwait(false);
-        await _repository.DeleteMappingAsync(tenantId, realmId, groupOrRole, right, ct).ConfigureAwait(false);
+        var before = await _repository.GetMappingAsync(realmId, groupOrRole, right, ct).ConfigureAwait(false);
+        await RecordChangeAsync(writer, "SECURITY_FUNCTIONAL_MAPPING_DELETED", HashOf(before), null, ct).ConfigureAwait(false);
+        await _repository.DeleteMappingAsync(realmId, groupOrRole, right, ct).ConfigureAwait(false);
     }
 
     // Compensating control: every change is audited with a before/after hash (never values) before it is written; without an audit writer, or
     // when the audit fails, the change is refused (fail closed).
-    private async Task RecordChangeAsync(SingleApprovalWriter writer, TenantId tenantId, string eventType, string? beforeHash, string? afterHash, CancellationToken ct)
+    private async Task RecordChangeAsync(SingleApprovalWriter writer, string eventType, string? beforeHash, string? afterHash, CancellationToken ct)
     {
         if (_auditWriter is null)
         {
             throw new SingleApprovalRefusedException("AuditFailed", "The functional-right change was refused: no audit writer is available.");
         }
 
-        var entry = SelfWideningGuard.AuditEntry(writer, new SingleApprovalChange(tenantId, eventType, "FUNCTIONAL_RIGHT_MAPPINGS", beforeHash, afterHash));
+        var entry = SelfWideningGuard.AuditEntry(writer, new SingleApprovalChange(eventType, "FUNCTIONAL_RIGHT_MAPPINGS", beforeHash, afterHash));
         try
         {
             await _auditWriter.RecordRequiredAsync(entry, ct).ConfigureAwait(false);
@@ -193,7 +187,7 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
             return null;
         }
 
-        var canonical = string.Join('\n', mapping.TenantId.Value, mapping.RealmId, mapping.GroupOrRole, mapping.FunctionalRight.Value,
+        var canonical = string.Join('\n', mapping.RealmId, mapping.GroupOrRole, mapping.FunctionalRight.Value,
             mapping.ApprovedBy ?? string.Empty, mapping.RecertClass);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }

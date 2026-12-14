@@ -56,8 +56,6 @@ public sealed class UsageGrantAttributionTests
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
         var audit = new CapturingAuditWriter();
-
-        var tenant = new TenantId("tenant-grants");
         var actor = new Sid("S-1-5-21-USER-1");
         var table = new TableIdentifier("sales", "dbo", "customers");
         var grantId = "consent-rowless-col-001";
@@ -78,7 +76,6 @@ public sealed class UsageGrantAttributionTests
 
         await GovernedQueryStages.RecordTableReadAsync(
             audit,
-            tenant,
             actor,
             table,
             allowed: true,
@@ -97,7 +94,7 @@ public sealed class UsageGrantAttributionTests
         grantEntry.Value.Accesses.ShouldBe(1);
         grantEntry.Value.Queries.ShouldBe(1);
 
-        snap.GrantRefs.TryGetValue((tenant, grantId), out var storedGrant).ShouldBeTrue();
+        snap.GrantRefs.TryGetValue(grantId, out var storedGrant).ShouldBeTrue();
         storedGrant.GrantId.ShouldBe(grantId);
         storedGrant.ValidFrom.ShouldBe(validFrom);
         storedGrant.ValidUntil.ShouldBe(validUntil);
@@ -111,11 +108,9 @@ public sealed class UsageGrantAttributionTests
         var validUntil = now.AddDays(10);
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
-
-        var tenant = new TenantId("tenant-od42");
         var actor = new Sid("S-1-5-21-USER-OD42");
         var table = new TableIdentifier("sales", "dbo", "orders");
-        var identity = new UsageIdentity(tenant, actor, new HashSet<Sid>());
+        var identity = new UsageIdentity(actor, new HashSet<Sid>());
 
         var decision = TableAccessDecision.Allowed(
             table,
@@ -142,7 +137,7 @@ public sealed class UsageGrantAttributionTests
                 Grants: GovernedQueryStages.ToGrantRefs(decision),
                 Source: new SourceExecutionStats(SourceComputeMs: 40, SourceCost: 1.5m, SourceCostUnit: "DBU", SourceQueryId: "q-1"));
 
-            recorder.Record(fact, tenant, actor);
+            recorder.Record(fact, actor);
             scope.Complete(durationMs: 55, bytes: 4096, statusCode: 200);
         }
 
@@ -182,8 +177,6 @@ public sealed class UsageGrantAttributionTests
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
         var audit = new CapturingAuditWriter();
-
-        var tenant = new TenantId("tenant-owner");
         var ownerSid = new Sid("S-1-5-21-DATA-OWNER");
         var table = new TableIdentifier("finance", "dbo", "ledger");
         const string ownerGrantId = "owner-grant-991a";
@@ -199,7 +192,6 @@ public sealed class UsageGrantAttributionTests
 
         await GovernedQueryStages.RecordTableReadAsync(
             audit,
-            tenant,
             ownerSid,
             table,
             allowed: true,
@@ -212,7 +204,7 @@ public sealed class UsageGrantAttributionTests
         var snap = aggregator.Swap();
         snap.GrantSeries.Keys.ShouldContain(k => k.GrantId == ownerGrantId);
         snap.GrantSeries.Keys.ShouldNotContain(k => k.GrantId.StartsWith("basis:", StringComparison.OrdinalIgnoreCase));
-        snap.GrantRefs.TryGetValue((tenant, ownerGrantId), out var storedRef).ShouldBeTrue();
+        snap.GrantRefs.TryGetValue(ownerGrantId, out var storedRef).ShouldBeTrue();
         storedRef.GrantId.ShouldBe(ownerGrantId);
         storedRef.ValidFrom.ShouldBe(validFrom);
         storedRef.ValidUntil.ShouldBe(validUntil);
@@ -225,8 +217,6 @@ public sealed class UsageGrantAttributionTests
         var aggregator = new UsageAggregator(timeProvider: new FixedTimeProvider(now));
         var recorder = new UsageRecorder(aggregator);
         var audit = new CapturingAuditWriter();
-
-        var tenant = new TenantId("tenant-deny");
         var actor = new Sid("S-1-5-21-DENIED");
         var table = new TableIdentifier("sales", "dbo", "secrets");
 
@@ -238,7 +228,6 @@ public sealed class UsageGrantAttributionTests
 
         await GovernedQueryStages.RecordTableReadAsync(
             audit,
-            tenant,
             actor,
             table,
             allowed: false,
@@ -250,7 +239,6 @@ public sealed class UsageGrantAttributionTests
 
         recorder.Record(
             new UsageFact(table, "sales-pg", UsageOutcome.DenyRateLimit, 0, false, 15, [], default),
-            tenant,
             actor);
 
         var snap = aggregator.Swap();

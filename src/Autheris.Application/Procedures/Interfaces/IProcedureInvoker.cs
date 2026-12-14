@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Autheris.Domain.Model;
 
 /// <summary>Security context values passed to the database session (never client-controlled).</summary>
-public sealed record ProcedureSecurityContext(string TenantId, string UserSid, string? Purpose);
+public sealed record ProcedureSecurityContext(string UserSid, string? Purpose);
 
 /// <summary>
 /// Ungoverned first result set returned by the invoker. <paramref name="MoreRowsAvailable"/> is true when at least one

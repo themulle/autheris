@@ -28,7 +28,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Unit.TestDoubles;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -39,7 +38,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DmlTransportMatrixTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-301");
     private static readonly TableIdentifier OrdersId = new("default", "public", "orders");
     private static readonly TableIdentifier ExtOrdersId = new("other_src", "public", "ext_orders");
@@ -62,8 +60,7 @@ public sealed class DmlTransportMatrixTests
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             harness.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(sql, Transport: transport),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
 
         ex.Code.ShouldBe("dml_transport_not_wired");
         harness.Audit.Entries.ShouldContain(e =>
@@ -80,8 +77,7 @@ public sealed class DmlTransportMatrixTests
 
         await harness.Service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         harness.Connections.ExecutedCommands.Count.ShouldBe(1);
         harness.Connections.CommittedTransactions.ShouldBe(1);
@@ -102,8 +98,7 @@ public sealed class DmlTransportMatrixTests
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             harness.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
 
         ex.Code.ShouldBe(GovernedSqlErrorCodes.StatementNotPermitted);
         harness.Audit.Entries.ShouldContain(e =>
@@ -121,8 +116,7 @@ public sealed class DmlTransportMatrixTests
         await Should.ThrowAsync<Exception>(() =>
             harness.Service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
 
         harness.Connections.ExecutedCommands.ShouldBeEmpty();
     }
@@ -138,7 +132,7 @@ public sealed class DmlTransportMatrixTests
     public async Task AccessDecisionPoint_NonWebSqlTransport_IsDenied(AccessTransport transport)
     {
         var harness = CreateHarness(allowDml: true, WithInsertGrant());
-        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), Tenant, clientIp: IPAddress.Loopback);
+        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), clientIp: IPAddress.Loopback);
         var decision = await harness.Pdp.DecideAsync(
             new AccessRequest(
                 secContext,
@@ -159,7 +153,7 @@ public sealed class DmlTransportMatrixTests
     {
         // The typed row-write transports (GraphQL mutations, REST row routes) need an explicit table write policy on top of the grant.
         var harness = CreateHarness(allowDml: true, WithInsertGrant());
-        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), Tenant, clientIp: IPAddress.Loopback);
+        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), clientIp: IPAddress.Loopback);
         var decision = await harness.Pdp.DecideAsync(
             new AccessRequest(
                 secContext,
@@ -189,7 +183,7 @@ public sealed class DmlTransportMatrixTests
         mapped.ShouldBe(AccessTransport.Internal);
 
         var harness = CreateHarness(allowDml: true, WithInsertGrant());
-        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), Tenant, clientIp: IPAddress.Loopback);
+        var secContext = SecurityPrincipalContext.FromPrincipal(CreateUser(), clientIp: IPAddress.Loopback);
         var decision = await harness.Pdp.DecideAsync(
             new AccessRequest(secContext, harness.OrdersMetadata, AccessOperation.Insert, mapped, Columns: ["id", "tenant_id", "amount"]),
             CancellationToken.None);
@@ -202,7 +196,6 @@ public sealed class DmlTransportMatrixTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = OrdersId,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
         Effect = ConsentEffect.Allow,
@@ -219,7 +212,6 @@ public sealed class DmlTransportMatrixTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, UserSid.Value),
-            new("tenant_id", Tenant.Value),
             new("scp", "Sql.Write"),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)
@@ -346,22 +338,22 @@ public sealed class DmlTransportMatrixTests
         public List<AuditLogEntry> Entries { get; } = [];
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) { Entries.Add(entry); return Task.CompletedTask; }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private sealed class FakeConsentRepo(params Consent[] consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.ToHashSet();
             IReadOnlyList<Consent> hits = consents
-                .Where(c => c.TableIdentifier.Equals(table) && (tenantId == null || c.TenantId == tenantId.Value) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value))
+                .Where(c => c.TableIdentifier.Equals(table) && (true) && c.IsActive(atTime, IndividualGrantLimits.Unbounded) && c.GranteeSid.HasValue && set.Contains(c.GranteeSid.Value))
                 .ToList();
             return Task.FromResult(hits);
         }
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);

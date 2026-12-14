@@ -25,7 +25,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,8 +37,6 @@ namespace Autheris.Tests.Unit.Security;
 [Trait("Category", "Security")]
 public sealed class Issue1096SecurityRemediationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly DateTimeOffset Now = new(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier TableA = new("sales", "dbo", "orders");
     private static readonly TableIdentifier TableB = new("finance", "dbo", "invoices");
@@ -50,7 +47,7 @@ public sealed class Issue1096SecurityRemediationTests
     [Fact]
     public async Task GovernanceDomain_CreateDomain_Accepts_RealmBound_GroupKey()
     {
-        var gov = CompleteContext("S-1-5-21-1-2-3-900", TenantA, roles: ["GovernanceAdmin"]);
+        var gov = CompleteContext("S-1-5-21-1-2-3-900", roles: ["GovernanceAdmin"]);
         var domainRepo = NullFake.Create<IGovernanceDomainRepository>((m, args) => m.Name switch
         {
             nameof(IGovernanceDomainRepository.UpsertAsync) =>
@@ -67,7 +64,6 @@ public sealed class Issue1096SecurityRemediationTests
 
         var result = await service.CreateDomainAsync(
             gov,
-            TenantA,
             new CreateGovernanceDomainInput("Partner Domain", OwnerGroupSid: RealmOwnerGroupA));
 
         result.Status.ShouldBe(DomainServiceStatus.Created);
@@ -103,11 +99,10 @@ public sealed class Issue1096SecurityRemediationTests
         });
         var authority = new ProductAuthorityService(ownership, NullFake.Create<IDataProductRepository>(), new FakeTimeProvider(Now));
 
-        var ownerCaller = new ProductCaller(new Sid("S-1-5-21-1-2-3-101"), TenantA, IsDataProductAdmin: false);
-        var adminCaller = new ProductCaller(new Sid("S-1-5-21-1-2-3-102"), TenantA, IsDataProductAdmin: true);
+        var ownerCaller = new ProductCaller(new Sid("S-1-5-21-1-2-3-101"), IsDataProductAdmin: false);
+        var adminCaller = new ProductCaller(new Sid("S-1-5-21-1-2-3-102"), IsDataProductAdmin: true);
         var product = new DataProduct(
             Guid.NewGuid(),
-            TenantA,
             "sales",
             "orders_dp",
             DataProductKind.View,
@@ -141,20 +136,18 @@ public sealed class Issue1096SecurityRemediationTests
         var defaultB2cRealm = new IdentityRealm(
             "default",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(TenantA),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var corpRealm = new IdentityRealm(
             "corp",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(TenantA),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var realms = new StubRealmRegistry(defaultB2cRealm, corpRealm) { DefaultRealm = defaultB2cRealm };
         var domainId = Guid.NewGuid();
         var groupStore = NullFake.Create<IScimGroupStore>((m, args) => m.Name switch
         {
-            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![1]! == "default" =>
+            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![0]! == "default" =>
                 Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string> { OwnerGroupA }, false)),
             _ => Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(), false))
         });
@@ -177,7 +170,6 @@ public sealed class Issue1096SecurityRemediationTests
 
         // Unqualified requester must not fall back to the default customer realm when multiple realms exist.
         var set = await resolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(TableA),
             new Sid("alice"),
@@ -193,7 +185,6 @@ public sealed class Issue1096SecurityRemediationTests
         var b2cRealm = new IdentityRealm(
             "b2c",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(TenantA),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var realms = new StubRealmRegistry(b2cRealm) { DefaultRealm = b2cRealm };
@@ -222,7 +213,6 @@ public sealed class Issue1096SecurityRemediationTests
             realmRegistry: realms);
 
         var set = await resolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             PermissionTarget.ForTable(TableA),
             new Sid("b2c|alice"),
@@ -238,20 +228,18 @@ public sealed class Issue1096SecurityRemediationTests
         var b2cRealm = new IdentityRealm(
             "b2c",
             IdentityRealmKind.Customer,
-            TenantBindingSpecification.Fixed(TenantA),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var defaultRealm = new IdentityRealm(
             "default",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(TenantA),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.Scim);
         var realms = new StubRealmRegistry(defaultRealm, b2cRealm) { DefaultRealm = defaultRealm };
         var scimUser = new ScimUser("u-1", "ext-1", "alice", "Alice", "alice@example.test", true, null, Now, Now);
         var users = NullFake.Create<IScimUserStore>((m, args) =>
         {
-            if (args is { Length: >= 3 } && (string)args[1]! == "b2c" && (string)args[2]! is "u-1" or "alice" or "ext-1")
+            if (args is { Length: >= 2 } && (string)args[0]! == "b2c" && (string)args[1]! is "u-1" or "alice" or "ext-1")
             {
                 return Task.FromResult<ScimUser?>(scimUser);
             }
@@ -260,13 +248,13 @@ public sealed class Issue1096SecurityRemediationTests
         });
         var groups = NullFake.Create<IScimGroupStore>((m, args) => m.Name switch
         {
-            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![1]! == "b2c" && (string)args[2]! == "u-1" =>
+            nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) when (string)args![0]! == "b2c" && (string)args[1]! == "u-1" =>
                 Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string> { "realm:b2c:approvers" }, false)),
             _ => Task.FromResult(new EffectiveScimGroupsResult(new HashSet<string>(), false))
         });
 
         var resolver = new RealmExternalApproverResolver(users, groups, realms, new FakeTimeProvider(Now));
-        var resolved = await resolver.ResolveAsync(TenantA, new AssertedApprover("b2c|alice"));
+        var resolved = await resolver.ResolveAsync(new AssertedApprover("b2c|alice"));
 
         resolved.ShouldNotBeNull();
         resolved!.UserSid.ShouldBe(new Sid("b2c|u-1"));
@@ -275,7 +263,6 @@ public sealed class Issue1096SecurityRemediationTests
         var req = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableA,
             RequesterSid = new Sid("b2c|u-1"),
             RequesterIdentifiers = ["b2c|u-1"],
@@ -284,7 +271,7 @@ public sealed class Issue1096SecurityRemediationTests
             Status = "PENDING"
         };
         var sod = new SeparationOfDutiesService();
-        var decision = await sod.CheckPermissionDecisionAsync(TenantA, resolved, req);
+        var decision = await sod.CheckPermissionDecisionAsync(resolved, req);
         decision.Allowed.ShouldBeFalse();
         decision.Kind.ShouldBe(SodViolationKind.SelfApproval);
 
@@ -292,7 +279,6 @@ public sealed class Issue1096SecurityRemediationTests
         var extAliasReq = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableA,
             RequesterSid = new Sid("b2c|ext-1"),
             RequesterIdentifiers = ["b2c|ext-1"],
@@ -300,10 +286,10 @@ public sealed class Issue1096SecurityRemediationTests
             RequestedGranteeRef = "b2c|ext-1",
             Status = "PENDING"
         };
-        (await sod.CheckPermissionDecisionAsync(TenantA, resolved, extAliasReq)).Allowed.ShouldBeFalse();
+        (await sod.CheckPermissionDecisionAsync(resolved, extAliasReq)).Allowed.ShouldBeFalse();
 
         // An invalid/unknown realm prefix must fail closed.
-        (await resolver.ResolveAsync(TenantA, new AssertedApprover("ghost|alice"))).ShouldBeNull();
+        (await resolver.ResolveAsync(new AssertedApprover("ghost|alice"))).ShouldBeNull();
     }
 
     [Fact]
@@ -314,12 +300,10 @@ public sealed class Issue1096SecurityRemediationTests
 
         var spCaller = CompleteContext(
             "entra|app-oid",
-            TenantA,
             extraClaims: [new Claim("client_id", "sp-client-1")]);
         var spGrant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableA,
             GranteeType = GranteeType.ServicePrincipal,
             GranteeSid = new Sid("sp-client-1"),
@@ -332,13 +316,11 @@ public sealed class Issue1096SecurityRemediationTests
 
         var degradedRoleGov = CompleteContext(
             "user:gov",
-            TenantA,
             roles: ["GovernanceAdmin"],
             extraClaims: [new Claim(RoleResolutionClaims.ClaimType, RoleResolutionClaims.Degraded)]);
         var userGrant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableA,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user:alice"),
@@ -352,7 +334,6 @@ public sealed class Issue1096SecurityRemediationTests
         var catalogGrant = new CatalogVisibilityGrant
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             ContainerKind = ContainerKind.Domain,
             ContainerId = domainId,
             GranteeSid = new Sid("user:alice"),
@@ -371,7 +352,6 @@ public sealed class Issue1096SecurityRemediationTests
         var req = new ConsentRequest
         {
             Id = assignmentId,
-            TenantId = TenantA,
             RequesterSid = new Sid("user:alice"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "user:alice",
@@ -381,7 +361,6 @@ public sealed class Issue1096SecurityRemediationTests
         var grantA = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableA,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user:alice"),
@@ -392,7 +371,6 @@ public sealed class Issue1096SecurityRemediationTests
         var grantB = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableB,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user:alice"),
@@ -432,7 +410,7 @@ public sealed class Issue1096SecurityRemediationTests
             caps);
 
         // ClusterAdmin without GovernanceAdmin must be forbidden.
-        var clusterAdminCtx = HttpContextFor(CompleteContext("user:root", TenantA, clusterRoles: ["ClusterAdmin"]));
+        var clusterAdminCtx = HttpContextFor(CompleteContext("user:root", clusterRoles: ["ClusterAdmin"]));
         var clusterStatus = await ExecuteStatusAsync(
             clusterAdminCtx,
             await ConsentApiEndpoints.RevokeProfileAssignmentAsync(
@@ -442,7 +420,7 @@ public sealed class Issue1096SecurityRemediationTests
         clusterStatus.ShouldBe(StatusCodes.Status403Forbidden);
 
         // Partial owner (owns TableA only, not TableB) must be forbidden.
-        var partialOwnerCtx = HttpContextFor(CompleteContext("user:owner-a", TenantA, groups: [new Sid(OwnerGroupA)]));
+        var partialOwnerCtx = HttpContextFor(CompleteContext("user:owner-a", groups: [new Sid(OwnerGroupA)]));
         var partialStatus = await ExecuteStatusAsync(
             partialOwnerCtx,
             await ConsentApiEndpoints.RevokeProfileAssignmentAsync(
@@ -453,7 +431,7 @@ public sealed class Issue1096SecurityRemediationTests
         revokedCalls.ShouldBe(0);
 
         // GovernanceAdmin succeeds.
-        var govCtx = HttpContextFor(CompleteContext("user:gov", TenantA, roles: ["GovernanceAdmin"]));
+        var govCtx = HttpContextFor(CompleteContext("user:gov", roles: ["GovernanceAdmin"]));
         var govStatus = await ExecuteStatusAsync(
             govCtx,
             await ConsentApiEndpoints.RevokeProfileAssignmentAsync(
@@ -464,9 +442,9 @@ public sealed class Issue1096SecurityRemediationTests
         revokedCalls.ShouldBe(1);
 
         // Full owner (owns both domains) succeeds through both endpoint and GrantRevokeAuthority directly.
-        var fullOwner = CompleteContext("user:owner-both", TenantA, groups: [new Sid(OwnerGroupA), new Sid(OwnerGroupB)]);
-        (await authority.EvaluateProfileAssignmentAsync(fullOwner, TenantA, req, [grantA, grantB])).ShouldBe(GrantRevokeCapacity.ContainerOwner);
-        (await authority.EvaluateProfileAssignmentAsync(CompleteContext("user:owner-a", TenantA, groups: [new Sid(OwnerGroupA)]), TenantA, req, [grantA, grantB])).ShouldBeNull();
+        var fullOwner = CompleteContext("user:owner-both", groups: [new Sid(OwnerGroupA), new Sid(OwnerGroupB)]);
+        (await authority.EvaluateProfileAssignmentAsync(fullOwner, req, [grantA, grantB])).ShouldBe(GrantRevokeCapacity.ContainerOwner);
+        (await authority.EvaluateProfileAssignmentAsync(CompleteContext("user:owner-a", groups: [new Sid(OwnerGroupA)]), req, [grantA, grantB])).ShouldBeNull();
         var fullOwnerCtx = HttpContextFor(fullOwner);
         (await ExecuteStatusAsync(
             fullOwnerCtx,
@@ -480,7 +458,6 @@ public sealed class Issue1096SecurityRemediationTests
         var patternGrant = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = default,
             ObjectPattern = "sales.dbo.*",
             GranteeType = GranteeType.User,
@@ -490,31 +467,12 @@ public sealed class Issue1096SecurityRemediationTests
             ValidFrom = Now.AddDays(-1),
             ValidTo = Now.AddDays(10)
         };
-        (await authority.EvaluateProfileAssignmentAsync(CompleteContext("user:owner-a", TenantA, groups: [new Sid(OwnerGroupA)]), TenantA, req, [patternGrant, grantB])).ShouldBeNull();
+        (await authority.EvaluateProfileAssignmentAsync(CompleteContext("user:owner-a", groups: [new Sid(OwnerGroupA)]), req, [patternGrant, grantB])).ShouldBeNull();
 
         // Direct SidFormat helpers ([L-2]).
         SidFormat.IsGroupOrRealmGroupIdentifier(RealmOwnerGroupA).ShouldBeTrue();
         SidFormat.IsValidGroupIdentifierForRealm(OwnerGroupA, IdentityRealmKind.Customer, "b2c").ShouldBeFalse();
         SidFormat.IsValidGroupIdentifierForRealm("realm:b2c:app", IdentityRealmKind.Customer, "b2c").ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task ApproverEligibility_Enforces_TenantMatch_On_IsOwnerMember_Branch()
-    {
-        var domainId = Guid.NewGuid();
-        var caps = new AlwaysOwnerCapabilities();
-        var eligibility = new ApproverEligibility(caps);
-        var set = new ApproverSet(
-            TenantA,
-            ConsentRequestKind.Data,
-            new ContainerRef(ContainerKind.Domain, domainId),
-            new Sid(OwnerGroupA),
-            OwnerGroupAssigned: true,
-            GovernanceEligible: false,
-            ItAdminEligible: false);
-        var crossTenantDecider = CompleteContext("user:owner", TenantB, groups: [new Sid(OwnerGroupA)]);
-
-        (await eligibility.EvaluateAsync(crossTenantDecider, set)).ShouldBeNull();
     }
 
     [Fact]
@@ -531,7 +489,6 @@ public sealed class Issue1096SecurityRemediationTests
             nameof(ITableMetadataRepository.GetTableMetadataAsync) => Task.FromResult<TableMetadata?>(new TableMetadata
             {
                 Identifier = TableA,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = TableA.Domain, SchemaName = TableA.Schema, TableName = TableA.TableName, IsActive = true },
                 Columns = [new TableColumn { ColumnName = "email", DataType = "varchar" }]
             }),
@@ -546,7 +503,6 @@ public sealed class Issue1096SecurityRemediationTests
         var dataConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantA,
             TableIdentifier = TableA,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user:alice"),
@@ -577,10 +533,9 @@ public sealed class Issue1096SecurityRemediationTests
             capabilities: new GovernanceCapabilities(),
             timeProvider: new FakeTimeProvider(Now));
 
-        var completeAlice = CompleteContext("user:alice", TenantA);
+        var completeAlice = CompleteContext("user:alice");
         var submitted = await engine.SubmitAsync(new PermissionRequestSubmission(
             completeAlice.Principal!,
-            TenantA,
             ConsentRequestKind.Unmask,
             PermissionTarget.ForTable(TableA, ["email"]),
             GranteeType.User,
@@ -592,12 +547,10 @@ public sealed class Issue1096SecurityRemediationTests
 
         var degradedAlice = CompleteContext(
             "user:alice",
-            TenantA,
             groupStatus: GroupResolutionStatus.Degraded,
             extraClaims: [new Claim(GroupResolutionClaims.StatusClaimType, "degraded")]);
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(new PermissionRequestSubmission(
             degradedAlice.Principal!,
-            TenantA,
             ConsentRequestKind.Unmask,
             PermissionTarget.ForTable(TableA, ["email"]),
             GranteeType.User,
@@ -624,12 +577,12 @@ public sealed class Issue1096SecurityRemediationTests
         var map = new Dictionary<Guid, GovernanceDomain>();
         foreach (var (id, owner) in items)
         {
-            map[id] = new GovernanceDomain(id, TenantA, $"D-{id:N}", null, null, new Sid(owner), ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, Now, Now);
+            map[id] = new GovernanceDomain(id, $"D-{id:N}", null, null, new Sid(owner), ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, Now, Now);
         }
 
         return NullFake.Create<IGovernanceDomainRepository>((m, args) => m.Name switch
         {
-            nameof(IGovernanceDomainRepository.GetAsync) when args![1] is Guid g && map.TryGetValue(g, out var d) => Task.FromResult<GovernanceDomain?>(d),
+            nameof(IGovernanceDomainRepository.GetAsync) when args![0] is Guid g && map.TryGetValue(g, out var d) => Task.FromResult<GovernanceDomain?>(d),
             _ => NullFake.UseDefault
         });
     }
@@ -657,13 +610,12 @@ public sealed class Issue1096SecurityRemediationTests
 
     private sealed class FakeProtectionProvider(IReadOnlyDictionary<TableIdentifier, EffectiveProtection> map) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(map[table]);
     }
 
     private static SecurityPrincipalContext CompleteContext(
         string sid,
-        TenantId tenant,
         IReadOnlyList<Sid>? groups = null,
         IReadOnlyList<string>? roles = null,
         IReadOnlyList<string>? clusterRoles = null,
@@ -673,7 +625,6 @@ public sealed class Issue1096SecurityRemediationTests
         var claims = new List<Claim>
         {
             IdentityClaimIssuers.CreatePrimarySidClaim(sid),
-            new("tenant_id", tenant.Value),
             GroupResolutionClaims.CreateMarker(),
             GroupResolutionClaims.CreateStatus(groupStatus),
             GroupResolutionClaims.CreateExpiresAt(Now.AddHours(1))
@@ -686,11 +637,9 @@ public sealed class Issue1096SecurityRemediationTests
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            ResolvedTenant = tenant,
             GroupSids = new HashSet<Sid>(groups ?? []),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = new HashSet<string>(roles ?? [], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(clusterRoles ?? [], StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(roles ?? [], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true,
             Claims = claims,
@@ -735,19 +684,10 @@ public sealed class Issue1096SecurityRemediationTests
 
     private sealed class RoleOnlyCapabilities : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => principal?.IsInRole("GovernanceAdmin") == true;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsGovernance(ClaimsPrincipal? principal) => principal?.IsInRole("GovernanceAdmin") == true;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId tenant) => false;
-    }
-
-    private sealed class AlwaysOwnerCapabilities : IGovernanceCapabilities
-    {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => false;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
-        public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(true);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }
 }

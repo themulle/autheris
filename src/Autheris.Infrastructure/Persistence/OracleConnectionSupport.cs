@@ -155,7 +155,7 @@ public static class OracleConnectionStringPolicy
 /// session semantics of an Oracle connection. ODP.NET pools keep<c>ALTER SESSION</c> state across rentals, so the block
 /// runs on every pool rental, pins everything that changes comparison, escaping or formatting semantics and verifies the result
 /// inside the database (a deviation raises, the connection is disposed and the request fails closed, INV-14).
-/// The statement text is constant: it contains no tenant, user or request data.
+/// The statement text is constant: it contains no user or request data.
 /// </summary>
 public static class OracleSessionInitialization
 {

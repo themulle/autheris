@@ -57,7 +57,7 @@ public sealed class LakehouseDataSourceExecutorTests
                         { "id": 2, "name": "customerEmail", "type": "string" },
                         { "id": 3, "name": "iban", "type": "string" },
                         { "id": 4, "name": "healthData", "type": "string" },
-                        { "id": 5, "name": "tenantId", "type": "string" },
+                        { "id": 5, "name": "region", "type": "string" },
                         { "id": 6, "name": "orderDate", "type": "string" }
                       ]
                     }
@@ -66,7 +66,7 @@ public sealed class LakehouseDataSourceExecutorTests
                     {
                       "spec-id": 0,
                       "fields": [
-                        { "source-id": 5, "field-id": 1000, "name": "tenantId", "transform": "identity" },
+                        { "source-id": 5, "field-id": 1000, "name": "region", "transform": "identity" },
                         { "source-id": 6, "field-id": 1001, "name": "orderDate", "transform": "identity" }
                       ]
                     }
@@ -84,18 +84,18 @@ public sealed class LakehouseDataSourceExecutorTests
                 {
                   "entries": [
                     {
-                      "file_path": "s3://lake/orders/data/tenantId=tenant-alpha/orderDate=2026-06-01/part-1.parquet",
+                      "file_path": "s3://lake/orders/data/region=eu/orderDate=2026-06-01/part-1.parquet",
                       "file_format": "PARQUET",
                       "record_count": 10,
                       "file_size_in_bytes": 4096,
-                      "partition": { "tenantId": "tenant-alpha", "orderDate": "2026-06-01" }
+                      "partition": { "region": "eu", "orderDate": "2026-06-01" }
                     },
                     {
-                      "file_path": "s3://lake/orders/data/tenantId=tenant-beta/orderDate=2026-06-01/part-2.parquet",
+                      "file_path": "s3://lake/orders/data/region=us/orderDate=2026-06-01/part-2.parquet",
                       "file_format": "PARQUET",
                       "record_count": 10,
                       "file_size_in_bytes": 4096,
-                      "partition": { "tenantId": "tenant-beta", "orderDate": "2026-06-01" }
+                      "partition": { "region": "us", "orderDate": "2026-06-01" }
                     }
                   ]
                 }
@@ -113,7 +113,7 @@ public sealed class LakehouseDataSourceExecutorTests
     }
 
     [Fact]
-    public async Task ExecuteScanAsync_ShouldEnforceTenantPruningAndMasking()
+    public async Task ExecuteScanAsync_ShouldPruneByPartitionPredicateAndMaskEveryColumn()
     {
         // Arrange
         var storage = new MockLakehouseStorage();
@@ -132,7 +132,7 @@ public sealed class LakehouseDataSourceExecutorTests
                     {
                         Format = "Iceberg",
                         Location = "s3://lake/orders/metadata/v2.metadata.json",
-                        PartitionColumns = ["tenantId", "orderDate"],
+                        PartitionColumns = ["region", "orderDate"],
                         Sensitivity = "HIGH"
                     }
                 }
@@ -143,9 +143,8 @@ public sealed class LakehouseDataSourceExecutorTests
 
         var request = new LakehouseScanRequest(
             TableName: "orders",
-            SelectedColumns: ["orderId", "customerEmail", "iban", "healthData", "orderDate"],
-            FilterPredicates: new Dictionary<string, string> { ["orderDate"] = ">= 2026-06-01" },
-            TenantId: "tenant-alpha",
+            SelectedColumns: ["orderId", "customerEmail", "iban", "healthData", "region", "orderDate"],
+            FilterPredicates: new Dictionary<string, string> { ["region"] = "== eu", ["orderDate"] = ">= 2026-06-01" },
             Limit: 5
         );
 
@@ -154,7 +153,7 @@ public sealed class LakehouseDataSourceExecutorTests
 
         // Assert
         result.TableName.ShouldBe("orders");
-        // Out of 2 files, the file for tenant-beta must be pruned, leaving exactly 1 file for tenant-alpha
+        // Out of 2 files, the file of region "us" is pruned by the partition predicate
         result.TotalScannedFiles.ShouldBe(1);
         result.TotalPrunedFiles.ShouldBe(1);
         result.PruningEfficiencyPercent.ShouldBe(50.0);
@@ -163,10 +162,8 @@ public sealed class LakehouseDataSourceExecutorTests
         result.Rows.Count.ShouldBeGreaterThan(0);
         var firstRow = result.Rows[0];
 
-        // Tenant Isolation
-        firstRow["tenantId"].ShouldBe("tenant-alpha");
-
-        // SEC M-35: the ungoverned scan API masks every non-tenant column (fail-closed, no name heuristics)
+        // SEC M-35: the ungoverned scan API masks every column (fail-closed, no name heuristics)
+        firstRow["region"].ShouldBe("[REDACTED-GDPR-ART9]");
         firstRow["customerEmail"].ShouldBe("[REDACTED-GDPR-ART9]");
         firstRow["iban"].ShouldBe("[REDACTED-GDPR-ART9]");
         firstRow["healthData"].ShouldBe("[REDACTED-GDPR-ART9]");

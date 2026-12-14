@@ -173,10 +173,7 @@ public sealed class FederatedVirtualFilterCollection : ICollectionFixture<Federa
 public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
 {
     public const string AliceSid = "S-1-5-21-VF-ALICE";
-    public const string TenantValue = "tenant_vf";
     public const string ProfileName = "alice";
-
-    public static readonly TenantId Tenant = new(TenantValue);
     public static readonly TableIdentifier ClientAuthorization = new("authz", "main", "client_authorization");
     public static readonly TableIdentifier ClientAuthorizationDown = new("authz_down", "main", "client_authorization");
     public static readonly TableIdentifier Orders = new("erp", "main", "orders");
@@ -267,7 +264,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         var client = _factory!.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", AliceSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantValue);
         return client;
     }
 
@@ -336,7 +332,7 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         Crm.Reset();
         using var scope = Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IVirtualFilterRepository>();
-        await repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [(Tenant, ProfileName)] });
+        await repo.ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [ProfileName] });
     }
 
     /// <summary>Replaces Alice's profile (scope <c>crm_api.public.*</c>, uncovered tables denied) with these bindings.</summary>
@@ -349,7 +345,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
     {
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = ProfileName,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(AliceSid),
@@ -390,12 +385,12 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
         MaxPushdownKeys = maxKeys
     };
 
-    /// <summary>The audit records written since <paramref name="since"/> for the tenant (newest first as stored).</summary>
+    /// <summary>The audit records written since <paramref name="since"/> (oldest first).</summary>
     public async Task<List<AuditLogEntry>> AuditSinceAsync(DateTimeOffset since)
     {
         using var scope = Services.CreateScope();
         var audit = scope.ServiceProvider.GetRequiredService<IAuditLogRepository>();
-        return (await audit.GetAuditLogEntriesAsync(2000, Tenant)).Where(e => e.OccurredAt >= since).OrderBy(e => e.OccurredAt).ToList();
+        return (await audit.GetAuditLogEntriesAsync(2000)).Where(e => e.OccurredAt >= since).OrderBy(e => e.OccurredAt).ToList();
     }
 
     private static string SeedAuthorization() => PostgresDataSource.Create("fvfauthz", """
@@ -461,7 +456,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
             {
                 TableId = meta.Table.Id,
                 TableIdentifier = meta.Identifier,
-                TenantId = Tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(AliceSid),
@@ -485,7 +479,6 @@ public sealed class FederatedVirtualFilterWebApiFixture : IAsyncLifetime
 
     private static VirtualFilter KeyFilter(string name, string source, TableIdentifier from, IReadOnlyList<string> keys, string activeValue = "1") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = source,
         KeyColumns = keys,

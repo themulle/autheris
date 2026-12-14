@@ -81,7 +81,7 @@ public sealed class PdpGroupsUnresolvedTests
             Columns = [new TableColumn { ColumnName = "id", DataType = "INTEGER" }]
         };
         var decision = await policy.DecideAsync(
-            TableAccessQuery.ForPrincipal(Principal(GroupResolutionStatus.Degraded), new Sid("S-1-5-21-1-2-3-1001"), new TenantId("tenant-a"), meta), CancellationToken.None);
+            TableAccessQuery.ForPrincipal(Principal(GroupResolutionStatus.Degraded), new Sid("S-1-5-21-1-2-3-1001"), meta), CancellationToken.None);
 
         decision.IsAllowed.ShouldBeFalse();
         decision.DeniedReasons.ShouldContain(r => r.Contains("identity.groups_unresolved"));
@@ -113,8 +113,7 @@ public sealed class PdpGroupsUnresolvedTests
         {
             UserSid = new Sid("S-1-5-21-1-2-3-1001"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
 

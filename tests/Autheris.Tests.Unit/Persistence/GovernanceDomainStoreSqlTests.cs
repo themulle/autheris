@@ -18,27 +18,17 @@ namespace Autheris.Tests.Unit.Persistence;
 [Trait("Category", "Security")]
 public sealed partial class GovernanceDomainStoreSqlTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid Actor = new("S-1-5-21-1001");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 22, 10, 0, 0, TimeSpan.Zero);
 
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
     [Fact]
-    public void AllSqlTemplates_AreConstantParameterizedAndTenantScoped()
+    public void AllSqlTemplates_AreConstantAndParameterized()
     {
         foreach (var sql in GovernanceDomainStore.AllSqlTemplates)
         {
-            if (sql.StartsWith("INSERT INTO", StringComparison.Ordinal) || sql.StartsWith("MERGE ", StringComparison.Ordinal))
-            {
-                sql.ShouldContain("tenant_id");
-                sql.ShouldContain("@tenantId");
-            }
-            else
-            {
-                sql.ShouldContain("tenant_id = @tenantId");
-            }
-
+            sql.ShouldNotContain("tenant_id");
             sql.ShouldNotContain("'");
             sql.Replace("epoch + 1", string.Empty, StringComparison.Ordinal).ShouldNotContain("+");
             sql.ShouldNotContain("$");
@@ -51,34 +41,29 @@ public sealed partial class GovernanceDomainStoreSqlTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task ListAsync_BindsTenantLimitAndOffset_AndClampsAboveCap(string dialectName)
+    public async Task ListAsync_BindsLimitAndOffset_AndClampsAboveCap(string dialectName)
     {
         var (store, conn) = CreateStore(dialectName);
 
-        var result = await store.ListAsync(TenantA, limit: 9999, offset: 10);
+        var result = await store.ListAsync(limit: 9999, offset: 10);
 
         result.ShouldBeEmpty();
         var cmd = conn.Commands.Last();
         cmd.CommandText.ShouldBe(dialectName == "SqlServer" ? GovernanceDomainStore.ListSsSql : GovernanceDomainStore.ListPgSql);
-        cmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value));
+        cmd.Parameters.ShouldNotContain(p => p.Name == "@tenantId");
         cmd.Parameters.ShouldContain(p => p.Name == "@limit" && Equals(p.Value, IGovernanceDomainRepository.MaxPageSize));
         cmd.Parameters.ShouldContain(p => p.Name == "@offset" && Equals(p.Value, 10));
     }
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task ListAsync_RejectsInvalidPagingAndInvalidTenants(string dialectName)
+    public async Task ListAsync_RejectsInvalidPaging(string dialectName)
     {
         var (store, _) = CreateStore(dialectName);
 
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(TenantA, limit: 0, offset: 0));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(TenantA, limit: -1, offset: 0));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(TenantA, limit: 10, offset: -1));
-        await Should.ThrowAsync<ArgumentException>(() => store.ListAsync(default));
-        await Should.ThrowAsync<ArgumentException>(() => store.ListAsync(TenantId.Platform));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetAsync(default, Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => store.GetAsync(TenantId.Platform, Guid.NewGuid()));
-        await Should.ThrowAsync<ArgumentException>(() => store.EnsureUnassignedAsync(default));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(limit: 0, offset: 0));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(limit: -1, offset: 0));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.ListAsync(limit: 10, offset: -1));
     }
 
     [Theory]
@@ -89,7 +74,6 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var domainId = Guid.NewGuid();
         var domain = new GovernanceDomain(
             domainId,
-            TenantA,
             "  Human Resources  ",
             "HR tables",
             "hr@example.com",
@@ -108,7 +92,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         created.Domain.Version.ShouldBe(1);
 
         var insertCmd = conn.Commands.First(c => c.CommandText == GovernanceDomainStore.InsertDomainSql);
-        insertCmd.Parameters.ShouldContain(p => p.Name == "@tenantId" && Equals(p.Value, TenantA.Value));
+        insertCmd.Parameters.ShouldNotContain(p => p.Name == "@tenantId");
         insertCmd.Parameters.ShouldContain(p => p.Name == "@id" && Equals(p.Value, domainId.ToString("D")));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@name" && Equals(p.Value, "Human Resources"));
         insertCmd.Parameters.ShouldContain(p => p.Name == "@defaultClass" && Equals(p.Value, "CONFIDENTIAL"));
@@ -131,7 +115,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
     {
         var (store, conn) = CreateStore(dialectName);
         var domain = new GovernanceDomain(
-            Guid.NewGuid(), TenantA, "Finance", null, null, null,
+            Guid.NewGuid(), "Finance", null, null, null,
             ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, FixedNow, FixedNow);
 
         conn.NonQueryResult = 0;
@@ -153,7 +137,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         dialect.UniqueViolation = true;
         conn.ThrowOnNonQuery = new FakeUniqueDbException();
         var domain = new GovernanceDomain(
-            Guid.NewGuid(), TenantA, "Finance", null, null, null,
+            Guid.NewGuid(), "Finance", null, null, null,
             ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 0, FixedNow, FixedNow);
 
         var inserted = await store.UpsertAsync(domain, expectedVersion: 0, Actor);
@@ -163,7 +147,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         updated.Status.ShouldBe(GovernanceDomainWriteStatus.Conflict);
 
         conn.EnqueueReader(DomainTable(Guid.Empty, "Unassigned", "CONFIDENTIAL", "ON_REQUEST", true, 1));
-        var unassigned = await store.EnsureUnassignedAsync(TenantA);
+        var unassigned = await store.EnsureUnassignedAsync();
         unassigned.Id.ShouldBe(Guid.Empty);
     }
 
@@ -173,7 +157,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
     {
         var (store, conn) = CreateStore(dialectName);
         var unassigned = new GovernanceDomain(
-            Guid.Empty, TenantA, "Unassigned", null, null, null,
+            Guid.Empty, "Unassigned", null, null, null,
             ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsSystemUnassigned: true, Version: 1, FixedNow, FixedNow);
 
         await Should.ThrowAsync<InvalidOperationException>(() => store.UpsertAsync(unassigned, 0, Actor));
@@ -183,7 +167,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         await Should.ThrowAsync<InvalidOperationException>(() => store.UpsertAsync(unassigned with { OwnerGroupSid = new Sid("S-1-5-21-512") }, 1, Actor));
         await Should.ThrowAsync<InvalidOperationException>(() => store.UpsertAsync(unassigned with { Id = Guid.NewGuid() }, 0, Actor));
         await Should.ThrowAsync<InvalidOperationException>(() => store.UpsertAsync(unassigned with { Id = Guid.NewGuid(), IsSystemUnassigned = false }, 0, Actor));
-        await Should.ThrowAsync<InvalidOperationException>(() => store.DeleteAsync(TenantA, Guid.Empty, 1));
+        await Should.ThrowAsync<InvalidOperationException>(() => store.DeleteAsync(Guid.Empty, 1));
         conn.Commands.Count(c => !c.CommandText.StartsWith("SET QUOTED_IDENTIFIER", StringComparison.Ordinal)).ShouldBe(0);
     }
 
@@ -193,7 +177,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
     {
         var (store, conn) = CreateStore(dialectName);
         var baseDomain = new GovernanceDomain(
-            Guid.NewGuid(), TenantA, "Finance", null, null, null,
+            Guid.NewGuid(), "Finance", null, null, null,
             ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 0, FixedNow, FixedNow);
 
         foreach (var badContact in new[]
@@ -229,7 +213,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName);
         var domainId = Guid.NewGuid();
 
-        var deleted = await store.DeleteAsync(TenantA, domainId, expectedVersion: 2);
+        var deleted = await store.DeleteAsync(domainId, expectedVersion: 2);
 
         deleted.ShouldBeTrue();
         var txCmds = conn.Commands.Where(c => c.TransactionSet).ToList();
@@ -250,7 +234,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName);
         conn.EnqueueReader(DomainTable(Guid.Empty, "Unassigned", "CONFIDENTIAL", "ON_REQUEST", true, 1));
 
-        var domain = await store.EnsureUnassignedAsync(TenantA);
+        var domain = await store.EnsureUnassignedAsync();
 
         domain.Id.ShouldBe(Guid.Empty);
         domain.Name.ShouldBe("Unassigned");
@@ -273,13 +257,13 @@ public sealed partial class GovernanceDomainStoreSqlTests
             .Select(_ => Guid.NewGuid())
             .ToArray();
 
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.AssignTablesAsync(TenantA, Guid.NewGuid(), tooMany, Actor));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.AssignTablesAsync(Guid.NewGuid(), tooMany, Actor));
 
         var domainId = Guid.NewGuid();
         var t1 = Guid.NewGuid();
         var t2 = Guid.NewGuid();
         conn.ScalarResult = 1;
-        await store.AssignTablesAsync(TenantA, domainId, [t1, t2, t1], Actor);
+        await store.AssignTablesAsync(domainId, [t1, t2, t1], Actor);
 
         var upsertSql = dialectName == "SqlServer"
             ? GovernanceDomainStore.UpsertDomainTableSsSql
@@ -301,11 +285,11 @@ public sealed partial class GovernanceDomainStoreSqlTests
         foreach (var badMask in new[] { "PUBLIC", "public", " Public ", new string('X', 65), "bad\nmask" })
         {
             await Should.ThrowAsync<ArgumentException>(() =>
-                store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Confidential, badMask), null, Actor));
+                store.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Confidential, badMask), null, Actor));
         }
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            store.SetTableProtectionAsync(TenantA, Guid.Empty, new ObjectProtection(ProtectionClass.Confidential), null, Actor));
+            store.SetTableProtectionAsync(Guid.Empty, new ObjectProtection(ProtectionClass.Confidential), null, Actor));
         conn.Commands.Count(c => !c.CommandText.StartsWith("SET QUOTED_IDENTIFIER", StringComparison.Ordinal)).ShouldBe(0);
     }
 
@@ -316,7 +300,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName);
         var tableId = Guid.NewGuid();
 
-        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Confidential, "PII"), ["email", "EMAIL", "ssn"], Actor);
+        await store.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Confidential, "PII"), ["email", "EMAIL", "ssn"], Actor);
 
         var txCmds = conn.Commands.Where(c => c.TransactionSet).ToList();
         txCmds.Count.ShouldBe(6);
@@ -340,7 +324,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         table.Rows.Add("email", "SECRET", "PUBLIC");
         conn.EnqueueReader(table);
 
-        var (tbl, cols) = await store.GetProtectionAsync(TenantA, tableId);
+        var (tbl, cols) = await store.GetProtectionAsync(tableId);
 
         tbl.ShouldBe(new ObjectProtection(ProtectionClass.Confidential, null));
         cols["ssn"].ShouldBe(new ObjectProtection(null, "PII_SSN"));
@@ -354,7 +338,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName);
         var tableId = Guid.NewGuid();
 
-        var missing = await store.GetContainerForTableAsync(TenantA, tableId);
+        var missing = await store.GetContainerForTableAsync(tableId);
         missing.ShouldBe(ContainerDefaults.Unassigned);
         missing.IsValid.ShouldBeFalse();
 
@@ -367,7 +351,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         containerRows.Rows.Add(domainId.ToString("D"), "S-1-5-21-900", "UNKNOWN_TIER", "OPEN");
         conn.EnqueueReader(containerRows);
 
-        var resolved = await store.GetContainerForTableAsync(TenantA, tableId);
+        var resolved = await store.GetContainerForTableAsync(tableId);
         resolved.IsValid.ShouldBeTrue();
         resolved.Container.ShouldBe(new ContainerRef(ContainerKind.Domain, domainId));
         resolved.OwnerGroupSid.ShouldBe(new Sid("S-1-5-21-900"));
@@ -382,7 +366,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName);
         var sql = dialectName == "SqlServer" ? GovernanceDomainStore.UpsertProtectionSsSql : GovernanceDomainStore.UpsertProtectionPgSql;
 
-        await store.SetTableProtectionAsync(TenantA, Guid.NewGuid(), new ObjectProtection(ProtectionClass.Internal), null, Actor);
+        await store.SetTableProtectionAsync(Guid.NewGuid(), new ObjectProtection(ProtectionClass.Internal), null, Actor);
 
         sql.ShouldContain("source, updated_by", Case.Sensitive);
         sql.ShouldContain("@source, @updatedBy", Case.Sensitive);
@@ -398,7 +382,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName);
         var tableId = Guid.NewGuid();
 
-        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection((ProtectionClass)99, "  PII_HR  "), null, Actor);
+        await store.SetTableProtectionAsync(tableId, new ObjectProtection((ProtectionClass)99, "  PII_HR  "), null, Actor);
         var expectedUpsertSql = dialectName == "SqlServer"
             ? GovernanceDomainStore.UpsertProtectionSsSql
             : GovernanceDomainStore.UpsertProtectionPgSql;
@@ -407,7 +391,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         upsertCmd.Parameters.ShouldContain(p => p.Name == "@maskCategory" && Equals(p.Value, "PII_HR"));
         conn.Commands.ShouldContain(c => c.CommandText == BumpSql(dialectName));
 
-        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(null, null), null, Actor);
+        await store.SetTableProtectionAsync(tableId, new ObjectProtection(null, null), null, Actor);
         conn.Commands.ShouldContain(c => c.CommandText == GovernanceDomainStore.DeleteProtectionSql);
     }
 
@@ -419,31 +403,29 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn) = CreateStore(dialectName, notifier);
 
         conn.ScalarResult = 1;
-        (await store.GetEpochAsync(TenantA)).ShouldBe(1L);
+        (await store.GetEpochAsync()).ShouldBe(1L);
         notifier.Events.ShouldBeEmpty();
 
-        var bumped = await store.BumpEpochAsync(TenantA);
+        var bumped = await store.BumpEpochAsync();
         bumped.ShouldBe(1L);
         conn.Commands.ShouldContain(c => c.TransactionSet && c.CommandText == BumpSql(dialectName));
         notifier.Events.Count.ShouldBe(1);
-        notifier.Events[0].TenantId.ShouldBe(TenantA.Value);
         notifier.Events[0].Epoch.ShouldBe(1L);
         notifier.Events[0].TableId.ShouldBeNull();
 
         conn.NonQueryResult = 0;
         var conflictDomain = new GovernanceDomain(
-            Guid.NewGuid(), TenantA, "ConflictDomain", null, null, null,
+            Guid.NewGuid(), "ConflictDomain", null, null, null,
             ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, FixedNow, FixedNow);
         var conflict = await store.UpsertAsync(conflictDomain, expectedVersion: 1, Actor);
         conflict.Status.ShouldBe(GovernanceDomainWriteStatus.Conflict);
-        (await store.DeleteAsync(TenantA, Guid.NewGuid(), 1)).ShouldBeFalse();
+        (await store.DeleteAsync(Guid.NewGuid(), 1)).ShouldBeFalse();
         notifier.Events.Count.ShouldBe(1);
 
         var tableId = Guid.NewGuid();
         conn.NonQueryResult = 1;
-        await store.SetTableProtectionAsync(TenantA, tableId, new ObjectProtection(ProtectionClass.Secret), null, Actor);
+        await store.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Secret), null, Actor);
         notifier.Events.Count.ShouldBe(2);
-        notifier.Events[1].TenantId.ShouldBe(TenantA.Value);
         notifier.Events[1].Epoch.ShouldBe(1L);
         notifier.Events[1].TableId.ShouldBe(tableId);
     }
@@ -455,13 +437,13 @@ public sealed partial class GovernanceDomainStoreSqlTests
         var (store, conn, _) = CreateStubDialectStore(notifier);
 
         conn.ScalarResult = null;
-        (await store.GetEpochAsync(TenantA)).ShouldBe(0L);
+        (await store.GetEpochAsync()).ShouldBe(0L);
 
         conn.ScalarResult = 42L;
-        (await store.GetEpochAsync(TenantA)).ShouldBe(42L);
+        (await store.GetEpochAsync()).ShouldBe(42L);
 
         conn.ScalarResult = 7L;
-        var bumped = await store.BumpEpochAsync(TenantA);
+        var bumped = await store.BumpEpochAsync();
         bumped.ShouldBe(7L);
         notifier.Events.Count.ShouldBe(1);
         notifier.Events[0].Epoch.ShouldBe(7L);
@@ -472,9 +454,9 @@ public sealed partial class GovernanceDomainStoreSqlTests
     {
         var (store, conn, _) = CreateStubDialectStore();
         conn.ScalarResult = null;
-        await Should.ThrowAsync<KeyNotFoundException>(() => store.AssignTablesAsync(TenantA, Guid.NewGuid(), [Guid.NewGuid()], Actor));
+        await Should.ThrowAsync<KeyNotFoundException>(() => store.AssignTablesAsync(Guid.NewGuid(), [Guid.NewGuid()], Actor));
 
-        var missingContainer = await store.GetContainerForTableAsync(TenantA, Guid.NewGuid());
+        var missingContainer = await store.GetContainerForTableAsync(Guid.NewGuid());
         var resolved = Autheris.Application.Governance.Protection.EffectiveProtectionResolver.Resolve(missingContainer, null, null, ["id"]);
         resolved.Container.ShouldBe(new ContainerRef(ContainerKind.Domain, Guid.Empty));
         resolved.TableClass.ShouldBe(ProtectionClass.Confidential);

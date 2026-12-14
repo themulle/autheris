@@ -17,7 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 
 /// <summary>
-/// Opens a <see cref="UsageRequestScope"/> for authenticated, tenanted requests and measures uncompressed
+/// Opens a <see cref="UsageRequestScope"/> for authenticated requests and measures uncompressed
 /// response bytes and wall-clock duration without adding awaits on the metering path.
 /// </summary>
 public sealed class UsageMeteringMiddleware
@@ -45,8 +45,7 @@ public sealed class UsageMeteringMiddleware
 
         if (!context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var item) ||
             item is not SecurityPrincipalContext secContext ||
-            !secContext.IsAuthenticated ||
-            secContext.ResolvedTenant is not { } tenant)
+            !secContext.IsAuthenticated)
         {
             UsageDiagnostics.UnattributedCounter.Add(1);
             return _next(context);
@@ -59,7 +58,7 @@ public sealed class UsageMeteringMiddleware
         }
 
         var caller = secContext.Caller ?? callerProvider?.ResolveCallerContext();
-        var identity = new UsageIdentity(tenant, secContext.UserSid, secContext.GroupSids);
+        var identity = new UsageIdentity(secContext.UserSid, secContext.GroupSids);
 
         if (quotaService is not null && !IsQuotaExemptPath(context.Request.Path))
         {

@@ -112,8 +112,8 @@ public sealed partial class ProductSyncService(
     public async Task<ProductSyncResult> ApplyAsync(ProductSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await using var tenantLock = request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value)
-            ? await GitSyncTenantLock.Shared.AcquireAsync(request.Caller.Tenant.Value, ct).ConfigureAwait(false)
+        await using var syncLock = request.Caller is not null
+            ? await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false)
             : null;
 
         var outcome = await BuildAsync(request, ct).ConfigureAwait(false);
@@ -242,7 +242,7 @@ public sealed partial class ProductSyncService(
     private async Task<BuildOutcome> BuildCoreAsync(ProductSyncRequest request, CancellationToken ct)
     {
         var caller = request.Caller;
-        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (caller is null || !caller.ViaSyncPath)
         {
             throw new ProductSyncRejectedException(ProductSyncReasons.NotAllowed);
         }
@@ -305,7 +305,7 @@ public sealed partial class ProductSyncService(
         var exhausted = false;
         for (var page = 0; page < ScanMaxPages; page++)
         {
-            var batch = await _repository.ListProductsAsync(caller.Tenant, after, ScanPageSize, ct).ConfigureAwait(false);
+            var batch = await _repository.ListProductsAsync(after, ScanPageSize, ct).ConfigureAwait(false);
             foreach (var p in batch)
             {
                 AccumulatePersistedCommitInfo(persistedByScope, p);
@@ -414,7 +414,7 @@ public sealed partial class ProductSyncService(
         }
 
         work.AddRange(retirements);
-        var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, request.RemoveAll, retireTokens, work);
+        var planHash = ComputePlanHash(request.Commit, normalizedRepo, request.AllowEmpty, request.RemoveAll, retireTokens, work);
         var hasExplicitRemovals = retireTokens.Count > 0 || request.RemoveAll;
         return new BuildOutcome(work, warnings, planHash, retirements.Count, hasExplicitRemovals, commitScope, persistedByScope);
     }
@@ -434,30 +434,30 @@ public sealed partial class ProductSyncService(
         if (entry.Procedure is not null)
         {
             var (validatedDef, validation) = await ValidateProcedureAsync(entry, filterSnapshot, ct).ConfigureAwait(false);
-            validatedDef = validatedDef with { TenantId = caller.Tenant.Value };
+            validatedDef = validatedDef with { };
             resolvedEntry = entry with { Procedure = validatedDef };
             procedureValidation = validation;
 
             if (_procedureRepository is not null)
             {
-                var persisted = await _procedureRepository.GetAsync(caller.Tenant, entry.Name, ct).ConfigureAwait(false);
+                var persisted = await _procedureRepository.GetAsync(entry.Name, ct).ConfigureAwait(false);
                 procedureChanged = persisted is null ||
                                    !string.Equals(persisted.State, SyncedProcedureStates.Active, StringComparison.Ordinal) ||
                                    !string.Equals(persisted.YamlHash, entry.RawYamlHash, StringComparison.Ordinal);
             }
             else if (_procedures is not null)
             {
-                procedureChanged = !_procedures.TryGet(caller.Tenant, validatedDef.Name, out _);
+                procedureChanged = !_procedures.TryGet(validatedDef.Name, out _);
             }
         }
 
         GovernanceDomain? targetDomain = null;
         if (resolvedEntry.Domain is not null)
         {
-            targetDomain = await ResolveDomainAsync(caller.Tenant, resolvedEntry.Domain, resolvedEntry.FileIndex, domainCache, ct).ConfigureAwait(false);
+            targetDomain = await ResolveDomainAsync(resolvedEntry.Domain, resolvedEntry.FileIndex, domainCache, ct).ConfigureAwait(false);
         }
 
-        var existing = await _repository.GetProductAsync(caller.Tenant, resolvedEntry.Schema, resolvedEntry.Name, ct).ConfigureAwait(false);
+        var existing = await _repository.GetProductAsync(resolvedEntry.Schema, resolvedEntry.Name, ct).ConfigureAwait(false);
         if (existing is not null && await DriftReasonAsync(caller, resolvedEntry, existing, normalizedRepo, ct).ConfigureAwait(false) is { } drift)
         {
             return new Work(new ProductSyncItem(resolvedEntry.Schema, resolvedEntry.Name, ProductSyncAction.Drift, drift), resolvedEntry, null, [], Existing: existing);
@@ -491,7 +491,7 @@ public sealed partial class ProductSyncService(
         {
             if (existing is not null)
             {
-                var currentContainer = await _domains!.GetContainerForTableAsync(caller.Tenant, existing.Id, ct).ConfigureAwait(false);
+                var currentContainer = await _domains!.GetContainerForTableAsync(existing.Id, ct).ConfigureAwait(false);
                 if (currentContainer.IsValid &&
                     currentContainer.Container.Kind == ContainerKind.Domain &&
                     currentContainer.Container.Id != Guid.Empty)
@@ -558,16 +558,12 @@ public sealed partial class ProductSyncService(
         {
             if (_procedureRepository is not null)
             {
-                previousProcRow = await _procedureRepository.GetAsync(caller.Tenant, w.Item.Name, ct).ConfigureAwait(false);
+                previousProcRow = await _procedureRepository.GetAsync(w.Item.Name, ct).ConfigureAwait(false);
             }
 
             if (managesRegistry)
             {
-                _procedures!.TryGet(caller.Tenant, w.Entry!.Procedure!.Name, out previousRegistered);
-                if (previousRegistered?.Definition.TenantId is null)
-                {
-                    previousRegistered = null;
-                }
+                _procedures!.TryGet(w.Entry!.Procedure!.Name, out previousRegistered);
             }
         }
 
@@ -604,14 +600,14 @@ public sealed partial class ProductSyncService(
 
         if (w.DomainChanged && w.TargetDomain is not null)
         {
-            await _domains!.AssignTablesAsync(caller.Tenant, w.TargetDomain.Id, [stored.Id], caller.Sid, ct).ConfigureAwait(false);
+            await _domains!.AssignTablesAsync(w.TargetDomain.Id, [stored.Id], caller.Sid, ct).ConfigureAwait(false);
             var productId = stored.Id;
             var previousDomainId = w.PreviousDomainId;
-            compensations.Add(() => RestoreDomainAssignmentAsync(caller.Tenant, productId, previousDomainId, caller.Sid));
+            compensations.Add(() => RestoreDomainAssignmentAsync(productId, previousDomainId, caller.Sid));
             await AuditDomainAssignmentAsync(caller, w.TargetDomain, productId, ct).ConfigureAwait(false);
             if (!w.NeedsProductWrite && _writeInvalidator is not null)
             {
-                await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+                await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
             }
         }
 
@@ -622,7 +618,6 @@ public sealed partial class ProductSyncService(
             if (_procedureRepository is not null)
             {
                 await _procedureRepository.UpsertAsync(new SyncedProcedureDefinition(
-                    TenantId: caller.Tenant,
                     Name: w.Item.Name,
                     YamlContent: w.Entry.RawYaml!,
                     YamlHash: w.Entry.RawYamlHash!,
@@ -639,12 +634,12 @@ public sealed partial class ProductSyncService(
 
                 compensations.Add(previousProcRow is not null
                     ? () => _procedureRepository.UpsertAsync(previousProcRow, CancellationToken.None)
-                    : () => _procedureRepository.DeleteAsync(caller.Tenant, w.Item.Name, CancellationToken.None));
+                    : () => _procedureRepository.DeleteAsync(w.Item.Name, CancellationToken.None));
             }
 
             if (managesRegistry)
             {
-                _procedures!.Register(caller.Tenant, proc);
+                _procedures!.Register(proc);
                 if (w.ProcedureValidation is not null)
                 {
                     _procedures.TryMarkActive(proc, w.ProcedureValidation);
@@ -652,7 +647,7 @@ public sealed partial class ProductSyncService(
 
                 compensations.Add(() =>
                 {
-                    RestoreRegisteredProcedure(_procedures!, caller.Tenant, proc.Name, previousRegistered);
+                    RestoreRegisteredProcedure(_procedures!, proc.Name, previousRegistered);
                     return Task.CompletedTask;
                 });
             }
@@ -660,7 +655,6 @@ public sealed partial class ProductSyncService(
     }
 
     private async Task<GovernanceDomain> ResolveDomainAsync(
-        TenantId tenant,
         string domainRef,
         int fileIndex,
         DomainLookupCache cache,
@@ -681,11 +675,11 @@ public sealed partial class ProductSyncService(
 
             if (!cache.ById.TryGetValue(domainId, out var byId))
             {
-                byId = await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false);
+                byId = await _domains.GetAsync(domainId, ct).ConfigureAwait(false);
                 cache.ById[domainId] = byId;
             }
 
-            if (byId is null || byId.Tenant != tenant || byId.IsSystemUnassigned)
+            if (byId is null || byId.IsSystemUnassigned)
             {
                 throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
             }
@@ -700,7 +694,7 @@ public sealed partial class ProductSyncService(
             var offset = 0;
             for (var page = 0; page < maxPages; page++)
             {
-                var batch = await _domains.ListAsync(tenant, IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
+                var batch = await _domains.ListAsync(IGovernanceDomainRepository.MaxPageSize, offset, ct).ConfigureAwait(false);
                 if (batch.Count == 0)
                 {
                     break;
@@ -719,7 +713,7 @@ public sealed partial class ProductSyncService(
         }
 
         var candidates = cache.AllDomains
-            .Where(d => d.Tenant == tenant && !d.IsSystemUnassigned)
+            .Where(d => !d.IsSystemUnassigned)
             .ToList();
         var exact = candidates.FirstOrDefault(d => string.Equals(d.Name, trimmed, StringComparison.Ordinal));
         if (exact is not null)
@@ -738,7 +732,7 @@ public sealed partial class ProductSyncService(
         throw new ProductSyncRejectedException(ProductSyncReasons.DomainUnknown, fileIndex);
     }
 
-    private async Task RestoreDomainAssignmentAsync(TenantId tenant, Guid productId, Guid? previousDomainId, Sid actor)
+    private async Task RestoreDomainAssignmentAsync(Guid productId, Guid? previousDomainId, Sid actor)
     {
         if (_domains is null)
         {
@@ -747,17 +741,17 @@ public sealed partial class ProductSyncService(
 
         if (previousDomainId is { } prevId && prevId != Guid.Empty)
         {
-            await _domains.AssignTablesAsync(tenant, prevId, [productId], actor, CancellationToken.None).ConfigureAwait(false);
+            await _domains.AssignTablesAsync(prevId, [productId], actor, CancellationToken.None).ConfigureAwait(false);
         }
         else
         {
-            await _domains.EnsureUnassignedAsync(tenant, CancellationToken.None).ConfigureAwait(false);
-            await _domains.AssignTablesAsync(tenant, Guid.Empty, [productId], actor, CancellationToken.None).ConfigureAwait(false);
+            await _domains.EnsureUnassignedAsync(CancellationToken.None).ConfigureAwait(false);
+            await _domains.AssignTablesAsync(Guid.Empty, [productId], actor, CancellationToken.None).ConfigureAwait(false);
         }
 
         if (_writeInvalidator is not null)
         {
-            await _writeInvalidator.InvalidateWideAsync(tenant, ct: CancellationToken.None).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(ct: CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -765,7 +759,6 @@ public sealed partial class ProductSyncService(
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = AuditEventTypes.GovernanceDomainChanged,
-            TenantId = caller.Tenant,
             ActorSid = caller.Sid,
             TargetTable = $"domain:{domain.Id:D}",
             Decision = "ALLOW",
@@ -788,7 +781,7 @@ public sealed partial class ProductSyncService(
         List<Func<Task>> compensations,
         CancellationToken ct)
     {
-        var beforeRetire = await _repository.GetProductAsync(caller.Tenant, w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
+        var beforeRetire = await _repository.GetProductAsync(w.Item.Schema, w.Item.Name, ct).ConfigureAwait(false);
         SyncedProcedureDefinition? previousProcRow = null;
         RegisteredProcedure? previousRegistered = null;
         var managesRegistry = w.IsRetiredProcedure && _procedures is not null && _procedureLoader?.IsDirectoryManaged(w.Item.Name) != true;
@@ -797,16 +790,12 @@ public sealed partial class ProductSyncService(
         {
             if (_procedureRepository is not null)
             {
-                previousProcRow = await _procedureRepository.GetAsync(caller.Tenant, w.Item.Name, ct).ConfigureAwait(false);
+                previousProcRow = await _procedureRepository.GetAsync(w.Item.Name, ct).ConfigureAwait(false);
             }
 
             if (managesRegistry)
             {
-                _procedures!.TryGet(caller.Tenant, w.Item.Name, out previousRegistered);
-                if (previousRegistered?.Definition.TenantId is null)
-                {
-                    previousRegistered = null;
-                }
+                _procedures!.TryGet(w.Item.Name, out previousRegistered);
             }
         }
 
@@ -821,7 +810,7 @@ public sealed partial class ProductSyncService(
             if (_procedureRepository is not null)
             {
                 await _procedureRepository.DeactivateByProductAsync(
-                    caller.Tenant, w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false);
+w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false);
                 if (previousProcRow is not null)
                 {
                     compensations.Add(() => _procedureRepository.UpsertAsync(previousProcRow, CancellationToken.None));
@@ -830,10 +819,10 @@ public sealed partial class ProductSyncService(
 
             if (managesRegistry)
             {
-                _procedures!.Unregister(caller.Tenant, w.Item.Name);
+                _procedures!.Unregister(w.Item.Name);
                 compensations.Add(() =>
                 {
-                    RestoreRegisteredProcedure(_procedures!, caller.Tenant, w.Item.Name, previousRegistered);
+                    RestoreRegisteredProcedure(_procedures!, w.Item.Name, previousRegistered);
                     return Task.CompletedTask;
                 });
             }
@@ -860,15 +849,15 @@ public sealed partial class ProductSyncService(
         return failed;
     }
 
-    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, TenantId tenant, string name, RegisteredProcedure? previous)
+    private static void RestoreRegisteredProcedure(IProcedureRegistry registry, string name, RegisteredProcedure? previous)
     {
         if (previous is null)
         {
-            registry.Unregister(tenant, name);
+            registry.Unregister(name);
             return;
         }
 
-        var restoredDef = previous.Definition with { TenantId = tenant.Value };
+        var restoredDef = previous.Definition with { };
         registry.Register(restoredDef);
         if (previous.State == ProcedureState.Active && previous.Validation is not null)
         {
@@ -949,7 +938,7 @@ public sealed partial class ProductSyncService(
             return "OWNER_DIFFERS";
         }
 
-        var versions = await _repository.GetProductVersionsAsync(caller.Tenant, existing.Id, ct).ConfigureAwait(false);
+        var versions = await _repository.GetProductVersionsAsync(existing.Id, ct).ConfigureAwait(false);
         return versions.Count > 0 && !string.Equals(versions.MaxBy(static v => v.Version)!.DefinitionHash, existing.DefinitionHash, StringComparison.Ordinal)
             ? "HASH_DIFFERS"
             : null;
@@ -989,7 +978,6 @@ public sealed partial class ProductSyncService(
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = eventType,
-            TenantId = request.Caller.Tenant,
             ActorSid = request.Caller.Sid,
             TargetTable = "products.sync",
             Decision = decision,

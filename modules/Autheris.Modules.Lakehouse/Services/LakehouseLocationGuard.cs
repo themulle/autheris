@@ -71,69 +71,25 @@ internal static class LakehouseLocationGuard
     }
 
     /// <summary>
-    /// SEC E-15: row-level tenant check applied to every returned row, independent of file pruning.
-    /// A row whose tenant value is present and differs (ordinal, case-sensitive) from the session tenant is not returned.
+    /// SEC E-3: proof that every row of a data file holds <paramref name="expected"/> in <paramref name="column"/>. Only partition
+    /// equality, or lower == upper == value statistics, count as proof. Overlapping min/max bounds are NOT evidence.
     /// </summary>
-    internal static bool RowBelongsToTenant(IReadOnlyDictionary<string, object?> row, string tenantColumn, string tenantId)
-    {
-        foreach (var kvp in row)
-        {
-            if (string.Equals(kvp.Key, tenantColumn, StringComparison.OrdinalIgnoreCase))
-            {
-                return kvp.Value is string s
-                    ? string.Equals(s, tenantId, StringComparison.Ordinal)
-                    : string.Equals(kvp.Value?.ToString(), tenantId, StringComparison.Ordinal);
-            }
-        }
-
-        // No tenant value on the row: the file-level proof (mandatory partition/statistics evidence) is the only evidence.
-        return true;
-    }
-
-    /// <summary>
-    /// SEC E-3: ownership proof for a data file. Only partition equality, or lower == upper == tenant statistics, count as proof
-    /// that every row of the file belongs to <paramref name="tenantId"/>. Overlapping min/max bounds are NOT evidence.
-    /// </summary>
-    internal static bool ProvesTenantOwnership(
+    internal static bool ProvesSingleValue(
         IReadOnlyDictionary<string, string>? partitionValues,
         IReadOnlyDictionary<string, string>? lowerBounds,
         IReadOnlyDictionary<string, string>? upperBounds,
-        string tenantColumn,
-        string tenantId)
+        string column,
+        string expected)
     {
-        if (TryGetIgnoreCase(partitionValues, tenantColumn, out var partition))
+        if (TryGetIgnoreCase(partitionValues, column, out var partition))
         {
-            return string.Equals(partition, tenantId, StringComparison.Ordinal);
+            return string.Equals(partition, expected, StringComparison.Ordinal);
         }
 
-        return TryGetIgnoreCase(lowerBounds, tenantColumn, out var lower) &&
-               TryGetIgnoreCase(upperBounds, tenantColumn, out var upper) &&
-               string.Equals(lower, tenantId, StringComparison.Ordinal) &&
-               string.Equals(upper, tenantId, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// SEC E-3: the stored (never synthesized) tenant value of a file: the partition value or a single-valued statistic.
-    /// </summary>
-    internal static string? GetStoredTenantValue(
-        IReadOnlyDictionary<string, string>? partitionValues,
-        IReadOnlyDictionary<string, string>? lowerBounds,
-        IReadOnlyDictionary<string, string>? upperBounds,
-        string tenantColumn)
-    {
-        if (TryGetIgnoreCase(partitionValues, tenantColumn, out var partition))
-        {
-            return partition;
-        }
-
-        if (TryGetIgnoreCase(lowerBounds, tenantColumn, out var lower) &&
-            TryGetIgnoreCase(upperBounds, tenantColumn, out var upper) &&
-            string.Equals(lower, upper, StringComparison.Ordinal))
-        {
-            return lower;
-        }
-
-        return null;
+        return TryGetIgnoreCase(lowerBounds, column, out var lower) &&
+               TryGetIgnoreCase(upperBounds, column, out var upper) &&
+               string.Equals(lower, expected, StringComparison.Ordinal) &&
+               string.Equals(upper, expected, StringComparison.Ordinal);
     }
 
     /// <summary>Strips the optional '==' operator of a mandatory equality predicate.</summary>
@@ -141,29 +97,6 @@ internal static class LakehouseLocationGuard
     {
         var trimmed = predicate.Trim();
         return trimmed.StartsWith("==", StringComparison.Ordinal) ? trimmed[2..].Trim() : trimmed;
-    }
-
-    /// <summary>
-    /// SEC E-3 / E-5: resolves the tenant column (tenant_id, TenantId, tenantId, TENANT-ID) among the given column names; falls back to tenantId.
-    /// </summary>
-    internal static string ResolveTenantColumn(IEnumerable<string> columnNames, string fallback = "tenantId")
-    {
-        string? normalized = null;
-        foreach (var name in columnNames)
-        {
-            if (string.Equals(name, "tenant_id", StringComparison.OrdinalIgnoreCase))
-            {
-                return name;
-            }
-
-            if (normalized == null &&
-                string.Equals(name.Replace("_", string.Empty).Replace("-", string.Empty), "tenantid", StringComparison.OrdinalIgnoreCase))
-            {
-                normalized = name;
-            }
-        }
-
-        return normalized ?? fallback;
     }
 
     private static bool TryGetIgnoreCase(IReadOnlyDictionary<string, string>? map, string key, out string value)

@@ -21,11 +21,10 @@ using Xunit;
 
 public sealed class DbtTests
 {
-    private static readonly TenantId CallerTenant = new("postgres");
 
     // The direct governance import runs as the calling governance administrator, never as the sync.
     private static readonly DbtGovernanceImportCaller Caller =
-        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false), CallerTenant);
+        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false));
 
     private const string SampleDbtManifestJson = """
     {
@@ -737,7 +736,7 @@ public sealed class DbtTests
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task DbtMetadataIngestionService_UnqualifiedImportLookup_OnlyCallersExactTableIsCandidate()
+    public async Task DbtMetadataIngestionService_UnqualifiedImportLookup_OnlyExactTableNameIsCandidate()
     {
         static TableMetadata Make(string domain, string name) => new()
         {
@@ -747,9 +746,8 @@ public sealed class DbtTests
         };
 
         var own = Make("postgres", "customers");
-        var foreignTenant = Make("other_tenant", "customers");
         var prefixSibling = Make("postgres", "customers_x");
-        var metadataRepo = new PagedOnlyTableMetadataRepository(own, foreignTenant, prefixSibling);
+        var metadataRepo = new PagedOnlyTableMetadataRepository(own, prefixSibling);
         var service = new DbtMetadataIngestionService(new InMemoryDbtProposalRepository(), metadataRepo, new InMemoryLineageGraphStore(), NullLogger<DbtMetadataIngestionService>.Instance);
 
         // The direct point lookup misses, so the paged schema plus name candidates decide.
@@ -1015,34 +1013,10 @@ public sealed class DbtTests
     public async Task DbtMetadataIngestionService_GovernanceImport_RejectsTheSyncActor()
     {
         var (service, _) = GovernanceService(GovernanceTable("customers", "NORMAL"));
-        var syncCaller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true), CallerTenant);
+        var syncCaller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true));
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{}"));
         await Should.ThrowAsync<ArgumentException>(() => service.IngestGovernanceStreamAsync(stream, syncCaller));
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task DbtMetadataIngestionService_GovernanceImport_AcceptsAForeignPayloadTenantOnlyForClusterAdmin(bool isClusterAdmin, bool expectedSuccess)
-    {
-        var (service, _) = GovernanceService();
-        var caller = Caller with { IsClusterAdmin = isClusterAdmin };
-
-        const string json = """
-            {"access_profiles":{"david":{"tenant":"tenant_other","scope":"lwetem_prod.*.*","uncovered":"deny",
-              "grantee":{"type":"user","sid":"S-1-5-21-LWE-DAVID"},
-              "bindings":[{"filter":"nicht_ausgelieferte_krane","target":"lwetem_prod.*.*.client_id"}]}}}
-            """;
-
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        var result = await service.IngestGovernanceStreamAsync(stream, caller, dryRun: true);
-
-        result.Success.ShouldBe(expectedSuccess);
-        if (!expectedSuccess)
-        {
-            result.ErrorMessage!.ShouldContain("tenant_other");
-        }
     }
 
     [Fact]

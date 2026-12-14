@@ -19,18 +19,18 @@ public static class ConsentRowFilterAttributeValidator
     /// <exception cref="InvalidOperationException">A filter is not acceptable.</exception>
     public static void ValidateShape(IEnumerable<ConsentRowFilter> filters) => ConsentRowFilterShape.Validate(filters);
 
-    /// <summary>The registry rules: feature on, attribute registered and active for the consent's tenant, cardinality fits the operator, SQL source.</summary>
+    /// <summary>The registry rules: feature on, attribute registered and active, cardinality fits the operator, SQL source.</summary>
     /// <exception cref="InvalidOperationException">A filter is not acceptable.</exception>
     public static void ValidateAgainstRegistry(
         Consent consent, CallerAttributeSnapshot snapshot, CallerAttributeOptions options, TableMetadata? metadata)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        ValidateAgainstRegistry(consent.TenantId, consent.RowFilters, snapshot, options, metadata);
+        ValidateAgainstRegistry(consent.RowFilters, snapshot, options, metadata);
     }
 
-    /// <summary>The registry rules for the filters of a consent of <paramref name="tenant"/> (also used before a consent object exists).</summary>
+    /// <summary>The registry rules for the filters of a consent (also used before a consent object exists).</summary>
     public static void ValidateAgainstRegistry(
-        TenantId tenant, IEnumerable<ConsentRowFilter> filters, CallerAttributeSnapshot snapshot, CallerAttributeOptions options, TableMetadata? metadata)
+IEnumerable<ConsentRowFilter> filters, CallerAttributeSnapshot snapshot, CallerAttributeOptions options, TableMetadata? metadata)
     {
         ArgumentNullException.ThrowIfNull(filters);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -42,7 +42,7 @@ public static class ConsentRowFilterAttributeValidator
                 throw Refuse(filter, "caller attributes are disabled");
             }
 
-            if (!snapshot.TryGetDefinition(tenant, filter.UserAttribute!, out var definition))
+            if (!snapshot.TryGetDefinition(filter.UserAttribute!, out var definition))
             {
                 throw Refuse(filter, "the attribute is not registered and active");
             }
@@ -73,8 +73,8 @@ public static class ConsentRowFilterAttributeValidator
         IsAttributeSource(consent.TableIdentifier, snapshot, options);
 
     /// <summary>
-    /// GOV-12: the definitions of ALL tenants are evaluated. The attribute table is read with the gateway service identity, so a
-    /// consent of another tenant on the same physical table would expose it just the same.
+    /// GOV-12: every attribute definition is evaluated. The attribute table is read with the gateway service identity, so any consent
+    /// on the same physical table would expose it.
     /// </summary>
     public static bool IsAttributeSource(TableIdentifier table, CallerAttributeSnapshot snapshot, CallerAttributeOptions options)
     {

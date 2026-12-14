@@ -104,16 +104,16 @@ public static partial class ConsentApiEndpoints
             return cursorProblem!;
         }
 
-        var (tenantId, userSid, clientId, isServicePrincipal, _, isPrivReader) = ResolveCaller(context);
+        var (userSid, clientId, isServicePrincipal, isPrivReader) = ResolveCaller(context);
         Guid? effectiveExternalSystemId = externalSystemId;
         string? effectiveRequester = requester;
 
         if (isServicePrincipal)
         {
-            var callerSystem = await ResolveAuthorizedExternalSystemAsync(tenantId, clientId, workflowConfigRepo, ct).ConfigureAwait(false);
+            var callerSystem = await ResolveAuthorizedExternalSystemAsync(clientId, workflowConfigRepo, ct).ConfigureAwait(false);
             if (callerSystem is { Role: ExternalWorkflowSystemRole.Observer })
             {
-                // Issue #1161: an authorized observer lists every request of its tenant (the externalSystemId filter is honoured).
+                // Issue #1161: an authorized observer lists every request (the externalSystemId filter is honoured).
                 if (!IsAuthorizedObserver(callerSystem, context.User))
                 {
                     return Results.Ok(Page<ConsentRequestDto>.Empty);
@@ -138,9 +138,8 @@ public static partial class ConsentApiEndpoints
             effectiveRequester = userSid.Value.Value;
         }
 
-        var page = await approvalRepo.QueryTenantConsentRequestsAsync(
+        var page = await approvalRepo.QueryConsentRequestsAsync(
             new ConsentRequestPageQuery(
-                tenantId,
                 status,
                 effectiveExternalSystemId,
                 updatedAfterFilter,
@@ -173,10 +172,8 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, userSid, clientId, isServicePrincipal, isClusterAdmin, isPrivReader) = ResolveCaller(context);
-        var req = isClusterAdmin
-            ? await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false)
-            : await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
+        var (userSid, clientId, isServicePrincipal, isPrivReader) = ResolveCaller(context);
+        var req = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
         if (req is null)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);
@@ -185,15 +182,14 @@ public static partial class ConsentApiEndpoints
         ExternalWorkflowSystem? callerSystem = null;
         if (isServicePrincipal)
         {
-            callerSystem = await ResolveAuthorizedExternalSystemAsync(req.TenantId, clientId, workflowConfigRepo, ct).ConfigureAwait(false);
+            callerSystem = await ResolveAuthorizedExternalSystemAsync(clientId, workflowConfigRepo, ct).ConfigureAwait(false);
         }
 
         bool canRead = CanReadRequest(
-            req, tenantId, userSid, callerSystem, isServicePrincipal, isClusterAdmin, isPrivReader,
+            req, userSid, callerSystem, isServicePrincipal, isPrivReader,
             isAuthorizedObserver: isServicePrincipal && IsAuthorizedObserver(callerSystem, context.User));
         if (!canRead && !isServicePrincipal && userSid.HasValue &&
             req.RequestKind == ConsentRequestKind.ProfileAssignment &&
-            (isClusterAdmin || req.TenantId == tenantId) &&
             assignmentStore is not null)
         {
             var items = await assignmentStore.GetAssignmentItemsAsync(null, req.Id, ct).ConfigureAwait(false);
@@ -237,7 +233,7 @@ public static partial class ConsentApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Request body is required.", context);
         }
 
-        var (tenantId, userSid, _, _, _, _) = ResolveCaller(context);
+        var (userSid, _, _, _) = ResolveCaller(context);
         if (!userSid.HasValue || string.IsNullOrWhiteSpace(userSid.Value.Value))
         {
             return ApiProblems.Forbidden(ConsentDecisionErrorCodes.DecisionNotPermitted, "Authenticated user SID is required.", context);
@@ -260,7 +256,6 @@ public static partial class ConsentApiEndpoints
             var result = await engine.SubmitAsync(
                 new PermissionRequestSubmission(
                     context.User,
-                    tenantId,
                     kind,
                     BuildTarget(body),
                     granteeType,
@@ -306,16 +301,16 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, userSid, clientId, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, clientId, isServicePrincipal, _) = ResolveCaller(context);
         ExternalWorkflowSystem? callerSystem = null;
         if (isServicePrincipal)
         {
-            callerSystem = await ResolveAuthorizedExternalSystemAsync(tenantId, clientId, workflowConfigRepo, ct).ConfigureAwait(false);
+            callerSystem = await ResolveAuthorizedExternalSystemAsync(clientId, workflowConfigRepo, ct).ConfigureAwait(false);
             if (callerSystem is null)
             {
                 if (denialRecorder is not null)
                 {
-                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.NotPerson, tenantId, ct).ConfigureAwait(false);
+                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.NotPerson, ct).ConfigureAwait(false);
                 }
 
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);
@@ -326,7 +321,7 @@ public static partial class ConsentApiEndpoints
             {
                 if (denialRecorder is not null)
                 {
-                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.Observer, tenantId, ct).ConfigureAwait(false);
+                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.Observer, ct).ConfigureAwait(false);
                 }
 
                 return ObserverNotPermitted(context);
@@ -376,7 +371,7 @@ public static partial class ConsentApiEndpoints
 
         var bodyHash = IdempotentResponses.ComputeBodyHash(body);
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
-        var scopedKey = BuildScopedIdempotencyKey("decision", tenantId, callerScope, id, idempotencyKey);
+        var scopedKey = BuildScopedIdempotencyKey("decision", callerScope, id, idempotencyKey);
 
         var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
@@ -384,18 +379,18 @@ public static partial class ConsentApiEndpoints
             return replayResult!;
         }
 
-        var existing = await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
-        if (isServicePrincipal && (existing is null || existing.TenantId != tenantId || existing.ExternalSystemId != callerSystem!.Id))
+        var existing = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
+        if (isServicePrincipal && (existing is null || existing.ExternalSystemId != callerSystem!.Id))
         {
             if (denialRecorder is not null)
             {
-                await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.NotPerson, tenantId, ct).ConfigureAwait(false);
+                await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.NotPerson, ct).ConfigureAwait(false);
             }
 
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);
         }
 
-        if (!isServicePrincipal && (existing is null || existing.TenantId != tenantId))
+        if (!isServicePrincipal && existing is null)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);
         }
@@ -429,7 +424,6 @@ public static partial class ConsentApiEndpoints
                         body.Signature,
                         body.Reason,
                         context.User),
-                    tenantId,
                     ct).ConfigureAwait(false);
             }
             else
@@ -502,9 +496,9 @@ public static partial class ConsentApiEndpoints
                 context);
         }
 
-        var (tenantId, userSid, _, _, _, _) = ResolveCaller(context);
-        var existing = await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
-        if (existing is null || existing.TenantId != tenantId || !userSid.HasValue || existing.RequesterSid != userSid.Value)
+        var (userSid, _, _, _) = ResolveCaller(context);
+        var existing = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
+        if (existing is null || !userSid.HasValue || existing.RequesterSid != userSid.Value)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, $"Consent request '{id}' was not found.", context);
         }
@@ -563,13 +557,13 @@ public static partial class ConsentApiEndpoints
         }
 
         // Issue #1284: the feed belongs to registered external systems. A person (delegated or interactive, any role) has no
-        // feed: without a system id the repository would read every event of the tenant.
-        var (tenantId, _, clientId, isServicePrincipal, _, _) = ResolveCaller(context);
+        // feed: without a system id the repository would read every event.
+        var (_, clientId, isServicePrincipal, _) = ResolveCaller(context);
         var system = isServicePrincipal
-            ? await ResolveAuthorizedExternalSystemAsync(tenantId, clientId, workflowConfigRepo, ct).ConfigureAwait(false)
+            ? await ResolveAuthorizedExternalSystemAsync(clientId, workflowConfigRepo, ct).ConfigureAwait(false)
             : null;
 
-        // Issue #1161: an observer reads its (tenant-wide) feed only with both app roles.
+        // Issue #1161: an observer reads its (domain-wide) feed only with both app roles.
         if (system is null || (system.Role == ExternalWorkflowSystemRole.Observer && !IsAuthorizedObserver(system, context.User)))
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.RequestNotFound, "Registered external system not found for caller.", context);
@@ -580,7 +574,6 @@ public static partial class ConsentApiEndpoints
         var retentionCutoff = now.AddDays(-retentionDays);
 
         var feed = await eventOutbox.ReadFeedAsync(
-            tenantId,
             sinceCheckpoint,
             pageRequest.Limit,
             system.Id,

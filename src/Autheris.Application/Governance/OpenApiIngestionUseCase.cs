@@ -16,6 +16,7 @@ using Autheris.Domain.Security;
 /// <summary>Default <see cref="IOpenApiIngestionUseCase"/>.</summary>
 public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionService, IAuditWriter auditWriter) : IOpenApiIngestionUseCase
 {
+    private const string DefaultDomain = "external";
     private static readonly GatewayRoleEvaluator Roles = new();
 
     public bool HasPublishRole(ClaimsPrincipal user)
@@ -28,13 +29,11 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         Roles.HasGovernanceAdminRole(user) ||
         Roles.HasAnyRole(user, new[] { GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher });
 
-    public bool IsAuthorized(ClaimsPrincipal user, TenantId callerTenant, bool isClusterAdmin, string? domain) =>
-        TryResolveDomain(user, callerTenant, isClusterAdmin, domain, out _);
+    public bool IsAuthorized(ClaimsPrincipal user, string? domain) =>
+        TryResolveDomain(user, domain, out _);
 
     public async Task<OpenApiIngestionOutcome> IngestAsync(
         ClaimsPrincipal user,
-        TenantId callerTenant,
-        bool isClusterAdmin,
         string? domain,
         string? baseUrl,
         string json,
@@ -44,7 +43,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(json);
 
-        if (!TryResolveDomain(user, callerTenant, isClusterAdmin, domain, out var resolvedDomain))
+        if (!TryResolveDomain(user, domain, out var resolvedDomain))
         {
             return new OpenApiIngestionOutcome(OpenApiIngestionOutcomeKind.Forbidden);
         }
@@ -58,7 +57,6 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         // The catalog is already committed: the success audit must not be skipped because the client went away.
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = callerTenant,
             EventType = "OPENAPI_CATALOG_INGESTED",
             ActorSid = user.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = resolvedDomain,
@@ -78,7 +76,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
         return new OpenApiIngestionOutcome(OpenApiIngestionOutcomeKind.Ingested, result);
     }
 
-    private static bool TryResolveDomain(ClaimsPrincipal user, TenantId callerTenant, bool isClusterAdmin, string? domain, out string resolved)
+    private static bool TryResolveDomain(ClaimsPrincipal user, string? domain, out string resolved)
     {
         resolved = string.Empty;
         if (!HasRole(user))
@@ -88,17 +86,11 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
 
         if (!string.IsNullOrWhiteSpace(domain))
         {
-            var requestedDomain = domain.Trim();
-            if (!isClusterAdmin && !string.Equals(requestedDomain, callerTenant.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            resolved = requestedDomain;
+            resolved = domain.Trim();
             return true;
         }
 
-        resolved = isClusterAdmin ? "external" : callerTenant.Value;
+        resolved = DefaultDomain;
         return true;
     }
 }

@@ -51,12 +51,11 @@ public sealed class ReadGrantCandidates
 
     internal bool ContainsTargeted(TableIdentifier table) => _targeted.Contains(table);
 
-    /// <summary>Reads the active consents of <paramref name="subjects"/> in <paramref name="tenant"/> once and keeps the Allow grant targets.</summary>
+    /// <summary>Reads the active consents of <paramref name="subjects"/> once and keeps the Allow grant targets.</summary>
     public static async Task<ReadGrantCandidates> LoadAsync(
         IConsentRepository consentRepository,
         IEnumerable<Sid> subjects,
         DateTimeOffset now,
-        TenantId? tenant,
         IIndividualGrantLimits limits,
         CancellationToken ct,
         bool includeWriteOnly = false,
@@ -65,9 +64,9 @@ public sealed class ReadGrantCandidates
         ArgumentNullException.ThrowIfNull(consentRepository);
         ArgumentNullException.ThrowIfNull(limits);
         var subjectList = subjects as IReadOnlyCollection<Sid> ?? subjects.ToList();
-        var consents = includeWriteOnly && tenant is { Value.Length: > 0 } headerTenant
-            ? await consentRepository.GetAllActiveConsentHeadersForSubjectsAsync(subjectList, now, headerTenant, ct).ConfigureAwait(false)
-            : await consentRepository.GetAllActiveConsentsForSubjectsAsync(subjectList, roles: null, now, tenant, ct).ConfigureAwait(false);
+        var consents = includeWriteOnly
+            ? await consentRepository.GetAllActiveConsentHeadersForSubjectsAsync(subjectList, now, ct).ConfigureAwait(false)
+            : await consentRepository.GetAllActiveConsentsForSubjectsAsync(subjectList, roles: null, now, ct).ConfigureAwait(false);
 
         var targeted = new HashSet<TableIdentifier>();
         var patterns = new List<ObjectPatternMatcher>();
@@ -79,7 +78,6 @@ public sealed class ReadGrantCandidates
 
             if (consent.Effect != ConsentEffect.Allow ||
                 consent.GrantKind != PermissionGrantKind.Data ||
-                (tenant is { } expectedTenant && consent.TenantId != expectedTenant) ||
                 !consent.IsActive(now, limits) ||
                 (!includeWriteOnly && consent.WriteRules.Count > 0 && consent.ColumnRules.Count == 0))
             {
@@ -90,9 +88,9 @@ public sealed class ReadGrantCandidates
             else if (ObjectPatternMatcher.TryParse(consent.ObjectPattern, out var matcher, out _)) patterns.Add(matcher!);
         }
 
-        if (trackScheduledAllows && tenant is { } scheduledTenant && !string.IsNullOrWhiteSpace(scheduledTenant.Value))
+        if (trackScheduledAllows)
         {
-            if (await consentRepository.GetNextScheduledAllowAsync(subjectList, now, scheduledTenant, ct).ConfigureAwait(false) is { } scheduledAllow &&
+            if (await consentRepository.GetNextScheduledAllowAsync(subjectList, now, ct).ConfigureAwait(false) is { } scheduledAllow &&
                 scheduledAllow > now && scheduledAllow < nextChange)
                 nextChange = scheduledAllow;
         }

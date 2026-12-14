@@ -53,14 +53,12 @@ using Xunit;
 /// </summary>
 internal static class GovernedPipelineHarness
 {
-    public const string Tenant = "tenant_a";
     public const string CallerSid = "S-1-5-21-DML-WRITER";
 
-    public static ClaimsPrincipal Caller(string tenant = Tenant) =>
+    public static ClaimsPrincipal Caller() =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, CallerSid),
-                new Claim("tenant_id", tenant),
                 new Claim(ClaimTypes.Role, "WebSqlWriter"),
                 new Claim("scp", "Sql.Write"),
                 GroupResolutionClaims.CreateMarker(),
@@ -83,7 +81,6 @@ internal static class GovernedPipelineHarness
     public static Consent WriteConsent(TableMetadata orders, params WriteRule[] rules) => new()
     {
         TableIdentifier = orders.Identifier,
-        TenantId = new TenantId(Tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(CallerSid),
         Effect = ConsentEffect.Allow,
@@ -152,10 +149,10 @@ internal static class GovernedPipelineHarness
 
     public static Task ExecuteAsync(GovernedSqlExecutionService service, string sql) =>
         service.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Caller(), new TenantId(Tenant), (_, _) => Task.CompletedTask);
+            new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Caller(), (_, _) => Task.CompletedTask);
 
     public static Task<GovernedSqlResult> QueryAsync(GovernedSqlExecutionService service, string sql) =>
-        service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Caller(), new TenantId(Tenant));
+        service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Caller());
 
     internal sealed class SingleTableRepo(TableMetadata table) : ITableMetadataRepository
     {
@@ -170,8 +167,8 @@ internal static class GovernedPipelineHarness
 
     internal sealed class SingleConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, TenantId? tid, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, TableIdentifier t, DateTimeOffset at, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> s, IEnumerable<string>? r, DateTimeOffset? at, CancellationToken ct = default) => Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => Task.FromResult(consent);
         public Task<Consent?> GetConsentByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid id, Sid by, string reason, ConsentRevocationAuthority auth, CancellationToken ct = default) => Task.CompletedTask;
@@ -204,8 +201,8 @@ internal static class GovernedPipelineHarness
             return Task.CompletedTask;
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct = default) => RecordAuditEventAsync(entry, ct);
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, TenantId? tid = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? t = null, Sid? a = null, DateTimeOffset? s = null, int l = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -214,7 +211,7 @@ internal static class GovernedPipelineHarness
         public ValueTask<ITableCatalog> GetCatalogAsync(GovernedDataSource dataSource, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default)
         {
             var cols = table.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray();
-            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity(schema, table.Table.TableName), cols, "tenant_id", 1)], schema));
+            return new(new InMemoryTableCatalog([new TableCatalogEntry(new TableIdentity(schema, table.Table.TableName), cols, 1)], schema));
         }
     }
 

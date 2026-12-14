@@ -64,7 +64,6 @@ public sealed class WebSocketClaimsTransformationTests
 
     private string GenerateToken(
         string sub,
-        string? tenantId = "tenant-test",
         string? issuer = null,
         IEnumerable<Claim>? additionalClaims = null)
     {
@@ -74,11 +73,6 @@ public sealed class WebSocketClaimsTransformationTests
             new(ClaimTypes.NameIdentifier, sub),
             new("sub", sub)
         };
-
-        if (tenantId != null)
-        {
-            claims.Add(new Claim("tenant_id", tenantId));
-        }
 
         if (additionalClaims != null)
         {
@@ -102,7 +96,6 @@ public sealed class WebSocketClaimsTransformationTests
         const string issuer = "https://sts.corp.example.com/";
         var token = GenerateToken(
             sub: "user-1",
-            tenantId: "tenant-a",
             issuer: issuer,
             additionalClaims: new[]
             {
@@ -113,7 +106,6 @@ public sealed class WebSocketClaimsTransformationTests
         var corpRealm = new IdentityRealm(
             "corp-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
             groupSource: RealmGroupSource.Token,
             issuers: new[] { issuer });
         var realmRegistry = new FakeIdentityRealmRegistry(corpRealm);
@@ -140,7 +132,6 @@ public sealed class WebSocketClaimsTransformationTests
         const string issuer = "https://sts.resolver.example.com/";
         var token = GenerateToken(
             sub: "analyst-1",
-            tenantId: "tenant-a",
             issuer: issuer,
             additionalClaims: new[]
             {
@@ -150,7 +141,6 @@ public sealed class WebSocketClaimsTransformationTests
         var resolverRealm = new IdentityRealm(
             "resolver-realm",
             IdentityRealmKind.EntraWorkforce,
-            new TenantBindingSpecification(TenantBindingKind.Fixed, FixedTenantId: new TenantId("tenant-a")),
             groupSource: RealmGroupSource.Resolver,
             issuers: new[] { issuer });
         var realmRegistry = new FakeIdentityRealmRegistry(resolverRealm);
@@ -175,97 +165,6 @@ public sealed class WebSocketClaimsTransformationTests
         principal.ShouldNotBeNull();
         principal.IsInRole("SecAnalystRole").ShouldBeTrue();
         principal.GetGroupSids().ShouldContain(new Sid("S-1-5-21-1-2-3-1100"));
-    }
-
-    [Fact]
-    public async Task ConnectionInit_TokenWithoutTenant_UpgradeTenantAcme_Rejected()
-    {
-        // Arrange: HTTP upgrade was authenticated as Acme tenant
-        var httpClaims = new List<Claim>
-        {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
-            new("tenant_id", "acme")
-        };
-        var httpUser = new ClaimsPrincipal(new ClaimsIdentity(httpClaims, "Cookie"));
-
-        // Token carries no tenant (DT-A-3: no legacy fallback; the socket refuses it as unresolved)
-        var tokenClaims = new List<Claim>
-        {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-ALICE")
-        };
-        var tokenPrincipal = new ClaimsPrincipal(new ClaimsIdentity(tokenClaims, "Bearer"));
-
-        var validator = Substitute.For<ISocketTokenValidator>();
-        validator.ValidateTokenAsync("token-legacy", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult((true, (ClaimsPrincipal?)tokenPrincipal)));
-
-        var interceptor = new WebSocketAuthInterceptor(
-            NullLogger<WebSocketAuthInterceptor>.Instance,
-            validator);
-
-        var httpContext = new DefaultHttpContext { User = httpUser };
-        var session = Substitute.For<HotChocolate.AspNetCore.Subscriptions.ISocketSession>();
-        session.Connection.HttpContext.Returns(httpContext);
-
-        using var doc = System.Text.Json.JsonDocument.Parse("{\"authorization\":\"Bearer token-legacy\"}");
-        var payload = Substitute.For<HotChocolate.AspNetCore.Subscriptions.Protocols.IOperationMessagePayload>();
-        payload.Payload.Returns(doc.RootElement.Clone());
-
-        // Act
-        var result = await interceptor.OnConnectAsync(session, payload);
-
-        // Assert: Strict equality: a token tenant that does not match the claimed tenant is rejected
-        result.Accepted.ShouldBeFalse();
-        result.Message.ShouldBe("Token tenant unresolved");
-    }
-
-    [Fact]
-    public async Task ConnectionInit_AnonymousUpgrade_TokenWithoutTenantInMultiTenant_Rejected()
-    {
-        // Arrange: Anonymous HTTP upgrade (no user/tenant on HttpContext)
-        var httpContext = new DefaultHttpContext();
-
-        // Token resolves to the default tenant
-        var tokenClaims = new List<Claim>
-        {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-ALICE")
-        };
-        var tokenPrincipal = new ClaimsPrincipal(new ClaimsIdentity(tokenClaims, "Bearer"));
-
-        var validator = Substitute.For<ISocketTokenValidator>();
-        validator.ValidateTokenAsync("token-legacy", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult((true, (ClaimsPrincipal?)tokenPrincipal)));
-
-        // Multi-tenant configuration in realm options
-        var realmOptions = Options.Create(new IdentityRealmsOptions
-        {
-            Realms = new Dictionary<string, IdentityRealmConfigOptions>
-            {
-                ["tenant-realm"] = new()
-                {
-                    FixedTenantId = "tenant-xyz"
-                }
-            }
-        });
-
-        var interceptor = new WebSocketAuthInterceptor(
-            NullLogger<WebSocketAuthInterceptor>.Instance,
-            validator,
-            realmOptions: realmOptions);
-
-        var session = Substitute.For<HotChocolate.AspNetCore.Subscriptions.ISocketSession>();
-        session.Connection.HttpContext.Returns(httpContext);
-
-        using var doc = System.Text.Json.JsonDocument.Parse("{\"authorization\":\"Bearer token-legacy\"}");
-        var payload = Substitute.For<HotChocolate.AspNetCore.Subscriptions.Protocols.IOperationMessagePayload>();
-        payload.Payload.Returns(doc.RootElement.Clone());
-
-        // Act
-        var result = await interceptor.OnConnectAsync(session, payload);
-
-        // Assert: Anonymous upgrade with legacy token in multi-tenant environment rejected
-        result.Accepted.ShouldBeFalse();
-        result.Message.ShouldBe("Token tenant unresolved");
     }
 
     [Fact]

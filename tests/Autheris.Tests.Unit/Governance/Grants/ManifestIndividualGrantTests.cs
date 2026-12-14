@@ -17,7 +17,7 @@ namespace Autheris.Tests.Unit.Governance.Grants;
 public sealed class ManifestIndividualGrantTests
 {
     private static ClaimsPrincipal Admin() => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
 
     private static ITableMetadataRepository Tables(bool sensitive = false)
     {

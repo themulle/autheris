@@ -61,10 +61,10 @@ flowchart TD
   - `describe_dataset(dataset)`: Resolves the owner of the table from its container (`IContainerOwnership`: the owner group, shown with the container contact), populating `dataOwner` (formatted as `DisplayName <email>` or the owner group). Returns `accessStatus` and `tags`.
 - **`CatalogVisibility` Service:**
   - `ComputeAccessStatus(table, activeConsents, pendingRequests, isAdmin)`: Determines the caller's relationship to the table:
-    - `"GRANTED"`: Caller has active Allow consent (and no unconditional Deny) or is GovernanceAdmin/ClusterAdmin.
+    - `"GRANTED"`: Caller has active Allow consent (and no unconditional Deny) or is GovernanceAdmin/GatewayAdmin.
     - `"PENDING"`: Caller has an active pending consent request in `IConsentApprovalRepository`.
     - `"NONE"`: Caller has no active consent or pending request.
-  - `FilterForSubject(allTables, activeConsents, tenantId)`: Implements the `DatasetVisibility` tiers on the catalog model (not effective on persisted data, see limitation above):
+  - `FilterForSubject(allTables, activeConsents)`: Implements the `DatasetVisibility` tiers on the catalog model (not effective on persisted data, see limitation above):
     - `Hidden`: Omitted completely when caller has no consent (Zero Existence Oracle).
     - `Summary`: Included with `accessStatus: "NONE"` or `"PENDING"`, with column schema hidden (`Columns: []`).
     - `Full`: Included with schema metadata regardless of access status.

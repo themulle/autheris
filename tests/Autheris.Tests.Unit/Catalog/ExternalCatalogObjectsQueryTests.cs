@@ -21,7 +21,7 @@ public sealed class ExternalCatalogObjectsQueryTests
     private const string UserSid = "S-1-5-21-QUERY-USER";
 
     private static ClaimsPrincipal User() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", UserSid, scopes: "Apps.Read");
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: "Apps.Read");
 
     private static void Grant(ExternalCatalogTestHarness harness, TableMetadata table) =>
         harness.Consents.Consents.Add(new Consent
@@ -30,7 +30,6 @@ public sealed class ExternalCatalogObjectsQueryTests
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
-            TenantId = new TenantId("tenant-a"),
             ValidFrom = ExternalCatalogTestHarness.FixedNow.AddYears(-1),
             ValidTo = ExternalCatalogTestHarness.FixedNow.AddYears(1)
         });
@@ -143,11 +142,11 @@ public sealed class ExternalCatalogObjectsQueryTests
     public async Task CatalogObjects_Query_TooLong_Is400_AndAppOnlyCallerIsRejected()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "app", enabled: true);
+        harness.RegisterExternalSystem("app", enabled: true);
 
         (await harness.ListObjectsAsync(User(), q: new string('a', 257))).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "app", ExternalApiPermissions.CatalogRead);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("app", ExternalApiPermissions.CatalogRead);
         (await harness.ListObjectsAsync(app, q: "x")).StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
     }
 }

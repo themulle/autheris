@@ -31,7 +31,6 @@ using Xunit;
 
 public sealed class HttpOperationArgumentsCatalogSurfaceTests
 {
-    private const string Tenant = "tenant-a";
     private const string UserSid = "S-1-5-21-USER";
     private static readonly TableIdentifier TasksId = new("jobs", "api", "tasks");
     private static readonly TableIdentifier HiddenTasksId = new("jobs", "api", "hidden_tasks");
@@ -39,7 +38,6 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
     private static TableMetadata CreateTasksTable(TableIdentifier? id = null, bool hidden = false) => new()
     {
         Identifier = id ?? TasksId,
-        OwnerTenantId = Tenant,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -70,7 +68,7 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
         ]
     };
 
-    private static ClaimsPrincipal Caller() => DiscoveryTestBuilder.User(UserSid, Tenant);
+    private static ClaimsPrincipal Caller() => DiscoveryTestBuilder.User(UserSid);
 
     private static (
         McpDatasetCatalog McpWithDiscovery,
@@ -80,7 +78,6 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
     {
         var opts = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             Mcp = new McpOptions { Enabled = true },
             Catalog = new DataCatalogOptions()
         };
@@ -95,7 +92,6 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
                 {
                     Id = Guid.NewGuid(),
                     GranteeSid = new Sid(UserSid),
-                    TenantId = new TenantId(Tenant),
                     TableIdentifier = t.Identifier,
                     Effect = ConsentEffect.Allow,
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -211,12 +207,12 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
         JsonSerializer.Serialize(briefWire, McpResultJson.Options).ShouldContain("\"operationArguments\"");
 
         var detail = await catalogDiscovery.GetDatasetDetailAsync(
-            TasksId, new RequestContext(Caller(), new TenantId(Tenant), null));
+            TasksId, new RequestContext(Caller(), null));
         detail.ShouldNotBeNull();
         detail!.OperationArguments.ShouldNotBeNull();
         detail.OperationArguments!.Count.ShouldBe(2);
 
-        var ext = await externalReader.GetObjectAsync(Caller(), new TenantId(Tenant), TasksId.ToString());
+        var ext = await externalReader.GetObjectAsync(Caller(), TasksId.ToString());
         ext.IsSuccess.ShouldBeTrue();
         ext.Value!.OperationArguments.ShouldNotBeNull();
         ext.Value.OperationArguments!.Count.ShouldBe(2);
@@ -236,31 +232,29 @@ public sealed class HttpOperationArgumentsCatalogSurfaceTests
             mcpFallback.DescribeDatasetAsync(Caller(), TasksId.ToString()));
 
         var detail = await catalogDiscovery.GetDatasetDetailAsync(
-            HiddenTasksId, new RequestContext(Caller(), new TenantId(Tenant), null));
+            HiddenTasksId, new RequestContext(Caller(), null));
         detail.ShouldBeNull();
 
-        var ext = await externalReader.GetObjectAsync(Caller(), new TenantId(Tenant), HiddenTasksId.ToString());
+        var ext = await externalReader.GetObjectAsync(Caller(), HiddenTasksId.ToString());
         ext.IsSuccess.ShouldBeFalse();
         ext.Error!.Code.ShouldBe("OBJECT_NOT_FOUND");
     }
 
     private sealed class NoopWorkflowConfigRepo : IConsentWorkflowConfigRepository
     {
-        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
             Task.FromResult<ExternalWorkflowSystem?>(null);
     }
 
     private sealed class NoopCatalogChangeStore : ICatalogChangeStore
     {
-        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(new Dictionary<string, CatalogObjectVersionRow>());
-        public Task<long> ApplyVersionChangesAsync(TenantId tenantId, IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
+        public Task<long> ApplyVersionChangesAsync(IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
             Task.FromResult(0L);
-        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(TenantId tenantId, long sinceSeq, int limit, CancellationToken ct = default) =>
+        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(long sinceSeq, int limit, CancellationToken ct = default) =>
             Task.FromResult(new CatalogChangesFeedResult([], 0));
-        public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 }

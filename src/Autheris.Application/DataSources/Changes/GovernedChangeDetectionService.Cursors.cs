@@ -19,10 +19,15 @@ using Autheris.Domain.Model;
 
 public sealed partial class GovernedChangeDetectionService
 {
+    /// <summary>
+    /// Format marker of the signed cursor, covered by the signature. A cursor without it was issued by an earlier format and
+    /// answers expired, so the client performs a full re-read.
+    /// </summary>
+    private const string CursorPrefix = "c2.";
+
     public string IssueCursor(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long syncVersion,
         DateTimeOffset? issuedAtUtc = null)
     {
@@ -30,7 +35,6 @@ public sealed partial class GovernedChangeDetectionService
         var subjectId = ResolveSubjectId(user);
 
         var payload = new ChangesSinceCursorPayload(
-            TenantId: tenantId.Value,
             SubjectId: subjectId,
             TableIdentifier: table.ToString(),
             SyncVersion: syncVersion,
@@ -38,16 +42,15 @@ public sealed partial class GovernedChangeDetectionService
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         var payloadB64 = Base64UrlEncode(jsonBytes);
-        var sigB64 = ComputeHmacBase64Url(payloadB64);
+        var sigB64 = ComputeHmacBase64Url(CursorPrefix + payloadB64);
 
-        return $"{payloadB64}.{sigB64}";
+        return $"{CursorPrefix}{payloadB64}.{sigB64}";
     }
 
     public ChangesSinceCursorPayload ValidateCursor(
         string cursor,
         TableIdentifier expectedTable,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long? minValidVersion = null)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -57,6 +60,14 @@ public sealed partial class GovernedChangeDetectionService
             throw new GatewaySecurityException("Cursor must not be empty.", ChangeDetectionErrorCodes.CursorInvalid);
         }
 
+        if (!cursor.StartsWith(CursorPrefix, StringComparison.Ordinal))
+        {
+            throw new GatewaySecurityException(
+                "Cursor was issued in an earlier format and is no longer valid; perform a full re-read.",
+                ChangeDetectionErrorCodes.CursorExpired);
+        }
+
+        cursor = cursor[CursorPrefix.Length..];
         int dotIndex = cursor.IndexOf('.', StringComparison.Ordinal);
         if (dotIndex <= 0 || dotIndex == cursor.Length - 1 || cursor.IndexOf('.', dotIndex + 1, StringComparison.Ordinal) >= 0)
         {
@@ -65,7 +76,7 @@ public sealed partial class GovernedChangeDetectionService
 
         var payloadB64 = cursor[..dotIndex];
         var providedSigB64 = cursor[(dotIndex + 1)..];
-        var expectedSigB64 = ComputeHmacBase64Url(payloadB64);
+        var expectedSigB64 = ComputeHmacBase64Url(CursorPrefix + payloadB64);
 
         if (!TokensEqualConstantTime(providedSigB64, expectedSigB64))
         {
@@ -89,11 +100,10 @@ public sealed partial class GovernedChangeDetectionService
         }
 
         var callerSubject = ResolveSubjectId(user);
-        if (!string.Equals(payload.TenantId, tenantId.Value, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(payload.SubjectId, callerSubject, StringComparison.Ordinal))
+        if (!string.Equals(payload.SubjectId, callerSubject, StringComparison.Ordinal))
         {
             throw new GatewaySecurityException(
-                "Cursor was issued to a different principal or tenant and cannot be replayed.",
+                "Cursor was issued to a different principal and cannot be replayed.",
                 ChangeDetectionErrorCodes.CursorCallerMismatch);
         }
 
@@ -122,9 +132,8 @@ public sealed partial class GovernedChangeDetectionService
         return payload;
     }
 
-    /// <summary>VF-11: a table is scoped when rows differ per caller: a tenant column or any row-level filter (row policy or virtual filter).</summary>
+    /// <summary>VF-11: a table is scoped when rows differ per caller: any row-level filter (row policy or virtual filter).</summary>
     private static bool IsScopedTable(TableMetadata metadata, TableAccessDecision decision) =>
-        metadata.TenantColumnName != null ||
         !string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) ||
         !string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) ||
         decision.RowPolicy != null;
@@ -139,8 +148,7 @@ public sealed partial class GovernedChangeDetectionService
         IReadOnlyDictionary<string, object?>? preImage,
         HashSet<CompositeKey> knownKeySet,
         TableMetadata metadata,
-        TableAccessDecision decision,
-        TenantId tenantId)
+        TableAccessDecision decision)
     {
         if (knownKeySet.Count > 0 && !knownKeySet.Contains(pk))
         {
@@ -149,12 +157,12 @@ public sealed partial class GovernedChangeDetectionService
 
         if (IsScopedTable(metadata, decision))
         {
-            return preImage != null && PassesCallerGovernance(preImage, metadata, decision, tenantId);
+            return preImage != null && PassesCallerGovernance(preImage, metadata, decision);
         }
 
         return metadata.DeletedKeyPolicy == DeletedKeyPolicy.AllDeletedKeys
                || knownKeySet.Contains(pk)
-               || (preImage != null && PassesCallerGovernance(preImage, metadata, decision, tenantId));
+               || (preImage != null && PassesCallerGovernance(preImage, metadata, decision));
     }
 
     /// <summary>
@@ -190,9 +198,9 @@ public sealed partial class GovernedChangeDetectionService
         return (accepted, lastVersion);
     }
 
-    private string ComputeChangeToken(TenantId tenantId, TableIdentifier table, long version)
+    private string ComputeChangeToken(TableIdentifier table, long version)
     {
-        var raw = $"{tenantId.Value}|{table}|{version}";
+        var raw = $"{table}|{version}";
         var sig = ComputeHmacBase64Url(raw);
         return $"\"v{version}-{sig}\"";
     }
@@ -314,15 +322,8 @@ public sealed partial class GovernedChangeDetectionService
     private static bool PassesCallerGovernance(
         IReadOnlyDictionary<string, object?> row,
         TableMetadata metadata,
-        TableAccessDecision decision,
-        TenantId tenantId)
+        TableAccessDecision decision)
     {
-        // VF-03: a row of a tenanted table without a tenant value, or with another tenant, never passes (ordinal comparison).
-        if (!TenantRowGuard.Matches(row, metadata.TenantColumnName, tenantId))
-        {
-            return false;
-        }
-
         // 129 (A-8): typed policy first (bound caller attributes), text only for a decision without one.
         return InMemoryRowFilterEvaluator.RowPassesDecision(row, decision, metadata);
     }
@@ -360,8 +361,7 @@ public sealed partial class GovernedChangeDetectionService
         IReadOnlyDictionary<string, object?> rawRow,
         IReadOnlyList<string> columnsToProject,
         TableMetadata metadata,
-        TableAccessDecision decision,
-        TenantId tenantId)
+        TableAccessDecision decision)
     {
         var projected = new Dictionary<string, object?>(columnsToProject.Count, StringComparer.OrdinalIgnoreCase);
 
@@ -382,7 +382,7 @@ public sealed partial class GovernedChangeDetectionService
             if (access == ColumnAccessLevel.Mask)
             {
                 var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultRedactRule;
-                var scopedRule = GatewayExecutionService.ScopeRuleForTenant(rule, tenantId.Value, _maskingProvider.DefaultHmacKeyId);
+                var scopedRule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, _maskingProvider.DefaultHmacKeyId);
                 projected[colName] = _maskingProvider.MaskValue(colName, val, scopedRule);
             }
             else

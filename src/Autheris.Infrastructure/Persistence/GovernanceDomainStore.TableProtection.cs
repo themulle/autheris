@@ -2,10 +2,8 @@ using System.Data;
 using System.Data.Common;
 using Autheris.Application.Governance.Classification;
 using Autheris.Application.Governance.Protection;
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Infrastructure.Persistence.Dialects;
 
 namespace Autheris.Infrastructure.Persistence;
 
@@ -13,7 +11,6 @@ public sealed partial class GovernanceDomainStore
 {
     private sealed record ValidatedTableWrite(
         TableProtectionWrite Write,
-        string Tenant,
         string TableId,
         int Rank,
         ObjectProtection Protection);
@@ -39,7 +36,7 @@ public sealed partial class GovernanceDomainStore
 
         if (applied is { Publish: true, Epoch: { } epoch })
         {
-            await NotifyChangedAsync(v.Tenant, epoch, write.TableId, now).ConfigureAwait(false);
+            await NotifyChangedAsync(epoch, write.TableId, now).ConfigureAwait(false);
         }
 
         return applied.Result;
@@ -47,14 +44,13 @@ public sealed partial class GovernanceDomainStore
 
     /// <summary>
     /// The stored table protection row (class, mask, source) for the entity tag of the dataset settings; read on the caller's connection and
-    /// transaction. Only the row of <paramref name="tenant"/> is read; another tenant's row never shows.
+    /// transaction.
     /// </summary>
-    internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, TenantId tenant, Guid tableId, CancellationToken ct)
+    internal static async Task<ObjectProtection?> ReadTableProtectionRowAsync(DbConnection conn, DbTransaction? tx, Guid tableId, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = ColumnClassificationSql.ReadTableProtectionSnapshotSql;
-        cmd.AddBound("@tenantId", tenant.Value);
         cmd.AddBound("@tableId", tableId.ToString("D"));
         cmd.AddBound("@col", string.Empty);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -140,7 +136,7 @@ public sealed partial class GovernanceDomainStore
             return new TableApply(result, false, null);
         }
 
-        var epoch = await BumpEpochInTxAsync(conn, tx, v.Tenant, now, ct).ConfigureAwait(false);
+        var epoch = await BumpEpochInTxAsync(conn, tx, now, ct).ConfigureAwait(false);
         return new TableApply(result, true, epoch);
     }
 
@@ -196,7 +192,6 @@ public sealed partial class GovernanceDomainStore
         var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = sql;
-        cmd.AddBound("@tenantId", v.Tenant);
         cmd.AddBound("@tableId", v.TableId);
         cmd.AddBound("@col", string.Empty);
         cmd.AddBound("@source", w.Source);
@@ -212,7 +207,7 @@ public sealed partial class GovernanceDomainStore
 
     private static ValidatedTableWrite ValidateTableWrite(TableProtectionWrite w)
     {
-        var tenant = RequireTableScope(w.Tenant, w.TableId, GovernanceTable.ObjectProtection);
+        RequireTableId(w.TableId);
         var source = RequireBounded(w.Source, 16, nameof(w.Source));
         if (!ClassificationSource.IsKnown(source))
         {
@@ -230,7 +225,6 @@ public sealed partial class GovernanceDomainStore
         var protection = new ObjectProtection(w.Protection.Class?.NormalizeOrConfidential(), mask.NormalizedProtection?.MaskCategory);
         return new ValidatedTableWrite(
             w with { Source = source, Actor = actor, DeclaredClass = w.DeclaredClass.NormalizeOrConfidential() },
-            tenant,
             w.TableId.ToString("D"),
             ClassificationSource.Rank(source),
             protection);

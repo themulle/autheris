@@ -4,10 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
-using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
@@ -15,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 internal static class AuditDeadLetterSerializer
 {
-    private static readonly JsonSerializerOptions JsonOptions = CreateOptions();
+    private static readonly JsonSerializerOptions JsonOptions = new();
 
     public static string FormatSafeReason(Exception? ex, string? fallbackReason = null)
     {
@@ -87,7 +85,6 @@ internal static class AuditDeadLetterSerializer
     private static AuditLogEntry SanitizeEntry(AuditLogEntry e, bool clearChainFields) => new()
     {
         Id = e.Id,
-        TenantId = e.TenantId,
         OccurredAt = e.OccurredAt,
         EventType = e.EventType,
         ActorSid = e.ActorSid,
@@ -102,52 +99,4 @@ internal static class AuditDeadLetterSerializer
         PrevHash = clearChainFields ? string.Empty : e.PrevHash,
         EntryHash = clearChainFields ? string.Empty : e.EntryHash
     };
-
-    private static JsonSerializerOptions CreateOptions()
-    {
-        var opts = new JsonSerializerOptions();
-        opts.Converters.Add(new TenantIdJsonConverter());
-        return opts;
-    }
-
-    private sealed class TenantIdJsonConverter : JsonConverter<TenantId>
-    {
-        public override TenantId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            if (reader.TokenType == JsonTokenType.String)
-            {
-                return StoredTenant.ParseAudit(reader.GetString());
-            }
-
-            if (reader.TokenType == JsonTokenType.StartObject)
-            {
-                string? value = null;
-                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-                {
-                    if (reader.TokenType != JsonTokenType.PropertyName) continue;
-                    var propName = reader.GetString();
-                    reader.Read();
-                    if (string.Equals(propName, nameof(TenantId.Value), StringComparison.OrdinalIgnoreCase))
-                    {
-                        value = reader.GetString();
-                    }
-                    else
-                    {
-                        reader.Skip();
-                    }
-                }
-
-                return StoredTenant.ParseAudit(value);
-            }
-
-            throw new JsonException("Unexpected token while reading TenantId from dead-letter batch.");
-        }
-
-        public override void Write(Utf8JsonWriter writer, TenantId value, JsonSerializerOptions options)
-        {
-            writer.WriteStartObject();
-            writer.WriteString(nameof(TenantId.Value), value.Value);
-            writer.WriteEndObject();
-        }
-    }
 }

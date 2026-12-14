@@ -28,7 +28,6 @@ using Xunit;
 public sealed class CatalogContainerVisibilityTests
 {
     private const string UserSid = "S-1-5-21-1001";
-    private static readonly TenantId Tenant = Wp0.TenantA;
     private static readonly TableIdentifier InOpen = new("sales", "dbo", "in_open");
     private static readonly TableIdentifier InClosed = new("sales", "dbo", "in_closed");
     private static readonly TableIdentifier Missing = new("sales", "dbo", "missing");
@@ -47,8 +46,8 @@ public sealed class CatalogContainerVisibilityTests
 
         public Fixture(bool governance = false)
         {
-            OpenDomain = Domains.Add(Tenant, "open", CatalogVisibilityMode.Open);
-            ClosedDomain = Domains.Add(Tenant, "closed", CatalogVisibilityMode.OnRequest);
+            OpenDomain = Domains.Add("open", CatalogVisibilityMode.Open);
+            ClosedDomain = Domains.Add("closed", CatalogVisibilityMode.OnRequest);
             Protections[InOpen] = Protection(OpenDomain, CatalogVisibilityMode.Open);
             Protections[InClosed] = Protection(ClosedDomain, CatalogVisibilityMode.OnRequest);
             Epochs = new GovernanceEpochProvider(Domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
@@ -83,7 +82,7 @@ public sealed class CatalogContainerVisibilityTests
             visibility);
     }
 
-    private static CatalogCaller Caller(string sid = UserSid) => CatalogVisibilityTestFactory.Caller(Wp0.User(sid, Tenant.Value));
+    private static CatalogCaller Caller(string sid = UserSid) => CatalogVisibilityTestFactory.Caller(Wp0.User(sid));
 
     [Fact]
     public async Task Open_container_tables_listed_without_any_grant()
@@ -100,7 +99,7 @@ public sealed class CatalogContainerVisibilityTests
     public async Task Catalog_grant_lists_tables_of_the_container_with_all_column_definitions()
     {
         using var f = new Fixture();
-        f.Grants.Add(Tenant, f.Closed, new Sid(UserSid));
+        f.Grants.Add(f.Closed, new Sid(UserSid));
 
         var visible = await f.Service().GetVisibleAsync(Caller());
 
@@ -112,7 +111,7 @@ public sealed class CatalogContainerVisibilityTests
     public async Task Catalog_grant_does_not_expose_data()
     {
         using var f = new Fixture();
-        f.Grants.Add(Tenant, f.Closed, new Sid(UserSid));
+        f.Grants.Add(f.Closed, new Sid(UserSid));
         var service = f.Service();
 
         var visible = await service.GetVisibleAsync(Caller());
@@ -120,7 +119,7 @@ public sealed class CatalogContainerVisibilityTests
         // Listed as metadata, but no consent exists: the access status stays NONE and the data path has no grant.
         visible.Tables.ShouldContain(t => t.Identifier == InClosed);
         CatalogVisibility.ComputeAccessStatus(InClosed, activeConsents: []).ShouldBe("NONE");
-        (await f.Consents.GetAllActiveConsentsForSubjectsAsync([new Sid(UserSid)], null, null, Tenant)).ShouldBeEmpty();
+        (await f.Consents.GetAllActiveConsentsForSubjectsAsync([new Sid(UserSid)], null, null)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -175,21 +174,21 @@ public sealed class CatalogContainerVisibilityTests
     public async Task Governance_sees_every_container_object()
     {
         using var f = new Fixture(governance: true);
-        var snapshot = await f.Provider.GetAsync(Tenant, Wp0.User(UserSid, Tenant.Value));
+        var snapshot = await f.Provider.GetAsync(Wp0.User(UserSid));
 
         snapshot.IsTableVisible(f.Closed, InClosed).ShouldBeTrue();
     }
 
     private sealed class StubProtection(Dictionary<TableIdentifier, EffectiveProtection> map) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             map.TryGetValue(table, out var value) ? ValueTask.FromResult(value) : throw new InvalidOperationException("unknown table");
     }
 
     private sealed class WholeTableUnmask : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-            TenantId tenant, IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new UnmaskCoverage(wholeTable: true, new HashSet<string>()));
     }
 }

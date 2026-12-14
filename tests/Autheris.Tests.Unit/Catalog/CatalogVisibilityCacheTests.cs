@@ -10,7 +10,7 @@ public sealed class CatalogVisibilityCacheTests
     [Fact]
     public void Key_includes_grant_epoch()
     {
-        var principal = Wp0.User("S-1-5-21-1001", "tenant-a");
+        var principal = Wp0.User("S-1-5-21-1001");
 
         var first = CatalogVisibilityCacheKey.From(principal, "sales", 1, 1, 1, grantEpoch: 1);
         var sameEpoch = CatalogVisibilityCacheKey.From(principal, "sales", 1, 1, 1, grantEpoch: 1);

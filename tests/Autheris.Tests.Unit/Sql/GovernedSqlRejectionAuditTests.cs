@@ -32,12 +32,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed partial class GovernedSqlRejectionAuditTests
 {
-    private const string Tenant = "tenant_a";
     private const string DataSource = "default";
 
     private static ClaimsPrincipal Writer() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L4"), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
 
     private static (GovernedSqlExecutionService Service, List<AuditLogEntry> Audit) CreateService(
         global::Autheris.Application.Audit.IAuditWriter? writer = null,
@@ -65,7 +64,6 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var writeConsent = new Consent
         {
             TableIdentifier = table.Identifier,
-            TenantId = new TenantId(Tenant),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-L4"),
             Effect = ConsentEffect.Allow,
@@ -77,7 +75,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
             ]
         };
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([writeConsent]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), callerScopes: Arg.Any<IReadOnlySet<string>?>())
@@ -115,7 +113,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
     {
         var (service, audit) = CreateService();
 
-        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Writer(), new TenantId(Tenant)));
+        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Writer()));
 
         ex.ShouldNotBeOfType<System.Security.SecurityException>();   // the engine error itself, not a wrapped policy error
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
@@ -136,7 +134,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var (service, audit) = CreateService();
 
         var ex = await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT pg_sleep(1) FROM orders", Transport: SqlTransports.WebSql), Writer(), new TenantId(Tenant)));
+            new GovernedSqlQueryRequest("SELECT pg_sleep(1) FROM orders", Transport: SqlTransports.WebSql), Writer()));
 
         ex.FunctionName.ShouldBe("pg_sleep");
         var details = Details(audit.ShouldHaveSingleItem());
@@ -155,7 +153,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
     {
         var (service, audit) = CreateService();
 
-        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Writer(), new TenantId(Tenant)));
+        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), Writer()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe(code);
@@ -172,7 +170,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var (service, audit) = CreateService();
 
         await Should.ThrowAsync<TrinoSqlEngine.SqlCompileNotSupportedException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("WITH RECURSIVE t(n) AS (SELECT id FROM orders UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t"), Writer(), new TenantId(Tenant)));
+            new GovernedSqlQueryRequest("WITH RECURSIVE t(n) AS (SELECT id FROM orders UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t"), Writer()));
 
         var denied = audit.ShouldHaveSingleItem();
         denied.EventType.ShouldBe(AuditEventTypes.WebSqlQueryDenied);
@@ -187,7 +185,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
 
         await Should.ThrowAsync<TrinoSqlEngine.SqlCompileNotSupportedException>(() => service.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id IN (WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t)", Transport: SqlTransports.WebSql),
-            Writer(), new TenantId(Tenant)));
+            Writer()));
 
         var rejected = audit.ShouldHaveSingleItem();
         rejected.EventType.ShouldBe(AuditEventTypes.WebSqlDmlRejected);
@@ -199,7 +197,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
     {
         var (service, audit) = CreateService();
 
-        await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELEC id FROM orders"), Writer(), new TenantId(Tenant)));
+        await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELEC id FROM orders"), Writer()));
 
         audit.ShouldHaveSingleItem().DetailsJson.ShouldNotContain("recursiveCte");
     }
@@ -211,7 +209,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var (service, audit) = CreateService(writer);
 
         using var cts = new CancellationTokenSource();
-        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELEC id FROM orders"), Writer(), new TenantId(Tenant), cts.Token));
+        var ex = await Should.ThrowAsync<Exception>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELEC id FROM orders"), Writer(), cts.Token));
 
         ex.ShouldNotBeOfType<OperationCanceledException>();
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out _).ShouldBeTrue("the engine syntax error itself, not a wrapped or audit error");
@@ -235,7 +233,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         var (service, audit) = CreateService();
         string tooLong = "SELECT id FROM orders WHERE dept = '" + new string('x', 70_000) + "'";
 
-        await Should.ThrowAsync<ArgumentException>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(tooLong), Writer(), new TenantId(Tenant)));
+        await Should.ThrowAsync<ArgumentException>(() => service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(tooLong), Writer()));
 
         var denied = audit.ShouldHaveSingleItem();
         denied.EventType.ShouldBe(AuditEventTypes.WebSqlQueryDenied);
@@ -250,7 +248,7 @@ public sealed partial class GovernedSqlRejectionAuditTests
         await cts.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(() =>
-            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders"), Writer(), new TenantId(Tenant), cts.Token));
+            service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders"), Writer(), cts.Token));
 
         audit.ShouldBeEmpty();
     }

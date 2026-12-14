@@ -52,7 +52,6 @@ public sealed class CatalogKeysEndpointTests : IDisposable
     private static TableMetadata Meta(TableIdentifier id, IReadOnlyDictionary<string, MaskingRule>? masking = null, bool active = true) => new()
     {
         Identifier = id,
-        OwnerTenantId = "tenant-a",
         Table = new Table { SourceType = "sql", SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, DisplayName = id.TableName, IsActive = active },
         Columns = [new TableColumn { ColumnName = "a", DataType = "integer" }, new TableColumn { ColumnName = "b", DataType = "integer" }, new TableColumn { ColumnName = "ssn", DataType = "varchar" }],
         ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>(),
@@ -61,17 +60,15 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     private static HttpContext Context(string? sid = "S-1-5-21-ADMIN")
     {
-        // The test repository persists no owner tenant, so the table is shared: since the tenant-scoped catalog writes only the
-        // deployment's default tenant (or a canonical ClusterAdmin) may change a shared table, the caller's tenant is the default.
         var services = new ServiceCollection().AddLogging().AddOptions()
-            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }))
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()))
             .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Response.Body = new MemoryStream();
         ctx.TraceIdentifier = "trace-1";
         Claim[] claims = sid != null
-            ? [new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.NameIdentifier, sid)]
-            : [new Claim("tenant_id", "tenant-a"), new Claim(ClaimTypes.Role, "GovernanceAdmin")];
+            ? [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.NameIdentifier, sid)]
+            : [new Claim(ClaimTypes.Role, "GovernanceAdmin")];
         ctx.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
         return ctx;
     }
@@ -86,7 +83,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
 
     private DatasetCatalogAdminService Service(IAuditWriter? audit = null) => new(
         _repo, new NoOwnership(), audit ?? _audit,
-        new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" } }),
+        new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions()),
         TimeProvider.System, null, _capabilities, null);
 
     private Task<IResult> Put(string id, SetDatasetKeysDto? dto, IAuditWriter? audit = null, HttpContext? ctx = null)
@@ -146,21 +143,20 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         await Put("sales.dbo.orders", new SetDatasetKeysDto(PrimaryKey: ["b"], Indexes: [new DatasetIndexDto("ix_a", ["a"], false)]));
 
         using var cmd = _repo.RawConnection().CreateCommand();
-        cmd.CommandText = "SELECT actor_sid, tenant_id, target_table, decision, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES WHERE event_type = @t";
+        cmd.CommandText = "SELECT actor_sid, target_table, decision, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES WHERE event_type = @t";
         cmd.Parameters.AddWithValue("@t", AuditEventTypes.CatalogKeyDefinitionChanged);
         using var reader = cmd.ExecuteReader();
         reader.Read().ShouldBeTrue();
         reader.GetString(0).ShouldBe("S-1-5-21-ADMIN");
-        reader.GetString(1).ShouldBe("tenant-a");
-        reader.GetString(2).ShouldBe("sales.dbo.orders");
-        reader.GetString(3).ShouldBe("ALLOW");
-        var details = reader.GetString(4);
+        reader.GetString(1).ShouldBe("sales.dbo.orders");
+        reader.GetString(2).ShouldBe("ALLOW");
+        var details = reader.GetString(3);
         details.ShouldContain("\"before\"");
         details.ShouldContain("\"after\"");
         details.ShouldContain("ix_a");
+        reader.GetString(4).ShouldNotBeNullOrEmpty();
         reader.GetString(5).ShouldNotBeNullOrEmpty();
-        reader.GetString(6).ShouldNotBeNullOrEmpty();
-        reader.GetInt64(7).ShouldBeGreaterThan(0);
+        reader.GetInt64(6).ShouldBeGreaterThan(0);
         reader.Read().ShouldBeFalse("exactly one entry per change");
     }
 

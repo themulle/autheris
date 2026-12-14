@@ -22,7 +22,7 @@ public sealed partial class AuthPluginRoleEscalationGuard
     internal static readonly IReadOnlyList<string> DefaultProhibitedRoles =
     [
         // GatewayRole
-        "ClusterAdmin", "TenantAdmin", "GovernanceAdmin", "SecurityAuditor", "SchemaPublisher",
+        "GatewayAdmin", "PlatformAdmin", "ClusterAdmin", "TenantAdmin", "GovernanceAdmin", "SecurityAuditor", "SchemaPublisher",
         "FilterAdmin", "FilterSync", "CallerAttributeApprover", "CallerAttributeInspector",
         "CatalogArtifactUploader", "DataProductAdmin", "DataProductSync", "DeputySync", "ConsentReviewer",
 
@@ -126,8 +126,8 @@ public sealed partial class AuthPluginRoleEscalationGuard
     }
 
     /// <summary>
-    /// True when the role names a prohibited role, case-insensitively, ignoring separators, and also in tenant-prefixed form
-    /// ("tenant:Role", "a:b:Role"): the full value and the part after every ':' are checked.
+    /// True when the role names a prohibited role, case-insensitively, ignoring separators, and also in prefixed form
+    /// ("prefix:Role", "a:b:Role"): the full value and the part after every ':' are checked.
     /// </summary>
     internal bool IsProhibitedRole(string role)
     {
@@ -190,7 +190,7 @@ public sealed partial class AuthPluginRoleEscalationGuard
 
             var trimmedRole = role.Trim();
 
-            // Prohibited privileged role check (before the syntax check, so a tenant-prefixed admin role is reported as
+            // Prohibited privileged role check (before the syntax check, so a prefixed admin role is reported as
             // an escalation attempt and not only as malformed)
             if (IsProhibitedRole(trimmedRole))
             {
@@ -351,7 +351,6 @@ public sealed partial class AuthPluginRoleEscalationGuard
             {
                 EventType = eventType,
                 ActorSid = context.UserSid,
-                TenantId = context.TenantId,
                 Decision = "DENY",
                 DetailsJson = JsonSerializer.Serialize(new
                 {

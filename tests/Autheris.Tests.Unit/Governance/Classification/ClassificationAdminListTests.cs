@@ -4,15 +4,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Claims;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
+using Autheris.Api.Security;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Classification;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Tests.Unit.Security;
+using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -23,11 +24,10 @@ using Xunit;
 /// <summary>The classification list and the mask rule folded into the classification detail.</summary>
 public sealed class ClassificationAdminListTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset Now = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
 
-    private static ClassificationAdminCaller GovernanceAdmin(string tenant = "tenant-a") => new(new TenantId(tenant), "S-1-GOV", IsClusterAdmin: false, IsGovernanceAdmin: true);
-    private static ClassificationAdminCaller Stranger() => new(TenantA, "S-1-STRANGER", IsClusterAdmin: false, IsGovernanceAdmin: false);
+    private static ClassificationAdminCaller GovernanceAdmin() => new("S-1-GOV", IsGovernanceAdmin: true);
+    private static ClassificationAdminCaller Stranger() => new("S-1-STRANGER", IsGovernanceAdmin: false);
 
     private static DataClassification Row(string scope, string code) => new()
     {
@@ -50,9 +50,9 @@ public sealed class ClassificationAdminListTests
         var repository = Substitute.For<IClassificationRepository>();
         var service = Service(repository);
 
-        var denied = await service.ListClassificationsAsync(Stranger(), ClassificationAdminScope.Tenant);
+        var denied = await service.ListClassificationsAsync(Stranger(), ClassificationAdminScope.Local);
         var deniedGlobal = await service.ListClassificationsAsync(Stranger(), ClassificationAdminScope.Global);
-        var detail = await service.GetClassificationAsync(Stranger(), "PII", ClassificationAdminScope.Tenant);
+        var detail = await service.GetClassificationAsync(Stranger(), "PII", ClassificationAdminScope.Local);
 
         denied.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
         deniedGlobal.Status.ShouldBe(ClassificationAdminStatus.Forbidden);
@@ -60,29 +60,11 @@ public sealed class ClassificationAdminListTests
         denied.ErrorCode.ShouldBe(detail.ErrorCode);
         await repository.DidNotReceiveWithAnyArgs().GetClassificationsAsync(default, default, default);
 
-        var tenantRoute = Routes().Single(e => e.RoutePattern.RawText == "/api/v1/governance/classifications");
-        var detailRoute = TenantOverrideTestSupport.Find(Routes(), "GET", "/api/v1/governance/classifications/{code}");
-        PolicyOf(tenantRoute).ShouldBe(PolicyOf(detailRoute));
-        PolicyOf(tenantRoute).ShouldBe("GovernanceAdmin");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task List_OtherTenant_IsNotListed()
-    {
-        // SEC-1626-1
-        var repository = Substitute.For<IClassificationRepository>();
-        repository.GetClassificationsAsync("tenant-a", Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<DataClassification>>([Row("*", "PII"), Row("tenant-a", "CUSTOM_A")]));
-        repository.GetClassificationsAsync("tenant-b", Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<DataClassification>>([Row("tenant-b", "CUSTOM_B")]));
-        var service = Service(repository);
-
-        var result = await service.ListClassificationsAsync(GovernanceAdmin("tenant-a"), ClassificationAdminScope.Tenant);
-
-        result.Status.ShouldBe(ClassificationAdminStatus.Ok);
-        result.Value!.Select(c => c.Code).ShouldBe(["PII", "CUSTOM_A"]);
-        await repository.DidNotReceive().GetClassificationsAsync("tenant-b", Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        var routes = Routes();
+        var listRoute = Find(routes, "GET", "/api/v1/governance/classifications");
+        var detailRoute = Find(routes, "GET", "/api/v1/governance/classifications/{code}");
+        PolicyOf(listRoute).ShouldBe(PolicyOf(detailRoute));
+        PolicyOf(listRoute).ShouldBe("GovernanceAdmin");
     }
 
     [Fact]
@@ -90,7 +72,7 @@ public sealed class ClassificationAdminListTests
     public async Task MaskRule_EmbeddedInDetail_NoKeyMaterialLeak()
     {
         // SEC-1626-5
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
+        var store = new TestInMemoryClassificationStore();
         store.MaskRules["PII"] = new ClassificationMaskRule
         {
             Scope = "*",
@@ -125,8 +107,8 @@ public sealed class ClassificationAdminListTests
     [Fact]
     public async Task Detail_WithoutMaskRule_ReturnsNullMaskRule_AndListIsEnveloped()
     {
-        var store = new TestInMemoryClassificationStore(TenantA.Value);
-        store.Definitions["CUSTOM"] = Row("tenant-a", "CUSTOM");
+        var store = new TestInMemoryClassificationStore();
+        store.Definitions["CUSTOM"] = Row(ClassificationScopes.Local, "CUSTOM");
         var services = new ServiceCollection().AddLogging().AddSingleton<IClassificationAdminService>(Service(store)).BuildServiceProvider();
         var routes = Routes(services);
 
@@ -152,11 +134,20 @@ public sealed class ClassificationAdminListTests
 
         routes.Any(e => e.RoutePattern.RawText!.EndsWith("/mask-rule", StringComparison.Ordinal)
             && (e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IHttpMethodMetadata>()?.HttpMethods.Contains("GET") ?? false)).ShouldBeFalse();
-        TenantOverrideTestSupport.Find(routes, "PUT", "/api/v1/governance/classifications/{code}/mask-rule").ShouldNotBeNull();
+        Find(routes, "PUT", "/api/v1/governance/classifications/{code}/mask-rule").ShouldNotBeNull();
     }
 
-    private static List<Microsoft.AspNetCore.Routing.RouteEndpoint> Routes(IServiceProvider? sp = null) =>
-        TenantOverrideTestSupport.MapRoutes(app => app.MapClassificationAdminEndpoints(), sp);
+    private static List<Microsoft.AspNetCore.Routing.RouteEndpoint> Routes(IServiceProvider? sp = null)
+    {
+        var builder = new RecordingRouteBuilder(new AnyServiceProvider(sp ?? new ServiceCollection().AddLogging().BuildServiceProvider()));
+        builder.MapClassificationAdminEndpoints();
+        return builder.DataSources.SelectMany(d => d.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().ToList();
+    }
+
+    private static Microsoft.AspNetCore.Routing.RouteEndpoint Find(
+        IEnumerable<Microsoft.AspNetCore.Routing.RouteEndpoint> endpoints, string method, string pattern) =>
+        endpoints.Single(e => string.Equals(e.RoutePattern.RawText, pattern, StringComparison.Ordinal)
+            && (e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IHttpMethodMetadata>()?.HttpMethods.Contains(method) ?? false));
 
     private static string? PolicyOf(Microsoft.AspNetCore.Routing.RouteEndpoint endpoint) =>
         endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().Select(a => a.Policy).FirstOrDefault();
@@ -164,9 +155,12 @@ public sealed class ClassificationAdminListTests
     private static async Task<(int Status, string Body)> InvokeAsync(
         List<Microsoft.AspNetCore.Routing.RouteEndpoint> routes, string pattern, IServiceProvider services, Dictionary<string, string> routeValues)
     {
-        var endpoint = TenantOverrideTestSupport.Find(routes, "GET", pattern);
-        var context = TenantOverrideTestSupport.Context(services, "GovernanceAdmin", TenantA.Value);
-        TenantOverrideTestSupport.Resolve(context);
+        var endpoint = Find(routes, "GET", pattern);
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub", "S-1-5-21-TEST"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "Bearer"));
+        context.Response.Body = new MemoryStream();
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityContextFactory.CreateFromHttpContext(context);
         foreach (var (key, value) in routeValues)
         {
             context.Request.RouteValues[key] = value;
@@ -176,5 +170,21 @@ public sealed class ClassificationAdminListTests
         await endpoint.RequestDelegate!(context);
         context.Response.Body.Position = 0;
         return (context.Response.StatusCode, await new StreamReader(context.Response.Body).ReadToEndAsync());
+    }
+
+    private sealed class RecordingRouteBuilder(IServiceProvider sp) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider => sp;
+        public ICollection<Microsoft.AspNetCore.Routing.EndpointDataSource> DataSources { get; } = [];
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() => throw new NotSupportedException();
+    }
+
+    /// <summary>Treats every non-primitive handler parameter as a service, so endpoints can be built without a body inference failure.</summary>
+    private sealed class AnyServiceProvider(IServiceProvider inner) : IServiceProvider, IServiceProviderIsService
+    {
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IServiceProviderIsService) ? this : inner.GetService(serviceType);
+
+        public bool IsService(Type serviceType) => true;
     }
 }

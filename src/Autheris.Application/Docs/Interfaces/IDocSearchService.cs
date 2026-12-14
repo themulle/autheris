@@ -8,54 +8,51 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// Which documents a caller may see. Official documentation (shipped with the gateway, synced from the document store or
-/// deposited by a cluster administrator; <see cref="DocChunk.TenantId"/> is null) is visible to everyone. A document deposited
-/// by a tenant is visible only to callers of that tenant, so one tenant can never place text in front of another tenant's agents.
+/// deposited by a gateway administrator; <see cref="DocChunk.IsUserContent"/> is false) is visible to everyone. A document
+/// deposited by a user is visible only to callers with a session (<see cref="UserContentVisible"/>).
 /// The default value sees official documentation only.
 /// </summary>
 public readonly record struct DocAccessScope
 {
-    private DocAccessScope(string? tenantId, bool hiddenOfficialVisible, bool hiddenTenantVisible)
+    private DocAccessScope(bool userContentVisible, bool hiddenOfficialVisible, bool hiddenTenantVisible)
     {
-        TenantId = tenantId;
+        UserContentVisible = userContentVisible;
         HiddenOfficialVisible = hiddenOfficialVisible;
-        HiddenTenantVisible = hiddenTenantVisible;
+        HiddenUserContentVisible = hiddenTenantVisible;
     }
 
-    /// <summary>The caller's tenant; null when the caller is not bound to a tenant (official documentation only).</summary>
-    public string? TenantId { get; }
+    /// <summary>True when the caller sees user-authored documents besides the official documentation.</summary>
+    public bool UserContentVisible { get; }
 
     /// <summary>True for the official-document writer, who still sees official documents hidden from discovery.</summary>
     public bool HiddenOfficialVisible { get; }
 
-    /// <summary>True for the tenant-document writer, who still sees the tenant's documents hidden from discovery.</summary>
-    public bool HiddenTenantVisible { get; }
+    /// <summary>True for the user-document writer, who still sees user-authored documents hidden from discovery.</summary>
+    public bool HiddenUserContentVisible { get; }
 
-    /// <summary>Official documentation only (callers without a tenant-bound session, e.g. the REST discovery endpoints).</summary>
+    /// <summary>Official documentation only (callers without a session).</summary>
     public static DocAccessScope OfficialOnly => default;
 
-    /// <summary>Official documentation plus the documents deposited by <paramref name="tenantId"/>; hidden documents are excluded.</summary>
-    public static DocAccessScope ForTenant(string? tenantId) => ForTenant(tenantId, hiddenOfficialVisible: false, hiddenTenantVisible: false);
+    /// <summary>Official documentation plus the user-authored documents; hidden documents are excluded.</summary>
+    public static DocAccessScope ForUser() => ForUser(hiddenOfficialVisible: false, hiddenTenantVisible: false);
 
     /// <summary>
-    /// Like <see cref="ForTenant(string?)"/>, but a document writer also sees the documents it may write that are hidden from discovery.
+    /// Like <see cref="ForUser()"/>, but a document writer also sees the documents it may write that are hidden from discovery.
     /// </summary>
-    public static DocAccessScope ForTenant(string? tenantId, bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
-        string.IsNullOrWhiteSpace(tenantId)
-            ? new DocAccessScope(null, hiddenOfficialVisible, false)
-            : new DocAccessScope(tenantId.Trim(), hiddenOfficialVisible, hiddenTenantVisible);
+    public static DocAccessScope ForUser(bool hiddenOfficialVisible, bool hiddenTenantVisible) =>
+        new(userContentVisible: true, hiddenOfficialVisible, hiddenTenantVisible);
 
     public bool CanSee(DocChunk chunk)
     {
         ArgumentNullException.ThrowIfNull(chunk);
-        if (chunk.TenantId is null)
-        {
-            return !chunk.DiscoveryHidden || HiddenOfficialVisible;
-        }
-
-        return TenantId is not null &&
-               string.Equals(chunk.TenantId, TenantId, StringComparison.Ordinal) &&
-               (!chunk.DiscoveryHidden || HiddenTenantVisible);
+        return CanSee(chunk.IsUserContent, chunk.DiscoveryHidden);
     }
+
+    /// <summary>Whether a document of the given kind and discovery visibility is visible to this scope.</summary>
+    public bool CanSee(bool isUserContent, bool discoveryHidden) =>
+        isUserContent
+            ? UserContentVisible && (!discoveryHidden || HiddenUserContentVisible)
+            : !discoveryHidden || HiddenOfficialVisible;
 }
 
 public interface IDocSearchService
@@ -65,7 +62,6 @@ public interface IDocSearchService
     Task RemoveDocumentAsync(DocKey key, CancellationToken cancellationToken = default);
     /// <summary>Updates the discovery-hidden flag of every indexed chunk of <paramref name="key"/> without re-reading the document.</summary>
     Task SetDocumentHiddenAsync(DocKey key, bool hidden, CancellationToken cancellationToken = default);
-    Task RemoveTenantAsync(string tenantId, CancellationToken cancellationToken = default);
     Task ReplaceAllAsync(IEnumerable<DocChunk> chunks, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DocChunk>> SnapshotVisibleChunksAsync(DocAccessScope scope, CancellationToken cancellationToken = default);
 
@@ -75,14 +71,14 @@ public interface IDocSearchService
     Task<ErrorCodeDefinition?> LookupErrorCodeAsync(string errorCode, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> ListTopicsAsync(string? appId = null, CancellationToken cancellationToken = default);
 
-    // Tenant-scoped overloads: official documentation plus the caller tenant's own documents.
+    // Scoped overloads: official documentation plus the user-authored documents the scope may see.
     Task<IReadOnlyList<DocSearchResult>> SearchAsync(string query, DocAccessScope scope, DocCategory? category = null, int limit = 10, CancellationToken cancellationToken = default);
     Task<DocChunk?> GetChunkAsync(DocChunkIdentifier id, DocAccessScope scope, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resolves an error code deterministically: an exact match on the chunks' error-code metadata wins over a title match,
-    /// official documentation wins over tenant documents within the same match kind, and remaining ties are broken by the
-    /// chunk identifier (ordinal), so a tenant document can never shadow the official definition of a code.
+    /// official documentation wins over user-authored documents within the same match kind, and remaining ties are broken by the
+    /// chunk identifier (ordinal), so a user-authored document can never shadow the official definition of a code.
     /// </summary>
     Task<ErrorCodeDefinition?> LookupErrorCodeAsync(string errorCode, DocAccessScope scope, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> ListTopicsAsync(DocAccessScope scope, string? appId = null, CancellationToken cancellationToken = default);

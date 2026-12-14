@@ -79,7 +79,6 @@ public sealed class HttpDataSourceIntegrationTests : IClassFixture<HttpDataSourc
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId", Autheris.Tests.Common.TestTenants.Default.Value);
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             // the seeded table domains and their logical sources must all be enabled (issue #1640)
             builder.UseSetting("Gateway:DataSources:Allowlist:0", "crm");
@@ -187,7 +186,6 @@ public sealed class HttpDataSourceIntegrationTests : IClassFixture<HttpDataSourc
             // Grant consent: ALLOW with row filter `region = 'EU'` and masking on `email`
             await repo.CreateConsentAsync(new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableId = savedMeta.Table.Id,
                 TableIdentifier = tableId,
                 Effect = ConsentEffect.Allow,
@@ -312,7 +310,6 @@ public sealed class HttpDataSourceIntegrationTests : IClassFixture<HttpDataSourc
             // secret_notes is DENIED (not in column rules -> Zero-Trust Deny)
             await repo.CreateConsentAsync(new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableId = savedMeta.Table.Id,
                 TableIdentifier = tableId,
                 Effect = ConsentEffect.Allow,

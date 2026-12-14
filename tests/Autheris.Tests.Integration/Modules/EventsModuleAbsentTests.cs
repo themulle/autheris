@@ -49,7 +49,6 @@ public sealed class EventsModuleAbsentTests : IClassFixture<EventsModuleAbsentTe
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-EVENTS-ADMIN");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,ClusterAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-sales");
         return client;
     }
 

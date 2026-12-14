@@ -31,15 +31,14 @@ public sealed partial class ProductExposureTests
     private ProductLoadService Loader() => new(_h.Store, _runner, new RecordingCacheStore(), _catalog, _cluster,
         _h.Audit, _time, null, _h.CatalogObjects);
 
-    private async Task<DataProduct> CreateAsync(LoadSettings load, TenantId? tenant = null, string name = "orders_view")
+    private async Task<DataProduct> CreateAsync(LoadSettings load, string name = "orders_view")
     {
-        var t = tenant ?? ProductHarness.Tenant;
-        var admin = new ProductCaller(ProductHarness.Admin, t, true, false, true);
+        var admin = new ProductCaller(ProductHarness.Admin, true, false, true);
         return await _h.Service.PutAsync(new ProductPutRequest(admin, "sales", name, DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob, load));
     }
 
     private bool Exposed(DataProduct product) =>
-        _h.CatalogObjects.Objects[ProductSource.ObjectOf(product.Tenant, product.Schema, product.Name)].Table.IsActive;
+        _h.CatalogObjects.Objects[ProductSource.ObjectOf(product.Schema, product.Name)].Table.IsActive;
 
     [Fact]
     public async Task Failed_first_load_deactivates_the_catalog_object_and_a_successful_load_exposes_it()
@@ -51,7 +50,7 @@ public sealed partial class ProductExposureTests
         Exposed(product).ShouldBeFalse("a product without any result is invalid and not exposed");
 
         _runner.Failure = _ => null;
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await Loader().LoadAsync(current);
 
         Exposed(product).ShouldBeTrue();
@@ -65,10 +64,10 @@ public sealed partial class ProductExposureTests
         await loader.LoadAsync(product);
         _time.Advance(TimeSpan.FromMinutes(70));
         _runner.Failure = _ => new InvalidOperationException("down");
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await Should.ThrowAsync<ProductLoadException>(() => loader.LoadAsync(current));
 
-        (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Stale);
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Status.ShouldBe(DataProductStatus.Stale);
         Exposed(product).ShouldBeTrue("a stale product is exposed while the staleness limit allows it");
     }
 
@@ -80,7 +79,7 @@ public sealed partial class ProductExposureTests
         await loader.LoadAsync(product);
         _time.Advance(TimeSpan.FromMinutes(45));
         _runner.Failure = _ => new InvalidOperationException("down");
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await Should.ThrowAsync<ProductLoadException>(() => loader.LoadAsync(current));
 
         Exposed(product).ShouldBeFalse("the last result is older than the staleness limit");
@@ -91,7 +90,7 @@ public sealed partial class ProductExposureTests
     {
         var load = new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10, IdleDropMinutes: 30);
         var a = await CreateAsync(load);
-        var b = await CreateAsync(load, new TenantId("tenant-b"));
+        var b = await CreateAsync(load);
         var loader = Loader();
         var resultA = await loader.GetResultAsync(a);
         var resultB = await loader.GetResultAsync(b);
@@ -112,12 +111,12 @@ public sealed partial class ProductExposureTests
         await loader.LoadAsync(product);
         _time.Advance(TimeSpan.FromMinutes(70));
         _runner.Failure = _ => new InvalidOperationException("down");
-        var current = (await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!;
+        var current = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         await Should.ThrowAsync<ProductLoadException>(() => loader.LoadAsync(current));
         Exposed(product).ShouldBeTrue();
 
         _time.Advance(TimeSpan.FromMinutes(60));
-        await loader.ReprojectAgedAsync([(await _h.Store.GetProductAsync(product.Tenant, "sales", "orders_view"))!]);
+        await loader.ReprojectAgedAsync([(await _h.Store.GetProductAsync("sales", "orders_view"))!]);
 
         Exposed(product).ShouldBeFalse();
     }
@@ -125,10 +124,10 @@ public sealed partial class ProductExposureTests
     [Fact]
     public async Task Consent_bypass_still_masks_pii_masked_columns()
     {
-        var admin = new ProductCaller(ProductHarness.Admin, ProductHarness.Tenant, true, false, true);
+        var admin = new ProductCaller(ProductHarness.Admin, true, false, true);
         var created = await _h.Service.PutAsync(new ProductPutRequest(admin, "sales", "orders_view", DataProductKind.View,
             "SELECT id, email FROM crm.public.customers", ProductHarness.Bob, new LoadSettings(LoadMode.Live)));
-        var stored = (await _h.Store.GetProductAsync(created.Tenant, "sales", "orders_view"))!;
+        var stored = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         var meta = ProductCatalogProjector.Project(stored, _time.GetUtcNow(), _time.GetUtcNow());
         var bypass = new Autheris.Domain.Options.GatewayOptions
         {
@@ -139,11 +138,9 @@ public sealed partial class ProductExposureTests
         {
             IsAuthenticated = true,
             UserSid = ProductHarness.Carol,
-            ResolvedTenant = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

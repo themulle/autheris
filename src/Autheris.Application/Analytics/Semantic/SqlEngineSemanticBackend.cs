@@ -68,7 +68,6 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
     public async Task<SemanticBackendResult> ExecuteAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         SemanticQueryPlan plan,
         CancellationToken ct = default)
     {
@@ -76,7 +75,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         ArgumentNullException.ThrowIfNull(plan);
 
         var resolvedMinGroup = await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, ct)
             .ConfigureAwait(false);
         plan = plan with { ResolvedMinGroupSize = resolvedMinGroup };
 
@@ -85,7 +84,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         {
             if (_sqlService is not null && RequiresSqlExpressionPath(plan.AnchorModel, plan.GroupByDimensions, plan.TimeGranularity, plan.Where))
             {
-                return await ExecuteStarSchemaJoinAsync(principal, tenantId, plan, ct).ConfigureAwait(false);
+                return await ExecuteStarSchemaJoinAsync(principal, plan, ct).ConfigureAwait(false);
             }
 
             return await ExecuteSingleModelAggregationAsync(principal, plan, ct).ConfigureAwait(false);
@@ -99,11 +98,11 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         // Multi-fact path: measures come from 2+ distinct semantic models -> evaluate per fact model at the requested grain and merge!
         if (measureOwnerGroups.Count > 1)
         {
-            return await ExecuteMultiFactMergeAsync(principal, tenantId, plan, measureOwnerGroups, ct).ConfigureAwait(false);
+            return await ExecuteMultiFactMergeAsync(principal, plan, measureOwnerGroups, ct).ConfigureAwait(false);
         }
 
         // Star-schema path: 1 fact model + N dimension models joined via entity relationships.
-        return await ExecuteStarSchemaJoinAsync(principal, tenantId, plan, ct).ConfigureAwait(false);
+        return await ExecuteStarSchemaJoinAsync(principal, plan, ct).ConfigureAwait(false);
     }
 
     private async Task<SemanticBackendResult> ExecuteSingleModelAggregationAsync(
@@ -226,7 +225,6 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
     private async Task<SemanticBackendResult> ExecuteStarSchemaJoinAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         SemanticQueryPlan plan,
         CancellationToken ct)
     {
@@ -238,7 +236,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
         SemanticGroupSizePolicy.ValidatePlanColumns(plan, ResolveMeasureColumn, ParseAggregateFunction);
 
         var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, ct)
             .ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
         SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, effectiveMinGroupSize, _analyticsOptions.Privacy.RestrictNegatedFilters);
@@ -259,7 +257,7 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
             PlannedTableDecisions = SemanticGroupSizePolicy.BuildPlannedTableDecisions(plan)
         };
 
-        var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
+        var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, ct).ConfigureAwait(false);
         bool sourceTruncated = sqlResult.Truncated || sqlResult.Rows.Count > maxGroups;
         var boundedRows = sqlResult.Rows.Count > maxGroups ? sqlResult.Rows.Take(maxGroups).ToList() : sqlResult.Rows;
 
@@ -326,13 +324,12 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
 
     private async Task<SemanticBackendResult> ExecuteMultiFactMergeAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         SemanticQueryPlan plan,
         List<IGrouping<string, ResolvedSemanticMeasure>> measureOwnerGroups,
         CancellationToken ct)
     {
         var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+            .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, ct)
             .ConfigureAwait(false);
         SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, effectiveMinGroup.Value, _analyticsOptions.Privacy.RestrictNegatedFilters);
 
@@ -399,10 +396,10 @@ public sealed partial class SqlEngineSemanticBackend : ISemanticQueryBackend
                 ? _databricksBackend
                 : null;
             SemanticBackendResult subResult = delegateBackend is not null
-                ? await delegateBackend.ExecuteAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false)
+                ? await delegateBackend.ExecuteAsync(principal, subPlan, ct).ConfigureAwait(false)
                 : subPlan.Joins.Count == 0 && !(_sqlService is not null && RequiresSqlExpressionPath(factModel, subPlan.GroupByDimensions, subPlan.TimeGranularity, subPlan.Where))
                     ? await ExecuteSingleModelAggregationAsync(principal, subPlan, ct).ConfigureAwait(false)
-                    : await ExecuteStarSchemaJoinAsync(principal, tenantId, subPlan, ct).ConfigureAwait(false);
+                    : await ExecuteStarSchemaJoinAsync(principal, subPlan, ct).ConfigureAwait(false);
 
             usedBackends.Add(subResult.BackendName);
             anySuppressed |= subResult.Metadata.Suppressed;

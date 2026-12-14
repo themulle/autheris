@@ -32,7 +32,7 @@ public sealed class HitLStepUpTraceContributor(IHitLStepUpEnforcer? enforcer = n
 
         var target = new HitLStepUpTableTarget(context.Object.Identifier, context.Decision, context.Object);
         var applies = await applicability
-            .AppliesAsync(target, context.Subject.Principal, context.Subject.TenantId.Value, ct)
+            .AppliesAsync(target, context.Subject.Principal, ct)
             .ConfigureAwait(false);
         return applies
             ? new DecisionTraceEntry(0, Mechanism, DecisionTraceEffect.RequiresApproval, DecisionTraceSummaries.HitLStepUp)

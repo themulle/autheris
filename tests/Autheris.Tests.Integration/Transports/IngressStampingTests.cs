@@ -80,7 +80,7 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
                     {
                         var context = sp.GetRequiredService<IIngressTransportContext>();
                         var sub = Substitute.For<IGovernedSqlExecutionService>();
-                        sub.ExecuteQueryBufferedAsync(default!, default!, default, default)
+                        sub.ExecuteQueryBufferedAsync(default!, default!, default)
                             .ReturnsForAnyArgs<Task<GovernedSqlResult>>(_ =>
                             {
                                 probe.Executed.Add(context.Current);
@@ -126,7 +126,6 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "alice");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "User");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }
@@ -210,7 +209,7 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
         _probe.Executed.Clear();
 
         await manager.SubmitOrWaitAsync(
-            new GovernedSqlQueryRequest("SELECT 1"), user, new Sid("alice"), new TenantId("tenant-default"), TimeSpan.FromSeconds(5), submitting);
+            new GovernedSqlQueryRequest("SELECT 1"), user, new Sid("alice"), TimeSpan.FromSeconds(5), submitting);
 
         _probe.Executed.ToArray().ShouldBe([submitting]);
     }
@@ -224,7 +223,7 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
         _probe.Executed.Clear();
 
         await manager.SubmitOrWaitAsync(
-            new GovernedSqlQueryRequest("SELECT 1"), user, new Sid("bob"), new TenantId("tenant-default"), TimeSpan.FromSeconds(5));
+            new GovernedSqlQueryRequest("SELECT 1"), user, new Sid("bob"), TimeSpan.FromSeconds(5));
 
         _probe.Executed.ToArray().ShouldBe([DataSourceTransportFlags.None]);
     }

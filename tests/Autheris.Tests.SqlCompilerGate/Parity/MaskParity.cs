@@ -52,7 +52,7 @@ public static class MaskParity
     public static (string Sql, IReadOnlyDictionary<string, object?> Parameters) Typed(MaskParityCase c, DatabaseDialect dialect)
     {
         var provider = new SqlDataMaskingProvider(Options.Create(new GatewayOptions()));
-        var spec = provider.GetMaskSpec(c.Rule, "email", "text", dialect, new TenantId(GateModel.TenantA));
+        var spec = provider.GetMaskSpec(c.Rule, "email", "text", dialect);
         var rendered = new MaskSpecRenderer().Render(spec, "email", "text", Target(dialect), name => dialect.FormatParameterMarker(name));
         return (rendered.Sql, rendered.Parameters);
     }

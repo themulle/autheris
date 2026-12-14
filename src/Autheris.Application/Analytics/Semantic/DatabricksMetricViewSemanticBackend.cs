@@ -65,7 +65,6 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
     public async Task<SemanticBackendResult> ExecuteAsync(
         ClaimsPrincipal principal,
-        TenantId tenantId,
         SemanticQueryPlan plan,
         CancellationToken ct = default)
     {
@@ -90,7 +89,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
 
         var table = mapping.Table;
         var effectiveMinGroup = plan.ResolvedMinGroupSize ?? await SemanticGroupSizePolicy
-            .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, table, ct)
+            .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, table, ct)
             .ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
         string? countMeasureCol = effectiveMinGroupSize > 1
@@ -120,7 +119,7 @@ public sealed class DatabricksMetricViewSemanticBackend : ISemanticQueryBackend
             PlannedMetricViewRowReadEquivalent = mapping.CallerHasRowReadEquivalent && effectiveMinGroupSize == 1
         };
 
-        var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, tenantId, ct).ConfigureAwait(false);
+        var sqlResult = await _sqlService.ExecuteQueryBufferedAsync(sqlRequest, principal, ct).ConfigureAwait(false);
         bool sourceTruncated = sqlResult.Truncated || sqlResult.Rows.Count > maxGroups;
         var boundedRows = sqlResult.Rows.Count > maxGroups ? sqlResult.Rows.Take(maxGroups).ToList() : sqlResult.Rows;
 

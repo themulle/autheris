@@ -90,7 +90,6 @@ INSERT INTO flat_masked VALUES
             {
                 TableId = air1.Table.Id,
                 TableIdentifier = air1.Identifier,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(AnnaSid),
@@ -105,7 +104,6 @@ INSERT INTO flat_masked VALUES
         {
             TableId = meta.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(ReadersGroupSid),

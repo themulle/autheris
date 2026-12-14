@@ -24,7 +24,6 @@ public sealed class WebSqlResultCacheKeyBuilderTests
         new("@p" + ordinal, "p" + ordinal, ordinal, null, SqlParameterType.String, ParameterOrigin.ClientNamed, SourceName: name);
 
     private static WebSqlResultCacheKeyInput Input() => new(
-        Tenant: new TenantId("tenant1"),
         UserSid: "S-1-5-21-1",
         PrincipalKey: "principal-a",
         LogicalSource: "Default",
@@ -73,7 +72,6 @@ public sealed class WebSqlResultCacheKeyBuilderTests
         a.Hash.ShouldBe(b.Hash);
         a.Hash.Length.ShouldBe(64);
         a.Hash.ShouldBe(a.Hash.ToLowerInvariant());
-        a.Tenant.Value.ShouldBe("tenant1");
         a.UserSid.ShouldBe("S-1-5-21-1");
         a.Tables.ShouldBe([Orders]);
     }
@@ -84,7 +82,6 @@ public sealed class WebSqlResultCacheKeyBuilderTests
         var baseHash = Hash(Input());
         var variants = new WebSqlResultCacheKeyInput[]
         {
-            Input() with { Tenant = new TenantId("tenant2") },
             Input() with { LogicalSource = "other" },
             Input() with { ConnectionKey = "c2" },
             Input() with { ConnectionFingerprint = "fp2" },

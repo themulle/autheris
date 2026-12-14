@@ -7,7 +7,6 @@ using Autheris.Application.Governance.ConsentRequests;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 
 public enum ExternalSystemOperation
@@ -24,7 +23,7 @@ public sealed class ExternalSystemRequirement(ExternalSystemOperation operation)
 /// <summary>
 /// Enforces app-role vs delegated-scope boundaries for consent decision and grant revocation endpoints.
 /// Delegated user tokens are strictly rejected from external system decision/revocation scopes.
-/// Service principals must hold the required app role and a client identifier; tenant/system binding is checked in the endpoint handler.
+/// Service principals must hold the required app role and a client identifier; the system binding is checked in the endpoint handler.
 /// </summary>
 public sealed class ExternalSystemRequirementHandler(
     IConsentDecisionGuard decisionGuard,
@@ -100,7 +99,7 @@ public sealed class ExternalSystemRequirementHandler(
         System.Security.Claims.ClaimsPrincipal user)
     {
         if (ExternalApiPermissions.HasDelegatedScope(user, ExternalApiPermissions.GrantsRevoke)
-            && !Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(user)
+            && !Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(user)
             && !GatewayPolicies.HasAnyRole(user, GatewayPolicies.AdminOnlyRoles))
         {
             return;
@@ -119,7 +118,7 @@ public sealed class ExternalSystemRequirementHandler(
 
         // Interactive human caller: grantee self-revocation, table data-owner, or admin is verified against the target grant in the handler.
         if (!ExternalApiPermissions.HasAnyExternalScope(user)
-            || Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(user)
+            || Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(user)
             || GatewayPolicies.HasAnyRole(user, GatewayPolicies.AdminOnlyRoles))
         {
             context.Succeed(requirement);
@@ -133,8 +132,6 @@ public sealed class ExternalSystemRequirementHandler(
             return;
         }
 
-        var claim = TenantClaimReader.Read(user);
-        var tenantId = claim.Kind == ClaimTenantKind.Valid ? claim.Tenant : TenantId.Platform;
-        await _denialRecorder.RecordAsync(user, reasonClass, tenantId).ConfigureAwait(false);
+        await _denialRecorder.RecordAsync(user, reasonClass).ConfigureAwait(false);
     }
 }

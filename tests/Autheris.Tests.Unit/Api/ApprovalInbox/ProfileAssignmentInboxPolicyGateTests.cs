@@ -23,7 +23,7 @@ public sealed class ProfileAssignmentInboxPolicyGateTests
     public async Task PlainCaller_SeesNothing_AndReadsNoStore(string role)
     {
         // The decision route requires the GovernanceAdmin policy; a caller who cannot decide learns no profile or assignment id and causes no store read.
-        var repo = new CountingRepository(await SeedAsync("p1", TenantA, ["sales.public.orders"], Pending(Guid.NewGuid(), "grp"), Pending(Guid.NewGuid(), Grantee, AccessProfileSubjectType.User)));
+        var repo = new CountingRepository(await SeedAsync("p1", ["sales.public.orders"], Pending(Guid.NewGuid(), "grp"), Pending(Guid.NewGuid(), Grantee, AccessProfileSubjectType.User)));
 
         var result = await new ProfileAssignmentInboxSource().ListAsync(BuildAs(role, repo), 500, CancellationToken.None);
 
@@ -35,7 +35,7 @@ public sealed class ProfileAssignmentInboxPolicyGateTests
     [Fact]
     public async Task PlainCaller_TriggersNoCatalogRead_ForUnmaskedIndividual()
     {
-        var repo = await SeedAsync("p1", TenantA, ["sales.public.orders"], Pending(Guid.NewGuid(), Grantee, AccessProfileSubjectType.User));
+        var repo = await SeedAsync("p1", ["sales.public.orders"], Pending(Guid.NewGuid(), Grantee, AccessProfileSubjectType.User));
         var owners = new OwnerStub(true);
 
         var result = await new ProfileAssignmentInboxSource().ListAsync(BuildAs("Consumer", repo, owners), 500, CancellationToken.None);
@@ -47,7 +47,7 @@ public sealed class ProfileAssignmentInboxPolicyGateTests
     [Fact]
     public async Task GovernanceAdmin_StillSeesDecidableItems()
     {
-        var repo = new CountingRepository(await SeedAsync("p1", TenantA, ["sales.public.orders"], Pending(Guid.NewGuid(), "grp")));
+        var repo = new CountingRepository(await SeedAsync("p1", ["sales.public.orders"], Pending(Guid.NewGuid(), "grp")));
 
         var result = await new ProfileAssignmentInboxSource().ListAsync(BuildAs("GovernanceAdmin", repo), 500, CancellationToken.None);
 
@@ -60,39 +60,39 @@ public sealed class ProfileAssignmentInboxPolicyGateTests
     {
         public int PendingReads { get; private set; }
 
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default)
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default)
         {
             PendingReads++;
-            return inner.ListPendingAssignmentsAsync(tenantId, max, after, ct);
+            return inner.ListPendingAssignmentsAsync(max, after, ct);
         }
 
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) => inner.GetAllProfilesAsync(tenantId, ct);
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) => inner.GetAllProfilesAsync(ct);
 
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default) => inner.GetProfilesForSubjectAsync(tenantId, subject, ct);
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default) => inner.GetProfilesForSubjectAsync(subject, ct);
 
         public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(
-            TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) =>
-            inner.GetProfilesForSubjectsAsync(tenantId, users, groups, roles, ct);
+IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) =>
+            inner.GetProfilesForSubjectsAsync(users, groups, roles, ct);
 
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => inner.GetProfileAsync(tenantId, profileId, ct);
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) => inner.GetProfileAsync(profileId, ct);
 
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => inner.UpsertProfileAsync(profile, ct);
 
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => inner.DeleteProfileAsync(tenantId, profileId, ct);
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => inner.DeleteProfileAsync(profileId, ct);
 
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
-            inner.AssignProfileAsync(tenantId, profileId, assignment, ct);
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) =>
+            inner.AssignProfileAsync(profileId, assignment, ct);
 
         public Task<AccessProfileAssignment> DecideAssignmentAsync(
-            TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
-            inner.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
+string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) =>
+            inner.DecideAssignmentAsync(profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
 
         public Task<AccessProfileAssignment> RenewAssignmentAsync(
-            TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>
-            inner.RenewAssignmentAsync(tenantId, profileId, subjectType, subject, newExpiresAt, approvedBy, ct);
+string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) =>
+            inner.RenewAssignmentAsync(profileId, subjectType, subject, newExpiresAt, approvedBy, ct);
 
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) =>
-            inner.RemoveAssignmentAsync(tenantId, profileId, subjectType, subject, ct);
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) =>
+            inner.RemoveAssignmentAsync(profileId, subjectType, subject, ct);
 
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => inner.GetDeactivatedAssignmentsAsync(ct);
     }

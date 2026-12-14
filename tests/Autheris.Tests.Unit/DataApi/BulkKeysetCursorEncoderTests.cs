@@ -15,7 +15,6 @@ public sealed class BulkKeysetCursorEncoderTests
     private const string TestSigningKey = "bulk-keyset-cursor-encoder-test-key-0123456789";
 
     private static readonly KeysetCursorContext Context = new(
-        TenantId: "tenant-1",
         DataSource: "sales",
         TableName: "orders",
         Direction: "asc",
@@ -59,11 +58,11 @@ public sealed class BulkKeysetCursorEncoderTests
         var encoder = new KeysetCursorEncoder(TestSigningKey);
         var metadata = CreateTableMetadata(primaryKeys: ["id"]);
         var pkValues = new Dictionary<string, object?> { ["id"] = 1 };
-        var issued = Context with { TenantId = "a|b", DataSource = "c" };
+        var issued = Context with { DataSource = "c" };
         var encoded = encoder.EncodeCursor(pkValues, issued);
 
         // Moving a delimiter between neighbouring fields must not produce the same signed context.
-        Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(encoded, metadata, Context with { TenantId = "a", DataSource = "b|c" }));
+        Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(encoded, metadata, Context with { DataSource = "b|c" }));
     }
     private static TableMetadata CreateTableMetadata(
         IReadOnlyList<string>? primaryKeys = null,

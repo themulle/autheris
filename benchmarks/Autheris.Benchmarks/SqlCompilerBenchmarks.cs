@@ -22,7 +22,6 @@ namespace Autheris.Benchmarks;
 [MemoryDiagnoser]
 public class SqlCompilerBenchmarks
 {
-    private const string TenantValue = "acme";
 
     // 200 queries: 100 of about 0.5 KB, 70 of about 4 KB, 30 of about 64 KB.
     private static readonly IReadOnlyDictionary<string, (int Count, int TargetBytes)> BucketShape = new Dictionary<string, (int, int)>
@@ -117,9 +116,9 @@ public class SqlCompilerBenchmarks
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(new TableIdentity("dbo", "Orders"), ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)")), "TenantId", 1),
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)")), 1),
             new TableCatalogEntry(new TableIdentity("dbo", "Entitlements"), ImmutableArray.Create(
-                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), "TenantId", 1)
+                new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1)
         }, "dbo");
 
         return new CompileRequest
@@ -130,8 +129,7 @@ public class SqlCompilerBenchmarks
             {
                 RowFilters = new NoPolicy(),
                 Masks = new NoMasks(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", TenantValue, SqlParameterType.String)
+                Catalog = catalog
             }
         };
     }

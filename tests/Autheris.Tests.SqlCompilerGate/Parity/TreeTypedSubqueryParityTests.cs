@@ -58,7 +58,7 @@ public sealed class TreeTypedSubqueryParityTests(ParityFixture<PostgreSqlGateDat
 
         var metadata = ParityData.OrdersMetadata(env.Context);
         var webSql = await new GateTreeSources(env.Context).WebSqlOrderIdsAsync(
-            env.Database, metadata, ParityData.TreeDecision(env.Context, filter), GateModel.TenantA);
+            env.Database, metadata, ParityData.TreeDecision(env.Context, filter));
         return (tree, webSql);
     }
 
@@ -78,34 +78,13 @@ public sealed class TreeTypedSubqueryParityTests(ParityFixture<PostgreSqlGateDat
 
         var (tree, webSql) = await RunBothAsync(filter);
 
-        var customersA1 = GateModel.Rows.Where(r => r.Table == "customers" && r.Tenant == GateModel.TenantA && Text(r, "customers", "name") == "customers-A-1")
+        var customersA1 = GateModel.Rows.Where(r => r.Table == "customers" && Text(r, "customers", "name") == "customers-A-1")
             .Select(r => Whole(r, "customers", "id")).ToHashSet();
         var expected = GateModel.Rows
-            .Where(r => r.Table == "orders" && r.Tenant == GateModel.TenantA && customersA1.Contains(Whole(r, "orders", "customer_id")))
+            .Where(r => r.Table == "orders" && customersA1.Contains(Whole(r, "orders", "customer_id")))
             .Select(r => r.Id).Order().ToList();
         expected.ShouldNotBeEmpty();
         tree.ShouldBe(expected);
         tree.ShouldBe(webSql);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SQLA_06_TreeSqlCompiler_TypedSubqueryFilter_NeverReturnsForeignTenantRows()
-    {
-        if (!fixture.DatabaseReady(output)) return;
-
-        // SQLA06F-C1/C3: tenant B owns customers 1001..1004. Without the engine's tenant wrapper inside the subquery this uncorrelated EXISTS
-        // would hold for every tenant-A order; with it, tenant A sees no such customer and no row is admitted. Neither path returns a B row.
-        // (tenant-A customers above that id are region US; the tenant-B EU customers 1001 and 1003 are the only match)
-        var filter = CustomerExists(fixture.Env.Context, namer => new BinaryExpression(
-            new BinaryExpression(Col("c", "id"), BinaryOperator.GreaterThanOrEqual, namer.Add(new PolicyValue(1001L, SqlParameterType.Int64))),
-            BinaryOperator.And,
-            new BinaryExpression(Col("c", "region"), BinaryOperator.Equal, namer.Add(new PolicyValue("EU", SqlParameterType.String)))));
-
-        var (tree, webSql) = await RunBothAsync(filter);
-
-        tree.ShouldBeEmpty();
-        webSql.ShouldBeEmpty();
-        tree.ShouldAllBe(id => GateModel.Rows.Any(r => r.Table == "orders" && r.Id == id && r.Tenant == GateModel.TenantA));
     }
 }

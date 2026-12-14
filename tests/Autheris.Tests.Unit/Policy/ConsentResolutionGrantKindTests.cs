@@ -19,7 +19,6 @@ public sealed class ConsentResolutionGrantKindTests
 
     private static Consent BuildConsent(PermissionGrantKind kind) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         TableIdentifier = Table,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,

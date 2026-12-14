@@ -34,10 +34,7 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-LINEAGE-ADMIN");
-        client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,ClusterAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
-        // A canonical ClusterAdmin names the tenant of an administration route explicitly.
-        client.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-lineage");
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,GatewayAdmin");
         return client;
     }
 
@@ -64,7 +61,6 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
         using var modOwner = _withModule.CreateClient();
         modOwner.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-LINEAGE-OWNER");
         modOwner.DefaultRequestHeaders.Add("X-Test-Roles", "Consumer");
-        modOwner.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
         using var ownerDenied = await modOwner.PostAsync("/api/v1/lineage/openlineage/sync", content: null);
         ownerDenied.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
@@ -111,9 +107,7 @@ public sealed class LineageModuleAbsentTests : IClassFixture<LineageModuleAbsent
 
         using var admin = _absent.CreateClient();
         admin.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-PRIVACY-ADMIN");
-        admin.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,ClusterAdmin");
-        admin.DefaultRequestHeaders.Add("X-Test-Tenant-Id", "tenant-lineage");
-        admin.DefaultRequestHeaders.Add("X-Tenant-ID", "tenant-lineage");
+        admin.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,GatewayAdmin");
         using var response = await admin.GetAsync("/api/v1/governance/gdpr/export-pdf?domain=finance&schema=dbo&table=invoices");
         response.StatusCode.ShouldNotBe(HttpStatusCode.NotFound);
 

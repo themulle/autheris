@@ -61,8 +61,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Batch5SecurityTestsA
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
 
     private static async Task<(int Status, string Body)> ExecuteResultAsync(IResult result, HttpContext context)
     {
@@ -84,7 +82,6 @@ public sealed class Batch5SecurityTestsA
     }
 
     private static HttpContext CreateEndpointContext(
-        string tenant = "tenant-a",
         string callerSid = "S-1-5-21-ADMIN",
         string authScheme = "Bearer",
         IAccessProfileCache? profileCache = null,
@@ -105,8 +102,7 @@ public sealed class Batch5SecurityTestsA
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, callerSid),
-            new("sub", callerSid),
-            new("tenant_id", tenant)
+            new("sub", callerSid)
         };
         foreach (var r in roles)
         {
@@ -120,10 +116,8 @@ public sealed class Batch5SecurityTestsA
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid(callerSid),
-            TenantId = new TenantId(tenant),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(effectiveRoles.Where(r => r is not ("ClusterAdmin" or "GovernanceAdmin"))),
-            ClusterRoles = new HashSet<string>(effectiveRoles.Where(r => r is "ClusterAdmin" or "GovernanceAdmin")),
+            Roles = new HashSet<string>(effectiveRoles),
             AuthenticationScheme = authScheme
         };
 
@@ -143,7 +137,6 @@ public sealed class Batch5SecurityTestsA
         var auditRepo = Substitute.For<IAuditLogRepository>();
 
         var context = CreateEndpointContext(
-            tenant: TenantA.Value,
             callerSid: "S-1-5-21-GOVADMIN",
             authScheme: "Bearer",
             profileCache: profileCache,
@@ -154,13 +147,13 @@ public sealed class Batch5SecurityTestsA
         var result = await GovernanceEndpoints.DeleteProfileAsync("profile-already-deleted", context, repo, CancellationToken.None);
         var (status, _) = await ExecuteResultAsync(result, context);
 
-        // Assert: Cache invalidation for the tenant was still triggered idempotently
-        await profileCache.Received(1).InvalidateTenantAsync(TenantA, Arg.Any<CancellationToken>());
+        // Assert: Cache invalidation was still triggered idempotently
+        await profileCache.Received(1).InvalidateAllAsync(Arg.Any<CancellationToken>());
         status.ShouldBe(StatusCodes.Status404NotFound);
 
         // Also verify: if cache invalidation fails during retry, endpoint returns 503 ServiceUnavailable
         profileCache.ClearReceivedCalls();
-        profileCache.When(c => c.InvalidateTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()))
+        profileCache.When(c => c.InvalidateAllAsync(Arg.Any<CancellationToken>()))
             .Do(_ => throw new InvalidOperationException("Redis unavailable"));
 
         var retryFailResult = await GovernanceEndpoints.DeleteProfileAsync("profile-already-deleted", context, repo, CancellationToken.None);
@@ -205,18 +198,17 @@ public sealed class Batch5SecurityTestsA
 
         var requestTask = service.RequestStepUpApprovalAsync(
             "query_table",
-            "tenant-1",
             "user-alice",
             TableIdentifier.Parse("sales.orders"));
 
         await Autheris.Tests.Common.WaitHelper.WaitUntil(
-            () => service.GetPendingTickets("tenant-1").Count > 0,
+            () => service.GetPendingTickets().Count > 0,
             Autheris.Tests.Common.WaitHelper.HangGuard,
             "the step-up ticket was never registered");
 
-        var ticket = Assert.Single(service.GetPendingTickets("tenant-1"));
+        var ticket = Assert.Single(service.GetPendingTickets());
         var approvalId = ticket.ApprovalId;
-        var approverContext = new HitLApproverContext(approverSid, [approverSid], "tenant-1", IsCrossTenantAdmin: false);
+        var approverContext = new HitLApproverContext(approverSid, [approverSid]);
 
         // Act: approver supplies no TOTP code even though they have an enrolled secret
         var result = await service.ApproveStepUpRequestAsync(approvalId, approverContext, totpCode: null);
@@ -253,7 +245,7 @@ public sealed class Batch5SecurityTestsA
 
         var ctx = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user1"), new Claim("tenant_id", "tenant-a")], "TestAuth")),
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user1")], "TestAuth")),
             Response = { Body = new MemoryStream() }
         };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -274,7 +266,6 @@ public sealed class Batch5SecurityTestsA
         changeService.CheckTableModifiedAsync(
             tableId,
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<string?>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>())
@@ -282,7 +273,7 @@ public sealed class Batch5SecurityTestsA
 
         var ctx = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user1"), new Claim("tenant_id", "tenant-a")], "TestAuth")),
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user1")], "TestAuth")),
             Response = { Body = new MemoryStream() }
         };
         ctx.RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -326,9 +317,7 @@ public sealed class Batch5SecurityTestsA
             callerSid,
             GroupSids: [],
             Roles: ["Reader"], // Not GovernanceAdmin, not PrivacyAdmin
-            Tenant: TenantA,
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         // Act & Assert: Denied when attempting to query report for a foreign subject
         await Should.ThrowAsync<UnauthorizedAccessException>(() =>
@@ -350,7 +339,6 @@ public sealed class Batch5SecurityTestsA
         {
             new()
             {
-                TenantId = TenantA,
                 ActorSid = callerSid,
                 TargetTable = table.ToString(),
                 Decision = "ALLOW",
@@ -358,7 +346,6 @@ public sealed class Batch5SecurityTestsA
             },
             new()
             {
-                TenantId = TenantA,
                 ActorSid = otherActorSid,
                 TargetTable = table.ToString(),
                 Decision = "ALLOW",
@@ -367,7 +354,7 @@ public sealed class Batch5SecurityTestsA
         };
 
         var auditRepo = Substitute.For<IAuditLogRepository>();
-        auditRepo.QueryAuditLogsAsync(Arg.Any<string?>(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        auditRepo.QueryAuditLogsAsync(Arg.Any<string?>(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(auditLogs);
 
         var ownershipRepo = Substitute.For<IContainerOwnership>();
@@ -383,9 +370,7 @@ public sealed class Batch5SecurityTestsA
             callerSid,
             GroupSids: [],
             Roles: ["Reader"],
-            Tenant: TenantA,
-            IsGovernanceAdmin: false,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: false);
 
         // Act: Caller requests report for themselves
         var report = await gdprService.GetGdprDataDisclosureReportAsync(table, callerSid, 365, callerContext, CancellationToken.None);
@@ -398,11 +383,10 @@ public sealed class Batch5SecurityTestsA
 
     private async Task Case_qx32_5cq2_3()
     {
-        // ForwardAuth scheme claiming ClusterAdmin role is not canonical ClusterAdmin and must be rejected with 403
+        // ForwardAuth scheme claiming the ClusterAdmin alias is not a GatewayAdmin and must be rejected with 403
         var context = CreateEndpointContext(
-            tenant: "tenant-a",
             callerSid: "S-1-5-21-FWD-ADMIN",
-            authScheme: ClusterAdminPolicy.ForwardAuthScheme, // "ForwardAuth"
+            authScheme: GatewayAdminPolicy.ForwardAuthScheme, // "ForwardAuth"
             roles: ["ClusterAdmin"]);
 
         var gdprService = Substitute.For<IGdprDisclosureReportService>();
@@ -431,71 +415,7 @@ public sealed class Batch5SecurityTestsA
     [Fact]
     public async Task Ghsa_cj7m_6p6h_regression()
     {
-        await Case_cj7m_6p6h_1();
         await Case_cj7m_6p6h_2();
-    }
-
-    private async Task Case_cj7m_6p6h_1()
-    {
-        // Scratch quota is summed strictly per tenant. Heavy usage in Tenant B does not affect Tenant A.
-        var tempDir = Path.Combine(Path.GetTempPath(), $"autheris_jobs_quota_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
-        try
-        {
-            var auditRepo = Substitute.For<IAuditLogRepository>();
-            var jobOptions = Options.Create(new AsyncJobOptions
-            {
-                MaxScratchBytes = 1000,
-                ScratchDirectory = tempDir
-            });
-
-            var manager = new AsyncQueryJobManager(auditRepo, jobOptions: jobOptions);
-
-            // Add an existing completed job for Tenant B consuming 1500 bytes (over the 1000 limit)
-            manager.UpdateJob(new AsyncJobDescriptor(
-                JobId: "job-b-1",
-                TenantId: TenantB.Value,
-                SubmittedByUserId: "user-b",
-                Query: "SELECT 1",
-                Format: "json",
-                State: AsyncJobState.Completed,
-                CreatedAt: DateTimeOffset.UtcNow,
-                BytesProduced: 1500));
-
-            var userPrincipalA = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, "user-a"),
-                new Claim("tenant_id", TenantA.Value)
-            ], "Bearer"));
-
-            // Act & Assert 1: Submitting a job for Tenant A must SUCCEED because Tenant A has 0 bytes used
-            var descriptorA = await manager.SubmitJobAsync(
-                new AsyncQueryJobRequest("SELECT secret FROM table_a"),
-                userPrincipalA,
-                TenantA);
-            descriptorA.ShouldNotBeNull();
-            descriptorA.JobId.ShouldNotBeNull();
-
-            // Act & Assert 2: Add an existing completed job for Tenant A consuming 1500 bytes
-            manager.UpdateJob(new AsyncJobDescriptor(
-                JobId: "job-a-heavy",
-                TenantId: TenantA.Value,
-                SubmittedByUserId: "user-a",
-                Query: "SELECT 2",
-                Format: "json",
-                State: AsyncJobState.Completed,
-                CreatedAt: DateTimeOffset.UtcNow,
-                BytesProduced: 1500));
-
-            // Now submitting for Tenant A should fail with AsyncJobQueueLimitExceededException
-            var ex = await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
-                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA, TenantA));
-            ex.Message.ShouldContain("scratch disk quota");
-        }
-        finally
-        {
-            try { Directory.Delete(tempDir, recursive: true); } catch { }
-        }
     }
 
     private async Task Case_cj7m_6p6h_2()
@@ -521,7 +441,6 @@ public sealed class Batch5SecurityTestsA
 
             manager.UpdateJob(new AsyncJobDescriptor(
                 JobId: jobId,
-                TenantId: TenantA.Value,
                 SubmittedByUserId: "user-a",
                 Query: "SELECT 1",
                 Format: "json",
@@ -531,26 +450,24 @@ public sealed class Batch5SecurityTestsA
                 BytesProduced: 1500));
 
             var userPrincipalA = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, "user-a"),
-                new Claim("tenant_id", TenantA.Value)
-            ], "Bearer"));
+                new Claim(ClaimTypes.NameIdentifier, "user-a")            ], "Bearer"));
 
             // While job has 1500 bytes, new submit should fail
             await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
-                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), userPrincipalA, TenantA));
+                manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 2"), userPrincipalA));
 
             // Act: Cancel the job
-            var cancelled = await manager.CancelJobAsync(jobId, TenantA, "user-a");
+            var cancelled = await manager.CancelJobAsync(jobId, "user-a");
             cancelled.ShouldBeTrue();
 
             // Assert: BytesProduced is cleared
-            var jobAfterCancel = await manager.GetJobAsync(jobId, TenantA, "user-a");
+            var jobAfterCancel = await manager.GetJobAsync(jobId, "user-a");
             jobAfterCancel.ShouldNotBeNull();
             jobAfterCancel.BytesProduced.ShouldBeNull();
             jobAfterCancel.State.ShouldBe(AsyncJobState.Cancelled);
 
-            // Submitting for Tenant A now succeeds because scratch bytes were released
-            var newJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA, TenantA);
+            // Submitting now succeeds because scratch bytes were released
+            var newJob = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 3"), userPrincipalA);
             newJob.ShouldNotBeNull();
             newJob.JobId.ShouldNotBeNull();
         }
@@ -577,27 +494,23 @@ public sealed class Batch5SecurityTestsA
 
     private async Task Case_mgv5_mwww_1()
     {
-        // Verify tenant-scoped GovernanceAdmin cannot perform global actions on CDC stream admin
+        // Verify a GovernanceAdmin cannot perform GatewayAdmin actions on CDC stream admin
         var claims = new List<Claim>
         {
-            new("sub", "S-1-5-21-TENANTADMIN"),
-            new("tenant_id", "tenant-a"),
+            new("sub", "S-1-5-21-GOVADMIN"),
             new(ClaimTypes.Role, "GovernanceAdmin")
         };
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")) };
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
-            UserSid = new Sid("S-1-5-21-TENANTADMIN"),
-            TenantId = TenantA,
+            UserSid = new Sid("S-1-5-21-GOVADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"]),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(["GovernanceAdmin"]),
             AuthenticationScheme = "Bearer"
         };
 
-        // Tenant-scoped GovernanceAdmin is NOT a global GovernanceAdmin
-        EndpointSecurity.IsGlobalGovernanceAdmin(context.User).ShouldBeFalse();
-        EndpointSecurity.IsCanonicalClusterAdmin(context.User).ShouldBeFalse();
+        // GovernanceAdmin is NOT a GatewayAdmin
+        EndpointSecurity.IsGatewayAdmin(context.User).ShouldBeFalse();
 
         // Act & Assert: All stream admin actions return 403 Forbidden
         var result = await CdcStreamAdminEndpoints.ListAsync(context, null!, default);
@@ -611,34 +524,33 @@ public sealed class Batch5SecurityTestsA
         var relationId = Guid.NewGuid();
         var relationRepo = Substitute.For<ITableRelationRepository>();
 
-        // Scenario 1: Tenant-scoped GovernanceAdmin (has tenant_id claim)
-        var tenantScopedClaims = new List<Claim>
+        // Scenario 1: GovernanceAdmin is denied
+        var governanceAdminClaims = new List<Claim>
         {
-            new("sub", "S-1-5-21-TENANTADMIN"),
-            new("tenant_id", "tenant-a"),
+            new("sub", "S-1-5-21-GOVADMIN"),
             new(ClaimTypes.Role, "GovernanceAdmin")
         };
-        var tenantScopedContext = new DefaultHttpContext
+        var governanceAdminContext = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(tenantScopedClaims, "Bearer"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(governanceAdminClaims, "Bearer"))
         };
 
-        var tenantResult = await CatalogApiEndpoints.SetRelationCrossDataSourceAsync(
+        var governanceAdminResult = await CatalogApiEndpoints.SetRelationCrossDataSourceAsync(
             relationId,
             new SetRelationCrossDataSourceDto(true),
-            tenantScopedContext,
+            governanceAdminContext,
             relationRepo,
             default);
 
-        var (tenantStatus, _) = await ExecuteResultAsync(tenantResult, tenantScopedContext);
-        tenantStatus.ShouldBe(StatusCodes.Status403Forbidden);
+        var (governanceAdminStatus, _) = await ExecuteResultAsync(governanceAdminResult, governanceAdminContext);
+        governanceAdminStatus.ShouldBe(StatusCodes.Status403Forbidden);
         await relationRepo.DidNotReceiveWithAnyArgs().SetRelationCrossDataSourceOptInAsync(default, default, default);
 
-        // Scenario 2: canonical ClusterAdmin is PERMITTED (OD-9: GovernanceAdmin is never global)
+        // Scenario 2: GatewayAdmin is PERMITTED (OD-9: GovernanceAdmin is never global)
         var globalClaims = new List<Claim>
         {
             new("sub", "S-1-5-21-GLOBALADMIN"),
-            new(ClaimTypes.Role, "ClusterAdmin")
+            new(ClaimTypes.Role, "GatewayAdmin")
         };
         var globalContext = new DefaultHttpContext
         {

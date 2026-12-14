@@ -25,10 +25,10 @@ public sealed class WebSqlStructuredViewIntegrationTests
         plan.Apply(new GovernedSqlQueryRequest(stored, parameters, Transport: SqlTransports.WebSql, Page: page, NextToken: next));
 
     private static async Task<GovernedSqlResult> RunAsync(
-        ClientListPgFixture f, string view, string tenant = TenantA, string stored = Stored, IReadOnlyDictionary<string, object?>? parameters = null,
+        ClientListPgFixture f, string view, string stored = Stored, IReadOnlyDictionary<string, object?>? parameters = null,
         SqlPageWindow? page = null, string? next = null) =>
         await f.Service.ExecuteQueryBufferedAsync(
-            Request(stored, WebSqlViewComposer.Plan(stored, Json(view)), parameters ?? Min(0), page, next), User(tenant), new TenantId(tenant));
+            Request(stored, WebSqlViewComposer.Plan(stored, Json(view)), parameters ?? Min(0), page, next), User());
 
     private static long[] Ids(GovernedSqlResult result) => result.Rows.Select(r => Convert.ToInt64(r["id"], CultureInfo.InvariantCulture)).ToArray();
 
@@ -102,14 +102,16 @@ public sealed class WebSqlStructuredViewIntegrationTests
         await using var f = await CreateAsync();
         if (f is null) return;
 
-        // tenant_b rows exist (ids 6 and 7) but tenant_a never sees them, whatever the filter asks for
+        // rows 6 and 7 exist but the row policy of the caller never admits them, whatever the filter asks for
         Ids(await RunAsync(f, """{ "filter": { "column": "id", "op": "in", "values": [6, 7] } }""")).ShouldBeEmpty();
         Ids(await RunAsync(f, """{ "filter": { "not": { "column": "id", "op": "in", "values": [1, 2, 3, 4, 5] } } }""")).ShouldBeEmpty();
         Ids(await RunAsync(f, """{ "filter": { "or": [ { "column": "status", "op": "eq", "value": "paid" }, { "column": "id", "op": "isNotNull" } ] }, "orderBy": [ { "column": "id" } ] }"""))
             .ShouldBe([1, 2, 3, 4, 5]);
 
-        // counter-check: the other tenant reads its own rows with the same view
-        Ids(await RunAsync(f, """{ "filter": { "column": "id", "op": "in", "values": [6, 7] }, "orderBy": [ { "column": "id" } ] }""", TenantB)).ShouldBe([6, 7]);
+        // counter-check: a caller whose row policy admits rows 6 and 7 reads them with the same view
+        await using var g = await CreateAsync(rowPolicy: RowPolicyB);
+        if (g is null) return;
+        Ids(await RunAsync(g, """{ "filter": { "column": "id", "op": "in", "values": [6, 7] }, "orderBy": [ { "column": "id" } ] }""")).ShouldBe([6, 7]);
     }
 
     [RequiresContainerRuntimeFact]
@@ -121,12 +123,14 @@ public sealed class WebSqlStructuredViewIntegrationTests
         var plan = WebSqlViewComposer.Plan(Stored, Json("""{ "filter": { "column": "status", "op": "in", "values": ["new", "paid"] }, "orderBy": [ { "column": "id" } ], "totalCount": true }"""));
         var countRequest = plan.ApplyCount(new GovernedSqlQueryRequest(Stored, Min(0), Transport: SqlTransports.WebSql, Page: new SqlPageWindow(0, 2, 1)))!;
 
-        var count = await f.Service.ExecuteQueryBufferedAsync(countRequest, User(TenantA), new TenantId(TenantA));
+        var count = await f.Service.ExecuteQueryBufferedAsync(countRequest, User());
 
         Convert.ToInt64(count.Rows.Single().Values.Single(), CultureInfo.InvariantCulture).ShouldBe(4);
 
-        // the tenant rule applies to the count as well
-        var other = await f.Service.ExecuteQueryBufferedAsync(countRequest, User(TenantB), new TenantId(TenantB));
+        // the row policy applies to the count as well
+        await using var g = await CreateAsync(rowPolicy: RowPolicyB);
+        if (g is null) return;
+        var other = await g.Service.ExecuteQueryBufferedAsync(countRequest, User());
         Convert.ToInt64(other.Rows.Single().Values.Single(), CultureInfo.InvariantCulture).ShouldBe(2);
     }
 

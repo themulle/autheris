@@ -33,8 +33,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("sub", sid),
-            new("tid", TestTenant.Value)
+            new("sub", sid)
         };
         return PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")));
     }
@@ -43,7 +42,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
     public async Task WebSqlCall_IncompatibleOptions_RejectedFailClosed()
     {
         var fakeSql = new FakeSqlExecutionService();
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must never execute."));
 
         var withOffset = JsonSerializer.Serialize(new { sql = "CALL get_orders()", page = new { size = 10, offset = 0 } });
@@ -92,7 +91,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             })
             .ToList();
 
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(
                 Columns: ["order_id", "amount", "customer_name", "is_paid"],
                 Rows: allRows,
@@ -210,7 +209,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             ["ext_id"] = Guid.Parse("11111111-2222-3333-4444-555555555555"),
             ["label"] = "ok"
         };
-        var fakeDeclaredOnly = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeDeclaredOnly = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(
                 Columns: def.DeclaredOutputs,
                 Rows: [row],
@@ -243,7 +242,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             new("id", typeof(long), AllowDbNull: false),
             new("created_date", typeof(DateTime), DataTypeName: "date", AllowDbNull: false)
         };
-        var fakeWithReader = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeWithReader = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(
                 Columns: ["id", "created_date"],
                 Rows: [new Dictionary<string, object?> { ["id"] = 42L, ["created_date"] = new DateTime(2026, 6, 15) }],
@@ -396,12 +395,11 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         productRegistry.Register(productDef);
         productRegistry.MarkActive(productDef.Name, ValidResult(productDef));
 
-        var productObjectId = ProductSource.ObjectOf(TestTenant, "sales", "get_orders_product");
+        var productObjectId = ProductSource.ObjectOf("sales", "get_orders_product");
         var productId = Guid.NewGuid();
         var productStore = new InMemoryDataProductRepository();
         var product = new DataProduct(
             productId,
-            TestTenant,
             "sales",
             "get_orders_product",
             DataProductKind.Procedure,
@@ -424,7 +422,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         var productMeta = new TableMetadata
         {
             Identifier = productObjectId,
-            OwnerTenantId = TestTenant.Value,
             CatalogTags = ["reviewed", "finance"],
             Table = new Table
             {
@@ -487,7 +484,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             var facts = doc.RootElement.GetProperty("datasetFacts");
             facts.GetProperty("truncated").GetBoolean().ShouldBeFalse();
             var entry = facts.GetProperty("tables")[0];
-            // #1762: the fact names the product by its short name, never with the tenant schema.
+            // #1762: the fact names the product by its short name, never with the internal product schema.
             entry.GetProperty("dataset").GetString().ShouldBe(
                 Autheris.Application.Catalog.CatalogObjectNames.ShortName(productObjectId).ToLowerInvariant());
             entry.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).ShouldBe(["reviewed", "finance"]);

@@ -42,7 +42,7 @@ internal static class CatalogDiscoveryApiHelpers
         Func<HttpContext, string?, RequestContext> createContext,
         CancellationToken ct)
     {
-        // The one strict parse (no trimming, no slash form); a short product or semantic-model name names the object of the request tenant.
+        // The one strict parse (no trimming, no slash form); a short product or semantic-model name names its catalog object.
         if (!RequestCatalogNames.TryParseRoute(httpContext, datasetId, out var tableId))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The dataset identifier is invalid.", httpContext);

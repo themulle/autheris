@@ -43,7 +43,6 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
     private const string Source = "dbx";
     private static readonly TableIdentifier Orders = new(Source, "default", "orders");
     private static readonly TableIdentifier Entitlements = new(Source, "default", "entitlements");
-    private static readonly TableIdentifier OrdersCi = new(Source, "default", "orders_ci");
 
     private static TableMetadata OrdersMeta(bool maskEmail = false) => new()
     {
@@ -80,24 +79,23 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         ]
     };
 
-    private static TableMetadata OrdersCiMeta() => new()
-    {
-        Identifier = OrdersCi,
-        Table = new Table { SourceName = Source, SchemaName = "default", TableName = "orders_ci", SourceType = "Databricks", DataSourceType = DataSourceType.Sql, IsActive = true },
-        PrimaryKeyColumns = ["id"],
-        Columns =
-        [
-            new TableColumn { ColumnName = "id", DataType = "int" },
-            new TableColumn { ColumnName = "tenantid", DataType = "string" }
-        ]
-    };
-
     private static TableAccessDecision Decision(TableIdentifier id, IRowPolicy? policy = null, bool maskEmail = false)
     {
         var cols = new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
         if (id == Orders) cols["email"] = maskEmail ? ColumnAccessLevel.Mask : ColumnAccessLevel.Clear;
         var decision = TableAccessDecision.Allowed(id, cols, hasUnconstrainedColumnAllow: true);
         return policy == null ? decision : decision.WithAdditionalRowPolicy(policy);
+    }
+
+    /// <summary>An ordinary typed row policy <c>tenantid = value</c> on the tenant data column (bound, binary comparison).</summary>
+    private static IRowPolicy TenantDataPolicy(string value)
+    {
+        var namer = new PolicyParameterNamer("__rf_");
+        var parameter = namer.Add(new PolicyValue(value, TrinoSqlEngine.Ast.Emit.SqlParameterType.String));
+        return new PolicyPredicateRowPolicy(
+            PolicyPredicate.Create(new BinaryExpression(PolicyParameterNamer.Column("tenantid"), BinaryOperator.Equal, parameter), namer.Values),
+            TargetSqlDialect.Databricks,
+            new PolicyPredicateRenderer());
     }
 
     private (GovernedTreeQueryService Service, TreeSecuredSourceBuilder SecuredBuilder) CreateService(
@@ -137,9 +135,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
 
         var catalogEntries = new[]
         {
-            new TableCatalogEntry(new TableIdentity("default", "orders"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("region", "STRING"), new("status", "STRING"), new("amount", "DECIMAL(18,2)"), new("email", "STRING")], "tenantid", 1),
-            new TableCatalogEntry(new TableIdentity("default", "entitlements"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("orderid", "INT")], "tenantid", 1),
-            new TableCatalogEntry(new TableIdentity("default", "orders_ci"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_LCASE")], "tenantid", 1)
+            new TableCatalogEntry(new TableIdentity("default", "orders"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("region", "STRING"), new("status", "STRING"), new("amount", "DECIMAL(18,2)"), new("email", "STRING")], 1),
+            new TableCatalogEntry(new TableIdentity("default", "entitlements"), [new("id", "INT"), new("tenantid", "STRING", "UTF8_BINARY"), new("orderid", "INT")], 1)
         };
         var catalogProvider = Substitute.For<IGovernedCatalogProvider>();
         catalogProvider.GetCatalogAsync(Arg.Any<GovernedDataSource>(), Arg.Any<IReadOnlyCollection<TableIdentifier>>(), Arg.Any<CancellationToken>())
@@ -147,7 +144,6 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         var metaRepo = Substitute.For<ITableMetadataRepository>();
         metaRepo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(access.TryGetValue(Orders, out var o) ? o.Metadata : OrdersMeta());
         metaRepo.GetTableMetadataAsync(Entitlements, Arg.Any<CancellationToken>()).Returns(EntitlementsMeta());
-        metaRepo.GetTableMetadataAsync(OrdersCi, Arg.Any<CancellationToken>()).Returns(OrdersCiMeta());
         var policyFactory = new GovernancePolicyFactory(catalogProvider, metaRepo, opts);
         var securedBuilder = new TreeSecuredSourceBuilder(policyFactory, new FastSqlEngine());
 
@@ -216,8 +212,8 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
     }
 
-    private static ResolvedTableAccess Resolved(TableMetadata meta, TableAccessDecision decision, string tenant) =>
-        new(meta, decision, new TenantId(tenant), new Sid("S-1-5-21-USER"), new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", tenant)])));
+    private static ResolvedTableAccess Resolved(TableMetadata meta, TableAccessDecision decision) =>
+        new(meta, decision, new Sid("S-1-5-21-USER"), new ClaimsPrincipal(new ClaimsIdentity([])));
 
     [SparkFact]
     public async Task CorrelatedOneToMany_ManyToOne_NullFields_AndMaskLiterals_ExecuteOnSpark()
@@ -226,10 +222,10 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
 
         var (service, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(maskEmail: true), Decision(Orders, maskEmail: true), "acme"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "acme")
+            [Orders] = Resolved(OrdersMeta(maskEmail: true), Decision(Orders, TenantDataPolicy("acme"), maskEmail: true)),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements, TenantDataPolicy("acme")))
         });
-        var acmePrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "acme")], "Bearer"));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "tree-user")], "Bearer"));
 
         // 1:N correlated (no order on entitlements -> CorrelatedUnindexed) + masked email + NULL email preservation
         var oneToMany = new TreeQueryNode(Orders, ["id", "email"])
@@ -239,52 +235,51 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
             Relations = [new TreeRelationNode("entitlements", ["id"], ["orderid"], IsList: true, new TreeQueryNode(Entitlements, ["id"]) { Limit = 5 })]
         };
 
-        using var doc = await service.ExecuteAsync(acmePrincipal, oneToMany, null, "spark-1");
+        using var doc = await service.ExecuteAsync(caller, oneToMany, null, "spark-1");
         var root = doc.RootElement;
-        root.GetArrayLength().ShouldBe(3); // acme rows: 6, 2, 1
+        root.GetArrayLength().ShouldBe(3); // rows of the tenantid = 'acme' policy: 6, 2, 1
         root[0].GetProperty("id").GetInt32().ShouldBe(6);
         root[0].GetProperty("email").GetString().ShouldBe("${spark.sql.literal}\\***");
         root[0].GetProperty("entitlements").EnumerateArray().Select(e => e.GetProperty("id").GetInt32()).ShouldBe([3]);
         root[1].GetProperty("id").GetInt32().ShouldBe(2);
-        root[1].GetProperty("entitlements").GetArrayLength().ShouldBe(0); // orderid 2 belongs to tenant 'other'
+        root[1].GetProperty("entitlements").GetArrayLength().ShouldBe(0); // the entitlement of order 2 is outside the entitlements policy
 
         // Verify raw NULL email property is emitted when email is Clear and DB value is NULL (ignoreNullFields = false)
         var (clearService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders, maskEmail: false), "acme"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "acme")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders, maskEmail: false)),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements))
         });
-        using var clearDoc = await clearService.ExecuteAsync(acmePrincipal, new TreeQueryNode(Orders, ["id", "email"]) { Where = new TreeComparison("id", TreeFilterOperator.Eq, 6) }, null, "spark-null");
+        using var clearDoc = await clearService.ExecuteAsync(caller, new TreeQueryNode(Orders, ["id", "email"]) { Where = new TreeComparison("id", TreeFilterOperator.Eq, 6) }, null, "spark-null");
         clearDoc.RootElement[0].TryGetProperty("email", out var emailProp).ShouldBeTrue();
         emailProp.ValueKind.ShouldBe(JsonValueKind.Null);
 
-        // N:1 singular object: Entitlement 1 -> Order 1 (present), Entitlement 2 (for 'other') -> Order 2 ('acme', so null)
+        // N:1 singular object under the tenantid = 'other' policies: Entitlement 2 -> Order 2 (outside the orders policy, so null)
         var (otherService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders), "other"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "other")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders, TenantDataPolicy("other"))),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements, TenantDataPolicy("other")))
         });
-        var otherPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "other")], "Bearer"));
         var singular = new TreeQueryNode(Entitlements, ["id"])
         {
             Limit = 5,
             Relations = [new TreeRelationNode("order", ["orderid"], ["id"], IsList: false, new TreeQueryNode(Orders, ["id"]))]
         };
-        using var otherDoc = await otherService.ExecuteAsync(otherPrincipal, singular, null, "spark-n1-null");
+        using var otherDoc = await otherService.ExecuteAsync(caller, singular, null, "spark-n1-null");
         otherDoc.RootElement[0].GetProperty("order").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
     [SparkFact]
-    public async Task SetBasedCte_And_BinaryTenantIsolation_ExecuteOnSpark()
+    public async Task SetBasedCte_And_SubqueryRowPolicy_ExecuteOnSpark()
     {
         if (!spark.IsAvailable) throw new InvalidOperationException("Spark unavailable: " + spark.StartupError);
 
         var (service, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders), "acme"),
-            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements), "acme")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders, TenantDataPolicy("acme"))),
+            [Entitlements] = Resolved(EntitlementsMeta(), Decision(Entitlements, TenantDataPolicy("acme")))
         });
-        var acmePrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "acme")], "Bearer"));
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "tree-user")], "Bearer"));
 
         // Child specifies OrderBy -> triggers SetBased CTE on Databricks
         var tree = new TreeQueryNode(Orders, ["id"])
@@ -294,7 +289,7 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
             Relations = [new TreeRelationNode("entitlements", ["id"], ["orderid"], IsList: true, new TreeQueryNode(Entitlements, ["id"]) { OrderBy = [new TreeOrder("id")], Limit = 5 })]
         };
         TreeExecutionReport? report = null;
-        using var doc = await service.ExecuteAsync(acmePrincipal, tree, null, "spark-setbased", new CaptureObserver(r => report = r));
+        using var doc = await service.ExecuteAsync(caller, tree, null, "spark-setbased", new CaptureObserver(r => report = r));
         report.ShouldNotBeNull();
         report.Lists.ShouldContain(l => l.Strategy == TreeListStrategy.SetBased);
         doc.RootElement.GetArrayLength().ShouldBe(3);
@@ -303,18 +298,7 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
         doc.RootElement[2].GetProperty("id").GetInt32().ShouldBe(6);
         doc.RootElement[2].GetProperty("entitlements").EnumerateArray().Select(e => e.GetProperty("id").GetInt32()).ShouldBe([3]);
 
-        // Collation-proof tenant isolation on orders_ci + LIKE ESCAPE '\\' + EXISTS secured-source policy
-        if (spark.CollationAvailable)
-        {
-            var (ciService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
-            {
-                [OrdersCi] = Resolved(OrdersCiMeta(), Decision(OrdersCi), "acme")
-            });
-            using var ciDoc = await ciService.ExecuteAsync(acmePrincipal, new TreeQueryNode(OrdersCi, ["id"]) { Limit = 10 }, null, "spark-ci");
-            ciDoc.RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()).ShouldBe([1]);
-        }
-
-        // Subquery RLS (EXISTS on entitlements) compiled via TreeSecuredSourceBuilder and executed on Spark
+        // Subquery RLS (EXISTS on entitlements) compiled via TreeSecuredSourceBuilder and executed on Spark, with LIKE ESCAPE '\\'
         var existsWhere = new BinaryExpression(
             new ColumnReference(new SqlQualifiedName([new SqlIdentifier("e"), new SqlIdentifier("orderid")])),
             BinaryOperator.Equal,
@@ -328,14 +312,15 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
             new PolicyPredicateRenderer());
         var (secService, _) = CreateService(new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
-            [Orders] = Resolved(OrdersMeta(), Decision(Orders, existsPolicy), "acme")
+            [Orders] = Resolved(OrdersMeta(), Decision(Orders, existsPolicy))
         });
         using var secDoc = await secService.ExecuteAsync(
-            acmePrincipal,
+            caller,
             new TreeQueryNode(Orders, ["id"]) { OrderBy = [new TreeOrder("id")], Where = new TreeComparison("email", TreeFilterOperator.EndsWith, "@acme.example"), Limit = 10 },
             null,
             "spark-sec");
-        secDoc.RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()).ShouldBe([1]);
+        // Orders 1 and 2 end with '@acme.example' (case-sensitive) and have an entitlement.
+        secDoc.RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()).ShouldBe([1, 2]);
     }
 
     private sealed class DictionarySecretProvider : IKeyVaultSecretProvider

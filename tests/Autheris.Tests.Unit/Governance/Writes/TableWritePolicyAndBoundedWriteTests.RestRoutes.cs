@@ -104,7 +104,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         ClaimsPrincipal? user = null)
     {
         var context = new DefaultHttpContext { User = user ?? CreateUserPrincipal() };
-        context.Items["TenantId"] = TenantA;
         if (body is not null)
         {
             context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
@@ -188,7 +187,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         foreach (var transport in new[] { AccessTransport.OData, AccessTransport.Mcp, AccessTransport.WebSql, AccessTransport.Internal })
         {
             var ex = await Should.ThrowAsync<BoundedRowWriteException>(() =>
-                h.Service.InsertRowAsync(CreateUserPrincipal(), TenantA, ParamsTable, row, "idem-" + transport, transport));
+                h.Service.InsertRowAsync(CreateUserPrincipal(), ParamsTable, row, "idem-" + transport, transport));
             ex.Code.ShouldBe(BoundedRowWriteErrorCodes.AccessDenied);
         }
 
@@ -275,11 +274,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         unknown.Code.ShouldBe(BoundedRowWriteErrorCodes.InvalidColumns);
         unknown.Detail.ShouldNotContain("computed_secret");
 
-        var foreignTenant = ShouldBeProblem(await PostAsync(h, RestContext(
-            """{"param_id":"p1","param_value":"x","tenant_id":"tenant-b"}""", idempotencyKey: "mass-3")));
-        foreignTenant.Status.ShouldBe(StatusCodes.Status403Forbidden);
-        foreignTenant.Code.ShouldBe(BoundedRowWriteErrorCodes.AccessDenied);
-
         var pkPatch = ShouldBeProblem(await PatchAsync(h, RestContext("""{"param_id":"other"}""", idempotencyKey: "mass-4")));
         pkPatch.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
@@ -344,7 +338,7 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task RowWrite_Patch_KeyRowPolicyAndTenantBindTheWhere()
+    public async Task RowWrite_Patch_KeyAndRowPolicyBindTheWhere()
     {
         var h = await CreateRestHarnessAsync(withRowPolicy: true);
 
@@ -354,10 +348,8 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         command.Sql.ShouldStartWith("UPDATE ");
         var where = command.Sql[command.Sql.IndexOf("WHERE", StringComparison.Ordinal)..];
         where.ShouldContain("param_id");
-        where.ShouldContain("tenant_id");
         where.ShouldContain("department_id");
         command.Parameters.ShouldContain("foreign_key");
-        command.Parameters.ShouldContain(TenantA.Value);
 
         // A row outside the caller's row policy cannot be inserted either: the pre-execution check refuses before the database.
         var outside = ShouldBeProblem(await PostAsync(h, RestContext(
@@ -451,18 +443,15 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
             Columns = [new TableColumn { ColumnName = "counter_id", DataType = "bigint" }, new TableColumn { ColumnName = "value", DataType = "int" }]
         };
         var intRepo = new FakeTableMetadataRepository(intKey);
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(intRepo, intKeyTable, TenantA, "42", CancellationToken.None))["counter_id"].ShouldBe(42L);
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(intRepo, intKeyTable, TenantA, "4x2", CancellationToken.None)).ShouldBeEmpty();
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(intRepo, ParamsTable, TenantA, "42", CancellationToken.None)).ShouldBeEmpty();
+        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(intRepo, intKeyTable, "42", CancellationToken.None))["counter_id"].ShouldBe(42L);
+        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(intRepo, intKeyTable, "4x2", CancellationToken.None)).ShouldBeEmpty();
+        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(intRepo, ParamsTable, "42", CancellationToken.None)).ShouldBeEmpty();
 
         var composite = new FakeTableMetadataRepository(BuildParamsMetadata() with { PrimaryKeyColumns = ["param_id", "department_id"] });
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(composite, ParamsTable, TenantA, "tax_rate", CancellationToken.None)).ShouldBeEmpty();
-
-        var foreign = new FakeTableMetadataRepository(BuildParamsMetadata() with { OwnerTenantId = "tenant-b" });
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(foreign, ParamsTable, TenantA, "tax_rate", CancellationToken.None)).ShouldBeEmpty();
+        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(composite, ParamsTable, "tax_rate", CancellationToken.None)).ShouldBeEmpty();
 
         var text = new FakeTableMetadataRepository(BuildParamsMetadata());
-        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(text, ParamsTable, TenantA, "tax_rate", CancellationToken.None))["param_id"].ShouldBe("tax_rate");
+        (await DatasetRowWriteEndpoints.ResolvePathKeyAsync(text, ParamsTable, "tax_rate", CancellationToken.None))["param_id"].ShouldBe("tax_rate");
 
         // The service answers an unknown table with its own code; the route adds nothing in front of it.
         var h = await CreateRestHarnessAsync();
@@ -493,10 +482,10 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
         var row = new Dictionary<string, object?> { ["param_id"] = "tax_rate", ["department_id"] = "FINANCE", ["param_value"] = "0.19" };
         var writes = new Func<Task<BoundedRowWriteResult>>[]
         {
-            () => h.Service.InsertRowAsync(alice, TenantA, ParamsTable, row, "dbx-insert", AccessTransport.Rest),
-            () => h.Service.UpsertRowAsync(alice, TenantA, ParamsTable, row, "dbx-upsert"),
-            () => h.Service.UpdateRowByPkAsync(alice, TenantA, ParamsTable, key, new Dictionary<string, object?> { ["param_value"] = "0.2" }, "dbx-update"),
-            () => h.Service.DeleteRowByPkAsync(alice, TenantA, ParamsTable, key, "dbx-delete", AccessTransport.Rest)
+            () => h.Service.InsertRowAsync(alice, ParamsTable, row, "dbx-insert", AccessTransport.Rest),
+            () => h.Service.UpsertRowAsync(alice, ParamsTable, row, "dbx-upsert"),
+            () => h.Service.UpdateRowByPkAsync(alice, ParamsTable, key, new Dictionary<string, object?> { ["param_value"] = "0.2" }, "dbx-update"),
+            () => h.Service.DeleteRowByPkAsync(alice, ParamsTable, key, "dbx-delete", AccessTransport.Rest)
         };
 
         foreach (var write in writes)
@@ -534,7 +523,6 @@ public sealed partial class TableWritePolicyAndBoundedWriteTests
     {
         var h = await CreateRestHarnessAsync(provider: "Databricks");
         var context = new DefaultHttpContext { User = CreateUserPrincipal() };
-        context.Items["TenantId"] = TenantA;
 
         var ex = await Should.ThrowAsync<HotChocolate.GraphQLException>(() => new Mutation().UpsertDatasetRowAsync(
             ParamsTable.ToString(),

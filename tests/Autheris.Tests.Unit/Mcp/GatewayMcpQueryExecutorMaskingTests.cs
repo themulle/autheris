@@ -45,7 +45,7 @@ public sealed class GatewayMcpQueryExecutorMaskingTests
     }
 
     private static McpSessionContext Session() =>
-        new("sess-1181", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        new("sess-1181", "agent-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
     private static async Task<GatewayMcpQueryExecutor> CreateAsync(StubGatewayExecutionService? gateway = null)
     {

@@ -39,9 +39,7 @@ public sealed class SqlConstructNamingTests
         {
             RowFilters = _rowFilters,
             Masks = _masks,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     }, CancellationToken.None);
 
     [Fact]

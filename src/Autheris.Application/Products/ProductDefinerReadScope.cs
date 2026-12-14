@@ -55,7 +55,7 @@ internal sealed class ProductDefinerReadScope : IDisposable
         return scope;
     }
 
-    internal static bool TryGetDecision(ClaimsPrincipal user, TenantId tenantId, TableMetadata table, [NotNullWhen(true)] out TableAccessDecision? decision)
+    internal static bool TryGetDecision(ClaimsPrincipal user, TableMetadata table, [NotNullWhen(true)] out TableAccessDecision? decision)
     {
         decision = null;
         var scope = Current.Value;
@@ -65,13 +65,7 @@ internal sealed class ProductDefinerReadScope : IDisposable
         }
 
         var definer = scope._definer;
-        if (!ReferenceEquals(user, definer.Principal) || tenantId != definer.Tenant)
-        {
-            return false;
-        }
-
-        if (!string.IsNullOrEmpty(table.OwnerTenantId) &&
-            !string.Equals(table.OwnerTenantId, definer.Tenant.Value, StringComparison.Ordinal))
+        if (!ReferenceEquals(user, definer.Principal))
         {
             return false;
         }

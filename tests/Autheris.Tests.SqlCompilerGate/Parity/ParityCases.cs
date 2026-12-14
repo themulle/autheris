@@ -13,8 +13,8 @@ using Microsoft.Extensions.Options;
 using TrinoSqlEngine;
 
 /// <summary>
-/// The producer cases of gate G10 (plan 16.5 M-9). Every case is evaluated against the fixture table <c>orders</c> (tenant A rows 1..4
-/// and 2001..2004, tenant B rows 1001..1004) and carries an independent reference of the rows it must admit.
+/// The producer cases of gate G10 (plan 16.5 M-9). Every case is evaluated against the fixture table <c>orders</c> and carries an
+/// independent reference of the rows it must admit.
 /// </summary>
 public static class ParityCases
 {
@@ -92,9 +92,9 @@ public static class ParityCases
     private static ConsentRowFilter F(string column, string op, string valueJson, int group = 0) =>
         new() { ColumnName = column, Operator = op, ValueJson = valueJson, FilterGroup = group };
 
-    private static Consent Allow(params ConsentRowFilter[] filters) => new() { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = ConsentEffect.Allow, RowFilters = filters };
+    private static Consent Allow(params ConsentRowFilter[] filters) => new() { Effect = ConsentEffect.Allow, RowFilters = filters };
 
-    private static Consent Deny(params ConsentRowFilter[] filters) => new() { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = ConsentEffect.Deny, RowFilters = filters };
+    private static Consent Deny(params ConsentRowFilter[] filters) => new() { Effect = ConsentEffect.Deny, RowFilters = filters };
 
     private static ParityCase Consent(string id, string description, Consent[] allow, Consent[] deny, DatabaseDialect? only = null) =>
         new(id, ProducerKind.ConsentFilter, description, ctx =>
@@ -203,12 +203,10 @@ public static class ParityCases
         {
             var filter = SqlFilterCompiler.Validate(new VirtualFilter
             {
-                TenantId = new TenantId("tenant_gate"), Name = "gate_filter", Source = "gate", Sql = sql(ctx)
+                Name = "gate_filter", Source = "gate", Sql = sql(ctx)
             }, [Catalogued(ctx, Customers)]);
-            // SR-L-11: every tenanted source table is bound to the caller's tenant through the reserved value.
-            var tenant = new VirtualFilterTenantContext(GateModel.TenantA, _ => GateModel.TenantColumn);
-            var legacy = SqlFilterCompiler.Compile(filter, ctx.Database, tenant);
-            var typed = SqlFilterCompiler.CompileTyped(filter, ctx.Database, new FastSqlEngine(), tenant: tenant);
+            var legacy = SqlFilterCompiler.Compile(filter, ctx.Database);
+            var typed = SqlFilterCompiler.CompileTyped(filter, ctx.Database, new FastSqlEngine());
             var rendered = new PolicyPredicateRenderer().Render(typed, PolicyParameterNamer.ToTargetDialect(ctx.Database), RowFilterAliases.Target);
             return new ProducedPair(FilterText.Plain(legacy), new FilterText(rendered.Sql, rendered.Parameters) { Typed = typed });
         }, reference);
@@ -219,7 +217,7 @@ public static class ParityCases
         {
             var filter = new VirtualFilter
             {
-                TenantId = new TenantId("tenant_gate"), Name = "gate_structured", Source = "gate", KeyColumns = ["c.id"], Structured = definition(ctx)
+                Name = "gate_structured", Source = "gate", KeyColumns = ["c.id"], Structured = definition(ctx)
             };
             var binding = new FilterBinding { FilterName = "gate_structured", ColumnMap = new Dictionary<string, string> { ["id"] = "customer_id" } };
             var builder = new StructuredFilterSqlBuilder();
@@ -242,20 +240,20 @@ public static class ParityCases
     private static IEnumerable<ParityCase> VirtualFilterCases()
     {
         yield return SqlVirtualFilter("vf-sql.eq-literal", "sql filter, string literal",
-            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.tenant_id = '{{{{tenant}}}}' and c.region = 'EU'",
+            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.region = 'EU'",
             row => CustomerOf(row, c => Text(c, "region") == "EU"));
         yield return SqlVirtualFilter("vf-sql.hostile-literal", "sql filter, hostile literal",
-            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.tenant_id = '{{{{tenant}}}}' and c.name = 'x'' OR ''1''=''1'",
+            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.name = 'x'' OR ''1''=''1'",
             _ => false);
         yield return SqlVirtualFilter("vf-sql.number-in", "sql filter, number and IN list",
-            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.tenant_id = '{{{{tenant}}}}' and c.id >= 2 and c.region in ('EU', 'XX')",
+            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.id >= 2 and c.region in ('EU', 'XX')",
             row => CustomerOf(row, c => Number(c, "id") >= 2 && Text(c, "region") == "EU"));
         yield return SqlVirtualFilter("vf-sql.or-precedence", "sql filter, OR inside AND",
-            ctx => $"from {ctx.Schema}.customers c where c.tenant_id = '{{{{tenant}}}}' and ((target.customer_id = c.id and c.id = 1) or (target.customer_id = c.id and c.id = 2)) and c.region = 'EU'",
+            ctx => $"from {ctx.Schema}.customers c where ((target.customer_id = c.id and c.id = 1) or (target.customer_id = c.id and c.id = 2)) and c.region = 'EU'",
             row => CustomerOf(row, c => (Number(c, "id") == 1 || Number(c, "id") == 2) && Text(c, "region") == "EU"));
         yield return SqlVirtualFilter("vf-sql.like", "sql filter, LIKE",
-            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.tenant_id = '{{{{tenant}}}}' and c.name like 'customers-A-%'",
-            row => CustomerOf(row, c => Text(c, "name").StartsWith("customers-A-", StringComparison.Ordinal)));
+            ctx => $"from {ctx.Schema}.customers c where target.customer_id = c.id and c.name like 'customers-1%'",
+            row => CustomerOf(row, c => Text(c, "name").StartsWith("customers-1", StringComparison.Ordinal)));
         yield return StructuredVirtualFilter("vf-structured.eq", "structured filter, equality",
             ctx => Structured(ctx, new FilterCondition("c.region", FilterConditionOperator.Eq, "EU")),
             row => CustomerOf(row, c => Text(c, "region") == "EU"));

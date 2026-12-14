@@ -302,7 +302,6 @@ public sealed class DynamicSchemaContractTests
         var allowConsent = new Consent
         {
             TableIdentifier = deniedTable,
-            TenantId = new TenantId("tenant-1"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("user-1"),
             Effect = ConsentEffect.Allow,
@@ -313,7 +312,6 @@ public sealed class DynamicSchemaContractTests
             NSubstitute.Arg.Any<IEnumerable<Sid>>(),
             NSubstitute.Arg.Any<TableIdentifier>(),
             NSubstitute.Arg.Any<DateTimeOffset>(),
-            NSubstitute.Arg.Any<TenantId?>(),
             NSubstitute.Arg.Any<System.Threading.CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(new[] { allowConsent }));
 
@@ -332,7 +330,6 @@ public sealed class DynamicSchemaContractTests
 
         var query = new Autheris.Application.Policy.TableAccessQuery(
             new Sid("user-1"),
-            new TenantId("tenant-1"),
             new HashSet<Sid>(),
             new HashSet<string>(),
             tableMeta,
@@ -375,7 +372,6 @@ public sealed class DynamicSchemaContractTests
 
         var query = new Autheris.Application.Policy.TableAccessQuery(
             new Sid("user-1"),
-            new TenantId("tenant-1"),
             new HashSet<Sid>(),
             new HashSet<string>(),
             tableMeta,
@@ -426,7 +422,6 @@ public sealed class DynamicSchemaContractTests
 
         var query = new Autheris.Application.Policy.TableAccessQuery(
             new Sid("user-1"),
-            new TenantId("tenant-1"),
             new HashSet<Sid>(),
             new HashSet<string>(),
             tableMeta,

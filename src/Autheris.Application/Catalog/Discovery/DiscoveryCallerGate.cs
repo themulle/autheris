@@ -15,8 +15,8 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// Enforces caller authentication, non-anonymous SID, resolved tenant, optional role/scope restrictions
-/// (with per-tenant overrides), and per-(tenant, sid) rate limiting before any discovery repository read executes.
+/// Enforces caller authentication, non-anonymous SID, optional role/scope restrictions, and per-sid rate limiting before any
+/// discovery repository read executes.
 /// </summary>
 public static class DiscoveryCallerGate
 {
@@ -54,16 +54,8 @@ public static class DiscoveryCallerGate
                 "A non-anonymous authenticated subject SID is required for catalog discovery.");
         }
 
-        if (string.IsNullOrWhiteSpace(caller.Tenant.Value))
-        {
-            throw new DiscoveryStatusException(
-                DiscoveryFailureKind.Unauthenticated,
-                "UNAUTHORIZED",
-                "A resolved tenant is required for catalog discovery.");
-        }
-
         settings = discoveryOptions.Discovery ?? new CatalogDiscoverySettings();
-        var (requiredRoles, requiredScopes) = ResolveRequirements(settings, caller.Tenant);
+        var (requiredRoles, requiredScopes) = ResolveRequirements(settings);
 
         if (requiredRoles.Count > 0 && !HasAnyRole(principal, requiredRoles))
         {
@@ -97,7 +89,7 @@ public static class DiscoveryCallerGate
         if (rateLimiter != null && !gatewayOptions.Insecure.warn_disable_rate_limiting)
         {
             var rpm = Math.Max(1, settings.RequestsPerMinute);
-            var key = $"discovery:{caller.Tenant.Value}:{sid.Value}";
+            var key = $"discovery:{sid.Value}";
             var retryAfter = await CheckFixedCostRateAsync(rateLimiter, key, rpm, rpm / 60.0, ct).ConfigureAwait(false);
             if (retryAfter is { } wait)
             {
@@ -113,7 +105,7 @@ public static class DiscoveryCallerGate
     }
 
 
-    /// <summary>Scope key of the access-request rate limit (per tenant and subject).</summary>
+    /// <summary>Scope key of the access-request rate limit (per subject).</summary>
     public const string AccessRequestScope = "discovery-access-request";
 
     /// <summary>
@@ -128,7 +120,7 @@ public static class DiscoveryCallerGate
         CancellationToken ct = default)
     {
         var sid = ValidateCaller(caller, discoveryOptions, gatewayOptions, out var settings);
-        var retryAfter = await CheckAccessRequestRateAsync(caller.Tenant, sid, settings, gatewayOptions, rateLimiter, ct).ConfigureAwait(false);
+        var retryAfter = await CheckAccessRequestRateAsync(sid, settings, gatewayOptions, rateLimiter, ct).ConfigureAwait(false);
         if (retryAfter is { } wait)
         {
             throw new DiscoveryStatusException(
@@ -142,11 +134,10 @@ public static class DiscoveryCallerGate
     }
 
     /// <summary>
-    /// The one access-request limit per (tenant, sid), shared by every channel through the consent request service.
+    /// The one access-request limit per sid, shared by every channel through the consent request service.
     /// Returns the retry-after seconds when the limit is exceeded, otherwise null.
     /// </summary>
     public static ValueTask<int?> CheckAccessRequestRateAsync(
-        TenantId tenant,
         Sid sid,
         CatalogDiscoverySettings settings,
         GatewayOptions gatewayOptions,
@@ -159,7 +150,7 @@ public static class DiscoveryCallerGate
         }
 
         var perHour = Math.Max(1, settings.AccessRequestsPerHour);
-        var key = $"{AccessRequestScope}:{tenant.Value}:{sid.Value}";
+        var key = $"{AccessRequestScope}:{sid.Value}";
         return CheckFixedCostRateAsync(rateLimiter, key, perHour, perHour / 3600.0, ct);
     }
 
@@ -177,18 +168,8 @@ public static class DiscoveryCallerGate
     }
 
     private static (IReadOnlyList<string> Roles, IReadOnlyList<string> Scopes) ResolveRequirements(
-        CatalogDiscoverySettings settings,
-        TenantId tenant)
+        CatalogDiscoverySettings settings)
     {
-        if (settings.TenantOverrides != null &&
-            settings.TenantOverrides.TryGetValue(tenant.Value, out var tenantOverride) &&
-            tenantOverride != null)
-        {
-            return (
-                tenantOverride.RequiredRoles ?? settings.RequiredRoles ?? [],
-                tenantOverride.RequiredScopes ?? settings.RequiredScopes ?? []);
-        }
-
         return (settings.RequiredRoles ?? [], settings.RequiredScopes ?? []);
     }
 

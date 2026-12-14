@@ -19,8 +19,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
     /// </summary>
     private sealed record PlannedMetricQuery(
         Sid UserSid,
-        TenantId TenantId,
-        TenantId CatalogTenant,
         string? PreferredBackend,
         Dictionary<string, DbtMetric> ResolvedMetrics,
         string CatalogVersion,
@@ -56,7 +54,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
             var (decision, _) = await ResolveMetricAndTableDecisionCoreAsync(
                 principal,
                 planned.UserSid,
-                planned.TenantId,
                 meta,
                 requested,
                 planned.InputMetrics,
@@ -98,11 +95,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
 
         var preferredBackend = NormalizePreferredBackend(request.PreferredBackend);
 
-        var tenantId = principal.GetTenantId();
-
-        // A1-3: a caller without catalog standing (no tenant claim in Multi) gets the same answer as an unknown metric.
-        var catalogTenant = _tenancy.ResolveCallerTenant(principal);
-
+        var hasStanding = Autheris.Application.Catalog.Semantic.SemanticCatalogScope.HasStanding(principal);
         var resolvedMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
         foreach (var rawName in request.Metrics)
         {
@@ -111,14 +104,15 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
                 throw new ArgumentException("Metric name must not be empty.", nameof(request));
             }
 
-            var metric = (catalogTenant is { } ct0 ? await _catalogService.GetMetricAsync(rawName.Trim(), ct0, ct).ConfigureAwait(false) : null)
+            // A caller without catalog standing (no SID) gets the same answer as an unknown metric.
+            var metric = (hasStanding ? await _catalogService.GetMetricAsync(rawName.Trim(), ct).ConfigureAwait(false) : null)
                 ?? throw new KeyNotFoundException($"Metric '{rawName}' was not found in the semantic catalog.");
             resolvedMetrics[metric.Name] = metric;
         }
 
-        var catalogVersion = await _catalogService.GetManifestVersionAsync(catalogTenant!.Value, ct).ConfigureAwait(false);
-        var allModels = await _catalogService.ListSemanticModelsAsync(catalogTenant.Value, ct).ConfigureAwait(false);
-        var allCatalogMetricsList = await _catalogService.ListMetricsAsync(null, catalogTenant.Value, ct).ConfigureAwait(false);
+        var catalogVersion = await _catalogService.GetManifestVersionAsync(ct).ConfigureAwait(false);
+        var allModels = await _catalogService.ListSemanticModelsAsync(ct).ConfigureAwait(false);
+        var allCatalogMetricsList = await _catalogService.ListMetricsAsync(null, ct).ConfigureAwait(false);
         var catalogMetrics = allCatalogMetricsList.ToDictionary(m => m.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var (k, v) in resolvedMetrics)
         {
@@ -192,8 +186,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricAccessEv
 
         return new PlannedMetricQuery(
             userSid,
-            tenantId,
-            catalogTenant.Value,
             preferredBackend,
             resolvedMetrics,
             catalogVersion,

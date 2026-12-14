@@ -31,7 +31,7 @@ public sealed class DataProductSourceMetaMigration0059Tests
 
         using var reader = table.CreateDataReader();
         reader.Read().ShouldBeTrue();
-        var product = DataProductStoreSql.ReadProduct(reader, new TenantId("tenant-a"));
+        var product = DataProductStoreSql.ReadProduct(reader);
         product.SourceMeta.ShouldNotBeNull();
         product.SourceMeta!["git_repository"].ShouldBe("org/analytics");
         product.SourceMeta!["git_commit"].ShouldBe("0123456789abcdef");
@@ -40,7 +40,7 @@ public sealed class DataProductSourceMetaMigration0059Tests
         AddProductRow(legacyTable, sourceMetaJson: null);
         using var legacyReader = legacyTable.CreateDataReader();
         legacyReader.Read().ShouldBeTrue();
-        var legacyProduct = DataProductStoreSql.ReadProduct(legacyReader, new TenantId("tenant-a"));
+        var legacyProduct = DataProductStoreSql.ReadProduct(legacyReader);
         legacyProduct.SourceMeta.ShouldBeNull();
     }
 

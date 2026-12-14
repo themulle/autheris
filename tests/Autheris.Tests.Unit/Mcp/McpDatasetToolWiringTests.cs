@@ -114,7 +114,7 @@ public sealed class McpDatasetToolWiringTests
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, queryExecutor: executor,
             tableMetadataRepository: metadataRepo, decisionPoint: PdpTestDoubles.AllowAll());
 
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
         var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest(name, """{"dataset":"sales.public.orders"}"""), session);
 
         result.IsSuccess.ShouldBe(allowed);
@@ -143,7 +143,7 @@ public sealed class McpDatasetToolWiringTests
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, queryExecutor: executor,
             tableMetadataRepository: metadataRepo, decisionPoint: PdpTestDoubles.AllowAll());
 
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
         var result = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("sample_rows", """{"dataset":"sales.public.orders"}"""), session);
 
         result.IsSuccess.ShouldBeTrue(result.ErrorMessage);
@@ -176,7 +176,7 @@ public sealed class McpDatasetToolWiringTests
     private static ValueTask<McpToolCallResult> CallGraphQl(AiDataGuardrailService guardrail, string args) =>
         guardrail.ExecuteToolWithGuardrailAsync(
             new McpToolCallRequest("query_graphql", args),
-            new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER"));
+            new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER"));
 
     [Fact]
     public async Task QueryGraphQl_RunsAbacOnEveryTableOfTheDocument()
@@ -294,7 +294,7 @@ public sealed class McpDatasetToolWiringTests
         persistedToolValidator: new Autheris.Application.Mcp.Services.PersistedToolValidator());
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: ["Analyst"]);
 
     [Fact]
     public async Task Executor_DescribeDataset_ReturnsTheDescriptionAsCamelCaseJson()
@@ -328,7 +328,6 @@ public sealed class McpDatasetToolWiringTests
         ds.ShouldBe("sales.public.orders");
         count.ShouldBe(3);
         caller.GetUserSid()!.Value.Value.ShouldBe("S-1-USER");
-        caller.GetTenantId().Value.ShouldBe("tenant-a");
     }
 
     [Fact]
@@ -471,10 +470,10 @@ public sealed class McpDatasetToolWiringTests
         public Task<string?> GetRootFieldAsync(TableIdentifier table, CancellationToken ct = default)
             => Task.FromResult<string?>(null);
 
-        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default)
+        public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default)
             => Task.FromResult<TableIdentifier?>(null);
 
-        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string documentText, Autheris.Domain.Common.TenantId tenant, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string documentText, CancellationToken ct = default)
             => Task.FromResult(tables);
     }
 

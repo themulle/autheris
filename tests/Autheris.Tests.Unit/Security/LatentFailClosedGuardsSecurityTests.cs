@@ -54,7 +54,6 @@ public sealed class LatentFailClosedGuardsSecurityTests
 
         var sqlFilter = new VirtualFilter
         {
-            TenantId = new TenantId("tenant-a"),
             Name = "restricted_sql",
             Source = "sales",
             Sql = "from dbo.orders o where target.id = o.id"
@@ -89,7 +88,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "Test"));
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.ApplySecurityHeadersAsync(request, "products", user, "tenant-a"));
+            service.ApplySecurityHeadersAsync(request, "products", user));
     }
 
     [Fact]
@@ -120,7 +119,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
         {
             Content = new StreamContent(seekableStream)
         };
-        await service.ApplySecurityHeadersAsync(req1, "products", user, "tenant-a");
+        await service.ApplySecurityHeadersAsync(req1, "products", user);
 
         seekableStream.CanRead.ShouldBeTrue("StreamContent's underlying stream must not be disposed.");
         req1.Headers.GetValues(FederationContextSignature.BodyHashHeader).Single()
@@ -131,7 +130,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
         {
             Content = new StreamContent(nonSeekableStream)
         };
-        await service.ApplySecurityHeadersAsync(req2, "products", user, "tenant-a");
+        await service.ApplySecurityHeadersAsync(req2, "products", user);
 
         req2.Headers.GetValues(FederationContextSignature.BodyHashHeader).Single()
             .ShouldBe(FederationContextSignature.HashBody(payloadBytes));
@@ -153,32 +152,6 @@ public sealed class LatentFailClosedGuardsSecurityTests
             service.GetGdprDataDisclosureReportAsync(table, new Sid("S-1-5-21-EMP"), 365, callerContext: null));
 
         auditRepo.QueryCallCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task HitLApproval_ApproverWithNullTenantId_IsTreatedAsNotFound()
-    {
-        var options = Options.Create(new GatewayOptions
-        {
-            HitLStepUp = new HitLStepUpOptions { Enabled = true, ApprovalTimeoutSeconds = 30, RequireDifferentApprover = true, RequireTotp2Fa = false }
-        });
-        var service = new HitLStepUpApprovalService(options, NullLogger<HitLStepUpApprovalService>.Instance);
-        var table = new TableIdentifier("finance", "public", "transfers");
-
-        var requestTask = service.RequestStepUpApprovalAsync("transfer", "tenant-a", "S-1-5-21-REQ", table);
-        var ticket = service.GetPendingTickets("tenant-a").ShouldHaveSingleItem();
-
-        var nullTenantApprover = new HitLApproverContext("S-1-5-21-OTHER", ["S-1-5-21-OTHER"], TenantId: null, IsCrossTenantAdmin: false);
-        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, nullTenantApprover);
-        var rejectResult = await service.RejectStepUpRequestAsync(ticket.ApprovalId, nullTenantApprover, "tamper");
-
-        approveResult.IsApproved.ShouldBeFalse();
-        approveResult.Message.ShouldBe("Approval ticket not found.");
-        rejectResult.Message.ShouldBe("Approval ticket not found.");
-        (await service.GetTicketAsync(ticket.ApprovalId))!.Status.ShouldBe(HitLApprovalStatus.Pending);
-
-        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("S-1-5-21-STEWARD", ["S-1-5-21-STEWARD"], "tenant-a"), "cleanup");
-        await requestTask;
     }
 
     [Fact]
@@ -207,11 +180,9 @@ public sealed class LatentFailClosedGuardsSecurityTests
         {
             IsAuthenticated = true,
             UserSid = ProductHarness.Carol,
-            ResolvedTenant = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 
@@ -262,12 +233,10 @@ public sealed class LatentFailClosedGuardsSecurityTests
 
         var consentRepo = new InMemoryConsentRepository();
         var userSid = new Sid("S-1-5-21-ANALYST");
-        var tenant = new TenantId("tenant-a");
         foreach (var tbl in new[] { table, otherTable })
         {
             consentRepo.Add(new Consent
             {
-                TenantId = tenant,
                 TableIdentifier = tbl,
                 GranteeType = GranteeType.User,
                 GranteeSid = userSid,
@@ -284,9 +253,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, userSid.Value),
-            new Claim(ClaimTypes.PrimarySid, userSid.Value),
-            new Claim("tenant_id", tenant.Value)
-        ], "Test"));
+            new Claim(ClaimTypes.PrimarySid, userSid.Value)        ], "Test"));
 
         var report = await analysis.AnalyzeQueriesAsync(
             [QueryAnalysisItem.FromSql("SELECT c.id FROM sales.dbo.customers c JOIN hr.dbo.employees e ON c.id = e.cust_id WHERE c.EMAIL = 'x@y.z'")],
@@ -362,12 +329,6 @@ public sealed class LatentFailClosedGuardsSecurityTests
             prop.SetMethod!.IsPublic.ShouldBeFalse($"{propName} must not have a public init/set accessor.");
         }
 
-        var tenantProp = typeof(Consent).GetProperty(nameof(Consent.TenantId))!;
-        var setMethod = tenantProp.SetMethod!;
-        var isInitOnly = setMethod.ReturnParameter.GetRequiredCustomModifiers()
-            .Any(m => m.FullName == "System.Runtime.CompilerServices.IsExternalInit");
-        (setMethod.IsPublic && !isInitOnly).ShouldBeFalse("Consent.TenantId must not have a mutable public setter.");
-
         var valid = new TableIdentifier("sales", "dbo", "orders");
         Should.Throw<ArgumentException>(() => valid with { Domain = "" });
         Should.Throw<ArgumentException>(() => valid with { Schema = "a.b" });
@@ -437,8 +398,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
             accessDecisionPoint: new FixedPdp(decision));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
-            new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")
         ], "Test"));
 
         var (rows, _) = await service.ExecuteTableQueryAsync(principal, tableId);
@@ -476,7 +436,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
         var request = new BulkTableStreamRequest(Select: ["id", "status"], Limit: 10);
 
         Should.Throw<KeysetStreamingUnavailableException>(() =>
-            planner.PlanKeysetStream(request, metadata, decision, "tenant-a", "S-1-5-21-CALLER"));
+            planner.PlanKeysetStream(request, metadata, decision, "S-1-5-21-CALLER"));
 
         var clearPkDecision = TableAccessDecision.Allowed(
             tableId,
@@ -490,7 +450,7 @@ public sealed class LatentFailClosedGuardsSecurityTests
             Filter: new TypedFilterNode(Field: "status", Op: "eq", Value: System.Text.Json.JsonSerializer.SerializeToElement("open")),
             Limit: 10);
         Should.Throw<ArgumentException>(() =>
-            planner.PlanKeysetStream(filteredRequest, metadata, clearPkDecision, "tenant-a", "S-1-5-21-CALLER"));
+            planner.PlanKeysetStream(filteredRequest, metadata, clearPkDecision, "S-1-5-21-CALLER"));
     }
 
     private sealed class InMemoryVfRepo : IVirtualFilterRepository
@@ -506,9 +466,9 @@ public sealed class LatentFailClosedGuardsSecurityTests
         public int QueryCallCount { get; private set; }
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default)
         {
             QueryCallCount++;
             return Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);

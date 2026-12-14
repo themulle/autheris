@@ -140,14 +140,13 @@ public static partial class WebSqlEndpoints
         CancellationToken ct)
     {
         var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
         var ceiling = WebSqlStatementCost.InstallationCeiling(gatewayOptions?.Value.WebSql?.Cost);
         var request = new GovernedSqlQueryRequest(sql, parameters, dataSource, Transport: transport);
 
         SemanticWebSqlDryRunResult result;
         try
         {
-            result = await semanticService.DryRunAsync(request, httpContext.User, tenantId, ct).ConfigureAwait(false);
+            result = await semanticService.DryRunAsync(request, httpContext.User, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && TryDescribeRefusal(ex, out var code, out var message))
         {

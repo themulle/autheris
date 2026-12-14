@@ -65,8 +65,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
                 proposal.ProposalId, OrdersId, new Sid(reviewer), "DATA_GOVERNANCE_REVIEWER", "APPROVE",
                 decisions,
                 StepUpAuthToken: token,
-                TenantId: TenantA,
-                Caller: AdminPrincipal(reviewer, TenantA, "GovernanceAdmin")));
+                Caller: AdminPrincipal(reviewer, "GovernanceAdmin")));
         }
 
         public async Task<TableClassificationProposal> SeedAsync(TableClassificationProposal proposal)
@@ -76,11 +75,11 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
         }
 
         public async Task<TableClassificationProposal> ReloadAsync(TableClassificationProposal proposal) =>
-            (await Store.GetProposalByIdAsync(proposal.ProposalId, TenantA))!;
+            (await Store.GetProposalByIdAsync(proposal.ProposalId))!;
 
         public async Task<ProtectionClass?> TableClassAsync()
         {
-            var (prot, _) = await DomainRepo.GetProtectionAsync(TenantA, Table.Table.Id);
+            var (prot, _) = await DomainRepo.GetProtectionAsync(Table.Table.Id);
             return prot!.Class;
         }
 
@@ -95,13 +94,13 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 
     private static async Task<FourEyesFixture> CreateFourEyesFixtureAsync()
     {
-        var table = OrdersTable(ownerTenant: TenantA);
+        var table = OrdersTable();
         var tables = new InMemoryTableMetadataRepository(table);
         var domainRepo = new InMemoryClassProtectionDomainRepo();
         var cap = new GovernanceCapabilities(domainRepository: domainRepo);
         var domainSvc = new GovernanceDomainService(domainRepo, tables, new TrackingWritableConsentRepo(), new InMemoryAuditWriter(), cap, timeProvider: new FakeTimeProvider(Now), columnStore: new LegacyRepositoryTableStore(domainRepo));
 
-        var setRes = await domainSvc.SetTableProtectionAsync(TableCallers.Manual(AdminContext("user:gov1", TenantA, "GovernanceAdmin")), TenantA, OrdersId.ToString(), ProtectionClass.Secret, null);
+        var setRes = await domainSvc.SetTableProtectionAsync(TableCallers.Manual(AdminContext("user:gov1", "GovernanceAdmin")), OrdersId.ToString(), ProtectionClass.Secret, null);
         setRes.Status.ShouldBe(DomainServiceStatus.Ok);
 
         var secrets = new InMemoryTotpSecretStore();
@@ -123,7 +122,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             tableMetadataRepository: tables,
             protectionProvider: protectionProvider,
             columnClassification: new Autheris.Application.Governance.Classification.ColumnClassificationService(
-                domainSvc, tables, new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(TenantA.Value),
+                domainSvc, tables, new Autheris.Tests.Unit.Governance.Classification.TestInMemoryClassificationStore(),
                 new Autheris.Tests.Unit.Governance.Classification.RecordingColumnStore(), cap, new FakeTimeProvider(Now)));
 
         return new FourEyesFixture(sm, store, domainRepo, table, [protectionProvider, epochProvider]);
@@ -142,7 +141,7 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
 
         return new TableClassificationProposal(
             Guid.NewGuid(), OrdersId, "user:owner", status, cols, Now,
-            ProposedBySid: "user:requester", TenantId: TenantA);
+            ProposedBySid: "user:requester");
     }
 
     private static ColumnClassificationDecision Lower(string column, string? maskCategory = null) =>

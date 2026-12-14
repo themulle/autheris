@@ -44,14 +44,13 @@ public sealed class PostgreSqlGovernanceConcurrencyTests : IDisposable
     {
         var meta = await repository.GetTableMetadataAsync(DecisionTable);
         meta.ShouldNotBeNull();
-        await ContainerOwnerSeed.SetOwnerAsync(repository.RawConnection(), Autheris.Tests.Common.TestTenants.Default.Value, meta.Table.Id, OwnerGroup);
+        await ContainerOwnerSeed.SetOwnerAsync(repository.RawConnection(), meta.Table.Id, OwnerGroup);
     }
 
     public void Dispose() => _repository.Dispose();
 
     private static AuditLogEntry NewAudit(int i) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = "CONCURRENT_ADMIN_ACTION",
         ActorSid = new Sid($"S-1-5-21-WRITER-{i % 7}"),
         TargetTable = "finance.dbo.finance_table_1",
@@ -61,7 +60,6 @@ public sealed class PostgreSqlGovernanceConcurrencyTests : IDisposable
 
     private static ConsentRequest NewRequest(TableMetadata meta, string requester) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         TableId = meta.Table.Id,
         TableIdentifier = DecisionTable,
         RequesterSid = new Sid(requester),
@@ -182,7 +180,6 @@ public sealed class PostgreSqlGovernanceConcurrencyTests : IDisposable
         var now = TimeProvider.System.GetUtcNow();
         var consent = await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = meta.Identifier,
@@ -196,15 +193,13 @@ public sealed class PostgreSqlGovernanceConcurrencyTests : IDisposable
         var actorAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-REVOKE-VISIBLE"),
-                new System.Security.Claims.Claim("tenant_id", Autheris.Tests.Common.TestTenants.Default.Value)
-            ], "test")));
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, "S-1-5-21-REVOKE-VISIBLE")            ], "test")));
         await _repository.RevokeConsentAsync(consent.Id, new Sid("S-1-5-21-REVOKE-VISIBLE"), "no longer needed", actorAuth);
 
         // A separate connection (not the one that revoked) sees the committed revocation immediately.
         Scalar("SELECT is_revoked FROM CONSENTS WHERE id = @id", ("@id", consent.Id.ToString())).ShouldBe(1);
         (await _repository.GetConsentByIdAsync(consent.Id))!.IsRevoked.ShouldBeTrue();
-        (await _repository.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-REVOKE-VISIBLE")], meta.Identifier, now, Autheris.Tests.Common.TestTenants.Default)).ShouldBeEmpty();
+        (await _repository.GetActiveConsentsForSubjectsAsync([new Sid("S-1-5-21-REVOKE-VISIBLE")], meta.Identifier, now)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -214,7 +209,6 @@ public sealed class PostgreSqlGovernanceConcurrencyTests : IDisposable
         {
             await _repository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 EventType = AuditEventTypes.TableQuery,
                 ActorSid = new Sid("S-1-5-21-READER"),
                 TargetTable = "finance.dbo.finance_table_1",
@@ -251,7 +245,6 @@ public sealed class PostgreSqlGovernanceConcurrencyTests : IDisposable
             {
                 await repository.RecordAuditEventAsync(new AuditLogEntry
                 {
-                    TenantId = Autheris.Tests.Common.TestTenants.Default,
                     EventType = AuditEventTypes.TableQuery,
                     ActorSid = new Sid($"S-1-5-21-CHANNEL-{w}"),
                     TargetTable = "finance.dbo.finance_table_1",

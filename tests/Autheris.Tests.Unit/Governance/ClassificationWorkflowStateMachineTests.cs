@@ -23,13 +23,11 @@ using Xunit;
 
 public sealed class ClassificationWorkflowStateMachineTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static ClaimsPrincipal GovAdminPrincipal(string sid) =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
-            new Claim("tenant_id", TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
 
@@ -54,8 +52,7 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("pan_card", "varchar(16)", "L4_STRICTLY_CONFIDENTIAL", 4, "CREDIT_CARD", "CREDIT_CARD_LAST_4", 0.95, false)
             },
-            DateTimeOffset.UtcNow,
-            TenantId: TenantA);
+            DateTimeOffset.UtcNow);
 
         // Approval attempt without Step-Up MFA token for Rank 4
         var requestWithoutMfa = new TableClassificationApprovalRequest(
@@ -69,7 +66,6 @@ public sealed class ClassificationWorkflowStateMachineTests
                 new("pan_card", "ACCEPT_PROPOSAL", "L4_STRICTLY_CONFIDENTIAL", 4, "CREDIT_CARD_LAST_4")
             },
             StepUpAuthToken: null,
-            TenantId: TenantA,
             Caller: GovAdminPrincipal("owner@corp.local")); // Missing token
 
         var resultWithoutMfa = await stateMachine.TransitionAsync(proposal, requestWithoutMfa);
@@ -89,7 +85,6 @@ public sealed class ClassificationWorkflowStateMachineTests
                 new("pan_card", "ACCEPT_PROPOSAL", "L4_STRICTLY_CONFIDENTIAL", 4, "CREDIT_CARD_LAST_4")
             },
             StepUpAuthToken: "valid-mfa-token-12345",
-            TenantId: TenantA,
             Caller: GovAdminPrincipal("owner@corp.local"));
 
         var resultWithMfa = await stateMachine.TransitionAsync(proposal, requestWithMfa);
@@ -115,8 +110,7 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("iban", "varchar(34)", "L3_CONFIDENTIAL", 3, "IBAN", "IBAN_STANDARD_4_4", 0.95, false)
             },
-            DateTimeOffset.UtcNow,
-            TenantId: TenantA);
+            DateTimeOffset.UtcNow);
 
         // Single approval (Amendment 2): the Data Owner's decision classifies a rank-3 proposal immediately, without a second stage.
         var ownerRequest = new TableClassificationApprovalRequest(
@@ -129,7 +123,6 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("iban", "ACCEPT_PROPOSAL", "L3_CONFIDENTIAL", 3, "IBAN_STANDARD_4_4")
             },
-            TenantId: TenantA,
             Caller: GovAdminPrincipal("owner@corp.local"));
 
         var ownerResult = await stateMachine.TransitionAsync(proposal, ownerRequest);
@@ -147,7 +140,6 @@ public sealed class ClassificationWorkflowStateMachineTests
             {
                 new("iban", "ACCEPT_PROPOSAL", "L3_CONFIDENTIAL", 3, "IBAN_STANDARD_4_4")
             },
-            TenantId: TenantA,
             Caller: GovAdminPrincipal("dg-member@corp.local"));
 
         var legacyPending = proposal with { Status = "PENDING_GOVERNANCE_REVIEW" };
@@ -227,8 +219,7 @@ public sealed class ClassificationWorkflowStateMachineTests
                 new("email", "varchar", "L3_CONFIDENTIAL", 3, "EMAIL", "MASK", 0.95, false, Reasoning: null, ProposedProtectionClass: ProtectionClass.Confidential, ProposedMaskCategory: ClassificationScopes.PiiCode)
             ],
             ColumnClassificationFixture.T0,
-            ProposedBySid: ProposerSid.Value,
-            TenantId: TenantA);
+            ProposedBySid: ProposerSid.Value);
         var request = new TableClassificationApprovalRequest(
             proposal.ProposalId,
             proposal.TableIdentifier,
@@ -236,7 +227,6 @@ public sealed class ClassificationWorkflowStateMachineTests
             "DATA_GOVERNANCE_REVIEWER",
             "APPROVE",
             [],
-            TenantId: TenantA,
             Caller: GovAdminPrincipal(ReviewerSid.Value));
         return (machine, proposal, request);
     }
@@ -276,7 +266,7 @@ public sealed class ClassificationWorkflowStateMachineTests
         var write = f.Store.Writes.ShouldHaveSingleItem();
         write.Source.ShouldBe(ClassificationSource.Proposal);
         write.Protection.ShouldBe(new ProtectionEdit(ProtectionClass.Confidential, ClassificationScopes.PiiCode));
-        write.Scope.ShouldBe("tenant-a");
+        write.Scope.ShouldBe(ClassificationScopes.Local);
     }
 
     [Fact]
@@ -285,7 +275,7 @@ public sealed class ClassificationWorkflowStateMachineTests
     {
         var f = ColumnClassificationFixture.Create();
         var denying = Substitute.For<IGovernanceCapabilities>();
-        denying.CanClassifyAsync(Arg.Any<SecurityPrincipalContext>(), Arg.Any<ContainerRef>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(false);
+        denying.CanClassifyAsync(Arg.Any<SecurityPrincipalContext>(), Arg.Any<ContainerRef>(), Arg.Any<CancellationToken>()).Returns(false);
         var service = new ColumnClassificationService(f.Domain, f.Tables, f.Classifications, f.Store, denying, f.Time);
         var (machine, proposal, request) = ApprovalOver(f, service);
 
@@ -294,7 +284,7 @@ public sealed class ClassificationWorkflowStateMachineTests
         result.Success.ShouldBeFalse();
         result.ErrorCode.ShouldBe(ColumnClassificationService.AuthorityRequiredCode);
         f.Store.Writes.ShouldBeEmpty();
-        await denying.Received().CanClassifyAsync(Arg.Any<SecurityPrincipalContext>(), Arg.Any<ContainerRef>(), TenantA, Arg.Any<CancellationToken>());
+        await denying.Received().CanClassifyAsync(Arg.Any<SecurityPrincipalContext>(), Arg.Any<ContainerRef>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -125,7 +125,6 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
     public sealed class HostFixture : IAsyncLifetime
     {
-        public const string TenantValue = "tenant_vp";
         public const string ReaderSid = "S-1-5-21-VP-READER";
         private const string ProductSchema = "vp";
 
@@ -137,11 +136,9 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
 
         private WebApplicationFactory<Program>? _factory;
 
-        public TenantId Tenant { get; } = new(TenantValue);
-
         private IServiceProvider Services => _factory!.Services;
 
-        private ProductCaller AdminCaller => new(Admin, Tenant, IsDataProductAdmin: true);
+        private ProductCaller AdminCaller => new(Admin, IsDataProductAdmin: true);
 
         public async Task InitializeAsync()
         {
@@ -253,10 +250,10 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 await Services.GetRequiredService<ProductLoadService>().LoadAsync(created);
             }
 
-            var handle = new ProductHandle(created, $"{ProductSource.Name}.{SemanticVirtualTables.TenantSchema(Tenant)}.{ProductSchema}{ProductSource.Separator}{name}");
+            var handle = new ProductHandle(created, $"{ProductSource.Name}.{SemanticVirtualTables.DomainSchema()}.{ProductSchema}{ProductSource.Separator}{name}");
             if (grant)
             {
-                await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.TenantSchema(Tenant), ProductSchema + ProductSource.Separator + name));
+                await GrantAsync(new TableIdentifier(ProductSource.Name, SemanticVirtualTables.DomainSchema(), ProductSchema + ProductSource.Separator + name));
             }
 
             return handle;
@@ -284,7 +281,6 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
                 Id = consentId,
                 TableId = meta.Table.Id,
                 TableIdentifier = target,
-                TenantId = Tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(ReaderSid),
@@ -306,7 +302,6 @@ public sealed class ViewProductSqlSourceLoadIntegrationTests : IClassFixture<Vie
             var client = _factory!.CreateClient();
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", ReaderSid);
             client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantValue);
             return client;
         }
 

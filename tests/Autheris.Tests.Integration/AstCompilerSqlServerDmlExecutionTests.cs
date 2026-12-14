@@ -80,11 +80,9 @@ public sealed class AstCompilerSqlServerDmlExecutionTests : AstCompilerDmlContra
     {
         new TableCatalogEntry(OrdersId, ImmutableArray.Create(
             new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Region", "nvarchar(20)"),
-            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)"), new CatalogColumn("Due", "date")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "nvarchar(20)"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "nvarchar(200)"), new CatalogColumn("Due", "date")), 1),
         new TableCatalogEntry(EntitlementsId, ImmutableArray.Create(
-            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")),
-            "TenantId", 1)
+            new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("OrderId", "int")), 1)
     }, _schema);
 
     protected override async Task<int> ExecuteAsync(CompiledSql compiled)
@@ -130,14 +128,14 @@ public sealed class AstCompilerSqlServerDmlExecutionTests : AstCompilerDmlContra
     public async Task Merge_IsRejected_MergeNotSupported()
     {
         if (!Available()) return;
-        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'm'", "acme");
+        await MergeRejectedAsync($"MERGE INTO {O} t USING {E} s ON t.id = s.orderid WHEN MATCHED THEN UPDATE SET status = 'm'");
     }
 
     [Fact]
     public async Task Insert_DuplicateKey_RawDriverTextCarriesTheKey_TheTypedErrorDoesNot()
     {
         if (!Available()) return;
-        var raw = await Should.ThrowAsync<SqlException>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)", "acme"));
+        var raw = await Should.ThrowAsync<SqlException>(() => ExecAsync($"INSERT INTO {O} (id, tenantid, region, status, amount) VALUES (5, 'acme', 'EU', 'x', 1)"));
         raw.Message.ShouldContain("5");
         raw.Message.ShouldContain(_schema);   // the schema and constraint names are in the driver text only
         var mapped = DmlErrorSanitizer.TryMap(TargetSqlDialect.SqlServer, raw)!;

@@ -181,7 +181,7 @@ public class LakehouseIntegrationTests : IClassFixture<LakehouseIntegrationTests
     }
 
     [Fact]
-    public async Task LakehouseExecutor_ThroughExecutionService_ShouldEnforcePruningMaskingAndTenantIsolation()
+    public async Task LakehouseExecutor_ThroughExecutionService_ShouldEnforcePruningAndMasking()
     {
         using var scope = _factory.Services.CreateScope();
         var sp = scope.ServiceProvider;
@@ -251,7 +251,6 @@ public class LakehouseIntegrationTests : IClassFixture<LakehouseIntegrationTests
                 }
             },
             RequestedFields: ["orderId", "customerEmail", "iban", "healthData", "secretInternalNotes", "tenantId", "orderDate"],
-            Tenant: new TenantId("tenant-lake-a"),
             Limit: 10
         );
 
@@ -262,7 +261,7 @@ public class LakehouseIntegrationTests : IClassFixture<LakehouseIntegrationTests
         rows.Count.ShouldBeGreaterThan(0);
         foreach (var row in rows)
         {
-            // Tenant isolation
+            // Partition pruning: only the 2026-06-01 file is read (its tenantId partition value is tenant-lake-a)
             row["tenantId"].ShouldBe("tenant-lake-a");
 
             // Order date matches filter

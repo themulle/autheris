@@ -26,7 +26,7 @@ public sealed class UnmaskGrantApplierTests
             if (m.Name == nameof(IGrantWriter.InsertAndGrantAsync))
             {
                 persisted = (Consent)args![1]!;
-                return Task.FromResult(new GrantRecord(persisted.TenantId.Value, 42, Guid.NewGuid(), GrantRecordType.Issued, persisted.Id, persisted.ConsentRequestId,
+                return Task.FromResult(new GrantRecord(42, Guid.NewGuid(), GrantRecordType.Issued, persisted.Id, persisted.ConsentRequestId,
                     persisted.GrantSource, null, "User", "user:alice", "sales.dbo.customers", "{}", persisted.ValidFrom, persisted.ValidTo, "user:alice", "{}", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, GrantRecordChain.GenesisHash));
             }
 
@@ -48,7 +48,6 @@ public sealed class UnmaskGrantApplierTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "user:alice",
             BusinessJustification = "PII unmask needed for fraud review.",
-            TenantId = new TenantId("tenant-a"),
             RequestKind = ConsentRequestKind.Unmask,
             GrantKind = PermissionGrantKind.Unmask,
             TargetColumns = ["email", "tax_id"]

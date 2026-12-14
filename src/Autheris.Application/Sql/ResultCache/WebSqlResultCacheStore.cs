@@ -35,11 +35,10 @@ public sealed record ResultCacheLimits(long MaxTotalBytes, long MaxEntryBytes, l
 internal sealed class ResultCacheEntry
 {
     public ResultCacheEntry(
-        string hash, TenantId tenant, string userSid, IReadOnlyList<TableIdentifier> tables, CachedWebSqlResult result,
+        string hash, string userSid, IReadOnlyList<TableIdentifier> tables, CachedWebSqlResult result,
         ResultCacheEpochSnapshot snapshot, DateTimeOffset storedAt, DateTimeOffset expiresAt, string? traceId)
     {
         Hash = hash;
-        Tenant = tenant;
         UserSid = userSid;
         Tables = tables;
         Result = result;
@@ -50,8 +49,6 @@ internal sealed class ResultCacheEntry
     }
 
     public string Hash { get; }
-
-    public TenantId Tenant { get; }
 
     public string UserSid { get; }
 
@@ -75,7 +72,7 @@ internal sealed class ResultCacheEntry
 }
 
 /// <summary>
-/// The bounded in-memory store: a global byte LRU, a per-(tenant,user) LRU with its own byte and entry caps, in-flight recording
+/// The bounded in-memory store: a global byte LRU, a per-user LRU with its own byte and entry caps, in-flight recording
 /// reservations and bounded tombstones. All state sits behind one lock and nothing here awaits or calls out.
 /// </summary>
 internal sealed class WebSqlResultCacheStore : IDisposable
@@ -87,7 +84,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     private readonly int _maxTombstones;
     private readonly Dictionary<string, ResultCacheEntry> _entries = new(StringComparer.Ordinal);
     private readonly LinkedList<ResultCacheEntry> _lru = new();
-    private readonly Dictionary<(string Tenant, string Sid), UserState> _users = [];
+    private readonly Dictionary<string, UserState> _users = [];
     private readonly Dictionary<string, LinkedListNode<Tombstone>> _tombstones = new(StringComparer.Ordinal);
     private readonly LinkedList<Tombstone> _tombstoneLru = new();
     private readonly IDisposable _metricsRegistration;
@@ -150,8 +147,8 @@ internal sealed class WebSqlResultCacheStore : IDisposable
         }
     }
 
-    /// <summary>The entry for the hash, only when tenant and user match and it has not expired. A hit does not extend its lifetime.</summary>
-    public ResultCacheEntry? TryGet(string hash, TenantId tenant, string userSid, bool touchLru = true)
+    /// <summary>The entry for the hash, only when the user matches and it has not expired. A hit does not extend its lifetime.</summary>
+    public ResultCacheEntry? TryGet(string hash, string userSid, bool touchLru = true)
     {
         lock (_gate)
         {
@@ -160,7 +157,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 return null;
             }
 
-            if (entry.Tenant != tenant || !string.Equals(entry.UserSid, userSid, StringComparison.Ordinal))
+            if (!string.Equals(entry.UserSid, userSid, StringComparison.Ordinal))
             {
                 Remove(entry, WebSqlResultCacheInvalidationReasons.Evicted);
                 return null;
@@ -196,7 +193,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     {
         _lru.Remove(entry.GlobalNode!);
         _lru.AddFirst(entry.GlobalNode!);
-        var user = _users[(entry.Tenant.Value, entry.UserSid)];
+        var user = _users[entry.UserSid];
         user.Lru.Remove(entry.UserNode!);
         user.Lru.AddFirst(entry.UserNode!);
     }
@@ -235,7 +232,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 RemoveCore(previous);
             }
 
-            var userKey = (entry.Tenant.Value, entry.UserSid);
+            var userKey = entry.UserSid;
             if (!_users.TryGetValue(userKey, out var user))
             {
                 user = new UserState();
@@ -271,7 +268,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     }
 
     /// <summary>Starts a reservation for a recording of the user. Null when the cache is off.</summary>
-    public IResultCacheReservation? BeginReservation(TenantId tenant, string userSid)
+    public IResultCacheReservation? BeginReservation(string userSid)
     {
         lock (_gate)
         {
@@ -280,7 +277,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
                 return null;
             }
 
-            var userKey = (tenant.Value, userSid);
+            var userKey = userSid;
             if (!_users.TryGetValue(userKey, out var user))
             {
                 user = new UserState();
@@ -395,7 +392,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
     {
         _entries.Remove(entry.Hash);
         _lru.Remove(entry.GlobalNode!);
-        var userKey = (entry.Tenant.Value, entry.UserSid);
+        var userKey = entry.UserSid;
         var user = _users[userKey];
         user.Lru.Remove(entry.UserNode!);
         user.Bytes -= entry.SizeBytes;
@@ -405,7 +402,7 @@ internal sealed class WebSqlResultCacheStore : IDisposable
         DropIfEmpty(userKey, user);
     }
 
-    private void DropIfEmpty((string Tenant, string Sid) userKey, UserState user)
+    private void DropIfEmpty(string userKey, UserState user)
     {
         if (user.Count == 0 && user.Recordings == 0)
         {
@@ -446,11 +443,11 @@ internal sealed class WebSqlResultCacheStore : IDisposable
 
     private sealed record Tombstone(string Hash, DateTimeOffset ExpiresAt);
 
-    private sealed class Reservation(WebSqlResultCacheStore store, (string Tenant, string Sid) userKey, UserState user) : IResultCacheReservation
+    private sealed class Reservation(WebSqlResultCacheStore store, string userKey, UserState user) : IResultCacheReservation
     {
         public WebSqlResultCacheStore Store { get; } = store;
 
-        public (string Tenant, string Sid) UserKey { get; } = userKey;
+        public string UserKey { get; } = userKey;
 
         public UserState User { get; } = user;
 

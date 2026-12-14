@@ -14,7 +14,7 @@ public interface ISubgraphResultMasker
     /// <summary>
     /// Recursively traverses a GraphQL response object or list and applies data masking
     /// to sensitive fields (e.g. Email, IBAN, SSN, salary) for every principal (no role is exempt),
-    /// consulting the catalog classification (tenant-scoped) without blocking.
+    /// consulting the catalog classification without blocking.
     /// <paramref name="aliasToFieldMap"/> maps the response path of an aliased field (chain of response keys joined
     /// with '.', list indices omitted, e.g. <c>customer.contact</c>) to the real field name.
     /// </summary>

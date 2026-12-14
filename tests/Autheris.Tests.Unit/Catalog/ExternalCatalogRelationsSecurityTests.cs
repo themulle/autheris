@@ -29,16 +29,15 @@ public sealed class ExternalCatalogRelationsSecurityTests
     private const string Key = ExternalCatalogRelationsTests.Key;
 
     private static ClaimsPrincipal Person(string sid = Sid) =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", sid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(sid, scopes: ExternalApiPermissions.CatalogRead);
 
     private static TableMetadata Add(
         ExternalCatalogTestHarness harness,
         string name,
-        string tenant = "tenant-a",
         bool hidden = false,
         params (string Name, bool Sensitive, bool Hidden)[] columns) =>
         harness.AddTable(
-            "pg", name, ownerTenantId: tenant, hidden: hidden,
+            "pg", name, hidden: hidden,
             columns: columns.Length > 0
                 ? columns
                 : [("id", false, false), ("customer_id", false, false), ("tenant_id", false, false)]);
@@ -46,19 +45,17 @@ public sealed class ExternalCatalogRelationsSecurityTests
     private static void Link(ExternalCatalogTestHarness harness, TableMetadata parent, TableMetadata child, string pk = "id", string fk = "customer_id") =>
         harness.Relations.Add(Relation(parent, child, [pk], [fk]));
 
-    /// <summary>orders -> customers (visible), vault (hidden), ledger (other tenant); items and shadow (hidden) reference orders.</summary>
+    /// <summary>orders -> customers (visible), vault (hidden); items and shadow (hidden) reference orders.</summary>
     private static (TableMetadata Orders, TableMetadata Customers, TableMetadata Vault) Seed(ExternalCatalogTestHarness harness)
     {
         var customers = Add(harness, "customers");
         var vault = Add(harness, "vault", hidden: true);
         harness.Owners.AssignOwner(vault.Identifier, OwnerSid, "Owner");
-        var ledger = Add(harness, "ledger", tenant: "tenant-b");
         var orders = Add(harness, "orders");
         var items = Add(harness, "items");
         var shadow = Add(harness, "shadow", hidden: true);
         Link(harness, customers, orders);
         Link(harness, vault, orders, fk: "tenant_id");
-        Link(harness, ledger, orders, fk: "id");
         Link(harness, orders, items, pk: "id", fk: "customer_id");
         Link(harness, orders, shadow, pk: "id", fk: "customer_id");
         return (orders, customers, vault);
@@ -87,14 +84,14 @@ public sealed class ExternalCatalogRelationsSecurityTests
     }
 
     [Fact]
-    public async Task Relations_HiddenOrForeignTenantOrContainerInvisibleId_MatchesObjectDetail404()
+    public async Task Relations_HiddenOrInactiveId_MatchesObjectDetail404()
     {
         await using var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: true);
         Seed(harness);
         var retired = Add(harness, "retired");
         harness.Tables.Tables[harness.Tables.Tables.IndexOf(retired)] = retired with { Table = retired.Table with { IsActive = false } };
 
-        foreach (var name in new[] { "vault", "ledger", "retired", "shadow" })
+        foreach (var name in new[] { "vault", "retired", "shadow" })
         {
             var id = harness.Tables.Tables.Single(t => t.Identifier.TableName == name).Identifier.ToString();
             var detail = await harness.GetObjectByIdAsync(Person(), id);
@@ -120,7 +117,6 @@ public sealed class ExternalCatalogRelationsSecurityTests
         relations.GetProperty("outgoingCount").GetInt32().ShouldBe(1);
         relations.GetProperty("incomingCount").GetInt32().ShouldBe(1);
         relations.ToString().ShouldNotContain("vault");
-        relations.ToString().ShouldNotContain("ledger");
         relations.ToString().ShouldNotContain("shadow");
     }
 
@@ -219,10 +215,10 @@ public sealed class ExternalCatalogRelationsSecurityTests
         harness.Owners.AssignOwner(vault.Identifier, OwnerSid, "Owner");
         Link(harness, vault, subject, pk: "secret_key", fk: "customer_id");
 
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-admin", enabled: true);
-        var regular = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "regular-app", ExternalApiPermissions.CatalogRead);
+        harness.RegisterExternalSystem("catalog-sync-admin", enabled: true);
+        var regular = ExternalCatalogTestHarness.BuildAppPrincipal("regular-app", ExternalApiPermissions.CatalogRead);
         var admin = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a", "catalog-sync-admin", ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
+"catalog-sync-admin", ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
         var id = subject.Identifier.ToString();
 
         var person = (await harness.ListRelationsAsync(Person(), id)).ReadJson();
@@ -271,10 +267,10 @@ public sealed class ExternalCatalogRelationsSecurityTests
     {
         await using var harness = ExternalCatalogTestHarness.Create(catalogSnapshot: true);
         var (orders, _, _) = Seed(harness);
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-admin", enabled: true);
-        var regular = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "regular-app", ExternalApiPermissions.CatalogRead);
+        harness.RegisterExternalSystem("catalog-sync-admin", enabled: true);
+        var regular = ExternalCatalogTestHarness.BuildAppPrincipal("regular-app", ExternalApiPermissions.CatalogRead);
         var admin = ExternalCatalogTestHarness.BuildAppPrincipal(
-            "tenant-a", "catalog-sync-admin", ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
+"catalog-sync-admin", ExternalApiPermissions.CatalogRead, ExternalApiPermissions.CatalogReadAdmin);
 
         var regularPage = await harness.ListRelationsAsync(regular, orders.Identifier.ToString());
         var regularDetail = await harness.GetObjectByIdAsync(regular, orders.Identifier.ToString());
@@ -437,7 +433,7 @@ public sealed class ExternalCatalogRelationsSecurityTests
         var sortKey = new RelationSortKey(1, worstDisplay, table, relation);
         var user = Person();
         var binding = ExternalCatalogRelationCursor.ComputeBinding(
-            new TableIdentifier(new string('d', 120), new string('s', 120), new string('t', 120)), "incoming", new string('q', ExternalCatalogReader.MaxSearchTextLength), "target", new TenantId("tenant-a"), user);
+            new TableIdentifier(new string('d', 120), new string('s', 120), new string('t', 120)), "incoming", new string('q', ExternalCatalogReader.MaxSearchTextLength), "target", user);
 
         var cursor = ExternalCatalogCursor.Encode(ExternalCatalogRelationCursor.EncodeKey(sortKey), totalCount: null, binding, key);
 

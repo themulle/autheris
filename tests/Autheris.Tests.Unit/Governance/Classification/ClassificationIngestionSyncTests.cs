@@ -83,7 +83,7 @@ public sealed class ClassificationIngestionSyncTests
         var secretColId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
         SeedExistingTable(metaRepo, "crm", "analytics", "customers", emailColId, secretColId);
-        var classRepo = new TestInMemoryClassificationStore("tenant-a");
+        var classRepo = new TestInMemoryClassificationStore();
         var time = new AdjustableClassificationTimeProvider(FixedNow);
 
         await classRepo.AssignColumnClassificationAsync(new ColumnClassification
@@ -160,7 +160,7 @@ public sealed class ClassificationIngestionSyncTests
         var secretColId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
         SeedExistingTable(metaRepo, "crm", "analytics", "customers", emailColId, secretColId);
-        var classRepo = new TestInMemoryClassificationStore("tenant-a");
+        var classRepo = new TestInMemoryClassificationStore();
         var time = new AdjustableClassificationTimeProvider(FixedNow);
 
         var nonIngestionSeeded = new (Guid Column, string Code, string Source)[]
@@ -243,7 +243,7 @@ public sealed class ClassificationIngestionSyncTests
         var secretColId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
         SeedExistingTable(metaRepo, "crm", "analytics", "customers", emailColId, secretColId);
-        var classRepo = new TestInMemoryClassificationStore("tenant-a");
+        var classRepo = new TestInMemoryClassificationStore();
         var time = new AdjustableClassificationTimeProvider(FixedNow);
 
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
@@ -399,7 +399,7 @@ public sealed class ClassificationIngestionSyncTests
         var secretColId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
         SeedExistingTable(metaRepo, "crm", "public", "leads", emailColId, secretColId);
-        var classRepo = new TestInMemoryClassificationStore("tenant-a");
+        var classRepo = new TestInMemoryClassificationStore();
         var time = new AdjustableClassificationTimeProvider(FixedNow);
 
         var dbtOptions = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
@@ -455,7 +455,6 @@ public sealed class ClassificationIngestionSyncTests
 
         var omOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" },
             OpenMetadata = new OpenMetadataOptions { Enabled = true, ServiceDatabaseToDomainMap = new() { ["crm.crm"] = "crm" } }
         });
         var omSvc = new OpenMetadataSyncService(
@@ -482,7 +481,7 @@ public sealed class ClassificationIngestionSyncTests
         var tokenColId = Guid.NewGuid();
         var metaRepo = new CountingBatchTableMetadataRepository();
         SeedExistingTable(metaRepo, "crm", "analytics", "customers", emailColId, tokenColId);
-        var classRepo = new TestInMemoryClassificationStore("tenant-a");
+        var classRepo = new TestInMemoryClassificationStore();
         foreach (var (column, code, source) in seeds)
         {
             await classRepo.AssignColumnClassificationAsync(new ColumnClassification
@@ -569,7 +568,7 @@ public sealed class ClassificationIngestionSyncTests
     public async Task Ingestion_CannotLowerSecret()
     {
         var f = ColumnClassificationFixture.Create(columnOverride: ProtectionClass.Secret);
-        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", ColumnClassificationFixture.TenantA);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync");
 
         var result = await f.Service.ApplyAsync(
             caller,
@@ -589,7 +588,7 @@ public sealed class ClassificationIngestionSyncTests
     [InlineData("user:dbt-sync")]
     [InlineData("system:")]
     public void Ingestion_ActorWithoutSystemPrefix_Throws(string? actor) =>
-        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion(actor!, ColumnClassificationFixture.TenantA));
+        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion(actor!));
 
     private sealed class FakeDbtProposalRepository : IDbtProposalRepository
     {

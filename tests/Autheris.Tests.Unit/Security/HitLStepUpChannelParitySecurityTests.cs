@@ -70,7 +70,7 @@ public sealed class HitLStepUpChannelParitySecurityTests
         var sid = principal.GetUserSid()!.Value.Value;
         var scope = principal.FindFirst("scope")!.Value;
         var now = DateTimeOffset.UtcNow;
-        return new McpSessionContext("sess-" + sid, sid, "default", now, now, UserSid: sid, Roles: ["reader"],
+        return new McpSessionContext("sess-" + sid, sid, now, now, UserSid: sid, Roles: ["reader"],
             AdditionalClaims: new Dictionary<string, string> { ["scp"] = scope });
     }
 

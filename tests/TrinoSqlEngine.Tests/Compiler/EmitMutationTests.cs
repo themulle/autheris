@@ -152,7 +152,6 @@ public class EmitMutationTests
     [InlineData(GovernedSqlErrorCodes.EndpointDisabled, "The SQL endpoint is disabled by configuration.")]
     [InlineData(GovernedSqlErrorCodes.PolicyDenied, "Access to a referenced table or column is denied.")]
     [InlineData(GovernedSqlErrorCodes.PolicyViolation, "The SQL statement was rejected by the gateway security policy.")]
-    [InlineData(GovernedSqlErrorCodes.TenantIdCollision, "Access denied.")]
     [InlineData(GovernedSqlErrorCodes.AffectedRowsLimit, "The statement would change more rows than permitted.")]
     [InlineData(GovernedSqlErrorCodes.CompilerInvariant, "The statement could not be processed.")]
     [InlineData(GovernedSqlErrorCodes.Timeout, "The SQL statement exceeded the execution time limit. Narrow the query (filter, fewer columns, LIMIT) or contact support with the trace id.")]
@@ -188,7 +187,6 @@ public class EmitMutationTests
         Assert.Equal("SQL_ENDPOINT_DISABLED", GovernedSqlErrorCodes.EndpointDisabled);
         Assert.Equal("SQL_POLICY_DENIED", GovernedSqlErrorCodes.PolicyDenied);
         Assert.Equal("SQL_POLICY_VIOLATION", GovernedSqlErrorCodes.PolicyViolation);
-        Assert.Equal("TENANT_ID_COLLISION", GovernedSqlErrorCodes.TenantIdCollision);
         Assert.Equal("DML_AFFECTED_ROWS_LIMIT", GovernedSqlErrorCodes.AffectedRowsLimit);
         Assert.Equal("SQL_COMPILER_INVARIANT", GovernedSqlErrorCodes.CompilerInvariant);
         Assert.Equal("SQL_TIMEOUT", GovernedSqlErrorCodes.Timeout);
@@ -220,10 +218,10 @@ public class EmitMutationTests
     {
         byte[] key = Encoding.UTF8.GetBytes("audit-key");
         var compiled = new CompiledSql("SELECT 1", ImmutableArray.Create(
-                new BoundParameter("$1", "$1", 0, "secret", SqlParameterType.String, ParameterOrigin.Tenant),
+                new BoundParameter("$1", "$1", 0, "secret", SqlParameterType.String, ParameterOrigin.Policy),
                 new BoundParameter("$2", "$2", 1, 5, SqlParameterType.Int32, ParameterOrigin.QueryLiteral)),
             TargetSqlDialect.PostgreSql, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "ast-compiler/1.0");
-        string expected = Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes("ast-compiler/1.0|PostgreSql|SELECT 1|0:String:Tenant;1:Int32:QueryLiteral;")));
+        string expected = Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes("ast-compiler/1.0|PostgreSql|SELECT 1|0:String:Policy;1:Int32:QueryLiteral;")));
         Assert.Equal(expected, CompiledSqlDigest.Compute(key, compiled));
 
         var changed = compiled with { Parameters = ImmutableArray.Create(compiled.Parameters[0]) };
@@ -244,8 +242,7 @@ public class EmitMutationTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo"),
-                Tenant = new TenantBinding("__t", "acme", SqlParameterType.String)
+                Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo")
             },
             AllowedFunctions = new HashSet<string>(functions)
         };
@@ -260,8 +257,8 @@ public class EmitMutationTests
     [Fact]
     public void BoundParameterToString_NeverContainsTheValue()
     {
-        var p = new BoundParameter("?1", "?1", 0, "top-secret", SqlParameterType.String, ParameterOrigin.Tenant, "t", "varchar(5)");
-        Assert.Equal("BoundParameter { Marker = ?1, Type = String, Origin = Tenant }", p.ToString());
+        var p = new BoundParameter("?1", "?1", 0, "top-secret", SqlParameterType.String, ParameterOrigin.Policy, "t", "varchar(5)");
+        Assert.Equal("BoundParameter { Marker = ?1, Type = String, Origin = Policy }", p.ToString());
     }
 
     [Fact]
@@ -334,8 +331,7 @@ public class EmitMutationTests
             {
                 RowFilters = new DictPolicyProvider(),
                 Masks = new DictMaskProvider(),
-                Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo"),
-                Tenant = new TenantBinding("__t", "acme", SqlParameterType.String)
+                Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo")
             }
         };
         string key = CompileCacheKey.Material(request, "SELECT 1", caps);

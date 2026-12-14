@@ -10,7 +10,6 @@ using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Governance.Ownership;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -19,7 +18,6 @@ public sealed partial class ExternalCatalogReader
 {
     private async Task<ExternalCatalogResult<ExternalCatalogPageDto>> ListAppObjectsKeysetAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         ExternalCatalogListQuery query,
         DiscoveryObjectKind? kindFilter,
         string? afterKey,
@@ -29,13 +27,13 @@ public sealed partial class ExternalCatalogReader
         CancellationToken ct)
     {
         var allTables = await LoadActiveTablesAsync(ct).ConfigureAwait(false);
-        var visibility = await ResolveCallerVisibilityAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
-        var (inScope, protectionsByTable) = await FilterAppScopeAndContainersAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
+        var visibility = await ResolveCallerVisibilityAsync(user, allTables, ct).ConfigureAwait(false);
+        var (inScope, protectionsByTable) = await FilterAppScopeAndContainersAsync(user, allTables, ct).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, CatalogObjectVersionRow>? versions = null;
         if (query.SinceSeq.HasValue)
         {
-            versions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
+            versions = await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins = null;
@@ -45,9 +43,9 @@ public sealed partial class ExternalCatalogReader
         if ((!string.IsNullOrWhiteSpace(query.Domain) || !string.IsNullOrWhiteSpace(query.Schema)) && inScope.Count > 0)
         {
             productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(inScope, tenantId, _procedureRegistry, _productRepository, appOriginVisibility, ct)
+                .ResolveBatchAsync(inScope, _procedureRegistry, _productRepository, appOriginVisibility, ct)
                 .ConfigureAwait(false);
-            semanticOrigins = await ResolveBatchOriginsAsync(inScope, tenantId, appOriginVisibility, ct).ConfigureAwait(false);
+            semanticOrigins = await ResolveBatchOriginsAsync(inScope, appOriginVisibility, ct).ConfigureAwait(false);
         }
 
         var candidates = FilterAppCandidates(inScope, visibility, query, kindFilter, versions, protectionsByTable, productOrigins, semanticOrigins);
@@ -69,8 +67,8 @@ public sealed partial class ExternalCatalogReader
             pageTables = candidates.GetRange(startIndex, takeCount);
             if (pageTables.Count > 0)
             {
-                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(
-                    pageTables, tenantId, ct).ConfigureAwait(false);
+                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataAsync(
+                    pageTables, ct).ConfigureAwait(false);
                 foreach (var kv in fetched)
                 {
                     ownersByTable[kv.Key] = kv.Value;
@@ -95,8 +93,8 @@ public sealed partial class ExternalCatalogReader
 
                 var chunkLen = Math.Min(windowSize, candidates.Count - offset);
                 var window = candidates.GetRange(offset, chunkLen);
-                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataInTenantAsync(
-                    window, tenantId, ct).ConfigureAwait(false);
+                var fetched = await _ownershipRepository.GetDataOwnersForTableMetadataAsync(
+                    window, ct).ConfigureAwait(false);
 
                 for (var i = 0; i < window.Count; i++)
                 {
@@ -139,9 +137,9 @@ public sealed partial class ExternalCatalogReader
         if (pageTables.Count > 0)
         {
             productOrigins ??= await ProductOriginResolver
-                .ResolveBatchAsync(pageTables, tenantId, _procedureRegistry, _productRepository, appOriginVisibility, ct)
+                .ResolveBatchAsync(pageTables, _procedureRegistry, _productRepository, appOriginVisibility, ct)
                 .ConfigureAwait(false);
-            versions ??= await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
+            versions ??= await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
             var artifactsByTable = _artifactStore is null
                 ? null
                 : await _artifactStore.GetAllForTablesAsync(pageTables.Select(static t => t.Table.Id).ToList(), ct).ConfigureAwait(false);
@@ -149,12 +147,11 @@ public sealed partial class ExternalCatalogReader
             {
                 var owners = ownersByTable.TryGetValue(table.Identifier, out var list) ? list : Array.Empty<ContainerOwnerEntry>();
                 var artifacts = artifactsByTable is not null && artifactsByTable.TryGetValue(table.Table.Id, out var tableArtifacts)
-                    ? DiscoveryTenantScope.SelectPrimaryArtifact(tableArtifacts)
+                    ? DiscoveryScope.SelectPrimaryArtifact(tableArtifacts)
                     : null;
                 versions.TryGetValue(table.Identifier.ToString(), out var ver);
                 productOrigins.TryGetValue(table.Identifier, out var resolvedOrigin);
                 dtos.Add(MapAppObject(
-                    tenantId,
                     table,
                     owners,
                     artifacts,
@@ -164,7 +161,7 @@ public sealed partial class ExternalCatalogReader
                     resolvedOrigin));
             }
 
-            await AttachAppOriginsAndCompactSemanticsAsync(dtos, pageTables, tenantId, appOriginVisibility, ct, semanticOrigins).ConfigureAwait(false);
+            await AttachAppOriginsAndCompactSemanticsAsync(dtos, pageTables, appOriginVisibility, ct, semanticOrigins).ConfigureAwait(false);
         }
 
         var nextCursor = hasMore && pageTables.Count > 0
@@ -175,7 +172,6 @@ public sealed partial class ExternalCatalogReader
 
     private async Task<ExternalCatalogResult<ExternalCatalogPageDto>> ListUserObjectsKeysetAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         ExternalCatalogListQuery query,
         DiscoveryObjectKind? kindFilter,
         DiscoveryAccessState? accessFilter,
@@ -192,7 +188,7 @@ public sealed partial class ExternalCatalogReader
         Func<TableMetadata, bool>? metadataPredicate = null;
         if (query.SinceSeq is { } minSeq)
         {
-            versions = await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
+            versions = await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
             metadataPredicate = t => (versions.TryGetValue(t.Identifier.ToString(), out var v) ? v.Seq : 0L) > minSeq;
         }
 
@@ -224,7 +220,7 @@ public sealed partial class ExternalCatalogReader
             };
         }
 
-        var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
+        var caller = new CatalogCaller(user, CatalogChannel.Rest);
         var keysetQuery = new DiscoveryKeysetQuery(
             First: pageSize,
             AfterKey: afterKey,
@@ -257,11 +253,10 @@ public sealed partial class ExternalCatalogReader
         var pageTables = new List<TableMetadata>(keysetPage.Items.Count);
         if (keysetPage.Items.Count > 0)
         {
-            versions ??= await _changeStore.GetObjectVersionsAsync(tenantId, ct).ConfigureAwait(false);
+            versions ??= await _changeStore.GetObjectVersionsAsync(ct).ConfigureAwait(false);
             var pageTablesList = keysetPage.Items.Select(static i => i.Table).ToList();
             var pageVisibility = await ResolveUserPageVisibilityAsync(
                 user,
-                tenantId,
                 pageTablesList,
                 ct).ConfigureAwait(false);
             var missingProtections = _protectionProvider is null
@@ -269,8 +264,8 @@ public sealed partial class ExternalCatalogReader
                 : keysetPage.Items.Where(static i => i.Protection is null).Select(static i => i.Table).ToList();
             var batchProtections = _protectionProvider is null || missingProtections is not { Count: > 0 }
                 ? null
-                : await _protectionProvider.ResolveManyAsync(tenantId, missingProtections, ct).ConfigureAwait(false);
-            var originsByTable = await ResolveBatchOriginsAsync(pageTablesList, tenantId, CreateUserOriginVisibility(user, tenantId), ct).ConfigureAwait(false);
+                : await _protectionProvider.ResolveManyAsync(missingProtections, ct).ConfigureAwait(false);
+            var originsByTable = await ResolveBatchOriginsAsync(pageTablesList, CreateUserOriginVisibility(user), ct).ConfigureAwait(false);
 
             foreach (var item in keysetPage.Items)
             {
@@ -280,12 +275,12 @@ public sealed partial class ExternalCatalogReader
                     ? null
                     : batchProtections is not null && batchProtections.TryGetValue(item.Table.Identifier, out var batchProtection)
                         ? batchProtection
-                        : await _protectionProvider.GetAsync(tenantId, item.Table.Identifier, ct).ConfigureAwait(false));
+                        : await _protectionProvider.GetAsync(item.Table.Identifier, ct).ConfigureAwait(false));
                 var origin = originsByTable.TryGetValue(item.Table.Identifier, out var origList) ? ToOriginDto(origList) : null;
                 dtos.Add(MapUserObject(item.Object, item.Table, ver?.Seq, CanViewHiddenColumns(item.Table, pageVisibility), protection, compactSemantic: true, origin: origin));
             }
 
-            await AttachRowScopeDescriptionsAsync(dtos, pageTables, user, tenantId, ct).ConfigureAwait(false);
+            await AttachRowScopeDescriptionsAsync(dtos, pageTables, user, ct).ConfigureAwait(false);
         }
 
         var totalCount = keysetPage.TotalCount ?? cursorCount ?? dtos.Count;
@@ -297,17 +292,15 @@ public sealed partial class ExternalCatalogReader
 
     private async Task<CallerVisibility> ResolveUserPageVisibilityAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> pageTables,
         CancellationToken ct)
     {
         var userVisibility = await _visibilityEvaluator.EvaluateUserHiddenVisibilityAsync(
-            user, tenantId, pageTables, includeHiddenColumns: true, _ownershipRepository, ct).ConfigureAwait(false);
+            user, pageTables, includeHiddenColumns: true, _ownershipRepository, ct).ConfigureAwait(false);
         return new CallerVisibility(false, userVisibility.AllHiddenAllowed, userVisibility.OwnedHiddenTables);
     }
 
     private async Task<Dictionary<TableIdentifier, EffectiveProtection>> ResolveProtectionsAsync(
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> tables,
         CancellationToken ct)
     {
@@ -317,12 +310,12 @@ public sealed partial class ExternalCatalogReader
             return result;
         }
 
-        var batchProtections = await _protectionProvider.ResolveManyAsync(tenantId, tables, ct).ConfigureAwait(false);
+        var batchProtections = await _protectionProvider.ResolveManyAsync(tables, ct).ConfigureAwait(false);
         foreach (var table in tables)
         {
             result[table.Identifier] = batchProtections.TryGetValue(table.Identifier, out var batchProtection)
                 ? batchProtection
-                : await _protectionProvider.GetAsync(tenantId, table.Identifier, ct).ConfigureAwait(false);
+                : await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
         }
 
         return result;

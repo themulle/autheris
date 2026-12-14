@@ -11,12 +11,12 @@ public partial class GovernanceRepository
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT tenant_id, profile_id, subject, subject_type, deactivated_reason FROM ACCESS_PROFILE_ASSIGNMENTS WHERE deactivated_reason IS NOT NULL ORDER BY tenant_id, profile_id, subject";
+        cmd.CommandText = "SELECT profile_id, subject, subject_type, deactivated_reason FROM ACCESS_PROFILE_ASSIGNMENTS WHERE deactivated_reason IS NOT NULL ORDER BY profile_id, subject";
         var rows = new List<DeactivatedProfileAssignment>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            rows.Add(new DeactivatedProfileAssignment(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
+            rows.Add(new DeactivatedProfileAssignment(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
         }
 
         return rows;
@@ -26,12 +26,12 @@ public partial class GovernanceRepository
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, tenant_id, table_id, revoke_reason FROM CONSENTS WHERE is_revoked = 1 AND revoke_reason = 'OD38_ROW_FILTER_NOT_CONVERTIBLE' ORDER BY tenant_id, id";
+        cmd.CommandText = "SELECT id, table_id, revoke_reason FROM CONSENTS WHERE is_revoked = 1 AND revoke_reason = 'OD38_ROW_FILTER_NOT_CONVERTIBLE' ORDER BY id";
         var rows = new List<RevokedRowFilterConsent>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            rows.Add(new RevokedRowFilterConsent(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+            rows.Add(new RevokedRowFilterConsent(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
         }
 
         return rows;

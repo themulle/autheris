@@ -192,17 +192,14 @@ public sealed class CacheSecurityTests
             StructureVersion: 1,
             ContentVersion: 1,
             PolicyEpoch: 1,
-            TenantId: "tenant-a",
             Groups: "g1,g2",
             Roles: "Analyst",
             Scopes: "read:data");
 
-        var keyDifferentTenant = keyBase with { TenantId = "tenant-b" };
         var keyDifferentGroups = keyBase with { Groups = "g1,g3" };
         var keyDifferentRoles = keyBase with { Roles = "Admin" };
         var keyDifferentScopes = keyBase with { Scopes = "write:data" };
 
-        keyBase.ShouldNotBe(keyDifferentTenant);
         keyBase.ShouldNotBe(keyDifferentGroups);
         keyBase.ShouldNotBe(keyDifferentRoles);
         keyBase.ShouldNotBe(keyDifferentScopes);
@@ -216,8 +213,9 @@ public sealed class CacheSecurityTests
         cache.TryGet(keyBase, out var retrieved).ShouldBeTrue();
         retrieved.ShouldNotBeNull();
 
-        cache.TryGet(keyDifferentTenant, out _).ShouldBeFalse();
+        cache.TryGet(keyDifferentGroups, out _).ShouldBeFalse();
         cache.TryGet(keyDifferentRoles, out _).ShouldBeFalse();
+        cache.TryGet(keyDifferentScopes, out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -236,7 +234,6 @@ public sealed class CacheSecurityTests
         var key = CatalogVisibilityCacheKey.From(principal, "domain1", 1, 1, 1);
 
         key.SubjectSid.ShouldBe("S-1-5-21-42");
-        key.TenantId.ShouldBe("tenant-alpha");
         key.Groups!.ShouldContain("S-1-5-32-544");
         key.Roles!.ShouldContain("CatalogViewer");
         key.Scopes!.ShouldContain("catalog.read");

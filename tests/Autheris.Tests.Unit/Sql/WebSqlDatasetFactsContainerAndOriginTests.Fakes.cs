@@ -45,7 +45,6 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         Id = Guid.NewGuid(),
         TableId = tableId,
         TableIdentifier = meta.Identifier,
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = CallerSid,
@@ -57,35 +56,35 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
     private sealed class InMemoryDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _assignments = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _assignments = [];
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(GovernanceDomainWriteStatus.Created, stored));
         }
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
-            foreach (var id in tableIds) _assignments[(tenant, id)] = domainId;
+            foreach (var id in tableIds) _assignments[id] = domainId;
             return Task.CompletedTask;
         }
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_assignments.TryGetValue((tenant, tableId), out var domainId) && _domains.TryGetValue((tenant, domainId), out var domain))
+            if (_assignments.TryGetValue(tableId, out var domainId) && _domains.TryGetValue(domainId, out var domain))
             {
                 return Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domain.Id), domain.OwnerGroupSid, domain.DefaultClass, domain.Visibility, !domain.IsSystemUnassigned));
             }
@@ -135,7 +134,7 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
         public string EnforcementMode => SemanticEnforcementMode.AutherisGateway;
         public int Priority => 100;
         public bool CanHandle(SemanticQueryPlan plan) => true;
-        public Task<SemanticBackendResult> ExecuteAsync(ClaimsPrincipal principal, TenantId tenantId, SemanticQueryPlan plan, CancellationToken ct = default)
+        public Task<SemanticBackendResult> ExecuteAsync(ClaimsPrincipal principal, SemanticQueryPlan plan, CancellationToken ct = default)
         {
             CallCount++;
             return Task.FromResult(new SemanticBackendResult(groups, null, new AggregationMetadata(5, SmallGroupStrategy.Suppress, false, 0, 0, false, false, MinGroupSizeSource.Default), BackendName, EnforcementMode));
@@ -149,9 +148,9 @@ public sealed partial class WebSqlDatasetFactsContainerAndOriginTests
 
     private sealed class UnusedSqlExecutionService : IGovernedSqlExecutionService
     {
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class UnusedDataQueryService : IGovernedDataQueryService

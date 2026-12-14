@@ -21,8 +21,6 @@ public sealed partial class SemanticMetricQueryService
     /// contacted, no success audit is written (nothing was read) and the result carries no groups.
     /// </summary>
     private async Task<MetricQueryResult> BuildPlanOnlyResultAsync(
-        TenantId tenantId,
-        TenantId catalogTenant,
         MetricQueryRequest request,
         IReadOnlyDictionary<string, DbtMetric> resolvedMetrics,
         string catalogVersion,
@@ -49,7 +47,7 @@ public sealed partial class SemanticMetricQueryService
             }
 
             var minGroup = await SemanticGroupSizePolicy
-                .ResolveAsync(plan, tenantId, _analyticsOptions, _protectionProvider, _logger, ct)
+                .ResolveAsync(plan, _analyticsOptions, _protectionProvider, _logger, ct)
                 .ConfigureAwait(false);
             SemanticGroupSizePolicy.EnforceNegatedFilterGuard(plan, minGroup.Value, _analyticsOptions.Privacy.RestrictNegatedFilters);
             if (strictest is null || minGroup.Value > strictest.Value.Value)
@@ -79,10 +77,9 @@ public sealed partial class SemanticMetricQueryService
             ?? "1.0";
 
         var aggregateSelections = BuildValueKindSelections(evalPlan.AllRequiredMeasures, resolvedMetrics.Values, resolvedTables);
-        var factsTenant = string.IsNullOrWhiteSpace(tenantId.Value) ? catalogTenant : tenantId;
         var datasetFacts = allInvolvedModels
             .Select(model => DatasetAccessFacts.From(
-                SemanticVirtualTables.IdentifierFor(factsTenant, model.Name),
+                SemanticVirtualTables.IdentifierFor(model.Name),
                 [],
                 tableDecisions[model.Name]))
             .ToList();

@@ -315,7 +315,6 @@ public sealed record TableMetadata
     public Autheris.Domain.Options.EnforcementMode EnforcementMode => Table.EnforcementMode;
     public bool IsDelegatedSource => Table.IsDelegatedSource;
     public TableIdentifier Identifier { get; init; }
-    public string? OwnerTenantId { get; init; }
     public IReadOnlyList<TableColumn> Columns { get; init; } = Array.Empty<TableColumn>();
     public IReadOnlyDictionary<string, MaskingRule> ColumnMaskingRules { get; init; } = new Dictionary<string, MaskingRule>();
 
@@ -458,57 +457,6 @@ public sealed record TableMetadata
 
     public bool HasColumn(string columnName) =>
         Columns.Any(c => string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase));
-
-    private readonly string? _tenantColumnName;
-
-    /// <summary>
-    /// Review E-5: the column that carries the tenant, whatever the source system calls it (<c>tenant_id</c>, <c>TenantId</c>,
-    /// <c>tenantId</c>, <c>TENANT-ID</c>). An exact <c>tenant_id</c> wins. Null when the table has no tenant column.
-    /// </summary>
-    public string? TenantColumnName
-    {
-        get
-        {
-            if (!string.IsNullOrWhiteSpace(_tenantColumnName))
-            {
-                return _tenantColumnName;
-            }
-
-            var exact = Columns.FirstOrDefault(c => string.Equals(c.ColumnName, "tenant_id", StringComparison.OrdinalIgnoreCase));
-            if (exact != null)
-            {
-                return exact.ColumnName;
-            }
-
-            return Columns.FirstOrDefault(c =>
-                string.Equals(c.ColumnName.Replace("_", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal), "tenantid", StringComparison.OrdinalIgnoreCase))?.ColumnName;
-        }
-        init => _tenantColumnName = value;
-    }
-
-    /// <summary>
-    /// Review E-5: fail-closed guard for deployments that require every table to be tenant scoped. Returns normally when a tenant
-    /// column exists, when the requirement is off or when the table is exempt; throws otherwise.
-    /// </summary>
-    public static string? RequireTenantColumnOrThrow(TableMetadata metadata, bool required, IEnumerable<string>? exemptTables)
-    {
-        var column = metadata.TenantColumnName;
-        if (column != null || !required)
-        {
-            return column;
-        }
-
-        var full = $"{metadata.Identifier.Schema}.{metadata.Identifier.TableName}";
-        if (exemptTables != null && exemptTables.Any(e =>
-                string.Equals(e, full, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(e, metadata.Identifier.TableName, StringComparison.OrdinalIgnoreCase)))
-        {
-            return null;
-        }
-
-        throw new System.Security.SecurityException(
-            $"Table '{full}' has no tenant column and is not listed in DataSources:TenantColumnExemptTables; access is refused (fail-closed).");
-    }
 
     public TableColumn? GetColumn(string columnName)
     {

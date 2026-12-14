@@ -33,9 +33,6 @@ public static class LegacySwitchGuard
             ["WebSql:warn_allow_dml"] = "WebSql:AllowDml",
             ["Insecure:warn_allow_websql_dml"] = "WebSql:AllowDml",
             ["Profile"] = "Dev:Preset",
-            // DT-SC-13: the tenancy mode switch and the forward-auth default tenant are replaced by the one default tenant.
-            ["Tenancy:Mode"] = "Tenancy:DefaultTenantId",
-            ["Authentication:ForwardAuth:DefaultTenantId"] = "Tenancy:DefaultTenantId",
             // The WebSQL-only allowlist became the channel-neutral one that every channel enforces identically.
             ["WebSql:AllowedDataSources"] = "DataSources:Allowlist"
         };
@@ -44,6 +41,8 @@ public static class LegacySwitchGuard
     public static IReadOnlyDictionary<string, string> Removed { get; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["Tenancy:Mode"] = "was removed; Autheris has a single governance domain. Delete the key.",
+            ["Authentication:ForwardAuth:DefaultTenantId"] = "was removed; Autheris has a single governance domain. Delete the key.",
             ["Insecure:warn_fallback_default_tenant_for_webhooks"] = "was removed together with the behaviour it enabled (unbound webhooks are always rejected); delete the key.",
             ["Caching:Redis:FailClosedOnRevocationLookupError"] = "was removed together with the behaviour it enabled (a failed token revocation lookup always rejects the token); delete the key.",
             ["OpenSchema"] = "OpenSchema was removed (OD-19). Authenticated users discover the catalog by default; anonymous catalog access is not supported. Remove the key.",

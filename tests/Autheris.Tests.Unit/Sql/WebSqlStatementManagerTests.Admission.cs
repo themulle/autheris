@@ -31,7 +31,7 @@ public sealed partial class WebSqlStatementManagerTests
             retentionPeriod: TimeSpan.FromMinutes(1));
 
         var status = await manager.SubmitOrWaitAsync(
-            new GovernedSqlQueryRequest("SHOW CATALOGS", Transport: SqlTransports.Trino), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+            new GovernedSqlQueryRequest("SHOW CATALOGS", Transport: SqlTransports.Trino), TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FAILED");
         quota.Admitted.ShouldBe(1);
@@ -47,7 +47,7 @@ public sealed partial class WebSqlStatementManagerTests
             NullLogger<WebSqlStatementManager>.Instance,
             retentionPeriod: TimeSpan.FromMinutes(1));
 
-        var status = await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        var status = await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FINISHED");
         quota.Settled.ShouldBe(1);
@@ -66,7 +66,7 @@ public sealed partial class WebSqlStatementManagerTests
             retentionPeriod: TimeSpan.FromMinutes(1));
 
         await Should.ThrowAsync<ObjectDisposedException>(() =>
-            manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(1)));
+            manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), TestUser, TestOwner, TimeSpan.FromSeconds(1)));
 
         quota.Admitted.ShouldBe(1);
         quota.Settled.ShouldBe(1);
@@ -84,7 +84,7 @@ public sealed partial class WebSqlStatementManagerTests
             NullLogger<WebSqlStatementManager>.Instance,
             retentionPeriod: TimeSpan.FromMinutes(1));
 
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1553"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1553"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         quota.LastEstimatedCost.ShouldBeGreaterThan(1);
         // the governed pipeline that runs next finds the analysis of the same text under the same token options
@@ -106,7 +106,7 @@ public sealed partial class WebSqlStatementManagerTests
         // a JDBC metadata filter: the backslash escape is rejected by the client analysis, the Trino metadata emulation accepts it
         var status = await manager.SubmitOrWaitAsync(
             new GovernedSqlQueryRequest("SELECT table_name FROM system.jdbc.tables WHERE table_name LIKE 'o%' ESCAPE '\\'"),
-            TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+            TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FINISHED");
         quota.LastEstimatedCost.ShouldBe(1);
@@ -126,7 +126,7 @@ public sealed partial class WebSqlStatementManagerTests
             NullLogger<WebSqlStatementManager>.Instance,
             retentionPeriod: TimeSpan.FromMinutes(1)))
         {
-            await literalManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "1"), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+            await literalManager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "1"), TestUser, TestOwner, TimeSpan.FromSeconds(2));
         }
 
         var quota = new CountingQueryCostQuota();
@@ -137,7 +137,7 @@ public sealed partial class WebSqlStatementManagerTests
             retentionPeriod: TimeSpan.FromMinutes(1));
 
         var parameters = new Dictionary<string, object?> { ["p"] = 1 };
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "@p", parameters), TestUser, TestOwner, TestTenant, TimeSpan.FromSeconds(2));
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest(Join + "@p", parameters), TestUser, TestOwner, TimeSpan.FromSeconds(2));
 
         literalQuota.LastEstimatedCost.ShouldBeGreaterThan(1);
         quota.LastEstimatedCost.ShouldBe(literalQuota.LastEstimatedCost);

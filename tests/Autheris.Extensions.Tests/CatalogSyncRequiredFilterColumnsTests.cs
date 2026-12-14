@@ -32,7 +32,7 @@ public sealed class CatalogSyncRequiredFilterColumnsTests
         var options = new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
-            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", Enabled = true, WebhookSecret = "om-test-secret-42" }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true, WebhookSecret = "om-test-secret-42" }
         };
 
         var existing = new TableMetadata
@@ -271,7 +271,7 @@ public sealed class CatalogSyncRequiredFilterColumnsTests
         var options = new GatewayOptions
         {
             DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
-            OpenMetadata = new OpenMetadataOptions { DefaultTenantId = "default-tenant", Enabled = true, WebhookSecret = "om-test-secret-42" }
+            OpenMetadata = new OpenMetadataOptions { Enabled = true, WebhookSecret = "om-test-secret-42" }
         };
 
         var existing = new TableMetadata

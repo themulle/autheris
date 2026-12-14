@@ -185,10 +185,10 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
         var visibleColumns = employees.Columns.Select(c => c.ColumnName).Where(n => n != "salary_band").ToArray();
         var restricted = Wp0.Service(
             Wp0.Tables(tables),
-            Wp0.Consents(Wp0.Allow(employees.Identifier, sid, Wp0.TenantA, visibleColumns)),
-            Wp0.Options(TenancyShape.Multi),
+            Wp0.Consents(Wp0.Allow(employees.Identifier, sid, visibleColumns)),
+            Wp0.Options(),
             engine);
-        var restrictedContext = Wp0.Context(Wp0.User(sid, "tenant-a"));
+        var restrictedContext = Wp0.Context(Wp0.User(sid));
 
         var hidden = await restricted.SearchCatalogDetailedAsync(new CatalogSearchQuery(hiddenTerm, Mode: mode, Limit: 10), restrictedContext);
         var visible = await restricted.SearchCatalogDetailedAsync(new CatalogSearchQuery("Mitarbeiterstamm", Mode: mode, Limit: 10), restrictedContext);
@@ -197,10 +197,10 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
         JsonSerializer.Serialize(visible).ShouldNotContain("salary_band");
         visible.Select(h => h.TableIdentifier).ShouldContain(employees.Identifier);
 
-        var admin = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(), Wp0.Options(TenancyShape.Single), engine);
+        var admin = Wp0.Service(Wp0.Tables(tables), Wp0.Consents(), Wp0.Options(), engine);
         var adminHits = await admin.SearchCatalogDetailedAsync(
             new CatalogSearchQuery(hiddenTerm, Mode: mode, Limit: 10),
-            Wp0.Context(Wp0.User("S-RELEVANCE-ADMIN", null, ["GovernanceAdmin"])));
+            Wp0.Context(Wp0.User("S-RELEVANCE-ADMIN", ["GovernanceAdmin"])));
         adminHits.Select(h => h.TableIdentifier).ShouldContain(employees.Identifier);
     }
 
@@ -229,7 +229,7 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
             Substitute.For<ILineageGraphStore>(),
             Substitute.For<ITableMetadataRepository>());
         var tool = new McpToolDefinition(McpDatasetTools.SearchCatalog, "Search catalog", "{}", TargetGraphQLOperation: "search_catalog");
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
         var json = await handler.ExecuteToolAsync(
             tool,

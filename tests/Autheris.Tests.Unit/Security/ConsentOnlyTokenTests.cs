@@ -235,18 +235,17 @@ public sealed class ConsentOnlyTokenTests
     [Fact]
     public async Task ConsentOnlyToken_GetContainerGrants_AllowsOwnerAndDeniesNonOwner()
     {
-        var tenant = new TenantId("tenant-a");
         var domainId = Guid.NewGuid();
         var ownerGroup = new Sid("group:S-1-5-21-OWNERS");
 
         var domains = NullFake.Create<IGovernanceDomainRepository>((m, args) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(domainId, tenant, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(domainId, "Sales", null, null, ownerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
         var caps = new GovernanceCapabilities(domainRepository: domains);
         var resolver = new ApproverResolver(domains);
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
-            m.Name == nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync)
+            m.Name == nameof(IConsentApprovalRepository.QueryConsentRequestsAsync)
                 ? Task.FromResult(new ConsentRequestPage([], null))
                 : NullFake.UseDefault);
         var consents = NullFake.Create<IConsentRepository>((m, _) =>
@@ -258,17 +257,15 @@ public sealed class ConsentOnlyTokenTests
 
         DefaultHttpContext BuildContext(string sid, Sid[] groups)
         {
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid), new Claim("tenant_id", tenant.Value)], "Bearer");
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, sid)], "Bearer");
             TokenAccessScope.MarkConsentOnly(identity);
             var principal = new ClaimsPrincipal(identity);
             var security = new SecurityPrincipalContext
             {
                 UserSid = new Sid(sid),
-                TenantId = tenant,
                 GroupSids = groups.ToHashSet(),
                 GroupResolutionStatus = GroupResolutionStatus.Complete,
-                TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                ClusterRoles = new HashSet<string>(),
+                Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 AuthenticationScheme = "Bearer",
                 Principal = principal
             };

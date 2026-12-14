@@ -9,11 +9,11 @@
 Standing access in Autheris is granted to **groups**. A grant to an **individual** principal (`GranteeType.User` or `GranteeType.ServicePrincipal`, or an access profile assignment to a single user) is allowed, but it is always **time-bound**:
 
 1. Every individual grant needs an explicit expiry (`ValidTo` / `validUntil` / `expires_at`).
-2. The expiry may not exceed the effective maximum of the grant's class (regular, sensitive, unmasked, privileged, service principal, customer realm): the shorter of the optional class limit (section 3) and the required tenant maximum `Gateway:Governance:Grants:MaxDuration` (`DeclarativeMaxDuration` for declarative manifests).
+2. The expiry may not exceed the effective maximum of the grant's class (regular, sensitive, unmasked, privileged, service principal, customer realm): the shorter of the optional class limit (section 3) and the required global maximum `Gateway:Governance:Grants:MaxDuration` (`DeclarativeMaxDuration` for declarative manifests).
 3. An extension is a renewal: a new approval by someone other than the grantee, again capped by the class maximum.
 4. Expiry is enforced at read time; where a class limit is configured, individual grants with a longer stored expiry are clamped at read time (nothing is rewritten in storage).
 
-Group grants are standing: they take no class limit, but an explicit expiry is bounded by the tenant maximum. They are recertified through the consent recertification workflow. A role never matches an `Allow` grant (ADR-020).
+Group grants are standing: they take no class limit, but an explicit expiry is bounded by the global maximum. They are recertified through the consent recertification workflow. A role never matches an `Allow` grant (ADR-020).
 
 All rules are implemented in one stateless component, `IGrantPolicy` (`GrantPolicy`), that every grant write path calls. An architecture test (`IndividualGrantPolicyArchitectureTests`) enforces that the grant writers depend on it. Any unexpected state while evaluating a grant denies it (`INDIVIDUAL_GRANT_INDETERMINATE`, fail closed).
 
@@ -21,7 +21,7 @@ All rules are implemented in one stateless component, `IGrantPolicy` (`GrantPoli
 
 ## 2. Grant Classes and Maxima
 
-There are no compiled-in maxima. The effective maximum of an individual class is `min(class limit, tenant maximum)`, where the class limit is the optional key of section 3 (unset means no class-specific limit) and the tenant maximum is `Gateway:Governance:Grants:MaxDuration` (for declarative manifests `DeclarativeMaxDuration`, which defaults to `MaxDuration`).
+There are no compiled-in maxima. The effective maximum of an individual class is `min(class limit, global maximum)`, where the class limit is the optional key of section 3 (unset means no class-specific limit) and the global maximum is `Gateway:Governance:Grants:MaxDuration` (for declarative manifests `DeclarativeMaxDuration`, which defaults to `MaxDuration`).
 
 | Class (`GrantClass`) | Applies to | Class limit key | Four-eyes (approvers differ from requester and grantee) | Justification required | Recertification class |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -31,7 +31,7 @@ There are no compiled-in maxima. The effective maximum of an individual class is
 | `IndividualPrivileged` | Individual privileged functional right (just-in-time elevation) | `PrivilegedMaxDays` | yes, two independent approvers | yes | 90-day campaign |
 | `ServicePrincipal` | Service principal as direct grantee | `ServicePrincipalMaxDays` | no | no | 90-day campaign |
 | `CustomerRegular` | Regular data for a user of a customer realm | `CustomerRegularMaxDays` | no | no | customer admin attestation |
-| `Standing` | Group grantee | none (tenant maximum only) | — | — | campaign of the group grant |
+| `Standing` | Group grantee | none (global maximum only) | — | — | campaign of the group grant |
 
 A `Deny` grant only restricts access: the grant policy sets no maximum for it (section 8).
 
@@ -45,7 +45,7 @@ A `Deny` grant only restricts access: the grant policy sets no maximum for it (s
 
 ## 3. Configuration (`Gateway:Governance:IndividualGrants`)
 
-Every class limit is an optional operator limit that can only **shorten** the tenant maximum for its class; unset (`null`) means no class-specific limit. Values are validated at startup (`ValidateDataAnnotations` + `ValidateOnStart`): a class limit below 1 aborts startup. The tenant maximum itself (`Gateway:Governance:Grants:MaxDuration`, required) is described in the [configuration guide](../configuration-guide.md).
+Every class limit is an optional operator limit that can only **shorten** the global maximum for its class; unset (`null`) means no class-specific limit. Values are validated at startup (`ValidateDataAnnotations` + `ValidateOnStart`): a class limit below 1 aborts startup. The global maximum itself (`Gateway:Governance:Grants:MaxDuration`, required) is described in the [configuration guide](../configuration-guide.md).
 
 | Key | Default | Range | Description |
 | :--- | :--- | :--- | :--- |
@@ -118,7 +118,7 @@ A refused grant answers `400` with a problem details body whose `code` is a stab
 | :--- | :--- |
 | `INDIVIDUAL_GRANT_REQUIRES_EXPIRY` | No expiry given for an individual grant. There is no silent default for individual grants. |
 | `INDIVIDUAL_GRANT_EXPIRY_IN_PAST` | The expiry is not in the future. |
-| `INDIVIDUAL_GRANT_EXCEEDS_MAXIMUM` | The expiry is later than `now +` the effective maximum (class limit or tenant maximum). |
+| `INDIVIDUAL_GRANT_EXCEEDS_MAXIMUM` | The expiry is later than `now +` the effective maximum (class limit or global maximum). |
 | `INDIVIDUAL_GRANT_REQUIRES_FOUR_EYES` | The grant needs independent four-eyes approval that the request does not carry. On approval paths: not enough independent approvers (different from requester and grantee) for the class. On the declarative manifest path, which carries no approvals, it is returned for an individual (`User` / `ServicePrincipal`) `Allow` with a `Clear` column rule or on a sensitive table once the expiry and class-limit checks have passed (a `validUntil` beyond the class limit answers `INDIVIDUAL_GRANT_EXCEEDS_MAXIMUM` first); use the consent request/approval workflow or a group grantee instead. The manifest path also returns it, before any expiry check, for a self-grant (a policy for the applying actor or for a group it belongs to) and for a group `Allow` while the actor's group memberships are not completely resolved. |
 | `INDIVIDUAL_GRANT_REQUIRES_JUSTIFICATION` | `IndividualUnmasked` or `IndividualPrivileged` without justification. |
 | `INDIVIDUAL_GRANT_RENEWAL_BY_GRANTEE` | The grantee (or nobody) tried to renew. |

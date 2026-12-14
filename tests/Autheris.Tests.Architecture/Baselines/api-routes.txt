@@ -9,7 +9,6 @@ DELETE /api/v1/catalog/columns/{columnId}/mask-overrides/{code}
 DELETE /api/v1/catalog/datasets/{datasetId}/discovery-artifacts
 DELETE /api/v1/cdc/subscriptions/{id}
 DELETE /api/v1/docs/apps/{appId}/documents/{category}/{docId}
-DELETE /api/v1/docs/tenants/{tenantId}
 DELETE /api/v1/envoy/check/{**originalPath}
 DELETE /api/v1/governance/access-profiles/{id}
 DELETE /api/v1/governance/caller-attributes/{name}
@@ -142,10 +141,10 @@ GET /api/v1/usage/applications
 GET /api/v1/usage/grants/{grantId}
 GET /api/v1/usage/groups
 GET /api/v1/usage/sources
+GET /api/v1/usage/summary
 GET /api/v1/usage/tables/{datasetId}
 GET /api/v1/usage/tariffs
 GET /api/v1/usage/tariffs/{dataSource}/versions
-GET /api/v1/usage/tenant
 GET /api/v1/usage/users
 GET /health/live
 GET /health/ready
@@ -177,7 +176,6 @@ PATCH /scim/v2/{realmId}/Groups/{id}
 PATCH /scim/v2/{realmId}/Users/{id}
 POST /api/v1/admin/consent/external-systems/{id:guid}/disable
 POST /api/v1/admin/consent/requests/reroute
-POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision
 POST /api/v1/admin/tokens/revoke
 POST /api/v1/analytics/aggregate
 POST /api/v1/analytics/metrics/query
@@ -242,7 +240,8 @@ POST /api/v1/me/2fa/verify-enrollment
 POST /api/v1/olap/query
 POST /api/v1/procedures/{name}
 POST /api/v1/products/sync/apply
-POST /api/v1/products/sync/webhook/{tenant}
+POST /api/v1/products/sync/webhook
+POST /api/v1/products/sync/webhook/{domain}
 POST /api/v1/products/{productId}/columns/{column}/classification
 POST /api/v1/products/{productId}/retire
 POST /api/v1/queries/

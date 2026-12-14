@@ -26,7 +26,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
     internal string BuildValidatedUrl(
         HttpEndpointDescriptor descriptor,
         IReadOnlyDictionary<string, object?> arguments,
-        TenantId? tenant,
         IReadOnlySet<string>? gatewayQueryArguments = null)
     {
         var baseUrl = descriptor.BaseUrl.TrimEnd('/');
@@ -210,13 +209,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             }
 
             queryParams.Add($"{Uri.EscapeDataString(k)}={Uri.EscapeDataString(strVal)}");
-        }
-
-        // 4. Tenant ID Pushdown as query parameter (fail-closed without tenant claim, SEC M-26)
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam))
-        {
-            var resolvedTenant = TenantPushdown.Require(tenant, descriptor.TenantIdQueryParam);
-            queryParams.Add($"{Uri.EscapeDataString(descriptor.TenantIdQueryParam)}={Uri.EscapeDataString(resolvedTenant)}");
         }
 
         var fullUrl = baseUrl + expandedPath;

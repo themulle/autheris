@@ -20,5 +20,5 @@ public sealed record GroupResolution(IReadOnlySet<Sid> GroupSids, GroupResolutio
 /// </summary>
 public interface IGroupSidResolver
 {
-    ValueTask<GroupResolution> ResolveAsync(ClaimsPrincipal normalized, IdentityRealm realm, TenantId tenant, string scheme, CancellationToken ct);
+    ValueTask<GroupResolution> ResolveAsync(ClaimsPrincipal normalized, IdentityRealm realm, string scheme, CancellationToken ct);
 }

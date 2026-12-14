@@ -132,8 +132,8 @@ var orders = new TableIdentity("dbo", "Orders");
 var catalog = new InMemoryTableCatalog(
 [
     new TableCatalogEntry(orders, ImmutableArray.Create(
-        new CatalogColumn("Id", "int"), new CatalogColumn("TenantId", "nvarchar(64)"), new CatalogColumn("Status", "nvarchar(20)")),
-        "TenantId", 1)
+        new CatalogColumn("Id", "int"), new CatalogColumn("Region", "nvarchar(20)"), new CatalogColumn("Status", "nvarchar(20)")),
+        1)
 ], "dbo");
 
 var request = new CompileRequest

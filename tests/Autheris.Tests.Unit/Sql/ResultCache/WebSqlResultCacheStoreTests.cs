@@ -9,7 +9,6 @@ using Xunit;
 
 public sealed class WebSqlResultCacheStoreTests
 {
-    private static readonly TenantId T1 = new("t1");
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
     private WebSqlResultCacheStore Store(ResultCacheLimits limits, int tombstones = 100)
@@ -19,8 +18,8 @@ public sealed class WebSqlResultCacheStoreTests
         return store;
     }
 
-    private ResultCacheEntry Entry(string hash, string sid, long size, TimeSpan? ttl = null, string tenant = "t1") =>
-        ResultCacheFixtures.Entry(hash, sid, size, _time.GetUtcNow(), ttl, tenant);
+    private ResultCacheEntry Entry(string hash, string sid, long size, TimeSpan? ttl = null) =>
+        ResultCacheFixtures.Entry(hash, sid, size, _time.GetUtcNow(), ttl);
 
     [Fact]
     public void Put_and_get_round_trip()
@@ -29,7 +28,7 @@ public sealed class WebSqlResultCacheStoreTests
 
         store.TryPut(Entry("a", "S-1", 100)).ShouldBeTrue();
 
-        store.TryGet("a", T1, "S-1").ShouldNotBeNull().Hash.ShouldBe("a");
+        store.TryGet("a", "S-1").ShouldNotBeNull().Hash.ShouldBe("a");
         store.TotalBytes.ShouldBe(100);
         store.EntryCount.ShouldBe(1);
     }
@@ -41,12 +40,12 @@ public sealed class WebSqlResultCacheStoreTests
         store.TryPut(Entry("a", "S-1", 100)).ShouldBeTrue();
         store.TryPut(Entry("b", "S-2", 100)).ShouldBeTrue();
         store.TryPut(Entry("c", "S-3", 100)).ShouldBeTrue();
-        store.TryGet("a", T1, "S-1").ShouldNotBeNull();
+        store.TryGet("a", "S-1").ShouldNotBeNull();
 
         store.TryPut(Entry("d", "S-4", 100)).ShouldBeTrue();
 
-        store.TryGet("b", T1, "S-2").ShouldBeNull();
-        store.TryGet("a", T1, "S-1").ShouldNotBeNull();
+        store.TryGet("b", "S-2").ShouldBeNull();
+        store.TryGet("a", "S-1").ShouldNotBeNull();
         store.TotalBytes.ShouldBe(300);
     }
 
@@ -67,10 +66,10 @@ public sealed class WebSqlResultCacheStoreTests
         store.TryPut(Entry("a", "S-1", 10, TimeSpan.FromSeconds(60))).ShouldBeTrue();
 
         _time.Advance(TimeSpan.FromSeconds(59));
-        store.TryGet("a", T1, "S-1").ShouldNotBeNull();
+        store.TryGet("a", "S-1").ShouldNotBeNull();
         _time.Advance(TimeSpan.FromSeconds(2));
 
-        store.TryGet("a", T1, "S-1").ShouldBeNull();
+        store.TryGet("a", "S-1").ShouldBeNull();
         store.EntryCount.ShouldBe(0);
     }
 
@@ -82,24 +81,20 @@ public sealed class WebSqlResultCacheStoreTests
         store.TryPut(Entry("a", "S-1", 10, TimeSpan.FromSeconds(60))).ShouldBeTrue();
 
         _time.Advance(TimeSpan.FromSeconds(40));
-        store.TryGet("a", T1, "S-1").ShouldNotBeNull();
+        store.TryGet("a", "S-1").ShouldNotBeNull();
         _time.Advance(TimeSpan.FromSeconds(21));
 
-        store.TryGet("a", T1, "S-1").ShouldBeNull();
+        store.TryGet("a", "S-1").ShouldBeNull();
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public void Tenant_or_sid_mismatch_never_served_SECRC04()
+    public void Sid_mismatch_never_served_SECRC04()
     {
         using var store = Store(ResultCacheFixtures.Limits());
         store.TryPut(Entry("a", "S-1", 10)).ShouldBeTrue();
 
-        store.TryGet("a", T1, "S-2").ShouldBeNull();
-        store.EntryCount.ShouldBe(0);
-
-        store.TryPut(Entry("a", "S-1", 10)).ShouldBeTrue();
-        store.TryGet("a", new TenantId("t2"), "S-1").ShouldBeNull();
+        store.TryGet("a", "S-2").ShouldBeNull();
         store.EntryCount.ShouldBe(0);
     }
 
@@ -114,10 +109,10 @@ public sealed class WebSqlResultCacheStoreTests
 
         store.TryPut(Entry("a3", "S-1", 10)).ShouldBeTrue();
 
-        store.TryGet("a1", T1, "S-1").ShouldBeNull();
-        store.TryGet("a2", T1, "S-1").ShouldNotBeNull();
-        store.TryGet("a3", T1, "S-1").ShouldNotBeNull();
-        store.TryGet("b1", T1, "S-2").ShouldNotBeNull();
+        store.TryGet("a1", "S-1").ShouldBeNull();
+        store.TryGet("a2", "S-1").ShouldNotBeNull();
+        store.TryGet("a3", "S-1").ShouldNotBeNull();
+        store.TryGet("b1", "S-2").ShouldNotBeNull();
     }
 
     [Fact]
@@ -132,10 +127,10 @@ public sealed class WebSqlResultCacheStoreTests
         store.TryPut(Entry("a2", "S-1", 150)).ShouldBeTrue();
         store.TryPut(Entry("a3", "S-1", 201)).ShouldBeFalse();
 
-        store.TryGet("a1", T1, "S-1").ShouldBeNull();
-        store.TryGet("a2", T1, "S-1").ShouldNotBeNull();
-        store.TryGet("b1", T1, "S-2").ShouldNotBeNull();
-        store.TryGet("b2", T1, "S-2").ShouldNotBeNull();
+        store.TryGet("a1", "S-1").ShouldBeNull();
+        store.TryGet("a2", "S-1").ShouldNotBeNull();
+        store.TryGet("b1", "S-2").ShouldNotBeNull();
+        store.TryGet("b2", "S-2").ShouldNotBeNull();
     }
 
     [Fact]
@@ -143,13 +138,13 @@ public sealed class WebSqlResultCacheStoreTests
     public void Failed_reservation_skips_recording_SECRC14()
     {
         using var store = Store(ResultCacheFixtures.Limits(total: 1000, user: 300));
-        using var reservation = store.BeginReservation(T1, "S-1").ShouldNotBeNull();
+        using var reservation = store.BeginReservation("S-1").ShouldNotBeNull();
 
         reservation.TryGrow(200).ShouldBeTrue();
         reservation.TryGrow(200).ShouldBeFalse();
         store.ReservedBytes.ShouldBe(200);
 
-        using var other = store.BeginReservation(T1, "S-2").ShouldNotBeNull();
+        using var other = store.BeginReservation("S-2").ShouldNotBeNull();
         other.TryGrow(700).ShouldBeFalse();
         other.TryGrow(300).ShouldBeTrue();
         other.TryGrow(300).ShouldBeFalse();
@@ -159,7 +154,7 @@ public sealed class WebSqlResultCacheStoreTests
     public void Reservations_count_against_the_global_budget_until_disposed()
     {
         using var store = Store(ResultCacheFixtures.Limits(total: 1000, user: 1000));
-        var reservation = store.BeginReservation(T1, "S-1").ShouldNotBeNull();
+        var reservation = store.BeginReservation("S-1").ShouldNotBeNull();
         reservation.TryGrow(900).ShouldBeTrue();
 
         store.TryPut(Entry("a", "S-2", 200)).ShouldBeFalse();
@@ -196,7 +191,7 @@ public sealed class WebSqlResultCacheStoreTests
 
         store.TryPut(Entry("a", "S-1", 500)).ShouldBeFalse();
 
-        store.TryGet("a", T1, "S-1").ShouldNotBeNull().SizeBytes.ShouldBe(50);
+        store.TryGet("a", "S-1").ShouldNotBeNull().SizeBytes.ShouldBe(50);
     }
 
     [Fact]
@@ -211,14 +206,14 @@ public sealed class WebSqlResultCacheStoreTests
         store.EntryCount.ShouldBe(0);
         store.TotalBytes.ShouldBe(0);
         store.TryPut(Entry("b", "S-1", 10)).ShouldBeFalse();
-        store.BeginReservation(T1, "S-1").ShouldBeNull();
+        store.BeginReservation("S-1").ShouldBeNull();
     }
 
     [Fact]
     public void Entry_of_exactly_the_reservation_size_commits_under_a_tight_budget()
     {
         using var store = Store(ResultCacheFixtures.Limits(total: 1000, entry: 1000, user: 1000));
-        using var reservation = store.BeginReservation(T1, "S-1").ShouldNotBeNull();
+        using var reservation = store.BeginReservation("S-1").ShouldNotBeNull();
         reservation.TryGrow(1000).ShouldBeTrue();
 
         store.TryPut(Entry("a", "S-1", 1000), reservation).ShouldBeTrue();
@@ -228,8 +223,8 @@ public sealed class WebSqlResultCacheStoreTests
     public void Another_recordings_reservation_still_counts_against_a_commit()
     {
         using var store = Store(ResultCacheFixtures.Limits(total: 1000, entry: 1000, user: 1000));
-        using var mine = store.BeginReservation(T1, "S-1").ShouldNotBeNull();
-        using var other = store.BeginReservation(T1, "S-2").ShouldNotBeNull();
+        using var mine = store.BeginReservation("S-1").ShouldNotBeNull();
+        using var other = store.BeginReservation("S-2").ShouldNotBeNull();
         mine.TryGrow(600).ShouldBeTrue();
         other.TryGrow(400).ShouldBeTrue();
 
@@ -243,11 +238,11 @@ public sealed class WebSqlResultCacheStoreTests
     {
         using var store = Store(ResultCacheFixtures.Limits(total: 1000, entry: 1000, user: 1000));
         store.TryPut(Entry("victim", "S-2", 900)).ShouldBeTrue();
-        using var reservation = store.BeginReservation(T1, "S-1").ShouldNotBeNull();
+        using var reservation = store.BeginReservation("S-1").ShouldNotBeNull();
 
         reservation.TryGrow(500).ShouldBeFalse();
 
-        store.TryGet("victim", T1, "S-2").ShouldNotBeNull();
+        store.TryGet("victim", "S-2").ShouldNotBeNull();
         store.ReservedBytes.ShouldBe(0);
     }
 
@@ -255,7 +250,7 @@ public sealed class WebSqlResultCacheStoreTests
     public void A_disposed_reservation_cannot_grow_and_leaks_nothing()
     {
         using var store = Store(ResultCacheFixtures.Limits());
-        var reservation = store.BeginReservation(T1, "S-1").ShouldNotBeNull();
+        var reservation = store.BeginReservation("S-1").ShouldNotBeNull();
         reservation.TryGrow(100).ShouldBeTrue();
 
         reservation.Dispose();
@@ -272,21 +267,21 @@ public sealed class WebSqlResultCacheStoreTests
         globalStore.TryPut(Entry("b", "S-2", 100)).ShouldBeTrue();
         globalStore.TryPut(Entry("c", "S-3", 100)).ShouldBeTrue();
 
-        globalStore.TryGet("a", T1, "S-1", touchLru: false).ShouldNotBeNull();
+        globalStore.TryGet("a", "S-1", touchLru: false).ShouldNotBeNull();
         globalStore.TryPut(Entry("d", "S-4", 100)).ShouldBeTrue();
 
-        globalStore.TryGet("a", T1, "S-1", touchLru: false).ShouldBeNull();
-        globalStore.TryGet("b", T1, "S-2", touchLru: false).ShouldNotBeNull();
+        globalStore.TryGet("a", "S-1", touchLru: false).ShouldBeNull();
+        globalStore.TryGet("b", "S-2", touchLru: false).ShouldNotBeNull();
 
         using var userStore = Store(ResultCacheFixtures.Limits(perUser: 2));
         userStore.TryPut(Entry("u1", "S-1", 10)).ShouldBeTrue();
         userStore.TryPut(Entry("u2", "S-1", 10)).ShouldBeTrue();
 
-        userStore.TryGet("u1", T1, "S-1", touchLru: false).ShouldNotBeNull();
+        userStore.TryGet("u1", "S-1", touchLru: false).ShouldNotBeNull();
         userStore.TryPut(Entry("u3", "S-1", 10)).ShouldBeTrue();
 
-        userStore.TryGet("u1", T1, "S-1", touchLru: false).ShouldBeNull();
-        userStore.TryGet("u2", T1, "S-1", touchLru: false).ShouldNotBeNull();
-        userStore.TryGet("u3", T1, "S-1", touchLru: false).ShouldNotBeNull();
+        userStore.TryGet("u1", "S-1", touchLru: false).ShouldBeNull();
+        userStore.TryGet("u2", "S-1", touchLru: false).ShouldNotBeNull();
+        userStore.TryGet("u3", "S-1", touchLru: false).ShouldNotBeNull();
     }
 }

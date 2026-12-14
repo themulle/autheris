@@ -48,7 +48,7 @@ public sealed class RequiredFilterArchitectureTests
     public void RequiredFilterColumnRule_Scanner_DetectsPositiveControl()
     {
         const string sample = """
-            RequiredFilterColumnRule.IsColumnSatisfied(reqCol, metadata, decision, filter?.ReferencedColumns, true);
+            RequiredFilterColumnRule.IsColumnSatisfied(reqCol, metadata, decision, filter?.ReferencedColumns);
             """;
         RuleCallWithReferencedColumns.IsMatch(sample).ShouldBeTrue();
     }

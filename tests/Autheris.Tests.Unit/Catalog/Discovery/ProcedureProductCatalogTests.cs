@@ -39,7 +39,6 @@ using Xunit;
 
 public sealed partial class ProcedureProductCatalogTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ProductOwnerGroup = new("S-1-5-21-900-100-512");
     private static readonly Sid DomainOwnerGroup = new("S-1-5-21-900-100-513");
     private static readonly Sid GovAdminSid = new("S-1-5-21-900-100-99");
@@ -83,7 +82,6 @@ public sealed partial class ProcedureProductCatalogTests
         CatalogVisibilityMode visibility = CatalogVisibilityMode.OnRequest) =>
         new(
             Id: Guid.NewGuid(),
-            Tenant: TenantA,
             Schema: schema,
             Name: name,
             Kind: DataProductKind.Procedure,
@@ -105,8 +103,7 @@ public sealed partial class ProcedureProductCatalogTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", TenantA.Value)
+            new(ClaimTypes.PrimarySid, sid.Value)
         };
         foreach (var role in roles)
         {
@@ -119,31 +116,29 @@ public sealed partial class ProcedureProductCatalogTests
 
     private sealed class FakeProcedureCatalog(IReadOnlyList<RegisteredProcedure> entries) : IProcedureCatalog
     {
-        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
+        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult(entries);
 
-        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
+        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult(entries.FirstOrDefault(e => string.Equals(e.Definition.Name, name, StringComparison.OrdinalIgnoreCase)));
     }
 
     private sealed class NoopWorkflowConfigRepo : IConsentWorkflowConfigRepository
     {
-        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
             Task.FromResult<ExternalWorkflowSystem?>(null);
     }
 
     private sealed class NoopCatalogChangeStore : ICatalogChangeStore
     {
-        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(new Dictionary<string, CatalogObjectVersionRow>());
-        public Task<long> ApplyVersionChangesAsync(TenantId tenantId, IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
+        public Task<long> ApplyVersionChangesAsync(IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
             Task.FromResult(0L);
-        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(TenantId tenantId, long sinceSeq, int limit, CancellationToken ct = default) =>
+        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(long sinceSeq, int limit, CancellationToken ct = default) =>
             Task.FromResult(new CatalogChangesFeedResult([], 0));
-        public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 
     private sealed class StaticCatalogVersionProvider : ICatalogVersionProvider
@@ -155,23 +150,23 @@ public sealed partial class ProcedureProductCatalogTests
     private sealed class EmptyVisibilityGrantRepo : ICatalogVisibilityGrantRepository
     {
         public Task<CatalogVisibilityGrant> CreateAsync(CatalogVisibilityGrant grant, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(grant);
-        public Task<CatalogVisibilityGrant?> GetByIdAsync(TenantId tenantId, Guid grantId, CancellationToken ct = default) => Task.FromResult<CatalogVisibilityGrant?>(null);
-        public Task<bool> RevokeAsync(TenantId tenantId, Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<int> RevokeAllForSubjectAsync(TenantId tenantId, IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
-        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(TenantId tenantId, ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
+        public Task<CatalogVisibilityGrant?> GetByIdAsync(Guid grantId, CancellationToken ct = default) => Task.FromResult<CatalogVisibilityGrant?>(null);
+        public Task<bool> RevokeAsync(Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<int> RevokeAllForSubjectAsync(IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
+        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
     }
 
     private sealed class StubCapabilities(Sid govAdmin) : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
+        public bool IsGovernance(ClaimsPrincipal? principal) =>
             principal?.GetUserSid() is { } sid && sid == govAdmin;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) =>
             ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, TenantId tenant, CancellationToken ct = default) =>
-            ValueTask.FromResult(IsGovernance(caller.Principal, tenant));
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => IsGovernance(principal, objectTenant);
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) =>
+            ValueTask.FromResult(IsGovernance(caller.Principal));
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => IsGovernance(principal);
     }
 
     private sealed class CapturingConsentRequestService : IConsentRequestService
@@ -203,62 +198,62 @@ public sealed partial class ProcedureProductCatalogTests
 
     private sealed class InMemoryDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
 
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated, stored));
         }
 
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
-            Task.FromResult(_domains.Remove((tenant, domainId)));
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+            Task.FromResult(_domains.Remove(domainId));
 
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue((tenant, Guid.Empty), out var d))
+            if (!_domains.TryGetValue(Guid.Empty, out var d))
             {
-                d = new GovernanceDomain(Guid.Empty, tenant, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, Now, Now);
-                _domains[(tenant, Guid.Empty)] = d;
+                d = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, Now, Now);
+                _domains[Guid.Empty] = d;
             }
 
             return Task.FromResult(d);
         }
 
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
             foreach (var tableId in tableIds)
             {
-                _tableToDomain[(tenant, tableId)] = domainId;
+                _tableToDomain[tableId] = domainId;
             }
 
             return Task.CompletedTask;
         }
 
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
 
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var domain))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var domain))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, domain.Id),
@@ -306,10 +301,10 @@ public sealed partial class ProcedureProductCatalogTests
         var procDef = MakeProcDefinition();
         var procProduct = MakeProcedureProduct(visibility: CatalogVisibilityMode.Open);
         var procMeta = ProductCatalogProjector.Project(procProduct, null, Now, procDef);
-        var tableMeta = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: TenantA.Value);
+        var tableMeta = DiscoveryTestBuilder.MakeTable("sales", "orders");
 
-        var originMeta = DiscoveryTestBuilder.MakeTable("erp", "usp_GetOrders", ownerTenantId: TenantA.Value);
-        var referencedMeta = DiscoveryTestBuilder.MakeTable("erp", "orders", ownerTenantId: TenantA.Value);
+        var originMeta = DiscoveryTestBuilder.MakeTable("erp", "usp_GetOrders");
+        var referencedMeta = DiscoveryTestBuilder.MakeTable("erp", "orders");
         var tables = MakeTables(procMeta, tableMeta, originMeta, referencedMeta);
 
         var registry = new InMemoryProcedureRegistry();
@@ -324,7 +319,7 @@ public sealed partial class ProcedureProductCatalogTests
             new ContainerOwnerEntry { AdSid = ProductOwnerGroup, DisplayName = "Orders Product Team", Email = "orders-owner@example.com", IsActive = true }
         ];
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -352,7 +347,7 @@ public sealed partial class ProcedureProductCatalogTests
         var caller = MakeUser(RegularUserSid);
 
         // List all objects: procedure product is returned with kind=procedure, parameters, outputs, owner, callerState=none, no samples.
-        var listResult = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery());
+        var listResult = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery());
         listResult.IsSuccess.ShouldBeTrue();
         var procItems = listResult.Value!.Items.Where(static i => i.Kind == "PROCEDURE").ToList();
         procItems.Count.ShouldBe(1);
@@ -379,17 +374,17 @@ public sealed partial class ProcedureProductCatalogTests
         ]);
 
         // Filter kind=procedure returns only the procedure product; kind=table excludes it.
-        var onlyProcs = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "PROCEDURE"));
+        var onlyProcs = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Kind: "PROCEDURE"));
         onlyProcs.IsSuccess.ShouldBeTrue();
         onlyProcs.Value!.Items.Select(static i => i.ObjectId).ShouldBe([procMeta.Identifier.ToString()]);
 
-        var onlyTables = await reader.ListObjectsAsync(caller, TenantA, new ExternalCatalogListQuery(Kind: "TABLE"));
+        var onlyTables = await reader.ListObjectsAsync(caller, new ExternalCatalogListQuery(Kind: "TABLE"));
         onlyTables.IsSuccess.ShouldBeTrue();
         onlyTables.Value!.Items.Select(static i => i.ObjectId).OrderBy(static x => x).ShouldBe(
             new[] { tableMeta.Identifier.ToString(), originMeta.Identifier.ToString(), referencedMeta.Identifier.ToString() }.OrderBy(static x => x).ToArray());
 
         // Facets group the procedure product under its origin domain and schema.
-        var facets = await reader.GetFacetsAsync(caller, TenantA);
+        var facets = await reader.GetFacetsAsync(caller);
         facets.IsSuccess.ShouldBeTrue();
         facets.Value!.TotalCount.ShouldBe(4);
         facets.Value.Domains.ShouldContain(d => d.Domain == "erp" && d.Count == 3 && d.Schemas.Any(s => s.Schema == "dbo" && s.Count == 3));
@@ -400,7 +395,7 @@ public sealed partial class ProcedureProductCatalogTests
         item.ReferencedTables.ShouldBe(["dbo.orders"]);
 
         // Single object GET returns the same procedure product metadata.
-        var single = await reader.GetObjectAsync(caller, TenantA, procMeta.Identifier.ToString());
+        var single = await reader.GetObjectAsync(caller, procMeta.Identifier.ToString());
         single.IsSuccess.ShouldBeTrue();
         single.Value!.Kind.ShouldBe("PROCEDURE");
         single.Value.Parameters!.Count.ShouldBe(2);
@@ -440,12 +435,11 @@ public sealed partial class ProcedureProductCatalogTests
             products: products);
 
         var govAdminPrincipal = MakeUser(GovAdminSid, "DataGovernance");
-        var govAdminCtx = SecurityPrincipalContext.FromPrincipal(govAdminPrincipal, TenantA);
+        var govAdminCtx = SecurityPrincipalContext.FromPrincipal(govAdminPrincipal);
 
         // Create an Open governance domain with a different owner group than the product.
         var created = await domainService.CreateDomainAsync(
             govAdminCtx,
-            TenantA,
             new CreateGovernanceDomainInput(
                 Name: "Sales Analytics",
                 Description: "Open sales domain",
@@ -458,7 +452,6 @@ public sealed partial class ProcedureProductCatalogTests
         // Assign the procedure product to the governance domain like any table.
         var assigned = await domainService.AssignTablesAsync(
             govAdminCtx,
-            TenantA,
             domain.Id,
             tableIds: null,
             datasets: [procMeta.Identifier.ToString()]);
@@ -473,7 +466,7 @@ public sealed partial class ProcedureProductCatalogTests
             new StaticCatalogVersionProvider(),
             productRepository: products);
 
-        var effective = await protectionProvider.GetAsync(TenantA, procMeta.Identifier);
+        var effective = await protectionProvider.GetAsync(procMeta.Identifier);
         effective.Container.ShouldBe(new ContainerRef(ContainerKind.DataProduct, procProduct.Id));
         effective.OwnerGroupSid.ShouldBe(ProductOwnerGroup);
         effective.AssignedDomain.ShouldBe(new ContainerRef(ContainerKind.Domain, domain.Id));
@@ -489,7 +482,7 @@ public sealed partial class ProcedureProductCatalogTests
         var registry = new InMemoryProcedureRegistry();
         registry.Register(procDef);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -524,7 +517,6 @@ public sealed partial class ProcedureProductCatalogTests
             metadataRepository: tables);
 
         var route = await approverResolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             new PermissionTarget(Table: procMeta.Identifier),
             requester: RegularUserSid,
@@ -535,7 +527,6 @@ public sealed partial class ProcedureProductCatalogTests
 
         // Separation of duties: if the requester is the product owner group itself, A7 governance fallback triggers.
         var selfRoute = await approverResolver.ResolveAsync(
-            TenantA,
             ConsentRequestKind.Data,
             new PermissionTarget(Table: procMeta.Identifier),
             requester: ProductOwnerGroup,
@@ -557,7 +548,7 @@ public sealed partial class ProcedureProductCatalogTests
         var retiredMeta = ProductCatalogProjector.Project(retiredProd, null, Now, procDef);
         var hiddenMeta = ProductCatalogProjector.Project(hiddenProd, null, Now, procDef);
         hiddenMeta = hiddenMeta with { Table = hiddenMeta.Table with { DiscoveryHidden = true } };
-        var plainBaseTable = DiscoveryTestBuilder.MakeTable("erp", "orders", ownerTenantId: TenantA.Value);
+        var plainBaseTable = DiscoveryTestBuilder.MakeTable("erp", "orders");
 
         var tables = MakeTables(activeMeta, retiredMeta, hiddenMeta, plainBaseTable);
 
@@ -568,7 +559,7 @@ public sealed partial class ProcedureProductCatalogTests
         registry.MarkActive(plainProcDef.Name, new ProcedureValidationResult(true, [], ["order_id"], ["dbo.orders"], new Dictionary<string, string>()));
         var procCatalog = new FakeProcedureCatalog([registry.GetAll().Single(p => p.Definition.Name == "plain_proc")]);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -606,7 +597,7 @@ public sealed partial class ProcedureProductCatalogTests
         var deniedTargets = new[]
         {
             new TableIdentifier("erp", "procedure", "plain_proc"),
-            ProductSource.ObjectOf(TenantA, "sales", "does_not_exist"),
+            ProductSource.ObjectOf("sales", "does_not_exist"),
             retiredMeta.Identifier,
             hiddenMeta.Identifier
         };
@@ -639,7 +630,7 @@ public sealed partial class ProcedureProductCatalogTests
         registry.MarkActive(procDef.Name, new ProcedureValidationResult(true, [], ["order_id", "email", "note"], ["dbo.orders"], new Dictionary<string, string>()));
         var procCatalog = new FakeProcedureCatalog([registry.GetAll().Single()]);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -729,7 +720,7 @@ public sealed partial class ProcedureProductCatalogTests
         using var protectionProvider = new ProtectionSnapshotProvider(tables, domainsRepo, epochProvider, new StaticCatalogVersionProvider(), productRepository: products);
         using var containerVisibility = new ContainerVisibilitySnapshotProvider(domainsRepo, new EmptyVisibilityGrantRepo(), new FakeDiscoveryConsentRepository(), capabilities, epochProvider, products: products);
 
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var discovery = new DiscoveryService(
             tables,
             FakeAccessDecisionPoint.DenyAll(),
@@ -758,7 +749,7 @@ public sealed partial class ProcedureProductCatalogTests
         var caller = MakeUser(RegularUserSid);
         var probes = new[]
         {
-            ProductSource.ObjectOf(TenantA, "sales", "unknown_proc").ToString(),
+            ProductSource.ObjectOf("sales", "unknown_proc").ToString(),
             retiredMeta.Identifier.ToString(),
             hiddenMeta.Identifier.ToString(),
             closedMeta.Identifier.ToString()
@@ -767,7 +758,7 @@ public sealed partial class ProcedureProductCatalogTests
         var results = new List<(int Status, string Code, string Detail)>();
         foreach (var probe in probes)
         {
-            var res = await reader.GetObjectAsync(caller, TenantA, probe);
+            var res = await reader.GetObjectAsync(caller, probe);
             res.IsSuccess.ShouldBeFalse();
             results.Add((res.Error!.StatusCode, res.Error.Code, res.Error.Detail));
         }

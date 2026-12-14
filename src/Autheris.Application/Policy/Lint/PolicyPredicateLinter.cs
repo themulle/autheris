@@ -23,12 +23,10 @@ public sealed class PolicyPredicateLinter
     /// <summary>129 (A-8, ST-129-18): a caller placeholder in an access profile predicate; only Virtual Filters may carry one, so a shared decision never embeds an attribute.</summary>
     public const string CodeCallerPlaceholderNotAllowed = "CALLER_PLACEHOLDER_NOT_ALLOWED";
 
-    private readonly SqlDataSourceOptions? _dataSources;
-
     public PolicyPredicateLinter(IPolicyExpressionParser? parser = null, SqlDataSourceOptions? dataSources = null)
     {
         _ = parser;
-        _dataSources = dataSources;
+        _ = dataSources;
     }
 
     public PolicyLintReport Lint(PolicyLintInput input)
@@ -43,7 +41,7 @@ public sealed class PolicyPredicateLinter
             checkedCount++;
             try
             {
-                SqlFilterCompiler.Validate(filter, input.Catalog, null, _dataSources?.RequireTenantColumn == true, _dataSources?.TenantColumnExemptTables, input.CallerAttributes);
+                SqlFilterCompiler.Validate(filter, input.Catalog, null, input.CallerAttributes);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or System.Security.SecurityException)
             {

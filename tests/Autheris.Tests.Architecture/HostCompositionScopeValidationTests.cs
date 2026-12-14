@@ -57,7 +57,6 @@ public sealed class HostCompositionScopeValidationTests
                 ["Authentication:Realms:Realms:workforce-entra:Kind"] = "EntraWorkforce",
                 ["Authentication:Realms:Realms:workforce-entra:Issuers:0"] = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0",
                 ["Authentication:Realms:Realms:workforce-entra:Audiences:0"] = "api://autheris-test",
-                ["Authentication:Realms:Realms:workforce-entra:FixedTenantId"] = "tenant-test",
                 ["Authentication:Realms:Realms:workforce-entra:GroupSource"] = "Token",
                 ["Authentication:Realms:Realms:workforce-entra:Provisioning"] = "None",
                 ["Gateway:State:StateDirectory"] = tempRoot

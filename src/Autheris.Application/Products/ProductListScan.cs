@@ -13,7 +13,7 @@ public sealed record ProductListPage<T>(IReadOnlyList<T> Items, string? NextAfte
 /// <summary>
 /// The shared scan of the product listings. Visibility is decided per product, so a page is filled from the repository in key order
 /// and every row is judged by the caller's selector. The cursor is the scan position (the key of the last row examined, visible or not),
-/// protected and bound to the tenant and the caller, so it never reveals a row the caller may not see. Each request examines at most
+/// protected and bound to the caller, so it never reveals a row the caller may not see. Each request examines at most
 /// <see cref="MaxScanRows"/> rows; when that budget runs out first the page is returned short, possibly empty, with a cursor that
 /// continues the scan, so the listing is complete and never ends before the repository is exhausted.
 /// </summary>
@@ -24,7 +24,7 @@ internal static class ProductListScan
 
     internal const int MaxPageSize = 200;
 
-    /// <exception cref="InvalidCursorException">The cursor is malformed, tampered, or was issued to another tenant or caller.</exception>
+    /// <exception cref="InvalidCursorException">The cursor is malformed, tampered, or was issued to another caller.</exception>
     internal static async Task<ProductListPage<T>> ScanAsync<T>(
         IDataProductRepository products,
         IProductCursorProtector? cursors,
@@ -44,7 +44,7 @@ internal static class ProductListScan
         while (items.Count < size && scanned < MaxScanRows)
         {
             var fetch = Math.Min(size, MaxScanRows - scanned);
-            var page = await products.ListProductsAsync(caller.Tenant, position, fetch, ct).ConfigureAwait(false);
+            var page = await products.ListProductsAsync(position, fetch, ct).ConfigureAwait(false);
             foreach (var product in page)
             {
                 position = $"{product.Schema}/{product.Name}";
@@ -88,7 +88,7 @@ internal static class ProductListScan
         return payload[binding.Length..];
     }
 
-    // Length-prefixed so no tenant or caller id can be read as a different pair.
+    // Length-prefixed so the caller id cannot run into the position; the version marker rejects cursors of the former format.
     private static string Binding(ProductCaller caller) =>
-        string.Create(CultureInfo.InvariantCulture, $"v1|{caller.Tenant.Value.Length}:{caller.Tenant.Value}|{caller.Sid.Value.Length}:{caller.Sid.Value}|");
+        string.Create(CultureInfo.InvariantCulture, $"v2|{caller.Sid.Value.Length}:{caller.Sid.Value}|");
 }

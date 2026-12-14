@@ -20,11 +20,11 @@ public sealed class ExternalCatalogRelationsTests
     private const string Sid = "S-1-5-21-1541-1541-1541-1001";
 
     private static ClaimsPrincipal Person() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", Sid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(Sid, scopes: ExternalApiPermissions.CatalogRead);
 
     private static TableMetadata Add(ExternalCatalogTestHarness harness, string name, DiscoveryObjectKind kind = DiscoveryObjectKind.Table) =>
         harness.AddTable(
-            "pg", name, ownerTenantId: "tenant-a", kind: kind,
+            "pg", name, kind: kind,
             columns: [("id", false, false), ("customer_id", false, false), ("tenant_id", false, false)]);
 
     private static void Link(ExternalCatalogTestHarness harness, TableMetadata parent, TableMetadata child, string pk = "id", string fk = "customer_id") =>

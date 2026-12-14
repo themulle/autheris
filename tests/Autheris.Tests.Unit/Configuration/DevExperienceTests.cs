@@ -38,7 +38,7 @@ public sealed class DevExperienceTests
                 Users =
                 [
                     new BasicAuthUserConfig { Username = "owner", Password = password, Sid = "S-1-5-21-1000-1000-1000-1001", Roles = ["DataOwner"] },
-                    new BasicAuthUserConfig { Username = "analyst-b", Password = "$pbkdf2$600000$x", TenantId = "tenant-b", Roles = ["Analyst"] }
+                    new BasicAuthUserConfig { Username = "analyst-b", Password = "$pbkdf2$600000$x", Roles = ["Analyst"] }
                 ]
             }
         }
@@ -79,7 +79,6 @@ public sealed class DevExperienceTests
         personas[0].Sid.ShouldBe("S-1-5-21-1000-1000-1000-1001");
         personas[0].LoginUrl.ShouldBe("/api/v1/dev/login/owner");
         personas[1].Sid.ShouldBe("S-1-5-21-BASIC-ANALYST-B");
-        personas[1].Tenant.ShouldBe("tenant-b");
         JsonSerializer.Serialize(personas).ShouldNotContain("s3cret-pw");
     }
 
@@ -227,7 +226,7 @@ public sealed class DevExperienceTests
     [Fact]
     public async Task AuthorizationResultHandler_Forbidden_NamesRequiredAndActualRoles()
     {
-        var context = ForbiddenContext(GatewayPolicies.ClusterAdmin, "Analyst");
+        var context = ForbiddenContext(GatewayPolicies.ItAdmin, "Analyst");
         var handler = new DevAuthorizationResultHandler();
         var nextCalled = false;
 
@@ -239,7 +238,7 @@ public sealed class DevExperienceTests
         context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
         context.Response.ContentType.ShouldStartWith("application/problem+json");
         var body = await BodyAsync(context);
-        body.ShouldContain("ClusterAdmin");
+        body.ShouldContain("GatewayAdmin");
         body.ShouldContain("Analyst");
         body.ShouldContain("alice");
     }
@@ -247,7 +246,7 @@ public sealed class DevExperienceTests
     [Fact]
     public async Task AuthorizationResultHandler_Success_ContinuesPipeline()
     {
-        var context = ForbiddenContext(GatewayPolicies.ClusterAdmin, "ClusterAdmin");
+        var context = ForbiddenContext(GatewayPolicies.ItAdmin, "ClusterAdmin");
         var nextCalled = false;
 
         await new DevAuthorizationResultHandler().HandleAsync(_ => { nextCalled = true; return Task.CompletedTask; }, context,

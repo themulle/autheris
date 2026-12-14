@@ -31,7 +31,7 @@ public class OracleCapabilityTests
         Assert.False(Caps.SupportsTryCast);
         Assert.False(Caps.SupportsFilterClause);
         Assert.False(Caps.InDbHmac);                              // true only after a DBMS_CRYPTO grant probe (WP-F6)
-        Assert.Equal(TenantComparisonStyle.RawCast, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.RawCast, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 
@@ -152,21 +152,23 @@ public class OracleGeneratorTests
         Assert.Contains("TRUNC(\"D\", 'MM')", c.Sql);
     }
 
-    // ---- tenant predicate ----
+    // ---- exact string equality ----
 
     [Fact]
-    public void TenantPredicate_ComparesRawBytes()
+    public void ExactEquality_ComparesRawBytes()
     {
-        var expr = TrinoSqlEngine.Ast.Security.TenantPredicateFactory.Build(
-            DialectCapabilityTable.Default.Get(TargetSqlDialect.Oracle), "TENANT_ID", "__t", SqlParameterType.String);
+        var expr = TrinoSqlEngine.Ast.Security.ExactEqualityPredicateFactory.ExactEquals(
+            DialectCapabilityTable.Default.Get(TargetSqlDialect.Oracle),
+            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("CODE", true) })),
+            new PolicyParameterExpression("__t", SqlParameterType.String));
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("APP.T", 0), SecurityScope.Root), null, null), null, null);
         var c = SqlDialectGeneratorFactory.GetGenerator(TargetSqlDialect.Oracle)
             .Generate(stmt, new ParameterSource(new Dictionary<string, PolicyValue> { ["__t"] = new("acme", SqlParameterType.String) }.ToFrozenDictionary(), new Dictionary<string, object?>()), CancellationToken.None);
 
-        Assert.Contains("\"TENANT_ID\" = :p1", c.Sql);
-        Assert.Contains("\"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"TENANT_ID\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000)))", c.Sql);   // CR-ADG-24: schema-qualified, never resolved through the current schema
+        Assert.Contains("\"CODE\" = :p1", c.Sql);
+        Assert.Contains("\"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"CODE\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000)))", c.Sql);   // CR-ADG-24: schema-qualified, never resolved through the current schema
         Assert.Single(c.Parameters);
     }
 
@@ -240,7 +242,7 @@ public class OracleGeneratorTests
         var binder = new OracleCompiledSqlBinder();
         Assert.True(binder.CanBind(TargetSqlDialect.Oracle));
         using var cmd = new BindByNameCommand();
-        binder.Bind(cmd, Compiled(new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t")), new Dictionary<string, object?>());
+        binder.Bind(cmd, Compiled(new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "t")), new Dictionary<string, object?>());
         Assert.True(cmd.BindByName);
         Assert.Equal("p1", cmd.Parameters[0].ParameterName);
     }
@@ -254,9 +256,8 @@ public class OracleGeneratorTests
     }
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Policy)]
-    public void OracleBinder_EmptyTenantOrPolicyString_Throws(ParameterOrigin origin)
+    public void OracleBinder_EmptyPolicyString_Throws(ParameterOrigin origin)
     {
         var binder = new OracleCompiledSqlBinder();
         using var cmd = new BindByNameCommand();
@@ -270,7 +271,7 @@ public class OracleGeneratorTests
         var binder = new OracleCompiledSqlBinder();
         using var cmd = new BindByNameCommand();
         var compiled = new CompiledSql("SELECT :p2, :p1 FROM DUAL", ImmutableArray.Create(
-                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t"),
+                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "t"),
                 new BoundParameter(":p2", "p2", 1, null, SqlParameterType.String, ParameterOrigin.ClientNamed, "foo")),
             TargetSqlDialect.Oracle, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         binder.Bind(cmd, compiled, new Dictionary<string, object?> { ["foo"] = "bar", ["p1"] = "evil", [":p1"] = "evil" });

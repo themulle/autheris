@@ -5,8 +5,8 @@ using FsCheck.Fluent;
 namespace TrinoSqlEngine.Tests.Properties;
 
 /// <summary>
-/// FsCheck generators of Trino statements over the fixture catalog (Orders and Entitlements carry a tenant column, Lookup does
-/// not). They cover joins, set operations, CTEs (also recursive), subqueries in every position (FROM, WHERE, IN, EXISTS, scalar,
+/// FsCheck generators of Trino statements over the fixture catalog (Orders carries a row policy, Entitlements has none and Lookup
+/// is denied). They cover joins, set operations, CTEs (also recursive), subqueries in every position (FROM, WHERE, IN, EXISTS, scalar,
 /// correlated), window functions, pagination and hostile string literals. Generators build token lists so that one statement can
 /// be rendered in several styles (G3 identity).
 /// </summary>
@@ -19,7 +19,7 @@ internal static class QueryGen
     private static readonly (string Table, (string Name, ColKind Kind)[] Cols)[] Tables =
         [("orders", Orders), ("entitlements", Entitlements), ("lookup", Lookup)];
 
-    /// <summary>Hostile fragments for user literals, policy values and tenant values (plan 9.2).</summary>
+    /// <summary>Hostile fragments for user literals and policy values (plan 9.2).</summary>
     public static readonly string[] Hostile =
     [
         "", "'", "''", "\"", "`", "]", "[", "\\", ";", "--", "/*", "*/", "$$", "E'", "аdmin", "‮", "\0", " OR 1=1", "'; DROP TABLE orders;--",
@@ -370,19 +370,19 @@ internal static class QueryGen
     // ---- DML ----
 
     /// <summary>Kinds of generated DML; the oracle derives its expectation from this.</summary>
-    internal enum DmlKind { Update, Delete, DeleteUnfiltered, Insert, InsertOtherTenant, InsertSelect, UpdateTenantColumn, Merge }
+    internal enum DmlKind { Update, Delete, DeleteUnfiltered, Insert, InsertSelect, Merge }
 
     internal sealed record DmlFrag(Frag Frag, DmlKind Kind);
 
-    public static Gen<DmlFrag> Dml(string tenantValue) =>
+    public static Gen<DmlFrag> Dml() =>
         from kind in Gen.Elements(DmlKind.Update, DmlKind.Update, DmlKind.Delete, DmlKind.Delete, DmlKind.DeleteUnfiltered, DmlKind.Insert, DmlKind.Insert,
-            DmlKind.InsertOtherTenant, DmlKind.InsertSelect, DmlKind.UpdateTenantColumn, DmlKind.Merge)
-        from frag in DmlBody(kind, tenantValue)
+            DmlKind.InsertSelect, DmlKind.Merge)
+        from frag in DmlBody(kind)
         select new DmlFrag(frag, kind);
 
     private static readonly ImmutableArray<ScopeCol> OrdersScope = Orders.Select(c => new ScopeCol("orders", c.Name, c.Kind)).ToImmutableArray();
 
-    private static Gen<Frag> DmlBody(DmlKind kind, string tenantValue)
+    private static Gen<Frag> DmlBody(DmlKind kind)
     {
         var bare = OrdersScope.Select(c => new ScopeCol(string.Empty, c.Name, c.Kind)).ToImmutableArray();
         Gen<Frag> wh = Predicate(2, bare.Select(c => c with { Alias = "orders" }).ToImmutableArray(), ImmutableArray<string>.Empty)
@@ -390,22 +390,19 @@ internal static class QueryGen
         return kind switch
         {
             DmlKind.Update => from l in StrLiteral() from w in wh select Frag.Of("update", "orders", "set", "status", "=").Add(l).Add("where").Add(w) with { PhysicalRefs = 0 },
-            DmlKind.UpdateTenantColumn => from l in StrLiteral() select Frag.Of("update", "orders", "set", "tenantid", "=").Add(l).Add("where", "id", "=", "1"),
             DmlKind.Delete => from w in wh select Frag.Of("delete", "from", "orders", "where").Add(w),
             DmlKind.DeleteUnfiltered => Gen.Constant(Frag.Of("delete", "from", "orders")),
-            DmlKind.Insert => from r in StrLiteral() from s in StrLiteral() select InsertFrag(Quote(tenantValue), tenantValue, r, s),
-            DmlKind.InsertOtherTenant => from r in StrLiteral() from s in StrLiteral() from other in RawString("OTH")
-                                         select InsertFrag(Quote(other), other, r, s),
-            DmlKind.InsertSelect => from w in wh select Frag.Of("insert", "into", "orders", "(", "id", ",", "tenantid", ",", "region", ",", "status", ")",
-                "select", "id", ",", "tenantid", ",", "region", ",", "status", "from", "orders", "where").Add(w) with { PhysicalRefs = 1 },
+            DmlKind.Insert => from r in StrLiteral() from s in StrLiteral() select InsertFrag(r, s),
+            DmlKind.InsertSelect => from w in wh select Frag.Of("insert", "into", "orders", "(", "id", ",", "region", ",", "status", ")",
+                "select", "id", ",", "region", ",", "status", "from", "orders", "where").Add(w) with { PhysicalRefs = 1 },
             _ => from l in StrLiteral() select Frag.Of("merge", "into", "orders", "as", "t", "using", "entitlements", "as", "s", "on", "t.id", "=", "s.orderid",
                 "when", "matched", "then", "update", "set", "status", "=").Add(l)
         };
     }
 
-    private static Frag InsertFrag(string tenantToken, string tenantRaw, Frag region, Frag status) =>
-        Frag.Of("insert", "into", "orders", "(", "id", ",", "tenantid", ",", "region", ",", "status", ")", "values", "(", "1", ",", tenantToken, ",")
-            .Add(region).Add(",").Add(status).Add(")") with { Literals = ImmutableArray.Create(tenantRaw).AddRange(region.Literals).AddRange(status.Literals) };
+    private static Frag InsertFrag(Frag region, Frag status) =>
+        Frag.Of("insert", "into", "orders", "(", "id", ",", "region", ",", "status", ")", "values", "(", "1", ",")
+            .Add(region).Add(",").Add(status).Add(")") with { Literals = region.Literals.AddRange(status.Literals) };
 
     // Predicate columns are qualified with the alias "orders"; DML statements reference the table columns bare, so drop the qualifier.
     private static Frag Strip(Frag f) => f with { Tokens = f.Tokens.Select(t => t.StartsWith("orders.", StringComparison.Ordinal) ? t["orders.".Length..] : t).ToImmutableArray() };

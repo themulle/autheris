@@ -3,7 +3,6 @@ namespace Autheris.Domain.Model;
 using System;
 using System.Collections.Generic;
 using Autheris.Domain.Common;
-using Autheris.Domain.Tenancy;
 
 /// <summary>Target of a permission request across data, unmask, catalog, or profile grants.</summary>
 public sealed record PermissionTarget(
@@ -35,7 +34,6 @@ public sealed record PermissionTarget(
 public sealed class CatalogVisibilityGrant
 {
     public Guid Id { get; init; } = Guid.NewGuid();
-    public TenantId TenantId { get; init; }
     public ContainerKind ContainerKind { get; init; }
     public Guid ContainerId { get; init; }
     public GranteeType GranteeType { get; init; } = GranteeType.User;
@@ -65,10 +63,9 @@ public sealed record MigrationPurgeReportEntry(
     DateTimeOffset PurgedAt,
     DateTimeOffset? AuditedAt);
 
-/// <summary>Archived tenant ledger head captured before a D13 purge.</summary>
+/// <summary>Archived grant-record ledger head captured before a D13 purge.</summary>
 public sealed record GrantRecordHeadArchiveEntry(
     string Step,
-    string TenantId,
     long LastSeq,
     string LastHash,
     DateTimeOffset ArchivedAt);

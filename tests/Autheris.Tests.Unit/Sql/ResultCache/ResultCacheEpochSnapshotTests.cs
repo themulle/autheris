@@ -23,7 +23,7 @@ public sealed class ResultCacheEpochSnapshotTests
         using var governance = new GovernanceEpochProvider(store, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
         var epochs = new FakeEpochService { Generation = 5, Cluster = 0 };
 
-        var snapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(governance, epochs, CacheHarness.Tenant, Tables, default);
+        var snapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(governance, epochs, Tables, default);
 
         snapshot.ShouldNotBeNull();
         snapshot.GovernanceEpoch.ShouldBe(7);
@@ -35,7 +35,7 @@ public sealed class ResultCacheEpochSnapshotTests
     [Fact]
     public async Task Capture_without_a_source_is_unavailable()
     {
-        var snapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(null, new FakeEpochService(), CacheHarness.Tenant, Tables, default);
+        var snapshot = await ResultCacheEpochSnapshot.TryCaptureAsync(null, new FakeEpochService(), Tables, default);
 
         snapshot.ShouldBeNull();
     }

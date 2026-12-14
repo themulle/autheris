@@ -123,7 +123,6 @@ public sealed class DbtCatalogMinGroupSizeIngestionTests
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
         });
 
         var service = new DbtMetadataIngestionService(
@@ -464,8 +463,6 @@ public sealed class DbtCatalogMinGroupSizeIngestionTests
         // Caller is neither ClusterAdmin nor GovernanceAdmin nor DataOwner
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(new Sid("system:dbt-admin"), IsSync: false, null),
-            new TenantId("postgres"),
-            IsClusterAdmin: false,
             IsGovernanceAdmin: false,
             IsDataOwner: false);
 

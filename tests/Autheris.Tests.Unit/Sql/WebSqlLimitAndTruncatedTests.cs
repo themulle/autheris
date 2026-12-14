@@ -84,7 +84,6 @@ public sealed class WebSqlLimitAndTruncatedTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
@@ -117,7 +116,7 @@ public sealed class WebSqlLimitAndTruncatedTests
         var service = CreateService(defaultMaxRows: 100, maxAllowedRows: 10000);
         var user = CreateUser();
 
-        var sql = await service.RewriteSqlAsync("SELECT id, amount FROM sales.dbo.orders", user, new TenantId("tenant-1"));
+        var sql = await service.RewriteSqlAsync("SELECT id, amount FROM sales.dbo.orders", user);
 
         sql.ShouldContain("LIMIT 100");
     }
@@ -128,7 +127,7 @@ public sealed class WebSqlLimitAndTruncatedTests
         var service = CreateService(defaultMaxRows: 100, maxAllowedRows: 10000);
         var user = CreateUser();
 
-        var sql = await service.RewriteSqlAsync("SELECT id, amount FROM sales.dbo.orders LIMIT 5000", user, new TenantId("tenant-1"));
+        var sql = await service.RewriteSqlAsync("SELECT id, amount FROM sales.dbo.orders LIMIT 5000", user);
 
         // Should NOT be clamped to DefaultMaxRows (100)
         sql.ShouldContain("LIMIT 5000");
@@ -141,7 +140,7 @@ public sealed class WebSqlLimitAndTruncatedTests
         var service = CreateService(defaultMaxRows: 100, maxAllowedRows: 10000);
         var user = CreateUser();
 
-        var sql = await service.RewriteSqlAsync("SELECT id, amount FROM sales.dbo.orders LIMIT 25000", user, new TenantId("tenant-1"));
+        var sql = await service.RewriteSqlAsync("SELECT id, amount FROM sales.dbo.orders LIMIT 25000", user);
 
         // Clamped to MaxAllowedRows (10000)
         sql.ShouldContain("LIMIT 10000");
@@ -175,7 +174,7 @@ public sealed class WebSqlLimitAndTruncatedTests
         };
 
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
-        sqlService.ExecuteGovernedQueryAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+        sqlService.ExecuteGovernedQueryAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
                 var writer = callInfo.Arg<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>();
@@ -208,7 +207,7 @@ public sealed class WebSqlLimitAndTruncatedTests
         var options = new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultMaxRows = 100, MaxAllowedRows = 1000 } };
 
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
-        sqlService.ExecuteGovernedQueryAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+        sqlService.ExecuteGovernedQueryAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
                 var writer = callInfo.Arg<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>();
@@ -242,7 +241,7 @@ public sealed class WebSqlLimitAndTruncatedTests
         };
 
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
-        sqlService.ExecuteGovernedQueryAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+        sqlService.ExecuteGovernedQueryAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
                 var writer = callInfo.Arg<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>>();

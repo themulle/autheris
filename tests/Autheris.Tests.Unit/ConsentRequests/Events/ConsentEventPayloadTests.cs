@@ -26,7 +26,6 @@ using Xunit;
 public sealed class ConsentEventPayloadTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
-    private static readonly TenantId Tenant = new("tenant-events");
 
     [Fact]
     [Trait("Category", "Security")]
@@ -41,7 +40,6 @@ public sealed class ConsentEventPayloadTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("erp", "dbo", "salaries"),
-            TenantId = Tenant,
             RequesterSid = new Sid("S-1-5-21-777777-3003"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = sensitiveGranteeSid,
@@ -74,7 +72,7 @@ public sealed class ConsentEventPayloadTests
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        root.GetProperty("tenantId").GetString().ShouldBe(Tenant.Value);
+        root.TryGetProperty("tenantId", out _).ShouldBeFalse();
         root.GetProperty("requestId").GetGuid().ShouldBe(request.Id);
         root.GetProperty("objectId").GetString().ShouldBe("erp.dbo.salaries");
         root.GetProperty("status").GetString().ShouldBe("APPROVED");
@@ -93,7 +91,6 @@ public sealed class ConsentEventPayloadTests
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("erp", "dbo", "salaries"),
-            TenantId = Tenant,
             RequesterSid = new Sid("S-1-5-21-777777-3003"),
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "S-1-5-21-888888-2002",
@@ -105,7 +102,6 @@ public sealed class ConsentEventPayloadTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("erp", "dbo", "salaries"),
-            TenantId = Tenant,
             GranteeSid = new Sid("S-1-5-21-1001"),
             ValidFrom = FixedNow,
             ValidTo = FixedNow.AddDays(30),
@@ -133,7 +129,6 @@ public sealed class ConsentEventPayloadTests
     }
 
     private static ConsentThinEventPayload GrantPayload(string status, Guid? previousGrantId = null) => new(
-        Tenant.Value,
         Guid.NewGuid(),
         Guid.NewGuid(),
         "erp.dbo.salaries",
@@ -157,7 +152,7 @@ public sealed class ConsentEventPayloadTests
     {
         using var doc = JsonDocument.Parse(ConsentEventPayloads.Serialize(GrantPayload("REVOKED")));
         doc.RootElement.EnumerateObject().Select(p => p.Name).Order().ShouldBe(
-            new[] { "grantId", "links", "objectId", "occurredAt", "requestId", "status", "tenantId", "version", "workflowMode" }.Order());
+            new[] { "grantId", "links", "objectId", "occurredAt", "requestId", "status", "version", "workflowMode" }.Order());
         doc.RootElement.TryGetProperty("previousGrantId", out _).ShouldBeFalse();
     }
 
@@ -168,7 +163,7 @@ public sealed class ConsentEventPayloadTests
         var previous = Guid.NewGuid();
         using var doc = JsonDocument.Parse(ConsentEventPayloads.Serialize(GrantPayload("ACTIVE", previous)));
         doc.RootElement.GetProperty("previousGrantId").GetGuid().ShouldBe(previous);
-        doc.RootElement.EnumerateObject().Count().ShouldBe(10);
+        doc.RootElement.EnumerateObject().Count().ShouldBe(9);
     }
 
     [Fact]
@@ -189,7 +184,6 @@ public sealed class ConsentEventPayloadTests
         const string plainSecret = "super-secret-hmac-key-for-system";
 
         var payloadJson = ConsentEventPayloads.Serialize(new ConsentThinEventPayload(
-            Tenant.Value,
             Guid.NewGuid(),
             null,
             "crm.dbo.accounts",
@@ -205,7 +199,6 @@ public sealed class ConsentEventPayloadTests
                 new PendingConsentEventDelivery(
                     eventId,
                     systemId,
-                    Tenant.Value,
                     ConsentEventTypes.RequestCreated,
                     eventId.ToString("D"),
                     payloadJson,
@@ -215,10 +208,9 @@ public sealed class ConsentEventPayloadTests
             ]);
 
         var workflowConfig = Substitute.For<IConsentWorkflowConfigRepository>();
-        workflowConfig.GetExternalWorkflowSystemAsync(Tenant, systemId, Arg.Any<CancellationToken>())
+        workflowConfig.GetExternalWorkflowSystemAsync(systemId, Arg.Any<CancellationToken>())
             .Returns(new ExternalWorkflowSystem(
                 systemId,
-                Tenant.Value,
                 "ServiceNow",
                 "sn-client",
                 "https://webhooks.example.test/consent",
@@ -229,7 +221,7 @@ public sealed class ConsentEventPayloadTests
                 DisabledAt: null));
 
         var protector = Substitute.For<IWebhookSecretProtector>();
-        protector.Unprotect(Tenant.Value, systemId.ToString("D"), protectedSecret).Returns(plainSecret);
+        protector.Unprotect(systemId.ToString("D"), protectedSecret).Returns(plainSecret);
 
         var handler = new CapturingHttpHandler(HttpStatusCode.Accepted);
         var gatewayOptions = new GatewayOptions();
@@ -289,7 +281,6 @@ public sealed class ConsentEventPayloadTests
                 new PendingConsentEventDelivery(
                     eventId,
                     systemId,
-                    Tenant.Value,
                     ConsentEventTypes.RequestUpdated,
                     eventId.ToString("D"),
                     "{}",
@@ -299,9 +290,9 @@ public sealed class ConsentEventPayloadTests
             ]);
 
         var workflowConfig = Substitute.For<IConsentWorkflowConfigRepository>();
-        workflowConfig.GetExternalWorkflowSystemAsync(Tenant, systemId, Arg.Any<CancellationToken>())
+        workflowConfig.GetExternalWorkflowSystemAsync(systemId, Arg.Any<CancellationToken>())
             .Returns(new ExternalWorkflowSystem(
-                systemId, Tenant.Value, "Jira", "jira-client", "https://webhooks.example.test/consent",
+                systemId, "Jira", "jira-client", "https://webhooks.example.test/consent",
                 "plain-test-secret", Enabled: true, CreatedBy: "admin", CreatedAt: FixedNow, DisabledAt: null));
 
         var handler = new CapturingHttpHandler(HttpStatusCode.ServiceUnavailable);

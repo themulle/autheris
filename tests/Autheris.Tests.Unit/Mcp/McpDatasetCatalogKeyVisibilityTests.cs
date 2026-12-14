@@ -24,7 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpDatasetCatalogKeyVisibilityTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
 
     private readonly ITableMetadataRepository _metadata = Substitute.For<ITableMetadataRepository>();
@@ -51,13 +50,12 @@ public sealed class McpDatasetCatalogKeyVisibilityTests
         }.WithPii("customer_email");
         _metadata.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
         // Same grants as the sibling MCP tests: id and amount are visible, customer_email is not.
-        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(
             [
                 new Consent
                 {
                     TableIdentifier = Orders,
-                    TenantId = new TenantId(Tenant),
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("S-1-USER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -76,7 +74,7 @@ public sealed class McpDatasetCatalogKeyVisibilityTests
     {
         var catalog = Catalog();
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
         var result = await catalog.DescribeDatasetAsync(user, "sales.public.orders");
 
@@ -109,7 +107,7 @@ public sealed class McpDatasetCatalogKeyVisibilityTests
     }
 
     private static ClaimsPrincipal Caller() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
     [Fact]
     public async Task Describe_HiddenKeyColumn_ConnectionNoUsableKey_LikeKeysSection()
@@ -125,13 +123,12 @@ public sealed class McpDatasetCatalogKeyVisibilityTests
     [Fact]
     public async Task Describe_MaskedKey_ConnectionMaskedKey()
     {
-        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(
             [
                 new Consent
                 {
                     TableIdentifier = Orders,
-                    TenantId = new TenantId(Tenant),
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("S-1-USER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),

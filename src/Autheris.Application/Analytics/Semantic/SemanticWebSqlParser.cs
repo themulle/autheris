@@ -21,7 +21,7 @@ using TrinoSqlEngine.Ast.Nodes;
 
 /// <summary>
 /// Parsed representation of a WebSQL query targeting the semantic layer (<c>semantic.metrics</c>,
-/// <c>semantic.&lt;model&gt;</c>, or <c>semantic.&lt;tenant_schema&gt;.&lt;model&gt;</c>), including
+/// <c>semantic.&lt;model&gt;</c>, or <c>semantic.&lt;domain_schema&gt;.&lt;model&gt;</c>), including
 /// optional outer <c>view</c> wrapper (<c>WHERE</c>, <c>ORDER BY</c>, <c>COUNT(*)</c>).
 /// </summary>
 public sealed record ParsedSemanticWebSql(
@@ -371,7 +371,7 @@ public static partial class SemanticWebSqlParser
 
         if (parts.Count == 3)
         {
-            // The full form names its tenant schema; the execution accepts it for the caller's own tenant only.
+            // The full form names its schema; the execution accepts the domain schema only.
             tenantSchema = parts[1];
             explicitModelName = string.Equals(parts[2], UnifiedMetricsTable, StringComparison.OrdinalIgnoreCase)
                 ? null

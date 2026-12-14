@@ -141,7 +141,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             var jobs = JobOptions;
             using var scheduler = new AsyncJobScheduler(
                 jobs.MaxConcurrentJobs,
-                jobs.MaxConcurrentJobsPerTenant,
                 ProcessJobItemAsync,
                 _logger,
                 DiscardQueuedAsync,
@@ -302,7 +301,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         try
         {
             using var scope = _scopeFactory.CreateScope();
-            var tenantId = new TenantId(item.Job.TenantId);
             var userSid = new Sid(item.Job.SubmittedByUserId);
             IReadOnlySet<Sid> groupSids = item.Job.SubmittedByGroupSids is { Count: > 0 } rawGroups
                 ? new HashSet<Sid>(rawGroups.Select(g => new Sid(g)))
@@ -314,7 +312,7 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                     ? Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest
                     : item.Ingress;
                 usageScope = UsageRequestScope.Begin(
-                    new UsageIdentity(tenantId, userSid, groupSids),
+                    new UsageIdentity(userSid, groupSids),
                     scopeTransport,
                     caller: null,
                     aggregator: usageAggregator);
@@ -324,8 +322,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             // (None), or a host without the context registration, leaves the ingress unset, which the transport gate denies (fail-closed).
             if (scope.ServiceProvider.GetService<Autheris.Domain.Audit.AuditContext>() is { } auditContext)
             {
-                // a transport denial of this job is audited for the submitting caller and tenant
-                auditContext.TenantId = tenantId;
                 auditContext.ActorSid = userSid;
             }
 
@@ -347,7 +343,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 tableSnapshots = await jobManager.CaptureExecutionSnapshotsAsync(
                     runningJob,
                     item.User,
-                    tenantId,
                     pdp,
                     metaRepo,
                     scope.ServiceProvider.GetService<TrinoSqlEngine.ISqlEngine>(),
@@ -367,17 +362,16 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             var result = await sqlExec.ExecuteQueryBufferedAsync(
                 queryRequest,
                 item.User,
-                tenantId,
                 linkedCts.Token).ConfigureAwait(false);
             cost.Rows = result.RowCount;
             cost.Failed = false;
 
             // Persist output to scratch directory (Pre-Storage DDM & RLS applied by GovernedSqlExecutionService)
-            var tenantDir = Path.Combine(_queue.ScratchDirectory, item.Job.TenantId);
-            Directory.CreateDirectory(tenantDir);
+            var scratchDir = _queue.ScratchDirectory;
+            Directory.CreateDirectory(scratchDir);
 
             var ext = item.Job.Format.Equals("csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "json";
-            var filePath = Path.Combine(tenantDir, $"{item.Job.JobId}.{ext}");
+            var filePath = Path.Combine(scratchDir, $"{item.Job.JobId}.{ext}");
             writtenPath = filePath;
 
             if (ext == "csv")
@@ -541,7 +535,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
             var entry = new AuditLogEntry
             {
                 Id = Guid.NewGuid(),
-                TenantId = new TenantId(job.TenantId),
                 OccurredAt = DateTimeOffset.UtcNow,
                 EventType = eventType,
                 ActorSid = new Sid(sidStr),

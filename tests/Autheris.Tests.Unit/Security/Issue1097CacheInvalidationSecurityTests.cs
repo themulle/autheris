@@ -39,13 +39,11 @@ using Xunit;
 
 /// <summary>
 /// Security regression tests for Redis governance pub/sub reconnect flushing, cross-node L2 consent resurrection prevention,
-/// wildcard null-tenant write invalidation, and consent revocation tenant propagation.
+/// wildcard write invalidation, and consent revocation table propagation.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class Issue1097CacheInvalidationSecurityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid UserAlice = new("S-1-5-21-1097-ALICE");
     private static readonly TableIdentifier OrdersTable = new("postgres", "public", "orders");
     private static readonly byte[] SigningKey = Encoding.UTF8.GetBytes("issue-1097-test-signing-key-32b!");
@@ -74,35 +72,6 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task ConsentCacheService_InvalidateTenant_PreventsL2ResurrectionAcrossNodes_WithoutTouchingOtherTenants()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero));
-        var redis = new FakeRedisState();
-        var mux = redis.CreateMultiplexer();
-        var epochs = new FixedEpochService();
-        using var nodeA = CreateRedisConsentCache(mux, epochs, clock);
-        using var nodeB = CreateRedisConsentCache(mux, epochs, clock);
-
-        var decisionA = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        var decisionB = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await nodeA.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, decisionA, TimeSpan.FromMinutes(10));
-        await nodeA.SetCachedDecisionAsync(TenantB, UserAlice, OrdersTable, decisionB, TimeSpan.FromMinutes(10));
-
-        // Node B has an empty L1 (_tenantTables does not contain OrdersTable for TenantA).
-        nodeA.InvalidateTenant(TenantA.Value);
-
-        var resurrected = await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable);
-        resurrected.ShouldBeNull("stale L2 entries for an invalidated tenant must not resurrect into another node's L1 cache");
-
-        // Second check confirms it was not promoted to Node B's L1 cache either.
-        (await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
-
-        // Other tenant's cached decision remains valid.
-        (await nodeB.GetCachedDecisionAsync(TenantB, UserAlice, OrdersTable)).ShouldNotBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task ConsentCacheService_InvalidateAll_AndClearL1_PreventL2ResurrectionAcrossNodes()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero));
@@ -113,17 +82,17 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         using var nodeB = CreateRedisConsentCache(mux, epochs, clock);
 
         var allow = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await nodeA.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
+        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
 
         nodeA.InvalidateAll();
 
-        (await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
 
         // Re-populate and test async ClearL1CacheAsync.
-        await nodeA.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
+        await nodeA.SetCachedDecisionAsync(UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
         await nodeA.ClearL1CacheAsync();
 
-        (await nodeB.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await nodeB.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
     }
 
     [Fact]
@@ -138,7 +107,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         using var reader = CreateRedisConsentCache(mux, epochs, clock);
 
         var allow = TableAccessDecision.Allowed(OrdersTable, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-        await writer.SetCachedDecisionAsync(TenantA, UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
+        await writer.SetCachedDecisionAsync(UserAlice, OrdersTable, allow, TimeSpan.FromMinutes(10));
 
         var pauseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var enteredGet = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -148,22 +117,22 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             return pauseGate.Task;
         };
 
-        var readTask = reader.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable);
+        var readTask = reader.GetCachedDecisionAsync(UserAlice, OrdersTable);
         await enteredGet.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        reader.InvalidateTenant(TenantA.Value);
+        reader.InvalidateAll();
         pauseGate.SetResult();
 
         var result = await readTask.WaitAsync(TimeSpan.FromSeconds(5));
         result.ShouldBeNull();
 
         redis.BeforeStringGetAsync = null;
-        (await reader.GetCachedDecisionAsync(TenantA, UserAlice, OrdersTable)).ShouldBeNull();
+        (await reader.GetCachedDecisionAsync(UserAlice, OrdersTable)).ShouldBeNull();
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task GovernanceWriteInvalidator_InvalidateTablesAsync_WithNullTenant_BroadcastsWildcardEvent()
+    public async Task GovernanceWriteInvalidator_InvalidateTablesAsync_BroadcastsAGovernanceEvent_AndInvalidatesEveryTarget()
     {
         var notifier = new RecordingChangeNotifier();
         var target = new RecordingInvalidationTarget();
@@ -176,17 +145,17 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             changeNotifier: notifier,
             timeProvider: clock);
 
-        await invalidator.InvalidateTablesAsync(null, [OrdersTable]);
+        await invalidator.InvalidateTablesAsync([OrdersTable]);
 
-        notifier.Events.ShouldContain(e => e.IsFullInvalidation);
+        notifier.Events.ShouldNotBeEmpty();
         target.InvalidateAllCount.ShouldBeGreaterThan(0);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task GovernanceRepository_RevokeConsentAsync_PassesResolvedTenantToWriteInvalidator()
+    public async Task GovernanceRepository_RevokeConsentAsync_PassesTableToWriteInvalidator()
     {
-        var store = new FakeRevokeStore(OrdersTable, TenantA.Value, UserAlice.Value);
+        var store = new FakeRevokeStore(OrdersTable, UserAlice.Value);
         var dialect = new PostgreSqlGovernanceDialect(() => new FakeRevokeConnection(store));
         var invalidator = new RecordingWriteInvalidator();
         var consentId = store.ConsentId;
@@ -204,11 +173,10 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             consentId,
             UserAlice,
             "revoke test",
-            ConsentRevocationAuthority.ForVerifiedRevocation(TenantA, OrdersTable.ToString()));
+            ConsentRevocationAuthority.ForVerifiedRevocation(OrdersTable.ToString()));
 
         invalidator.TableCalls.Count.ShouldBe(1);
-        invalidator.TableCalls[0].Tenant.ShouldBe(TenantA);
-        invalidator.TableCalls[0].Tables.ShouldBe([OrdersTable]);
+        invalidator.TableCalls[0].ShouldBe([OrdersTable]);
     }
 
     // Helper types after all [Fact]/[Theory] tests.
@@ -272,29 +240,25 @@ public sealed class Issue1097CacheInvalidationSecurityTests
     private sealed class RecordingInvalidationTarget : IGovernanceCacheInvalidator
     {
         public int InvalidateAllCount { get; private set; }
-        public List<string> Tenants { get; } = [];
-        public void InvalidateTenant(string tenantId) => Tenants.Add(tenantId);
         public void InvalidateAll() => InvalidateAllCount++;
     }
 
     private sealed class RecordingWriteInvalidator : IGovernanceWriteInvalidator
     {
-        public List<(TenantId? Tenant, IReadOnlyList<TableIdentifier> Tables)> TableCalls { get; } = [];
-        public List<(TenantId? Tenant, CatalogVersion? Version)> WideCalls { get; } = [];
+        public List<IReadOnlyList<TableIdentifier>> TableCalls { get; } = [];
+        public List<CatalogVersion?> WideCalls { get; } = [];
 
         public Task InvalidateTablesAsync(
-            TenantId? tenant,
             IEnumerable<TableIdentifier> tables,
             CatalogVersion? catalogVersion = null,
             Action<string>? metadataInvalidator = null,
             CancellationToken ct = default)
         {
-            TableCalls.Add((tenant, tables.ToArray()));
+            TableCalls.Add(tables.ToArray());
             return Task.CompletedTask;
         }
 
         public Task InvalidateWideAsync(
-            TenantId? tenant,
             CatalogVersion? catalogVersion = null,
             long governanceEpoch = 0,
             Guid? tableId = null,
@@ -302,7 +266,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
             bool invalidateAccessProfiles = false,
             CancellationToken ct = default)
         {
-            WideCalls.Add((tenant, catalogVersion));
+            WideCalls.Add(catalogVersion);
             return Task.CompletedTask;
         }
 
@@ -421,6 +385,11 @@ public sealed class Issue1097CacheInvalidationSecurityTests
 
         private Task<RedisValue> HashGetSingleInternalAsync(RedisKey key, RedisValue field)
         {
+            if (FailHashGet)
+            {
+                return Task.FromException<RedisValue>(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "simulated hash read failure", innerException: null, CommandStatus.Unknown));
+            }
+
             var bucket = _hashes.GetValueOrDefault(key.ToString());
             return Task.FromResult(bucket is not null && bucket.TryGetValue(field.ToString(), out var val) ? (RedisValue)val : RedisValue.Null);
         }
@@ -490,12 +459,11 @@ public sealed class Issue1097CacheInvalidationSecurityTests
         }
     }
 
-    private sealed class FakeRevokeStore(TableIdentifier table, string tenantId, string granteeSid)
+    private sealed class FakeRevokeStore(TableIdentifier table, string granteeSid)
     {
         public Guid ConsentId { get; } = Guid.NewGuid();
         public Guid TableId { get; } = Guid.NewGuid();
         public TableIdentifier Table { get; } = table;
-        public string TenantId { get; } = tenantId;
         public string GranteeSid { get; } = granteeSid;
     }
 
@@ -552,8 +520,7 @@ public sealed class Issue1097CacheInvalidationSecurityTests
                     var now = DateTimeOffset.UtcNow;
                     object?[] row =
                     [
-                        store.Table.Domain, store.Table.Schema, store.Table.TableName, store.TenantId,
-                        "USER", store.GranteeSid, 0, "CONSENT_REQUEST", null, null, now.AddDays(-1), now.AddDays(30),
+                        store.Table.Domain, store.Table.Schema, store.Table.TableName,                         "USER", store.GranteeSid, 0, "CONSENT_REQUEST", null, null, now.AddDays(-1), now.AddDays(30),
                         store.TableId.ToString("D"), "ALLOW", null, store.Table.Domain
                     ];
                     return new ArrayReader(Enumerable.Range(0, row.Length).Select(i => "c" + i).ToArray(), [row]);

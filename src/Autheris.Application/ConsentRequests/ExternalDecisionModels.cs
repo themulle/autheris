@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Governance.Requests;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Authenticated decision transport envelope of an external workflow system. It deliberately carries no approver
@@ -44,11 +43,11 @@ public interface IExternalDecisionGuard
 /// <summary>Maps an asserted external approver to an Autheris principal through the identity realm; <see langword="null"/> when it cannot be mapped.</summary>
 public interface IExternalApproverResolver
 {
-    Task<SecurityPrincipalContext?> ResolveAsync(TenantId tenant, AssertedApprover asserted, CancellationToken ct = default);
+    Task<SecurityPrincipalContext?> ResolveAsync(AssertedApprover asserted, CancellationToken ct = default);
 }
 
 /// <summary>Decision entry point for external workflow transports: evidence validation, then the single engine decision path.</summary>
 public interface IExternalDecisionService
 {
-    Task<PermissionDecisionResult> DecideAsync(ExternalDecisionEnvelope envelope, TenantId tenant, CancellationToken ct = default);
+    Task<PermissionDecisionResult> DecideAsync(ExternalDecisionEnvelope envelope, CancellationToken ct = default);
 }

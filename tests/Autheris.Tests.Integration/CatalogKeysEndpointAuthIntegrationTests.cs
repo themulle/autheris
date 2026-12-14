@@ -44,7 +44,6 @@ public sealed class CatalogKeysEndpointAuthIntegrationTests : IClassFixture<Cata
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-KEYS");
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         }
 
         return client;

@@ -73,13 +73,13 @@ public sealed class WebSqlOptions
     /// <summary>Maximum size of one cached WebSQL result in megabytes (at least 1; values above <c>ResultCacheMaxMegabytes</c> are clamped to it).</summary>
     public int ResultCacheMaxEntryMegabytes { get; init; } = 16;
 
-    /// <summary>Maximum memory one tenant and user may occupy in the WebSQL result cache in megabytes (at least 1; values above <c>ResultCacheMaxMegabytes</c> are clamped to it).</summary>
+    /// <summary>Maximum memory one user may occupy in the WebSQL result cache in megabytes (at least 1; values above <c>ResultCacheMaxMegabytes</c> are clamped to it).</summary>
     public int ResultCacheMaxUserMegabytes { get; init; } = 64;
 
     /// <summary>Maximum number of rows of one cached WebSQL result (1..100,000). Larger results are streamed and not stored.</summary>
     public int ResultCacheMaxRowsPerEntry { get; init; } = 10_000;
 
-    /// <summary>Maximum number of cached WebSQL results per tenant and user (1..10,000).</summary>
+    /// <summary>Maximum number of cached WebSQL results per user (1..10,000).</summary>
     public int ResultCacheMaxEntriesPerUser { get; init; } = 100;
 
     /// <summary>Default execution timeout in seconds for WebSQL statements.</summary>
@@ -124,34 +124,18 @@ public sealed class WebSqlOptions
     public Dictionary<string, string> DataSourceMappings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Optional per-tenant data source allowlist (tenant id -&gt; data sources, or <c>"*"</c> for an explicit fallback
-    /// entry for unlisted tenants). If a tenant has an entry, only those data sources are allowed, intersected with
-    /// the global allowlist (<c>DefaultDataSourceName</c> + <c>DataSources:Allowlist</c>). When non-empty,
-    /// unlisted and empty tenants follow <c>TenantDataSourceAllowlistMode</c> (default: fail-closed <c>DenyUnlisted</c>).
-    /// Applies to WebSQL and SQL endpoints (both run through GovernedSqlExecutionService).
-    /// </summary>
-    public Dictionary<string, List<string>> TenantDataSourceAllowlist { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Controls how <c>TenantDataSourceAllowlist</c> handles unlisted or empty tenant identifiers when the
-    /// allowlist dictionary is non-empty. Defaults to <c>DenyUnlisted</c>
-    /// (fail-closed unless an explicit <c>"*"</c> fallback entry matches).
-    /// </summary>
-    public TenantDataSourceAllowlistMode TenantDataSourceAllowlistMode { get; init; } = TenantDataSourceAllowlistMode.DenyUnlisted;
-
-    /// <summary>
     /// DML guardrail: maximum number of rows a single WebSQL DML statement may affect. The statement runs in a
     /// transaction; if more rows are affected it is rolled back and rejected. 0 = unlimited.
     /// </summary>
     public long MaxAffectedRows { get; init; } = 1000;
 
     /// <summary>
-    /// Maximum number of DML write statements per minute allowed for a single tenant and caller identity when DML is enabled.
+    /// Maximum number of DML write statements per minute allowed for a single caller identity when DML is enabled.
     /// </summary>
     public int WriteStatementsPerMinute { get; init; } = 60;
 
     /// <summary>
-    /// Maximum cumulative number of rows affected per hour across DML write statements for a single tenant and caller identity when DML is enabled.
+    /// Maximum cumulative number of rows affected per hour across DML write statements for a single caller identity when DML is enabled.
     /// </summary>
     public long WriteRowsPerHour { get; init; } = 10_000;
 
@@ -412,21 +396,3 @@ public sealed class ProcedureEndpointsOptions
     public bool? RequireDdlHashForDeclared { get; init; }
 }
 
-/// <summary>
-/// Policy applied when <see cref="WebSqlOptions.TenantDataSourceAllowlist"/> is non-empty and the request has an
-/// unlisted or empty tenant identifier.
-/// </summary>
-public enum TenantDataSourceAllowlistMode
-{
-    /// <summary>
-    /// Fail-closed default: deny empty/missing tenants and unlisted tenants unless an explicit <c>"*"</c> fallback
-    /// entry exists in <see cref="WebSqlOptions.TenantDataSourceAllowlist"/> and permits the requested data source.
-    /// </summary>
-    DenyUnlisted = 0,
-
-    /// <summary>
-    /// Explicit opt-in preserving legacy behavior: unlisted and empty tenants retain access to globally allowed
-    /// WebSQL data sources.
-    /// </summary>
-    AllowGlobalForUnlisted = 1
-}

@@ -283,7 +283,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("## GraphQL Subscriptions");
         sb.AppendLine();
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
-            $"- GraphQL subscriptions are enabled (max `{gql.MaxSubscriptionsPerSubject}` per subject, `{gql.MaxSubscriptionsPerTenant}` per tenant)."));
+            $"- GraphQL subscriptions are enabled (max `{gql.MaxSubscriptionsPerSubject}` per subject, `{gql.MaxSubscriptions}` in total)."));
         sb.AppendLine();
     }
 }

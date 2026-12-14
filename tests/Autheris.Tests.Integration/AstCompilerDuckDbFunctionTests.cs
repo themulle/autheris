@@ -49,9 +49,8 @@ public sealed class AstCompilerDuckDbFunctionTests : IDisposable
                 Catalog = new InMemoryTableCatalog(new[]
                 {
                     new TableCatalogEntry(Orders, ImmutableArray.Create(
-                        new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("Email", "VARCHAR")), "TenantId", 1)
-                }, "main"),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
+                        new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("Email", "VARCHAR")), 1)
+                }, "main")
             }
         }, CancellationToken.None);
         using var cmd = _conn.CreateCommand();

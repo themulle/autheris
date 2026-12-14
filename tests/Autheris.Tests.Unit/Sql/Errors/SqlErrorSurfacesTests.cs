@@ -271,7 +271,7 @@ public sealed class SqlErrorSurfacesTests
     private static McpToolDefinition Tool(string name) => McpDatasetTools.Definitions().First(t => t.Name == name);
 
     private static McpSessionContext Session() =>
-        new("s1", "spn-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]);
+        new("s1", "spn-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Roles: ["Reader"]);
 
     [Fact]
     public async Task Mcp_ToolError_CarriesCode()
@@ -323,9 +323,9 @@ public sealed class SqlErrorSurfacesTests
         var request = new GovernedSqlQueryRequest("SELECT 1 FROM a.b.c");
         var tcs = new TaskCompletionSource<GovernedSqlResult>();
         tcs.SetException(new SqlLimitExceededException(SqlLimitKind.QueryLength, TargetSqlDialect.Oracle, 9, 8));
-        sql.ExecuteQueryBufferedAsync(request, user, new TenantId("t"), Arg.Any<CancellationToken>()).Returns(tcs.Task);
+        sql.ExecuteQueryBufferedAsync(request, user, Arg.Any<CancellationToken>()).Returns(tcs.Task);
 
-        var status = await manager.SubmitOrWaitAsync(request, user, new Sid("u"), new TenantId("t"), TimeSpan.FromSeconds(2));
+        var status = await manager.SubmitOrWaitAsync(request, user, new Sid("u"), TimeSpan.FromSeconds(2));
 
         status.State.ShouldBe("FAILED");
         status.ErrorMessage.ShouldBe(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.FixedMessage("SQL_LIMIT_EXCEEDED"));
@@ -343,20 +343,20 @@ public sealed class SqlErrorSurfacesTests
             var audit = new InMemoryAuditLogRepository();
             var manager = new AsyncQueryJobManager(audit, environment: env);
             var sql = Substitute.For<IGovernedSqlExecutionService>();
-            sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
                 .Returns<Task<GovernedSqlResult>>(_ => throw new WebSqlPolicyException(HostileMarker + " password=hunter2"));
             var services = new ServiceCollection();
             services.AddScoped(_ => sql);
             var worker = new AsyncQueryJobBackgroundWorker(
                 manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
             var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "alice"), new Claim("sub", "alice"), new Claim("tenant_id", "t")], "T"));
-            var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Format: "json"), user, new TenantId("t"));
+            var descriptor = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Format: "json"), user);
 
             await worker.StartAsync(CancellationToken.None);
             AsyncJobDescriptor? failed = null;
             await WaitHelper.WaitUntil(async () =>
             {
-                var job = await manager.GetJobAsync(descriptor.JobId, new TenantId("t"), "alice");
+                var job = await manager.GetJobAsync(descriptor.JobId, "alice");
                 failed = job?.State == AsyncJobState.Failed ? job : null;
                 return failed is not null;
             }, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));

@@ -76,9 +76,6 @@ public sealed class SelfGrantService(
     private Task RecordDeniedAsync(SelfGrantCommand command, string errorCode, CancellationToken ct)
     {
         var actor = command.Actor;
-        var tenant = actor is null || TenantId.IsReserved(actor.TenantId) || string.IsNullOrWhiteSpace(actor.TenantId.Value)
-            ? TenantId.Platform
-            : actor.TenantId;
         var target = command.Target?.HasTable == true ? command.Target.Table!.Value.ToString() : string.Empty;
 
         return _auditWriter.RecordRequiredAsync(new AuditLogEntry
@@ -90,7 +87,6 @@ public sealed class SelfGrantService(
             TargetTable = target,
             Decision = "DENY",
             TraceId = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N"),
-            TenantId = tenant,
             DetailsJson = new PermissionAuditDetails(
                 Actor: actor?.UserSid.Value ?? string.Empty,
                 Subject: command.GranteeRef ?? string.Empty,

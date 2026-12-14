@@ -61,7 +61,6 @@ public static partial class TrinoMetadataQueryHandler
     public static async Task<GovernedSqlResult?> TryExecuteAsync(
         string? rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         ITableMetadataRepository? metadataRepository,
         IConsentRepository? consentRepository,
         GatewayOptions? gatewayOptions,
@@ -90,7 +89,7 @@ public static partial class TrinoMetadataQueryHandler
         if (TryParseShowFunctions(normalized, out var functionSources, out var functionLike))
         {
             return await ShowFunctionsAsync(
-                rawSql, functionSources, functionLike, user, tenantId, metadataRepository, consentRepository, gatewayOptions, visibility, timeZoneState, rowLimit, ct).ConfigureAwait(false);
+                rawSql, functionSources, functionLike, user, metadataRepository, consentRepository, gatewayOptions, visibility, timeZoneState, rowLimit, ct).ConfigureAwait(false);
         }
 
         var showCatalogsMatch = ShowCatalogsRegex.Match(normalized);
@@ -105,7 +104,7 @@ public static partial class TrinoMetadataQueryHandler
             var jdbcMatch = TrinoJdbcMetadataShapes.JdbcStatementRegex.Match(normalized);
             if (jdbcMatch.Success)
             {
-                return await ExecuteJdbcAsync(rawSql, jdbcMatch, user, tenantId, metadataRepository, visibility, rowLimit, ct).ConfigureAwait(false);
+                return await ExecuteJdbcAsync(rawSql, jdbcMatch, user, metadataRepository, visibility, rowLimit, ct).ConfigureAwait(false);
             }
 
             // A metadata relation outside the handler grammar is refused here; it must never reach a source.
@@ -130,7 +129,7 @@ public static partial class TrinoMetadataQueryHandler
             static t => t.Table.IsActive,
             ct: ct).ConfigureAwait(false);
         var (visibleTables, discovered) = await LoadVisibleTablesAsync(
-            activeTables, user, tenantId, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
+            activeTables, user, consentRepository, gatewayOptions, visibility, ct).ConfigureAwait(false);
 
         if (showCatalogsMatch.Success)
         {
@@ -276,9 +275,9 @@ public static partial class TrinoMetadataQueryHandler
         // Security review: Deny columns must be hidden for every subject the data path evaluates (user SID, group SIDs and
         // roles), not only for consents issued directly to the user. The subject set is gathered exactly like
         // CatalogVisibility does and loaded in one batch call for all tables (no per-table query).
-        var columnSubjects = columnTables.Count > 0 ? await LoadColumnSubjectsAsync(user, tenantId, consentRepository, visibility.GrantLimits, ct).ConfigureAwait(false) : null;
+        var columnSubjects = columnTables.Count > 0 ? await LoadColumnSubjectsAsync(user, consentRepository, visibility.GrantLimits, ct).ConfigureAwait(false) : null;
         var decisions = columnTables.Count > 0
-            ? await TryDecideManyAsync(visibility.DecisionPoint, user, tenantId, columnTables, ct).ConfigureAwait(false)
+            ? await TryDecideManyAsync(visibility.DecisionPoint, user, columnTables, ct).ConfigureAwait(false)
             : null;
         var resolver = consentResolver ?? new ConsentResolutionService(individualGrantLimits: visibility.GrantLimits);
         var callerScopes = CatalogColumnAccessResolver.ForResolver(Autheris.Domain.Security.TokenAccessScope.GetScopeSet(user.Claims));
@@ -346,16 +345,15 @@ public static partial class TrinoMetadataQueryHandler
     private static async Task<(List<TableMetadata> VisibleTables, Dictionary<string, DiscoveryObject> Discovered)> LoadVisibleTablesAsync(
         IReadOnlyList<TableMetadata> activeTables,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IConsentRepository? consentRepository,
         GatewayOptions? gatewayOptions,
         TrinoMetadataVisibility visibility,
         CancellationToken ct)
     {
         var (_, ambiguousMetadata) = IndexActiveMetadata(activeTables);
-        var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, tenantId, consentRepository, contract: null, Autheris.Application.Tenancy.TenantResolver.EffectiveDefaultOf(gatewayOptions?.Tenancy), gatewayOptions?.Catalog.SharedTables, ct).ConfigureAwait(false);
+        var visibleTables = await CatalogVisibility.VisibleTablesAsync(activeTables, user, consentRepository, ct).ConfigureAwait(false);
 
-        var discovered = await LoadVisibleObjectsAsync(visibility, user, tenantId, ct).ConfigureAwait(false);
+        var discovered = await LoadVisibleObjectsAsync(visibility, user, ct).ConfigureAwait(false);
         var visible = visibleTables
             .Where(t =>
             {
@@ -377,7 +375,6 @@ public static partial class TrinoMetadataQueryHandler
 
     private static async Task<ColumnSubjects?> LoadColumnSubjectsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IConsentRepository? consentRepository,
         IIndividualGrantLimits grantLimits,
         CancellationToken ct)
@@ -393,7 +390,7 @@ public static partial class TrinoMetadataQueryHandler
         var roles = user.GetUserRoles();
         var now = DateTimeOffset.UtcNow;
         var consents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(
-            groupSids.Append(userSid.Value).ToList(), roles, now, tenantId, ct).ConfigureAwait(false);
+            groupSids.Append(userSid.Value).ToList(), roles, now, ct).ConfigureAwait(false);
 
         var byTable = consents
             .Where(c => c.IsActive(now, grantLimits))

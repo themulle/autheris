@@ -152,7 +152,7 @@ public sealed class VirtualFilterEnforcementTests
     [Fact]
     public void Create_SqlFilterOrValidityWindow_ThrowsKeySourceUnsupported()
     {
-        var sqlFilter = new VirtualFilter { TenantId = FederatedVfPipelineHarness.Tenant, Name = "vf_sql", Source = "erp", Sql = "from x where target.id = x.id", SqlTargetColumns = ["id"] };
+        var sqlFilter = new VirtualFilter { Name = "vf_sql", Source = "erp", Sql = "from x where target.id = x.id", SqlTargetColumns = ["id"] };
         var windowed = KeyFilter("vf_window", "client_id") with { ValidFromColumn = "client.valid_from" };
         var mapToId = new Dictionary<string, string> { ["client_id"] = "id" };
 

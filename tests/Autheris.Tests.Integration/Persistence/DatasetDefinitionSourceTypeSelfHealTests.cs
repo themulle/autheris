@@ -42,7 +42,6 @@ public sealed class DatasetDefinitionSourceTypeSelfHealTests : IClassFixture<Dat
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceConnectionString,
-                ["Gateway:Tenancy:DefaultTenantId"] = "default",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Provider"] = "Databricks",
                 ["Gateway:DataSources:Allowlist:0"] = "kostentransparenz_dbx",
                 ["Gateway:DataSources:Connections:kostentransparenz_dbx:Databricks:Host"] = "adb-123.azuredatabricks.net",
@@ -58,7 +57,6 @@ public sealed class DatasetDefinitionSourceTypeSelfHealTests : IClassFixture<Dat
         var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN-SELFHEAL");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin,GOVERNANCE_ADMIN");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "default");
         return client;
     }
 

@@ -79,15 +79,12 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
     private SecurityPrincipalContext Person(string sid, bool owner = false) => new()
     {
         UserSid = new Sid(sid),
-        TenantId = Store.TenantA,
-        ResolvedTenant = Store.TenantA,
         GroupSids = owner ? new HashSet<Sid> { OwnerGroup } : new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(["Reader"], StringComparer.OrdinalIgnoreCase),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(["Reader"], StringComparer.OrdinalIgnoreCase),
         AuthenticationScheme = "Bearer",
         Principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new(ClaimTypes.PrimarySid, sid), new("tenant_id", Store.TenantA.Value), new("autheris:realm", Realm), new(ClaimTypes.Role, "Reader")], "Bearer"))
+            [new(ClaimTypes.PrimarySid, sid), new("autheris:realm", Realm), new(ClaimTypes.Role, "Reader")], "Bearer"))
     };
 
     private async Task<(PermissionRequestEngine Engine, IGrantEffectApplier Applier, ConsentRequest Request)> ArrangeAsync()
@@ -96,7 +93,6 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
         var meta = await Store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = Store.TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = table.Domain, SchemaName = table.Schema, TableName = table.TableName, IsActive = true },
             Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "id", DataType = "int" }]
         });
@@ -114,7 +110,7 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
             Store.ConsentApprovals,
             Substitute.For<IAuditWriter>(),
             new ApproverResolver(protectionSnapshotProvider: provider),
-            new ApproverEligibility(capabilities, new SingleRelationDeputies(Store.TenantA)),
+            new ApproverEligibility(capabilities, new SingleRelationDeputies()),
             new SeparationOfDutiesService(),
             new GrantPolicy(),
             GrantValidityPolicy.CreateDefault(),
@@ -135,9 +131,7 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
             Status = "PENDING",
             RequestedAt = Now.AddMinutes(-5),
             RequestedValidFrom = Now,
-            RequestedValidTo = Now.AddDays(30),
-            TenantId = Store.TenantA
-        });
+            RequestedValidTo = Now.AddDays(30)        });
         return (engine, applier, request);
     }
 
@@ -146,26 +140,25 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
     {
         private readonly GovernanceCapabilities _inner = new();
 
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsGovernance(principal, tenant);
+        public bool IsGovernance(ClaimsPrincipal? principal) => _inner.IsGovernance(principal);
 
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => _inner.IsItAdmin(principal, tenant);
+        public bool IsItAdmin(ClaimsPrincipal? principal) => _inner.IsItAdmin(principal);
 
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(principal.GroupSids.Contains(ownerGroup));
 
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) =>
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) =>
             ValueTask.FromResult(false);
 
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => false;
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }
 
     /// <summary>One active relation "the deputy acts for the principal"; the principal is an owner-group member and never a request subject.</summary>
-    private sealed class SingleRelationDeputies(TenantId tenant) : IDeputyAuthority
+    private sealed class SingleRelationDeputies() : IDeputyAuthority
     {
         private readonly DeputyRelation _relation = new()
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             Source = "hr",
             ExternalId = "a-for-b",
             PrincipalRef = Realm + "|b-key",
@@ -180,13 +173,13 @@ public abstract class SecretFourEyesDeputyStoreTestsBase : IAsyncLifetime
             CreatedAt = Now
         };
 
-        public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, TenantId requestTenant, CancellationToken ct = default) =>
+        public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default) =>
             ValueTask.FromResult<IReadOnlyList<DeputyRelation>>(caller?.UserSid.Value == DeputySid ? [_relation] : []);
 
-        public ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId requestTenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default) =>
+        public ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default) =>
             ValueTask.FromResult(true);
 
-        public ValueTask<bool> IsPrincipalSubjectAsync(TenantId requestTenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
+        public ValueTask<bool> IsPrincipalSubjectAsync(DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
             ValueTask.FromResult(false);
     }
 }

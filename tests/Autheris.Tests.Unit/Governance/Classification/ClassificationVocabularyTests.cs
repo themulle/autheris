@@ -1,4 +1,3 @@
-using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Shouldly;
 using Xunit;
@@ -11,18 +10,10 @@ public sealed class ClassificationVocabularyTests
     private static readonly DateTimeOffset FixedTimestamp = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void Star_scope_not_a_valid_tenant()
+    public void Star_scope_is_only_valid_where_global_is_allowed()
     {
-        Should.Throw<ArgumentException>(() => new TenantId("*"));
-        ClassificationScopes.IsValidTenantScope("*").ShouldBeFalse();
-        ClassificationScopes.IsValidTenantScope("_platform").ShouldBeFalse();
-        ClassificationScopes.IsValidTenantScope("tenant-a").ShouldBeTrue();
-
         Should.Throw<ArgumentException>(() => ClassificationScopes.ValidateScope("*", allowGlobal: false));
         ClassificationScopes.ValidateScope("*", allowGlobal: true).ShouldBe("*");
-
-        var builtins = CreateBuiltins();
-        Should.Throw<ArgumentException>(() => ClassificationHierarchyValidator.ResolveEffective(builtins, "*"));
     }
 
     [Fact]
@@ -31,7 +22,7 @@ public sealed class ClassificationVocabularyTests
         var effective = CreateBuiltins().ToDictionary(c => c.Code, StringComparer.Ordinal);
         var invalidChild = new DataClassification
         {
-            Scope = "tenant-a",
+            Scope = ClassificationScopes.Local,
             Code = "INTERNAL_CONTACT",
             DisplayName = "Internal Contact",
             ParentCode = "PII",
@@ -45,26 +36,26 @@ public sealed class ClassificationVocabularyTests
     }
 
     [Fact]
-    public void Tenant_row_overrides_builtin_definition()
+    public void Local_row_overrides_builtin_definition()
     {
+        var builtinEffective = ClassificationHierarchyValidator.ResolveEffective(CreateBuiltins());
+        builtinEffective["PII"].DisplayName.ShouldNotBe("Local personal data");
+        builtinEffective["PII"].Scope.ShouldBe("*");
+
         var rows = CreateBuiltins().ToList();
         rows.Add(new DataClassification
         {
-            Scope = "acme",
+            Scope = ClassificationScopes.Local,
             Code = "PII",
-            DisplayName = "Acme personal data",
+            DisplayName = "Local personal data",
             RestrictionRank = 40,
-            UpdatedBy = "acme-admin",
+            UpdatedBy = "local-admin",
             UpdatedAt = FixedTimestamp
         });
 
-        var acmeEffective = ClassificationHierarchyValidator.ResolveEffective(rows, "acme");
-        acmeEffective["PII"].DisplayName.ShouldBe("Acme personal data");
-        acmeEffective["PII"].Scope.ShouldBe("acme");
-
-        var otherEffective = ClassificationHierarchyValidator.ResolveEffective(rows, "other-tenant");
-        otherEffective["PII"].DisplayName.ShouldNotBe("Acme personal data");
-        otherEffective["PII"].Scope.ShouldBe("*");
+        var localEffective = ClassificationHierarchyValidator.ResolveEffective(rows);
+        localEffective["PII"].DisplayName.ShouldBe("Local personal data");
+        localEffective["PII"].Scope.ShouldBe(ClassificationScopes.Local);
     }
 
     [Fact]
@@ -73,7 +64,7 @@ public sealed class ClassificationVocabularyTests
         var baseMap = CreateBuiltins().ToDictionary(c => c.Code, StringComparer.Ordinal);
         var classA = new DataClassification
         {
-            Scope = "tenant-a",
+            Scope = ClassificationScopes.Local,
             Code = "CLASS_A",
             DisplayName = "Class A",
             RestrictionRank = 50,
@@ -82,7 +73,7 @@ public sealed class ClassificationVocabularyTests
         };
         var classB = new DataClassification
         {
-            Scope = "tenant-a",
+            Scope = ClassificationScopes.Local,
             Code = "CLASS_B",
             DisplayName = "Class B",
             ParentCode = "CLASS_A",

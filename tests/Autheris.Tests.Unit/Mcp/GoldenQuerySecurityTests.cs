@@ -110,7 +110,6 @@ public sealed class GoldenQuerySecurityTests
         var session = new McpSessionContext(
             SessionId: "sess-1",
             ServicePrincipalId: "sp-1",
-            TenantId: "tenant-1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-AGENT1",
@@ -121,7 +120,6 @@ public sealed class GoldenQuerySecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             Arg.Any<IEnumerable<string>?>(),
             Arg.Any<DateTimeOffset?>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
 
@@ -145,7 +143,6 @@ public sealed class GoldenQuerySecurityTests
         var session = new McpSessionContext(
             SessionId: "sess-2",
             ServicePrincipalId: "sp-2",
-            TenantId: "tenant-1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-AGENT2",
@@ -155,7 +152,6 @@ public sealed class GoldenQuerySecurityTests
         var allowSales = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-1"),
             TableIdentifier = _ordersTable.Identifier,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -168,7 +164,6 @@ public sealed class GoldenQuerySecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             Arg.Any<IEnumerable<string>?>(),
             Arg.Any<DateTimeOffset?>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(new[] { allowSales });
 
@@ -193,7 +188,6 @@ public sealed class GoldenQuerySecurityTests
         var session = new McpSessionContext(
             SessionId: "sess-3",
             ServicePrincipalId: "sp-3",
-            TenantId: "tenant-1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-AGENT3",
@@ -203,7 +197,6 @@ public sealed class GoldenQuerySecurityTests
         var allowFinance = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-1"),
             TableIdentifier = _customersTable.Identifier,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -216,7 +209,6 @@ public sealed class GoldenQuerySecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             Arg.Any<IEnumerable<string>?>(),
             Arg.Any<DateTimeOffset?>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(new[] { allowFinance });
 
@@ -245,7 +237,6 @@ public sealed class GoldenQuerySecurityTests
         var session = new McpSessionContext(
             SessionId: "sess-norepo",
             ServicePrincipalId: "sp-1",
-            TenantId: "tenant-1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-AGENT1",
@@ -267,7 +258,6 @@ public sealed class GoldenQuerySecurityTests
         var session = new McpSessionContext(
             SessionId: "sess-admin",
             ServicePrincipalId: "sp-admin",
-            TenantId: "tenant-1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-ADMIN",
@@ -295,7 +285,6 @@ public sealed class GoldenQuerySecurityTests
         var session = new McpSessionContext(
             SessionId: "sess-anon",
             ServicePrincipalId: "sp-anon",
-            TenantId: "tenant-1",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: "ANONYMOUS_MCP_CLIENT",
@@ -350,7 +339,6 @@ public sealed class GoldenQuerySecurityTests
     private static McpSessionContext Session(string sid, string role) => new(
         SessionId: "sess-" + sid,
         ServicePrincipalId: "sp-" + sid,
-        TenantId: "tenant-1",
         CreatedAt: DateTimeOffset.UtcNow,
         LastActiveAt: DateTimeOffset.UtcNow,
         UserSid: "S-1-5-21-" + sid,
@@ -362,14 +350,12 @@ public sealed class GoldenQuerySecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             Arg.Any<IEnumerable<string>?>(),
             Arg.Any<DateTimeOffset?>(),
-            new TenantId("tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(new[]
             {
                 new Consent
                 {
                     Id = Guid.NewGuid(),
-                    TenantId = new TenantId("tenant-1"),
                     TableIdentifier = _customersTable.Identifier,
                     Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User,
@@ -460,7 +446,6 @@ public sealed class GoldenQuerySecurityTests
             Arg.Any<IEnumerable<Sid>>(),
             Arg.Any<IEnumerable<string>?>(),
             Arg.Any<DateTimeOffset?>(),
-            Arg.Any<TenantId>(),
             Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<Consent>>(_ => throw new InvalidOperationException("repo down"));
         var guardrail = GuardrailWith(golden);
@@ -523,14 +508,14 @@ public sealed class GoldenQuerySecurityTests
             graphQlCatalogMap: map,
             consentRepository: _consentRepo,
             decisionPoint: pdp);
-        var session = new McpSessionContext("sess-alias", "sp-alias", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "S-1-5-21-AGENT9", ["AiAgent"], []);
+        var session = new McpSessionContext("sess-alias", "sp-alias", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "S-1-5-21-AGENT9", ["AiAgent"], []);
         _consentRepo.GetAllActiveConsentsForSubjectsAsync(
-            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), new TenantId("tenant-1"), Arg.Any<CancellationToken>())
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(new[]
             {
                 new Consent
                 {
-                    Id = Guid.NewGuid(), TenantId = new TenantId("tenant-1"), TableIdentifier = table.Identifier, Effect = ConsentEffect.Allow,
+                    Id = Guid.NewGuid(), TableIdentifier = table.Identifier, Effect = ConsentEffect.Allow,
                     GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-5-21-AGENT9"), RowFilters = [], ColumnRules = []
                 }
             });
@@ -557,7 +542,6 @@ public sealed class GoldenQuerySecurityTests
     private static Consent AllowConsent(TableIdentifier table, string sid) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = new TenantId("tenant-1"),
         TableIdentifier = table,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
@@ -579,7 +563,7 @@ public sealed class GoldenQuerySecurityTests
         _goldenService.RegisterGoldenQuery(new GoldenQuery(
             "golden-rel", "finance", "customers", "Customers with orders", "Relation", "query { customers { id orders { id } } }"));
         _consentRepo.GetAllActiveConsentsForSubjectsAsync(
-            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), new TenantId("tenant-1"), Arg.Any<CancellationToken>())
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(consented.Select(t => AllowConsent(t, sid)).ToArray());
 
         var map = Substitute.For<IGraphQlCatalogMap>();

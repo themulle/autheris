@@ -27,14 +27,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlRedactedPredicateGuardrailTests
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WEBSQL-USER")            ],
             "Test")));
 
     private static TableMetadata CreateTable(string table) => new()
@@ -66,7 +63,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
             });
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -120,7 +117,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
         var service = CreateSingleTableService();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.Message.ShouldContain($"'{column}'");
         ex.Message.ShouldContain("filter predicate (WHERE/HAVING/ORDER BY)");
@@ -134,7 +131,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
     {
         var service = CreateSingleTableService();
 
-        var rewritten = await service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant));
+        var rewritten = await service.RewriteSqlAsync(sql, CreateUser());
 
         rewritten.ShouldNotBeNull();
     }
@@ -154,7 +151,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
 
         string sql = "SELECT c.id FROM dbo.contacts c JOIN dbo.people p ON c.id = p.id WHERE c.email = 'anna@example.com' ORDER BY c.salary";
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe("FILTER_ON_MASKED_COLUMN");
@@ -172,7 +169,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
 
         string sql = "SELECT c.id FROM dbo.contacts c JOIN dbo.people p ON c.id = p.id WHERE p.email = 'anna@example.com'";
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.Message.ShouldContain("people");
     }
@@ -189,7 +186,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
         var service = CreateSingleTableService();
 
         var ex = await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Status.ShouldBe(403);
@@ -206,7 +203,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
         var service = CreateSingleTableService();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Status.ShouldBe(403);
@@ -220,7 +217,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
         var service = CreateSingleTableService();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync("SELECT id FROM dbo.people ORDER BY email", CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync("SELECT id FROM dbo.people ORDER BY email", CreateUser()));
 
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();
         mapped.Code.ShouldBe("FILTER_ON_MASKED_COLUMN");
@@ -268,7 +265,7 @@ public sealed class WebSqlRedactedPredicateGuardrailTests
         var service = CreateSingleTableService();
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
-            service.RewriteSqlAsync(sql, CreateUser(), new TenantId(Tenant)));
+            service.RewriteSqlAsync(sql, CreateUser()));
 
         ex.ShouldBeOfType<WebSqlTableDeniedException>();
         Autheris.Application.Sql.Errors.SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue();

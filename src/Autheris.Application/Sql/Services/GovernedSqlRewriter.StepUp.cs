@@ -14,7 +14,6 @@ public sealed partial class GovernedSqlRewriter
     private async Task EnforceSqlReadStepUpAsync(
         bool enforceStepUp,
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyList<HitLStepUpTableTarget> targets,
         string rawSql,
         CancellationToken ct)
@@ -28,7 +27,6 @@ public sealed partial class GovernedSqlRewriter
             new HitLStepUpRequest(
                 Surface: HitLStepUpEnforcer.SqlSurface,
                 Principal: user,
-                TenantId: tenantId.Value,
                 RequesterSid: user.GetUserSid()?.Value,
                 Tables: targets,
                 CanonicalPayload: rawSql),

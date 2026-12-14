@@ -12,11 +12,11 @@ namespace TrinoSqlEngine.Tests.Governance;
 public sealed class BindKeyQueryTests
 {
     private static CompiledKeyQuery Query(params BoundParameter[] parameters) => new(
-        "SELECT DISTINCT dep.pk FROM dep WHERE tenant = $p1 AND kind = $p2 LIMIT 5",
+        "SELECT DISTINCT dep.pk FROM dep WHERE region = $p1 AND kind = $p2 LIMIT 5",
         [.. parameters],
         "int", "int", "fk", "v1");
 
-    private static BoundParameter Tenant() => new("$p1", "p1", 1, "acme", SqlParameterType.String, ParameterOrigin.Tenant);
+    private static BoundParameter Region() => new("$p1", "p1", 1, "acme", SqlParameterType.String, ParameterOrigin.Policy);
 
     private static BoundParameter Policy() => new("$p2", "p2", 2, 7L, SqlParameterType.Int64, ParameterOrigin.Policy);
 
@@ -25,9 +25,9 @@ public sealed class BindKeyQueryTests
     {
         using var command = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
 
-        CompiledSqlBinders.BindKeyQuery(command, Query(Tenant(), Policy()), TargetSqlDialect.PostgreSql);
+        CompiledSqlBinders.BindKeyQuery(command, Query(Region(), Policy()), TargetSqlDialect.PostgreSql);
 
-        Assert.Equal("SELECT DISTINCT dep.pk FROM dep WHERE tenant = $p1 AND kind = $p2 LIMIT 5", command.CommandText);
+        Assert.Equal("SELECT DISTINCT dep.pk FROM dep WHERE region = $p1 AND kind = $p2 LIMIT 5", command.CommandText);
         Assert.Equal(2, command.Parameters.Count);
         Assert.Equal("acme", command.Parameters[0].Value);
         Assert.Equal(7L, Convert.ToInt64(command.Parameters[1].Value, System.Globalization.CultureInfo.InvariantCulture));

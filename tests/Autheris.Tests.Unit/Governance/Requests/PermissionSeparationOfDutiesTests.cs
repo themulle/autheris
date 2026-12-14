@@ -14,7 +14,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class PermissionSeparationOfDutiesTests
 {
-    private static readonly TenantId Tenant = new("tenant-sod");
 
     private static ClaimsPrincipal BoundPrincipal(string realmId, string userSid, string oid, string? sub = null)
     {
@@ -39,8 +38,8 @@ public sealed class PermissionSeparationOfDutiesTests
         const string sharedSub = "shared-subject-77";
         const string userKey = "scim-user-1";
 
-        var realmA = new IdentityRealm("realm-a", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(Tenant));
-        var realmB = new IdentityRealm("realm-b", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(Tenant));
+        var realmA = new IdentityRealm("realm-a", IdentityRealmKind.GenericOidc);
+        var realmB = new IdentityRealm("realm-b", IdentityRealmKind.GenericOidc);
         var registry = new FakeIdentityRealmRegistry([realmA, realmB], realmA);
 
         var queriedRealms = new List<string>();
@@ -49,8 +48,8 @@ public sealed class PermissionSeparationOfDutiesTests
         {
             if (method.Name == nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync))
             {
-                var rId = (string)args![1]!;
-                var uKey = (string)args[2]!;
+                var rId = (string)args![0]!;
+                var uKey = (string)args[1]!;
                 queriedRealms.Add(rId);
                 queriedUserKeys.Add(uKey);
                 var sids = rId == "realm-a" && string.Equals(uKey, userKey, StringComparison.Ordinal)
@@ -63,8 +62,8 @@ public sealed class PermissionSeparationOfDutiesTests
 
             if (method.Name == nameof(IScimGroupStore.GetGroupMembershipsForUserAsync))
             {
-                var rId = (string)args![1]!;
-                var uKey = (string)args[2]!;
+                var rId = (string)args![0]!;
+                var uKey = (string)args[1]!;
                 return Task.FromResult<IReadOnlyList<string>>(
                     string.Equals(uKey, userKey, StringComparison.Ordinal)
                         ? [rId == "realm-a" ? "realm:realm-a:grp-owners" : "realm:realm-b:grp-owners"]
@@ -94,30 +93,29 @@ public sealed class PermissionSeparationOfDutiesTests
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = "realm-a|" + sharedOid,
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Tenant,
             RequesterIdentifiers = [.. requesterIds]
         };
 
         var approverOtherRealm = BoundPrincipal("realm-b", "realm-b|" + sharedOid, sharedOid, sharedSub);
         var otherRealmDecision = await sut.CheckConsentApprovalAsync(
-            Tenant, request, approverOtherRealm, new Sid("realm-b|" + sharedOid), ct: CancellationToken.None);
+request, approverOtherRealm, new Sid("realm-b|" + sharedOid), ct: CancellationToken.None);
         otherRealmDecision.Allowed.ShouldBeTrue();
 
         var sameRealmDecision = await sut.CheckConsentApprovalAsync(
-            Tenant, request, requesterPrincipal, new Sid("realm-a|" + sharedOid), ct: CancellationToken.None);
+request, requesterPrincipal, new Sid("realm-a|" + sharedOid), ct: CancellationToken.None);
         sameRealmDecision.Allowed.ShouldBeFalse();
         sameRealmDecision.Kind.ShouldBe(SodViolationKind.SelfApproval);
 
         // 3. CheckGroupMembershipAsync must resolve the caller's bound realm ("realm-b"), not fall back to default ("realm-a").
         var callerInB = BoundPrincipal("realm-b", $"realm-b|{userKey}", userKey);
         var foreignGroupDecision = await sut.CheckGroupMembershipAsync(
-            Tenant, callerInB, new Sid($"realm-b|{userKey}"), null, [userKey], "realm:realm-a:grp-owners", CancellationToken.None);
+callerInB, new Sid($"realm-b|{userKey}"), null, [userKey], "realm:realm-a:grp-owners", CancellationToken.None);
         foreignGroupDecision.Allowed.ShouldBeTrue();
         queriedRealms.ShouldContain("realm-b");
         queriedRealms.ShouldNotContain("realm-a");
 
         var sameRealmGroupDecision = await sut.CheckGroupMembershipAsync(
-            Tenant, callerInB, new Sid($"realm-b|{userKey}"), null, [userKey], "realm:realm-b:grp-owners", CancellationToken.None);
+callerInB, new Sid($"realm-b|{userKey}"), null, [userKey], "realm:realm-b:grp-owners", CancellationToken.None);
         sameRealmGroupDecision.Allowed.ShouldBeFalse();
         sameRealmGroupDecision.Kind.ShouldBe(SodViolationKind.SelfApproval);
 
@@ -129,14 +127,13 @@ public sealed class PermissionSeparationOfDutiesTests
             UserSid = new Sid($"realm-b|{userKey}"),
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = callerInB
         };
 
         var ctxSameRealmDeny = await sut.CheckGroupMembershipAsync(
-            Tenant, principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm:realm-b:grp-owners", CancellationToken.None);
+principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm:realm-b:grp-owners", CancellationToken.None);
         ctxSameRealmDeny.Allowed.ShouldBeFalse();
         ctxSameRealmDeny.Kind.ShouldBe(SodViolationKind.SelfApproval);
         queriedRealms.ShouldNotBeEmpty();
@@ -144,7 +141,7 @@ public sealed class PermissionSeparationOfDutiesTests
         queriedUserKeys.ShouldContain(userKey);
 
         var ctxOtherRealmAllow = await sut.CheckGroupMembershipAsync(
-            Tenant, principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm:realm-a:grp-owners", CancellationToken.None);
+principal: null, new Sid($"realm-b|{userKey}"), ctxInB, lookupKeys: null, "realm:realm-a:grp-owners", CancellationToken.None);
         ctxOtherRealmAllow.Allowed.ShouldBeTrue();
     }
 
@@ -155,7 +152,7 @@ public sealed class PermissionSeparationOfDutiesTests
         var req = CreateRequest(new Sid("user:alice"), GranteeType.User, "user:bob", ["user:alice", "alice@corp.example"]);
         var decider = MakeContext("user:alice", extraClaims: [new Claim(ClaimTypes.Email, "ALICE@corp.example")]);
 
-        var decision = await sut.CheckPermissionDecisionAsync(Tenant, decider, req);
+        var decision = await sut.CheckPermissionDecisionAsync(decider, req);
         decision.Allowed.ShouldBeFalse();
         decision.Kind.ShouldBe(SodViolationKind.SelfApproval);
     }
@@ -188,7 +185,7 @@ public sealed class PermissionSeparationOfDutiesTests
     [Fact]
     public async Task Transitive_membership_detected()
     {
-        var realm = new IdentityRealm("default", IdentityRealmKind.GenericOidc, TenantBindingSpecification.Fixed(Tenant));
+        var realm = new IdentityRealm("default", IdentityRealmKind.GenericOidc);
         var groupStore = NullFake.Create<IIdentityStoreRepository>((method, _) =>
         {
             if (method.Name == nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync))
@@ -211,7 +208,7 @@ public sealed class PermissionSeparationOfDutiesTests
         var req = CreateRequest(new Sid("user:requester"), GranteeType.Group, "group:S-1-5-21-NESTED-PARENT");
         var decider = MakeContext("user:approver");
 
-        var decision = await sut.CheckPermissionDecisionAsync(Tenant, decider, req);
+        var decision = await sut.CheckPermissionDecisionAsync(decider, req);
         decision.Outcome.ShouldBe(SodDecisionOutcome.SelfGrant);
         decision.Allowed.ShouldBeFalse();
     }
@@ -223,7 +220,7 @@ public sealed class PermissionSeparationOfDutiesTests
         var req = CreateRequest(new Sid("user:requester"), GranteeType.Group, "group:S-1-5-21-ANALYSTS");
         var decider = MakeContext("user:approver", groupStatus: GroupResolutionStatus.Degraded);
 
-        var decision = await sut.CheckPermissionDecisionAsync(Tenant, decider, req);
+        var decision = await sut.CheckPermissionDecisionAsync(decider, req);
         decision.Allowed.ShouldBeFalse();
         decision.Outcome.ShouldNotBe(SodDecisionOutcome.SelfGrant);
     }
@@ -277,7 +274,6 @@ public sealed class PermissionSeparationOfDutiesTests
             RequestedGranteeType = granteeType,
             RequestedGranteeRef = granteeRef,
             RequestedValidTo = DateTimeOffset.UtcNow.AddDays(5),
-            TenantId = Tenant,
             RequesterIdentifiers = requesterIdentifiers ?? [requesterSid.Value]
         };
 
@@ -302,11 +298,9 @@ public sealed class PermissionSeparationOfDutiesTests
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = Tenant,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };

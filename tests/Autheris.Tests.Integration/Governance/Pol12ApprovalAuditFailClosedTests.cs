@@ -35,7 +35,6 @@ public sealed class Pol12ApprovalAuditFailClosedTests
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = table,
-            TenantId = new TenantId("tenant-a"),
             RequesterSid = requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = requester.Value,
@@ -44,7 +43,7 @@ public sealed class Pol12ApprovalAuditFailClosedTests
         });
 
         // The decider is the owner group of the table's container (#1009 D13), so only the audit failure can stop the decision.
-        await Autheris.Tests.Integration.Governance.ContainerOwnerSeed.SetOwnerAsync(repo.RawConnection(), "tenant-a", meta.Table.Id, approver.Value);
+        await Autheris.Tests.Integration.Governance.ContainerOwnerSeed.SetOwnerAsync(repo.RawConnection(), meta.Table.Id, approver.Value);
 
         // Break the audit table to simulate an unrecoverable audit write failure
         using (var cmd = repo.RawConnection().CreateCommand())

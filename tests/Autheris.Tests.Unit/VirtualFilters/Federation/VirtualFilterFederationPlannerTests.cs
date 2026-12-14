@@ -62,7 +62,6 @@ public sealed class VirtualFilterFederationPlannerTests
             null,
             tables,
             decisions.ToDictionary(d => d.Table.Identifier, d => d.Decision),
-            Tenant,
             CancellationToken.None);
 
     private static Task<IReadOnlyDictionary<TableIdentifier, VirtualFilterTablePlan>> PlanOneAsync(
@@ -84,7 +83,6 @@ public sealed class VirtualFilterFederationPlannerTests
         plan.Table.ShouldBe(Customers.Identifier);
         plan.Enforcement.Bindings.ShouldHaveSingleItem().Filter.Name.ShouldBe("vf_customers");
         plan.Enforcement.Apply([Row(("id", "1")), Row(("id", "2")), Row(("id", "3"))]).Select(r => r["id"]).ShouldBe(["1", "3"]);
-        keys.Calls.ShouldHaveSingleItem().Tenant.ShouldBe(Tenant);
         keys.Calls[0].KeyTypes.ShouldBe([VirtualFilterKeyType.Text]);
     }
 
@@ -326,7 +324,6 @@ public sealed class VirtualFilterFederationPlannerTests
                 null,
                 [Resolved(Customers)],
                 new Dictionary<TableIdentifier, TableAccessDecision> { [Customers.Identifier] = Protected(Customers, Pair()) },
-                Tenant,
                 cts.Token)).WaitAsync(WaitHelper.HangGuard);
 
         ex.ErrorCode.ShouldBe("VIRTUAL_FILTER_SOURCE_UNAVAILABLE");

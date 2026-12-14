@@ -14,7 +14,7 @@ public sealed partial class VirtualFilterEndpointsTests
 
     private async Task<string> SeedFilterAsync(string? evaluationMode = null, int? keySetMaxKeys = null)
     {
-        var put = Context(Tenant, DavidFilterBody(evaluationMode: evaluationMode, keySetMaxKeys: keySetMaxKeys), "FilterAdmin");
+        var put = Context(DavidFilterBody(evaluationMode: evaluationMode, keySetMaxKeys: keySetMaxKeys), "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, put, _service), put)).ShouldBe(StatusCodes.Status200OK);
         return put.Response.Headers.ETag.ToString();
     }
@@ -22,7 +22,7 @@ public sealed partial class VirtualFilterEndpointsTests
     private async Task<string> SeedProfileAsync()
     {
         await SeedFilterAsync();
-        var put = Context(Tenant, DavidProfileBody(), "GovernanceAdmin");
+        var put = Context(DavidProfileBody(), "GovernanceAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", put, _service), put)).ShouldBe(StatusCodes.Status200OK);
         return put.Response.Headers.ETag.ToString();
     }
@@ -35,7 +35,7 @@ public sealed partial class VirtualFilterEndpointsTests
         etag.ShouldNotBeEmpty();
         var before = (await _repository.LoadSnapshotAsync()).Filters.Single();
 
-        var stale = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        var stale = Context(DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         stale.Request.Headers.Remove("If-None-Match");
         stale.Request.Headers.IfMatch = StaleTag;
 
@@ -51,7 +51,7 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etag = await SeedFilterAsync();
 
-        var put = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        var put = Context(DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         put.Request.Headers.Remove("If-None-Match");
         put.Request.Headers.IfMatch = etag;
 
@@ -64,12 +64,12 @@ public sealed partial class VirtualFilterEndpointsTests
     public async Task Concurrent_writer_between_get_and_put_returns_412()
     {
         var etagOfFirstRead = await SeedFilterAsync();
-        var concurrent = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 100), "FilterAdmin");
+        var concurrent = Context(DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 100), "FilterAdmin");
         concurrent.Request.Headers.Remove("If-None-Match");
         concurrent.Request.Headers.IfMatch = etagOfFirstRead;
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, concurrent, _service), concurrent)).ShouldBe(StatusCodes.Status200OK);
 
-        var late = Context(Tenant, DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
+        var late = Context(DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         late.Request.Headers.Remove("If-None-Match");
         late.Request.Headers.IfMatch = etagOfFirstRead;
 
@@ -81,7 +81,7 @@ public sealed partial class VirtualFilterEndpointsTests
     public async Task Unauthorized_put_with_stale_if_match_returns_403()
     {
         await SeedFilterAsync();
-        var unauthorized = Context(Tenant, DavidFilterBody(), "Consumer");
+        var unauthorized = Context(DavidFilterBody(), "Consumer");
         unauthorized.Request.Headers.Remove("If-None-Match");
         unauthorized.Request.Headers.IfMatch = StaleTag;
 
@@ -92,7 +92,7 @@ public sealed partial class VirtualFilterEndpointsTests
     [Trait("Category", "Security")]
     public async Task Star_if_match_on_a_missing_filter_returns_412_and_creates_nothing()
     {
-        var put = Context(Tenant, DavidFilterBody(), "FilterAdmin");
+        var put = Context(DavidFilterBody(), "FilterAdmin");
         put.Request.Headers.Remove("If-None-Match");
         put.Request.Headers.IfMatch = "*";
 
@@ -108,7 +108,7 @@ public sealed partial class VirtualFilterEndpointsTests
         etag.ShouldNotBeEmpty();
         var before = (await _repository.LoadSnapshotAsync()).Profiles.Single();
 
-        var stale = Context(Tenant, DavidProfileBody(), "GovernanceAdmin");
+        var stale = Context(DavidProfileBody(), "GovernanceAdmin");
         stale.Request.Headers.Remove("If-None-Match");
         stale.Request.Headers.IfMatch = StaleTag;
 
@@ -122,7 +122,7 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etag = await SeedProfileAsync();
 
-        var put = Context(Tenant, DavidProfileBody(), "GovernanceAdmin");
+        var put = Context(DavidProfileBody(), "GovernanceAdmin");
         put.Request.Headers.Remove("If-None-Match");
         put.Request.Headers.IfMatch = etag;
 
@@ -135,7 +135,7 @@ public sealed partial class VirtualFilterEndpointsTests
     public async Task Unauthorized_profile_put_with_stale_if_match_returns_403()
     {
         await SeedProfileAsync();
-        var unauthorized = Context(Tenant, DavidProfileBody(), "FilterAdmin");
+        var unauthorized = Context(DavidProfileBody(), "FilterAdmin");
         unauthorized.Request.Headers.Remove("If-None-Match");
         unauthorized.Request.Headers.IfMatch = StaleTag;
 

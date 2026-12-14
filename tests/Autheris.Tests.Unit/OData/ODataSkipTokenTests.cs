@@ -33,10 +33,9 @@ public sealed class ODataSkipTokenTests
     }
 
     private static Task<ODataQueryResult> FollowAsync(
-        StubGatewayExecutionService execution, string token, string sid = "S-1-5-21-ANALYST", string tenant = "sales",
-        string? filter = null, string? select = null, int? skip = null, string? orderBy = null, TableIdentifier? table = null) =>
+        StubGatewayExecutionService execution, string token, string sid = "S-1-5-21-ANALYST",         string? filter = null, string? select = null, int? skip = null, string? orderBy = null, TableIdentifier? table = null) =>
         Handler(execution, [CustomersTable(), Table(Orders, ["id", "name"])], Encoder()).ExecuteEntitySetQueryAsync(
-            Caller(sid, tenant), Root, table ?? Customers, top: 2, skip: skip, select: select, includeCount: false, headers: null,
+            Caller(sid), Root, table ?? Customers, top: 2, skip: skip, select: select, includeCount: false, headers: null,
             orderBy: orderBy, filter: filter, new ODataQueryExtensions(SkipToken: token));
 
     [Fact]
@@ -99,18 +98,6 @@ public sealed class ODataSkipTokenTests
         var execution = PagedCustomers();
 
         var result = await FollowAsync(execution, token);
-
-        result.StatusCode.ShouldBe(400);
-        execution.PageCallCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task Token_presented_under_another_tenant_fails_closed()
-    {
-        var token = await IssueTokenAsync();
-        var execution = PagedCustomers();
-
-        var result = await FollowAsync(execution, token, tenant: "finance");
 
         result.StatusCode.ShouldBe(400);
         execution.PageCallCount.ShouldBe(0);

@@ -88,7 +88,6 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         var resolver = new StubTableAccessResolver((p, table) => new ResolvedTableAccess(
             new TableMetadata { Identifier = table },
             TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-            Autheris.Tests.Common.TestTenants.Default,
             new Sid("S-1-5-21-G5"),
             p!));
         return new ServiceCollection()
@@ -101,13 +100,13 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
     }
 
     private static ClaimsPrincipal TokenPrincipal(DateTimeOffset exp) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim("exp", exp.ToUnixTimeSeconds().ToString()), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-G5")], "Bearer"));
+        [new Claim("exp", exp.ToUnixTimeSeconds().ToString()), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-G5")], "Bearer"));
 
     [Fact]
     public async Task A3_Subscription_ExpiredToken_IsRejected()
     {
         var enumerator = new Subscription().SubscribeToTableEventsAsync(
-            "orders", null, new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
+            "orders", new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
             new ServiceCollection().BuildServiceProvider(), TokenPrincipal(DateTimeOffset.UtcNow.AddMinutes(-1)), CancellationToken.None).GetAsyncEnumerator();
 
         await Should.ThrowAsync<GraphQLException>(async () => await enumerator.MoveNextAsync());
@@ -120,7 +119,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         var sp = new ServiceCollection().AddSingleton(revocation).BuildServiceProvider();
 
         var enumerator = new Subscription().SubscribeToTableEventsAsync(
-            "orders", null, new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
+            "orders", new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
             sp, TokenPrincipal(DateTimeOffset.UtcNow.AddHours(1)), CancellationToken.None).GetAsyncEnumerator();
 
         await Should.ThrowAsync<GraphQLException>(async () => await enumerator.MoveNextAsync());
@@ -130,7 +129,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
     public async Task A3_Subscription_StreamEndsWhenTokenExpiresMidStream()
     {
         var enumerator = new Subscription().SubscribeToTableEventsAsync(
-            "orders", null, new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
+            "orders", new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
             SubscriptionServices().BuildServiceProvider(), TokenPrincipal(DateTimeOffset.UtcNow.AddSeconds(2)), CancellationToken.None).GetAsyncEnumerator();
 
         var moveNext = enumerator.MoveNextAsync().AsTask();
@@ -146,7 +145,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         var sp = SubscriptionServices().AddSingleton(revocation).AddSingleton(options).BuildServiceProvider();
 
         var enumerator = new Subscription().SubscribeToTableEventsAsync(
-            "orders", null, new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
+            "orders", new BlockingChannel(), NoopStreamRlsEnforcer.Instance,
             sp, TokenPrincipal(DateTimeOffset.UtcNow.AddHours(1)), CancellationToken.None).GetAsyncEnumerator();
 
         var moveNext = enumerator.MoveNextAsync().AsTask();
@@ -204,7 +203,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
     public void Mcp_RefreshPrincipalContext_UpdatesClientIp()
     {
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance);
-        var session = store.CreateSession("svc", "tenant-a", "S-1", ["Reader"], [], "10.0.0.1");
+        var session = store.CreateSession("svc", "S-1", ["Reader"], [], "10.0.0.1");
 
         var refreshed = store.RefreshPrincipalContext(session.SessionId, ["Reader"], [], "10.0.0.2");
 
@@ -331,7 +330,6 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
         var consentRepo = new InMemoryConsentRepository(new Consent
         {
             TableIdentifier = OrdersId,
-            TenantId = new TenantId("tenant-1"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("analyst@corp.com"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -361,7 +359,7 @@ public sealed class SubscriptionAndIcebergSecurityTests : IDisposable
     }
 
     private static ClaimsPrincipal Analyst() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "analyst@corp.com"), new Claim(ClaimTypes.PrimarySid, "analyst@corp.com")], "Bearer")));
+        [new Claim(ClaimTypes.Name, "analyst@corp.com"), new Claim(ClaimTypes.PrimarySid, "analyst@corp.com")], "Bearer")));
 
     [Fact]
     public async Task Iceberg_InactiveTable_IsNotServed()

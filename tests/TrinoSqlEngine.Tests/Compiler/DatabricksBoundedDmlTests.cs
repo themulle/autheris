@@ -30,7 +30,6 @@ public sealed class DatabricksBoundedDmlTests
             new CatalogColumn("owner_group_sid", "varchar(64)"),
             new CatalogColumn("param_value", "varchar(256)"),
             new CatalogColumn("tenant_id", "varchar(64)")),
-        TenantColumn: withTenant ? "tenant_id" : null,
         IsMetricView: false);
 
     private sealed class SingleTableCatalog(TableCatalogEntry entry) : ITableCatalog
@@ -102,8 +101,7 @@ public sealed class DatabricksBoundedDmlTests
     private static CompileRequest CreateDatabricksRequest(
         DmlWritePermit permit,
         PolicyPredicate? rowPolicy,
-        StatementPermissions statements,
-        string tenantValue = "tenant-a")
+        StatementPermissions statements)
     {
         var entry = BuildCatalogEntry(withTenant: true);
         return new CompileRequest
@@ -117,7 +115,6 @@ public sealed class DatabricksBoundedDmlTests
                 Catalog = new SingleTableCatalog(entry),
                 RowFilters = new FixedRowPolicyProvider(ParamsTableId, rowPolicy),
                 Masks = new NoMaskProvider(),
-                Tenant = new TenantBinding("__tenant_id", tenantValue, SqlParameterType.String),
                 Dml = DmlGuardOptions.Strict,
                 Write = permit
             }

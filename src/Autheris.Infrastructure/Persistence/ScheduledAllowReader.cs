@@ -15,9 +15,8 @@ internal static class ScheduledAllowReader
     internal static async Task<DateTimeOffset?> ReadAsync(
         Func<CancellationToken, ValueTask<DbConnection>> openConnection, Func<DbConnection, string, DbCommand> createCommand,
         Func<DbCommand, string, CancellationToken, Task<DbDataReader>> executeReader,
-        IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct)
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct)
     {
-        var tenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         var subjectList = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToList();
         var subjectSet = subjectList.ToHashSet();
         if (subjectSet.Count == 0) return null;
@@ -26,10 +25,9 @@ internal static class ScheduledAllowReader
         await using var conn = await openConnection(ct).ConfigureAwait(false);
         foreach (var chunk in ConsentSubjectFilter.Chunks(ConsentSubjectFilter.DistinctNormalized(subjectList)))
         {
-            var sql = @"SELECT c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to FROM CONSENTS c WHERE c.is_revoked = 0 AND c.tenant_id = @tenantId AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'" + ConsentSubjectFilter.InListPredicate(chunk.Count);
+            var sql = @"SELECT c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to FROM CONSENTS c WHERE c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.effect = 'ALLOW'" + ConsentSubjectFilter.InListPredicate(chunk.Count);
             await using var cmd = createCommand(conn, sql);
             for (var si = 0; si < chunk.Count; si++) cmd.AddBound("@s" + si, chunk[si]);
-            cmd.AddBound("@tenantId", tenant.Value);
             await using var reader = await executeReader(cmd, "Consent.GetNextScheduledAllow", ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {

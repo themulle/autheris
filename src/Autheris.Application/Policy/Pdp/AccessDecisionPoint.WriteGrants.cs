@@ -74,14 +74,14 @@ public sealed partial class AccessDecisionPoint
             };
         }
 
-        var roles = new HashSet<string>(subject.TenantRoles.Concat(subject.ClusterRoles), StringComparer.OrdinalIgnoreCase);
+        var roles = new HashSet<string>(subject.Roles, StringComparer.OrdinalIgnoreCase);
         var clientIp = subject.ClientIp ?? _clientIpResolver?.ResolveClientIp() ?? IPAddress.None;
         var principal = subject.Principal ?? BuildWritePrincipal(subject);
         EffectiveProtection? writeProtection = null;
         if (_protectionProvider is not null)
         {
             if (request.ProtectionPrefetch is { } protPrefetch &&
-                protPrefetch.TryGet(subject.TenantId, metadata.Identifier, _timeProvider.GetUtcNow(), out var prefetchedProt))
+                protPrefetch.TryGet(metadata.Identifier, _timeProvider.GetUtcNow(), out var prefetchedProt))
             {
                 writeProtection = prefetchedProt;
             }
@@ -89,7 +89,7 @@ public sealed partial class AccessDecisionPoint
             {
                 try
                 {
-                    writeProtection = await _protectionProvider.GetAsync(subject.TenantId, metadata.Identifier, ct).ConfigureAwait(false);
+                    writeProtection = await _protectionProvider.GetAsync(metadata.Identifier, ct).ConfigureAwait(false);
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
                 {
@@ -100,7 +100,6 @@ public sealed partial class AccessDecisionPoint
 
         var baseQuery = new TableAccessQuery(
             subject.UserSid,
-            subject.TenantId,
             subject.GroupSids,
             roles,
             metadata,
@@ -115,7 +114,7 @@ public sealed partial class AccessDecisionPoint
         {
             ColumnRowPrefetch = request.ColumnRowPrefetch,
             ConsentPrefetch = request.ConsentPrefetch,
-            TenantPolicyPrefetch = request.TenantPolicyPrefetch
+            AccessPolicyPrefetch = request.AccessPolicyPrefetch
         };
         var groupsComplete = TableAccessPolicy.AreGroupsComplete(baseQuery, _timeProvider);
         var query = baseQuery with
@@ -137,7 +136,7 @@ public sealed partial class AccessDecisionPoint
         try
         {
             grantDecision = await _writeGrantEvaluator.EvaluateAsync(
-                new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(principal, subject.TenantId, metadata, writeOp, writtenColumns) { ConsentPrefetch = request.ConsentPrefetch },
+                new Autheris.Application.Policy.WriteGrants.WriteGrantQuery(principal, metadata, writeOp, writtenColumns) { ConsentPrefetch = request.ConsentPrefetch },
                 ct).ConfigureAwait(false);
         }
         catch (Exception)
@@ -302,7 +301,7 @@ public sealed partial class AccessDecisionPoint
         {
             try
             {
-                var typedMasks = _typedPolicies.MaskPolicies.ForDecision(decision, metadata, subject.TenantId, decision.ColumnMasks);
+                var typedMasks = _typedPolicies.MaskPolicies.ForDecision(decision, metadata, decision.ColumnMasks);
                 if (typedMasks != null)
                 {
                     decision = decision with { ColumnMasks = typedMasks };
@@ -488,7 +487,6 @@ public sealed partial class AccessDecisionPoint
                     .ToList();
 
                 var compileRequest = new Autheris.Application.Policy.RowScopes.RowScopeCompileRequest(
-                    query.Tenant,
                     query.UserSid,
                     query.GroupSids,
                     metadata,
@@ -617,18 +615,18 @@ public sealed partial class AccessDecisionPoint
         var allUserSids = principal.GetAllUserSids();
         var groupSids = subject.GroupSids;
         var subjects = subject.GetEffectiveSubjectSids();
-        IReadOnlyList<Consent> read = prefetch is not null && prefetch.TryGetActiveConsents(subjects, table, now, subject.TenantId, out var prefetched)
+        IReadOnlyList<Consent> read = prefetch is not null && prefetch.TryGetActiveConsents(subjects, table, now, out var prefetched)
             ? prefetched
-            : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, subject.TenantId, ct).ConfigureAwait(false);
+            : await _consentRepository.GetActiveConsentsForSubjectsAsync(subjects, table, now, ct).ConfigureAwait(false);
         var loaded = read
-            .Where(c => c.TenantId == subject.TenantId && c.TableIdentifier == table && c.GrantKind == PermissionGrantKind.Data && c.IsActive(now, _grantLimits))
+            .Where(c => c.TableIdentifier == table && c.GrantKind == PermissionGrantKind.Data && c.IsActive(now, _grantLimits))
             .ToList();
 
         if (supplementalConsents is { Count: > 0 })
         {
             foreach (var extra in supplementalConsents)
             {
-                if (extra.TenantId == subject.TenantId && extra.TableIdentifier == table && extra.GrantKind == PermissionGrantKind.Data && extra.IsActive(now, _grantLimits) && loaded.All(e => e.Id != extra.Id))
+                if (extra.TableIdentifier == table && extra.GrantKind == PermissionGrantKind.Data && extra.IsActive(now, _grantLimits) && loaded.All(e => e.Id != extra.Id))
                 {
                     loaded.Add(extra);
                 }
@@ -704,11 +702,6 @@ public sealed partial class AccessDecisionPoint
         foreach (var groupSid in subject.GroupSids)
         {
             claims.Add(Autheris.Domain.Common.IdentityClaimIssuers.CreateGroupSidClaim(groupSid.Value));
-        }
-
-        if (subject.ResolvedTenant is { Value: { Length: > 0 } resolvedTenant })
-        {
-            claims.Add(new Claim("tenant_id", resolvedTenant));
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "AccessDecisionPoint"));

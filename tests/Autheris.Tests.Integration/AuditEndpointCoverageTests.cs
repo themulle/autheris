@@ -67,21 +67,21 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
         ["POST /api/v1/catalog/datasources/{id}/test"] =
             "DatasourceTestingService writes DATASOURCE_TEST_REQUESTED and DATASOURCE_TESTED fail-closed around the probe; " +
             "denials, failures and exceptions are finalized by AccessAuditMiddleware.",
-        ["POST /api/v1/products/sync/webhook/{tenant}"] =
-            "ProductSyncWebhookService writes the PRODUCT_SYNC_WEBHOOK_RECEIVED record fail-closed on accepted deliveries with the route-bound tenant; " +
+        ["POST /api/v1/products/sync/webhook"] =
+            "ProductSyncWebhookService writes the PRODUCT_SYNC_WEBHOOK_RECEIVED record fail-closed on accepted deliveries; " +
             "rejections, failures and exceptions are finalized by AccessAuditMiddleware.",
+        ["POST /api/v1/products/sync/webhook/{domain}"] =
+            "Legacy alias of the product sync webhook: ProductSyncWebhookService writes the PRODUCT_SYNC_WEBHOOK_RECEIVED record fail-closed " +
+            "on accepted deliveries; unknown segments (404), rejections, failures and exceptions are finalized by AccessAuditMiddleware.",
         ["POST /api/v1/admin/tokens/revoke"] =
             "TokenRevocationEndpoints writes the TOKEN_REVOKED record itself after revocation; " +
-            "403/401/errors are finalized by AccessAuditMiddleware.",
-        ["POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision"] =
-            "TenantRegistryAdminEndpoints writes the TENANT_COLLISION_RESOLVED record itself after the resolution; " +
             "403/401/errors are finalized by AccessAuditMiddleware.",
         ["GET /api/v1/authz/subjects/{subject}/effective-access"] =
             "EffectiveAccessService writes the AUTHZ_EFFECTIVE_ACCESS_REPORT record (ALLOW or DENY per outcome) through the audit writer; " +
             "HTTP denials, failures and exceptions are finalized by AccessAuditMiddleware.",
         ["GET /api/v1/usage/users"] = UsageReadJustification,
         ["GET /api/v1/usage/groups"] = UsageReadJustification,
-        ["GET /api/v1/usage/tenant"] = UsageReadJustification,
+        ["GET /api/v1/usage/summary"] = UsageReadJustification,
         ["GET /api/v1/usage/tables/{datasetId}"] = UsageReadJustification,
         ["GET /api/v1/usage/sources"] = UsageReadJustification,
         ["GET /api/v1/usage/applications"] = UsageReadJustification,
@@ -208,39 +208,36 @@ public class AuditEndpointCoverageTests : IClassFixture<AuditEndpointCoverageTes
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task No_cross_tenant_rows()
+    public async Task GovernanceAdmin_ReadsTheAuditLog_ButNeitherThePlatformScopeNorATenantSelector()
     {
         using (var scope = _factory.Services.CreateScope())
         {
             var audit = scope.ServiceProvider.GetRequiredService<Autheris.Application.Common.Interfaces.IAuditLogRepository>();
-            foreach (var tenant in new[] { "tenant-default", "other-tenant" })
+            await audit.RecordAuditEventAsync(new Autheris.Domain.Model.AuditLogEntry
             {
-                await audit.RecordAuditEventAsync(new Autheris.Domain.Model.AuditLogEntry
-                {
-                    TenantId = new Autheris.Domain.Common.TenantId(tenant),
-                    TargetTable = "default.sales.orders",
-                    EventType = AuditEventTypes.PermissionApproved,
-                    ActorSid = new Autheris.Domain.Common.Sid("S-1-5-21-SEED"),
-                    Decision = "ALLOW"
-                });
-            }
+                TargetTable = "default.sales.orders",
+                EventType = AuditEventTypes.PermissionApproved,
+                ActorSid = new Autheris.Domain.Common.Sid("S-1-5-21-SEED"),
+                Decision = "ALLOW"
+            });
         }
 
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-GOV");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
         var response = await client.GetAsync("/api/v1/governance/audit?limit=200");
         response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK);
         var items = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("items").EnumerateArray().ToList();
         items.ShouldNotBeEmpty();
-        items.ShouldAllBe(i => i.GetProperty("tenantId").GetString() == "tenant-default");
+        items.Where(i => i.TryGetProperty("tenantId", out _)).ShouldBeEmpty();
 
-        // a foreign tenant is not selectable by a non-ClusterAdmin caller: the header is refused, the legacy query is not a selector
-        using var foreignHeader = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit");
-        foreignHeader.Headers.Add("X-Tenant-ID", "other-tenant");
-        (await client.SendAsync(foreignHeader)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        // the retired tenant header is refused before any read; the platform scope is a GatewayAdmin selector
+        using var tenantHeader = new HttpRequestMessage(HttpMethod.Get, "/api/v1/governance/audit");
+        tenantHeader.Headers.Add("X-Tenant-ID", "other-tenant");
+        var refused = await client.SendAsync(tenantHeader);
+        refused.StatusCode.ShouldBe(System.Net.HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("TENANT_HEADER_NOT_SUPPORTED");
         (await client.GetAsync("/api/v1/governance/audit?scope=platform")).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
     }
 }

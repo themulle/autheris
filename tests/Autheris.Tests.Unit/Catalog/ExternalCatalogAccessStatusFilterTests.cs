@@ -21,7 +21,7 @@ public sealed class ExternalCatalogAccessStatusFilterTests
     private static ExternalCatalogTestHarness Create(int tables, params int[] granted)
     {
         var harness = ExternalCatalogTestHarness.Create();
-        var all = Enumerable.Range(0, tables).Select(i => harness.AddTable("pg", $"t{i:00}", ownerTenantId: "tenant-a")).ToList();
+        var all = Enumerable.Range(0, tables).Select(i => harness.AddTable("pg", $"t{i:00}")).ToList();
         var grantedIds = granted.Select(i => all[i].Identifier).ToHashSet();
         foreach (var id in grantedIds)
         {
@@ -31,7 +31,6 @@ public sealed class ExternalCatalogAccessStatusFilterTests
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(UserSid),
-                TenantId = new TenantId("tenant-a"),
                 ValidFrom = ExternalCatalogTestHarness.FixedNow.AddYears(-1),
                 ValidTo = ExternalCatalogTestHarness.FixedNow.AddYears(1)
             });
@@ -44,7 +43,7 @@ public sealed class ExternalCatalogAccessStatusFilterTests
     }
 
     private static System.Security.Claims.ClaimsPrincipal User() =>
-        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", UserSid, scopes: ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(UserSid, scopes: ExternalApiPermissions.CatalogRead);
 
     [Fact]
     public async Task Granted_TotalCountAndCursorReferToTheFilteredSet()
@@ -130,8 +129,8 @@ public sealed class ExternalCatalogAccessStatusFilterTests
     public async Task AppOnlyCaller_IsRejected()
     {
         await using var harness = Create(2, 0);
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync-app", enabled: true);
-        var app = ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync-app", ExternalApiPermissions.CatalogRead);
+        harness.RegisterExternalSystem("catalog-sync-app", enabled: true);
+        var app = ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync-app", ExternalApiPermissions.CatalogRead);
 
         var response = await harness.ListObjectsAsync(app, accessStatus: "granted");
 

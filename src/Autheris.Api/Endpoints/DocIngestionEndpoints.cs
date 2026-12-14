@@ -187,8 +187,7 @@ public static class DocIngestionEndpoints
                 docId,
                 body.ErrorCode,
                 body.Tags,
-                writer!.TenantId,
-                writer.AuthorSid);
+                writer!.AuthorSid);
 
             var result = expectedVersion.HasValue
                 ? await docStore.ReplaceAsync(writer, depositRequest, expectedVersion.Value, ct).ConfigureAwait(false)
@@ -208,8 +207,7 @@ public static class DocIngestionEndpoints
                     DocId: docId,
                     Title: title,
                     RelativePath: DocumentDepositedEvent.BuildRelativePath(appId, category, docId),
-                    Timestamp: TimeProvider.System.GetUtcNow(),
-                    TenantId: EndpointSecurity.GetRequestTenant(httpContext).Value), ct).ConfigureAwait(false);
+                    Timestamp: TimeProvider.System.GetUtcNow()), ct).ConfigureAwait(false);
             }
 
             if (result.Version.HasValue)
@@ -222,7 +220,7 @@ public static class DocIngestionEndpoints
                 : Results.Created($"/api/v1/docs/apps/{appId}/documents/{category}/{docId}", result);
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIngestionDocumentApplied);
 
-        // 3. Soft-delete an individual document within the caller's tenant (or official for canonical ClusterAdmin)
+        // 3. Soft-delete an individual document (a user-authored one, or an official one for GatewayAdmin)
         app.MapDelete("/api/v1/docs/apps/{appId}/documents/{category}/{docId}", async (
             string appId,
             string category,
@@ -246,33 +244,12 @@ public static class DocIngestionEndpoints
                 return denied!;
             }
 
-            var key = new DocKey(writer!.TenantId, appId, parsedCategory, docId);
+            var key = new DocKey(!writer!.IsOfficial, appId, parsedCategory, docId);
             var deleted = await docStore.DeleteAsync(writer, key, ct).ConfigureAwait(false);
             return deleted
                 ? Results.NoContent()
                 : ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested document was not found.", httpContext);
         }).RequireAuthorization(GatewayPolicies.GovernanceAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocDocumentDeleted);
-
-        // 4. Purge all documentation and quota records of a tenant (canonical ClusterAdmin only)
-        app.MapDelete("/api/v1/docs/tenants/{tenantId}", async (
-            string tenantId,
-            HttpContext httpContext,
-            IUniversalDocStore docStore,
-            CancellationToken ct) =>
-        {
-            if (!EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
-            {
-                return DocEndpointAccess.Forbidden("Purging tenant documentation requires a canonical ClusterAdmin role.");
-            }
-
-            if (!Autheris.Domain.Common.TenantId.TryParse(tenantId, out var purgeTenant))
-            {
-                return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The tenant identifier is invalid.", httpContext);
-            }
-
-            var deletedCount = await docStore.PurgeTenantAsync(purgeTenant.Value, ct).ConfigureAwait(false);
-            return Results.Ok(new { tenantId = purgeTenant.Value, deletedCount });
-        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("The route names the purged tenant.").WithAudit(AuditLevel.Full, AuditEventTypes.DocTenantPurged);
 
         // 5. List all registered applications visible to caller scope
         app.MapGet("/api/v1/docs/apps", async (
@@ -375,20 +352,20 @@ public static class DocIngestionEndpoints
                 : ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The document section was not found.", httpContext);
         }).RequireAuthorization().WithAudit(AuditLevel.Summarized, AuditEventTypes.DocDiscoveryRead);
 
-        // 11. Refresh search index from persisted store (canonical ClusterAdmin only)
+        // 11. Refresh search index from persisted store (GatewayAdmin only)
         app.MapPost("/api/v1/docs/sync", async (
             HttpContext httpContext,
             IUniversalDocStore docStore,
             CancellationToken ct) =>
         {
-            if (!EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User))
+            if (!EndpointSecurity.IsGatewayAdmin(httpContext.User))
             {
-                return DocEndpointAccess.Forbidden("Synchronizing the documentation index requires a canonical ClusterAdmin role.");
+                return DocEndpointAccess.Forbidden("Synchronizing the documentation index requires the GatewayAdmin role.");
             }
 
             var count = await docStore.RefreshIndexAsync(ct).ConfigureAwait(false);
             return Results.Ok(new { indexedSections = count });
-        }).RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("The documentation index covers every tenant.").WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
+        }).RequireAuthorization(GatewayPolicies.ItAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.DocIndexSyncRequested);
 
         return app;
     }
@@ -443,31 +420,19 @@ public static class DocIngestionEndpoints
 }
 
 /// <summary>
-/// Tenant scoping of the REST documentation endpoints, mirroring the MCP documentation tools.
+/// Access scoping of the REST documentation endpoints, mirroring the MCP documentation tools.
 /// </summary>
 internal static class DocEndpointAccess
 {
-    public static DocCaller BuildCaller(HttpContext httpContext, string? tenant, string? authorSid) => new(
-        IsCanonicalClusterAdmin: EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
+    public static DocCaller BuildCaller(HttpContext httpContext, string? authorSid) => new(
+        IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
         IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
-        TenantId: tenant,
         AuthorSid: authorSid,
         HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
         IsReadOnlySession: false);
 
-    public static DocCaller BuildCaller(HttpContext httpContext)
-    {
-        string? tenant = null;
-        try
-        {
-            tenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
-        }
-        catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-        }
-
-        return BuildCaller(httpContext, tenant, EndpointSecurity.GetCallerIdentity(httpContext));
-    }
+    public static DocCaller BuildCaller(HttpContext httpContext) =>
+        BuildCaller(httpContext, EndpointSecurity.GetCallerIdentity(httpContext));
 
     public static bool TryResolveDepositor(HttpContext httpContext, string appId, out DocWriter? writer, out IResult? denied)
     {
@@ -477,17 +442,7 @@ internal static class DocEndpointAccess
         try
         {
             var authorSid = EndpointSecurity.GetCallerIdentity(httpContext);
-
-            string? tenant = null;
-            try
-            {
-                tenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
-            }
-            catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-            }
-
-            var caller = BuildCaller(httpContext, tenant, authorSid);
+            var caller = BuildCaller(httpContext, authorSid);
 
             writer = DocAccessPolicy.ResolveWriter(caller, appId, out var policyDenial);
             if (writer is null)
@@ -500,21 +455,19 @@ internal static class DocEndpointAccess
         }
         catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
         {
-            denied = Forbidden("Depositing documentation requires a tenant-bound session.");
+            denied = Forbidden("Depositing documentation requires an authenticated session.");
             return false;
         }
     }
 
-    public static bool TryResolveDepositor(HttpContext httpContext, string appId, out string? tenantId, out string? authorSid, out IResult? denied)
+    public static bool TryResolveDepositorSid(HttpContext httpContext, string appId, out string? authorSid, out IResult? denied)
     {
-        if (TryResolveDepositor(httpContext, appId, out var writer, out denied) && writer is not null)
+        if (TryResolveDepositor(httpContext, appId, out DocWriter? writer, out denied) && writer is not null)
         {
-            tenantId = writer.TenantId;
             authorSid = writer.AuthorSid;
             return true;
         }
 
-        tenantId = null;
         authorSid = null;
         return false;
     }
@@ -523,20 +476,9 @@ internal static class DocEndpointAccess
     {
         try
         {
-            string? tenant = null;
-            try
-            {
-                tenant = EndpointSecurity.GetRequestTenant(httpContext).Value;
-            }
-            catch (Exception ex) when (ex is SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-                return DocAccessScope.OfficialOnly;
-            }
-
             var caller = new DocCaller(
-                IsCanonicalClusterAdmin: EndpointSecurity.IsCanonicalClusterAdmin(httpContext.User),
+                IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
                 IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
-                TenantId: tenant,
                 AuthorSid: EndpointSecurity.GetCallerIdentity(httpContext),
                 HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
                 IsReadOnlySession: httpContext.User.IsReadOnly());

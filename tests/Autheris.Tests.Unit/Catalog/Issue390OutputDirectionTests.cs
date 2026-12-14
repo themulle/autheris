@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue390OutputDirectionTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Readings = new("sales", "public", "readings");
 
     private static TableMetadata Table(IReadOnlyList<string> pk, IReadOnlyList<KeyColumnDirection> directions, IReadOnlyList<TableIndexDefinition>? indexes = null, bool forCatalog = false) => new()
@@ -52,13 +51,12 @@ public sealed class Issue390OutputDirectionTests
         var metadata = Substitute.For<ITableMetadataRepository>();
         var consents = Substitute.For<IConsentRepository>();
         metadata.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
-        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(
             [
                 new Consent
                 {
                     TableIdentifier = Readings,
-                    TenantId = new TenantId(Tenant),
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("S-1-USER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -73,7 +71,7 @@ public sealed class Issue390OutputDirectionTests
             Options.Create(new GatewayOptions()), Substitute.For<IGraphQlCatalogMap>(),
             visibilityService: Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(metadata.ServeSingleReadsFromCatalog(), consents));
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
         return await catalog.DescribeDatasetAsync(user, "sales.public.readings");
     }
@@ -135,7 +133,7 @@ public sealed class Issue390OutputDirectionTests
         var repo = Substitute.For<ITableMetadataRepository>();
         repo.GetTableMetadataAsync(Readings, Arg.Any<CancellationToken>()).Returns(table);
         var consents = Substitute.For<IConsentRepository>();
-        var options = Wp0.Options(Autheris.Tests.Common.TenancyShape.Single);
+        var options = Wp0.Options();
         var service = new CatalogDiscoveryService(
             repo,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()),
@@ -146,7 +144,7 @@ public sealed class Issue390OutputDirectionTests
             Substitute.For<ICatalogSearchEngine>(),
             NullLogger<CatalogDiscoveryService>.Instance);
 
-        return (await service.GetDatasetDetailAsync(Readings, new RequestContext(new TenantId("t"), new Sid("user:x"), User: Wp0.User("user:x", null, ["GovernanceAdmin"]))))!;
+        return (await service.GetDatasetDetailAsync(Readings, new RequestContext(new Sid("user:x"), User: Wp0.User("user:x", ["GovernanceAdmin"]))))!;
     }
 
     [Fact]

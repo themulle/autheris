@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Policy.Classification;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -35,7 +34,6 @@ internal static class DbtCatalogPrivacyMeta
         int? storedMinGroupSize,
         bool storedNonPersonal,
         IAuditWriter? auditWriter,
-        TenantId tenantId,
         bool hasStanding,
         List<string> warnings,
         ILogger logger,
@@ -167,7 +165,6 @@ internal static class DbtCatalogPrivacyMeta
 
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = tenantId,
             EventType = AuditEventTypes.CatalogMinGroupSizeChanged,
             ActorSid = actorSid,
             TargetTable = tableId.ToString(),

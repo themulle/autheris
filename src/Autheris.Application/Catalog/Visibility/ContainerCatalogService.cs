@@ -19,17 +19,17 @@ public sealed record ContainerTile(
 public interface IContainerCatalogService
 {
     ValueTask<IReadOnlyList<ContainerTile>> ListAsync(
-        TenantId tenant, ClaimsPrincipal principal, ContainerKind? kind, int? limit, CancellationToken ct = default);
+ClaimsPrincipal principal, ContainerKind? kind, int? limit, CancellationToken ct = default);
 
     /// <summary>
     /// One keyset page of the tiles the caller can see, ordered by name then id. <paramref name="afterKey"/> is the <see cref="ContainerTilePage.NextKey"/>
     /// of the previous page; the total counts the tiles that pass the same visibility and kind filter as the items.
     /// </summary>
     ValueTask<ContainerTilePage> ListPageAsync(
-        TenantId tenant, ClaimsPrincipal principal, ContainerKind? kind, string? afterKey, int limit, CancellationToken ct = default);
+ClaimsPrincipal principal, ContainerKind? kind, string? afterKey, int limit, CancellationToken ct = default);
 
     ValueTask<ContainerTile?> GetAsync(
-        TenantId tenant, ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = default);
+ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = default);
 }
 
 /// <summary>A page of container tiles, the key to continue after (or <see langword="null"/> at the end) and the visible total.</summary>
@@ -47,16 +47,16 @@ public sealed class ContainerCatalogService(
     private readonly int _maxPageSize = Math.Clamp(maxPageSize, 1, 5000);
 
     public async ValueTask<IReadOnlyList<ContainerTile>> ListAsync(
-        TenantId tenant, ClaimsPrincipal principal, ContainerKind? kind, int? limit, CancellationToken ct = default)
+ClaimsPrincipal principal, ContainerKind? kind, int? limit, CancellationToken ct = default)
     {
         var page = Math.Clamp(limit ?? DefaultPageSize, 1, _maxPageSize);
-        var snapshot = await _snapshots.GetAsync(tenant, principal, ct).ConfigureAwait(false);
+        var snapshot = await _snapshots.GetAsync(principal, ct).ConfigureAwait(false);
         if (!snapshot.IsAvailable)
         {
             return [];
         }
 
-        var pending = await PendingContainersAsync(tenant, principal, ct).ConfigureAwait(false);
+        var pending = await PendingContainersAsync(principal, ct).ConfigureAwait(false);
         return snapshot.Containers.Values
             .Where(c => !c.IsSystemUnassigned && (kind is null || c.Container.Kind == kind))
             .OrderBy(static c => c.Name, StringComparer.OrdinalIgnoreCase)
@@ -67,10 +67,10 @@ public sealed class ContainerCatalogService(
     }
 
     public async ValueTask<ContainerTilePage> ListPageAsync(
-        TenantId tenant, ClaimsPrincipal principal, ContainerKind? kind, string? afterKey, int limit, CancellationToken ct = default)
+ClaimsPrincipal principal, ContainerKind? kind, string? afterKey, int limit, CancellationToken ct = default)
     {
         var size = Math.Clamp(limit, 1, _maxPageSize);
-        var snapshot = await _snapshots.GetAsync(tenant, principal, ct).ConfigureAwait(false);
+        var snapshot = await _snapshots.GetAsync(principal, ct).ConfigureAwait(false);
         if (!snapshot.IsAvailable)
         {
             return new ContainerTilePage([], null, 0);
@@ -92,7 +92,7 @@ public sealed class ContainerCatalogService(
             window.RemoveAt(size);
         }
 
-        var pending = await PendingContainersAsync(tenant, principal, ct).ConfigureAwait(false);
+        var pending = await PendingContainersAsync(principal, ct).ConfigureAwait(false);
         return new ContainerTilePage(
             [.. window.Select(c => ToTile(c.Info, snapshot, pending))],
             hasMore ? window[^1].Key : null,
@@ -103,9 +103,9 @@ public sealed class ContainerCatalogService(
         info.Name.ToUpperInvariant() + "\u001f" + info.Container.Id.ToString("D");
 
     public async ValueTask<ContainerTile?> GetAsync(
-        TenantId tenant, ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = default)
+ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = default)
     {
-        var snapshot = await _snapshots.GetAsync(tenant, principal, ct).ConfigureAwait(false);
+        var snapshot = await _snapshots.GetAsync(principal, ct).ConfigureAwait(false);
         if (!snapshot.IsAvailable
             || !snapshot.Containers.TryGetValue(new ContainerRef(kind, id), out var info)
             || info.IsSystemUnassigned)
@@ -113,7 +113,7 @@ public sealed class ContainerCatalogService(
             return null;
         }
 
-        var pending = await PendingContainersAsync(tenant, principal, ct).ConfigureAwait(false);
+        var pending = await PendingContainersAsync(principal, ct).ConfigureAwait(false);
         return ToTile(info, snapshot, pending);
     }
 
@@ -135,7 +135,7 @@ public sealed class ContainerCatalogService(
             state);
     }
 
-    private async ValueTask<IReadOnlySet<ContainerRef>> PendingContainersAsync(TenantId tenant, ClaimsPrincipal principal, CancellationToken ct)
+    private async ValueTask<IReadOnlySet<ContainerRef>> PendingContainersAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         var result = new HashSet<ContainerRef>();
         if (approvals is null || principal.GetUserSid() is not { } user)
@@ -145,11 +145,10 @@ public sealed class ContainerCatalogService(
 
         try
         {
-            var requests = await approvals.GetRequestsByRequesterSidAsync(user, tenant, "PENDING", ct).ConfigureAwait(false);
+            var requests = await approvals.GetRequestsByRequesterSidAsync(user, "PENDING", ct).ConfigureAwait(false);
             foreach (var request in requests)
             {
                 if (request.RequestKind == ConsentRequestKind.Catalog
-                    && request.TenantId == tenant
                     && request.ContainerKind is { } containerKind
                     && request.ContainerId is { } containerId)
                 {

@@ -21,12 +21,10 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CdcSubscriptionGovernorTransportTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static ClaimsPrincipal User(bool admin) => new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-USER"),
-            new Claim("tenant_id", Tenant.Value),
             new Claim(ClaimTypes.Role, admin ? "GovernanceAdmin" : "Analyst")
         ],
         "Bearer"));
@@ -42,7 +40,7 @@ public sealed class CdcSubscriptionGovernorTransportTests
             {
                 var table = ci.ArgAt<TableIdentifier>(1);
                 var decision = TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true);
-                return Task.FromResult(new ResolvedTableAccess(new TableMetadata { Identifier = table }, decision, Tenant, new Sid("S-1-USER"), ci.ArgAt<ClaimsPrincipal?>(0)!));
+                return Task.FromResult(new ResolvedTableAccess(new TableMetadata { Identifier = table }, decision, new Sid("S-1-USER"), ci.ArgAt<ClaimsPrincipal?>(0)!));
             });
         return resolver;
     }

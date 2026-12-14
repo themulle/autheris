@@ -29,7 +29,6 @@ public sealed record ProfileAssignmentRequestContext(
     int? ExtendingItemNo = null);
 
 public sealed record ProfileAssignmentItemRow(
-    TenantId TenantId,
     Guid RequestId,
     int ItemNo,
     string ObjectRef,
@@ -74,7 +73,6 @@ public interface IProfileAssignmentStore
 
     Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(
         DbTransaction? transaction,
-        TenantId tenantId,
         Guid profileAssignmentId,
         CancellationToken ct = default);
 
@@ -86,7 +84,6 @@ public interface IProfileAssignmentStore
     /// <summary>Returns true only when the conditional update matched an active consent.</summary>
     Task<bool> MarkConsentRevokedInTransactionAsync(
         DbTransaction transaction,
-        TenantId tenantId,
         Guid consentId,
         Sid actorSid,
         string reason,
@@ -99,7 +96,6 @@ public interface IProfileAssignmentStore
     /// </summary>
     Task AppendGrantRevokedEventsInTransactionAsync(
         DbTransaction transaction,
-        TenantId tenantId,
         IReadOnlyList<RevokedProfileGrant> revokedGrants,
         DateTimeOffset occurredAt,
         CancellationToken ct = default);
@@ -110,21 +106,15 @@ public interface IProfileAssignmentStore
         IReadOnlyCollection<string> ownerSids,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Advances the table epoch (or, for a pattern grant, the catalog version) inside <paramref name="transaction"/>. A store with a domain
+    /// governance epoch advances it in the same transaction, so other replicas observe the change from the database even when the
+    /// post-commit invalidation never runs.
+    /// </summary>
     Task IncrementTableEpochInTransactionAsync(
         DbTransaction transaction,
         TableIdentifier table,
         CancellationToken ct = default);
-
-    /// <summary>
-    /// Advances the table epoch (or, for a pattern grant, the catalog version) and the governance epoch of <paramref name="tenant"/> inside
-    /// <paramref name="transaction"/>, so other replicas observe the change from the database even when the post-commit invalidation
-    /// never runs. A store without a tenant epoch only advances the table epoch.
-    /// </summary>
-    Task IncrementTableEpochInTransactionAsync(
-        DbTransaction transaction,
-        TenantId tenant,
-        TableIdentifier table,
-        CancellationToken ct = default) => IncrementTableEpochInTransactionAsync(transaction, table, ct);
 
     Task RecordAuditInTransactionAsync(
         DbTransaction transaction,
@@ -156,7 +146,6 @@ public interface IProfileAssignmentMaintenanceService
         CancellationToken ct = default);
 
     Task<int> RevokeAssignmentAsync(
-        TenantId tenantId,
         Guid profileAssignmentId,
         Sid actorSid,
         string reason,
@@ -191,7 +180,6 @@ public interface IProfileGrantMaterializer
         CancellationToken ct = default);
 
     Task<int> RevokeAssignmentAsync(
-        TenantId tenantId,
         Guid profileAssignmentId,
         Sid actorSid,
         string reason,

@@ -28,7 +28,6 @@ public sealed class SelfGrantGroupMembershipTests
         RequestedAt = H.Now.AddHours(-1),
         RequestedValidFrom = H.Now,
         RequestedValidTo = H.Now.AddDays(30),
-        TenantId = H.Tenant,
         Version = 1,
         RequestKind = ConsentRequestKind.Data,
         GrantKind = PermissionGrantKind.Data

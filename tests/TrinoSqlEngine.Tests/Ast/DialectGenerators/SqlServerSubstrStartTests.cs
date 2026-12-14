@@ -23,7 +23,6 @@ public sealed class SqlServerSubstrStartTests
                 new CatalogColumn("Id", "int"),
                 new CatalogColumn("TenantId", "nvarchar(64)"),
                 new CatalogColumn("Email", "nvarchar(200)")),
-            "TenantId",
             1)
     }, "dbo");
 
@@ -38,9 +37,7 @@ public sealed class SqlServerSubstrStartTests
                 {
                     RowFilters = new DictPolicyProvider(),
                     Masks = new DictMaskProvider(),
-                    Catalog = Catalog,
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = Catalog                }
             },
             CancellationToken.None);
 

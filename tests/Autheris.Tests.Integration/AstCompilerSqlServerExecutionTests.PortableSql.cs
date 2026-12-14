@@ -27,7 +27,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
 
     private async Task<Dictionary<int, string?>> MaskedSamplesAsync()
     {
-        var rows = await RunAsync("SELECT id, secret FROM masksamples ORDER BY id", "acme");
+        var rows = await RunAsync("SELECT id, secret FROM masksamples ORDER BY id");
         return rows.ToDictionary(r => Convert.ToInt32(r[0]), r => (string?)r[1]);
     }
 
@@ -118,7 +118,7 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task WebSql_Greatest_NullArgument_ReturnsNull()
     {
         if (!_db.IsAvailable) return;
-        var rows = await RunAsync("SELECT id, greatest(length(email), id), least(length(email), id) FROM orders WHERE id IN (1, 6) ORDER BY id", "acme");
+        var rows = await RunAsync("SELECT id, greatest(length(email), id), least(length(email), id) FROM orders WHERE id IN (1, 6) ORDER BY id");
         rows.Count.ShouldBe(2);
         Convert.ToInt32(rows[0][1]).ShouldBe(24);
         Convert.ToInt32(rows[0][2]).ShouldBe(1);
@@ -131,12 +131,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task RowFilter_GreatestWithNullArgument_ExcludesRow()
     {
         if (!_db.IsAvailable) return;
-        // Counter-assertion: without the policy, tenant acme sees rows 1, 2 and 6 (rows 3 and 4 belong to tenant ACME).
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        // Counter-assertion: without the policy, every row is visible.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
 
         // Row 6 has a NULL email, so greatest(length(email), id) is NULL and NULL propagation excludes it.
         _policies.Predicates[Orders] = GreatestLeastPolicy("greatest");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5 });
     }
 
     [Fact]
@@ -144,12 +144,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests
     public async Task RowFilter_LeastWithNullArgument_ExcludesRow()
     {
         if (!_db.IsAvailable) return;
-        // Counter-assertion: without the policy, tenant acme sees rows 1, 2 and 6 (rows 3 and 4 belong to tenant ACME).
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        // Counter-assertion: without the policy, every row is visible.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5, 6 });
 
         // Row 6 has a NULL email, so least(length(email), id) is NULL and NULL propagation excludes it.
         _policies.Predicates[Orders] = GreatestLeastPolicy("least");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5 });
     }
 
     [Theory]
@@ -166,12 +166,12 @@ public sealed partial class AstCompilerSqlServerExecutionTests
         string sql = $"SELECT id FROM orders WHERE {predicate}";
 
         _sqlServerVersion = SqlServerVersion.Sql2017;
-        var portable = Ids(await RunAsync(sql, "acme"));
+        var portable = Ids(await RunAsync(sql));
 
         // the native predicate is a syntax error before SQL Server 2022; the portable form above runs on every version
         if (await ProductMajorVersionAsync() < 16) return;
         _sqlServerVersion = SqlServerVersion.Sql2022;
-        var native = Ids(await RunAsync(sql, "acme"));
+        var native = Ids(await RunAsync(sql));
 
         native.ShouldBe(portable);
     }

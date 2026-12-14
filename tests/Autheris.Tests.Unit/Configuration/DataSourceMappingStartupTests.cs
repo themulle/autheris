@@ -234,63 +234,6 @@ public sealed class DataSourceMappingStartupTests
         message.ShouldNotContain("super-secret-pat");
     }
 
-    [Fact]
-    public void TenantDataSourceAllowlist_WhenNonEmpty_DefaultDenyUnlisted_LogsInformationWithoutWarning()
-    {
-        var gateway = Gateway(new(), "pgdata");
-        gateway.WebSql.TenantDataSourceAllowlist["tenant_a"] = ["pgdata"];
-        var logger = new CapturingLogger();
-
-        GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
-
-        logger.Levels.ShouldContain(LogLevel.Information);
-        logger.Levels.ShouldNotContain(LogLevel.Warning);
-    }
-
-    [Fact]
-    public void TenantDataSourceAllowlist_WhenAllowGlobalForUnlisted_LogsStartupWarning()
-    {
-        var gateway = new GatewayOptions
-        {
-            DataSources = new SqlDataSourceOptions
-            {
-                Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["pgdata"] = new DataSourceConnectionOptions { Provider = "PostgreSql", ConnectionString = "x" }
-                }
-            },
-            WebSql = new WebSqlOptions
-            {
-                Enabled = true,
-                TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["tenant_a"] = ["pgdata"]
-                }
-            }
-        };
-        var logger = new CapturingLogger();
-
-        GatewayStartupValidator.ValidateDataSourceMappings(gateway, logger);
-
-        logger.Levels.ShouldContain(LogLevel.Warning);
-    }
-
-    [Fact]
-    public void TenantDataSourceAllowlistMode_WhenInvalidEnum_FailsStartup()
-    {
-        var gateway = new GatewayOptions
-        {
-            WebSql = new WebSqlOptions
-            {
-                Enabled = true,
-                TenantDataSourceAllowlistMode = (TenantDataSourceAllowlistMode)999
-            }
-        };
-
-        Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateDataSourceMappings(gateway));
-    }
-
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("governance")]

@@ -10,7 +10,7 @@ using Shouldly;
 using TrinoSqlEngine;
 using Xunit;
 
-/// <summary>VF-01: a SQL virtual filter definition is one flat query with unambiguous qualifiers, so no inner alias can shadow a tenant conjunct.</summary>
+/// <summary>VF-01: a SQL virtual filter definition is one flat query with unambiguous qualifiers, so no inner alias can shadow an outer conjunct.</summary>
 [Trait("Category", "Security")]
 public sealed class SqlFilterCompilerNestedQueryTests
 {
@@ -23,27 +23,23 @@ public sealed class SqlFilterCompilerNestedQueryTests
 
     private static VirtualFilter SqlFilter(string sql) => new()
     {
-        TenantId = new TenantId("tenant_lwe"),
         Name = "nested_sql",
         Source = "lwetem_prod",
         Sql = sql
     };
 
-    private static IReadOnlyList<TableMetadata> Catalog(bool craneTenanted = false) =>
+    private static IReadOnlyList<TableMetadata> Catalog() =>
     [
-        Table("conf", "client", "id", "client_id", "tenant_id"),
-        craneTenanted ? Table("md", "crane", "id", "client_id", "tenant_id") : Table("md", "crane", "id", "client_id")
+        Table("conf", "client", "id", "client_id"),
+        Table("md", "crane", "id", "client_id")
     ];
 
-    private static VirtualFilterTenantContext Context() =>
-        new("tenant_a", id => id.TableName == "client" ? "tenant_id" : null);
-
-    private const string Prefix = "from conf.client client where client.tenant_id = '{{tenant}}' and ";
+    private const string Prefix = "from conf.client client where client.id = 1 and ";
 
     [Fact]
     public void Validate_InSubqueryReusingOuterAlias_Rejected() =>
         Should.Throw<ArgumentException>(() => SqlFilterCompiler.Validate(SqlFilter(
-            Prefix + "target.client_id in (select client.client_id from conf.client client where client.tenant_id = 'tenant_b')"), Catalog()));
+            Prefix + "target.client_id in (select client.client_id from conf.client client where client.id = 2)"), Catalog()));
 
     [Fact]
     public void Validate_ExistsSubquery_Rejected() =>
@@ -58,27 +54,27 @@ public sealed class SqlFilterCompilerNestedQueryTests
     [Fact]
     public void Validate_DerivedTableInFrom_Rejected() =>
         Should.Throw<ArgumentException>(() => SqlFilterCompiler.Validate(SqlFilter(
-            "from (select * from conf.client) client where client.tenant_id = '{{tenant}}' and target.client_id = client.client_id"), Catalog()));
+            "from (select * from conf.client) client where client.id = 1 and target.client_id = client.client_id"), Catalog()));
 
     [Fact]
     public void Validate_SelfJoinWithoutAliases_Rejected() =>
         Should.Throw<ArgumentException>(() => SqlFilterCompiler.Validate(SqlFilter(
-            "from conf.client join conf.client on conf.client.id = conf.client.id where client.tenant_id = '{{tenant}}' and target.client_id = client.client_id"), Catalog()));
+            "from conf.client join conf.client on conf.client.id = conf.client.id where client.id = 1 and target.client_id = client.client_id"), Catalog()));
 
     [Fact]
     public void Validate_AliasEqualsOtherTableName_Rejected() =>
         Should.Throw<ArgumentException>(() => SqlFilterCompiler.Validate(SqlFilter(
-            "from conf.client c join md.crane client on client.client_id = c.client_id where c.tenant_id = '{{tenant}}' and target.client_id = c.client_id"), Catalog()));
+            "from conf.client c join md.crane client on client.client_id = c.client_id where c.id = 1 and target.client_id = c.client_id"), Catalog()));
 
     [Fact]
     public void Compile_StoredDefinitionWithSubquery_ThrowsInvalidOperation() =>
         Should.Throw<InvalidOperationException>(() => SqlFilterCompiler.Compile(SqlFilter(
-            Prefix + "target.client_id in (select client.client_id from conf.client client where client.tenant_id = 'tenant_b')"),
-            DatabaseDialect.PostgreSql, Context()));
+            Prefix + "target.client_id in (select client.client_id from conf.client client where client.id = 2)"),
+            DatabaseDialect.PostgreSql));
 
     [Fact]
-    public void Validate_JoinWithBothTenantConjuncts_Accepted() =>
+    public void Validate_JoinWithConjunctsOnBothTables_Accepted() =>
         SqlFilterCompiler.Validate(SqlFilter(
             "from conf.client client join md.crane crane on crane.client_id = client.client_id " +
-            "where client.tenant_id = '{{tenant}}' and crane.tenant_id = '{{tenant}}' and target.client_id = client.client_id"), Catalog(craneTenanted: true)).ShouldNotBeNull();
+            "where client.id = 1 and crane.id = 2 and target.client_id = client.client_id"), Catalog()).ShouldNotBeNull();
 }

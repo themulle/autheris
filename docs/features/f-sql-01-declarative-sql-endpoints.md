@@ -22,7 +22,7 @@ Data engineering teams have established vast repositories of optimized, battle-t
 
 - Automatic detection of parameters using native `@param` or mustache `{{param}}` syntax.
 - Ingestion of SQL doc-comments (`-- @summary`, `-- @param description`) into OpenAPI endpoint metadata.
-- Runtime AST injection of tenant isolation and row-level security filters.
+- Runtime AST injection of row-level security filters and column masks.
 - `GET /api/v1/queries/{name}` serves an endpoint declared `GET` whose statement is a single read (query parameters); any other endpoint answers `405` there. `POST /api/v1/queries/{name}` serves every endpoint with the parameters as a JSON object body; a body that is not valid JSON answers `400 INVALID_JSON` with a fixed text.
 - `GET /api/v1/queries/openapi.json` documents exactly these methods per endpoint (`get` with query parameters only where the `GET` route serves it, `post` with a JSON request body always). It follows the visibility rule of the endpoint listing (`GET /api/v1/queries`): the result columns (base-table column names) appear only for a canonical cluster admin; every other caller sees names, summaries and parameters only.
 

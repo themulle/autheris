@@ -34,7 +34,6 @@ public static class DiscoveryAccessMapper
         TableAccessDecision? deleteDecision = null,
         IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null,
         IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>? repoColumnClassifications = null,
-        string? tenantId = null,
         bool hideMaskedTextForRestrictedScopes = false,
         EffectiveProtection? effectiveProtection = null,
         bool importSamplesAvailable = false)
@@ -49,13 +48,13 @@ public static class DiscoveryAccessMapper
             : (null, null);
         var visibleCols = table.Columns.Where(static c => !c.DiscoveryHidden).ToList();
 
-        // Value-bearing statistics describe every row of the table (of every tenant): a row-restricted caller gets format and empty share only, and a
+        // Value-bearing statistics describe every row of the table: a row-restricted caller gets format and empty share only, and a
         // table with fewer rows than the threshold (or an unknown row count) publishes no min, max or top values.
-        var rowRestricted = colStatsByName is not null && IsRowRestrictedOrUndetermined(table, decision);
+        var rowRestricted = colStatsByName is not null && IsRowRestrictedOrUndetermined(decision);
         var valuesReleasable = !rowRestricted && tableStats?.ApproxRowCount is >= MinRowsForValueStatistics;
 
         var defs = classificationDefinitions
-            ?? ClassificationAccessResolver.BuiltInCatalog(tenantId ?? ClassificationScopes.Global).Definitions;
+            ?? ClassificationAccessResolver.BuiltInCatalog().Definitions;
         var mappedCols = new List<DiscoveryColumn>(visibleCols.Count);
         HashSet<string>? hiddenTextColumns = null;
         foreach (var col in visibleCols)
@@ -65,7 +64,7 @@ public static class DiscoveryAccessMapper
             IReadOnlyList<ColumnClassification>? overrideRows = null;
             repoColumnClassifications?.TryGetValue(col.ColumnName, out overrideRows);
             var (pii, clearSep, classifications, clearRequestable) = ResolveColumnClassifications(
-                table, col, isHidden, tenantId, defs, overrideRows);
+                table, col, isHidden, defs, overrideRows);
             if (clearRequestable.Count > 0 && decision.IsMaskedByScopeRestriction(col.ColumnName, table))
             {
                 // #1106: the column is masked only by the caller's restricted token scope; the same person reads it as the base rule says, so an
@@ -133,7 +132,7 @@ public static class DiscoveryAccessMapper
 
         // The uploaded row count and size describe the whole table: a caller who reads only part of its rows does not get them.
         tableStats = FilterPartitionColumns(tableStats, mappedCols);
-        var callerRowRestricted = IsRowRestrictedOrUndetermined(table, decision);
+        var callerRowRestricted = IsRowRestrictedOrUndetermined(decision);
         if (tableStats is not null && callerRowRestricted)
         {
             tableStats = tableStats with { ApproxRowCount = null, SizeBytes = null };
@@ -210,7 +209,6 @@ public static class DiscoveryAccessMapper
         TableMetadata table,
         TableAccessDecision decision,
         string? language,
-        string tenantId,
         bool hideMaskedTextForRestrictedScopes,
         IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null) =>
         Map(
@@ -223,7 +221,6 @@ public static class DiscoveryAccessMapper
             language,
             isHidden: table.Table.DiscoveryHidden,
             classificationDefinitions: classificationDefinitions,
-            tenantId: tenantId,
             hideMaskedTextForRestrictedScopes: hideMaskedTextForRestrictedScopes);
 
     /// <summary>The catalog tags as <see cref="Map"/> projects them (sanitized); no allocation for a table without tags.</summary>
@@ -438,16 +435,6 @@ public static class DiscoveryAccessMapper
 
     /// <summary>Uploaded tables with fewer rows than this publish no min, max or top values: on a small table they name single records.</summary>
     internal const long MinRowsForValueStatistics = 20;
-
-    /// <summary>
-    /// The table-aware form of <see cref="IsRowRestrictedOrUndetermined(TableAccessDecision)"/>. A table with a tenant column is read
-    /// through SQL with only the caller's tenant rows, a predicate the access decision does not carry, so it always counts as row-restricted.
-    /// </summary>
-    internal static bool IsRowRestrictedOrUndetermined(TableMetadata table, TableAccessDecision decision) =>
-        HasTenantColumn(table) || IsRowRestrictedOrUndetermined(decision);
-
-    /// <summary>True when governed reads of the table are scoped to the caller's tenant by a tenant column (stored artifacts are not).</summary>
-    internal static bool HasTenantColumn(TableMetadata table) => table.TenantColumnName is not null;
 
     /// <summary>
     /// True when the caller reads only part of the table's rows, or when that cannot be ruled out: any row predicate, an applied
@@ -676,13 +663,12 @@ public static class DiscoveryAccessMapper
     }
 
     public static (bool Pii, bool ClearRequiresSeparateApproval, IReadOnlyList<DiscoveryColumnClassification> Classifications, IReadOnlyList<string> ClearRequestable)
-        ResolveColumnClassifications(TableMetadata table, TableColumn column, bool isHidden, string? tenantId = null,
-            IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null, IReadOnlyList<ColumnClassification>? overrideRows = null)
+        ResolveColumnClassifications(TableMetadata table, TableColumn column, bool isHidden, IReadOnlyDictionary<string, DataClassification>? classificationDefinitions = null, IReadOnlyList<ColumnClassification>? overrideRows = null)
     {
         if (isHidden || column.DiscoveryHidden) return (false, false, [], []);
         IReadOnlyList<ColumnClassification> effective = overrideRows is { Count: > 0 }
-            ? ClassificationMetadata.DeduplicateScoped(overrideRows, tenantId)
-            : (ClassificationMetadata.TryGetEffectiveColumnClassifications(table, column.ColumnName, tenantId, out var fromTable) ? fromTable : []);
+            ? ClassificationMetadata.DeduplicateScoped(overrideRows)
+            : (ClassificationMetadata.TryGetEffectiveColumnClassifications(table, column.ColumnName, out var fromTable) ? fromTable : []);
         if (effective.Count == 0)
         {
             var sens = ClassificationMetadata.IsColumnSensitive(table, column);
@@ -690,7 +676,7 @@ public static class DiscoveryAccessMapper
             return (fallbackPii, fallbackPii, [], []);
         }
 
-        var defs = classificationDefinitions ?? ClassificationAccessResolver.BuiltInCatalog(tenantId ?? ClassificationScopes.Global).Definitions;
+        var defs = classificationDefinitions ?? ClassificationAccessResolver.BuiltInCatalog().Definitions;
         var items = new List<DiscoveryColumnClassification>(effective.Count);
         var clearReq = new List<string>();
         bool pii = false, sep = false;

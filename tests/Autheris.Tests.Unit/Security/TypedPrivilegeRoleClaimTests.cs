@@ -39,7 +39,7 @@ public sealed class TypedPrivilegeRoleClaimTests
 
     private static async Task<ClaimsPrincipal> ThroughPipelineAsync(IdentityRealmKind kind, IReadOnlyList<Claim> inbound, params GatewayRole[] allowed)
     {
-        var scheme = kind == IdentityRealmKind.ForwardAuth ? ClusterAdminPolicy.ForwardAuthScheme : "Bearer";
+        var scheme = kind == IdentityRealmKind.ForwardAuth ? GatewayAdminPolicy.ForwardAuthScheme : "Bearer";
         var pipeline = TestIdentityPipeline.Create(TestIdentityPipeline.TokenRealm(kind, allowed));
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "svc-1"), new("oid", "svc-1-oid"), new("sub", "svc-1") };
         claims.AddRange(inbound);

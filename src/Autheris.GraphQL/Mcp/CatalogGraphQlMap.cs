@@ -152,7 +152,7 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         return GetRootFieldColdAsync(table, ct);
     }
 
-    public Task<TableIdentifier?> ResolveRootFieldAsync(string field, TenantId tenant, CancellationToken ct = default)
+    public Task<TableIdentifier?> ResolveRootFieldAsync(string field, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
         if (ct.IsCancellationRequested)
@@ -167,13 +167,13 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
 
         if (Volatile.Read(ref _state) is { } warm)
         {
-            return Task.FromResult(warm.ResolveRootField(field, tenant));
+            return Task.FromResult(warm.ResolveRootField(field));
         }
 
-        return ResolveRootFieldColdAsync(field, tenant, ct);
+        return ResolveRootFieldColdAsync(field, ct);
     }
 
-    public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, TenantId tenant, CancellationToken ct = default)
+    public Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesAsync(string document, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
         if (ct.IsCancellationRequested)
@@ -205,10 +205,10 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
 
         if (Volatile.Read(ref _state) is { } warm)
         {
-            return Task.FromResult(ResolveDocumentTablesCore(doc, warm.Model, tenant));
+            return Task.FromResult(ResolveDocumentTablesCore(doc, warm.Model));
         }
 
-        return ResolveDocumentTablesColdAsync(doc, tenant, ct);
+        return ResolveDocumentTablesColdAsync(doc, ct);
     }
 
     internal async Task WaitForIdleAsync(CancellationToken ct = default)
@@ -253,19 +253,18 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         return state.GetRootField(table);
     }
 
-    private async Task<TableIdentifier?> ResolveRootFieldColdAsync(string field, TenantId tenant, CancellationToken ct)
+    private async Task<TableIdentifier?> ResolveRootFieldColdAsync(string field, CancellationToken ct)
     {
         var state = await GetOrBuildStateAsync(ct).ConfigureAwait(false);
-        return state.ResolveRootField(field, tenant);
+        return state.ResolveRootField(field);
     }
 
     private async Task<IReadOnlyList<TableIdentifier>?> ResolveDocumentTablesColdAsync(
         DocumentNode doc,
-        TenantId tenant,
         CancellationToken ct)
     {
         var state = await GetOrBuildStateAsync(ct).ConfigureAwait(false);
-        return ResolveDocumentTablesCore(doc, state.Model, tenant);
+        return ResolveDocumentTablesCore(doc, state.Model);
     }
 
     private async Task<CachedMapState> GetOrBuildStateAsync(CancellationToken ct)
@@ -647,13 +646,13 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         _disposeCts.Dispose();
     }
 
-    private static IReadOnlyList<TableIdentifier>? ResolveDocumentTablesCore(DocumentNode doc, CatalogSchemaModel model, TenantId tenant)
+    private static IReadOnlyList<TableIdentifier>? ResolveDocumentTablesCore(DocumentNode doc, CatalogSchemaModel model)
     {
-        // Data product names resolve like the live endpoint does: neutral names for the caller's tenant, schema names of products never.
+        // Data product names resolve like the live endpoint does: neutral names of the governance domain's products, schema names of products never.
         var names = ProductGraphQlNames.For(model);
         if (names.HasProducts)
         {
-            doc = ProductGraphQlDocumentTranslator.Translate(doc, names, names.ForTenant(tenant), schema: null).Document;
+            doc = ProductGraphQlDocumentTranslator.Translate(doc, names, names.ForDomain(), schema: null).Document;
         }
 
         var operation = doc.Definitions.OfType<OperationDefinitionNode>().First();

@@ -35,7 +35,7 @@ public sealed class FederationSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Cross_source_join_applies_per_source_decision_masking_and_tenant_isolation_in_staging()
+    public async Task Cross_source_join_applies_per_source_decision_masking_and_row_policy_in_staging()
     {
         var ordersMeta = new TableMetadata
         {
@@ -162,10 +162,8 @@ public sealed class FederationSecurityTests
 
         var userA = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE"),
-            new Claim("tenant_id", "tenant-a")
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ALICE")
         ], "Bearer"));
-        var tenantA = new TenantId("tenant-a");
 
         var planner = new CrossSourcePlanner(FastSqlEngine.Default);
         var plan = planner.Plan(
@@ -174,8 +172,7 @@ public sealed class FederationSecurityTests
             [tOrders, tCustomers],
             decisions,
             new CrossSourceOptions { Enabled = true },
-            userA,
-            tenantA);
+            userA);
 
         var budget = new FederationBudget(
             MaxTableCount: 5,
@@ -187,10 +184,10 @@ public sealed class FederationSecurityTests
             MaxParallelSourceReads: 2,
             AuditCorrelationId: "trace-fed-sec");
 
-        var stagedSources = await stagingService.StageAsync(plan.StagingRequests, userA, tenantA, budget);
+        var stagedSources = await stagingService.StageAsync(plan.StagingRequests, userA, budget);
         stagedSources.Count.ShouldBe(2);
 
-        // Verify Tenant B rows are excluded before DuckDB join and per-source masking is applied in staging.
+        // Verify rows outside the per-source row policy (tenant_id = 'tenant-a') are excluded before DuckDB join and per-source masking is applied in staging.
         stagedSources[0].GovernedRows.Count.ShouldBe(1);
         stagedSources[0].GovernedRows[0]["secret_note"]?.ToString().ShouldBe("***");
         stagedSources[1].GovernedRows.Count.ShouldBe(1);
@@ -212,7 +209,7 @@ public sealed class FederationSecurityTests
             .ToList();
 
         await Should.ThrowAsync<GatewaySecurityException>(() =>
-            stagingService.StageAsync(deniedRequests, userA, tenantA, budget));
+            stagingService.StageAsync(deniedRequests, userA, budget));
     }
 
     private sealed class AllowWebSqlTransportGate : IDataSourceTransportGate
@@ -250,7 +247,7 @@ public sealed class FederationSecurityTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
@@ -258,7 +255,6 @@ public sealed class FederationSecurityTests
             Sid? actorSid = null,
             DateTimeOffset? since = null,
             int limit = 1000,
-            TenantId? tenantId = null,
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 

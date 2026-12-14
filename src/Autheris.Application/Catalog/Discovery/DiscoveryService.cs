@@ -19,7 +19,6 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Classification;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.RowScopes;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
@@ -80,14 +79,14 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private readonly Dictionary<ObjectMemoKey, DiscoveryObject> _objectMemo = [];
     private readonly Dictionary<ObjectMemoKey, DiscoverySearchView> _searchViewMemo = [];
     private readonly Dictionary<ScopeMemoKey, CallerAccessMemo> _accessMemo = [];
-    private readonly Dictionary<(TenantId, TableIdentifier), EffectiveProtection> _protectionMemo = [];
+    private readonly Dictionary<TableIdentifier, EffectiveProtection> _protectionMemo = [];
 
-    private EffectiveProtection? TryGetMemoizedProtection(TenantId tenant, TableIdentifier table)
+    private EffectiveProtection? TryGetMemoizedProtection(TableIdentifier table)
     {
-        lock (_memoLock) return _protectionMemo.GetValueOrDefault((tenant, table));
+        lock (_memoLock) return _protectionMemo.GetValueOrDefault(table);
     }
 
-    private readonly record struct ScopeMemoKey(string Subject, string ClaimsHash, string Tenant, CatalogChannel Channel);
+    private readonly record struct ScopeMemoKey(string Subject, string ClaimsHash, CatalogChannel Channel);
     private readonly record struct ObjectMemoKey(ScopeMemoKey ScopeKey, DiscoveryObjectKind Kind, TableIdentifier TableId, string LanguageKey);
     private sealed record ScopedCatalog(
         IReadOnlyList<TableMetadata> VisibleTables,
@@ -199,10 +198,10 @@ public sealed partial class DiscoveryService : IDiscoveryService
             if ((d is not null || s is not null) && scoped.VisibleTables.Count > 0)
             {
                 productOrigins = await ProductOriginResolver
-                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
+                    .ResolveBatchAsync(scoped.VisibleTables, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                     .ConfigureAwait(false);
                 semanticOrigins = await Semantic.SemanticOriginResolver
-                    .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
+                    .ResolveBatchAsync(scoped.VisibleTables, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                     .ConfigureAwait(false);
             }
 
@@ -272,7 +271,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
             objects.AddRange(procObjects);
 
             await WriteDiscoveryAuditAsync(
-                caller.Tenant, sid, query.Surface, objects, queryText: query.Search, ct).ConfigureAwait(false);
+sid, query.Surface, objects, queryText: query.Search, ct).ConfigureAwait(false);
 
             return new DiscoveryPage(objects, totalCount, hasNext);
         }
@@ -296,7 +295,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
     {
         ArgumentNullException.ThrowIfNull(caller);
         ct.ThrowIfCancellationRequested();
-        id = CatalogObjectNames.Expand(id, caller.Tenant); // a short product name names the object of the caller's tenant
+        id = CatalogObjectNames.Expand(id); // a short product name names the object of the caller's tenant
 
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);
@@ -316,7 +315,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
                 if (_procedureCatalog is null || caller.Principal is not { } principal)
                 {
                     await WriteDiscoveryAuditAsync(
-                        caller.Tenant, sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
+sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
                     return null;
                 }
 
@@ -329,12 +328,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
                     var procObjects = await ResolveProceduresBatchAsync(
                         caller, sid, scopeKey, [matchedProc], ct).ConfigureAwait(false);
                     await WriteDiscoveryAuditAsync(
-                        caller.Tenant, sid, DiscoverySurfaceOf(caller.Channel), procObjects, queryText: null, ct).ConfigureAwait(false);
+sid, DiscoverySurfaceOf(caller.Channel), procObjects, queryText: null, ct).ConfigureAwait(false);
                     return procObjects.Count > 0 ? procObjects[0] : null;
                 }
 
                 await WriteDiscoveryAuditAsync(
-                    caller.Tenant, sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
+sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
                 return null;
             }
 
@@ -342,7 +341,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
             if (match is null)
             {
                 await WriteDiscoveryAuditAsync(
-                    caller.Tenant, sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
+sid, DiscoverySurfaceOf(caller.Channel), [], queryText: null, ct).ConfigureAwait(false);
                 return null;
             }
 
@@ -350,7 +349,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
                 caller, sid, scopeKey, [match], language: null, ct).ConfigureAwait(false);
 
             await WriteDiscoveryAuditAsync(
-                caller.Tenant, sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).ConfigureAwait(false);
+sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).ConfigureAwait(false);
 
             return objects.Count > 0 ? objects[0] : null;
         }
@@ -411,10 +410,10 @@ public sealed partial class DiscoveryService : IDiscoveryService
             if (accessDomain is not null && searchable.Count > 0)
             {
                 var productOrigins = await ProductOriginResolver
-                    .ResolveBatchAsync(searchable, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
+                    .ResolveBatchAsync(searchable, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                     .ConfigureAwait(false);
                 var semanticOrigins = await Semantic.SemanticOriginResolver
-                    .ResolveBatchAsync(searchable, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
+                    .ResolveBatchAsync(searchable, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                     .ConfigureAwait(false);
                 searchable = searchable
                     .Where(t => MatchesOriginDomainAndSchema(t, accessDomain, schemaFilter: null, productOrigins, semanticOrigins))
@@ -614,7 +613,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
             objects.AddRange(procObjects);
 
             await WriteDiscoveryAuditAsync(
-                caller.Tenant, sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : options.Surface, objects, trimmed, ct).ConfigureAwait(false);
+sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : options.Surface, objects, trimmed, ct).ConfigureAwait(false);
 
             return objects;
         }
@@ -661,9 +660,9 @@ public sealed partial class DiscoveryService : IDiscoveryService
             RestrictToKnownTables: true,
             ExcludeProjectedProductProcedures: true);
         var visibleProcedures = await _procedureCatalog
-            .ListVisibleAsync(principal, caller.Tenant, visibilityQuery, ct)
+            .ListVisibleAsync(principal, visibilityQuery, ct)
             .ConfigureAwait(false);
-        return DiscoveryProcedureResolver.FilterEligible(visibleProcedures, nonHiddenById, caller.Tenant);
+        return DiscoveryProcedureResolver.FilterEligible(visibleProcedures, nonHiddenById);
     }
 
     private async ValueTask<EligibleDiscoveryProcedure?> FindEligibleProcedureAsync(
@@ -693,14 +692,14 @@ public sealed partial class DiscoveryService : IDiscoveryService
             RestrictToKnownTables: true,
             ExcludeProjectedProductProcedures: true);
         var visibleProcedure = await _procedureCatalog
-            .FindVisibleAsync(name, principal, caller.Tenant, visibilityQuery, ct)
+            .FindVisibleAsync(name, principal, visibilityQuery, ct)
             .ConfigureAwait(false);
         if (visibleProcedure is null)
         {
             return null;
         }
 
-        var eligible = DiscoveryProcedureResolver.FilterEligible([visibleProcedure], nonHiddenById, caller.Tenant);
+        var eligible = DiscoveryProcedureResolver.FilterEligible([visibleProcedure], nonHiddenById);
         return eligible.FirstOrDefault(p =>
             string.Equals(p.Procedure.Definition.CatalogDomain, domain, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(p.Procedure.Definition.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -744,11 +743,11 @@ public sealed partial class DiscoveryService : IDiscoveryService
             return results.Where(static r => r is not null).Select(static r => r!).ToList();
         }
 
-        var pendingTask = LoadPendingRequestTablesAsync(sid, caller.Tenant, ct);
-        var expiredTask = LoadRecentlyExpiredTablesAsync(sid, caller.Tenant, ct);
+        var pendingTask = LoadPendingRequestTablesAsync(sid, ct);
+        var expiredTask = LoadRecentlyExpiredTablesAsync(sid, ct);
         await Task.WhenAll(pendingTask, expiredTask).ConfigureAwait(false);
 
-        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!, caller.Tenant);
+        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
         Dictionary<TableIdentifier, ProtectionClass>? classesByTable = null;
         if (_protectionProvider is not null)
         {
@@ -768,12 +767,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
 
             if (distinctTables.Count > 0)
             {
-                var batchProtections = await _protectionProvider.ResolveManyAsync(caller.Tenant, distinctTables, ct).ConfigureAwait(false);
+                var batchProtections = await _protectionProvider.ResolveManyAsync(distinctTables, ct).ConfigureAwait(false);
                 foreach (var gt in distinctTables)
                 {
                     var prot = batchProtections.TryGetValue(gt.Identifier, out var batchProtection)
                         ? batchProtection
-                        : await _protectionProvider.GetAsync(caller.Tenant, gt.Identifier, ct).ConfigureAwait(false);
+                        : await _protectionProvider.GetAsync(gt.Identifier, ct).ConfigureAwait(false);
                     classesByTable[gt.Identifier] = prot.TableClass;
                 }
             }
@@ -805,7 +804,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
         return results.Where(static r => r is not null).Select(static r => r!).ToList();
     }
 
-    private async Task<IReadOnlySet<TableIdentifier>> LoadPendingRequestTablesAsync(Sid sid, TenantId tenantId, CancellationToken ct)
+    private async Task<IReadOnlySet<TableIdentifier>> LoadPendingRequestTablesAsync(Sid sid, CancellationToken ct)
     {
         if (_approvalRepository is null)
         {
@@ -814,7 +813,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
 
         try
         {
-            var requests = await _approvalRepository.GetRequestsByRequesterSidAsync(sid, tenantId, status: null, ct).ConfigureAwait(false);
+            var requests = await _approvalRepository.GetRequestsByRequesterSidAsync(sid, status: null, ct).ConfigureAwait(false);
             var pending = new HashSet<TableIdentifier>();
             foreach (var req in requests)
             {
@@ -834,12 +833,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
         }
     }
 
-    private async Task<IReadOnlySet<TableIdentifier>> LoadRecentlyExpiredTablesAsync(Sid sid, TenantId tenantId, CancellationToken ct)
+    private async Task<IReadOnlySet<TableIdentifier>> LoadRecentlyExpiredTablesAsync(Sid sid, CancellationToken ct)
     {
         try
         {
             var since = _timeProvider.GetUtcNow().AddDays(-ExpiredLookbackDays);
-            return await _consentRepository!.GetRecentlyExpiredTableIdsAsync(sid, tenantId, since, ct).ConfigureAwait(false);
+            return await _consentRepository!.GetRecentlyExpiredTableIdsAsync(sid, since, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -849,7 +848,6 @@ public sealed partial class DiscoveryService : IDiscoveryService
     }
 
     private async Task WriteDiscoveryAuditAsync(
-        TenantId tenant,
         Sid actorSid,
         DiscoverySurface surface,
         IReadOnlyList<DiscoveryObject> objects,
@@ -872,7 +870,6 @@ public sealed partial class DiscoveryService : IDiscoveryService
 
         var entry = new AuditLogEntry
         {
-            TenantId = tenant,
             OccurredAt = _timeProvider.GetUtcNow(),
             ActorSid = actorSid,
             EventType = AuditEventTypes.CatalogRead,
@@ -883,9 +880,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
                 surface = SurfaceName(surface),
                 objectCount = objects.Count,
                 objectIds,
-                queryHash,
-                tenant = tenant.Value
-            })
+                queryHash            })
         };
 
         await _auditWriter.RecordAsync(entry, ct).ConfigureAwait(false);
@@ -982,7 +977,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
         }
 
         var claimsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
-        return new ScopeMemoKey(sid.Value, claimsHash, caller.Tenant.Value, caller.Channel);
+        return new ScopeMemoKey(sid.Value, claimsHash, caller.Channel);
     }
 
     private void RecordFailure(string message)

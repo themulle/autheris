@@ -29,7 +29,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DatasetCatalogProtectionFoldTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
     private static readonly Sid OwnerGroup = new("S-1-5-21-1001-512");
     private static readonly Guid TableId = Guid.NewGuid();
@@ -39,13 +38,13 @@ public sealed class DatasetCatalogProtectionFoldTests
     private readonly ITableMetadataRepository _tables;
     private readonly List<string> _tableCalls = [];
     private Func<DatasetSettingsWrite, DatasetProtectionPart, Task<DatasetSettingsProtectionResult>>? _combined;
-    private readonly Dictionary<TenantId, ObjectProtection> _protectionByTenant = [];
+    private ObjectProtection? _tableProtection;
     private readonly IContainerOwnership _owners = NullFake.Create<IContainerOwnership>((m, _) =>
         m.Name == nameof(IContainerOwnership.IsAuthorizedApproverForTableAsync) ? Task.FromResult(true) : NullFake.UseDefault);
     private readonly InMemoryAuditWriter _audit = new();
     private readonly RecordingAuditWriter _protectionAudit = new();
     private readonly IGovernanceDomainRepository _domains;
-    private readonly DatasetSettingsFakeStore _store = new(Orders) { OwnerTenantId = TenantA.Value };
+    private readonly DatasetSettingsFakeStore _store = new(Orders) { };
     private readonly List<DatasetProtectionPart> _parts = [];
     private readonly DatasetCatalogAdminService _service;
 
@@ -54,14 +53,13 @@ public sealed class DatasetCatalogProtectionFoldTests
         var metadata = new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = TableId, SourceName = "sales", SchemaName = "dbo", TableName = "orders", IsActive = true },
             Columns = [new TableColumn { ColumnName = "email" }]
         };
         var domainTables = new InMemoryTableMetadataRepository();
         domainTables.Add(metadata);
 
-        var domain = new GovernanceDomain(DomainId, TenantA, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0);
+        var domain = new GovernanceDomain(DomainId, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, false, 1, T0, T0);
         var container = new ContainerDefaults(new ContainerRef(ContainerKind.Domain, DomainId), OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true);
         _domains = NullFake.Create<IGovernanceDomainRepository>((m, _) => m.Name switch
         {
@@ -88,7 +86,7 @@ public sealed class DatasetCatalogProtectionFoldTests
                 nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
                     Task.FromResult(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : (TableIdentifier?)null),
                 nameof(ITableMetadataRepository.GetTableProtectionAsync) =>
-                    Task.FromResult(_protectionByTenant.TryGetValue((TenantId)args![0]!, out var row) ? row : null),
+                    Task.FromResult(_tableProtection),
                 nameof(ITableMetadataRepository.GetTableMetadataAsync) => Task.FromResult<TableMetadata?>(metadata),
                 nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
                     Task.FromResult(_store.Read((TableIdentifier)args![0]!, (bool)args[1]!)),
@@ -102,7 +100,7 @@ public sealed class DatasetCatalogProtectionFoldTests
 
         _service = new DatasetCatalogAdminService(
             _tables, _owners, _audit,
-            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = null } }),
+            new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions()),
             new FakeTimeProvider(T0),
             capabilities: caps,
             protection: protection);
@@ -132,9 +130,9 @@ public sealed class DatasetCatalogProtectionFoldTests
 
     private sealed class EmptyPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) => Task.FromResult<StoredAccessPolicy?>(null);
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static (System.Security.Claims.ClaimsPrincipal Principal, SecurityPrincipalContext Context) Caller(string sid, bool ownerGroup)
@@ -195,7 +193,6 @@ public sealed class DatasetCatalogProtectionFoldTests
         var part = _parts.ShouldHaveSingleItem();
         part.Write.Source.ShouldBe("OWNER");
         part.Write.Protection.Class.ShouldBe(ProtectionClass.Internal);
-        part.Write.Tenant.ShouldBe(TenantA);
         // the required audit entry was written inside the combined write (before its commit), with the writer source
         var entry = _protectionAudit.Entries.Single(e => e.EventType == AuditEventTypes.ProtectionClassChanged);
         entry.DetailsJson.ShouldContain("\"source\":\"OWNER\"");
@@ -271,20 +268,16 @@ public sealed class DatasetCatalogProtectionFoldTests
     }
 
     [Fact]
-    public async Task EntityTag_And_Response_Use_Only_The_Callers_Tenant_Protection_Row()
+    public async Task EntityTag_And_Response_Follow_The_Table_Protection_Row()
     {
         var (principal, _) = Caller("S-1-5-21-1001-30", ownerGroup: true);
-        var tenantB = new TenantId("tenant-b");
 
         var initial = await _service.GetAsync(principal, "sales.dbo.orders", default);
-        _protectionByTenant[tenantB] = new ObjectProtection(ProtectionClass.Secret, null, "ADMIN");
-        var afterOtherTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
-        _protectionByTenant[TenantA] = new ObjectProtection(ProtectionClass.Internal, null, "OWNER");
-        var afterOwnTenant = await _service.GetAsync(principal, "sales.dbo.orders", default);
+        _tableProtection = new ObjectProtection(ProtectionClass.Internal, null, "OWNER");
+        var afterWrite = await _service.GetAsync(principal, "sales.dbo.orders", default);
 
-        afterOtherTenant.ETag.ShouldBe(initial.ETag, "another tenant's protection must not change this tenant's tag");
-        afterOtherTenant.Snapshot!.Protection.ShouldBeNull();
-        afterOwnTenant.ETag.ShouldNotBe(initial.ETag);
-        afterOwnTenant.Snapshot!.Protection!.Class.ShouldBe(ProtectionClass.Internal);
+        initial.Snapshot!.Protection.ShouldBeNull();
+        afterWrite.ETag.ShouldNotBe(initial.ETag);
+        afterWrite.Snapshot!.Protection!.Class.ShouldBe(ProtectionClass.Internal);
     }
 }

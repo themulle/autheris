@@ -49,7 +49,6 @@ using Autheris.Tests.Unit.Procedures;
 [Trait("Category", "Security")]
 public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
 {
-    private static readonly TenantId Tenant1 = new("tenant-1");
 
     // ------------------------------------------------------------------ E-3 (Delta / Iceberg)
 
@@ -125,7 +124,7 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
                 ["id"] = ColumnAccessLevel.Clear,
                 [tenantColumn] = ColumnAccessLevel.Clear
             }),
-            new Dictionary<string, object?>(), new List<string> { "id", tenantColumn }, null, 1000, 0, Tenant1);
+            new Dictionary<string, object?>(), new List<string> { "id", tenantColumn }, null, 1000, 0);
         return (executor, context);
     }
 
@@ -141,38 +140,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewayNotImplementedException>(() => executor.ExecuteAsync(context));
     }
 
-    [Fact]
-    public async Task E3_DeltaExecutor_DropsFilesWithoutTenantEvidenceAndNeverStampsSessionTenant()
-    {
-        var (executor, context) = NewDelta("tenantId",
-        [
-            DFile("no-evidence.parquet"),
-            DFile("overlap.parquet", min: new Dictionary<string, string> { ["tenantId"] = "a" }, max: new Dictionary<string, string> { ["tenantId"] = "z" }),
-            DFile("owned.parquet", min: new Dictionary<string, string> { ["tenantId"] = "tenant-1" }, max: new Dictionary<string, string> { ["tenantId"] = "tenant-1" })
-        ]);
-
-        var rows = await executor.ExecuteAsync(context);
-
-        rows.Count.ShouldBe(1);
-        rows[0]["tenantId"].ShouldBe("tenant-1"); // taken from the stored statistics, not stamped
-    }
-
-    [Fact]
-    public async Task E3_DeltaExecutor_HonoursTheTablesTenantColumnName()
-    {
-        var (executor, context) = NewDelta("tenant_id",
-        [
-            DFile("a.parquet", new Dictionary<string, string> { ["tenant_id"] = "tenant-1" }),
-            DFile("b.parquet", new Dictionary<string, string> { ["tenant_id"] = "tenant-2" }),
-            DFile("c.parquet") // legacy-named column absent: no evidence
-        ]);
-
-        var rows = await executor.ExecuteAsync(context);
-
-        rows.Count.ShouldBe(1);
-        rows[0]["tenant_id"].ShouldBe("tenant-1");
-    }
-
     // ------------------------------------------------------------------ D-1 (semantic cache hit)
 
     // ------------------------------------------------------------------ D-2 (result column sources)
@@ -186,7 +153,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
             type: int
             description: Customer number
         context:
-          tenant_id: TenantId
           user_sid: ActorSid
         result_table: sales.orders
         cleared_columns: [order_id]
@@ -267,7 +233,7 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         };
         var f = NewProc(sources, ["order_id", "total", "name", "title"]);
 
-        var result = await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser(), Tenant1);
+        var result = await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser());
 
         result.Columns.ShouldBe(["order_id", "title"]);
     }
@@ -282,7 +248,7 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         };
         var f = NewProc(sources, ["order_id"], d => d with { ClearedResultColumns = [] });
 
-        var result = await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser(), Tenant1);
+        var result = await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser());
 
         result.Columns.ShouldBeEmpty();
     }
@@ -305,7 +271,7 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         f.Invoker.ExecuteReadAsync(Arg.Any<ProcedureDefinition>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<ProcedureSecurityContext>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new RawProcedureResult(columns, rows, false));
 
-        var result = await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser(), Tenant1);
+        var result = await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser());
 
         result.HasMaskedValues.ShouldBe(expected);
     }
@@ -319,11 +285,11 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         var svc = f.Create();
 
         // Pending (unhealthy) endpoint: a caller without the role must not learn about it (404, not 503).
-        await Should.ThrowAsync<KeyNotFoundException>(() => svc.ExecuteAsync("get_orders", Inputs, ProcUser(), Tenant1));
+        await Should.ThrowAsync<KeyNotFoundException>(() => svc.ExecuteAsync("get_orders", Inputs, ProcUser()));
 
         // A caller with the role does see the 503.
         var withRole = ProcUser(new Claim(ClaimTypes.Role, "order-reader"));
-        await Should.ThrowAsync<ProcedureUnavailableException>(() => svc.ExecuteAsync("get_orders", Inputs, withRole, Tenant1));
+        await Should.ThrowAsync<ProcedureUnavailableException>(() => svc.ExecuteAsync("get_orders", Inputs, withRole));
     }
 
     [Fact]
@@ -338,45 +304,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         new HttpContextClientIpResolver(accessor).ResolveClientIp().ShouldBe(IPAddress.None);
     }
 
-    // ------------------------------------------------------------------ D-3 (tenant-scoped HMAC)
-
-    [Fact]
-    public async Task D3_ProcedureHmacPseudonymsAreTenantScoped()
-    {
-        var sources = new Dictionary<string, ResultColumnSource>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["salary"] = new("sales", "orders", "salary")
-        };
-        var f = NewProc(sources, ["salary"]);
-        f.Tables.Add(new TableMetadata
-        {
-            Identifier = new("default", "sales", "orders"),
-            Columns = [new TableColumn { ColumnName = "order_id" }, new TableColumn { ColumnName = "salary" }, new TableColumn { ColumnName = "name" }, new TableColumn { ColumnName = "title" }],
-            ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["salary"] = new MaskingRule { RuleType = "HMAC_SHA256", HmacKeyId = "k1" }
-            }
-        });
-
-        await f.Create().ExecuteAsync("get_orders", Inputs, ProcUser(), Tenant1);
-
-        f.MaskRules.ShouldNotBeEmpty();
-        f.MaskRules[0].HmacKeyId.ShouldBe("k1|tenant:tenant-1");
-    }
-
-    [Fact]
-    public void D3_TenantScoping_IsIdempotentAndLeavesNonHmacRulesAlone()
-    {
-        var hmac = new MaskingRule { RuleType = "HMAC", HmacKeyId = "k" };
-        var once = GatewayExecutionService.ScopeRuleForTenant(hmac, "t1", null);
-        once.HmacKeyId.ShouldBe("k|tenant:t1");
-        GatewayExecutionService.ScopeRuleForTenant(once, "t1", null).HmacKeyId.ShouldBe("k|tenant:t1");
-
-        var redact = new MaskingRule { RuleType = "REDACT" };
-        GatewayExecutionService.ScopeRuleForTenant(redact, "t1", null).ShouldBeSameAs(redact);
-        GatewayExecutionService.ScopeRuleForTenant(hmac, null, null).ShouldBeSameAs(hmac);
-    }
-
     private static TableMetadata HmacMeta(TableIdentifier id) => new()
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("email"),
         Identifier = id,
@@ -386,20 +313,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
             ["email"] = new MaskingRule { RuleType = "HMAC_SHA256" }
         }
     };
-
-    [Fact]
-    public void D3_GovernedRowProjection_ScopesHmacRulesToTheTenant()
-    {
-        var id = new TableIdentifier("d", "s", "t");
-        var meta = HmacMeta(id);
-        var decision = TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel> { ["email"] = ColumnAccessLevel.Mask });
-        MaskingRule? seen = null;
-        var provider = new StubColumnMaskingProvider((_, _, r) => { seen = r; return "pseudo"; });
-
-        GovernedConnectorReader.ProjectRow(new Dictionary<string, object?> { ["email"] = "a@b.c" }, meta, decision, "tenant-1", new GovernedRowPolicy(provider, HmacKeyId: null), alreadyMasked: false);
-
-        seen!.HmacKeyId.ShouldBe("default|tenant:tenant-1");
-    }
 
     [Fact]
     public void SQL204_GovernedRowProjection_WhenAlreadyMasked_DoesNotDoubleMask()
@@ -412,7 +325,7 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
 
         var row = new Dictionary<string, object?> { ["email"] = "ALREADY_MASKED_PSEUDO" };
 
-        var result = GovernedConnectorReader.ProjectRow(row, meta, decision, "tenant-1", new GovernedRowPolicy(provider, HmacKeyId: null), alreadyMasked: true);
+        var result = GovernedConnectorReader.ProjectRow(row, meta, decision, new GovernedRowPolicy(provider, HmacKeyId: null), alreadyMasked: true);
 
         // Value must remain the first pseudonym, MaskValue must not be invoked again
         result["email"].ShouldBe("ALREADY_MASKED_PSEUDO");
@@ -430,10 +343,8 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         context.Items["SecurityPrincipalContext"] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-U1"),
-            TenantId = Tenant1,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("user_sid", "S-1-U1")], "Bearer"));
@@ -460,7 +371,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         var entry = audit.Entries.Single(e => e.EventType == "OLAP_QUERY");
-        entry.TenantId.ShouldBe(Tenant1);
         entry.ActorSid.Value.ShouldBe("S-1-U1");
         entry.DetailsJson.ShouldContain(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("SELECT 1"))));
         entry.DetailsJson.ShouldNotContain("SELECT 1");
@@ -484,9 +394,9 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
             => throw new InvalidOperationException("db down");
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction tx, CancellationToken ct = default)
             => throw new InvalidOperationException("db down");
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default)
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
         public Task<global::Autheris.Domain.Audit.AuditPurgeCheckpoint?> GetLatestPurgeCheckpointAsync(CancellationToken ct = default) => Task.FromResult<global::Autheris.Domain.Audit.AuditPurgeCheckpoint?>(null);
@@ -501,7 +411,6 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
             ClaimsPrincipal principal,
             TableIdentifier table,
             TableMetadata metadata,
-            TenantId? tenant,
             CancellationToken ct = default)
             => throw new NotSupportedException();
     }

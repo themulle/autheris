@@ -32,8 +32,7 @@ public sealed partial class McpDatasetCatalog
         }
 
         var startedAt = Stopwatch.GetTimestamp();
-        var tenant = McpCatalogVisibility.TryTenantId(principal);
-        var candidateSet = await goldenQueryService.GetCandidateQueriesAsync(tenant, owner.Domain, owner.TableName, ct).ConfigureAwait(false);
+        var candidateSet = await goldenQueryService.GetCandidateQueriesAsync(owner.Domain, owner.TableName, ct).ConfigureAwait(false);
         if (candidateSet.HasKnownCandidates && candidateSet.Queries.Count == 0)
         {
             LogExampleResolution(candidateCount: 0, returnedCount: 0, referencedTargets: 0, startedAt);
@@ -71,7 +70,7 @@ public sealed partial class McpDatasetCatalog
             candidateSet.HasKnownCandidates ? candidateSet.Queries : null,
             ct).ConfigureAwait(false);
 
-        var context = view.ToContext(tenant);
+        var context = view.ToContext();
         var goldens = await goldenQueryService.GetGoldenQueriesAsync(context, owner.Domain, owner.TableName, ct).ConfigureAwait(false);
         var hiddenIds = GoldenQueryService.BuildHiddenIdentifierSet(hiddenColumns, graphQlColumns);
         var examples = GoldenQueryService.ExcludeHiddenColumnQueries(goldens, hiddenIds)

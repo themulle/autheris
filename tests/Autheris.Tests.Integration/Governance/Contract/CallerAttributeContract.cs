@@ -22,50 +22,49 @@ public abstract class CallerAttributeContract : GovernanceContractBase
 
     private ICallerAttributeRepository Repo => Store.CallerAttributes;
 
-    private TenantId Tenant => Store.TenantA;
-
-    private CallerAttributeDefinition Definition(string name = "cost_center", string description = "v1", TenantId? tenant = null) =>
-        Autheris.Tests.Unit.Identity.Attributes.CallerAttributeTestSupport.Definition(name, description, tenant ?? Tenant) with { Status = FilterApprovalStatus.Active };
+    private CallerAttributeDefinition Definition(string name = "cost_center", string description = "v1") =>
+        Autheris.Tests.Unit.Identity.Attributes.CallerAttributeTestSupport.Definition(name, description) with { Status = FilterApprovalStatus.Active };
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: the snapshot holds exactly the saved definitions, once each.
         if (!Store.IsAvailable) return;
-        await Repo.SaveDefinitionAsync(Definition(), "alice", Now);
-        await Repo.SaveDefinitionAsync(Definition(tenant: Store.TenantB), "alice", Now);
+        await Repo.SaveDefinitionAsync(Definition("cost_center"), "alice", Now);
+        await Repo.SaveDefinitionAsync(Definition("region"), "alice", Now);
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
 
-        snapshot.Attributes.Select(a => a.Definition.Tenant.Value).Order().ShouldBe([Store.TenantA.Value, Store.TenantB.Value]);
+        snapshot.Attributes.Select(a => a.Definition.Name).Order().ShouldBe(["cost_center", "region"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: a delete addressing another name leaves the stored definition and service set untouched.
         if (!Store.IsAvailable) return;
         var def = Definition();
         await Repo.SaveDefinitionAsync(def, "alice", Now);
         var app = "AAAAAAAA-0000-0000-0000-000000000001";
-        await Repo.SaveServiceSetAsync(Tenant, app, "cost_center", ["100"], "alice", Now);
+        await Repo.SaveServiceSetAsync(app, "cost_center", ["100"], "alice", Now);
 
-        (await Repo.DeleteDefinitionAsync(Store.TenantB, def.Name)).ShouldBe(CallerAttributeChangeResult.NotFound);
+        (await Repo.DeleteDefinitionAsync("unknown_attr")).ShouldBe(CallerAttributeChangeResult.NotFound);
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
-        snapshot.Attributes.Single().Definition.Tenant.ShouldBe(Tenant);
+        snapshot.Attributes.Select(a => a.Definition.Name).ShouldBe([def.Name]);
         snapshot.ServiceSets.Single().Set.Values.ShouldBe(["100"]);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; a missing definition is refused instead.
         if (!Store.IsAvailable) return;
 
-        Should.Throw<ArgumentException>(() => { _ = new TenantId("invalid tenant!"); });
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteDefinitionAsync(default, "cost_center"));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.SaveServiceSetAsync(default, "AAAAAAAA-0000-0000-0000-000000000001", "cost_center", ["1"], "alice", Now));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.SaveDefinitionAsync(null!, "alice", Now));
         (await Repo.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
     }
 
@@ -91,8 +90,8 @@ public abstract class CallerAttributeContract : GovernanceContractBase
 
         await Repo.SaveDefinitionAsync(def, "alice", Now);
         await Repo.SaveDefinitionAsync(def, "carol", Now);
-        await Repo.SaveServiceSetAsync(Tenant, app, "cost_center", ["1"], "alice", Now);
-        await Repo.SaveServiceSetAsync(Tenant, app.ToLowerInvariant(), "cost_center", ["1"], "carol", Now);
+        await Repo.SaveServiceSetAsync(app, "cost_center", ["1"], "alice", Now);
+        await Repo.SaveServiceSetAsync(app.ToLowerInvariant(), "cost_center", ["1"], "carol", Now);
 
         var snapshot = await Repo.LoadCallerAttributeSnapshotAsync();
         snapshot.Attributes.Count.ShouldBe(1);
@@ -137,10 +136,10 @@ public abstract class CallerAttributeContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var def = Definition();
         await Repo.SaveDefinitionAsync(def, "alice", Now);
-        (await Repo.DeleteDefinitionAsync(Tenant, def.Name)).ShouldBe(CallerAttributeChangeResult.Applied);
+        (await Repo.DeleteDefinitionAsync(def.Name)).ShouldBe(CallerAttributeChangeResult.Applied);
 
         (await Repo.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
-        (await Repo.DeleteDefinitionAsync(Tenant, def.Name)).ShouldBe(CallerAttributeChangeResult.NotFound);
+        (await Repo.DeleteDefinitionAsync(def.Name)).ShouldBe(CallerAttributeChangeResult.NotFound);
     }
 
     [RequiresContainerRuntimeFact]
@@ -178,12 +177,12 @@ public abstract class CallerAttributeContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var app = "AAAAAAAA-0000-0000-0000-000000000001";
-        await Repo.SaveServiceSetAsync(Tenant, app, "cost_center", ["100", "200"], "alice", Now);
+        await Repo.SaveServiceSetAsync(app, "cost_center", ["100", "200"], "alice", Now);
         var saved = (await Repo.LoadCallerAttributeSnapshotAsync()).ServiceSets.Single();
         saved.Set.Status.ShouldBe(FilterApprovalStatus.Active);
         saved.Set.ApplicationId.ShouldBe(app.ToLowerInvariant());
 
-        await Repo.SaveServiceSetAsync(Tenant, app, "cost_center", ["300"], "carol", Now);
+        await Repo.SaveServiceSetAsync(app, "cost_center", ["300"], "carol", Now);
         var replaced = (await Repo.LoadCallerAttributeSnapshotAsync()).ServiceSets.Single();
         replaced.Set.Values.ShouldBe(["300"]);
         replaced.ApprovedBy.ShouldBe("carol");

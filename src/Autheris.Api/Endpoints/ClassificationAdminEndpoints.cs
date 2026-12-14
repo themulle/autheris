@@ -53,16 +53,10 @@ public static partial class ClassificationAdminEndpoints
                 return InvalidScope(http);
             }
 
-            if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-            {
-                return selection;
-            }
-
             var result = await service.ListClassificationsAsync(BuildCaller(http), parsedScope, ct).ConfigureAwait(false);
             return ToResult(result, http, rows => new { items = rows.Select(c => ToResponse(c)).ToArray() });
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
@@ -73,11 +67,6 @@ public static partial class ClassificationAdminEndpoints
             if (!TryParseScope(scope, out var parsedScope))
             {
                 return InvalidScope(http);
-            }
-
-            if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-            {
-                return selection;
             }
 
             var caller = BuildCaller(http);
@@ -94,7 +83,6 @@ public static partial class ClassificationAdminEndpoints
             return Results.Ok(ToDetailResponse(result.Value!, maskRule));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead)
         .WithIngressTransport(DataSourceTransportFlags.Rest)
         .WithTags("Governance");
@@ -113,11 +101,6 @@ public static partial class ClassificationAdminEndpoints
                 return InvalidScope(http);
             }
 
-            if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-            {
-                return selection;
-            }
-
             if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
             {
                 return dryRunError!;
@@ -134,7 +117,6 @@ public static partial class ClassificationAdminEndpoints
             return ToResult(result, http, c => WithETag(http, c.Version, ToResponse(c)));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.ClassificationChanged)
         .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -154,11 +136,6 @@ public static partial class ClassificationAdminEndpoints
                 return InvalidScope(http);
             }
 
-            if (RequireScopeTenantSelection(http, parsedScope) is { } selection)
-            {
-                return selection;
-            }
-
             if (!DryRunQuery.TryRead(http, out var dryRun, out var dryRunError))
             {
                 return dryRunError!;
@@ -175,7 +152,6 @@ public static partial class ClassificationAdminEndpoints
             return ToResult(result, http, r => WithETag(http, r.Version, ToResponse(r)));
         })
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
-        .WithTenantSelectionInHandler(GlobalOrTenantScope)
         .WithAudit(AuditLevel.Full, AuditEventTypes.MaskRuleChanged)
         .WithIfMatch()
         .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -189,36 +165,17 @@ public static partial class ClassificationAdminEndpoints
         var user = http.User;
         var sid = user.GetUserSid()?.Value ?? EndpointSecurity.GetCallerIdentity(http) ?? string.Empty;
         return new ClassificationAdminCaller(
-            EndpointSecurity.GetRequestTenant(http),
             sid,
-            EndpointSecurity.IsCanonicalClusterAdmin(user),
-            GatewayPolicies.HasRequestRole(http, GatewayRole.GovernanceAdmin));
-    }
-
-    private const string GlobalOrTenantScope = "Serves the global vocabulary (scope=global) and the request tenant (scope=tenant); the handler requires the tenant header for the tenant form.";
-
-    /// <summary>
-    /// The tenant selection of a route with a global and a tenant form: a canonical ClusterAdmin names the tenant with the header for the tenant
-    /// form, and the global form, which acts on no tenant, refuses a tenant override so a global change is never attributed to a header tenant.
-    /// </summary>
-    internal static IResult? RequireScopeTenantSelection(HttpContext http, ClassificationAdminScope scope)
-    {
-        if (scope != ClassificationAdminScope.Global)
-        {
-            return EndpointSecurity.RequireTenantSelectionForClusterAdmin(http);
-        }
-
-        return EndpointSecurity.IsTenantOverride(http)
-            ? ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The global scope is not combinable with a tenant override.", http)
-            : null;
+            GatewayPolicies.HasRequestRole(http, GatewayRole.GovernanceAdmin),
+            IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(user));
     }
 
     internal static bool TryParseScope(string? scope, out ClassificationAdminScope parsed)
     {
         switch (scope)
         {
-            case null or "" or "tenant":
-                parsed = ClassificationAdminScope.Tenant;
+            case null or "" or "local" or "tenant":
+                parsed = ClassificationAdminScope.Local;
                 return true;
             case "global":
                 parsed = ClassificationAdminScope.Global;
@@ -230,7 +187,7 @@ public static partial class ClassificationAdminEndpoints
     }
 
     internal static IResult InvalidScope(HttpContext http) =>
-        ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The scope must be 'tenant' or 'global'.", http);
+        ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The scope must be 'local' or 'global'.", http);
 
     internal static IResult ToResult<T>(ClassificationAdminResult<T> result, HttpContext http, Func<T, object> map) =>
         result.Status switch
@@ -326,8 +283,7 @@ public static partial class ClassificationAdminEndpoints
     private static IResult? DenyUnlessGovernance(HttpContext http, IGovernanceCapabilities capabilities)
     {
         var security = http.GetSecurityContext();
-        var tenant = security.ResolvedTenant ?? security.TenantId;
-        return capabilities.IsGovernance(security.Principal ?? http.User, tenant)
+        return capabilities.IsGovernance(security.Principal ?? http.User)
             ? null
             : ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance may change classification definitions.", http);
     }

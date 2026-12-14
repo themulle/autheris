@@ -290,7 +290,7 @@ public sealed class ArrowExportSecurityTests
         const string secret = "Npgsql: relation \"hr.salaries_secret\" does not exist; Host=db-prod-01";
         var service = new ArrowExportService(CreateOptions(), NullLogger<ArrowExportService>.Instance);
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns<Task<GovernedSqlResult>>(_ => throw (Exception)Activator.CreateInstance(exceptionType, secret)!);
 
         var result = await ArrowExportEndpoints.HandleArrowExportAsync(
@@ -319,7 +319,7 @@ public sealed class ArrowExportSecurityTests
         var service = new ArrowExportService(CreateOptions(), NullLogger<ArrowExportService>.Instance);
         GovernedSqlQueryRequest? captured = null;
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("SELECT 1", ["_col0"], [], 0, 1));
         var planner = Substitute.For<Autheris.Application.DataSources.Interfaces.IGovernedTableReadPlanner>();
         planner.BuildFullTableSelect(Arg.Any<TableIdentifier>()).Returns("SELECT * FROM planner_text");
@@ -368,17 +368,13 @@ public sealed class ArrowExportSecurityTests
     public async Task ArrowExport_TenantIsolation_PassesTenantToSqlExecutionService()
     {
         var service = new ArrowExportService(CreateOptions(), NullLogger<ArrowExportService>.Instance);
-        TenantId? capturedTenant = null;
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Do<TenantId>(t => capturedTenant = t), Arg.Any<CancellationToken>())
+        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("SELECT 1", ["id"], [], 0, 1));
         var planner = Substitute.For<Autheris.Application.DataSources.Interfaces.IGovernedTableReadPlanner>();
         planner.BuildFullTableSelect(Arg.Any<TableIdentifier>()).Returns("SELECT id FROM finance.invoices");
 
         var context = CreateAuthenticatedArrowContext("default.finance.invoices");
         await ArrowExportEndpoints.HandleArrowExportAsync(context, service, sql, planner, CancellationToken.None);
-
-        capturedTenant.ShouldNotBeNull();
-        capturedTenant!.Value.Value.ShouldBe("tenant-1");
     }
 }

@@ -11,7 +11,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Evaluates the highest-precedence approver capacity held by a principal for a resolved <see cref="ApproverSet"/>.
@@ -35,7 +34,7 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
     public ApproverCapacity? Evaluate(SecurityPrincipalContext? decider, ApproverSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
-        if (!TryValidateBaseDecider(decider, set.Tenant))
+        if (!TryValidateBaseDecider(decider))
         {
             return null;
         }
@@ -43,18 +42,17 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         if (set.OwnerGroupAssigned &&
             set.OwnerGroupSid is { } ownerGroupSid &&
             !string.IsNullOrWhiteSpace(ownerGroupSid.Value) &&
-            IsTenantMatchingContext(decider!, set.Tenant) &&
             decider!.GroupSids.Contains(ownerGroupSid))
         {
             return ApproverCapacity.DataOwner;
         }
 
-        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal, set.Tenant))
+        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal))
         {
             return ApproverCapacity.Governance;
         }
 
-        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal, set.Tenant))
+        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal))
         {
             return ApproverCapacity.ItAdmin;
         }
@@ -81,44 +79,40 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(set);
-        if (!TryValidateBaseDecider(decider, set.Tenant))
+        if (!TryValidateBaseDecider(decider))
         {
             return null;
         }
 
         if (set.OwnerGroupAssigned && set.Container is { } container && container.Id != Guid.Empty)
         {
-            if (IsTenantMatchingContext(decider!, set.Tenant))
+            if (await _capabilities.IsOwnerMemberAsync(decider!, container, ct).ConfigureAwait(false))
             {
-                if (await _capabilities.IsOwnerMemberAsync(decider!, container, ct).ConfigureAwait(false))
-                {
-                    return new ApproverEligibilityResult(ApproverCapacity.DataOwner);
-                }
+                return new ApproverEligibilityResult(ApproverCapacity.DataOwner);
+            }
 
-                if (await ActingForAsync(decider!, set, ct).ConfigureAwait(false) is { } principal)
+            if (await ActingForAsync(decider!, set, ct).ConfigureAwait(false) is { } principal)
+            {
+                return new ApproverEligibilityResult(ApproverCapacity.DataOwner, OnBehalfOf: principal.PrincipalRef)
                 {
-                    return new ApproverEligibilityResult(ApproverCapacity.DataOwner, OnBehalfOf: principal.PrincipalRef)
-                    {
-                        OnBehalfOfIdentifiers = DeputyAuthority.PrincipalIdentifierForms(principal)
-                    };
-                }
+                    OnBehalfOfIdentifiers = DeputyAuthority.PrincipalIdentifierForms(principal)
+                };
             }
         }
         else if (set.OwnerGroupAssigned &&
                  set.OwnerGroupSid is { } ownerGroupSid &&
                  !string.IsNullOrWhiteSpace(ownerGroupSid.Value) &&
-                 IsTenantMatchingContext(decider!, set.Tenant) &&
                  decider!.GroupSids.Contains(ownerGroupSid))
         {
             return new ApproverEligibilityResult(ApproverCapacity.DataOwner);
         }
 
-        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal, set.Tenant))
+        if (set.GovernanceEligible && _capabilities.IsGovernance(decider!.Principal))
         {
             return new ApproverEligibilityResult(ApproverCapacity.Governance);
         }
 
-        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal, set.Tenant))
+        if (set.ItAdminEligible && _capabilities.IsItAdmin(decider!.Principal))
         {
             return new ApproverEligibilityResult(ApproverCapacity.ItAdmin);
         }
@@ -139,11 +133,11 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
             return null;
         }
 
-        foreach (var relation in await _deputies.GetActiveRelationsAsync(decider, set.Tenant, ct).ConfigureAwait(false))
+        foreach (var relation in await _deputies.GetActiveRelationsAsync(decider, ct).ConfigureAwait(false))
         {
-            if (await _deputies.IsPrincipalOwnerMemberAsync(set.Tenant, relation, ownerGroup, ct).ConfigureAwait(false) &&
-                !await _deputies.IsPrincipalSubjectAsync(set.Tenant, relation, set.RequesterRef, ct).ConfigureAwait(false) &&
-                !await _deputies.IsPrincipalSubjectAsync(set.Tenant, relation, set.GranteeRef, ct).ConfigureAwait(false))
+            if (await _deputies.IsPrincipalOwnerMemberAsync(relation, ownerGroup, ct).ConfigureAwait(false) &&
+                !await _deputies.IsPrincipalSubjectAsync(relation, set.RequesterRef, ct).ConfigureAwait(false) &&
+                !await _deputies.IsPrincipalSubjectAsync(relation, set.GranteeRef, ct).ConfigureAwait(false))
             {
                 return relation;
             }
@@ -152,54 +146,12 @@ public sealed class ApproverEligibility(IGovernanceCapabilities capabilities, ID
         return null;
     }
 
-    private static bool TryValidateBaseDecider(SecurityPrincipalContext? decider, TenantId targetTenant)
-    {
-        if (decider is null ||
-            !decider.IsAuthenticated ||
-            decider.TenantClaimInvalid ||
-            string.IsNullOrWhiteSpace(targetTenant.Value) ||
-            TenantId.IsReserved(targetTenant))
-        {
-            return false;
-        }
-
-        if (decider.GroupResolutionStatus != GroupResolutionStatus.Complete ||
-            GroupResolutionClaims.HasAnyDegradedClaim(decider.Claims) ||
-            SeparationOfDutiesService.IsDegradedGroupOrRoleResolution(decider.Principal))
-        {
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsTenantMatchingContext(SecurityPrincipalContext decider, TenantId objectTenant)
-    {
-        if (decider.Principal is null)
-        {
-            return decider.ResolvedTenant is { } resolvedNoPrincipal &&
-                   string.Equals(resolvedNoPrincipal.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
-        }
-
-        var tenantClaim = TenantClaimReader.Read(decider.Principal);
-        if (tenantClaim.Kind == ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
-        if (tenantClaim.Kind == ClaimTenantKind.Valid)
-        {
-            return string.Equals(tenantClaim.Tenant.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
-        }
-
-        if (decider.TenantSelectedByHeader)
-        {
-            return false;
-        }
-
-        return decider.ResolvedTenant is { } resolved &&
-               string.Equals(resolved.Value, objectTenant.Value, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool TryValidateBaseDecider(SecurityPrincipalContext? decider) =>
+        decider is not null &&
+        decider.IsAuthenticated &&
+        decider.GroupResolutionStatus == GroupResolutionStatus.Complete &&
+        !GroupResolutionClaims.HasAnyDegradedClaim(decider.Claims) &&
+        !SeparationOfDutiesService.IsDegradedGroupOrRoleResolution(decider.Principal);
 }
 
 /// <summary>

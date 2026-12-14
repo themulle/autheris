@@ -40,6 +40,8 @@ public static partial class GatewayGovernanceServiceExtensions
     /// </summary>
     public static IServiceCollection AddAutherisGovernanceMigrations(this IServiceCollection services)
     {
+        services.AddSingleton<Autheris.Infrastructure.Persistence.GovernanceDomainIdentity>();
+        services.AddSingleton<Autheris.Application.Common.Interfaces.IGovernanceDomainIdentity>(sp => sp.GetRequiredService<Autheris.Infrastructure.Persistence.GovernanceDomainIdentity>());
         services.AddHostedService<GovernanceMigrationHostedService>();
         return services;
     }
@@ -175,7 +177,7 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value.Governance?.AccessPolicy?.MaxPageSize
                     ?? Autheris.Application.Catalog.Visibility.ContainerCatalogService.DefaultMaxPageSize));
         // Every governance event marks all tables in the node-local invalidation log, so the caches stamped with it (result cache,
-        // materializations, access views) see tenant-wide writes on every replica, not only on the writer.
+        // materializations, access views) see governance writes on every replica, not only on the writer.
         services.AddSingleton<Autheris.Application.Governance.Caching.IGovernanceCacheInvalidator>(sp =>
             new Autheris.Application.Governance.Caching.TableInvalidationLogGovernanceInvalidator(sp.GetService<IEpochValidationService>()));
         services.AddHostedService<Autheris.Application.Governance.Caching.GovernanceCacheInvalidationHostedService>();
@@ -220,26 +222,11 @@ public static partial class GatewayGovernanceServiceExtensions
             throw new InvalidOperationException("Governance provider unsupported (OD-1). See docs/operations/migration-simplification.md.");
         }
 
-        // Committed policy and tenant governance epochs for the database reconciliation of cached decisions.
+        // Committed policy and domain governance epochs for the database reconciliation of cached decisions.
         services.AddSingleton<IPolicyEpochChangeReader>(sp => new PolicyEpochStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
 
         // durable, fenced CDC watermarks live in the governance database (the extension registers no store).
         services.AddSingleton<IMssqlWatermarkStore, GovernanceDbMssqlWatermarkStore>();
-
-        if (gatewayOptions.TenantIsolation.Registry.Enabled)
-        {
-            // CR-ADG-31: the governance repository is the persistent registry; the gate adds the positive cache and the per-issuer budget.
-            var registry = gatewayOptions.TenantIsolation.Registry;
-            services.AddSingleton<ITenantRegistry>(sp => new TenantRegistryGate(
-                (ITenantRegistry)sp.GetRequiredService<IGovernanceRepository>(),
-                new TenantRegistryGateOptions(
-                    registry.MaxNewTenantsPerIssuerPerWindow,
-                    TimeSpan.FromSeconds(registry.WindowSeconds),
-                    TimeSpan.FromSeconds(registry.CacheTtlSeconds),
-                    registry.MaxCacheEntries,
-                    registry.MaxTrackedIssuers)));
-            services.AddHostedService<TenantRegistryPreseedService>();
-        }
     }
 
     private static void RegisterGovernanceAggregateStores<TRepository, TMigrationRunner>(
@@ -396,7 +383,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<ICdcWatermarkRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IConsumerAggregationRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => sp.GetRequiredService<TRepository>());
-        // #112 A-9: per-tenant persisted semantic manifest.
+        // #112 A-9: persisted semantic manifest.
         services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => sp.GetRequiredService<TRepository>());
         // register durable CDC stream store and key store from the governance repository
         services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamStore>(sp => sp.GetRequiredService<TRepository>());

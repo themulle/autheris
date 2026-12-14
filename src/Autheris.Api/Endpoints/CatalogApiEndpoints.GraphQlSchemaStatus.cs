@@ -23,7 +23,7 @@ public static partial class CatalogApiEndpoints
 
     /// <summary>
     /// A client polls this route until the schema is current, so one audit row per poll would flood the audit chain.
-    /// Polls are aggregated per caller (tenant and subject): at most one row per caller and
+    /// Polls are aggregated per caller (subject): at most one row per caller and
     /// <see cref="SchemaStatusAuditSampler.Interval"/>, carrying the number of polls it stands for. The first poll of every
     /// caller is always audited; the other polls are marked handled and write nothing. Denials never reach this handler.
     /// </summary>
@@ -36,7 +36,7 @@ public static partial class CatalogApiEndpoints
         if (sampler is not null && httpContext.Features.Get<AuditContext>() is { } audit)
         {
             Autheris.Api.Middleware.AccessAuditMiddleware.ResolveSecurityContext(httpContext, audit);
-            var suppressed = sampler.TryAcquire(audit.TenantId.Value, audit.ActorSid.Value);
+            var suppressed = sampler.TryAcquire(audit.ActorSid.Value);
             if (suppressed < 0)
             {
                 audit.MarkHandled();
@@ -76,18 +76,18 @@ internal sealed class SchemaStatusAuditSampler(TimeProvider? timeProvider = null
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly Lock _gate = new();
-    private readonly Dictionary<(string Tenant, string Sid), (long Admitted, int Suppressed)> _callers = [];
+    private readonly Dictionary<string, (long Admitted, int Suppressed)> _callers = new(StringComparer.Ordinal);
     private long _lastPrune = long.MinValue;
 
     /// <summary>-1: not audited. Otherwise the number of polls suppressed for this caller since its previous audited one.</summary>
-    internal int TryAcquire(string? tenant, string? sid)
+    internal int TryAcquire(string? sid)
     {
         if (string.IsNullOrEmpty(sid) || sid == "S-1-0-0")
         {
             return 0; // unresolved identity: never aggregate across unknown callers
         }
 
-        var key = (tenant ?? string.Empty, sid);
+        var key = sid;
         lock (_gate)
         {
             var now = _time.GetTimestamp();
@@ -125,7 +125,7 @@ internal sealed class SchemaStatusAuditSampler(TimeProvider? timeProvider = null
         }
 
         _lastPrune = now;
-        List<(string, string)>? expired = null;
+        List<string>? expired = null;
         foreach (var (key, entry) in _callers)
         {
             if (_time.GetElapsedTime(entry.Admitted, now) >= Interval)

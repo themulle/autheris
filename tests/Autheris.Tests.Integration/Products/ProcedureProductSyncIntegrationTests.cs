@@ -121,7 +121,6 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         await Store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = ordersId,
-            OwnerTenantId = Store.TenantA.Value,
             Table = new Table
             {
                 SourceType = Store.Provider,
@@ -185,7 +184,6 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
     {
         var gatewayOptions = new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -255,15 +253,13 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         return (sync, registry, options, toggleCatalogStore);
     }
 
-    private ProductCaller SyncCaller() => new(SyncIdentity, Store.TenantA, IsDataProductAdmin: false, ViaSyncPath: true);
+    private ProductCaller SyncCaller() => new(SyncIdentity, IsDataProductAdmin: false, ViaSyncPath: true);
 
     private ClaimsPrincipal MakeCallerPrincipal(Sid sid)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, sid.Value),
-            new Claim("tenant_id", Store.TenantA.Value)
-        ], "Bearer"));
+            new Claim(ClaimTypes.PrimarySid, sid.Value)        ], "Bearer"));
         principal.AddIdentity(new ClaimsIdentity(
             [GroupResolutionClaims.CreateMarker(), GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)],
             "Bearer"));
@@ -284,7 +280,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         plan.Applied.ShouldBeFalse();
         plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
         var productsRepo = Store.Services.GetRequiredService<IDataProductRepository>();
-        (await productsRepo.GetProductAsync(Store.TenantA, "main", "orders_by_region")).ShouldBeNull();
+        (await productsRepo.GetProductAsync("main", "orders_by_region")).ShouldBeNull();
 
         // 2. First apply persists DATA_PRODUCTS, TABLES (object_kind='procedure' + outputs), and PROCEDURE_DEFINITIONS.
         var applied = await sync.ApplyAsync(request);
@@ -293,14 +289,14 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
 
         // 3. Reload directly from the real DB (bypassing metadata cache) to verify persistence & CHECK constraint.
         Store.InvalidateMetadataCache();
-        var productObjectId = ProductSource.ObjectOf(Store.TenantA, "main", "orders_by_region");
+        var productObjectId = ProductSource.ObjectOf("main", "orders_by_region");
         var storedMeta = await Store.TableMetadata.GetTableMetadataAsync(productObjectId);
         storedMeta.ShouldNotBeNull();
         storedMeta!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.Procedure);
         storedMeta.Table.IsActive.ShouldBeTrue();
         storedMeta.Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "region", "total"], ignoreOrder: true);
 
-        var storedProc = await Store.ProcedureDefinitions.GetAsync(Store.TenantA, "orders_by_region");
+        var storedProc = await Store.ProcedureDefinitions.GetAsync("orders_by_region");
         storedProc.ShouldNotBeNull();
         storedProc!.State.ShouldBe(SyncedProcedureStates.Active);
 
@@ -319,7 +315,6 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         await Store.Consents.CreateConsentAsync(new Consent
         {
             Id = consentId,
-            TenantId = Store.TenantA,
             TableId = storedMeta.Table.Id,
             TableIdentifier = productObjectId,
             Effect = ConsentEffect.Allow,
@@ -363,7 +358,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var callerPrincipal = MakeCallerPrincipal(CallerSid);
-        var detail = await reader.GetObjectAsync(callerPrincipal, Store.TenantA, productObjectId.ToString());
+        var detail = await reader.GetObjectAsync(callerPrincipal, productObjectId.ToString());
         detail.IsSuccess.ShouldBeTrue();
         detail.Value!.Kind.ShouldBe("PROCEDURE");
         detail.Value.Parameters.ShouldNotBeNull();
@@ -394,15 +389,13 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         await Should.ThrowAsync<KeyNotFoundException>(() => executor.ExecuteAsync(
             "orders_by_region",
             new Dictionary<string, object?> { ["p_region"] = "EU" },
-            ungrantedPrincipal,
-            Store.TenantA));
+            ungrantedPrincipal));
 
         // Granted caller executes the synced procedure and receives the governed rows.
         var callResult = await executor.ExecuteAsync(
             "orders_by_region",
             new Dictionary<string, object?> { ["p_region"] = "EU" },
-            callerPrincipal,
-            Store.TenantA);
+            callerPrincipal);
 
         callResult.Columns.ShouldBe(["order_id", "region", "total"]);
         callResult.Rows.Count.ShouldBe(2);
@@ -428,8 +421,8 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         ex.Code.ShouldBe(ProductErrorCodes.CatalogPersistFailed);
 
         // No half-created product or procedure row remains in the real governance DB.
-        (await productsRepo.GetProductAsync(Store.TenantA, "main", "atomic_proc")).ShouldBeNull();
-        (await Store.ProcedureDefinitions.GetAsync(Store.TenantA, "atomic_proc")).ShouldBeNull();
+        (await productsRepo.GetProductAsync("main", "atomic_proc")).ShouldBeNull();
+        (await Store.ProcedureDefinitions.GetAsync("atomic_proc")).ShouldBeNull();
         registry.TryGet("atomic_proc", out _).ShouldBeFalse();
 
         // Dropping the file in a subsequent plan does not retire or burn the name.
@@ -445,7 +438,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
 
         Store.InvalidateMetadataCache();
-        var storedMeta = await Store.TableMetadata.GetTableMetadataAsync(ProductSource.ObjectOf(Store.TenantA, "main", "atomic_proc"));
+        var storedMeta = await Store.TableMetadata.GetTableMetadataAsync(ProductSource.ObjectOf("main", "atomic_proc"));
         storedMeta.ShouldNotBeNull();
         storedMeta!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.Procedure);
         storedMeta.Columns.Select(static c => c.ColumnName).ShouldBe(["order_id", "region", "total"], ignoreOrder: true);
@@ -460,7 +453,6 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         var domainId = Guid.NewGuid();
         var domain = new GovernanceDomain(
             domainId,
-            Store.TenantA,
             "Sales Analytics",
             "Sales governance domain",
             null,
@@ -481,14 +473,14 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
 
         var productsRepo = Store.Services.GetRequiredService<IDataProductRepository>();
-        var product = await productsRepo.GetProductAsync(Store.TenantA, "main", "open_orders_proc");
+        var product = await productsRepo.GetProductAsync("main", "open_orders_proc");
         product.ShouldNotBeNull();
         product!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        var assignedContainer = await Store.GovernanceDomains.GetContainerForTableAsync(Store.TenantA, product.Id);
+        var assignedContainer = await Store.GovernanceDomains.GetContainerForTableAsync(product.Id);
         assignedContainer.Container.ShouldBe(new ContainerRef(ContainerKind.Domain, domainId));
 
         Store.InvalidateMetadataCache();
-        var productObjectId = ProductSource.ObjectOf(Store.TenantA, "main", "open_orders_proc");
+        var productObjectId = ProductSource.ObjectOf("main", "open_orders_proc");
         var protectionProvider = Store.Services.GetRequiredService<IProtectionSnapshotProvider>();
         var containerVisibility = Store.Services.GetRequiredService<IContainerVisibilitySnapshotProvider>();
         var pdp = Store.CreateAccessDecisionPoint();
@@ -521,7 +513,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             environment: new Autheris.Tests.Common.TestHostEnvironment());
 
         var ungrantedPrincipal = MakeCallerPrincipal(new Sid("S-1-5-21-7777"));
-        var detail = await reader.GetObjectAsync(ungrantedPrincipal, Store.TenantA, productObjectId.ToString());
+        var detail = await reader.GetObjectAsync(ungrantedPrincipal, productObjectId.ToString());
         detail.IsSuccess.ShouldBeTrue();
         detail.Value!.Kind.ShouldBe("PROCEDURE");
         detail.Value.CallerState.ShouldNotBeNull();
@@ -533,7 +525,6 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
 
         var approverResolver = Store.Services.GetRequiredService<ApproverResolver>();
         var route = await approverResolver.ResolveAsync(
-            Store.TenantA,
             ConsentRequestKind.Data,
             new PermissionTarget(Table: productObjectId),
             requester: new Sid("S-1-5-21-7777"),
@@ -579,14 +570,12 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
 
     private sealed class EmptyCatalogChangeStore : ICatalogChangeStore
     {
-        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(new Dictionary<string, CatalogObjectVersionRow>());
-        public Task<long> ApplyVersionChangesAsync(TenantId tenantId, IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
+        public Task<long> ApplyVersionChangesAsync(IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) =>
             Task.FromResult(0L);
-        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(TenantId tenantId, long sinceSeq, int limit, CancellationToken ct = default) =>
+        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(long sinceSeq, int limit, CancellationToken ct = default) =>
             Task.FromResult(new CatalogChangesFeedResult([], 0));
-        public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([]);
     }
 }
 

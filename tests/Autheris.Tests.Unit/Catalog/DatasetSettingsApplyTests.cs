@@ -145,21 +145,6 @@ public sealed class DatasetSettingsApplyTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Apply_ForeignTenantTable_Structural_NotFound_IdenticalBody()
-    {
-        _h.Store.OwnerTenantId = "tenant-b";
-        var svc = _h.Service();
-
-        var foreign = await svc.ApplyAsync(Root(), Id, Edit("deprecated"), "admin", default);
-        var unknown = await svc.ApplyAsync(Root(), "sales.dbo.ghost", Edit("deprecated"), "admin", default);
-
-        foreign.ShouldBe(unknown);
-        foreign.Outcome.ShouldBe(DatasetCatalogOutcome.NotFound);
-        _h.Store.Writes.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task Apply_DryRun_ReturnsAfterAndETag_NoAudit_NoEvents()
     {
         var before = _h.Store.ETag;

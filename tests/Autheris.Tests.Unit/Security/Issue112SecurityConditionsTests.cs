@@ -240,23 +240,9 @@ public sealed class Issue112SecurityConditionsTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void T_SEC_DATA112_11_TenantIsolationForSemanticManifest()
-    {
-        // F-6 / M-1 / T-S-11: Tenant partition isolation
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
-        tenantA.ShouldNotBe(tenantB);
-
-        var schemaA = SemanticVirtualTables.TenantSchema(tenantA);
-        var schemaB = SemanticVirtualTables.TenantSchema(tenantB);
-        schemaA.ShouldNotBe(schemaB);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void T_SEC_DATA112_12_VirtualTableNamespaceConflictAcrossTenants()
     {
-        // SEC-112-05b / T-S-12: Virtual tables in semantic namespace require tenant matching
+        // SEC-112-05b / T-S-12: Virtual tables in the semantic namespace must come from the dbt manifest of the domain
         var table = new TableMetadata
         {
             Identifier = new TableIdentifier("semantic", "semantic", "model1"),
@@ -268,16 +254,12 @@ public sealed class Issue112SecurityConditionsTests
         {
             SemanticVirtualTables.EnsureNamespaceRespected(table);
         });
-
-        var tenantA = new TenantId("tenant-a");
-        var tenantB = new TenantId("tenant-b");
         var validTable = new TableMetadata
         {
-            Identifier = SemanticVirtualTables.IdentifierFor(tenantA, "model1"),
-            Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.TenantSchema(tenantA) }
+            Identifier = SemanticVirtualTables.IdentifierFor("model1"),
+            Table = new Table { DocumentationSource = "dbt", SchemaName = SemanticVirtualTables.DomainSchema() }
         };
-        SemanticVirtualTables.BelongsToTenant(validTable, tenantA).ShouldBeTrue();
-        SemanticVirtualTables.BelongsToTenant(validTable, tenantB).ShouldBeFalse();
+        SemanticVirtualTables.BelongsToDomain(validTable).ShouldBeTrue();
     }
 
     [Fact]

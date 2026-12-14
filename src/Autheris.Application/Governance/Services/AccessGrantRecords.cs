@@ -8,7 +8,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 
-/// <summary>The grant records an applied access plan creates: one Allow record per planned grant, scoped to the caller tenant.</summary>
+/// <summary>The grant records an applied access plan creates: one Allow record per planned grant.</summary>
 internal static class AccessGrantRecords
 {
     /// <summary>
@@ -55,7 +55,6 @@ internal static class AccessGrantRecords
         IReadOnlyList<PrincipalAccessGrant> grants,
         TableMetadata table,
         TableIdentifier tableId,
-        TenantId tenant,
         string adminSid,
         DateTimeOffset now,
         IReadOnlyList<DateTimeOffset?> maxValidTo)
@@ -75,7 +74,6 @@ internal static class AccessGrantRecords
                 Id = consentId,
                 TableId = table.Table.Id,
                 TableIdentifier = tableId,
-                TenantId = tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = granteeType,
                 GranteeSid = new Sid(granteeId),

@@ -79,10 +79,6 @@ public sealed class GovernanceBaseSchemaContractTests
         Table(engine, "CONSENT_EVENT_HEADS").Columns.Single(c => c.Name == "last_seq").Nullable.ShouldBeFalse();
         Table(engine, "LINEAGE_NODES").PrimaryKey.ShouldBe(["tenant_key", "node_id"]);
         Table(engine, "LINEAGE_GRAPH_STATE").PrimaryKey.ShouldBe(["tenant_key"]);
-        foreach (var table in new[] { "CONSENT_EVENT_HEADS", "LINEAGE_NODES", "LINEAGE_GRAPH_STATE" })
-        {
-            Autheris.Infrastructure.Persistence.GovernanceGlobalTables.IsGlobal(table).ShouldBeFalse();
-        }
     }
 
     [Theory]

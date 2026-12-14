@@ -25,7 +25,7 @@ public interface IChangeVersionProvider
 
     /// <summary>
     /// VF-11: true when the provider reports the pre-image of deleted and updated rows (<see cref="SourceChangeRecord.PreImage"/>). A scoped table
-    /// (tenant column or row-level filter) can only disclose a removal with such a pre-image; without it changesSince is not supported there.
+    /// (row-level filter) can only disclose a removal with such a pre-image; without it changesSince is not supported there.
     /// </summary>
     bool ProvidesPreImages { get; }
 
@@ -62,18 +62,16 @@ public interface IGovernedChangeDetectionService
     Task<ChangeCheckResult> CheckTableModifiedAsync(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? ifNoneMatchToken = null,
         string? clientIp = null,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Issues a signed stateless cursor bound to the caller's <c>(TenantId, SubjectId)</c>, table, and <paramref name="syncVersion"/>.
+    /// Issues a signed stateless cursor bound to the caller's subject id, table, and <paramref name="syncVersion"/>.
     /// </summary>
     string IssueCursor(
         TableIdentifier table,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long syncVersion,
         DateTimeOffset? issuedAtUtc = null);
 
@@ -85,7 +83,6 @@ public interface IGovernedChangeDetectionService
         string cursor,
         TableIdentifier expectedTable,
         ClaimsPrincipal user,
-        TenantId tenantId,
         long? minValidVersion = null);
 
     /// <summary>

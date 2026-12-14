@@ -26,7 +26,6 @@ internal sealed class IngestionColumnWriter(
 
     public Task<DomainServiceResult<ProtectionWriteOutcome>> SetTableProtectionAsync(
         string systemActor,
-        TenantId tenant,
         string datasetId,
         ProtectionClass? requestedClass,
         string? requestedMaskCategory,
@@ -38,8 +37,8 @@ internal sealed class IngestionColumnWriter(
             throw new InvalidOperationException("Table protection writes are not available.");
         }
 
-        var caller = ColumnClassificationCaller.Ingestion(systemActor, tenant);
-        return domainService.SetTableProtectionAsync(caller, tenant, datasetId, requestedClass, requestedMaskCategory, dryRun, ct);
+        var caller = ColumnClassificationCaller.Ingestion(systemActor);
+        return domainService.SetTableProtectionAsync(caller, datasetId, requestedClass, requestedMaskCategory, dryRun, ct);
     }
 
     /// <summary>Test seam: a writer over the given services with a no-op logger, or null when there is none.</summary>
@@ -48,7 +47,6 @@ internal sealed class IngestionColumnWriter(
 
     public async Task<IngestionColumnWriteResult> ApplyAsync(
         string systemActor,
-        TenantId? tenant,
         Guid columnId,
         ColumnClassificationEdit edit,
         bool dryRun,
@@ -62,7 +60,7 @@ internal sealed class IngestionColumnWriter(
             throw new InvalidOperationException("Column classification writes are not available.");
         }
 
-        var caller = ColumnClassificationCaller.Ingestion(systemActor, tenant);
+        var caller = ColumnClassificationCaller.Ingestion(systemActor);
         var result = await service.ApplyAsync(caller, ColumnRef.ById(columnId.ToString()), edit, dryRun, ct).ConfigureAwait(false);
         switch (result.Status)
         {

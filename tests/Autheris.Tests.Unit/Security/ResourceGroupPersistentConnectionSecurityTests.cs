@@ -134,8 +134,8 @@ public sealed class ResourceGroupPersistentConnectionSecurityTests
         using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
         var limiter = new PersistentConnectionLimiter(options.Value.ResourceGroups);
 
-        // Saturate the Interactive tier slot for tenant-a.
-        var interactiveLease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a", CancellationToken.None);
+        // Saturate the Interactive tier slot.
+        var interactiveLease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, CancellationToken.None);
         interactiveLease.Success.ShouldBeTrue();
 
         await using var _ = interactiveLease.Lease!;
@@ -153,7 +153,6 @@ public sealed class ResourceGroupPersistentConnectionSecurityTests
         postAcceptCtx.Request.Path = "/graphql";
         postAcceptCtx.Request.Headers.Accept = "text/event-stream";
         postAcceptCtx.Request.Headers.Upgrade = "websocket";
-        postAcceptCtx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
         postAcceptCtx.User = AuthenticatedUser("S-1-5-21-BYPASS");
         postAcceptCtx.Response.Body = new MemoryStream();
 

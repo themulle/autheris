@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// I1 compatibility feed (99 D-A13): keeps the existing at-most-once webhook behaviour working from the durable
-/// stream. Decoded stream deliveries of MSSQL-tracked tables are mapped to <see cref="CdcEvent"/> (opaque id, tenant attribution) and handed to
+/// stream. Decoded stream deliveries of MSSQL-tracked tables are mapped to <see cref="CdcEvent"/> (opaque id) and handed to
 /// a sink. It runs only on the replica holding the lease <c>cdc:webhook:compat</c> (outbox dedupe on <c>event_id</c> covers a takeover) and is
 /// replaced by durable consumers in I2. Without a registered stream store it is inert.
 /// </summary>
@@ -27,9 +27,7 @@ public sealed class CdcStreamCompatFeed(IServiceProvider services, TimeProvider 
     private static readonly TimeSpan RescanInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Maps a stream delivery to channel-style events: <c>[0]</c>for the event tenant and, when a row moved between tenants,
-    /// a delete for the previous tenant. A before-image is only ever attached to an event of its own tenant. Control events, unresolved and
-    /// shared-scope changes map to nothing.
+    /// Maps a stream delivery to channel-style events: one event per change. Control events map to nothing.
     /// </summary>
     public static IReadOnlyList<CdcEvent> Map(CdcStreamDelivery delivery)
     {
@@ -40,25 +38,8 @@ public sealed class CdcStreamCompatFeed(IServiceProvider services, TimeProvider 
             return [];
         }
 
-        if (record.TenantScope is not (CdcTenantScope.Row or CdcTenantScope.Owner) || string.IsNullOrWhiteSpace(record.TenantId))
-        {
-            return [];
-        }
-
         var id = CdcEventId.Format(record.StreamId, record.Offset);
-        var moved = !string.IsNullOrEmpty(record.PriorTenantId) && !string.Equals(record.PriorTenantId, record.TenantId, StringComparison.Ordinal);
-        var events = new List<CdcEvent>(2)
-        {
-            new(id, delivery.Table, moved && op == CdcOperation.Update ? CdcOperation.Insert : op, record.TenantId,
-                moved ? null : change.Before, change.After, record.ProducedAt)
-        };
-
-        if (moved && op == CdcOperation.Update && change.Before is not null)
-        {
-            events.Add(new CdcEvent(id, delivery.Table, CdcOperation.Delete, record.PriorTenantId, change.Before, null, record.ProducedAt));
-        }
-
-        return events;
+        return [new CdcEvent(id, delivery.Table, op, change.Before, change.After, record.ProducedAt)];
     }
 
     /// <summary>Runs until cancelled: holds the compat lease, attaches to every active MSSQL stream and feeds the sink.</summary>

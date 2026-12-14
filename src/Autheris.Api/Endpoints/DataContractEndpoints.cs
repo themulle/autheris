@@ -49,7 +49,7 @@ public static class DataContractEndpoints
             return dryRunError!;
         }
 
-        var isPrivileged = EndpointSecurity.IsGlobalGovernanceAdmin(context.User);
+        var isPrivileged = EndpointSecurity.IsGatewayAdmin(context.User);
         if (!isPrivileged)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);

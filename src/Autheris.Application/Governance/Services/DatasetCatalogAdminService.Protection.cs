@@ -13,7 +13,7 @@ using Autheris.Domain.Security;
 public sealed partial class DatasetCatalogAdminService
 {
     /// <summary>
-    /// Authorizes and validates the protection member as a manual writer of the request tenant (classify authority, delegated-mode and Secret
+    /// Authorizes and validates the protection member as a manual writer (classify authority, delegated-mode and Secret
     /// rules) without writing anything. A refusal is returned as the result to answer; otherwise the plan.
     /// </summary>
     private async Task<(GovernanceDomainService.TableProtectionPlan? Plan, DatasetCatalogResult? Refusal)> PlanProtectionAsync(
@@ -24,10 +24,9 @@ public sealed partial class DatasetCatalogAdminService
             return (null, new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable));
         }
 
-        var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!, actor.Tenant);
+        var context = edit.CallerContext ?? SecurityPrincipalContext.FromPrincipal(caller!);
         var planned = await _protection.PlanTableProtectionAsync(
-            ColumnClassificationCaller.Manual(context, ClassificationAdminScope.Tenant),
-            actor.Tenant,
+            ColumnClassificationCaller.Manual(context, ClassificationAdminScope.Local),
             DatasetId.Format(table),
             edit.Protection!.Class,
             edit.Protection.MaskCategory,

@@ -34,14 +34,11 @@ namespace Autheris.Tests.Unit.GraphQL;
 
 public sealed class QueryConsentAndCatalogPagingTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-
     private static ClaimsPrincipal AuthenticatedUser(string sid = "S-USER-1") =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("tenant_id", TenantA.Value),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "TestAuth"));
@@ -55,7 +52,6 @@ public sealed class QueryConsentAndCatalogPagingTests
         return new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = TenantA.Value,
             CatalogView = CatalogView.Granted,
             Table = new Table
             {
@@ -77,9 +73,9 @@ public sealed class QueryConsentAndCatalogPagingTests
     {
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default) =>
             Task.FromResult(requesterItems);
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) =>
             Task.FromResult(approverItems);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -107,9 +103,9 @@ public sealed class QueryConsentAndCatalogPagingTests
         public int GetAllActiveConsentsCalls { get; private set; }
         public int LoadedDescriptionBatchSize { get; private set; }
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             GetAllActiveConsentsCalls++;
             return Task.FromResult(consents);
@@ -122,7 +118,7 @@ public sealed class QueryConsentAndCatalogPagingTests
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) => Task.FromResult(false);
         public Task LoadDescriptionsAsync(IReadOnlyCollection<Consent> batch, CancellationToken ct = default)
         {
             LoadedDescriptionBatchSize = batch.Count;
@@ -154,7 +150,7 @@ public sealed class QueryConsentAndCatalogPagingTests
         public Task<bool> IsClassificationReferencedAsync(string scope, string code, CancellationToken ct = default) => Task.FromResult(false);
     }
 
-    private sealed class FixedVisibilityService(IReadOnlyList<TableMetadata> tables, CallerScope scope = CallerScope.Tenant) : ICatalogVisibilityService
+    private sealed class FixedVisibilityService(IReadOnlyList<TableMetadata> tables, CallerScope scope = CallerScope.CatalogOwner) : ICatalogVisibilityService
     {
         public ValueTask<CatalogVisibleSet> GetVisibleAsync(CatalogCaller caller, Autheris.Application.Governance.Contracts.SchemaContractDefinition? contract = null, CancellationToken ct = default) =>
             ValueTask.FromResult(new CatalogVisibleSet(tables, scope, isAdminView: false));
@@ -201,7 +197,6 @@ public sealed class QueryConsentAndCatalogPagingTests
         var table = new TableMetadata
         {
             Identifier = employeesId,
-            OwnerTenantId = TenantA.Value,
             CatalogView = CatalogView.Granted,
             Table = new Table
             {
@@ -223,7 +218,6 @@ public sealed class QueryConsentAndCatalogPagingTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = employeesId,
-            TenantId = TenantA,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-USER-1"),

@@ -8,7 +8,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using TrinoSqlEngine;
-using TrinoSqlEngine.Ast.Capabilities;
 using TrinoSqlEngine.Ast.Emit;
 using TrinoSqlEngine.Ast.Security;
 using TrinoSqlEngine.Governance;
@@ -19,9 +18,6 @@ using TrinoSqlEngine.Governance;
 /// </summary>
 public sealed class RowPolicyFactory
 {
-    /// <summary>Parameter name of the tenant value (the renderer turns it into the marker <c>@__gql_tenant_id</c>).</summary>
-    public const string TenantParameterName = "__gql_tenant_id";
-
     private readonly IPolicyPredicateRenderer _renderer;
     private readonly IPolicyExpressionParser? _parser;
 
@@ -33,18 +29,6 @@ public sealed class RowPolicyFactory
 
     /// <summary>True when admin-authored predicates can be parsed (a parser is registered).</summary>
     public bool CanParseAdminPredicates => _parser != null;
-
-    /// <summary>The tenant isolation predicate of <paramref name="tenantColumn"/>: the tenant is a bound parameter, never text.</summary>
-    public IRowPolicy ForTenant(string tenantColumn, TenantId tenant, TargetSqlDialect dialect)
-    {
-        var capabilities = DialectCapabilityTable.Default.Get(dialect);
-        var expression = TenantPredicateFactory.Build(capabilities, tenantColumn, TenantParameterName, SqlParameterType.String);
-        var predicate = PolicyPredicate.Create(expression, new Dictionary<string, PolicyValue>
-        {
-            [TenantParameterName] = new PolicyValue(tenant.Value, SqlParameterType.String)
-        });
-        return new PolicyPredicateRowPolicy(predicate, dialect, _renderer);
-    }
 
     /// <summary>
     /// Wraps an already typed predicate (for example a Virtual Filter predicate, WP-X0g) in a policy for the dialect of the protected

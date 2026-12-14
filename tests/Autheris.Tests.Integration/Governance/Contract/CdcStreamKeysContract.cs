@@ -13,7 +13,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>ICdcStreamKeyStore</c> (wrapped per-stream data-encryption keys) across PostgreSQL and SQL Server engines.
-/// Only wrapped keys are stored. Keys are scoped to a stream, not to a tenant: the isolation cases separate rows by stream id.
+/// Only wrapped keys are stored. Keys are scoped to a stream: the isolation cases separate rows by stream id.
 /// A concurrent add of the same key has exactly one winner and a retirement is set once.
 /// </summary>
 public abstract class CdcStreamKeysContract : GovernanceContractBase
@@ -34,7 +34,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
     private static CdcProtectedBlob Blob(string dek, byte fill, int length = 40) => new(dek, Enumerable.Repeat(fill, length).ToArray());
 
     private static CdcStreamEventRecord Ev(CdcStreamId id, long offset, long version, string dek = "dek1") =>
-        new(id, offset, version, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "acme", null, Blob(dek, (byte)offset), T0.AddSeconds(offset));
+        new(id, offset, version, CdcStreamEventKind.Change, CdcOperation.Insert, Blob(dek, (byte)offset), T0.AddSeconds(offset));
 
     private static CdcAppendBatch Batch(CdcStreamDescriptor stream, long expectedHead, int count, string dek = "dek1") =>
         new(stream.Id, Source, stream.Table, 1, expectedHead, 100,
@@ -54,7 +54,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
         await keys.TryAddKeyAsync(Key(s.Id, "good"));
         await store.AppendAsync(new CdcAppendBatch(s.Id, Source, Orders, 1, 0, 1,
             [Ev(s.Id, 1, 1, "bad"), Ev(s.Id, 2, 2, "good"), Ev(s.Id, 3, 3, "bad")],
-            [new CdcRowImageWrite(Fp(1), CdcTenantScope.Row, "a", Blob("bad", 1), 1), new CdcRowImageWrite(Fp(2), CdcTenantScope.Row, "a", Blob("good", 1), 2)]));
+            [new CdcRowImageWrite(Fp(1), Blob("bad", 1), 1), new CdcRowImageWrite(Fp(2), Blob("good", 1), 2)]));
 
         var removed = await store.DiscardUnreadableAsync(s.Id, ["bad"]);
 
@@ -181,7 +181,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
         if (!Store.IsAvailable) return;
         var a = await Store.CdcStreams.EnsureStreamAsync(Source, Orders);
@@ -194,7 +194,7 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
         if (!Store.IsAvailable) return;
         var a = await Store.CdcStreams.EnsureStreamAsync(Source, Orders);
@@ -216,11 +216,11 @@ public abstract class CdcStreamKeysContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
         if (!Store.IsAvailable) return;
 
-        // No tenant concept: the stream id is the fail-closed key; a key without a stream is never stored.
+        // The stream id is the fail-closed key; a key without a stream is never stored.
         Should.Throw<ArgumentException>(() => { _ = new CdcStreamId("not-a-stream-id"); });
         await Should.ThrowAsync<Exception>(() => Store.CdcStreamKeys.TryAddKeyAsync(Key(default, "dek1")));
         (await Store.CdcStreamKeys.CountByKekAsync()).ShouldBeEmpty();

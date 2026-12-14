@@ -6,49 +6,47 @@ using System.Threading;
 using Autheris.Domain.Options;
 
 /// <summary>
-/// SEC H-07: Caps long-lived connections (WebSocket upgrades, Server-Sent Events) per principal and per tenant.
+/// SEC H-07: Caps long-lived connections (WebSocket upgrades, Server-Sent Events) per principal and in total.
 /// These connections never end on their own and therefore must not occupy the shared resource group slots.
 /// </summary>
 public sealed class PersistentConnectionLimiter
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, int> _perPrincipal = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _perTenant = new(StringComparer.OrdinalIgnoreCase);
+    private int _total;
 
     public PersistentConnectionLimiter(ResourceGroupsOptions? options)
     {
         var opts = options ?? new ResourceGroupsOptions();
         MaxPerPrincipal = Math.Max(1, opts.MaxPersistentConnectionsPerPrincipal);
-        MaxPerTenant = Math.Max(1, opts.MaxPersistentConnectionsPerTenant);
+        MaxTotal = Math.Max(1, opts.MaxPersistentConnections);
     }
 
     public int MaxPerPrincipal { get; }
-    public int MaxPerTenant { get; }
+    public int MaxTotal { get; }
 
     /// <summary>
-    /// Tries to reserve a connection slot. Returns null when the principal or the tenant limit is exhausted.
+    /// Tries to reserve a connection slot. Returns null when the principal or the total limit is exhausted.
     /// The returned handle must be disposed when the connection ends.
     /// </summary>
-    public IDisposable? TryAcquire(string principalKey, string tenantKey)
+    public IDisposable? TryAcquire(string principalKey)
     {
         ArgumentNullException.ThrowIfNull(principalKey);
-        ArgumentNullException.ThrowIfNull(tenantKey);
 
         lock (_sync)
         {
             _perPrincipal.TryGetValue(principalKey, out var principalCount);
-            _perTenant.TryGetValue(tenantKey, out var tenantCount);
 
-            if (principalCount >= MaxPerPrincipal || tenantCount >= MaxPerTenant)
+            if (principalCount >= MaxPerPrincipal || _total >= MaxTotal)
             {
                 return null;
             }
 
             _perPrincipal[principalKey] = principalCount + 1;
-            _perTenant[tenantKey] = tenantCount + 1;
+            _total++;
         }
 
-        return new Handle(this, principalKey, tenantKey);
+        return new Handle(this, principalKey);
     }
 
     public int GetPrincipalCount(string principalKey)
@@ -59,20 +57,23 @@ public sealed class PersistentConnectionLimiter
         }
     }
 
-    public int GetTenantCount(string tenantKey)
+    public int GetTotalCount()
     {
         lock (_sync)
         {
-            return _perTenant.TryGetValue(tenantKey, out var c) ? c : 0;
+            return _total;
         }
     }
 
-    private void Release(string principalKey, string tenantKey)
+    private void Release(string principalKey)
     {
         lock (_sync)
         {
             Decrement(_perPrincipal, principalKey);
-            Decrement(_perTenant, tenantKey);
+            if (_total > 0)
+            {
+                _total--;
+            }
         }
     }
 
@@ -95,18 +96,16 @@ public sealed class PersistentConnectionLimiter
     {
         private PersistentConnectionLimiter? _owner;
         private readonly string _principalKey;
-        private readonly string _tenantKey;
 
-        public Handle(PersistentConnectionLimiter owner, string principalKey, string tenantKey)
+        public Handle(PersistentConnectionLimiter owner, string principalKey)
         {
             _owner = owner;
             _principalKey = principalKey;
-            _tenantKey = tenantKey;
         }
 
         public void Dispose()
         {
-            Interlocked.Exchange(ref _owner, null)?.Release(_principalKey, _tenantKey);
+            Interlocked.Exchange(ref _owner, null)?.Release(_principalKey);
         }
     }
 }

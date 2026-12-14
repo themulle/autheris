@@ -9,7 +9,7 @@ using Autheris.Domain.Model;
 /// </summary>
 public interface IEuAiActAuditExporter
 {
-    Task<EuAiActArticle10Certificate> GenerateCertificateAsync(string tenantId, CancellationToken ct = default);
+    Task<EuAiActArticle10Certificate> GenerateCertificateAsync(CancellationToken ct = default);
 
     string ExportCertificateToJson(EuAiActArticle10Certificate certificate);
 }

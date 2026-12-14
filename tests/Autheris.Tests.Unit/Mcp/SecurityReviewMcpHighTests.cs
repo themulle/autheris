@@ -85,7 +85,7 @@ public sealed class SecurityReviewMcpHighTests
     }
 
     private static McpSessionContext Session(IReadOnlyList<string>? roles = null, bool readOnly = false) =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, IsReadOnly: readOnly);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, IsReadOnly: readOnly);
 
     private static string SqlArgs(string sql) => JsonSerializer.Serialize(new { sql });
 
@@ -109,13 +109,13 @@ public sealed class SecurityReviewMcpHighTests
 
     // W0-C2: the administrator role never bypasses the inactive-table gate.
     [Theory]
-    [InlineData("tenant-a", "GovernanceAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("default-tenant", "GovernanceAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("tenant-a", "tenant:ClusterAdmin", "SQL_POLICY_DENIED")]
-    [InlineData("tenant-a", "ClusterAdmin", "SQL_POLICY_DENIED")]
-    public async Task QuerySql_CatalogVisibilityShortcut_FollowsTheCanonicalCallerClass(string tenant, string role, string expectedDenial)
+    [InlineData("GovernanceAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("x:GatewayAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("GatewayAdmin", "SQL_POLICY_DENIED")]
+    [InlineData("ClusterAdmin", "SQL_POLICY_DENIED")]
+    public async Task QuerySql_CatalogVisibilityShortcut_FollowsTheCanonicalCallerClass(string role, string expectedDenial)
     {
-        var session = new McpSessionContext("s1", "agent", tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-ADM", Roles: [role], GroupSids: []);
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-ADM", Roles: [role], GroupSids: []);
         var guardrail = Guardrail(Executor(), consents: Autheris.Tests.Unit.Catalog.Wp0.Consents());
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(
@@ -227,7 +227,7 @@ public sealed class SecurityReviewMcpHighTests
         var data = new TheoryData<string, string>();
         foreach (var tool in AdminToolNames)
         {
-            foreach (var role in new[] { "TenantAdmin", "Admin", "GovernanceAdmin", "GatewayAdmin", "tenant-a:ClusterAdmin" })
+            foreach (var role in new[] { "Admin", "GovernanceAdmin", "tenant-a:ClusterAdmin", "tenant-a:GatewayAdmin" })
             {
                 data.Add(tool, role);
             }
@@ -238,7 +238,7 @@ public sealed class SecurityReviewMcpHighTests
 
     [Theory]
     [MemberData(nameof(AdminToolsAndRoles))]
-    public async Task SR_H_02_NonClusterAdminRoles_AreDeniedAdminTools(string tool, string role)
+    public async Task SR_H_02_NonGatewayAdminRoles_AreDeniedAdminTools(string tool, string role)
     {
         var planning = Substitute.For<IAccessPlanningService>();
         var result = await Guardrail(Executor(), planning).ExecuteToolWithGuardrailAsync(
@@ -280,12 +280,13 @@ public sealed class SecurityReviewMcpHighTests
     }
 
     [Theory]
-    [InlineData("TenantAdmin", false, false)]
     [InlineData("Admin", false, false)]
     [InlineData("GovernanceAdmin", false, false)]
+    [InlineData("GatewayAdmin", false, true)]
+    [InlineData("TenantAdmin", false, true)]
     [InlineData("ClusterAdmin", false, true)]
     [InlineData("ClusterAdmin", true, false)]
-    public void SR_H_02_AdminToolVisibility_IsClusterAdminOnly(string role, bool readOnly, bool visible)
+    public void SR_H_02_AdminToolVisibility_IsGatewayAdminOnly(string role, bool readOnly, bool visible)
     {
         McpAdminTools.CanUseAdminTools(Session([role], readOnly), authBypassed: false).ShouldBe(visible);
     }

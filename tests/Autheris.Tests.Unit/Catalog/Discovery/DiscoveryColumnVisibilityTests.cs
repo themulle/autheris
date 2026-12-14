@@ -19,7 +19,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.GraphQL.Types;
 using Shouldly;
 using Xunit;
@@ -35,7 +34,7 @@ public sealed class DiscoveryColumnVisibilityTests
     private const string DatasetId = "crm.dbo.patients";
     private static readonly TableIdentifier Patients = new("crm", "dbo", "patients");
     private static readonly TableIdentifier Vault = new("crm", "dbo", "vault");
-    private static readonly McpSessionContext Session = new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+    private static readonly McpSessionContext Session = new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
     private enum Mode { DenyOneColumn, NoConsent, ClearAll }
 
@@ -70,7 +69,7 @@ public sealed class DiscoveryColumnVisibilityTests
         return (DiscoveryTestBuilder.CreateService(tables: repo, pdp: Pdp(mode)), repo);
     }
 
-    private static ClaimsPrincipal User(params string[] roles) => DiscoveryTestBuilder.User("S-1-USER", "tenant-a", roles);
+    private static ClaimsPrincipal User(params string[] roles) => DiscoveryTestBuilder.User("S-1-USER", roles);
 
     private static CatalogCaller Caller(ClaimsPrincipal principal, CatalogChannel channel = CatalogChannel.Mcp) =>
         DiscoveryTestBuilder.Caller(principal, channel: channel);
@@ -332,8 +331,8 @@ public sealed class DiscoveryColumnVisibilityTests
 
     private sealed class UnusedSqlExecutionService : IGovernedSqlExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class UnusedDataQueryService : IGovernedDataQueryService

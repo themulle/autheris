@@ -34,7 +34,6 @@ public sealed record StoredAccessPlan(
     AdminPlanAccessRequest Request,
     string AdminSid,
     string? ConfirmedTokenHash = null,
-    string? TenantId = null,
     AccessPlanKind PlanKind = AccessPlanKind.Access,
     AdminOperationPlan? AdminOperation = null);
 

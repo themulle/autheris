@@ -13,7 +13,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance;
 
 /// <summary>
-/// Pending manifest proposal listing of the inbox on PostgreSQL and SQL Server: tenant scoped, pending and unexpired only, summary columns only,
+/// Pending manifest proposal listing of the inbox on PostgreSQL and SQL Server: pending and unexpired only, summary columns only,
 /// deterministic order and a clamped maximum.
 /// </summary>
 public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
@@ -37,10 +37,9 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
 
     private IManifestProposalRepository Repo => _store.ManifestProposals;
 
-    private static ManifestProposal NewProposal(TenantId tenant, string scope, DateTimeOffset submittedAt, DateTimeOffset? expiresAt = null) => new()
+    private static ManifestProposal NewProposal(string scope, DateTimeOffset submittedAt, DateTimeOffset? expiresAt = null) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant,
         ScopeName = scope,
         SubmittedBy = Submitter,
         SubmittedAt = submittedAt,
@@ -53,24 +52,22 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task TenantScoped_SummaryColumnsOnly_PgAndSqlServer()
+    public async Task ListsEveryPendingProposal_SummaryColumnsOnly_PgAndSqlServer()
     {
         // SEC-1621-11
         if (!_store.IsAvailable) return;
 
-        var own = NewProposal(_store.TenantA, "own-scope", Now);
-        var foreign = NewProposal(_store.TenantB, "foreign-scope", Now);
-        await Repo.CreateAsync(own);
-        await Repo.CreateAsync(foreign);
+        var newer = NewProposal("newer-scope", Now);
+        var older = NewProposal("older-scope", Now.AddMinutes(-1));
+        await Repo.CreateAsync(newer);
+        await Repo.CreateAsync(older);
 
-        var listed = await Repo.ListPendingAsync(_store.TenantA, Now, 50);
+        var listed = await Repo.ListPendingAsync(Now, 50);
 
-        listed.ShouldHaveSingleItem().Id.ShouldBe(own.Id);
-        (await Repo.ListPendingAsync(_store.TenantB, Now, 50)).ShouldHaveSingleItem().Id.ShouldBe(foreign.Id);
+        listed.Select(static p => p.Id).ShouldBe([newer.Id, older.Id]);
         typeof(ManifestProposalSummary).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(static p => p.Name)
             .ShouldNotContain(static n => n.Contains("Manifest", StringComparison.Ordinal) || n.Contains("Diff", StringComparison.Ordinal));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListPendingAsync(default, Now, 50));
     }
 
     [RequiresContainerRuntimeFact]
@@ -78,27 +75,28 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
     {
         if (!_store.IsAvailable) return;
 
-        var oldest = NewProposal(_store.TenantA, "scope-oldest", Now.AddHours(-3));
-        var newest = NewProposal(_store.TenantA, "scope-newest", Now.AddHours(-1));
-        var middle = NewProposal(_store.TenantA, "scope-middle", Now.AddHours(-2));
-        var expired = NewProposal(_store.TenantA, "scope-expired", Now.AddHours(-4), Now.AddMinutes(-1));
+        var oldest = NewProposal("scope-oldest", Now.AddHours(-3));
+        var newest = NewProposal("scope-newest", Now.AddHours(-1));
+        var middle = NewProposal("scope-middle", Now.AddHours(-2));
+        var expired = NewProposal("scope-expired", Now.AddHours(-4), Now.AddMinutes(-1));
         foreach (var proposal in new[] { oldest, newest, middle, expired })
         {
             await Repo.CreateAsync(proposal);
         }
 
-        var decided = NewProposal(_store.TenantA, "scope-decided", Now);
+        var decided = NewProposal("scope-decided", Now);
         await Repo.CreateAsync(decided);
-        (await Repo.TryTransitionAsync(_store.TenantA, decided.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Rejected, Submitter, Now, "no")).ShouldBeTrue();
+        (await Repo.TryTransitionAsync(decided.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Rejected, Submitter, Now, "no")).ShouldBeTrue();
 
-        (await Repo.ListPendingAsync(_store.TenantA, Now, 50)).Select(static p => p.Id).ShouldBe([newest.Id, middle.Id, oldest.Id]);
-        (await Repo.ListPendingAsync(_store.TenantA, Now, 2)).Select(static p => p.Id).ShouldBe([newest.Id, middle.Id]);
-        (await Repo.ListPendingAsync(_store.TenantA, Now, int.MaxValue)).Count.ShouldBe(3);
-        (await Repo.ListPendingAsync(_store.TenantA, Now, -1)).ShouldHaveSingleItem().Id.ShouldBe(newest.Id);
+        (await Repo.ListPendingAsync(Now, 50)).Select(static p => p.Id).ShouldBe([newest.Id, middle.Id, oldest.Id]);
+        (await Repo.ListPendingAsync(Now, 2)).Select(static p => p.Id).ShouldBe([newest.Id, middle.Id]);
+        (await Repo.ListPendingAsync(Now, int.MaxValue)).Count.ShouldBe(3);
+        (await Repo.ListPendingAsync(Now, -1)).ShouldHaveSingleItem().Id.ShouldBe(newest.Id);
     }
+
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task ListPending_AfterKey_PagesWithoutGapsOrDuplicates_TenantIsolated()
+    public async Task ListPending_AfterKey_PagesWithoutGapsOrDuplicates()
     {
         if (!_store.IsAvailable) return;
 
@@ -106,20 +104,19 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
         var tied = Now.AddHours(-1);
         for (var i = 0; i < 5; i++)
         {
-            await Repo.CreateAsync(NewProposal(_store.TenantA, $"keyset-tied-{i}", tied));
+            await Repo.CreateAsync(NewProposal($"keyset-tied-{i}", tied));
         }
 
-        await Repo.CreateAsync(NewProposal(_store.TenantA, "keyset-newest", Now.AddMinutes(-5)));
-        await Repo.CreateAsync(NewProposal(_store.TenantA, "keyset-oldest", Now.AddHours(-3)));
-        var foreign = NewProposal(_store.TenantB, "keyset-foreign", Now.AddMinutes(-10));
-        await Repo.CreateAsync(foreign);
+        await Repo.CreateAsync(NewProposal("keyset-newest", Now.AddMinutes(-5)));
+        await Repo.CreateAsync(NewProposal("keyset-oldest", Now.AddHours(-3)));
+        await Repo.CreateAsync(NewProposal("keyset-middle", Now.AddMinutes(-10)));
 
-        var all = await Repo.ListPendingAsync(_store.TenantA, Now, 50);
+        var all = await Repo.ListPendingAsync(Now, 50);
         var paged = new System.Collections.Generic.List<ManifestProposalSummary>();
         (DateTimeOffset SubmittedAt, Guid Id)? after = null;
         while (true)
         {
-            var page = await Repo.ListPendingAsync(_store.TenantA, Now, 2, after);
+            var page = await Repo.ListPendingAsync(Now, 2, after);
             paged.AddRange(page);
             if (page.Count < 2)
             {
@@ -131,14 +128,8 @@ public abstract class ManifestProposalStoreListPendingTests : IAsyncLifetime
 
         paged.Select(static p => p.Id).ShouldBe(all.Select(static p => p.Id));
         paged.Select(static p => p.Id).Distinct().Count().ShouldBe(paged.Count);
-        paged.Count.ShouldBe(7);
-        paged.ShouldNotContain(p => p.Id == foreign.Id);
-
-        // A cursor taken in tenant A never exposes tenant B rows (and the other way round for tenant B's own cursor).
-        var foreignPage = await Repo.ListPendingAsync(_store.TenantB, Now, 50, (Now.AddDays(1), Guid.Empty));
-        foreignPage.ShouldAllBe(p => p.Id == foreign.Id);
+        paged.Count.ShouldBe(8);
     }
-
 }
 
 [Collection(GovernancePostgresCollection.Name)]

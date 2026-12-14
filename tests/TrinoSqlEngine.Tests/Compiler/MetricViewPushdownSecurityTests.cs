@@ -27,7 +27,6 @@ public sealed class MetricViewPushdownSecurityTests
             new Dictionary<string, PolicyValue> { ["p_rls_region"] = new("EU", SqlParameterType.String) });
 
     private static (GovernancePolicy Policy, InMemoryPolicyPredicateProvider Filters, InMemoryMaskProvider Masks) BuildPolicy(
-        string? tenantCol = "tenant_id",
         PolicyPredicate? rowFilter = null,
         IReadOnlyDictionary<string, MaskSpec>? masks = null,
         PerCellTablePolicy? perCell = null,
@@ -42,7 +41,6 @@ public sealed class MetricViewPushdownSecurityTests
                 new CatalogColumn("revenue", "decimal(18,2)"),
                 new CatalogColumn("row_count", "bigint")
             ],
-            tenantCol,
             ImmutableArray<string>.Empty,
             Version: 1,
             default,
@@ -57,7 +55,6 @@ public sealed class MetricViewPushdownSecurityTests
                     new CatalogColumn("region", "string"),
                     new CatalogColumn("tenant_id", "string")
                 ],
-                "tenant_id",
                 Version: 1));
         }
 
@@ -82,8 +79,7 @@ public sealed class MetricViewPushdownSecurityTests
             Catalog = catalog,
             RowFilters = filters,
             Masks = maskProvider,
-            PerCellColumns = perCellProvider,
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
+            PerCellColumns = perCellProvider
         };
         return (policy, filters, maskProvider);
     }
@@ -99,7 +95,7 @@ public sealed class MetricViewPushdownSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void DirectFromPushdown_EmitsTenantAndRowPolicyAndParenthesizesOrWhere_WithoutSubqueryWrap()
+    public void DirectFromPushdown_EmitsRowPolicyAndParenthesizesOrWhere_WithoutSubqueryWrap()
     {
         var (policy, _, _) = BuildPolicy(rowFilter: BuildTargetRegionPredicate());
 
@@ -110,8 +106,6 @@ public sealed class MetricViewPushdownSecurityTests
 
         Assert.DoesNotContain("FROM (", compiled.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("FROM `analytics`.`sales_mv` AS `m` WHERE", compiled.Sql, StringComparison.Ordinal);
-        Assert.Contains("`tenant_id`", compiled.Sql, StringComparison.Ordinal);
-        Assert.Contains("BINARY)", compiled.Sql, StringComparison.Ordinal);
         Assert.Contains("(`m`.`region` = :", compiled.Sql, StringComparison.Ordinal);
         Assert.Contains("AND (`m`.`region` = :", compiled.Sql, StringComparison.Ordinal);
         Assert.Equal([false, false], compiled.OutputColumnMasks.ToArray());

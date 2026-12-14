@@ -33,15 +33,14 @@ public sealed class AstSecurityVisitorRequiredFilterTests
 
         return new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Orders, ordersCols, "tenant_id", requiredCols.ToImmutableArray(), 1),
-            new TableCatalogEntry(Regions, regionsCols, null, ImmutableArray<string>.Empty, 1)
+            new TableCatalogEntry(Orders, ordersCols, requiredCols.ToImmutableArray(), 1),
+            new TableCatalogEntry(Regions, regionsCols, ImmutableArray<string>.Empty, 1)
         }, "dbo");
     }
 
     private static CompileRequest CreateRequest(
         ITableCatalog catalog,
-        IPolicyPredicateProvider? rowFilters = null,
-        TenantBinding? tenant = null)
+        IPolicyPredicateProvider? rowFilters = null)
     {
         var filters = rowFilters ?? new LocalDictPolicyProvider();
         return new CompileRequest
@@ -54,9 +53,7 @@ public sealed class AstSecurityVisitorRequiredFilterTests
             {
                 RowFilters = filters,
                 Masks = new LocalDictMaskProvider(),
-                Catalog = catalog,
-                Tenant = tenant ?? new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 
@@ -178,20 +175,6 @@ public sealed class AstSecurityVisitorRequiredFilterTests
         var engine = new FastSqlEngine();
 
         // No query WHERE clause, but active RLS constrains "region" -> permitted
-        var compiled = engine.Compile("SELECT id FROM orders".AsMemory(), request, default);
-        Assert.NotNull(compiled);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void T_SEC_163_11_QueryWithoutWhere_ActiveTenantConstrainsColumn_Permitted()
-    {
-        // Table has tenant_id as required filter column
-        var catalog = CreateCatalog("tenant_id");
-        var request = CreateRequest(catalog);
-        var engine = new FastSqlEngine();
-
-        // No query WHERE clause, but active tenant predicate constrains tenant_id -> permitted
         var compiled = engine.Compile("SELECT id FROM orders".AsMemory(), request, default);
         Assert.NotNull(compiled);
     }

@@ -22,7 +22,6 @@ namespace Autheris.Tests.Unit.Policy;
 /// <summary>WP-X0l: the live decision producer attaches typed column masks (the compiler path consumes <see cref="TableAccessDecision.ColumnMasks"/>).</summary>
 public sealed class TypedMaskAttachmentTests
 {
-    private static readonly TenantId Tenant = new("acme");
     private static readonly Sid User = new("S-1");
     private static readonly TableIdentifier Orders = new("d", "main", "orders");
 
@@ -44,14 +43,14 @@ public sealed class TypedMaskAttachmentTests
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(),
             Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>()).Returns(consentDecision);
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<System.DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<System.DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
         return new TableAccessPolicy(consents, resolution,
             Autheris.Application.Policy.Services.NullConsentCacheService.Instance, new GatewayOptions(), NullMandatoryRowFilterResolver.Instance,
             maskPolicyFactory: masks);
     }
 
-    private static TableAccessQuery Query(TableMetadata meta) => new(User, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<System.Security.Claims.Claim>()); // a scope-less token (absent claims count as restricted, REQ-GOV-143)
+    private static TableAccessQuery Query(TableMetadata meta) => new(User, new HashSet<Sid>(), new HashSet<string>(), meta, System.Array.Empty<System.Security.Claims.Claim>()); // a scope-less token (absent claims count as restricted, REQ-GOV-143)
 
     private static TableAccessDecision Allowed(params (string Column, ColumnAccessLevel Level)[] levels) =>
         TableAccessDecision.Allowed(Orders, levels.ToDictionary(l => l.Column, l => l.Level), hasUnconstrainedColumnAllow: true);

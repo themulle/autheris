@@ -93,14 +93,14 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
         property.SetValue(parameter, value);
     }
 
-    /// <summary>How tenant and policy binds follow the catalog type of the compared column (CR-ADG-09).</summary>
+    /// <summary>How policy binds follow the catalog type of the compared column (CR-ADG-09).</summary>
     protected virtual ColumnBindStyle ColumnStyle => ColumnBindStyle.None;
 
     /// <summary>
     /// A string bound as a non-Unicode type (<c>varchar</c>). Only pure ASCII values may be sent as <c>DbType.AnsiString</c>
     /// (any non-ASCII value fails closed here so providers never replace unrepresentable characters with <c>?</c> or best-fit mappings).
     /// The declared size is never smaller than the value: a provider truncates a longer string to the parameter size, which could
-    /// turn a long tenant value into a prefix match.
+    /// turn a long policy value into a prefix match.
     /// </summary>
     private void ConfigureAnsiString(DbParameter parameter, AdaptedBind adapted)
     {
@@ -350,7 +350,7 @@ public abstract class DbCommandCompiledSqlBinder : ICompiledSqlBinder
             var parameter = command.CreateParameter();
             parameter.ParameterName = ParameterNameFor(bound);
 
-            // CR-ADG-09: tenant and policy values follow the catalog type of the column they are compared with.
+            // CR-ADG-09: policy values follow the catalog type of the column they are compared with.
             // The PostgreSQL style (server-inferred type) is for user literals only.
             var style = ColumnStyle == ColumnBindStyle.PostgreSql && bound.Origin is not (ParameterOrigin.QueryLiteral or ParameterOrigin.KeysetSeek) ? ColumnBindStyle.None : ColumnStyle;
             var adapted = ColumnBindAdapter.Adapt(style, type, value, bound.ColumnType);
@@ -555,8 +555,8 @@ public sealed class PostgreSqlCompiledSqlBinder : DbCommandCompiledSqlBinder
 
 /// <summary>
 /// Oracle binder (<c>Oracle.ManagedDataAccess</c>). ODP.NET binds by POSITION unless <c>BindByName</c> is true; with reused
-/// markers and out-of-order parameters positional binding would bind a tenant value to a user slot. The binder sets
-/// <c>BindByName = true</c> and verifies it; a command without that property is rejected. An empty tenant or policy string is
+/// markers and out-of-order parameters positional binding would bind a policy value to a user slot. The binder sets
+/// <c>BindByName = true</c> and verifies it; a command without that property is rejected. An empty policy string is
 /// rejected because Oracle treats it as NULL. Markers are<c>:p1..:pN</c>, parameter names <c>p1..pN</c>.
 /// </summary>
 public sealed class OracleCompiledSqlBinder : DbCommandCompiledSqlBinder
@@ -588,9 +588,9 @@ public sealed class OracleCompiledSqlBinder : DbCommandCompiledSqlBinder
 
     protected override void ValidateValue(BoundParameter parameter, object? value)
     {
-        if (parameter.Origin is ParameterOrigin.Tenant or ParameterOrigin.Policy && value is string { Length: 0 })
+        if (parameter.Origin is ParameterOrigin.Policy && value is string { Length: 0 })
         {
-            throw new SecurityException("An empty tenant or policy string is rejected on Oracle (it would be NULL).");
+            throw new SecurityException("An empty policy string is rejected on Oracle (it would be NULL).");
         }
 
         // Oracle stores '' as NULL, which would turn NOT IN (.., '') into a predicate that matches nothing.

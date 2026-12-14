@@ -43,7 +43,6 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
         string subgraphName,
         Uri defaultUri,
         ClaimsPrincipal? principal,
-        string? tenantId,
         string? variantHeader,
         CancellationToken ct = default)
     {
@@ -59,12 +58,12 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
             return ValueTask.FromResult(new SubgraphRoutingDecision("default", defaultUri, false, "No active canary rules"));
         }
 
-        var identityKey = principal?.Identity?.Name ?? tenantId ?? Guid.NewGuid().ToString();
+        var identityKey = principal?.Identity?.Name ?? Guid.NewGuid().ToString();
 
         foreach (var rule in matchingRules)
         {
-            // SEC SG-23: Link all specified conditions with logical AND (header match, role requirement, tenant allowlist)
-            // A client providing X-Feature-Variant cannot bypass role or tenant restrictions.
+            // SEC SG-23: Link all specified conditions with logical AND (header match, role requirement)
+            // A client providing X-Feature-Variant cannot bypass role restrictions.
             bool hasCondition = false;
 
             // 1. Header match (e.g. X-Feature-Variant)
@@ -87,17 +86,7 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
                 }
             }
 
-            // 3. Tenant allowlist
-            if (rule.AllowedTenants != null && rule.AllowedTenants.Count > 0)
-            {
-                hasCondition = true;
-                if (string.IsNullOrWhiteSpace(tenantId) || !rule.AllowedTenants.Contains(tenantId, StringComparer.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-            }
-
-            // 4. Percentage-based canary weight
+            // 3. Percentage-based canary weight
             if (rule.WeightPercent > 0)
             {
                 var hash = Math.Abs(identityKey.GetHashCode(StringComparison.Ordinal));

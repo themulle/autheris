@@ -22,7 +22,6 @@ public sealed class RlsDeepDiveSecurityTests
 {
     private readonly TableIdentifier _testTable = new("crm", "dbo", "customers");
     private readonly Sid _userSid = new("S-1-5-21-RLS-TEST-USER");
-    private readonly TenantId _tenantId = new("tenant-rls-test");
 
     [Fact]
     public void Test1_ConsentCombination_UnconstrainedAllowDoesNotExposeRowConstrainedColumnsInCleartext()
@@ -37,7 +36,6 @@ public sealed class RlsDeepDiveSecurityTests
         var now = DateTimeOffset.UtcNow;
         var consentA = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = _testTable,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -54,7 +52,6 @@ public sealed class RlsDeepDiveSecurityTests
 
         var consentB = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = _testTable,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -187,7 +184,7 @@ public sealed class RlsDeepDiveSecurityTests
         // SEC H-09: Consent is the primary decision; Casbin (with RLS filter) acts as additional gate when policies exist.
         var consentRepo = Substitute.For<IConsentRepository>();
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(
@@ -208,7 +205,6 @@ public sealed class RlsDeepDiveSecurityTests
             EventId: "evt-us-1",
             Table: _testTable,
             Operation: CdcOperation.Insert,
-            TenantId: _tenantId.Value,
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 1, ["name"] = "US Customer", ["region"] = "US" },
             Timestamp: DateTimeOffset.UtcNow
@@ -217,7 +213,6 @@ public sealed class RlsDeepDiveSecurityTests
         var subscriber = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.PrimarySid, _userSid.Value),
-            new Claim("tenant_id", _tenantId.Value)
         }, "Test"));
 
         var result = await enforcer.EvaluateAndMaskAsync(cdcEvent, subscriber);
@@ -235,7 +230,6 @@ public sealed class RlsDeepDiveSecurityTests
         var now = DateTimeOffset.UtcNow;
         var soonExpiringConsent = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = _testTable,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,

@@ -18,8 +18,8 @@ public interface IDeltaPartitionPruner
         IReadOnlyDictionary<string, string> predicates);
 
     /// <summary>
-    /// SEC E-3: prunes data files; files without ownership proof (partition equality or min == max == value) for any
-    /// <paramref name="mandatoryColumns"/> (e.g. the tenant column) are discarded (fail-closed).
+    /// SEC E-3: prunes data files; files without proof of the required value (partition equality or min == max == value) for any
+    /// <paramref name="mandatoryColumns"/> are discarded (fail-closed).
     /// </summary>
     IReadOnlyList<DeltaDataFile> PruneDataFiles(
         IReadOnlyList<DeltaDataFile> allFiles,

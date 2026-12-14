@@ -31,7 +31,6 @@ public static class HitLEndpoints
     public sealed record HitLPendingItem(
         string ApprovalId,
         string ToolName,
-        string TenantId,
         string RequesterSid,
         string DatasetId,
         TableIdentifier TargetTable,
@@ -46,7 +45,7 @@ public static class HitLEndpoints
         string? Signature)
     {
         public static HitLPendingItem From(HitLApprovalTicket t) => new(
-            t.ApprovalId, t.ToolName, t.TenantId, t.RequesterSid, Autheris.Domain.Common.DatasetId.Format(t.TargetTable), t.TargetTable,
+            t.ApprovalId, t.ToolName, t.RequesterSid, Autheris.Domain.Common.DatasetId.Format(t.TargetTable), t.TargetTable,
             t.Justification, t.CreatedAt, t.ExpiresAt, t.Status, t.ApproverSid, t.RejectionReason, t.ItsmTicketId, t.ItsmTicketUrl, t.Signature);
     }
 
@@ -55,7 +54,6 @@ public static class HitLEndpoints
         // One decision sub-resource per ticket: the action is part of the body, the gate is shared by both outcomes.
         app.MapPost("/api/v1/governance/hitl/tickets/{ticketId}/decision", DecideTicketAsync)
             .RequireAuthorization()
-            .WithSingleTenantScope("The handler decides the approver authority; the ticket belongs to the request tenant.")
             .WithAudit(AuditLevel.Full, AuditEventTypes.ConsentApproved).WithIdempotencyKey();
 
         return app;
@@ -152,14 +150,12 @@ public static class HitLEndpoints
         }
 
         var identifiers = principal.GetUserIdentifiers().ToList();
-        var tenant = (securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(context)).Value;
-        var isClusterAdmin = securityContext?.IsClusterAdmin ?? EndpointSecurity.IsClusterAdmin(principal);
-        return new HitLApproverContext(approverSid, identifiers, tenant, isClusterAdmin);
+        return new HitLApproverContext(approverSid, identifiers);
     }
 
     /// <summary>
     /// SEC C-05: Non-global approvers (DataSteward/DataOwner) must additionally be registered owner or delegate
-    /// of the ticket's target table. Canonical ClusterAdmin is exempt (OD-9).
+    /// of the ticket's target table. GatewayAdmin is exempt (OD-9).
     /// </summary>
     internal static async Task<IResult?> EnsureTableApproverAsync(
         HttpContext context,
@@ -167,16 +163,16 @@ public static class HitLEndpoints
         string approvalId,
         HitLApproverContext approver)
     {
-        if (EndpointSecurity.IsGlobalGovernanceAdmin(context.User))
+        if (EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return null;
         }
 
         var ticket = await hitlService.GetTicketAsync(approvalId, context.RequestAborted);
-        if (ticket == null || !IsInApproverTenant(ticket, approver))
+        if (ticket == null)
         {
-            // MCP-12: fail closed. A missing ticket (unknown, foreign tenant or a transient cluster-state error) must never
-            // skip the ownership check; unknown and foreign tickets share one answer (no existence oracle).
+            // MCP-12: fail closed. A missing ticket (unknown or a transient cluster-state error) must never skip the ownership check;
+            // unknown and undecidable tickets share one answer (no existence oracle).
             return ApiProblems.Indistinguishable(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The requested resource was not found.");
         }
 
@@ -185,14 +181,9 @@ public static class HitLEndpoints
             : ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context);
     }
 
-    private static bool IsInApproverTenant(HitLApprovalTicket ticket, HitLApproverContext approver) =>
-        approver.IsCrossTenantAdmin ||
-        (!string.IsNullOrWhiteSpace(approver.TenantId) &&
-         string.Equals(ticket.TenantId, approver.TenantId, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>
-    /// SEC C-05: whether the approver may decide this ticket: canonical ClusterAdmin, or a ticket of the approver's own tenant
-    /// whose target table the approver owns (or is a delegate of). Fails closed without an ownership repository.
+    /// SEC C-05: whether the approver may decide this ticket: GatewayAdmin, or a ticket whose target table the approver owns
+    /// (or is a delegate of). Fails closed without an ownership repository.
     /// </summary>
     internal static async Task<bool> MayDecideTicketAsync(
         HttpContext context,
@@ -200,14 +191,9 @@ public static class HitLEndpoints
         HitLApproverContext approver,
         CancellationToken ct)
     {
-        if (EndpointSecurity.IsGlobalGovernanceAdmin(context.User))
+        if (EndpointSecurity.IsGatewayAdmin(context.User))
         {
             return true;
-        }
-
-        if (!IsInApproverTenant(ticket, approver))
-        {
-            return false;
         }
 
         var ownershipRepository = context.RequestServices.GetService<IContainerOwnership>();

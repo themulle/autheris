@@ -41,7 +41,6 @@ public sealed class ResponseEnumWireSpellingTests
     {
         var profile = new VirtualFilterAccessProfile
         {
-            TenantId = new TenantId("acme"),
             Name = "p",
             GranteeType = type,
             GranteeSid = new Sid("S-1-5-21-WIRE"),
@@ -70,7 +69,7 @@ public sealed class ResponseEnumWireSpellingTests
     [InlineData(DatabaseDialect.Oracle, "ORACLE")]
     public void WritePrivilegesReport_Dialect_IsUpperSnake(DatabaseDialect dialect, string expected)
     {
-        var report = AdminWritePrivilegesEndpoints.BuildPrivilegesReport("sales", dialect, new TenantId("acme"), [], new Dictionary<TableIdentifier, TableMetadata>());
+        var report = AdminWritePrivilegesEndpoints.BuildPrivilegesReport("sales", dialect, [], new Dictionary<TableIdentifier, TableMetadata>());
 
         Json(report).GetProperty("dialect").GetString().ShouldBe(expected);
     }
@@ -83,7 +82,7 @@ public sealed class ResponseEnumWireSpellingTests
         await service.RegisterRuleAsync(new FieldSunsettingRule(
             Guid.NewGuid(), "Users", "legacy_phone", start, start.AddDays(10), "phone_e164", "E.164", TimeSpan.FromDays(2), 0, 0, 426));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WIRE"), new Claim("tenant_id", "acme"), new Claim(ClaimTypes.Role, "acme:GovernanceAdmin")],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-WIRE"), new Claim(ClaimTypes.Role, "GovernanceAdmin")],
             "Bearer"));
         var context = new DefaultHttpContext
         {
@@ -91,8 +90,7 @@ public sealed class ResponseEnumWireSpellingTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
         context.Response.Body = new MemoryStream();
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("acme");
-        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: new TenantId("acme"));
+        context.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal);
 
         var result = await GovernanceEndpoints.EvaluateSunsettingAsync(
             new EvaluateFieldSunsettingRequest("Users", "legacy_phone", start.AddDays(20)), service, context);

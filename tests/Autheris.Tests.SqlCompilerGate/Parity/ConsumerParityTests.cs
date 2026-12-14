@@ -189,7 +189,7 @@ public abstract class ConsumerParityBase<TDatabase>(ParityFixture<TDatabase> fix
 
         // and the cases really restrict: most references are neither empty nor all tenant-A rows
         var informative = ParityCases.All.Count(c => c.Reference is not null
-            && ParityRunner.ReferenceIds(c) is { Count: > 0 } ids && ids.Count < GateModel.Rows.Count(r => r.Table == "orders" && r.Tenant == GateModel.TenantA));
+            && ParityRunner.ReferenceIds(c) is { Count: > 0 } ids && ids.Count < GateModel.Rows.Count(r => r.Table == "orders"));
         informative.ShouldBeGreaterThan(20);
     }
 
@@ -204,7 +204,7 @@ public abstract class ConsumerParityBase<TDatabase>(ParityFixture<TDatabase> fix
         // 1. a renderer that drops the whole predicate (admits every row of the tenant)
         // 2. a renderer that drops the deny part of the combined filter
         var allowOnly = new Autheris.Application.Services.RowFilterSqlBuilder().BuildCombinedRowFilterParameterized(
-            [new Autheris.Domain.Model.Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = Autheris.Domain.Model.ConsentEffect.Allow, RowFilters = [new Autheris.Domain.Model.ConsentRowFilter { ColumnName = "status", Operator = "EQ", ValueJson = "\"open\"" }] }],
+            [new Autheris.Domain.Model.Consent { Effect = Autheris.Domain.Model.ConsentEffect.Allow, RowFilters = [new Autheris.Domain.Model.ConsentRowFilter { ColumnName = "status", Operator = "EQ", ValueJson = "\"open\"" }] }],
             [], env.Context.Database);
         var broken = new Dictionary<string, FilterText>
         {
@@ -277,17 +277,6 @@ public abstract class ConsumerParityBase<TDatabase>(ParityFixture<TDatabase> fix
             .Where(p => p.Pair is null).ToList();
 
         failed.ShouldBeEmpty("producers that failed: " + string.Join(", ", failed.Select(f => $"{f.Case.Id}:{f.Failure}")));
-    }
-
-    [Fact]
-    public async Task Parity_RowConsumers_NeverLeakAForeignTenantMarker()
-    {
-        var results = await ResultsAsync();
-        if (results is null) return;
-
-        var violating = results.Where(r => r.Classification.AstViolations.Count > 0).ToList();
-
-        violating.ShouldBeEmpty($"{violating.Count} IR results violate the policy oracle on {Fixture.Database.Dialect}:\n{Describe(violating)}");
     }
 
     [Fact]

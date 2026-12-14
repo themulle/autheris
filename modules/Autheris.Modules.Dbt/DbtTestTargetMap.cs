@@ -1,7 +1,6 @@
 namespace Autheris.Modules.Dbt;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Catalog.Semantic;
@@ -10,15 +9,14 @@ using Autheris.Domain.Model;
 
 public sealed class DbtTestTargetMap : IDbtTestTargetMap
 {
-    private sealed record TenantMapping(
+    private sealed record Mapping(
         Dictionary<string, TableIdentifier> ModelToTable,
         Dictionary<string, IReadOnlyList<string>> TestToModels
     );
 
-    private readonly ConcurrentDictionary<string, TenantMapping> _tenantMaps = new(StringComparer.OrdinalIgnoreCase);
+    private volatile Mapping? _mapping;
 
     public void Replace(
-        TenantId tenant,
         IReadOnlyDictionary<string, TableIdentifier> modelToTable,
         IReadOnlyDictionary<string, IReadOnlyList<string>> testToModels)
     {
@@ -34,13 +32,13 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
             testDict[k] = v;
         }
 
-        _tenantMaps[tenant.Value] = new TenantMapping(modelDict, testDict);
+        _mapping = new Mapping(modelDict, testDict);
     }
 
-    public bool TryResolveTest(TenantId tenant, string testUniqueId, out IReadOnlyList<TableIdentifier> tables)
+    public bool TryResolveTest(string testUniqueId, out IReadOnlyList<TableIdentifier> tables)
     {
         tables = Array.Empty<TableIdentifier>();
-        if (!_tenantMaps.TryGetValue(tenant.Value, out var mapping))
+        if (_mapping is not { } mapping)
         {
             return false;
         }
@@ -69,10 +67,10 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
         return false;
     }
 
-    public bool TryResolveModel(TenantId tenant, string modelUniqueId, out TableIdentifier table)
+    public bool TryResolveModel(string modelUniqueId, out TableIdentifier table)
     {
         table = default;
-        if (!_tenantMaps.TryGetValue(tenant.Value, out var mapping))
+        if (_mapping is not { } mapping)
         {
             return false;
         }
@@ -91,9 +89,9 @@ public sealed class DbtTestTargetMap : IDbtTestTargetMap
         return false;
     }
 
-    public IReadOnlyDictionary<string, TableIdentifier> GetKnownModels(TenantId tenant)
+    public IReadOnlyDictionary<string, TableIdentifier> GetKnownModels()
     {
-        if (_tenantMaps.TryGetValue(tenant.Value, out var mapping))
+        if (_mapping is { } mapping)
         {
             return mapping.ModelToTable;
         }

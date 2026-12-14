@@ -114,12 +114,11 @@ public sealed class ExternalDecisionGuard(
             throw Invalid("External evidence contains invalid characters or exceeds a length limit.");
         }
 
-        // Only the registered, enabled workflow system of this tenant can be authenticated at all (its secret is needed to verify);
+        // Only the registered, enabled workflow system can be authenticated at all (its secret is needed to verify);
         // an observer never decides (issue #1161).
-        if (system is null || !system.IsActiveWorkflow || system.Id != envelope.ExternalSystemId ||
-            !string.Equals(system.TenantId, request.TenantId.Value, StringComparison.OrdinalIgnoreCase))
+        if (system is null || !system.IsActiveWorkflow || system.Id != envelope.ExternalSystemId)
         {
-            throw NotAuthorized("The external workflow system is missing, disabled or belongs to another tenant.");
+            throw NotAuthorized("The external workflow system is missing or disabled.");
         }
 
         var secret = ResolveSecret(system)
@@ -149,7 +148,7 @@ public sealed class ExternalDecisionGuard(
 
         var approver = approverResolver is null
             ? null
-            : await approverResolver.ResolveAsync(request.TenantId, envelope.Approver, ct).ConfigureAwait(false);
+            : await approverResolver.ResolveAsync(envelope.Approver, ct).ConfigureAwait(false);
         if (approver is null || !approver.IsAuthenticated)
         {
             // Unmapped identity: nothing is decided and the request stays pending.

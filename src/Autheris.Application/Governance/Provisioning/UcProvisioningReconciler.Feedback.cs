@@ -30,13 +30,12 @@ public sealed partial class UcProvisioningReconciler
     private async Task UpdateFeedbackAsync(
         string dataSource,
         DatabricksProvisioningMode mode,
-        TenantId tenant,
         UcDesiredState desired,
         UcApplyOutcome outcome,
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var existing = (await store.ListFeedbackAsync(tenant, dataSource, ct).ConfigureAwait(false)).ToDictionary(f => f.ConsentId);
+        var existing = (await store.ListFeedbackAsync(dataSource, ct).ConfigureAwait(false)).ToDictionary(f => f.ConsentId);
         var catalogAccess = new Dictionary<(string Catalog, string Principal), string?>();
         var catalogGrants = new Dictionary<string, IReadOnlyList<UcPrivilegeAssignment>>(StringComparer.Ordinal);
         var changed = new List<UcGrantFeedback>();
@@ -68,7 +67,7 @@ public sealed partial class UcProvisioningReconciler
                 continue;
             }
 
-            changed.Add(new UcGrantFeedback(tenant, plan.Consent.Id, dataSource, state, reason, now, state == UcGrantState.Provisioned ? now : null));
+            changed.Add(new UcGrantFeedback(plan.Consent.Id, dataSource, state, reason, now, state == UcGrantState.Provisioned ? now : null));
 
             // Consumers learn the transitions that matter to them: effective in Unity Catalog, or not achievable.
             if (state is UcGrantState.Provisioned or UcGrantState.Failed && before?.State != state)
@@ -92,65 +91,16 @@ public sealed partial class UcProvisioningReconciler
             }
         }
 
-        // Chunks keep each transaction (and the tenant event lock it ends with) short on a large first run.
+        // Chunks keep each transaction (and the event lock it ends with) short on a large first run.
         foreach (var chunk in changed.Chunk(FeedbackChunk))
         {
             var ids = chunk.Select(r => r.ConsentId).ToHashSet();
-            await store.SaveFeedbackAsync(tenant, dataSource, _fencingToken, chunk, [], events.Where(e => ids.Contains(e.ConsentId)).ToList(), ct)
+            await store.SaveFeedbackAsync(dataSource, _fencingToken, chunk, [], events.Where(e => ids.Contains(e.ConsentId)).ToList(), ct)
                 .ConfigureAwait(false);
         }
     }
 
     private const int FeedbackChunk = 100;
-
-    /// <summary>
-    /// Feedback of tenants that are no longer the data source's provisioning tenant (the tenant was changed). Their still-active
-    /// consents become <c>UNSUPPORTED</c> / <c>TENANT_NOT_PROVISIONED</c> (announced as failed when they were provisioned); their
-    /// ended consents read <c>REVOKE_PENDING</c> while any privilege outside the desired state is left in the ledger, then
-    /// <c>REVOKED</c>.
-    /// </summary>
-    private async Task RetireFormerTenantsAsync(string dataSource, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
-    {
-        var formers = (await store.ListFeedbackTenantsAsync(dataSource, ct).ConfigureAwait(false)).Where(t => t != tenant).ToList();
-        if (formers.Count == 0)
-        {
-            return;
-        }
-
-        // Protection does not count here: a former tenant's privilege is gone only when no row outside the desired state is left.
-        var undesiredLeft = (await store.ListLedgerAsync(dataSource, ct).ConfigureAwait(false)).Any(row => !desired.Privileges.ContainsKey(row.Key));
-        foreach (var former in formers)
-        {
-            var active = (await store.ListTableConsentsAsync(former, dataSource, now, ct).ConfigureAwait(false))
-                .Where(c => c.TenantId == former && c.IsActive(now, _grantLimits))
-                .ToDictionary(c => c.Id);
-            var rows = new List<UcGrantFeedback>();
-            var events = new List<UcFeedbackEvent>();
-            foreach (var row in await store.ListFeedbackAsync(former, dataSource, ct).ConfigureAwait(false))
-            {
-                var (state, reason) = active.ContainsKey(row.ConsentId)
-                    ? (UcGrantState.Unsupported, (string?)UcReasonCodes.TenantNotProvisioned)
-                    : undesiredLeft ? (UcGrantState.Pending, RevokePendingReason) : (UcGrantState.Revoked, null);
-                if (row.State == UcGrantState.Revoked || (row.State == state && string.Equals(row.ReasonCode, reason, StringComparison.Ordinal)))
-                {
-                    continue;
-                }
-
-                rows.Add(row with { State = state, ReasonCode = reason, UpdatedAt = now, VerifiedAt = null });
-                if (row.State == UcGrantState.Provisioned && active.TryGetValue(row.ConsentId, out var consent))
-                {
-                    events.Add(new UcFeedbackEvent(row.ConsentId, consent.TableIdentifier, false, now));
-                }
-            }
-
-            foreach (var chunk in rows.Chunk(FeedbackChunk))
-            {
-                var ids = chunk.Select(r => r.ConsentId).ToHashSet();
-                await store.SaveFeedbackAsync(former, dataSource, _fencingToken, chunk, [], events.Where(ev => ids.Contains(ev.ConsentId)).ToList(), ct)
-                    .ConfigureAwait(false);
-            }
-        }
-    }
 
     private static bool IsTransient(string? reason) =>
         reason is not null && (reason == PlanningFailedReason || (reason.StartsWith("UC_", StringComparison.Ordinal) && UcErrorCodes.IsTransient(reason)));

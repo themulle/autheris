@@ -42,7 +42,7 @@ public sealed class SelfGrantServiceTests
     [Fact]
     public async Task Class_above_ceiling_refused()
     {
-        var policy = TenantAccessPolicy.FromDeploymentDefaults(H.Tenant, new AccessPolicyOptions { SelfGrantCeiling = ProtectionClass.Internal });
+        var policy = AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions { SelfGrantCeiling = ProtectionClass.Internal });
         var h = new H(ProtectionClass.Confidential, tenantPolicy: policy);
         var ex = await Should.ThrowAsync<ConsentDecisionException>(() => h.Service.SelfGrantAsync(H.Command(H.Actor("user:it"))));
         ex.ErrorCode.ShouldBe("SELF_GRANT_EXCEEDS_CEILING");
@@ -122,7 +122,7 @@ public sealed class SelfGrantServiceTests
     {
         var h = new H();
         await h.Service.SelfGrantAsync(H.Command(H.Actor("user:it")));
-        h.Notifications.Messages.ShouldContain(m => m.EventType == AuditEventTypes.SelfGrant && m.TenantId == H.Tenant.Value);
+        h.Notifications.Messages.ShouldContain(m => m.EventType == AuditEventTypes.SelfGrant);
         h.DataApplier.Applied.ShouldBe(1);
     }
 

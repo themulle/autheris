@@ -331,7 +331,6 @@ public sealed class DatasetFactsExtensionIntegrationTests : IClassFixture<Datase
         {
             TableId = meta.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(DavidSid),

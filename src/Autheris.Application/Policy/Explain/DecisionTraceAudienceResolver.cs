@@ -17,8 +17,8 @@ public interface IDecisionTraceAudienceResolver
 }
 
 /// <summary>
-/// Administrator: governance admin or security auditor. Privileged: owner, delegate or authorized approver of the table in the
-/// caller's tenant. Both only with a token that is not read-only and a caller without a restricted scope; everything else
+/// Administrator: governance admin or security auditor. Privileged: owner, delegate or authorized approver of the table.
+/// Both only with a token that is not read-only and a caller without a restricted scope; everything else
 /// (including any failure while checking ownership) is <see cref="DecisionTraceAudience.Self"/>.
 /// </summary>
 public sealed class DecisionTraceAudienceResolver(IContainerOwnership owners) : IDecisionTraceAudienceResolver
@@ -39,7 +39,7 @@ public sealed class DecisionTraceAudienceResolver(IContainerOwnership owners) : 
 
         try
         {
-            return await owners.IsAuthorizedApproverForTableInTenantAsync(table, caller.UserSid, caller.TenantId, ct).ConfigureAwait(false)
+            return await owners.IsAuthorizedApproverForTableAsync(table, caller.UserSid, ct).ConfigureAwait(false)
                 ? DecisionTraceAudience.Privileged
                 : DecisionTraceAudience.Self;
         }

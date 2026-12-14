@@ -35,7 +35,7 @@ using Xunit;
 /// <summary>
 /// WP-SIMPL-37 / OD-36 (SEC-X1-14): transport parity evidence for admitting Databricks into WebSQL, Trino, and MCP transports.
 /// Proves that the same caller, policies, and row limits yield the same rows and masks across all three transports,
-/// that tenant isolation holds even under a case-insensitive collation (CastBinary), that consent denials match,
+/// that consent denials match,
 /// and that write statements are rejected on Trino and MCP.
 /// </summary>
 [Trait("Category", "Spark")]
@@ -47,7 +47,6 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     private const string CatalogName = "spark_catalog";
     private const string SchemaName = "default";
     private static readonly TableIdentifier OrdersId = new(Source, SchemaName, "orders");
-    private static readonly TableIdentifier OrdersCiId = new(Source, SchemaName, "orders_ci");
     private static readonly TableIdentifier OrdersNoTrinoId = new(SourceNoTrino, SchemaName, "orders");
 
     private readonly SparkProxyFixture _spark;
@@ -101,7 +100,6 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
             builder.ConfigureTestServices(services =>
             {
-                services.AddSingleton<ITenantRegistry>(new PassThroughTenantRegistry());
                 services.AddSingleton<IKeyVaultSecretProvider>(new FakeSecretProvider(new Dictionary<string, string>
                 {
                     ["kv://dbx-pat"] = "test-token-parity-123"
@@ -125,54 +123,34 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
         {
             Table = new Table { Id = Guid.NewGuid(), DisplayName = "orders", TableName = "orders", SchemaName = SchemaName, SourceName = Source, SourceType = "Databricks", DataSourceType = DataSourceType.Sql, IsActive = true },
             Identifier = OrdersId,
-            Columns = [Col("id", "int"), Col("tenantid", "string"), Col("region", "string"), Col("status", "string"), Col("amount", "decimal"), Col("email", "string")],
+            Columns = [Col("id", "int"), Col("region", "string"), Col("status", "string"), Col("amount", "decimal"), Col("email", "string")],
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("email"),
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase) { ["email"] = new MaskingRule { RuleType = "REDACT" } }
         };
         await repo.UpsertTableMetadataAsync(ordersMeta);
 
-        // Consent for Acme on Orders (Readers group, EU region filter, email redacted, amount clear)
+        // Consent on Orders (Readers group, EU region filter, email redacted, amount clear)
         await repo.CreateConsentAsync(new Consent
         {
-            TableId = ordersMeta.Table.Id, TableIdentifier = OrdersId, TenantId = new TenantId("acme"), Effect = ConsentEffect.Allow,
+            TableId = ordersMeta.Table.Id, TableIdentifier = OrdersId, Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group, GranteeSid = new Sid(ReaderGroupSid), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             ColumnRules = [CRule("id"), CRule("region"), CRule("status"), CRule("amount"), CRule("email", ColumnAccessLevel.Mask)],
             RowFilters = [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueJson = "\"EU\"" }]
         });
 
-        // 2. Orders_ci table metadata (case-insensitive collation)
-        var ordersCiMeta = new TableMetadata
-        {
-            Table = new Table { Id = Guid.NewGuid(), DisplayName = "orders_ci", TableName = "orders_ci", SchemaName = SchemaName, SourceName = Source, SourceType = "Databricks", DataSourceType = DataSourceType.Sql, IsActive = true },
-            Identifier = OrdersCiId,
-            Columns = [Col("id", "int"), Col("tenantid", "string")]
-        };
-        await repo.UpsertTableMetadataAsync(ordersCiMeta);
-
-        // Consent for acme and ACME on orders_ci
-        foreach (var t in new[] { "acme", "ACME" })
-        {
-            await repo.CreateConsentAsync(new Consent
-            {
-                TableId = ordersCiMeta.Table.Id, TableIdentifier = OrdersCiId, TenantId = new TenantId(t), Effect = ConsentEffect.Allow,
-                GranteeType = GranteeType.Group, GranteeSid = new Sid(ReaderGroupSid), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-                ColumnRules = [CRule("id"), CRule("tenantid")]
-            });
-        }
-
-        // 3. Orders table metadata for dbx_notrino
+        // 2. Orders table metadata for dbx_notrino
         var ordersNoTrinoMeta = new TableMetadata
         {
             Table = new Table { Id = Guid.NewGuid(), DisplayName = "orders", TableName = "orders", SchemaName = SchemaName, SourceName = SourceNoTrino, SourceType = "Databricks", DataSourceType = DataSourceType.Sql, IsActive = true },
             Identifier = OrdersNoTrinoId,
-            Columns = [Col("id", "int"), Col("tenantid", "string"), Col("region", "string"), Col("status", "string"), Col("amount", "decimal"), Col("email", "string")],
+            Columns = [Col("id", "int"), Col("region", "string"), Col("status", "string"), Col("amount", "decimal"), Col("email", "string")],
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("email")
         };
         await repo.UpsertTableMetadataAsync(ordersNoTrinoMeta);
 
         await repo.CreateConsentAsync(new Consent
         {
-            TableId = ordersNoTrinoMeta.Table.Id, TableIdentifier = OrdersNoTrinoId, TenantId = new TenantId("acme"), Effect = ConsentEffect.Allow,
+            TableId = ordersNoTrinoMeta.Table.Id, TableIdentifier = OrdersNoTrinoId, Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group, GranteeSid = new Sid(ReaderGroupSid), ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             ColumnRules = [CRule("id")]
         });
@@ -313,16 +291,10 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
         if (tableParam == "orders")
         {
             rows.Add(["id", "int", ""]);
-            rows.Add(["tenantid", "string", "UTF8_BINARY"]);
             rows.Add(["region", "string", ""]);
             rows.Add(["status", "string", ""]);
             rows.Add(["amount", "decimal(18,2)", ""]);
             rows.Add(["email", "string", ""]);
-        }
-        else if (tableParam == "orders_ci")
-        {
-            rows.Add(["id", "int", ""]);
-            rows.Add(["tenantid", "string", "UTF8_LCASE"]);
         }
 
         var json = JsonSerializer.Serialize(new
@@ -369,21 +341,6 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
             secrets.TryGetValue(secretRef, out var s) ? Encoding.UTF8.GetBytes(s) : new byte[32];
     }
 
-    private sealed class PassThroughTenantRegistry : ITenantRegistry
-    {
-        public ValueTask<TenantRegistration> RegisterOrGetAsync(TenantId tenant, string? issuer, CancellationToken ct) =>
-            new(TenantRegistration.Registered);
-
-        public ValueTask<TenantRegistration?> TryGetAsync(TenantId tenant, CancellationToken ct) =>
-            new(TenantRegistration.Existing);
-
-        public ValueTask<TenantCollisionResolution> ResolveCollisionAsync(TenantId keep, string? expectedCurrent, CancellationToken ct) =>
-            new(new TenantCollisionResolution(TenantCollisionResolutionStatus.Resolved, null));
-
-        public ValueTask PreseedAsync(IEnumerable<string> configuredTenantIds, CancellationToken ct) =>
-            ValueTask.CompletedTask;
-    }
-
     public Task DisposeAsync() => Task.CompletedTask;
 
     public void Dispose()
@@ -393,19 +350,17 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
 
     private const string ReaderGroupSid = "S-1-5-21-7001-1001";
 
-    private HttpClient CreateTransportClient(string tenant = "acme", string role = "Reader")
+    private HttpClient CreateTransportClient(string role = "Reader")
     {
         var client = _factory!.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-User-Sid", $"S-1-5-21-PARITY-{tenant.ToUpperInvariant()}-{role.ToUpperInvariant()}");
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", $"S-1-5-21-PARITY-{role.ToUpperInvariant()}");
         client.DefaultRequestHeaders.Add("X-Test-Roles", role);
         if (role == "Reader")
         {
             client.DefaultRequestHeaders.Add("X-Test-Group-Sids", ReaderGroupSid);   // roles never grant access, a group does
         }
 
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
-        client.DefaultRequestHeaders.Add("X-Tenant-Id", tenant);
-        client.DefaultRequestHeaders.Add("X-Trino-User", $"user-{tenant}");
+        client.DefaultRequestHeaders.Add("X-Trino-User", $"user");
         return client;
     }
 
@@ -417,11 +372,11 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("mcp")]
     public async Task SameCaller_SameRowsMasksAndColumnDenials_OnAllTransports(string transport)
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         var (ids, emails) = await QueryOrdersAsync(client, transport);
 
-        // Caller 'acme' has EU filter: rows 1 and 6 are EU. Row 2 is US (filtered out). Rows 3, 4, 5 are other tenants.
-        ids.ShouldBe([1, 6], ignoreOrder: true, customMessage: $"transport '{transport}'");
+        // The caller has an EU filter: rows 1, 3, 5 and 6 are EU; rows 2 and 4 are US (filtered out).
+        ids.ShouldBe([1, 3, 5, 6], ignoreOrder: true, customMessage: $"transport '{transport}'");
 
         // Masks: 'email' column is masked with REDACT, raw value alice.smith / frank.green never appears
         foreach (var email in emails)
@@ -435,32 +390,10 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("websql")]
     [InlineData("trino")]
     [InlineData("mcp")]
-    public async Task Tenant_isolation_holds_under_case_insensitive_collation(string transport)
-    {
-        if (!_spark.CollationAvailable)
-        {
-            throw new SparkSkipException("Spark instance does not support collations (requires Spark 4).");
-        }
-
-        // Tenant 'acme' queries orders_ci: should get row 1 only, never row 2 (which belongs to 'ACME')
-        using var acmeClient = CreateTransportClient("acme", "Reader");
-        var acmeIds = await QueryOrdersCiAsync(acmeClient, transport);
-        acmeIds.ShouldBe([1], customMessage: $"acme on transport '{transport}'");
-
-        // Tenant 'ACME' queries orders_ci: should get row 2 only, never row 1 (which belongs to 'acme')
-        using var uppercaseClient = CreateTransportClient("ACME", "Reader");
-        var upperIds = await QueryOrdersCiAsync(uppercaseClient, transport);
-        upperIds.ShouldBe([2], customMessage: $"ACME on transport '{transport}'");
-    }
-
-    [SparkTheory]
-    [InlineData("websql")]
-    [InlineData("trino")]
-    [InlineData("mcp")]
     public async Task ConsentDenied_SameDenialShape_OnAllTransports(string transport)
     {
         // Caller with no consent (e.g. UnknownRole)
-        using var client = CreateTransportClient("acme", "UnknownRole");
+        using var client = CreateTransportClient("UnknownRole");
         var denied = await QueryOrdersDeniedAsync(client, transport);
         denied.ShouldBeTrue($"transport '{transport}' should deny access when consent is missing");
     }
@@ -471,7 +404,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("mcp")]
     public async Task RowLimit_AppliedPerTransportChannel(string transport)
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         var count = await QueryOrdersWithLimitAsync(client, transport, limit: 1);
         count.ShouldBeLessThanOrEqualTo(1, $"transport '{transport}' row limit");
     }
@@ -481,7 +414,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [InlineData("mcp")]
     public async Task Write_statement_rejected_on_Trino_and_Mcp(string transport)
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
         var writeRejected = await AttemptWriteAsync(client, transport);
         writeRejected.ShouldBeTrue($"write statement must be rejected on transport '{transport}'");
     }
@@ -489,7 +422,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
     [Fact]
     public async Task AllowedTransports_WithoutTrino_DeniesTrinoQuery_AndAllowsWebSql()
     {
-        using var client = CreateTransportClient("acme", "Reader");
+        using var client = CreateTransportClient("Reader");
 
         // WebSQL succeeds on dbx_notrino
         var webSqlResp = await client.PostAsJsonAsync("/api/v1/sql", new { sql = "SELECT id FROM dbx_notrino.default.orders", dataSource = "dbx_notrino" });
@@ -598,66 +531,6 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
         return (ids, emails);
     }
 
-    private static async Task<List<int>> QueryOrdersCiAsync(HttpClient client, string transport)
-    {
-        var ids = new List<int>();
-
-        switch (transport.ToLowerInvariant())
-        {
-            case "websql":
-            {
-                var resp = await client.PostAsJsonAsync("/api/v1/sql", new { sql = "SELECT id FROM dbx.default.orders_ci", dataSource = "dbx" });
-                resp.StatusCode.ShouldBe(HttpStatusCode.OK);
-                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                foreach (var row in doc.RootElement.GetProperty("rows").EnumerateArray())
-                {
-                    ids.Add(GetId(row, 0));
-                }
-                break;
-            }
-            case "trino":
-            {
-                var (status, body, root) = await ExecuteTrinoStatementAsync(client, "SELECT id FROM dbx.default.orders_ci");
-                status.ShouldBe(HttpStatusCode.OK, body);
-                if (root.TryGetProperty("columns", out var cols) && root.TryGetProperty("data", out var data))
-                {
-                    var columns = cols.EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList();
-                    int idIdx = columns.IndexOf("id");
-                    foreach (var row in data.EnumerateArray())
-                    {
-                        if (idIdx >= 0)
-                        {
-                            var idVal = row[idIdx];
-                            ids.Add(idVal.ValueKind == JsonValueKind.Number ? idVal.GetInt32() : int.Parse(idVal.GetString()!));
-                        }
-                    }
-                }
-                break;
-            }
-            case "mcp":
-            {
-                await using var mcp = await McpTestClient.ConnectAsync(client);
-                var (isError, payload) = await McpTestClient.CallJsonAsync(mcp, "query_sql", new { sql = "SELECT id FROM dbx.default.orders_ci" });
-                isError.ShouldBeFalse(payload.ToString());
-                var items = payload.TryGetProperty("data", out var d) ? d :
-                            payload.TryGetProperty("rows", out var r) ? r : default;
-                if (items.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var item in items.EnumerateArray())
-                    {
-                        if (item.ValueKind == JsonValueKind.Object)
-                        {
-                            ids.Add(GetId(item, 0));
-                        }
-                    }
-                }
-                break;
-            }
-        }
-
-        return ids;
-    }
-
     private static async Task<bool> QueryOrdersDeniedAsync(HttpClient client, string transport)
     {
         switch (transport.ToLowerInvariant())
@@ -727,7 +600,7 @@ public sealed partial class DatabricksTransportParityTests : IClassFixture<Spark
             case "trino":
             {
                 var (status, body, _) = await ExecuteTrinoStatementAsync(client,
-                    "INSERT INTO dbx.default.orders VALUES (99, 'acme', 'EU', 'open', 1.0, 'test@example.com')");
+                    "INSERT INTO dbx.default.orders (id, region, status, amount, email) VALUES (99, 'EU', 'open', 1.0, 'test@example.com')");
                 return status != HttpStatusCode.OK || body.Contains("NOT_SUPPORTED") || body.Contains("DML_NOT_ALLOWED") || body.Contains("error") || body.Contains("FAILED");
             }
             case "mcp":

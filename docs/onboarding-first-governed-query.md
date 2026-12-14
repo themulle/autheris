@@ -24,7 +24,7 @@ Gateway__DataSources__Connections__shop__ConnectionString=Host=db.example.intern
 Gateway__DataSources__Allowlist__0=shop
 ```
 
-A connection other than the default one must be enabled for governed SQL queries through `DataSources:Allowlist` (the REST data, WebSQL and SQL endpoints all run through the governed SQL pipeline). Without that entry every query answers HTTP 403 with `SQL_POLICY_DENIED`, even after approval. If `Gateway:WebSql:TenantDataSourceAllowlist` is set, it must list the source for the tenant as well.
+A connection other than the default one must be enabled for governed SQL queries through `DataSources:Allowlist` (the REST data, WebSQL and SQL endpoints all run through the governed SQL pipeline). Without that entry every query answers HTTP 403 with `SQL_POLICY_DENIED`, even after approval.
 
 Rules for the connection string:
 
@@ -54,7 +54,7 @@ A catalog push alone grants nothing. Access still requires an open domain, a con
 
 ## 4. Make the dataset requestable
 
-A new dataset lands in the tenant's unassigned domain, where it cannot be requested. Create an open governance domain and assign the dataset to it:
+A new dataset lands in the unassigned governance domain, where it cannot be requested. Create an open governance domain and assign the dataset to it:
 
 ```bash
 curl -X POST "$AUTHERIS/api/v1/governance/domains" \

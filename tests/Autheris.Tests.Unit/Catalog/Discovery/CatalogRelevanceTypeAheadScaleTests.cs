@@ -39,7 +39,6 @@ using Xunit.Abstractions;
 /// </summary>
 public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output)
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private const string UserSid = "S-1-5-21-1708-1001";
     private const string GroupSid = "S-1-5-21-1708-2001";
     private const int TableCount = 4040;
@@ -47,7 +46,6 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
     private const int FirstNumberedTable = 7;
 
     private static readonly TableIdentifier HiddenId = new("sql_erp", "dbo", "auftrag_hidden");
-    private static readonly TableIdentifier ForeignId = new("sql_erp", "dbo", "auftrag_foreign");
 
     [Fact]
     public async Task Relevance_search_for_a_word_in_2000_descriptions_projects_only_about_one_page_on_the_first_call()
@@ -56,7 +54,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         var sw = Stopwatch.StartNew();
         var result = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine($"first call: {sw.ElapsedMilliseconds} ms, projected objects: {harness.Pdp.ProjectedObjects}");
 
@@ -69,19 +67,19 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         var cold = await Harness.CreateAsync();
         sw.Restart();
         var coldResult = await cold.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine($"first call (warm code): {sw.ElapsedMilliseconds} ms, projected objects: {cold.Pdp.ProjectedObjects}");
         coldResult.Value!.Items.Select(static i => i.ObjectId).ShouldBe(result.Value.Items.Select(static i => i.ObjectId));
         sw.Restart();
-        await cold.Reader.ListObjectsAsync(Caller(), Tenant, new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
+        await cold.Reader.ListObjectsAsync(Caller(), new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine($"repeated call: {sw.ElapsedMilliseconds} ms");
 
         var short2 = await Harness.CreateAsync();
         sw.Restart();
         var two = await short2.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "au", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "au", Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine($"2-character q first call: {sw.ElapsedMilliseconds} ms, projected objects: {short2.Pdp.ProjectedObjects}");
         two.IsSuccess.ShouldBeTrue();
@@ -95,7 +93,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         var harness = await Harness.CreateAsync();
 
         var result = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
 
         result.IsSuccess.ShouldBeTrue();
         var names = result.Value!.Items.Select(static i => i.Name).ToList();
@@ -104,7 +102,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         // Counter-case: without a name match the description matches are returned.
         var descriptionOnly = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "position", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "position", Sort: "relevance", PageSize: 20));
         descriptionOnly.IsSuccess.ShouldBeTrue();
         descriptionOnly.Value!.Items.Count.ShouldBe(20);
         descriptionOnly.Value.TotalCount.ShouldBe(ExpectedVisibleMatchCount() - NamePrefixCount);
@@ -121,7 +119,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         do
         {
             var page = await harness.Reader.ListObjectsAsync(
-                Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 50, Cursor: cursor));
+                Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 50, Cursor: cursor));
             page.IsSuccess.ShouldBeTrue();
             firstTotal ??= page.Value!.TotalCount;
             page.Value!.TotalCount.ShouldBe(firstTotal.Value);
@@ -133,7 +131,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         firstTotal.ShouldBe(ExpectedVisibleMatchCount());
         all.Count.ShouldBe(firstTotal.Value);
         all.Select(static i => i.ObjectId).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(all.Count);
-        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString() || i.ObjectId == ForeignId.ToString());
+        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString());
 
         // Ranking: name prefixes, then every granted (unrestricted) match before every ungranted (restricted) one.
         var rest = all.Skip(NamePrefixCount).ToList();
@@ -149,11 +147,11 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         var harness = await Harness.CreateAsync();
         var clean = await Harness.CreateAsync(includeInvisible: false);
 
-        foreach (var invisible in new[] { HiddenId, ForeignId })
+        foreach (var invisible in new[] { HiddenId })
         {
             var query = new ExternalCatalogListQuery(Q: invisible.TableName, Sort: "relevance", PageSize: 20);
-            var result = await harness.Reader.ListObjectsAsync(Caller(), Tenant, query);
-            var baseline = await clean.Reader.ListObjectsAsync(Caller(), Tenant, query);
+            var result = await harness.Reader.ListObjectsAsync(Caller(), query);
+            var baseline = await clean.Reader.ListObjectsAsync(Caller(), query);
 
             result.IsSuccess.ShouldBeTrue();
             result.Value!.Items.ShouldNotContain(i => i.ObjectId == invisible.ToString());
@@ -164,9 +162,9 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         // Counter-case: the same caller owning the hidden table gets it, ranked first as an exact name match, and counted.
         var owned = await Harness.CreateAsync(ownsHidden: true);
         var ownerResult = await owned.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: HiddenId.TableName, Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: HiddenId.TableName, Sort: "relevance", PageSize: 20));
         var ownerBaseline = await clean.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: HiddenId.TableName, Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: HiddenId.TableName, Sort: "relevance", PageSize: 20));
         ownerResult.IsSuccess.ShouldBeTrue();
         ownerResult.Value!.Items[0].ObjectId.ShouldBe(HiddenId.ToString());
         ownerResult.Value.TotalCount.ShouldBe(ownerBaseline.Value!.TotalCount + 1);
@@ -178,15 +176,15 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
     {
         var withInvisible = await Harness.CreateAsync();
         var page1 = await withInvisible.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
         var page2 = await withInvisible.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20, Cursor: page1.Value!.NextCursor));
+            Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20, Cursor: page1.Value!.NextCursor));
 
         var withoutInvisible = await Harness.CreateAsync(includeInvisible: false);
         var cleanPage1 = await withoutInvisible.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
         var cleanPage2 = await withoutInvisible.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20, Cursor: cleanPage1.Value!.NextCursor));
+            Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20, Cursor: cleanPage1.Value!.NextCursor));
 
         page1.Value.TotalCount.ShouldBe(cleanPage1.Value.TotalCount);
         page1.Value.Items.Select(static i => i.ObjectId).ShouldBe(cleanPage1.Value.Items.Select(static i => i.ObjectId));
@@ -201,7 +199,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         harness.Pdp.Fail = true;
 
         var result = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "auftrag", Sort: "relevance", PageSize: 20));
 
         result.IsSuccess.ShouldBeTrue();
         result.Value!.Items.ShouldBeEmpty();
@@ -215,7 +213,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         var sw = Stopwatch.StartNew();
         var result = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: ColumnWord, Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: ColumnWord, Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine(
             $"column-text q: {sw.ElapsedMilliseconds} ms, column-text matches: {ColumnTextMatchCount()}, " +
@@ -234,7 +232,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         var sw = Stopwatch.StartNew();
         var result = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine(
             $"few grants: {sw.ElapsedMilliseconds} ms, projected objects: {harness.Pdp.ProjectedObjects}, " +
@@ -253,7 +251,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         var sw = Stopwatch.StartNew();
         var result = await harness.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: "Auftrag", Sort: "relevance", PageSize: 20));
         sw.Stop();
         output.WriteLine(
             $"fallback: {sw.ElapsedMilliseconds} ms, projected objects: {harness.Pdp.ProjectedObjects}, " +
@@ -288,7 +286,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         // Counter-case: a caller granted every table and column sees every column-text match.
         var everything = await Harness.CreateAsync(isGranted: static _ => true);
         var allGranted = await everything.Reader.ListObjectsAsync(
-            Caller(), Tenant, new ExternalCatalogListQuery(Q: ColumnWord, Sort: "relevance", PageSize: 20));
+            Caller(), new ExternalCatalogListQuery(Q: ColumnWord, Sort: "relevance", PageSize: 20));
         allGranted.Value!.TotalCount.ShouldBe(ExpectedVisibleColumnTextMatchCount(static _ => true));
     }
 
@@ -303,7 +301,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
         all.Count.ShouldBe(ExpectedVisibleMatchCount());
         all.Select(static i => i.ObjectId).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(all.Count);
-        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString() || i.ObjectId == ForeignId.ToString());
+        all.ShouldNotContain(i => i.ObjectId == HiddenId.ToString());
 
         // Name prefixes first, then every granted match before every ungranted one; the ungranted ones share one visible score, so
         // they follow in key order.
@@ -330,7 +328,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
             var viaFallback = await ReadAllPagesAsync(fallback, q, pageSize: 50, expectedTotal: expected);
             var viaIndex = await ReadAllPagesAsync(indexed, q, pageSize: 50, expectedTotal: expected);
 
-            viaFallback.ShouldNotContain(i => i.ObjectId == HiddenId.ToString() || i.ObjectId == ForeignId.ToString());
+            viaFallback.ShouldNotContain(i => i.ObjectId == HiddenId.ToString());
             viaFallback.Select(static i => i.ObjectId).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(expected);
             viaFallback.Select(static i => i.ObjectId).Order(StringComparer.Ordinal)
                 .ShouldBe(viaIndex.Select(static i => i.ObjectId).Order(StringComparer.Ordinal), $"same visible set for q={q}");
@@ -349,7 +347,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
             foreach (var q in new[] { ColumnWord, "auftrag" })
             {
                 var result = await harness.Reader.ListObjectsAsync(
-                    Caller(), Tenant, new ExternalCatalogListQuery(Q: q, Sort: "relevance", PageSize: 20));
+                    Caller(), new ExternalCatalogListQuery(Q: q, Sort: "relevance", PageSize: 20));
 
                 result.IsSuccess.ShouldBeTrue();
                 result.Value!.Items.ShouldBeEmpty();
@@ -417,7 +415,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         do
         {
             var page = await harness.Reader.ListObjectsAsync(
-                Caller(), Tenant, new ExternalCatalogListQuery(Q: q, Sort: "relevance", PageSize: pageSize, Cursor: cursor));
+                Caller(), new ExternalCatalogListQuery(Q: q, Sort: "relevance", PageSize: pageSize, Cursor: cursor));
             page.IsSuccess.ShouldBeTrue();
             page.Value!.TotalCount.ShouldBe(expectedTotal, "every page reports the same exact count");
             all.AddRange(page.Value.Items);
@@ -430,7 +428,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
     private static ClaimsPrincipal Caller()
     {
-        var principal = DiscoveryTestBuilder.User(UserSid, Tenant.Value, scopes: "Autheris.Catalog.Read");
+        var principal = DiscoveryTestBuilder.User(UserSid, scopes: "Autheris.Catalog.Read");
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(ClaimTypes.GroupSid, GroupSid, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
         return principal;
     }
@@ -461,7 +459,6 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 string name;
                 string description;
                 var hidden = false;
-                var ownerTenant = Tenant.Value;
                 if (i < NamePrefixCount)
                 {
                     name = $"auftrag_kopf_{i}";
@@ -476,10 +473,8 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 }
                 else if (i == NamePrefixCount + 1)
                 {
-                    if (!includeInvisible) continue;
-                    name = ForeignId.TableName;
-                    description = "Auftrag foreign";
-                    ownerTenant = "tenant-b";
+                    // Unused slot: the numbered tables start at FirstNumberedTable.
+                    continue;
                 }
                 else
                 {
@@ -491,7 +486,6 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 tables.Add(new TableMetadata
                 {
                     Identifier = id,
-                    OwnerTenantId = ownerTenant,
                     Table = new Table
                     {
                         Id = Guid.NewGuid(),
@@ -515,7 +509,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
                 });
 
                 // A caller with many group grants: by default two of three tables are granted, the rest are discoverable without access.
-                if (ownerTenant == Tenant.Value && isGranted(i))
+                if (isGranted(i))
                 {
                     granted.Add(id);
                     consents.Active.Add(AllowConsent(id, now));
@@ -529,7 +523,7 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
 
             var repo = new CatalogSearchScale4500Tests.FakeTableRepo(tables);
             var pdp = new CountingPdp(granted, refDenied);
-            var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+            var gatewayOptions = Options.Create(new GatewayOptions { });
             var discoveryOptions = Options.Create(new CatalogDiscoveryOptions());
             var searchEngine = new CatalogSearchEngine(
                 new CatalogSearchScale4500Tests.NoopEmbeddingGenerator(),
@@ -592,7 +586,6 @@ public sealed class CatalogRelevanceTypeAheadScaleTests(ITestOutputHelper output
         {
             Id = Guid.NewGuid(),
             GranteeSid = new Sid(GroupSid),
-            TenantId = Tenant,
             TableIdentifier = id,
             GrantKind = PermissionGrantKind.Data,
             Effect = ConsentEffect.Allow,

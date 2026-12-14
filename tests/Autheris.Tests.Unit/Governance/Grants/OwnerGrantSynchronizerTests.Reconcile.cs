@@ -17,14 +17,12 @@ namespace Autheris.Tests.Unit.Governance.Grants;
 /// <summary>Table-scoped, revoke-only owner grant reconcile (stale grants of earlier owners).</summary>
 public sealed partial class OwnerGrantSynchronizerTests
 {
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid GroupC = new("S-1-5-21-1001-2002-3003-514");
-    private static readonly TableIdentifier SalesView = ProductSource.ObjectOf(TenantA, "sales", "customer_view");
+    private static readonly TableIdentifier SalesView = ProductSource.ObjectOf("sales", "customer_view");
 
     private static Consent OwnerConsent(
         Sid? grantee,
         TableIdentifier? table = null,
-        TenantId? tenant = null,
         ConsentEffect effect = ConsentEffect.Allow,
         ConsentGrantSource source = ConsentGrantSource.Owner,
         PermissionGrantKind kind = PermissionGrantKind.Data,
@@ -36,7 +34,6 @@ public sealed partial class OwnerGrantSynchronizerTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = table ?? SalesView,
-            TenantId = tenant ?? TenantA,
             Effect = effect,
             GranteeType = granteeType,
             GranteeSid = grantee,
@@ -72,7 +69,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var stale = OwnerConsent(GroupC);
             consents.Seed(stale);
 
-            var revoked = await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason);
+            var revoked = await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason);
 
             revoked.ShouldBe(1);
             var after = consents.All.Single();
@@ -89,7 +86,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var current = OwnerConsent(GroupA);
             consents.Seed(current);
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
 
             IsActive(consents, current).ShouldBeTrue();
         }
@@ -101,7 +98,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var (sync, consents) = BuildSyncHarness();
             consents.Seed(OwnerConsent(GroupA, revoked: true));
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
 
             consents.Active.ShouldBeEmpty();
             consents.CreateCalls.ShouldBe(0);
@@ -114,8 +111,8 @@ public sealed partial class OwnerGrantSynchronizerTests
             var (sync, consents) = BuildSyncHarness();
             consents.Seed(OwnerConsent(GroupC));
 
-            await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason);
-            await sync.ReconcileProductOwnerGrantsAsync(TenantA, ProductFor(GroupA, DataProductStatus.Active), GovAdminSid);
+            await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason);
+            await sync.ReconcileProductOwnerGrantsAsync(ProductFor(GroupA, DataProductStatus.Active), GovAdminSid);
 
             consents.CreateCalls.ShouldBe(0);
             consents.All.Count.ShouldBe(1);
@@ -129,7 +126,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             consents.Seed(OwnerConsent(GroupA));
             consents.Seed(OwnerConsent(GroupC));
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, null, GovAdminSid, "OWNERSHIP_REMOVED")).ShouldBe(2);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, null, GovAdminSid, "OWNERSHIP_REMOVED")).ShouldBe(2);
 
             consents.Active.ShouldBeEmpty();
         }
@@ -142,7 +139,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var current = OwnerConsent(new Sid(GroupA.Value.ToLowerInvariant()));
             consents.Seed(current);
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, new Sid(GroupA.Value.ToUpperInvariant()), GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, new Sid(GroupA.Value.ToUpperInvariant()), GovAdminSid, Reason)).ShouldBe(0);
 
             IsActive(consents, current).ShouldBeTrue();
         }
@@ -167,25 +164,22 @@ public sealed partial class OwnerGrantSynchronizerTests
                 consents.Seed(c);
             }
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
 
             untouched.ShouldAllBe(c => IsActive(consents, c));
         }
 
         [Fact]
         [Trait("Category", "Security")]
-        public async Task Reconcile_OtherTableAndOtherTenantGrants_AreNeverRevoked()
+        public async Task Reconcile_OtherTableGrants_AreNeverRevoked()
         {
             var (sync, consents) = BuildSyncHarness();
-            var otherTable = OwnerConsent(GroupC, table: ProductSource.ObjectOf(TenantA, "sales", "other_view"));
-            var otherTenant = OwnerConsent(GroupC, tenant: TenantB);
+            var otherTable = OwnerConsent(GroupC, table: ProductSource.ObjectOf("sales", "other_view"));
             consents.Seed(otherTable);
-            consents.Seed(otherTenant);
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
 
             IsActive(consents, otherTable).ShouldBeTrue();
-            IsActive(consents, otherTenant).ShouldBeTrue();
         }
 
         [Fact]
@@ -197,7 +191,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             consents.FailNextPages = 1;
 
             await Should.ThrowAsync<InvalidOperationException>(() =>
-                sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason));
+                sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason));
 
             consents.Active.Count.ShouldBe(1);
         }
@@ -211,7 +205,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             consents.FailNextRevokes = 1;
 
             await Should.ThrowAsync<InvalidOperationException>(() =>
-                sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason));
+                sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason));
         }
 
         [Fact]
@@ -222,7 +216,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             consents.ForceNextAfterId = Guid.NewGuid();
 
             await Should.ThrowAsync<InvalidOperationException>(() =>
-                sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason));
+                sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason));
 
             consents.PageCalls.ShouldBe(OwnerGrantSynchronizer.MaxReconcilePages);
         }
@@ -241,7 +235,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             var keep = OwnerConsent(GroupA);
             consents.Seed(keep);
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(stale);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(stale);
 
             consents.PageCalls.ShouldBe(2);
             consents.Active.Single().Id.ShouldBe(keep.Id);
@@ -254,8 +248,8 @@ public sealed partial class OwnerGrantSynchronizerTests
             var (sync, consents) = BuildSyncHarness();
             consents.Seed(OwnerConsent(GroupC));
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(1);
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(1);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
         }
 
         [Fact]
@@ -266,7 +260,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             consents.RevokeReturnsFalse = true;
             consents.Seed(OwnerConsent(GroupC));
 
-            (await sync.RevokeStaleOwnerGrantsAsync(TenantA, SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
+            (await sync.RevokeStaleOwnerGrantsAsync(SalesView, GroupA, GovAdminSid, Reason)).ShouldBe(0);
         }
 
         [Fact]
@@ -296,7 +290,7 @@ public sealed partial class OwnerGrantSynchronizerTests
     [Trait("Category", "Security")]
     public sealed class DataProductOwnerGrantReconcileSecurityTests
     {
-        private static readonly ProductCaller Nobody = new(OtherUserSid, TenantA, IsDataProductAdmin: false);
+        private static readonly ProductCaller Nobody = new(OtherUserSid, IsDataProductAdmin: false);
 
         private static async Task<(DataProductService Svc, FakeOwnerConsentRepository Consents, RecordingGovernanceWriteInvalidator Invalidator, Consent Stale)>
             RetiredProductWithStaleGrantAsync(IAuditWriter? audit = null, ILogger<DataProductService>? logger = null, ProductCaller? creator = null)
@@ -348,7 +342,7 @@ public sealed partial class OwnerGrantSynchronizerTests
         [Trait("Category", "Security")]
         public async Task Retire_AlreadyRetired_ManagedByGitNonSyncCaller_ConflictWithoutSideEffect()
         {
-            var sync = new ProductCaller(GovAdminSid, TenantA, IsDataProductAdmin: true, ViaSyncPath: true);
+            var sync = new ProductCaller(GovAdminSid, IsDataProductAdmin: true, ViaSyncPath: true);
             var invalidator = new RecordingGovernanceWriteInvalidator();
             var (svc, _, _, consents, _) = BuildProductHarness(invalidator);
             await svc.PutAsync(new ProductPutRequest(

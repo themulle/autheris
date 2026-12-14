@@ -26,7 +26,7 @@ public sealed class QueryAnalysisUnconsentedTableTests
     private static Task<QueryAnalysisResult> AnalyzeAsync(string sql)
     {
         var service = new QueryAnalysisService(Wp0.Tables(Orders()), Wp0.Consents());
-        return service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Wp0.User("S-NOBODY", "tenant-a"));
+        return service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql(sql, name: "q")], Wp0.User("S-NOBODY"));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class QueryAnalysisUnconsentedTableTests
         var hidden = Orders();
         hidden = hidden with { Table = hidden.Table with { DiscoveryHidden = true } };
         var service = new QueryAnalysisService(Wp0.Tables(hidden), Wp0.Consents());
-        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT * FROM sales.dbo.orders", name: "q")], Wp0.User("S-NOBODY", "tenant-a"));
+        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT * FROM sales.dbo.orders", name: "q")], Wp0.User("S-NOBODY"));
 
         result.ValidationReport.Diagnostics.ShouldContain(d => d.Code == QueryDiagnosticCodes.UnknownTable);
         result.ValidationReport.OutputColumns.ShouldBeEmpty();
@@ -75,9 +75,9 @@ public sealed class QueryAnalysisUnconsentedTableTests
     {
         var service = new QueryAnalysisService(
             Wp0.Tables(Orders()),
-            Wp0.Consents(Wp0.Allow(new TableIdentifier("sales", "dbo", "orders"), "S-OK", Wp0.TenantA)));
+            Wp0.Consents(Wp0.Allow(new TableIdentifier("sales", "dbo", "orders"), "S-OK")));
 
-        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT * FROM sales.dbo.orders", name: "q")], Wp0.User("S-OK", "tenant-a"));
+        var result = await service.AnalyzeQueriesAsync([QueryAnalysisItem.FromSql("SELECT * FROM sales.dbo.orders", name: "q")], Wp0.User("S-OK"));
 
         result.ValidationReport.OutputColumns.Select(c => c.Column).ShouldBe(["id", "salary"], ignoreOrder: true);
     }
@@ -88,7 +88,7 @@ public sealed class QueryAnalysisUnconsentedTableTests
     public async Task BundledRequest_ColumnItem_ForUnconsentedTable_DoesNotValidatePerColumn()
     {
         var service = new BundledConsentRequestService(Wp0.Tables(Orders()), Wp0.Consents(), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
-        var requester = Wp0.User("S-NOBODY", "tenant-a");
+        var requester = Wp0.User("S-NOBODY");
 
         var real = await service.SubmitBundledRequestAsync(requester,
             new BundledConsentRequest([new RequestableConsentItem("sales.dbo.orders", "salary", "READ_CLEARTEXT", "Legitimate analytics")], "Analytical business reporting"));

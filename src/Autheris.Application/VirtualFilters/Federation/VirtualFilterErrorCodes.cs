@@ -19,7 +19,7 @@ public static class VirtualFilterErrorCodes
     /// <summary>A key column has a catalog type that cannot be compared safely, or the key set has other key types.</summary>
     public const string KeyTypeMismatch = "VF_KEY_TYPE_MISMATCH";
 
-    /// <summary>The filter cannot be evaluated in its key source (sql definition, validity window, non-SQL or untenanted table).</summary>
+    /// <summary>The filter cannot be evaluated in its key source (sql definition, validity window, non-SQL table).</summary>
     public const string KeySourceUnsupported = "VF_KEY_SOURCE_UNSUPPORTED";
 
     /// <summary>The authorized key set exceeds <c>MaxAuthorizedKeys</c> (never truncated).</summary>

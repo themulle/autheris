@@ -578,7 +578,7 @@ public sealed partial class SemanticMcpCompiler(
     /// <summary>
     /// The columns of each table whose catalog text (description, long description, meta) must not reach the caller: the same rule the
     /// discovery path applies (a column that is not clear for the caller and whose text is hidden, or masked for a restricted scope when
-    /// the tenant option is on). Fails closed: when the decision cannot be made every column of the table is treated as hidden.
+    /// the option is on). Fails closed: when the decision cannot be made every column of the table is treated as hidden.
     /// </summary>
     private async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> HiddenTextColumnsAsync(
         IReadOnlyList<TableMetadata> tables,
@@ -606,7 +606,7 @@ public sealed partial class SemanticMcpCompiler(
                 }
 
                 var decisions = await decisionPoint.DecideManyAsync(
-                    Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, McpCatalogVisibility.TryTenantId(principal)),
+                    Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal),
                     tables,
                     Autheris.Application.Policy.Pdp.AccessOperation.Discover,
                     Autheris.Application.Policy.Pdp.AccessTransport.Mcp,

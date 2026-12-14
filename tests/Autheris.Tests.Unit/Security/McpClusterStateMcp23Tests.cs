@@ -46,7 +46,7 @@ public sealed class McpClusterStateMcp23Tests
 
         var work = Task.Run(() =>
         {
-            var session = store.CreateSession("sp", "tenant-a", "S-1-5-21-U");
+            var session = store.CreateSession("sp", "S-1-5-21-U");
             store.GetSession(session.SessionId).ShouldNotBeNull();
             store.RefreshPrincipalContext(session.SessionId, ["Reader"], []).ShouldNotBeNull();
             store.RemoveSession(session.SessionId).ShouldBeTrue();
@@ -63,7 +63,7 @@ public sealed class McpClusterStateMcp23Tests
         var state = Substitute.For<IDistributedClusterStateProvider>();
         state.SubscribeAsync(Arg.Any<string>(), Arg.Any<Func<McpSsePayload, ValueTask>>(), Arg.Any<CancellationToken>()).Returns(subscription);
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance, state);
-        var session = store.CreateSession("sp", "tenant-a", "S-1-5-21-U");
+        var session = store.CreateSession("sp", "S-1-5-21-U");
 
         store.RegisterSseSender(session.SessionId, (_, _) => Task.CompletedTask);
         store.SseSubscriptionCount.ShouldBe(1);
@@ -78,7 +78,7 @@ public sealed class McpClusterStateMcp23Tests
     [Fact]
     public async Task SessionOfAnotherNode_IsFoundAsynchronously()
     {
-        var remote = new McpSessionContext("remote-1", "sp", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-U");
+        var remote = new McpSessionContext("remote-1", "sp", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-5-21-U");
         var state = Substitute.For<IDistributedClusterStateProvider>();
         state.GetAsync<McpSessionContext>("mcp:session:remote-1", Arg.Any<CancellationToken>()).Returns(new ValueTask<McpSessionContext?>(remote));
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance, state);
@@ -96,15 +96,15 @@ public sealed class McpClusterStateMcp23Tests
         var service = new HitLStepUpApprovalService(
             Options.Create(new GatewayOptions()), NullLogger<HitLStepUpApprovalService>.Instance, clusterState: state);
 
-        var request = service.RequestStepUpApprovalAsync("tool", "tenant-a", "requester", new TableIdentifier("d", "s", "t"));
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets("tenant-a").Count > 0, WaitHelper.HangGuard, "the approval ticket was never registered");
-        var ticket = service.GetPendingTickets("tenant-a").ShouldHaveSingleItem();
+        var request = service.RequestStepUpApprovalAsync("tool", "requester", new TableIdentifier("d", "s", "t"));
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, WaitHelper.HangGuard, "the approval ticket was never registered");
+        var ticket = service.GetPendingTickets().ShouldHaveSingleItem();
 
-        var result = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"], "tenant-a")).WaitAsync(Fast);
+        var result = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"])).WaitAsync(Fast);
 
         result.IsApproved.ShouldBeFalse();
         result.Message.ShouldNotBeNull().ShouldContain("another cluster node");
-        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"], "tenant-a", IsCrossTenantAdmin: true)).WaitAsync(Fast);
+        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward", ["steward"])).WaitAsync(Fast);
         _ = request;
     }
 }

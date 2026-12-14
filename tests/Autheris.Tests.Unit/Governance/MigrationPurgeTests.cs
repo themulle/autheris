@@ -34,7 +34,7 @@ public sealed class MigrationPurgeTests
         ];
         IReadOnlyList<GrantRecordHeadArchiveEntry> archivedHeads =
         [
-            new(MigrationPurgeStore.PermissionRequestsPurgeStep, "tenant-a", 7, new string('a', 64), now.AddMinutes(-5))
+            new(MigrationPurgeStore.PermissionRequestsPurgeStep, 7, new string('a', 64), now.AddMinutes(-5))
         ];
 
         var markedAudited = false;
@@ -50,7 +50,6 @@ public sealed class MigrationPurgeTests
 
         var entry = audit.Entries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.MigrationGrantsPurged);
-        entry.TenantId.ShouldBe(TenantId.Platform);
         using var doc = JsonDocument.Parse(entry.DetailsJson);
         doc.RootElement.GetProperty("Step").GetString().ShouldBe(MigrationPurgeStore.PermissionRequestsPurgeStep);
         doc.RootElement.GetProperty("ArchivedHeadsCount").GetInt32().ShouldBe(1);

@@ -38,8 +38,7 @@ internal static class DiscoveryProcedureResolver
 
     public static List<EligibleDiscoveryProcedure> FilterEligible(
         IReadOnlyList<RegisteredProcedure> visibleProcedures,
-        IReadOnlyList<TableMetadata> visibleTables,
-        TenantId? tenant = null)
+        IReadOnlyList<TableMetadata> visibleTables)
     {
         if (visibleProcedures.Count == 0 || visibleTables.Count == 0)
         {
@@ -47,13 +46,12 @@ internal static class DiscoveryProcedureResolver
         }
 
         var nonHiddenById = IndexNonHidden(visibleTables);
-        return FilterEligible(visibleProcedures, nonHiddenById, tenant);
+        return FilterEligible(visibleProcedures, nonHiddenById);
     }
 
     internal static List<EligibleDiscoveryProcedure> FilterEligible(
         IReadOnlyList<RegisteredProcedure> visibleProcedures,
-        IReadOnlyDictionary<TableIdentifier, TableMetadata> nonHiddenById,
-        TenantId? tenant = null)
+        IReadOnlyDictionary<TableIdentifier, TableMetadata> nonHiddenById)
     {
         if (visibleProcedures.Count == 0 || nonHiddenById.Count == 0)
         {
@@ -72,7 +70,7 @@ internal static class DiscoveryProcedureResolver
             // a product procedure is decided on its product object, never on the tables its SQL touches
             var isProductProc = !string.IsNullOrWhiteSpace(proc.Definition.ProductSchema);
             var governedIds = isProductProc
-                ? ProductObjects(proc.Definition, tenant)
+                ? ProductObjects(proc.Definition)
                 : proc.GovernedTables();
             if (governedIds is null || governedIds.Count == 0)
             {
@@ -109,10 +107,8 @@ internal static class DiscoveryProcedureResolver
         return eligible;
     }
 
-    private static IReadOnlyList<TableIdentifier>? ProductObjects(ProcedureDefinition definition, TenantId? tenant) =>
-        tenant is { Value: { Length: > 0 } } t
-            ? [Autheris.Application.Products.ProductSource.ObjectOf(t, definition.ProductSchema!.Trim().ToLowerInvariant(), definition.Name.ToLowerInvariant())]
-            : null;
+    private static IReadOnlyList<TableIdentifier>? ProductObjects(ProcedureDefinition definition) =>
+        [Autheris.Application.Products.ProductSource.ObjectOf(definition.ProductSchema!.Trim().ToLowerInvariant(), definition.Name.ToLowerInvariant())];
 
     public static bool MatchesQuery(
         RegisteredProcedure proc,
@@ -225,7 +221,7 @@ internal static class DiscoveryProcedureResolver
         var ownersTask = ownershipRepository is null
             ? Task.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>>(
                 new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>())
-            : ownershipRepository.GetDataOwnersForTablesInTenantAsync(distinctIds.ToList(), subject.TenantId, ct);
+            : ownershipRepository.GetDataOwnersForTablesAsync(distinctIds.ToList(), ct);
 
         await Task.WhenAll(decisionsTask, ownersTask).ConfigureAwait(false);
 

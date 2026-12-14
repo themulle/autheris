@@ -39,7 +39,6 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = Autheris.Tests.Common.TestTenants.Default.Value,
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("WalkingSkeletonIntegrationTests"),
@@ -141,7 +140,6 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
             var consent = new Consent
             {
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 TableId = meta.Table.Id,
                 TableIdentifier = meta.Identifier,
                 Effect = ConsentEffect.Allow,
@@ -193,7 +191,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
 
         // #1009: an unassigned table is OnRequest and cannot be requested without a catalog grant; the lifecycle uses a table of an Open domain.
         await OpenDomainSeeder.AssignToOpenDomainAsync(
-            _factory.Services, Autheris.Tests.Common.TestTenants.Default, new TableIdentifier("sales", "dbo", "sales_table_1"));
+            _factory.Services, new TableIdentifier("sales", "dbo", "sales_table_1"));
 
         var client = CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", requesterSid.Value);
@@ -289,7 +287,7 @@ public class WalkingSkeletonIntegrationTests : IClassFixture<WalkingSkeletonInte
         var raw = await response.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(raw);
         doc.RootElement.GetProperty("code").GetString().ShouldBe("ACCESS_DENIED");
-        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(Autheris.Api.Security.GatewayPolicies.ClusterAdmin);
+        doc.RootElement.GetProperty("requiredPolicy").GetString().ShouldBe(Autheris.Api.Security.GatewayPolicies.ItAdmin);
         doc.RootElement.TryGetProperty("roles", out _).ShouldBeFalse();
         doc.RootElement.TryGetProperty("tenant", out _).ShouldBeFalse();
         doc.RootElement.TryGetProperty("user", out _).ShouldBeFalse();

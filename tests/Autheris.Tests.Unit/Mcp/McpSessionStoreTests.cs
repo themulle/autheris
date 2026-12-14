@@ -19,7 +19,7 @@ public sealed class McpSessionStoreTests
     public void Touch_WhenSessionRemovedConcurrently_DoesNotResurrectSession()
     {
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance);
-        var session = store.CreateSession("sp-agent", "tenant-alpha", "S-1-5-21-1001");
+        var session = store.CreateSession("sp-agent", "S-1-5-21-1001");
 
         var touched = store.Touch(session.SessionId, () => store.RemoveSession(session.SessionId));
 
@@ -36,7 +36,7 @@ public sealed class McpSessionStoreTests
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance, clusterState);
 
         var createCompleted = clusterState.ExpectNextSetCompleted();
-        var session = store.CreateSession("sp-agent", "tenant-alpha", "S-1-5-21-1001");
+        var session = store.CreateSession("sp-agent", "S-1-5-21-1001");
         await createCompleted.Task.WaitAsync(WaitHelper.HangGuard);
 
         var touchSetEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -70,7 +70,7 @@ public sealed class McpSessionStoreTests
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance, clusterState);
 
         var createCompleted = clusterState.ExpectNextSetCompleted();
-        var session = store.CreateSession("sp-agent", "tenant-alpha", "S-1-5-21-1001");
+        var session = store.CreateSession("sp-agent", "S-1-5-21-1001");
         await createCompleted.Task.WaitAsync(WaitHelper.HangGuard);
 
         var removeCompleted = clusterState.ExpectNextRemoveCompleted();

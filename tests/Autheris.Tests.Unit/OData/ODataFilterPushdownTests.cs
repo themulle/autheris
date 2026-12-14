@@ -63,7 +63,7 @@ public sealed class ODataFilterPushdownTests
         var metadataRepo = Substitute.For<ITableMetadataRepository>();
         metadataRepo.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(OrderMetadata(type));
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(TableAccessDecision.Allowed(Orders, Access, hasUnconstrainedColumnAllow: true));
         var service = new GatewayExecutionService(
             metadataRepo,

@@ -106,40 +106,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         ArgumentNullException.ThrowIfNull(cdcEvent);
         ArgumentNullException.ThrowIfNull(subscriber);
 
-        // 1. Tenant Isolation Check (INF-08: tenant taken strictly from realm-bound GetTenantId())
-        TenantId tenantId;
-        try
-        {
-            tenantId = subscriber.GetTenantId();
-        }
-        catch
-        {
-            return StreamSecurityDecision.Denied("Tenant mismatch");
-        }
-
-        var rawTenantClaim = subscriber.Claims.FirstOrDefault(c =>
-            string.Equals(c.Type, "tenant_id", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(c.Type, "tenant", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(c.Type, "tid", StringComparison.OrdinalIgnoreCase))?.Value;
-
-        if (rawTenantClaim != null && !string.Equals(rawTenantClaim, tenantId.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            _logger.LogDebug(
-                "Streaming event '{EventId}' dropped due to conflicting raw tenant claim (Raw: {RawTenant}, Bound: {BoundTenant})",
-                cdcEvent.EventId, rawTenantClaim, tenantId.Value);
-            return StreamSecurityDecision.Denied("Tenant mismatch");
-        }
-
-        if (string.IsNullOrWhiteSpace(cdcEvent.TenantId) ||
-            !string.Equals(cdcEvent.TenantId, tenantId.Value, StringComparison.OrdinalIgnoreCase))
-        {
-            _logger.LogDebug(
-                "Streaming event '{EventId}' dropped due to tenant mismatch (Event: {EventTenant}, Subscriber: {SubTenant})",
-                cdcEvent.EventId, cdcEvent.TenantId, tenantId.Value);
-            return StreamSecurityDecision.Denied("Tenant mismatch");
-        }
-
-        // 2. Extract Raw Payload based on Operation
+        // 1. Extract Raw Payload based on Operation
         var rawPayload = cdcEvent.Operation == CdcOperation.Delete
             ? (cdcEvent.Before ?? cdcEvent.After)
             : (cdcEvent.After ?? cdcEvent.Before);
@@ -149,7 +116,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return StreamSecurityDecision.Denied("Empty event payload");
         }
 
-        // 3. User Identity Extraction (no anonymous fallback: a subscriber without a SID gets nothing)
+        // 2. User Identity Extraction (no anonymous fallback: a subscriber without a SID gets nothing)
         var userSidNullable = subscriber.GetUserSid();
         if (userSidNullable == null)
         {
@@ -170,7 +137,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             return StreamSecurityDecision.Denied("Token expired");
         }
 
-        // 4. Catalog metadata is mandatory (dialect, column list, masking rules) -> fail-closed
+        // 3. Catalog metadata is mandatory (dialect, column list, masking rules) -> fail-closed
         TableMetadata? metadata;
         TableAccessDecision decision;
         try
@@ -193,8 +160,8 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 return StreamSecurityDecision.TransportDenied();
             }
 
-            // 5. Consent decision (same chain as GatewayExecutionService)
-            decision = await ResolveConsentDecisionAsync(tenantId, userSid, groupSids, roles, scopes, cdcEvent.Table, metadata, ct).ConfigureAwait(false);
+            // 4. Consent decision (same chain as GatewayExecutionService)
+            decision = await ResolveConsentDecisionAsync(userSid, groupSids, roles, scopes, cdcEvent.Table, metadata, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -220,7 +187,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             // Virtual filters: a change event cannot evaluate the filter's subquery, so an applying filter drops the event
             // (fail closed), like an uncovered object.
             var mandatory = await _mandatoryFilters.ResolveAsync(
-                new Autheris.Application.VirtualFilters.MandatoryFilterQuery(userSid, groupSids, roles, tenantId, metadata), ct).ConfigureAwait(false);
+                new Autheris.Application.VirtualFilters.MandatoryFilterQuery(userSid, groupSids, roles, metadata), ct).ConfigureAwait(false);
             if (mandatory.IsDenied || mandatory.PredicateSql != null)
             {
                 _logger.LogDebug(
@@ -230,10 +197,10 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             }
         }
 
-        // 6. The decision point: one Streaming read decision per event table as an additional gate and baseline evaluator. Its consent
-        // cache is keyed by tenant, subject context and policy epoch and never outlives a grant. A deny, expired groups, a failure or a mandatory predicate
+        // 5. The decision point: one Streaming read decision per event table as an additional gate and baseline evaluator. Its consent
+        // cache is keyed by subject context and policy epoch and never outlives a grant. A deny, expired groups, a failure or a mandatory predicate
         // (an event cannot evaluate a subquery) drops the event (fail closed).
-        var subject = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(subscriber, tenantId, clientIp: ResolveClientIp(subscriber));
+        var subject = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(subscriber, clientIp: ResolveClientIp(subscriber));
         if (subject.GroupsExpireAt is { } groupsExpireAt && groupsExpireAt <= _time.GetUtcNow())
         {
             _logger.LogDebug("Streaming event '{EventId}' dropped: subscriber group resolution expired", cdcEvent.EventId);
@@ -301,7 +268,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             decision = decision.WithAdditionalRowFilter(pdpDecision.CombinedRowFilterSql);
         }
 
-        // 7. In-Stream Row-Level Security Filtering (Fail-Closed, SQL three-valued logic)
+        // 6. In-Stream Row-Level Security Filtering (Fail-Closed, SQL three-valued logic)
         List<int>? matchedPerCellSignatures = null;
         if (decision.PerCellColumns is Autheris.Application.Policy.RowScopes.PerCellColumnPolicy perCellPolicy)
         {
@@ -345,7 +312,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             {
                 // 129 (A-8, BC-129-14): a consent filter with caller attributes is evaluated typed, per event, from the recipe; the text of such a
                 // decision is only a constant. Null: no attribute leaves (or the feature is off), the text evaluator decides as before.
-                bool? attributeVerdict = await EvaluateAttributeFilterAsync(decision, subscriber, tenantId, metadata, rawPayload, ct).ConfigureAwait(false);
+                bool? attributeVerdict = await EvaluateAttributeFilterAsync(decision, subscriber, metadata, rawPayload, ct).ConfigureAwait(false);
                 if (!(attributeVerdict ?? MatchesStreamingRowFilter(rawPayload, decision.CombinedRowFilterSql, metadata.Dialect)))
                 {
                     _logger.LogDebug(
@@ -356,7 +323,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             }
         }
 
-        // 8. In-Stream Column Masking and Redaction (Consent level + catalog sensitivity)
+        // 7. In-Stream Column Masking and Redaction (Consent level + catalog sensitivity)
         var maskedResult = new Dictionary<string, object?>(rawPayload.Count, StringComparer.OrdinalIgnoreCase);
         bool maskingDisabled = _options.IsColumnMaskingDisabled;
 
@@ -397,9 +364,9 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                             ? r
                             : DefaultRedactRule;
 
-                        // SEC D-3: HMAC pseudonyms are tenant-scoped.
-                        rule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
-                            rule, tenantId.Value, _options.DataMasking?.HmacKeyId);
+                        // SEC D-3: HMAC pseudonyms use the rule's key id, else the configured default key.
+                        rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
+                            rule, _options.DataMasking?.HmacKeyId);
                         maskedResult[columnName] = _maskingProvider.MaskValue(columnName, rawValue, rule);
                     }
                     else
@@ -419,7 +386,6 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
     }
 
     private async Task<TableAccessDecision> ResolveConsentDecisionAsync(
-        TenantId tenantId,
         Sid userSid,
         HashSet<Sid> groupSids,
         HashSet<string> roles,
@@ -436,7 +402,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         // The scope set is part of the key: a restricted and an unrestricted subscriber never share a cached decision.
         var resolverScopes = scopes.Count > 0 ? scopes : null;
         var contextHash = IConsentCacheService.ComputeSubjectContextHash(groupSids, roles, resolverScopes);
-        var cached = await _cacheService.GetCachedDecisionAsync(tenantId, userSid, table, contextHash, ct).ConfigureAwait(false);
+        var cached = await _cacheService.GetCachedDecisionAsync(userSid, table, contextHash, ct).ConfigureAwait(false);
         if (cached != null)
         {
             return cached;
@@ -445,18 +411,13 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         var now = _time.GetUtcNow();
         var allSubjects = groupSids.Append(userSid).ToList();
         // RR-L4-06: epoch snapshot BEFORE loading consents (compare-and-set on cache write)
-        var loadSnapshot = await _cacheService.GetLoadSnapshotAsync(tenantId, table, ct).ConfigureAwait(false);
-        var activeConsents = await _consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, table, now, tenantId, ct).ConfigureAwait(false);
+        var loadSnapshot = await _cacheService.GetLoadSnapshotAsync(table, ct).ConfigureAwait(false);
+        var activeConsents = await _consentRepository.GetActiveConsentsForSubjectsAsync(allSubjects, table, now, ct).ConfigureAwait(false);
 
-        // Multi-Tenancy Isolation: Filter active consents strictly for current tenant
-        var tenantConsents = activeConsents
-            .Where(c => c.TenantId == tenantId)
-            .ToList();
+        var decision = _resolutionService.ResolveAccess(userSid, groupSids, roles, table, activeConsents, metadata.Dialect, allUserSids: null, callerScopes: resolverScopes);
 
-        var decision = _resolutionService.ResolveAccess(userSid, groupSids, roles, table, tenantConsents, metadata.Dialect, allUserSids: null, callerScopes: resolverScopes);
-
-        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(ClassificationMetadata.IsTableSensitive(metadata), tenantConsents, now, _grantLimits);
-        await _cacheService.SetCachedDecisionAsync(tenantId, userSid, table, decision, ttl, contextHash, loadSnapshot, ct).ConfigureAwait(false);
+        var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(ClassificationMetadata.IsTableSensitive(metadata), activeConsents, now, _grantLimits);
+        await _cacheService.SetCachedDecisionAsync(userSid, table, decision, ttl, contextHash, loadSnapshot, ct).ConfigureAwait(false);
 
         return decision;
     }
@@ -478,13 +439,13 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         public volatile SubjectEntry? Entry;
     }
 
-    private sealed record SubjectEntry(TenantId Tenant, Autheris.Application.Identity.Attributes.CallerSubject Subject);
+    private sealed record SubjectEntry(Autheris.Application.Identity.Attributes.CallerSubject Subject);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConsentRowFilterRecipe, IReadOnlyCollection<string>> RecipeNames = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ClaimsPrincipal, SubjectBox> Subjects = new();
 
     private async ValueTask<bool?> EvaluateAttributeFilterAsync(
-        TableAccessDecision decision, ClaimsPrincipal subscriber, TenantId tenantId, TableMetadata metadata,
+        TableAccessDecision decision, ClaimsPrincipal subscriber, TableMetadata metadata,
         IReadOnlyDictionary<string, object?> payload, CancellationToken ct)
     {
         if (!_callerAttributes.IsEnabled || decision.ConsentFilterRecipe is not { } recipe)
@@ -510,10 +471,10 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
             // The subscriber principal is fixed for the subscription: its subject is built once, not per event.
             var cached = Subjects.GetValue(subscriber, _ => new SubjectBox());
             var entry = cached.Entry;
-            if (entry is null || entry.Tenant != tenantId)
+            if (entry is null)
             {
-                // One immutable pair swapped by a single reference write: a concurrent event never sees a subject with a foreign tenant.
-                entry = new SubjectEntry(tenantId, _callerAttributes.CreateSubject(subscriber, tenantId, longLived: true));
+                // One immutable pair swapped by a single reference write: a concurrent event never sees a half-built subject.
+                entry = new SubjectEntry(_callerAttributes.CreateSubject(subscriber, longLived: true));
                 cached.Entry = entry;
             }
 

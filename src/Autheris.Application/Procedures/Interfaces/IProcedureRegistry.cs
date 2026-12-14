@@ -8,16 +8,13 @@ using Autheris.Domain.Model;
 public interface IProcedureRegistry
 {
     void Register(ProcedureDefinition definition);
-    void Register(TenantId tenant, ProcedureDefinition definition) => Register(definition with { TenantId = tenant.Value });
     bool TryGet(string name, out RegisteredProcedure? procedure);
-    bool TryGet(TenantId tenant, string name, out RegisteredProcedure? procedure) => TryGet(name, out procedure);
     IReadOnlyList<RegisteredProcedure> GetAll();
 
-    /// <summary>Returns global procedures and procedures scoped to <paramref name="tenant"/>.</summary>
-    IReadOnlyList<RegisteredProcedure> GetForTenant(TenantId tenant) => GetAll();
+    /// <summary>Returns every registered procedure.</summary>
+    IReadOnlyList<RegisteredProcedure> GetForTenant() => GetAll();
 
     bool Unregister(string name);
-    bool Unregister(TenantId tenant, string name) => Unregister(name);
     void MarkActive(string name, ProcedureValidationResult validation);
     void MarkDisabled(string name, string reason);
 

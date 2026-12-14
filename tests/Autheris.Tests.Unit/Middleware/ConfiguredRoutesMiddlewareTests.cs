@@ -36,8 +36,8 @@ public sealed class ConfiguredRoutesMiddlewareTests
             return Task.CompletedTask;
         }
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
@@ -49,7 +49,7 @@ public sealed class ConfiguredRoutesMiddlewareTests
         }
 
         public List<ResourceGroupTier> AcquiredTiers { get; } = [];
-        public ValueTask<ResourceGroupLeaseResult> TryAcquireLeaseAsync(ResourceGroupTier tier, string tenantId, CancellationToken cancellationToken = default)
+        public ValueTask<ResourceGroupLeaseResult> TryAcquireLeaseAsync(ResourceGroupTier tier, CancellationToken cancellationToken = default)
         {
             AcquiredTiers.Add(tier);
             return ValueTask.FromResult(ResourceGroupLeaseResult.Acquired(tier, new NoopDisposable()));

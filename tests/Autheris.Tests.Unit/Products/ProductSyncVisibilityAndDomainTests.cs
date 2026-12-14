@@ -46,8 +46,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Sid SyncIdentity = new("S-1-5-21-9002");
     private static readonly Sid ProductOwner = new("S-1-5-21-1001");
     private static readonly Sid OtherOwner = new("S-1-5-21-1002");
@@ -106,7 +104,6 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
         _gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = TenancyShape.Multi.Options(),
             DataSources = new SqlDataSourceOptions
             {
                 Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -147,14 +144,13 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
     }
 
     private static ProductSyncRequest Request(string commit, params ProductSyncFile[] files) =>
-        new(new ProductCaller(SyncIdentity, TenantA, IsDataProductAdmin: false, ViaSyncPath: true), commit, files);
+        new(new ProductCaller(SyncIdentity, IsDataProductAdmin: false, ViaSyncPath: true), commit, files);
 
     private static GovernanceDomain MakeDomain(
-        TenantId tenant,
         string name,
         CatalogVisibilityMode visibility = CatalogVisibilityMode.OnRequest,
         Guid? id = null) =>
-        new(id ?? Guid.NewGuid(), tenant, name, null, null, DomainOwner, ProtectionClass.Confidential, visibility, false, 1, Now, Now);
+        new(id ?? Guid.NewGuid(), name, null, null, DomainOwner, ProtectionClass.Confidential, visibility, false, 1, Now, Now);
 
     [Theory]
     [InlineData("Open", CatalogVisibilityMode.Open)]
@@ -177,8 +173,8 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var applied = await _sync.ApplyAsync(Request("abcdef1", viewFile, procFile));
         applied.Items.Count.ShouldBe(2);
 
-        (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!.Visibility.ShouldBe(expected);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Visibility.ShouldBe(expected);
+        (await _products.GetProductAsync("sales", "orders_view"))!.Visibility.ShouldBe(expected);
+        (await _products.GetProductAsync("sales", "orders_proc"))!.Visibility.ShouldBe(expected);
     }
 
     [Theory]
@@ -197,8 +193,8 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var exProc = await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.PlanAsync(Request("abcdef2", procFile)));
         exProc.Reason.ShouldBe(ProductSyncReasons.FieldInvalid);
 
-        (await _products.GetProductAsync(TenantA, "sales", "orders_view")).ShouldBeNull();
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc")).ShouldBeNull();
+        (await _products.GetProductAsync("sales", "orders_view")).ShouldBeNull();
+        (await _products.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
     }
 
     [Theory]
@@ -216,17 +212,12 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
     }
 
     [Fact]
-    public async Task Sync_fails_closed_for_unknown_cross_tenant_unassigned_or_unavailable_domain()
+    public async Task Sync_fails_closed_for_unknown_unassigned_or_unavailable_domain()
     {
-        await _domains.SeedAsync(MakeDomain(TenantB, "sales-b", CatalogVisibilityMode.Open));
-        await _domains.EnsureUnassignedAsync(TenantA);
+        await _domains.EnsureUnassignedAsync();
 
         var unknownByName = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "domain: missing-domain\n");
         (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.PlanAsync(Request("abcdef1", unknownByName))))
-            .Reason.ShouldBe(ProductSyncReasons.DomainUnknown);
-
-        var foreignDomain = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "domain: sales-b\n");
-        (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.PlanAsync(Request("abcdef2", foreignDomain))))
             .Reason.ShouldBe(ProductSyncReasons.DomainUnknown);
 
         var unknownByGuid = new ProductSyncFile("sales/orders_proc.proc.yaml", BaseProcYaml + $"domain: {Guid.NewGuid():D}\n");
@@ -246,22 +237,22 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         (await Should.ThrowAsync<ProductSyncRejectedException>(() => syncWithoutDomains.ApplyAsync(Request("abcdef6", withDomain))))
             .Reason.ShouldBe(ProductSyncReasons.DomainUnknown);
 
-        (await _products.GetProductAsync(TenantA, "sales", "orders_view")).ShouldBeNull();
+        (await _products.GetProductAsync("sales", "orders_view")).ShouldBeNull();
         _audit.Entries.ShouldContain(e => e.EventType == AuditEventTypes.ProductSyncRejected && e.Decision == "DENY");
     }
 
     [Fact]
     public async Task Omitted_visibility_and_domain_preserve_defaults_and_manual_settings_on_plan_and_apply()
     {
-        var salesDomain = MakeDomain(TenantA, "Sales Analytics", CatalogVisibilityMode.Open);
+        var salesDomain = MakeDomain("Sales Analytics", CatalogVisibilityMode.Open);
         await _domains.SeedAsync(salesDomain);
 
         var viewFile = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml);
         var procFile = new ProductSyncFile("sales/orders_proc.proc.yaml", BaseProcYaml);
 
         await _sync.ApplyAsync(Request("abcdef1", viewFile, procFile));
-        var createdView = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
-        var createdProc = (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!;
+        var createdView = (await _products.GetProductAsync("sales", "orders_view"))!;
+        var createdProc = (await _products.GetProductAsync("sales", "orders_proc"))!;
         createdView.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
         createdProc.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
 
@@ -274,7 +265,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
             createdProc with { Visibility = CatalogVisibilityMode.Open },
             createdProc.Version,
             definitionRevision: null);
-        await _domains.AssignTablesAsync(TenantA, salesDomain.Id, [createdView.Id, createdProc.Id], DomainOwner);
+        await _domains.AssignTablesAsync(salesDomain.Id, [createdView.Id, createdProc.Id], DomainOwner);
 
         // Re-syncing the same files (without visibility/domain) plans Unchanged and keeps manual values intact.
         var plan = await _sync.PlanAsync(Request("abcdef2", viewFile, procFile));
@@ -283,10 +274,10 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var applied = await _sync.ApplyAsync(Request("abcdef2", viewFile, procFile));
         applied.Items.ShouldAllBe(i => i.Action == ProductSyncAction.Unchanged);
 
-        (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _domains.GetContainerForTableAsync(TenantA, createdView.Id)).Container.Id.ShouldBe(salesDomain.Id);
-        (await _domains.GetContainerForTableAsync(TenantA, createdProc.Id)).Container.Id.ShouldBe(salesDomain.Id);
+        (await _products.GetProductAsync("sales", "orders_view"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        (await _products.GetProductAsync("sales", "orders_proc"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        (await _domains.GetContainerForTableAsync(createdView.Id)).Container.Id.ShouldBe(salesDomain.Id);
+        (await _domains.GetContainerForTableAsync(createdProc.Id)).Container.Id.ShouldBe(salesDomain.Id);
 
         // Even when definition changes while visibility/domain remain omitted, manual values are preserved.
         var updatedViewFile = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml.Replace("o.id, o.total", "o.id", StringComparison.Ordinal));
@@ -295,17 +286,17 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         changePlan.Items.ShouldAllBe(i => i.Action == ProductSyncAction.Change);
 
         await _sync.ApplyAsync(Request("abcdef3", updatedViewFile, updatedProcFile));
-        (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _domains.GetContainerForTableAsync(TenantA, createdView.Id)).Container.Id.ShouldBe(salesDomain.Id);
-        (await _domains.GetContainerForTableAsync(TenantA, createdProc.Id)).Container.Id.ShouldBe(salesDomain.Id);
+        (await _products.GetProductAsync("sales", "orders_view"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        (await _products.GetProductAsync("sales", "orders_proc"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        (await _domains.GetContainerForTableAsync(createdView.Id)).Container.Id.ShouldBe(salesDomain.Id);
+        (await _domains.GetContainerForTableAsync(createdProc.Id)).Container.Id.ShouldBe(salesDomain.Id);
     }
 
     [Fact]
     public async Task Explicit_visibility_or_domain_diff_is_reported_in_plan_and_applied_without_silent_overwrites()
     {
-        var domainA = MakeDomain(TenantA, "sales-domain", CatalogVisibilityMode.OnRequest);
-        var domainB = MakeDomain(TenantA, "finance-domain", CatalogVisibilityMode.Open);
+        var domainA = MakeDomain("sales-domain", CatalogVisibilityMode.OnRequest);
+        var domainB = MakeDomain("finance-domain", CatalogVisibilityMode.Open);
         await _domains.SeedAsync(domainA);
         await _domains.SeedAsync(domainB);
 
@@ -313,12 +304,12 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var initialProc = new ProductSyncFile("sales/orders_proc.proc.yaml", BaseProcYaml + $"visibility: Open\ndomain: {domainA.Id:D}\n");
 
         await _sync.ApplyAsync(Request("abcdef1", initialView, initialProc));
-        var viewProd = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
-        var procProd = (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!;
+        var viewProd = (await _products.GetProductAsync("sales", "orders_view"))!;
+        var procProd = (await _products.GetProductAsync("sales", "orders_proc"))!;
         viewProd.Visibility.ShouldBe(CatalogVisibilityMode.Open);
         procProd.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _domains.GetContainerForTableAsync(TenantA, viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
-        (await _domains.GetContainerForTableAsync(TenantA, procProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _domains.GetContainerForTableAsync(viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _domains.GetContainerForTableAsync(procProd.Id)).Container.Id.ShouldBe(domainA.Id);
 
         // Same files plan Unchanged.
         (await _sync.PlanAsync(Request("abcdef2", initialView, initialProc))).Items.ShouldAllBe(i => i.Action == ProductSyncAction.Unchanged);
@@ -326,7 +317,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         // Simulate manual drift on visibility and domain in the store while Git files stay unchanged.
         await _products.ReplaceProductAsync(viewProd with { Visibility = CatalogVisibilityMode.OnRequest }, viewProd.Version, null);
         await _products.ReplaceProductAsync(procProd with { Visibility = CatalogVisibilityMode.OnRequest }, procProd.Version, null);
-        await _domains.AssignTablesAsync(TenantA, domainB.Id, [viewProd.Id, procProd.Id], DomainOwner);
+        await _domains.AssignTablesAsync(domainB.Id, [viewProd.Id, procProd.Id], DomainOwner);
 
         // Plan must report Change (never Unchanged or silent overwrite on Apply).
         var driftBackPlan = await _sync.PlanAsync(Request("abcdef3", initialView, initialProc));
@@ -334,65 +325,65 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
         var restored = await _sync.ApplyAsync(Request("abcdef3", initialView, initialProc));
         restored.Items.ShouldAllBe(i => i.Action == ProductSyncAction.Change);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
-        (await _domains.GetContainerForTableAsync(TenantA, viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
-        (await _domains.GetContainerForTableAsync(TenantA, procProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _products.GetProductAsync("sales", "orders_view"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        (await _products.GetProductAsync("sales", "orders_proc"))!.Visibility.ShouldBe(CatalogVisibilityMode.Open);
+        (await _domains.GetContainerForTableAsync(viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _domains.GetContainerForTableAsync(procProd.Id)).Container.Id.ShouldBe(domainA.Id);
 
         // Domain-only manual change (visibility still matches): Plan reports Change, Apply restores domain without bumping definition version.
-        var versionBefore = (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Version;
-        await _domains.AssignTablesAsync(TenantA, domainB.Id, [procProd.Id], DomainOwner);
+        var versionBefore = (await _products.GetProductAsync("sales", "orders_proc"))!.Version;
+        await _domains.AssignTablesAsync(domainB.Id, [procProd.Id], DomainOwner);
         var domainOnlyPlan = await _sync.PlanAsync(Request("abcdef4", initialView, initialProc));
         domainOnlyPlan.Items.Single(i => i.Name == "orders_proc").Action.ShouldBe(ProductSyncAction.Change);
         domainOnlyPlan.Items.Single(i => i.Name == "orders_view").Action.ShouldBe(ProductSyncAction.Unchanged);
 
         await _sync.ApplyAsync(Request("abcdef4", initialView, initialProc));
-        (await _domains.GetContainerForTableAsync(TenantA, procProd.Id)).Container.Id.ShouldBe(domainA.Id);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.Version.ShouldBe(versionBefore);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef4");
+        (await _domains.GetContainerForTableAsync(procProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _products.GetProductAsync("sales", "orders_proc"))!.Version.ShouldBe(versionBefore);
+        (await _products.GetProductAsync("sales", "orders_proc"))!.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef4");
     }
 
     [Fact]
     public async Task SEC_DomainOnlyChangeUnderNewCommit_AdvancesHeadWithoutProductWriteAndRollbackRestoresState()
     {
-        var domainA = MakeDomain(TenantA, "sales-domain", CatalogVisibilityMode.OnRequest);
-        var domainB = MakeDomain(TenantA, "finance-domain", CatalogVisibilityMode.Open);
+        var domainA = MakeDomain("sales-domain", CatalogVisibilityMode.OnRequest);
+        var domainB = MakeDomain("finance-domain", CatalogVisibilityMode.Open);
         await _domains.SeedAsync(domainA);
         await _domains.SeedAsync(domainB);
         var view = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "visibility: Open\ndomain: sales-domain\n");
 
         await _sync.ApplyAsync(Request("abcdef1", view));
-        var created = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
-        var revisions = (await _products.GetProductVersionsAsync(TenantA, created.Id)).Count;
-        await _domains.AssignTablesAsync(TenantA, domainB.Id, [created.Id], DomainOwner);
+        var created = (await _products.GetProductAsync("sales", "orders_view"))!;
+        var revisions = (await _products.GetProductVersionsAsync(created.Id)).Count;
+        await _domains.AssignTablesAsync(domainB.Id, [created.Id], DomainOwner);
 
         // A failure after the work rolls back both the domain assignment and the head advance.
         _audit.FailOnEventType = AuditEventTypes.ProductSyncApplied;
         await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef2", view)));
         _audit.FailOnEventType = null;
-        var rolledBack = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
+        var rolledBack = (await _products.GetProductAsync("sales", "orders_view"))!;
         rolledBack.Version.ShouldBe(created.Version);
         rolledBack.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef1");
-        (await _domains.GetContainerForTableAsync(TenantA, created.Id)).Container.Id.ShouldBe(domainB.Id);
+        (await _domains.GetContainerForTableAsync(created.Id)).Container.Id.ShouldBe(domainB.Id);
 
         // The successful apply is a single meta-only write: no product version bump, no revision row.
         await _sync.ApplyAsync(Request("abcdef2", view));
-        var applied = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
+        var applied = (await _products.GetProductAsync("sales", "orders_view"))!;
         applied.Version.ShouldBe(created.Version);
         applied.SourceMeta![ProductSyncService.GitCommitMetaKey].ShouldBe("abcdef2");
-        (await _products.GetProductVersionsAsync(TenantA, created.Id)).Count.ShouldBe(revisions);
-        (await _domains.GetContainerForTableAsync(TenantA, created.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _products.GetProductVersionsAsync(created.Id)).Count.ShouldBe(revisions);
+        (await _domains.GetContainerForTableAsync(created.Id)).Container.Id.ShouldBe(domainA.Id);
     }
 
     [Fact]
     public async Task Drift_product_with_visibility_and_domain_is_never_overwritten()
     {
-        var domain = MakeDomain(TenantA, "sales-domain", CatalogVisibilityMode.Open);
+        var domain = MakeDomain("sales-domain", CatalogVisibilityMode.Open);
         await _domains.SeedAsync(domain);
 
         // Create a non-Git product with a different owner / non-Git managed_by.
         var manual = await _productService.PutAsync(new ProductPutRequest(
-            new ProductCaller(ProductOwner, TenantA, IsDataProductAdmin: true, CanReadAll: true),
+            new ProductCaller(ProductOwner, IsDataProductAdmin: true, CanReadAll: true),
             "sales",
             "orders_view",
             DataProductKind.View,
@@ -406,25 +397,25 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var applied = await _sync.ApplyAsync(Request("abcdef1", file));
         applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Drift);
 
-        var stored = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
+        var stored = (await _products.GetProductAsync("sales", "orders_view"))!;
         stored.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
         stored.OwnerGroupSid.ShouldBe(OtherOwner);
-        (await _domains.GetContainerForTableAsync(TenantA, manual.Id)).Container.Id.ShouldBe(Guid.Empty);
+        (await _domains.GetContainerForTableAsync(manual.Id)).Container.Id.ShouldBe(Guid.Empty);
     }
 
     [Fact]
     public async Task Failed_commit_rolls_back_domain_assignment_atomically()
     {
-        var domainA = MakeDomain(TenantA, "domain-a", CatalogVisibilityMode.OnRequest);
-        var domainB = MakeDomain(TenantA, "domain-b", CatalogVisibilityMode.Open);
+        var domainA = MakeDomain("domain-a", CatalogVisibilityMode.OnRequest);
+        var domainB = MakeDomain("domain-b", CatalogVisibilityMode.Open);
         await _domains.SeedAsync(domainA);
         await _domains.SeedAsync(domainB);
-        await _domains.EnsureUnassignedAsync(TenantA);
+        await _domains.EnsureUnassignedAsync();
 
         var firstFile = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "domain: domain-a\n");
         await _sync.ApplyAsync(Request("abcdef1", firstFile));
-        var viewProd = (await _products.GetProductAsync(TenantA, "sales", "orders_view"))!;
-        (await _domains.GetContainerForTableAsync(TenantA, viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        var viewProd = (await _products.GetProductAsync("sales", "orders_view"))!;
+        (await _domains.GetContainerForTableAsync(viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
 
         // Second commit updates firstFile's domain to domain-b, then fails on secondFile's procedure repository upsert.
         var updatedFirst = new ProductSyncFile("sales/orders_view.product.yaml", BaseViewYaml + "domain: domain-b\n");
@@ -433,8 +424,8 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
         await Should.ThrowAsync<InvalidOperationException>(() => _sync.ApplyAsync(Request("abcdef2", updatedFirst, failingProc)));
 
-        (await _domains.GetContainerForTableAsync(TenantA, viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
-        (await _products.GetProductAsync(TenantA, "sales", "orders_proc")).ShouldBeNull();
+        (await _domains.GetContainerForTableAsync(viewProd.Id)).Container.Id.ShouldBe(domainA.Id);
+        (await _products.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
     }
 
     [Theory]
@@ -444,7 +435,6 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         bool viaOpenProductVisibility)
     {
         var domain = MakeDomain(
-            TenantA,
             "open-sales-domain",
             visibility: viaOpenProductVisibility ? CatalogVisibilityMode.OnRequest : CatalogVisibilityMode.Open);
         await _domains.SeedAsync(domain);
@@ -461,9 +451,9 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         applied.Items.Count.ShouldBe(2);
         applied.Items.ShouldAllBe(static i => i.Action == ProductSyncAction.Create);
 
-        var procProd = (await _products.GetProductAsync(TenantA, "sales", "orders_proc"))!;
-        var objectId = ProductSource.ObjectOf(TenantA, "sales", "orders_proc");
-        var closedObjectId = ProductSource.ObjectOf(TenantA, "sales", "closed_proc");
+        var procProd = (await _products.GetProductAsync("sales", "orders_proc"))!;
+        var objectId = ProductSource.ObjectOf("sales", "orders_proc");
+        var closedObjectId = ProductSource.ObjectOf("sales", "closed_proc");
 
         using var epochProvider = new GovernanceEpochProvider(_domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
         using var protectionProvider = new ProtectionSnapshotProvider(
@@ -491,7 +481,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
         var userPrincipal = MakeUserPrincipal(RegularUser);
 
-        var list = await reader.ListObjectsAsync(userPrincipal, TenantA, new ExternalCatalogListQuery(Kind: "procedure"));
+        var list = await reader.ListObjectsAsync(userPrincipal, new ExternalCatalogListQuery(Kind: "procedure"));
         list.IsSuccess.ShouldBeTrue();
         var item = list.Value!.Items.ShouldHaveSingleItem();
         item.ObjectId.ShouldBe(objectId.ToString());
@@ -503,14 +493,14 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         item.Parameters!.Select(static p => (p.Name, p.Type, p.Required)).ShouldBe([("customer_id", "int", true)]);
         item.Outputs!.Select(static o => (o.Name, o.Type)).ShouldBe([("order_id", "int"), ("total", "decimal(10,2)")]);
 
-        var detail = await reader.GetObjectAsync(userPrincipal, TenantA, objectId.ToString());
+        var detail = await reader.GetObjectAsync(userPrincipal, objectId.ToString());
         detail.IsSuccess.ShouldBeTrue();
         detail.Value!.Kind.ShouldBe("PROCEDURE");
         detail.Value.Columns.ShouldBeEmpty();
         detail.Value.CallerState!.Access.ShouldBe("NONE");
 
         // Default OnRequest procedure without an Open domain remains 404 OBJECT_NOT_FOUND to ungranted callers.
-        var closedDetail = await reader.GetObjectAsync(userPrincipal, TenantA, closedObjectId.ToString());
+        var closedDetail = await reader.GetObjectAsync(userPrincipal, closedObjectId.ToString());
         closedDetail.IsSuccess.ShouldBeFalse();
         closedDetail.Error.ShouldNotBeNull();
         closedDetail.Error!.StatusCode.ShouldBe(404);
@@ -536,7 +526,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var approverResolver = new ApproverResolver(
             protectionSnapshotProvider: protectionProvider, domainRepository: _domains, productRepository: _products, metadataRepository: _tables);
         var route = await approverResolver.ResolveAsync(
-            TenantA, ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: RegularUser, granteeRef: RegularUser.Value);
+            ConsentRequestKind.Data, new PermissionTarget(Table: objectId), requester: RegularUser, granteeRef: RegularUser.Value);
         route.Container.ShouldBe(new ContainerRef(ContainerKind.DataProduct, procProd.Id));
         route.OwnerGroupSid.ShouldBe(ProductOwner);
     }
@@ -545,8 +535,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, sid.Value),
-            new Claim("tenant_id", TenantA.Value)
+            new Claim(ClaimTypes.PrimarySid, sid.Value)
         ], "Bearer"));
         principal.AddIdentity(new ClaimsIdentity(
             [GroupResolutionClaims.CreateMarker(), GroupResolutionClaims.CreateStatus(GroupResolutionStatus.Complete)],
@@ -556,65 +545,65 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
     private sealed class InMemoryDomainRepo : IGovernanceDomainRepository, IGovernanceEpochStore
     {
-        private readonly Dictionary<(TenantId, Guid), GovernanceDomain> _domains = [];
-        private readonly Dictionary<(TenantId, Guid), Guid> _tableToDomain = [];
+        private readonly Dictionary<Guid, GovernanceDomain> _domains = [];
+        private readonly Dictionary<Guid, Guid> _tableToDomain = [];
 
         public Task SeedAsync(GovernanceDomain domain)
         {
-            _domains[(domain.Tenant, domain.Id)] = domain;
+            _domains[domain.Id] = domain;
             return Task.CompletedTask;
         }
 
-        public Task<long> GetEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => d.Tenant == tenant).Skip(offset).Take(limit).ToList());
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GovernanceDomain>>(_domains.Values.Where(d => true).Skip(offset).Take(limit).ToList());
 
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-            Task.FromResult(_domains.GetValueOrDefault((tenant, domainId)));
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(_domains.GetValueOrDefault(domainId));
 
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default)
         {
             var stored = domain with { Version = expectedVersion + 1 };
-            _domains[(domain.Tenant, domain.Id)] = stored;
+            _domains[domain.Id] = stored;
             return Task.FromResult(new GovernanceDomainUpsertResult(expectedVersion == 0 ? GovernanceDomainWriteStatus.Created : GovernanceDomainWriteStatus.Updated, stored));
         }
 
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
-            Task.FromResult(_domains.Remove((tenant, domainId)));
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+            Task.FromResult(_domains.Remove(domainId));
 
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default)
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default)
         {
-            if (!_domains.TryGetValue((tenant, Guid.Empty), out var d))
+            if (!_domains.TryGetValue(Guid.Empty, out var d))
             {
-                d = new GovernanceDomain(Guid.Empty, tenant, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, Now, Now);
-                _domains[(tenant, Guid.Empty)] = d;
+                d = new GovernanceDomain(Guid.Empty, "Unassigned", null, null, null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, true, 1, Now, Now);
+                _domains[Guid.Empty] = d;
             }
 
             return Task.FromResult(d);
         }
 
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default)
         {
             foreach (var tableId in tableIds)
             {
-                _tableToDomain[(tenant, tableId)] = domainId;
+                _tableToDomain[tableId] = domainId;
             }
 
             return Task.CompletedTask;
         }
 
-        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult<(ObjectProtection?, IReadOnlyDictionary<string, ObjectProtection>)>((null, new Dictionary<string, ObjectProtection>()));
 
-        public Task SetProtectionAsync(TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
-        public Task SetTableProtectionAsync(TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetProtectionAsync(Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetTableProtectionAsync(Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default)
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default)
         {
-            if (_tableToDomain.TryGetValue((tenant, tableId), out var domainId) &&
-                _domains.TryGetValue((tenant, domainId), out var dom))
+            if (_tableToDomain.TryGetValue(tableId, out var domainId) &&
+                _domains.TryGetValue(domainId, out var dom))
             {
                 return Task.FromResult(new ContainerDefaults(
                     new ContainerRef(ContainerKind.Domain, dom.Id),
@@ -637,7 +626,6 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
             _tables[id] = new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = TenantA.Value,
                 Table = new Table { Id = Guid.NewGuid(), SourceName = id.Domain, SchemaName = id.Schema, TableName = id.TableName, IsActive = true },
                 Columns = columns.Select(c => new TableColumn { ColumnName = c, DataType = "nvarchar" }).ToList()
             };
@@ -649,10 +637,6 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
             Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.ToList());
         public Task<IReadOnlyList<TableMetadata>> GetTablesByDataSourceAsync(string dataSource, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.Where(t => t.Identifier.Domain == dataSource).ToList());
-        public Task<IReadOnlyList<TableMetadata>> GetTablesByTenantAsync(TenantId tenantId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.ToList());
-        public Task<TableMetadata?> GetTableMetadataForTenantAsync(TenantId tenantId, TableIdentifier identifier, CancellationToken cancellationToken = default) =>
-            GetTableMetadataAsync(identifier, cancellationToken);
         public Task<IReadOnlyList<TableMetadata>> GetTablesByIdsAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TableMetadata>>(identifiers.Where(_tables.ContainsKey).Select(id => _tables[id]).ToList());
         public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken cancellationToken = default)
@@ -671,32 +655,32 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
     private sealed class RecordingTableWriter(InMemoryTableRepo repo) : IProductCatalogObjectWriter
     {
-        public Task<TableMetadata> UpsertAsync(TenantId tenant, TableMetadata metadata, CancellationToken ct = default)
+        public Task<TableMetadata> UpsertAsync(TableMetadata metadata, CancellationToken ct = default)
         {
-            ProductSource.EnsureProductObject(tenant, metadata);
+            ProductSource.EnsureProductObject(metadata);
             return repo.UpsertTableMetadataAsync(metadata, ct);
         }
     }
 
     private sealed class InMemoryProcDefRepo : IProcedureDefinitionRepository
     {
-        private readonly Dictionary<(string Tenant, string Name), SyncedProcedureDefinition> _rows = [];
+        private readonly Dictionary<string, SyncedProcedureDefinition> _rows = [];
         public bool FailOnUpsert { get; set; }
 
-        public Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default) =>
-            Task.FromResult(_rows.GetValueOrDefault((tenantId.Value, name.Trim().ToLowerInvariant())));
+        public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>
+            Task.FromResult(_rows.GetValueOrDefault(name.Trim().ToLowerInvariant()));
         public Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<SyncedProcedureDefinition>>(_rows.Values.Where(r => r.State == SyncedProcedureStates.Active).ToList());
         public Task UpsertAsync(SyncedProcedureDefinition definition, CancellationToken ct = default)
         {
             if (FailOnUpsert) throw new InvalidOperationException("procedure repository down");
-            _rows[(definition.TenantId.Value, definition.Name.Trim().ToLowerInvariant())] = definition;
+            _rows[definition.Name.Trim().ToLowerInvariant()] = definition;
             return Task.CompletedTask;
         }
-        public Task DeactivateByProductAsync(TenantId tenantId, string productSchema, string productName, string commitSha, DateTimeOffset updatedAt, CancellationToken ct = default) => Task.CompletedTask;
-        public Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default)
+        public Task DeactivateByProductAsync(string productSchema, string productName, string commitSha, DateTimeOffset updatedAt, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteAsync(string name, CancellationToken ct = default)
         {
-            _rows.Remove((tenantId.Value, name.Trim().ToLowerInvariant()));
+            _rows.Remove(name.Trim().ToLowerInvariant());
             return Task.CompletedTask;
         }
     }
@@ -709,7 +693,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
 
     private sealed class StubProductCatalogColumns : IProductCatalogColumns
     {
-        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<CatalogColumnInfo>?> GetColumnsAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(ProductHarness.Columns(table));
     }
 
@@ -730,36 +714,35 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
     private sealed class EmptyVisibilityGrantRepo : ICatalogVisibilityGrantRepository
     {
         public Task<CatalogVisibilityGrant> CreateAsync(CatalogVisibilityGrant grant, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(grant);
-        public Task<CatalogVisibilityGrant?> GetByIdAsync(TenantId tenantId, Guid grantId, CancellationToken ct = default) => Task.FromResult<CatalogVisibilityGrant?>(null);
-        public Task<bool> RevokeAsync(TenantId tenantId, Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<int> RevokeAllForSubjectAsync(TenantId tenantId, IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
-        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(TenantId tenantId, ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
+        public Task<CatalogVisibilityGrant?> GetByIdAsync(Guid grantId, CancellationToken ct = default) => Task.FromResult<CatalogVisibilityGrant?>(null);
+        public Task<bool> RevokeAsync(Guid grantId, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<int> RevokeAllForSubjectAsync(IReadOnlyCollection<Sid> subjects, Sid revokedBySid, string reason, DateTimeOffset revokedAt, System.Data.Common.DbTransaction? transaction = null, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListActiveForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
+        public Task<IReadOnlyList<CatalogVisibilityGrant>> ListByContainerAsync(ContainerKind containerKind, Guid containerId, bool includeInactive = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CatalogVisibilityGrant>>([]);
     }
 
     private sealed class StubCapabilities : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => false;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => false;
+        public bool IsGovernance(ClaimsPrincipal? principal) => false;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => false;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, TenantId tenant, CancellationToken ct = default) => ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => false;
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext caller, ContainerRef container, CancellationToken ct = default) => ValueTask.FromResult(false);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => false;
     }
 
     private sealed class NoopWorkflowConfigRepo : IConsentWorkflowConfigRepository
     {
-        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRoute?> ResolveWorkflowRouteAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult<ConsentWorkflowRoute?>(null);
-        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(TenantId tenantId, Guid systemId, CancellationToken ct = default) =>
+        public Task<ExternalWorkflowSystem?> GetExternalWorkflowSystemAsync(Guid systemId, CancellationToken ct = default) =>
             Task.FromResult<ExternalWorkflowSystem?>(null);
     }
 
     private sealed class NoopCatalogChangeStore : ICatalogChangeStore
     {
-        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(new Dictionary<string, CatalogObjectVersionRow>());
-        public Task<long> ApplyVersionChangesAsync(TenantId tenantId, IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) => Task.FromResult(0L);
-        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(TenantId tenantId, long sinceSeq, int limit, CancellationToken ct = default) => Task.FromResult(new CatalogChangesFeedResult([], 0));
-        public Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TenantId>>([]);
+        public Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyDictionary<string, CatalogObjectVersionRow>>(new Dictionary<string, CatalogObjectVersionRow>());
+        public Task<long> ApplyVersionChangesAsync(IReadOnlyList<CatalogVersionUpsert> upserts, DateTimeOffset changedAt, CancellationToken ct = default) => Task.FromResult(0L);
+        public Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(long sinceSeq, int limit, CancellationToken ct = default) => Task.FromResult(new CatalogChangesFeedResult([], 0));
     }
 
     private sealed class CapturingConsentRequestService : IConsentRequestService

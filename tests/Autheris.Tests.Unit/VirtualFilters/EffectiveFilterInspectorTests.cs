@@ -27,10 +27,8 @@ public sealed class EffectiveFilterInspectorTests
     private static SecurityPrincipalContext Caller(params string[] roles) => new()
     {
         UserSid = new Sid("S-1-5-21-AUDITOR"),
-        TenantId = MandatoryRowFilterResolverTests.Tenant,
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(roles.Where(r => r != "ClusterAdmin")),
-        ClusterRoles = new HashSet<string>(roles.Where(r => r == "ClusterAdmin")),
+        Roles = new HashSet<string>(roles.Where(r => r != "ClusterAdmin")),
         AuthenticationScheme = "Test"
     };
 
@@ -62,7 +60,6 @@ public sealed class EffectiveFilterInspectorTests
         var result = await sut.InspectAsync(Caller("GovernanceAdmin"), Query(), CancellationToken.None);
 
         result.Kind.ShouldBe(EffectiveFilterInspectionKind.SingleTable);
-        audit.Entries.Single(e => e.EventType == "VIRTUAL_FILTER_EFFECTIVE_INSPECTED").TenantId.ShouldBe(MandatoryRowFilterResolverTests.Tenant);
     }
 
     [Fact]

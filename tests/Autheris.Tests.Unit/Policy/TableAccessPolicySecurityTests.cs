@@ -68,7 +68,7 @@ public sealed class TableAccessPolicySecurityTests
             Identifier = id,
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }]
         };
-        var subject = SecurityPrincipalContext.FromPrincipal(user, new TenantId("t1"));
+        var subject = SecurityPrincipalContext.FromPrincipal(user);
 
         var update = await pdp.DecideAsync(new AccessRequest(subject, metadata, AccessOperation.Update, AccessTransport.WebSql, Columns: ["id"]));
         var insert = await pdp.DecideAsync(new AccessRequest(subject, metadata, AccessOperation.Insert, AccessTransport.WebSql, Columns: ["id"]));
@@ -83,7 +83,6 @@ public sealed class TableAccessPolicySecurityTests
     [Trait("Category", "Security")]
     public async Task DecisionCache_SameUserSidWithDifferentAllUserSids_DoesNotCrossServe()
     {
-        var tenant = new TenantId("tenant-cache-allusersids");
         var primarySid = new Sid("c032cb03-518d-4e92-9430-803513a96860");
         var altOnPremSidA = new Sid("S-1-5-21-1000-2000-3000-101");
         var altOnPremSidB = new Sid("S-1-5-21-1000-2000-3000-202");
@@ -98,7 +97,6 @@ public sealed class TableAccessPolicySecurityTests
         var consentRepo = new CountingConsentRepository(new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             TableIdentifier = tableId,
             GranteeType = GranteeType.User,
             GranteeSid = altOnPremSidA,
@@ -123,28 +121,24 @@ public sealed class TableAccessPolicySecurityTests
 
         var queryWithAltA = new TableAccessQuery(
             primarySid,
-            tenant,
             emptyGroups,
             emptyRoles,
             metadata,
             AllUserSids: new HashSet<Sid> { primarySid, altOnPremSidA });
         var queryWithoutAlt = new TableAccessQuery(
             primarySid,
-            tenant,
             emptyGroups,
             emptyRoles,
             metadata,
             AllUserSids: new HashSet<Sid> { primarySid });
         var queryWithAltB = new TableAccessQuery(
             primarySid,
-            tenant,
             emptyGroups,
             emptyRoles,
             metadata,
             AllUserSids: new HashSet<Sid> { primarySid, altOnPremSidB });
         var queryWithAltAReordered = new TableAccessQuery(
             primarySid,
-            tenant,
             emptyGroups,
             emptyRoles,
             metadata,
@@ -185,13 +179,12 @@ public sealed class TableAccessPolicySecurityTests
             IEnumerable<Sid> subjects,
             TableIdentifier table,
             DateTimeOffset atTime,
-            TenantId? tenantId,
             CancellationToken ct = default)
         {
             Calls++;
             var subjectSet = subjects.ToHashSet();
             if (consent.TableIdentifier == table &&
-                (tenantId is null || consent.TenantId == tenantId.Value) &&
+                (true) &&
                 consent.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                 consent.GranteeSid is { } gs &&
                 subjectSet.Contains(gs))
@@ -202,7 +195,7 @@ public sealed class TableAccessPolicySecurityTests
             return Task.FromResult<IReadOnlyList<Consent>>([]);
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent> CreateConsentAsync(Consent consentToCreate, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;

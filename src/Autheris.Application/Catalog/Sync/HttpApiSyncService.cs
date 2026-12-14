@@ -109,13 +109,13 @@ public sealed partial class HttpApiSyncService(
     private async Task<HttpApiSyncApplyOutcome> ApplyInternalAsync(HttpApiSyncRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        IAsyncDisposable? tenantLock = null;
-        if (request.Caller is not null && !string.IsNullOrWhiteSpace(request.Caller.Tenant.Value))
+        IAsyncDisposable? syncLock = null;
+        if (request.Caller is not null)
         {
-            tenantLock = await GitSyncTenantLock.Shared.AcquireAsync(request.Caller.Tenant.Value, ct).ConfigureAwait(false);
+            syncLock = await GitSyncTenantLock.Shared.AcquireAsync(ct).ConfigureAwait(false);
         }
 
-        await using var _ = tenantLock;
+        await using var _ = syncLock;
 
         var outcome = await BuildAsync(request, includeSuggestions: false, ct).ConfigureAwait(false);
         await VerifyPlanHashForApplyAsync(request, outcome, ct).ConfigureAwait(false);
@@ -271,7 +271,7 @@ public sealed partial class HttpApiSyncService(
     private async Task<BuildOutcome> BuildCoreAsync(HttpApiSyncRequest request, bool includeSuggestions, CancellationToken ct)
     {
         var caller = request.Caller;
-        if (caller is null || !caller.ViaSyncPath || string.IsNullOrWhiteSpace(caller.Tenant.Value))
+        if (caller is null || !caller.ViaSyncPath)
         {
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.NotAllowed);
         }
@@ -283,7 +283,7 @@ public sealed partial class HttpApiSyncService(
 
         var normalizedRepo = NormalizeRepository(request.Repository);
         var retireTargets = ParseRetireTargets(request.Retire);
-        var explicitDomain = NormalizeExplicitDomain(request.Domain, caller);
+        var explicitDomain = NormalizeExplicitDomain(request.Domain);
 
         var entries = HttpApiSyncFileParser.Parse(request.Files ?? [], _options?.Value.Egress);
         if (entries.Count == 0 && !request.AllowEmpty && retireTargets.Count == 0)
@@ -304,7 +304,7 @@ public sealed partial class HttpApiSyncService(
         var desiredList = new List<(string SourceName, TableMetadata Metadata)>();
         var declaredIds = new HashSet<TableIdentifier>();
         var declaredEntriesBySource = new Dictionary<string, (ParsedHttpApiEntry Entry, int ExtractedCount)>(StringComparer.OrdinalIgnoreCase);
-        var scannedDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { caller.Tenant.Value };
+        var scannedDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { TableIdentifierNormalizer.DefaultDomain };
         if (explicitDomain is not null)
         {
             scannedDomains.Add(explicitDomain);
@@ -328,15 +328,7 @@ public sealed partial class HttpApiSyncService(
                     $"Duplicate sourceName '{entry.SourceName}' in commit.");
             }
 
-            var domain = string.IsNullOrWhiteSpace(entry.Domain) ? caller.Tenant.Value : entry.Domain;
-            if (!caller.IsClusterAdmin && !string.Equals(domain, caller.Tenant.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new HttpApiSyncRejectedException(
-                    HttpApiSyncReasons.DomainNotAllowed,
-                    entry.MetadataFileIndex,
-                    "Sync caller may only manage HTTP APIs in its own tenant domain.");
-            }
-
+            var domain = string.IsNullOrWhiteSpace(entry.Domain) ? TableIdentifierNormalizer.DefaultDomain : entry.Domain;
             ValidateEntrySecretRefNamespace(entry, domain);
 
             scannedDomains.Add(domain);
@@ -603,7 +595,7 @@ public sealed partial class HttpApiSyncService(
         }
 
         work.AddRange(deactivations);
-        var planHash = ComputePlanHash(caller.Tenant, request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
+        var planHash = ComputePlanHash(request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
         var hasExplicitRemovals = retireTargets.Count > 0 || entries.Any(static e => e.RemoveAll);
         return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals, finalCommitScopes, persistedByScope);
     }
@@ -739,7 +731,6 @@ public sealed partial class HttpApiSyncService(
             var metadata = new TableMetadata
             {
                 Identifier = tableId,
-                OwnerTenantId = domain,
                 Table = new Table
                 {
                     SourceName = domain,
@@ -838,8 +829,6 @@ public sealed partial class HttpApiSyncService(
                 ApiKeySecretName = endpoint.ApiKeySecretName,
                 OAuth2 = endpoint.OAuth2,
                 ForwardHeaders = endpoint.ForwardHeaders,
-                TenantIdQueryParam = endpoint.TenantIdQueryParam,
-                TenantIdHeaderName = endpoint.TenantIdHeaderName,
                 BatchType = endpoint.BatchType,
                 BatchParamName = endpoint.BatchParamName,
                 MaxConcurrentRequests = endpoint.MaxConcurrentRequests,
@@ -869,7 +858,6 @@ public sealed partial class HttpApiSyncService(
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = eventType,
-            TenantId = request.Caller?.Tenant ?? TenantId.Platform,
             ActorSid = request.Caller?.Sid ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = "catalog.apis.sync",
             Decision = decision,

@@ -18,11 +18,11 @@ namespace Autheris.Infrastructure.Persistence.Catalog;
 /// <summary>
 /// WP-X0c / CR-ADG-47: builds the compiler catalog from database metadata. Fail closed: a table is part of the result only when
 /// the governance record, the data source, the dialect and the database metadata all agree. Every other case (load failure,
-/// zero columns, a governance column missing in the database, a tenant column with a non-text type) omits the table,
+/// zero columns, a governance column missing in the database) omits the table,
 /// so the compiler rejects it as unknown. Entries are cached per data source and table for at most
 /// <see cref="GovernedCatalogOptions.MaxCacheTtlSeconds"/> seconds; denials and failures are never cached. Every cache hit is
-/// re-validated against a fingerprint of the security-relevant governance inputs (data source, provider, dialect, governed columns,
-/// tenant column), so a governance change takes effect on the next compile and not only after the TTL.
+/// re-validated against a fingerprint of the security-relevant governance inputs (data source, provider, dialect, governed columns),
+/// so a governance change takes effect on the next compile and not only after the TTL.
 /// </summary>
 public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
 {
@@ -32,7 +32,7 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     // Entries are keyed by data source and table only: the cached catalog entry derives from the governance record and the database
-    // metadata, never from a tenant or a caller, so a per-tenant share cap does not apply. A miss reloads and re-admits the table.
+    // metadata, never from a caller, so a per-caller share cap does not apply. A miss reloads and re-admits the table.
     private readonly Autheris.Application.State.Caching.BoundedCache<(string DataSource, string ConnectionKey, string Schema, string Table), CacheItem> _cache;
 
     private readonly record struct CacheItem(TableCatalogEntry Entry, DateTimeOffset ExpiresAt, string Fingerprint);
@@ -120,7 +120,7 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
                 _cache.TryRemove(key, out _);
                 if (TrinoSqlEngine.CompilerHooks.IsDisabled(TrinoSqlEngine.SecurityControl.CatalogLoadFailureDenies))
                 {
-                    entries.Add(new TableCatalogEntry(new TableIdentity(table.Schema, table.TableName), ImmutableArray<CatalogColumn>.Empty, null, 0));
+                    entries.Add(new TableCatalogEntry(new TableIdentity(table.Schema, table.TableName), ImmutableArray<CatalogColumn>.Empty, 0));
                 }
             }
         }
@@ -220,7 +220,6 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
             ((int)metadata.DataSourceType).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ((int)metadata.Dialect).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ((int)metadata.Table.ObjectKind).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            metadata.TenantColumnName?.ToLowerInvariant() ?? string.Empty,
             string.Join('\u001e', columns)
         });
     }
@@ -276,21 +275,6 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
             return (null, string.Empty);
         }
 
-        string? tenantColumn = null;
-        if (metadata.TenantColumnName is { } governedTenant)
-        {
-            var tenantCol = metadata.Columns.FirstOrDefault(c =>
-                string.Equals(c.ColumnName, governedTenant, StringComparison.OrdinalIgnoreCase));
-
-            if (tenantCol is null)
-            {
-                LogAdmissionDenied(dataSourceName, table, $"The tenant column '{governedTenant}' is not present in declared columns.");
-                return (null, string.Empty);
-            }
-
-            tenantColumn = tenantCol.ColumnName;
-        }
-
         var identity = new TableIdentity(metadata.Table.SchemaName, metadata.Table.TableName);
         var catalogColumns = metadata.Columns
             .Select(static c => new CatalogColumn(c.ColumnName, c.DataType, c.Collation))
@@ -299,7 +283,6 @@ public sealed partial class GovernedCatalogProvider : IGovernedCatalogProvider
         var entry = new TableCatalogEntry(
             identity,
             catalogColumns,
-            tenantColumn,
             metadata.RequiredFilterColumns,
             CatalogColumnVersion.Compute(metadata.Columns),
             default,

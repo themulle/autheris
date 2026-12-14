@@ -20,7 +20,6 @@ public sealed class DropGovernanceMigration0023And0024Tests
         foreach (var dropped in new[] { "COLUMN_MASKING_RULES", "ROLES", "ROLE_MEMBERS", "ACCESS_POLICIES", "ACCESS_POLICY_GRANTEES", "ACCESS_POLICY_SELECTORS" })
         {
             names.ShouldNotContain(dropped);
-            GovernanceGlobalTables.IsGlobal(dropped).ShouldBeFalse();
             GovernanceSchemaValidator.RequiredWave2Tables.ShouldNotContain(dropped);
         }
     }

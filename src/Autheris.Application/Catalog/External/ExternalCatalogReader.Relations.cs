@@ -27,7 +27,6 @@ public sealed partial class ExternalCatalogReader
     /// <summary>The object detail; tables and views carry the relations the caller may see.</summary>
     public async Task<ExternalCatalogResult<ExternalCatalogObjectDto>> GetObjectAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         string rawId,
         CancellationToken ct = default)
     {
@@ -36,13 +35,13 @@ public sealed partial class ExternalCatalogReader
             return ExternalCatalogResult.Fail<ExternalCatalogObjectDto>(400, "INVALID_TABLE", InvalidObjectIdMessage);
         }
 
-        var result = await GetObjectWithoutRelationsAsync(user, tenantId, objectId, ct).ConfigureAwait(false);
+        var result = await GetObjectWithoutRelationsAsync(user, objectId, ct).ConfigureAwait(false);
         if (result.Error is not null || result.Value is not { } dto || !HasRelations(dto))
         {
             return result;
         }
 
-        var visible = await ResolveVisibleRelationsAsync(user, tenantId, dto, ct).ConfigureAwait(false);
+        var visible = await ResolveVisibleRelationsAsync(user, dto, ct).ConfigureAwait(false);
         var outgoing = ExternalCatalogRelationSelector.ToRows(visible.Outgoing, groupByTarget: false)
             .Take(MaxPageSize)
             .Select(static r => ExternalCatalogRelationSelector.ToDto(r, grouped: false))
@@ -56,7 +55,6 @@ public sealed partial class ExternalCatalogReader
     /// <summary>One page of the relations of an object in one direction, limited to what the caller may see.</summary>
     public async Task<ExternalCatalogResult<ExternalCatalogRelationPageDto>> ListRelationsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         string rawId,
         ExternalCatalogRelationQuery query,
         CancellationToken ct = default)
@@ -91,7 +89,7 @@ public sealed partial class ExternalCatalogReader
         }
 
         // The lookup is the one of /objects/{objectId}: an unknown, hidden or invisible id answers exactly the same error.
-        var detail = await GetObjectWithoutRelationsAsync(user, tenantId, objectId, ct).ConfigureAwait(false);
+        var detail = await GetObjectWithoutRelationsAsync(user, objectId, ct).ConfigureAwait(false);
         if (detail.Error is { } error)
         {
             return ExternalCatalogResult.Fail<ExternalCatalogRelationPageDto>(error.StatusCode, error.Code, error.Detail, error.RetryAfterSeconds);
@@ -103,7 +101,7 @@ public sealed partial class ExternalCatalogReader
             return ExternalCatalogResult.Ok(EmptyRelationPage);
         }
 
-        var binding = ExternalCatalogRelationCursor.ComputeBinding(subjectId, direction, q, groupBy, tenantId, user);
+        var binding = ExternalCatalogRelationCursor.ComputeBinding(subjectId, direction, q, groupBy, user);
         RelationSortKey? after = null;
         if (query.Cursor is not null)
         {
@@ -121,7 +119,7 @@ public sealed partial class ExternalCatalogReader
             return ExternalCatalogResult.Ok(EmptyRelationPage);
         }
 
-        var visible = await ResolveVisibleRelationsAsync(user, tenantId, dto, ct).ConfigureAwait(false);
+        var visible = await ResolveVisibleRelationsAsync(user, dto, ct).ConfigureAwait(false);
         var selected = direction == DirectionOutgoing ? visible.Outgoing : visible.Incoming;
         var grouped = groupBy is not null;
         var rows = ExternalCatalogRelationSelector.ToRows(ExternalCatalogRelationSelector.Filter(selected, q), grouped);
@@ -156,7 +154,6 @@ public sealed partial class ExternalCatalogReader
     /// </summary>
     private async Task<VisibleRelations> ResolveVisibleRelationsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         ExternalCatalogObjectDto subjectDto,
         CancellationToken ct)
     {
@@ -182,9 +179,9 @@ public sealed partial class ExternalCatalogReader
             var targetColumns = candidates.Count == 0
                 ? new Dictionary<TableIdentifier, IReadOnlySet<string>>()
                 : IsAppOnlyPrincipal(user)
-                    ? await ResolveAppTargetColumnsAsync(user, tenantId, snapshot, candidates, ct).ConfigureAwait(false)
+                    ? await ResolveAppTargetColumnsAsync(user, snapshot, candidates, ct).ConfigureAwait(false)
                     : await _discoveryService.ResolveVisibleColumnsAsync(
-                        candidates, new CatalogCaller(user, tenantId, CatalogChannel.Rest), ct).ConfigureAwait(false);
+                        candidates, new CatalogCaller(user, CatalogChannel.Rest), ct).ConfigureAwait(false);
 
             var (outgoing, incoming) = ExternalCatalogRelationSelector.Select(snapshot, subject, own, targetColumns);
             return new VisibleRelations(outgoing, incoming);
@@ -204,12 +201,11 @@ public sealed partial class ExternalCatalogReader
 
     private async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlySet<string>>> ResolveAppTargetColumnsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         CatalogSnapshot snapshot,
         IReadOnlyCollection<TableIdentifier> candidates,
         CancellationToken ct)
     {
-        var visibleIds = await CreateAppOriginVisibility(user, tenantId).FilterVisibleAsync(candidates, ct).ConfigureAwait(false);
+        var visibleIds = await CreateAppOriginVisibility(user).FilterVisibleAsync(candidates, ct).ConfigureAwait(false);
         var tables = new List<TableMetadata>(visibleIds.Count);
         foreach (var id in visibleIds)
         {
@@ -225,7 +221,7 @@ public sealed partial class ExternalCatalogReader
             return result;
         }
 
-        var callerVisibility = await ResolveCallerVisibilityAsync(user, tenantId, tables, ct).ConfigureAwait(false);
+        var callerVisibility = await ResolveCallerVisibilityAsync(user, tables, ct).ConfigureAwait(false);
         foreach (var table in tables)
         {
             var includeHidden = CanViewHiddenColumns(table, callerVisibility);

@@ -25,6 +25,7 @@ public sealed class UsageReportService : IUsageReportService
     private const decimal MicrosPerUnit = 1_000_000m;
     private const int MaxPageLimit = 500;
     private const string MultiCountedMessage = "multi-counted: a user in N groups is counted in each group";
+    private const string TotalRowKey = "total";
 
     private readonly IUsageRepository _usageRepository;
     private readonly IUsageGroupNameResolver _groupNameResolver;
@@ -92,7 +93,6 @@ public sealed class UsageReportService : IUsageReportService
         int effectiveLimit = ClampLimit(filter.Limit);
 
         var query = new UsageReportQuery(
-            Tenant: filter.Tenant,
             FromUtc: filter.FromUtc,
             ToUtc: filter.ToUtc,
             GroupBy: filter.GroupBy,
@@ -120,25 +120,24 @@ public sealed class UsageReportService : IUsageReportService
             throw new UsageReportValidationException(InvalidRequestErrorCode, ex.Message, ex);
         }
 
-        var tariffs = await _usageRepository.GetTariffsAsync(filter.Tenant, filter.FromUtc, filter.ToUtc, ct).ConfigureAwait(false);
+        var tariffs = await _usageRepository.GetTariffsAsync(filter.FromUtc, filter.ToUtc, ct).ConfigureAwait(false);
         var grouped = GroupByDimension(page.Rows, filter.GroupBy);
         var dtoRows = new List<UsageReportRowDto>(grouped.Count);
 
         foreach (var (key, bucketRows) in grouped)
         {
-            dtoRows.Add(await RollUpRowsAsync(filter.Tenant, key, filter.GroupBy, bucketRows, tariffs, ct).ConfigureAwait(false));
+            dtoRows.Add(await RollUpRowsAsync(key, filter.GroupBy, bucketRows, tariffs, ct).ConfigureAwait(false));
         }
 
-        UsageReportRowDto? tenantTotal = null;
+        UsageReportRowDto? total = null;
         if (filter.IncludeTenantTotal)
         {
-            tenantTotal = await ComputeTenantTotalAsync(filter, tariffs, ct).ConfigureAwait(false);
+            total = await ComputeTotalAsync(filter, tariffs, ct).ConfigureAwait(false);
         }
 
         if (auditContext is not null)
         {
             await RecordRequiredAuditAsync(
-                filter.Tenant,
                 AuditEventTypes.UsageReportRead,
                 auditContext,
                 filter.FromUtc,
@@ -150,19 +149,17 @@ public sealed class UsageReportService : IUsageReportService
         bool multiCounted = filter.GroupBy == UsageGroupBy.Group;
         return new UsageReportResponse(
             ReportType: auditContext?.ReportType ?? filter.GroupBy.ToString(),
-            TenantId: filter.Tenant.Value,
             From: filter.FromUtc,
             To: filter.ToUtc,
             GroupBy: filter.GroupBy,
             MultiCounted: multiCounted,
             MultiCountedNote: multiCounted ? MultiCountedMessage : null,
-            TenantTotal: tenantTotal,
+            TenantTotal: total,
             Items: dtoRows,
             NextCursor: page.NextCursor);
     }
 
     public async Task<int> EraseUserAsync(
-        TenantId tenant,
         string userSid,
         string actorIdentity,
         string? traceId = null,
@@ -179,7 +176,6 @@ public sealed class UsageReportService : IUsageReportService
 
         // Required audit BEFORE mutating USAGE_DAILY so audit outages fail closed without deleting rows.
         await RecordRequiredAuditAsync(
-            tenant,
             AuditEventTypes.UsageDataErased,
             auditContext,
             null,
@@ -187,11 +183,10 @@ public sealed class UsageReportService : IUsageReportService
             0,
             ct).ConfigureAwait(false);
 
-        return await _usageRepository.EraseUserAsync(tenant, userKey, ct).ConfigureAwait(false);
+        return await _usageRepository.EraseUserAsync(userKey, ct).ConfigureAwait(false);
     }
 
     private async Task<UsageReportRowDto> RollUpRowsAsync(
-        TenantId tenant,
         string dimensionKey,
         UsageGroupBy? groupBy,
         IReadOnlyList<UsageReportRow> rows,
@@ -241,12 +236,12 @@ public sealed class UsageReportService : IUsageReportService
             }
 
             DateOnly effectiveDay = r.DayUtc ?? default;
-            var tariffInput = UsageTariffRowInput.FromReportRow(tenant.Value, effectiveDay, r);
+            var tariffInput = UsageTariffRowInput.FromReportRow(effectiveDay, r);
             tariffInputs.Add(tariffInput);
 
             if (tariffInput.HasGrant && !string.IsNullOrWhiteSpace(r.DataSource))
             {
-                var matched = UsageTariffCalculator.ResolveTariff(tenant.Value, effectiveDay, r.DataSource, tariffs);
+                var matched = UsageTariffCalculator.ResolveTariff(effectiveDay, r.DataSource, tariffs);
                 if (matched is not null && !string.IsNullOrWhiteSpace(matched.SourceCostUnit))
                 {
                     sourceCostUnits.Add(matched.SourceCostUnit);
@@ -277,7 +272,7 @@ public sealed class UsageReportService : IUsageReportService
 
         string? groupSid = groupBy == UsageGroupBy.Group ? dimensionKey : null;
         string? groupName = groupSid is not null
-            ? await _groupNameResolver.ResolveGroupNameAsync(tenant, groupSid, ct).ConfigureAwait(false)
+            ? await _groupNameResolver.ResolveGroupNameAsync(groupSid, ct).ConfigureAwait(false)
             : null;
 
         return new UsageReportRowDto(
@@ -315,7 +310,7 @@ public sealed class UsageReportService : IUsageReportService
             TariffMissing: costSummary.TariffMissing);
     }
 
-    private async Task<UsageReportRowDto> ComputeTenantTotalAsync(
+    private async Task<UsageReportRowDto> ComputeTotalAsync(
         UsageReportFilter filter,
         IReadOnlyList<UsageTariffVersion> tariffs,
         CancellationToken ct)
@@ -326,7 +321,6 @@ public sealed class UsageReportService : IUsageReportService
         do
         {
             var page = await _usageRepository.QueryAsync(new UsageReportQuery(
-                Tenant: filter.Tenant,
                 FromUtc: filter.FromUtc,
                 ToUtc: filter.ToUtc,
                 GroupBy: UsageGroupBy.DataSource,
@@ -347,11 +341,10 @@ public sealed class UsageReportService : IUsageReportService
         }
         while (cursor is not null);
 
-        return await RollUpRowsAsync(filter.Tenant, filter.Tenant.Value, null, allRows, tariffs, ct).ConfigureAwait(false);
+        return await RollUpRowsAsync(TotalRowKey, null, allRows, tariffs, ct).ConfigureAwait(false);
     }
 
     private async Task RecordRequiredAuditAsync(
-        TenantId tenant,
         string eventType,
         UsageReportAuditContext auditContext,
         DateOnly? fromUtc,
@@ -362,7 +355,6 @@ public sealed class UsageReportService : IUsageReportService
         var now = _timeProvider.GetUtcNow();
         var detailsJson = JsonSerializer.Serialize(new
         {
-            tenantId = tenant.Value,
             reportType = auditContext.ReportType,
             targetResource = auditContext.TargetResource,
             from = fromUtc?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -373,7 +365,6 @@ public sealed class UsageReportService : IUsageReportService
 
         var entry = new AuditLogEntry
         {
-            TenantId = tenant,
             OccurredAt = now,
             EventType = eventType,
             ActorSid = new Sid(auditContext.ActorIdentity),

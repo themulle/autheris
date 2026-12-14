@@ -10,7 +10,7 @@ using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 
 /// <summary>
-/// Fail-closed allowlist for user expressions on statements that involve a row policy or a tenant predicate: only operators and functions
+/// Fail-closed allowlist for user expressions on statements that involve a row policy: only operators and functions
 /// that cannot raise a data-dependent error (or run for a data-dependent time) are accepted, every other expression kind is refused.
 /// Runs on the user tree only (annotated with column types, without any injected predicate); details: private advisory.
 /// </summary>

@@ -55,7 +55,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsTryCast: true,
         LimitGuaranteed: true,
         InDbHmac: true,
-        TenantComparison: TenantComparisonStyle.Utf16BinaryCast,
+        ExactComparison: ExactComparisonStyle.Utf16BinaryCast,
         BindExpressionTemplates: IdentityBindTemplates,
         Functions: DialectFunctionMap.ForDialect(TargetSqlDialect.SqlServer, SqlServerRewrites),
         AllowedTableFunctions: FrozenSet<string>.Empty,
@@ -87,7 +87,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsTryCast: true,
         LimitGuaranteed: true,
         InDbHmac: false,                                           // decision B-2: HMAC degrades to Redact
-        TenantComparison: TenantComparisonStyle.EncodedBlob,
+        ExactComparison: ExactComparisonStyle.EncodedBlob,
         BindExpressionTemplates: IdentityBindTemplates,
         Functions: DialectFunctionMap.ForDialect(TargetSqlDialect.DuckDb),
         AllowedTableFunctions: FrozenSet<string>.Empty,
@@ -119,7 +119,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsTryCast: false,
         LimitGuaranteed: true,
         InDbHmac: true,                                            // pgcrypto hmac(); a missing extension fails at execution
-        TenantComparison: TenantComparisonStyle.TextSendBytea,
+        ExactComparison: ExactComparisonStyle.TextSendBytea,
         BindExpressionTemplates: IdentityBindTemplates,
         Functions: DialectFunctionMap.ForDialect(TargetSqlDialect.PostgreSql),
         AllowedTableFunctions: FrozenSet<string>.Empty,
@@ -151,7 +151,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsTryCast: false,
         LimitGuaranteed: true,
         InDbHmac: false,                                           // true only after a DBMS_CRYPTO grant probe
-        TenantComparison: TenantComparisonStyle.RawCast,
+        ExactComparison: ExactComparisonStyle.RawCast,
         BindExpressionTemplates: IdentityBindTemplates,
         Functions: DialectFunctionMap.ForDialect(TargetSqlDialect.Oracle, OracleRewrites),
         AllowedTableFunctions: FrozenSet<string>.Empty,
@@ -182,7 +182,7 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         SupportsTryCast: true,
         LimitGuaranteed: true,
         InDbHmac: false,                                           // decision B-2: HMAC degrades to Redact
-        TenantComparison: TenantComparisonStyle.CastBinary,
+        ExactComparison: ExactComparisonStyle.CastBinary,
         BindExpressionTemplates: IdentityBindTemplates,
         Functions: DialectFunctionMap.ForDialect(TargetSqlDialect.Databricks, DatabricksRewrites),
         AllowedTableFunctions: FrozenSet<string>.Empty,

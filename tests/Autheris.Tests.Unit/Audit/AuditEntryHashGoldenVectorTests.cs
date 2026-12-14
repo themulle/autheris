@@ -22,24 +22,24 @@ public sealed class AuditEntryHashGoldenVectorTests
     public void Hmac_sequenced_matches_golden_vector()
     {
         string hash = AuditChainEngine.ComputeEntryHash(
-            Key, 7, Id, "GENESIS_00", At, "AUTH", "S-1-5-21-1", "dbo.orders", "region", "ALLOW", "trace-1", "{\"a\":\"x|y\\n\"}", "acme");
-        hash.ShouldBe("2A5CA71D7B9AD5F14CB6E9E4A8D5399F75C6B0AEFE8127F6D1B09A63F857CFC4");
+            Key, 7, Id, "GENESIS_00", At, "AUTH", "S-1-5-21-1", "dbo.orders", "region", "ALLOW", "trace-1", "{\"a\":\"x|y\\n\"}");
+        hash.ShouldBe("102F508AFB4DC8F2577FA2B40354A39C77563FECF8F8601F05BC8DA0C7992CC5");
     }
 
     [Fact]
     public void Sha256_sequenced_matches_golden_vector()
     {
         string hash = AuditChainEngine.ComputeEntryHash(
-            null, 7, Id, "GENESIS_00", At, "AUTH", "S-1-5-21-1", "dbo.orders", "region", "ALLOW", "trace-1", "{\"a\":\"x|y\\n\"}", "acme");
-        hash.ShouldBe("0E659110352BD3B211FA331441CDC31635BD6D8688B2D0F1044D6254E33B1FEB");
+            null, 7, Id, "GENESIS_00", At, "AUTH", "S-1-5-21-1", "dbo.orders", "region", "ALLOW", "trace-1", "{\"a\":\"x|y\\n\"}");
+        hash.ShouldBe("9E16DC5300A27307947DA839F2810924C58EB8D90D36C12B0560A62DA6C6E4AA");
     }
 
     [Fact]
     public void Hmac_unsequenced_with_escapes_unicode_and_nulls_matches_golden_vector()
     {
         string hash = AuditCanonicalizer.ComputeEntryHash(
-            Key, null, Id, "GENESIS_00", At, "é|\t\r\n\\", "ü😀", null, "", null, null, null, "acme");
-        hash.ShouldBe("975787AC0D975F3FBBF3036018929E609E09B5B85F34B530AD1F40D8C958DC1F");
+            Key, null, Id, "GENESIS_00", At, "é|\t\r\n\\", "ü😀", null, "", null, null, null);
+        hash.ShouldBe("FD0A5F1EB360481E1A3FEE24D74ECB65D4466D7F629836475BF23F078F48AFA2");
     }
 
     [Theory]
@@ -57,20 +57,20 @@ public sealed class AuditEntryHashGoldenVectorTests
         }
 
         string payload = AuditCanonicalizer.BuildCanonicalPayload(
-            42, Id, "prev", At, "EV", "S-1", "t", "c", "DENY", "tr", details.ToString(), "tenant");
+            42, Id, "prev", At, "EV", "S-1", "t", "c", "DENY", "tr", details.ToString());
         byte[] bytes = Encoding.UTF8.GetBytes(payload);
 
-        AuditChainEngine.ComputeEntryHash(Key, 42, Id, "prev", At, "EV", "S-1", "t", "c", "DENY", "tr", details.ToString(), "tenant")
+        AuditChainEngine.ComputeEntryHash(Key, 42, Id, "prev", At, "EV", "S-1", "t", "c", "DENY", "tr", details.ToString())
             .ShouldBe(Convert.ToHexString(HMACSHA256.HashData(Key, bytes)));
-        AuditChainEngine.ComputeEntryHash(null, 42, Id, "prev", At, "EV", "S-1", "t", "c", "DENY", "tr", details.ToString(), "tenant")
+        AuditChainEngine.ComputeEntryHash(null, 42, Id, "prev", At, "EV", "S-1", "t", "c", "DENY", "tr", details.ToString())
             .ShouldBe(Convert.ToHexString(SHA256.HashData(bytes)));
     }
 
     [Fact]
     public void Empty_non_null_key_stays_an_hmac_key_in_the_canonicalizer()
     {
-        string payload = AuditCanonicalizer.BuildCanonicalPayload(1, Id, "p", At, "E", "a", "t", "c", "d", "tr", "{}", "x");
-        AuditCanonicalizer.ComputeEntryHash(Array.Empty<byte>(), 1, Id, "p", At, "E", "a", "t", "c", "d", "tr", "{}", "x")
+        string payload = AuditCanonicalizer.BuildCanonicalPayload(1, Id, "p", At, "E", "a", "t", "c", "d", "tr", "{}");
+        AuditCanonicalizer.ComputeEntryHash(Array.Empty<byte>(), 1, Id, "p", At, "E", "a", "t", "c", "d", "tr", "{}")
             .ShouldBe(Convert.ToHexString(HMACSHA256.HashData(Array.Empty<byte>(), Encoding.UTF8.GetBytes(payload))));
     }
 }

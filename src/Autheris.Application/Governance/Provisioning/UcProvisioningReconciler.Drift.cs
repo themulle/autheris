@@ -105,7 +105,7 @@ public sealed partial class UcProvisioningReconciler
     /// renamed or could not be planned are skipped. Returns the status of the re-applied privileges.
     /// </summary>
     private async Task<Dictionary<UcPrivilegeKey, (UcKeyStatus Status, string? ErrorCode)>> CheckDriftAsync(
-        string dataSource, DatabricksDataSourceOptions db, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
+        string dataSource, DatabricksDataSourceOptions db, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
     {
         var repaired = new Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)>();
         if (_state.LastDriftCheck.TryGetValue(dataSource, out var last) && now - last < DriftCheckInterval)
@@ -177,17 +177,17 @@ public sealed partial class UcProvisioningReconciler
             var unsettled = rows.Any(row => desired.ProtectedExternalIds.Contains(row.PrincipalExternalId) ||
                                             (desired.Privileges.TryGetValue(row.Key, out var w) && !string.Equals(w.Principal, row.Principal, StringComparison.Ordinal)));
 
-            await RepairMissingAsync(dataSource, tenant, desired, appliedRows, actual, rows, repaired, now, ct).ConfigureAwait(false);
+            await RepairMissingAsync(dataSource, desired, appliedRows, actual, rows, repaired, now, ct).ConfigureAwait(false);
             if (unsettled)
             {
                 continue;
             }
 
             var foreign = ForeignPrivileges(securableKey.SecurableType, securableKey.FullName, actual, accounted);
-            await ReportForeignAsync(dataSource, tenant, securableKey.SecurableType, securableKey.FullName, foreign, ct).ConfigureAwait(false);
+            await ReportForeignAsync(dataSource, securableKey.SecurableType, securableKey.FullName, foreign, ct).ConfigureAwait(false);
             if (revert.Active && securableKey.SecurableType == UcSecurableType.Table)
             {
-                await RevertTableAsync(dataSource, db, tenant, desired, securableKey.FullName, actual, foreign, accounted, revert, now, ct).ConfigureAwait(false);
+                await RevertTableAsync(dataSource, db, desired, securableKey.FullName, actual, foreign, accounted, revert, now, ct).ConfigureAwait(false);
             }
         }
 
@@ -252,15 +252,15 @@ public sealed partial class UcProvisioningReconciler
                 var key = ForeignKey(UcSecurableType.Table, intent.FullName, pair.Principal, pair.Privilege);
                 if (gone)
                 {
-                    audit.Add(Audit(intent.Tenant, AuditEventTypes.GrantProvisioningDrift, "SECURABLE_GONE", dataSource, key, []));
+                    audit.Add(Audit(AuditEventTypes.GrantProvisioningDrift, "SECURABLE_GONE", dataSource, key, []));
                 }
                 else if (!Holds(actual, pair.Principal, pair.Privilege))
                 {
-                    audit.Add(Audit(intent.Tenant, AuditEventTypes.GrantProvisioningDrift, "REVERTED", dataSource, key, []));
+                    audit.Add(Audit(AuditEventTypes.GrantProvisioningDrift, "REVERTED", dataSource, key, []));
                 }
                 else
                 {
-                    audit.Add(Audit(intent.Tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN", dataSource, key, [], "NOT_REMOVED"));
+                    audit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN", dataSource, key, [], "NOT_REMOVED"));
                 }
             }
 
@@ -312,7 +312,6 @@ public sealed partial class UcProvisioningReconciler
     private async Task RevertTableAsync(
         string dataSource,
         DatabricksDataSourceOptions db,
-        TenantId tenant,
         UcDesiredState desired,
         string fullName,
         IReadOnlyList<UcPrivilegeAssignment> actual,
@@ -343,18 +342,18 @@ public sealed partial class UcProvisioningReconciler
             return;
         }
 
-        revert.Guard ??= await RevertGuardAsync(dataSource, db, tenant, desired, now, ct).ConfigureAwait(false);
-        if (!revert.Guard.Allows(fullName) || !await MayRevertNowAsync(dataSource, tenant, desired, now, ct).ConfigureAwait(false))
+        revert.Guard ??= await RevertGuardAsync(dataSource, db, desired, now, ct).ConfigureAwait(false);
+        if (!revert.Guard.Allows(fullName) || !await MayRevertNowAsync(dataSource, desired, now, ct).ConfigureAwait(false))
         {
             UcProvisioningMetrics.Count("revert", "skipped", removable.Count);
             return;
         }
 
-        await RevertForeignAsync(dataSource, tenant, fullName, removable, now, ct).ConfigureAwait(false);
+        await RevertForeignAsync(dataSource, fullName, removable, now, ct).ConfigureAwait(false);
     }
 
     /// <summary>The checks repeated right before each table is reverted: lease held, preconditions met, consent set unchanged.</summary>
-    private async Task<bool> MayRevertNowAsync(string dataSource, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> MayRevertNowAsync(string dataSource, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
     {
         if (_lease?.LeaseLost.IsCancellationRequested == true)
         {
@@ -369,7 +368,7 @@ public sealed partial class UcProvisioningReconciler
 
         try
         {
-            return await ConsentSetIsStableAsync(dataSource, tenant, desired, now, "revert", ct).ConfigureAwait(false);
+            return await ConsentSetIsStableAsync(dataSource, desired, now, "revert", ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -430,13 +429,12 @@ public sealed partial class UcProvisioningReconciler
     }
 
     /// <summary>
-    /// Built once per drift check, before the first removal. A table is never reverted while an active consent of the provisioning
-    /// tenant on it is not provisionable or could not be planned, while an active allow consent of any other tenant names it, or while
-    /// an active allow pattern consent of any tenant with consents matches it: their grantees may hold privileges Autheris cannot
-    /// account for. When any of these reads fails, nothing is reverted in this check.
+    /// Built once per drift check, before the first removal. A table is never reverted while an active consent on it is not
+    /// provisionable or could not be planned, or while an active allow pattern consent matches it: their grantees may hold privileges
+    /// Autheris cannot account for. When any of these reads fails, nothing is reverted in this check.
     /// </summary>
     private async Task<UcRevertGuard> RevertGuardAsync(
-        string dataSource, DatabricksDataSourceOptions db, TenantId tenant, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
+        string dataSource, DatabricksDataSourceOptions db, UcDesiredState desired, DateTimeOffset now, CancellationToken ct)
     {
         if (!UcSecurableNames.TryNormalizeSegment(db.Catalog, out var catalog))
         {
@@ -461,25 +459,8 @@ public sealed partial class UcProvisioningReconciler
         var patterns = new List<Consent>();
         try
         {
-            var tenants = (await store.ListConsentTenantsAsync(dataSource, now, ct).ConfigureAwait(false)).ToHashSet();
-            tenants.Add(tenant);
-            foreach (var other in tenants)
-            {
-                patterns.AddRange((await context.GetActivePatternConsentsAsync(other, now, ct).ConfigureAwait(false))
-                    .Where(c => c.TenantId == other && c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
-                if (other == tenant)
-                {
-                    continue;
-                }
-
-                foreach (var consent in await store.ListTableConsentsAsync(other, dataSource, now, ct).ConfigureAwait(false))
-                {
-                    if (consent.TenantId == other && consent.Effect == ConsentEffect.Allow && consent.IsActive(now, _grantLimits))
-                    {
-                        Block(consent.TableIdentifier);
-                    }
-                }
-            }
+            patterns.AddRange((await context.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false))
+                .Where(c => c.Effect == ConsentEffect.Allow && c.IsActive(now, _grantLimits)));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -499,13 +480,12 @@ public sealed partial class UcProvisioningReconciler
     /// only as opaque per-process ids.
     /// </summary>
     private async Task RevertForeignAsync(
-        string dataSource, TenantId tenant, string fullName, IReadOnlyList<(string Principal, string Privilege)> foreign, DateTimeOffset now, CancellationToken ct)
+        string dataSource, string fullName, IReadOnlyList<(string Principal, string Privilege)> foreign, DateTimeOffset now, CancellationToken ct)
     {
-        var intent = foreign.Select(f => Audit(tenant, AuditEventTypes.GrantProvisioningDrift, "REVERTING", dataSource, ForeignKey(UcSecurableType.Table, fullName, f.Principal, f.Privilege), [])).ToList();
+        var intent = foreign.Select(f => Audit(AuditEventTypes.GrantProvisioningDrift, "REVERTING", dataSource, ForeignKey(UcSecurableType.Table, fullName, f.Principal, f.Privilege), [])).ToList();
         var revertIntent = new UcRevertIntent(
             Guid.NewGuid(),
             dataSource,
-            tenant,
             fullName,
             foreign.Select(static f => new UcRevertPair(f.Principal, f.Privilege)).ToList(),
             _fencingToken,
@@ -525,7 +505,7 @@ public sealed partial class UcProvisioningReconciler
         catch (OperationCanceledException)
         {
             // The update may or may not have been applied: the announcement gets an outcome before the cancellation propagates.
-            var unknown = foreign.Select(f => Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN", dataSource, ForeignKey(UcSecurableType.Table, fullName, f.Principal, f.Privilege), [], "CANCELLED")).ToList();
+            var unknown = foreign.Select(f => Audit(AuditEventTypes.GrantProvisioningFailed, "REVERT_UNKNOWN", dataSource, ForeignKey(UcSecurableType.Table, fullName, f.Principal, f.Privilege), [], "CANCELLED")).ToList();
             await store.CompleteRevertIntentAsync(dataSource, _fencingToken, revertIntent.Id, unknown, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
@@ -541,16 +521,16 @@ public sealed partial class UcProvisioningReconciler
             {
                 reverted.Add(principal + "|" + privilege);
                 RemoveRevertFailure(dataSource, fullName, slot);
-                audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningDrift, gone ? "SECURABLE_GONE" : "REVERTED", dataSource, key, []));
+                audit.Add(Audit(AuditEventTypes.GrantProvisioningDrift, gone ? "SECURABLE_GONE" : "REVERTED", dataSource, key, []));
                 continue;
             }
 
             var attempts = (_state.RevertFailures.TryGetValue(slot, out var failure) ? failure.Attempts : 0) + 1;
             RecordRevertFailure(dataSource, fullName, slot, attempts, now + UcProvisioningPlanner.Backoff(attempts, RevertBackoffCap));
-            audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_FAILED", dataSource, key, [], error ?? UcErrorCodes.Rejected, attempts));
+            audit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "REVERT_FAILED", dataSource, key, [], error ?? UcErrorCodes.Rejected, attempts));
             if (attempts == OverdueRevokeAttempts)
             {
-                audit.Add(Audit(tenant, AuditEventTypes.GrantProvisioningFailed, "REVERT_OVERDUE", dataSource, key, [], error ?? UcErrorCodes.Rejected, attempts));
+                audit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "REVERT_OVERDUE", dataSource, key, [], error ?? UcErrorCodes.Rejected, attempts));
             }
         }
 
@@ -687,8 +667,7 @@ public sealed partial class UcProvisioningReconciler
                     continue;
                 }
 
-                foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId }
-                             .Concat(db.Auth.Tenants.Values.Select(t => t?.ClientId)))
+                foreach (var id in new[] { db.Auth.ClientId, db.Auth.Obo?.ClientId, db.Provisioning?.Auth?.ClientId })
                 {
                     if (!string.IsNullOrWhiteSpace(id))
                     {
@@ -720,7 +699,6 @@ public sealed partial class UcProvisioningReconciler
 
     private async Task RepairMissingAsync(
         string dataSource,
-        TenantId tenant,
         UcDesiredState desired,
         IReadOnlyList<UcLedgerEntry> applied,
         IReadOnlyList<UcPrivilegeAssignment> actual,
@@ -740,7 +718,7 @@ public sealed partial class UcProvisioningReconciler
             return;
         }
 
-        var audit = missing.Select(row => Audit(tenant, AuditEventTypes.GrantProvisioningDrift, "MISSING", dataSource, row.Key, desired.Privileges[row.Key].ConsentIds)).ToList();
+        var audit = missing.Select(row => Audit(AuditEventTypes.GrantProvisioningDrift, "MISSING", dataSource, row.Key, desired.Privileges[row.Key].ConsentIds)).ToList();
         UcProvisioningMetrics.DriftFindings.Add(missing.Count, new KeyValuePair<string, object?>("kind", "missing"));
         var pending = missing.Select(row => row with { State = UcLedgerState.Pending, UpdatedAt = now }).ToList();
         await store.SaveLedgerAsync(dataSource, _fencingToken, pending, audit, ct).ConfigureAwait(false);
@@ -753,14 +731,13 @@ public sealed partial class UcProvisioningReconciler
 
         var first = missing[0];
         await GrantSecurableAsync(
-            dataSource, tenant, first.SecurableType, first.FullName, missing.Select(row => desired.Privileges[row.Key]).ToList(), byKey, repaired, now, ct)
+            dataSource, first.SecurableType, first.FullName, missing.Select(row => desired.Privileges[row.Key]).ToList(), byKey, repaired, now, ct)
             .ConfigureAwait(false);
     }
 
     /// <summary>Reports each foreign privilege once while it stands. Foreign principal names stay out of the audit.</summary>
     private async Task ReportForeignAsync(
         string dataSource,
-        TenantId tenant,
         UcSecurableType type,
         string fullName,
         IReadOnlyList<(string Principal, string Privilege)> foreign,
@@ -788,7 +765,7 @@ public sealed partial class UcProvisioningReconciler
             .Select(f =>
             {
                 var split = f.LastIndexOf('|', StringComparison.Ordinal);
-                return Audit(tenant, AuditEventTypes.GrantProvisioningDrift, "FOREIGN", dataSource, ForeignKey(type, fullName, f[..split], f[(split + 1)..]), []);
+                return Audit(AuditEventTypes.GrantProvisioningDrift, "FOREIGN", dataSource, ForeignKey(type, fullName, f[..split], f[(split + 1)..]), []);
             })
             .ToList();
         await store.SaveLedgerAsync(dataSource, _fencingToken, [], audit, ct).ConfigureAwait(false);

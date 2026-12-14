@@ -63,17 +63,14 @@ public static class ProvisioningEndpoints
             return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiErrorCodes.AccessDenied, "GovernanceAdmin role is required.");
         }
 
-        // Only administrators of the provisioning tenant see the status; for anyone else the data source is not provisioned.
         var source = Find(options.CurrentValue, dataSource);
-        if (source is not { } found ||
-            UcProvisioningPlanner.ProvisioningTenant(found.Provisioning) is not { } tenant ||
-            EndpointSecurity.GetRequestTenant(httpContext) != tenant)
+        if (source is not { } found)
         {
             return ApiProblems.Problem(StatusCodes.Status404NotFound, ApiErrorCodes.ResourceNotFound, "The data source is not provisioning-managed.");
         }
 
         var ledger = await store.ListLedgerAsync(found.Name, ct).ConfigureAwait(false);
-        var feedback = await store.ListFeedbackAsync(tenant, found.Name, ct).ConfigureAwait(false);
+        var feedback = await store.ListFeedbackAsync(found.Name, ct).ConfigureAwait(false);
         var status = new DatabricksProvisioningStatusDto(
             found.Name,
             found.Provisioning.Mode.ToString(),
@@ -87,7 +84,7 @@ public static class ProvisioningEndpoints
 
     /// <summary>
     /// The provisioning state of each grant on a provisioning-managed data source, keyed by grant id. Grants on other sources are
-    /// absent (their field stays null); grants of another tenant than the provisioning tenant are unsupported.
+    /// absent (their field stays null).
     /// </summary>
     internal static async Task<IReadOnlyDictionary<Guid, GrantProvisioningDto>> LookupAsync(
         IReadOnlyCollection<Consent> grants, GatewayOptions options, IUcProvisioningStore? store, IIndividualGrantLimits grantLimits, CancellationToken ct)
@@ -107,20 +104,17 @@ public static class ProvisioningEndpoints
 
             var target = "databricks:" + found.Name;
             var now = TimeProvider.System.GetUtcNow();
-            var tenant = UcProvisioningPlanner.ProvisioningTenant(found.Provisioning);
-            var own = bySource.Where(g => tenant is { } t && g.TenantId == t).ToList();
-            var rows = own.Count == 0 || tenant is null
+            var ids = bySource.Where(g => !g.IsPatternGrant).Select(g => g.Id).ToList();
+            var rows = ids.Count == 0
                 ? new Dictionary<Guid, UcGrantFeedback>()
-                : await store.GetFeedbackAsync(tenant.Value, own.Select(g => g.Id).ToList(), ct).ConfigureAwait(false);
+                : await store.GetFeedbackAsync(ids, ct).ConfigureAwait(false);
             foreach (var grant in bySource)
             {
                 result[grant.Id] = grant.IsPatternGrant
                     ? new GrantProvisioningDto(target, UcGrantState.Unsupported.ToStored(), UcReasonCodes.PatternGrant, null)
-                    : tenant is null || grant.TenantId != tenant
-                        ? new GrantProvisioningDto(target, UcGrantState.Unsupported.ToStored(), UcReasonCodes.TenantNotProvisioned, null)
-                        : rows.TryGetValue(grant.Id, out var row)
-                            ? new GrantProvisioningDto(target, row.State.ToStored(), row.ReasonCode, row.VerifiedAt)
-                            : new GrantProvisioningDto(target, (grant.IsActive(now, grantLimits) ? UcGrantState.Pending : UcGrantState.Revoked).ToStored(), null, null);
+                    : rows.TryGetValue(grant.Id, out var row)
+                        ? new GrantProvisioningDto(target, row.State.ToStored(), row.ReasonCode, row.VerifiedAt)
+                        : new GrantProvisioningDto(target, (grant.IsActive(now, grantLimits) ? UcGrantState.Pending : UcGrantState.Revoked).ToStored(), null, null);
             }
         }
 

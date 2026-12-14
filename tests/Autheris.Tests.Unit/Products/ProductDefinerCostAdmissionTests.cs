@@ -111,7 +111,7 @@ public sealed class ProductDefinerCostAdmissionTests
         var loader = new ProductLoadService(harness.Store, runner, new RecordingCacheStore(), new TableCacheCatalog(), ProductHarness.LeasingCluster(), harness.Audit,
             new FakeTimeProvider(new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero)));
 
-        await loader.LoadAsync(created with { Tenant = ProductHarness.Tenant });
+        await loader.LoadAsync(created with { });
 
         var loaded = harness.Audit.Entries.Where(e => e.EventType == Autheris.Domain.Audit.AuditEventTypes.ProductLoaded).ShouldHaveSingleItem();
         using var doc = JsonDocument.Parse(loaded.DetailsJson!);
@@ -131,7 +131,7 @@ public sealed class ProductDefinerCostAdmissionTests
         var quota = new OverCostQuota();
         var pipeline = Metered(quota);
 
-        var ex = await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join, transport), User(), Tenant));
+        var ex = await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join, transport), User()));
 
         (ex is WebSqlPolicyException || quota.AdmitCalls > 0).ShouldBeTrue("a caller request never runs unmetered");
     }
@@ -142,7 +142,7 @@ public sealed class ProductDefinerCostAdmissionTests
         var quota = new OverCostQuota();
         var pipeline = Metered(quota);
 
-        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User(), Tenant));
+        await Should.ThrowAsync<Exception>(() => pipeline.Service.ExecuteQueryBufferedAsync(Request(Join), User()));
     }
 
     [Theory]
@@ -156,7 +156,7 @@ public sealed class ProductDefinerCostAdmissionTests
         var pipeline = Metered(quota);
 
         await Should.ThrowAsync<SqlCostExceededException>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(Join, Transport: transport), User(), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(Join, Transport: transport), User()));
 
         quota.AdmitCalls.ShouldBe(1);
     }
@@ -168,7 +168,7 @@ public sealed class ProductDefinerCostAdmissionTests
         var pipeline = Metered(quota);
 
         var ex = await Should.ThrowAsync<Exception>(() =>
-            pipeline.Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(Join, Transport: null), User(), Tenant));
+            pipeline.Service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(Join, Transport: null), User()));
 
         (ex is WebSqlPolicyException || ex is SqlCostExceededException).ShouldBeTrue();
     }

@@ -35,8 +35,6 @@ public sealed class AgentOutputGuardPageFitTests
     private const string OversizeMarker = "[content withheld: output too large to inspect]";
     private const string DataSource = "default";
     private const string Transport = "WebSql";
-
-    private static readonly TenantId Tenant = new("tenant-1");
     private static readonly Dictionary<string, object?> Parameters = new() { ["from"] = "2026-01-01", ["to"] = "2026-12-01" };
 
     private static ClaimsPrincipal OnBehalfOf(string subject, string tokenId = "jti-1") =>
@@ -57,10 +55,10 @@ public sealed class AgentOutputGuardPageFitTests
     }
 
     private static string Mint(WebSqlPageTokenCodec codec, ClaimsPrincipal user, long offset, int size) =>
-        codec.EncodeToken(Sql, Parameters, user, Tenant, DataSource, Transport, offset, size, checked((int)(offset / size) + 1), TimeSpan.FromMinutes(15));
+        codec.EncodeToken(Sql, Parameters, user, DataSource, Transport, offset, size, checked((int)(offset / size) + 1), TimeSpan.FromMinutes(15));
 
     private static WebSqlDecodedPageToken Decode(WebSqlPageTokenCodec codec, ClaimsPrincipal user, string token) =>
-        codec.DecodeToken(token, Sql, Parameters, user, Tenant, DataSource, Transport, 10_000);
+        codec.DecodeToken(token, Sql, Parameters, user, DataSource, Transport, 10_000);
 
     /// <summary>The body of page 1 of the grouped statement: 28 text characters per row (customer id and day), as WebSQL writes it.</summary>
     private static string Page(int rows, string? next, string? firstCustomer = null)
@@ -179,7 +177,7 @@ public sealed class AgentOutputGuardPageFitTests
         var next = body["next"]!.GetValue<string>();
         Should.Throw<SqlPagingTokenInvalidException>(() => Decode(codec, OnBehalfOf("user-2"), next));
         Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec.DecodeToken(next, Sql + " ", Parameters, caller, Tenant, DataSource, Transport, 10_000));
+            codec.DecodeToken(next, Sql + " ", Parameters, caller, DataSource, Transport, 10_000));
     }
 
     [Fact]

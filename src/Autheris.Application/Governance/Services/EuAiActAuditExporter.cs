@@ -37,9 +37,8 @@ public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
         _auditSource = auditSource;
     }
 
-    public async Task<EuAiActArticle10Certificate> GenerateCertificateAsync(string tenantId, CancellationToken ct = default)
+    public async Task<EuAiActArticle10Certificate> GenerateCertificateAsync(CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         var certId = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.UtcNow;
@@ -60,13 +59,12 @@ public sealed class EuAiActAuditExporter : IEuAiActAuditExporter
         );
 
         // 3. Compute cryptographic integrity seal over certificate payload bound to tail hash
-        var sealInput = $"{certId}:{tenantId}:{now:O}:{effectiveTailHash}";
+        var sealInput = $"{certId}:{now:O}:{effectiveTailHash}";
         var sealHash = SHA256.HashData(Encoding.UTF8.GetBytes(sealInput));
         var integritySeal = Convert.ToHexStringLower(sealHash);
 
         return new EuAiActArticle10Certificate(
             CertificateId: certId,
-            TenantId: tenantId,
             IssuedAtUtc: now,
             Specification: "EU AI Act Article 10 (Data Governance & Privacy-Preserving AI)",
             AuditLineage: lineageSummary,

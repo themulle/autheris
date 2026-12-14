@@ -23,9 +23,9 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class SyncDataCatalogAuthorizationTests
 {
-    private static IHttpContextAccessor Accessor(string authType, string tenant, params string[] roles)
+    private static IHttpContextAccessor Accessor(string authType, params string[] roles)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-SYNC"), new("tenant_id", tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-SYNC") };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, authType)) };
         var accessor = Substitute.For<IHttpContextAccessor>();
@@ -45,7 +45,7 @@ public sealed class SyncDataCatalogAuthorizationTests
         var catalogSync = Substitute.For<IDataCatalogSyncService>();
         await using var sp = ProviderFor(catalogSync);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var accessor = Accessor("ForwardAuth", "tenant-a", "ClusterAdmin");
+        var accessor = Accessor("ForwardAuth", "ClusterAdmin");
 
         var ex = await Should.ThrowAsync<GraphQLException>(() => new Mutation().SyncDataCatalogAsync(
             dryRun: false,
@@ -54,7 +54,7 @@ public sealed class SyncDataCatalogAuthorizationTests
             auditWriter: auditWriter));
 
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
-        await catalogSync.DidNotReceiveWithAnyArgs().SyncCatalogAsync(default, default, default);
+        await catalogSync.DidNotReceiveWithAnyArgs().SyncCatalogAsync(default, default);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class SyncDataCatalogAuthorizationTests
         var catalogSync = Substitute.For<IDataCatalogSyncService>();
         await using var sp = ProviderFor(catalogSync);
         var auditWriter = Substitute.For<IAuditWriter>();
-        var accessor = Accessor("Bearer", "tenant-a", "DeveloperAdmin");
+        var accessor = Accessor("Bearer", "DeveloperAdmin");
 
         var ex = await Should.ThrowAsync<GraphQLException>(() => new Mutation().SyncDataCatalogAsync(
             dryRun: false,
@@ -72,19 +72,19 @@ public sealed class SyncDataCatalogAuthorizationTests
             auditWriter: auditWriter));
 
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
-        await catalogSync.DidNotReceiveWithAnyArgs().SyncCatalogAsync(default, default, default);
+        await catalogSync.DidNotReceiveWithAnyArgs().SyncCatalogAsync(default, default);
     }
 
     [Fact]
-    public async Task SyncDataCatalog_GovernanceAdmin_PassesOwnTenantRestriction()
+    public async Task SyncDataCatalog_GovernanceAdmin_IsAllowed()
     {
         var catalogSync = Substitute.For<IDataCatalogSyncService>();
-        catalogSync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        catalogSync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new CatalogSyncResult(1, 2, 0, 0, [], [], true)));
         await using var sp = ProviderFor(catalogSync);
 
         var auditWriter = Substitute.For<IAuditWriter>();
-        var accessor = Accessor("Bearer", "tenant-a", "GovernanceAdmin");
+        var accessor = Accessor("Bearer", "GovernanceAdmin");
 
         var payload = await new Mutation().SyncDataCatalogAsync(
             dryRun: false,
@@ -93,19 +93,19 @@ public sealed class SyncDataCatalogAuthorizationTests
             auditWriter: auditWriter);
 
         payload.Success.ShouldBeTrue();
-        await catalogSync.Received(1).SyncCatalogAsync(false, new TenantId("tenant-a"), Arg.Any<CancellationToken>());
+        await catalogSync.Received(1).SyncCatalogAsync(false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task SyncDataCatalog_WritesRequiredAuditEvent()
     {
         var catalogSync = Substitute.For<IDataCatalogSyncService>();
-        catalogSync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        catalogSync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new CatalogSyncResult(3, 10, 2, 1, [], [], true)));
         await using var sp = ProviderFor(catalogSync);
 
         var auditWriter = Substitute.For<IAuditWriter>();
-        var accessor = Accessor("Bearer", "tenant-a", "GovernanceAdmin");
+        var accessor = Accessor("Bearer", "GovernanceAdmin");
 
         var payload = await new Mutation().SyncDataCatalogAsync(
             dryRun: false,
@@ -131,7 +131,7 @@ public sealed class SyncDataCatalogAuthorizationTests
         auditWriter.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
             .Returns<Task>(_ => throw new InvalidOperationException("Audit store unavailable"));
 
-        var accessor = Accessor("Bearer", "tenant-a", "GovernanceAdmin");
+        var accessor = Accessor("Bearer", "GovernanceAdmin");
 
         await Should.ThrowAsync<InvalidOperationException>(() => new Mutation().SyncDataCatalogAsync(
             dryRun: false,
@@ -139,7 +139,7 @@ public sealed class SyncDataCatalogAuthorizationTests
             httpContextAccessor: accessor,
             auditWriter: auditWriter));
 
-        await catalogSync.DidNotReceiveWithAnyArgs().SyncCatalogAsync(default, default, default);
+        await catalogSync.DidNotReceiveWithAnyArgs().SyncCatalogAsync(default, default);
     }
 
     private sealed class StubCatalogClient : IDataCatalogClient

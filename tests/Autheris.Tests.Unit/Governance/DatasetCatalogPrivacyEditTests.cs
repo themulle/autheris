@@ -47,13 +47,12 @@ public sealed class DatasetCatalogPrivacyEditTests
         => new(_tables, _owners, _audit,
             new StaticOptionsMonitor<GatewayOptions>(new GatewayOptions
             {
-                Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" },
                 Catalog = new DataCatalogOptions { MaxTagsPerDataset = 32 }
             }),
             TimeProvider.System);
 
-    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", null, ["ClusterAdmin"]);
-    private static ClaimsPrincipal Stranger() => Wp0.User("S-1-5-21-stranger", "tenant-b");
+    private static ClaimsPrincipal Admin() => Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
+    private static ClaimsPrincipal Stranger() => Wp0.User("S-1-5-21-stranger");
 
     [Fact]
     public async Task Apply_SetNonPersonalAndMinGroupSize_AuditsBeforeAfter()

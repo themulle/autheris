@@ -11,15 +11,15 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Signed, context-bound list cursor <c>l1.&lt;base64url(kid|iat|position)&gt;.&lt;base64url(mac)&gt;</c>.
-/// The HMAC-SHA256 covers the version, the payload and the length-delimited binding (tenant, caller, route, filter hash).
+/// Signed, context-bound list cursor <c>l2.&lt;base64url(kid|iat|position)&gt;.&lt;base64url(mac)&gt;</c>.
+/// The HMAC-SHA256 covers the version, the payload and the length-delimited binding (caller, route, filter hash).
 /// The signature is verified in constant time before any payload field is parsed. The payload is readable, so it only
 /// ever carries a position and nothing confidential.
 /// </summary>
 public sealed class ListCursorCodec : IListCursorCodec
 {
     public const int MaxCursorLength = 1024;
-    private const string Version = "l1";
+    private const string Version = "l2";
     private const string KeyPurpose = "autheris:list-cursor:v1";
     private const string KeyIdPurpose = "autheris:list-cursor:kid:v1";
     private const int MacLength = 32;
@@ -52,7 +52,7 @@ public sealed class ListCursorCodec : IListCursorCodec
         ArgumentNullException.ThrowIfNull(binding);
         if (!IsBound(binding))
         {
-            throw new ArgumentException("A list cursor needs a tenant, a caller and a route.", nameof(binding));
+            throw new ArgumentException("A list cursor needs a caller and a route.", nameof(binding));
         }
 
         var iat = _clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
@@ -174,7 +174,6 @@ public sealed class ListCursorCodec : IListCursorCodec
     }
 
     private static bool IsBound(ListCursorBinding binding) =>
-        !string.IsNullOrWhiteSpace(binding.TenantId) &&
         !string.IsNullOrWhiteSpace(binding.CallerId) &&
         !string.IsNullOrWhiteSpace(binding.RouteId);
 
@@ -182,7 +181,6 @@ public sealed class ListCursorCodec : IListCursorCodec
     {
         var sb = new StringBuilder(Version);
         AppendField(sb, payload);
-        AppendField(sb, binding.TenantId);
         AppendField(sb, binding.CallerId);
         AppendField(sb, binding.RouteId);
         AppendField(sb, binding.FilterHash);

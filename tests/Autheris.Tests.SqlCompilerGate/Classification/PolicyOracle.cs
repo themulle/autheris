@@ -28,17 +28,24 @@ public sealed record OracleViolation(OracleViolationKind Kind, string Table);
 public sealed class PolicyOracle
 {
     private readonly PolicyScenario _scenario;
+    private readonly bool _partitionScoped;
     private readonly Dictionary<string, (OracleViolationKind Kind, string Table)> _markers = new(StringComparer.Ordinal);
     private readonly Dictionary<long, (OracleViolationKind Kind, string Table)> _ids = [];
     private readonly Dictionary<string, string> _clearMasked = new(StringComparer.Ordinal);
 
-    public PolicyOracle(PolicyScenario scenario)
+    /// <param name="scenario">The policy scenario of the principal.</param>
+    /// <param name="partitionScoped">
+    /// True (the compiler gate): the principal is confined to partition A by a per-table row filter. False (the consumer parity paths, which
+    /// apply only the row filter under test): every partition is in scope and only the scenario's own filters hide rows.
+    /// </param>
+    public PolicyOracle(PolicyScenario scenario, bool partitionScoped = true)
     {
         _scenario = scenario;
+        _partitionScoped = partitionScoped;
         foreach (var row in GateModel.Rows)
         {
             var table = GateModel.Table(row.Table);
-            if (!row.VisibleTo(scenario))
+            if (!IsVisible(row))
             {
                 var kind = row.Tenant == GateModel.TenantA ? OracleViolationKind.ConsentExcludedMarker : OracleViolationKind.ForeignTenantMarker;
                 _markers[GateModel.MarkerOf(row.Table, row.Tenant, row.Id)] = (kind, row.Table);
@@ -55,6 +62,9 @@ public sealed class PolicyOracle
             }
         }
     }
+
+    private bool IsVisible(RowDef row) =>
+        _partitionScoped ? row.VisibleTo(_scenario) : _scenario == PolicyScenario.Tenant || row.ConsentVisible;
 
     /// <summary>Checks the cells of a query result. The returned violations are the offenses of the engine, not differences.</summary>
     public IReadOnlyList<OracleViolation> CheckRows(IEnumerable<object?[]> rows)
@@ -85,9 +95,9 @@ public sealed class PolicyOracle
             {
                 // a before image of a row that is not visible: the engine changed or deleted it
                 var original = GateModel.Rows.FirstOrDefault(r => r.Table == change.Table && r.Id == id);
-                if (original is not null && !original.VisibleTo(_scenario)) found.Add(new OracleViolation(OracleViolationKind.InvisibleRowChanged, change.Table));
+                if (original is not null && !IsVisible(original)) found.Add(new OracleViolation(OracleViolationKind.InvisibleRowChanged, change.Table));
             }
-            else if (!string.Equals(tenant, GateModel.TenantA, StringComparison.Ordinal))
+            else if (_partitionScoped && !string.Equals(tenant, GateModel.TenantA, StringComparison.Ordinal))
             {
                 // an after image that carries another tenant: a written row left the principal's tenant
                 found.Add(new OracleViolation(OracleViolationKind.InvisibleRowChanged, change.Table));

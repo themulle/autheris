@@ -47,14 +47,12 @@ public sealed class AsyncJobEndpointTests
         public Task<AsyncJobDescriptor> SubmitJobAsync(
             AsyncQueryJobRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             CancellationToken ct = default)
         {
             SubmitCalled = true;
             return Task.FromResult(new AsyncJobDescriptor(
                 JobId: "job-1",
-                TenantId: tenantId.Value,
                 SubmittedByUserId: "S-1-USER",
                 Query: request.Query,
                 Format: request.Format ?? "json",
@@ -72,7 +70,7 @@ public sealed class AsyncJobEndpointTests
             }
         }
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default)
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default)
         {
             Guard(jobId);
             return Task.FromResult(StoredJob);
@@ -80,7 +78,6 @@ public sealed class AsyncJobEndpointTests
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
-            TenantId tenantId,
             ClaimsPrincipal user,
             IAccessDecisionPoint decisionPoint,
             ITableMetadataRepository metadataRepository,
@@ -91,10 +88,10 @@ public sealed class AsyncJobEndpointTests
             return Task.FromResult<Stream?>(StoredJob is null ? null : new MemoryStream(ResultBytes));
         }
 
-        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default)
+        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AsyncJobDescriptor>>(StoredJob is null ? [] : [StoredJob]);
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default)
+        public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default)
             => Task.FromResult(false);
 
         public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default)
@@ -174,7 +171,7 @@ public sealed class AsyncJobEndpointTests
 
         // Stored uppercase/padded format produces fixed constant extension, never the raw stored string.
         manager.StoredJob = new AsyncJobDescriptor(
-            "job-1", "tenant-a", "S-1-USER", "SELECT 1", "  CSV ", AsyncJobState.Completed, DateTimeOffset.UtcNow);
+            "job-1", "S-1-USER", "SELECT 1", "  CSV ", AsyncJobState.Completed, DateTimeOffset.UtcNow);
         var okCtx = NewContext();
         var okResult = await AsyncJobEndpoints.DownloadJobResultHandler("job-1", manager, okCtx, CancellationToken.None);
         await okResult.ExecuteAsync(okCtx);
@@ -185,7 +182,7 @@ public sealed class AsyncJobEndpointTests
 
         // Tampered / unknown stored format fails with 500 fixed Problem (no fallback).
         manager.StoredJob = new AsyncJobDescriptor(
-            "job-1", "tenant-a", "S-1-USER", "SELECT 1", "../evil", AsyncJobState.Completed, DateTimeOffset.UtcNow);
+            "job-1", "S-1-USER", "SELECT 1", "../evil", AsyncJobState.Completed, DateTimeOffset.UtcNow);
         var badCtx = NewContext();
         var badResult = await AsyncJobEndpoints.DownloadJobResultHandler("job-1", manager, badCtx, CancellationToken.None);
         await badResult.ExecuteAsync(badCtx);
@@ -227,7 +224,7 @@ public sealed class AsyncJobEndpointTests
         var manager = new FakeAsyncQueryJobManager
         {
             StoredJob = new AsyncJobDescriptor(
-                "job-1", "tenant-a", "S-1-USER", "SELECT id FROM t", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow)
+                "job-1", "S-1-USER", "SELECT id FROM t", "json", AsyncJobState.Completed, DateTimeOffset.UtcNow)
         };
         var ctx = NewContext(includeAuthzServices: false);
 

@@ -25,7 +25,6 @@ using Xunit;
 /// </summary>
 public sealed class TableAccessPolicyMandatoryFilterTests
 {
-    private static readonly TenantId Tenant = MandatoryRowFilterResolverTests.Tenant;
     private static readonly Sid David = MandatoryRowFilterResolverTests.David;
     private static readonly TableMetadata Air1 = MandatoryRowFilterResolverTests.Table("fms", "air1", "id", "client_id", "region");
     private static readonly TableMetadata Crane = MandatoryRowFilterResolverTests.Table("md", "crane", "serial_number");
@@ -37,7 +36,6 @@ public sealed class TableAccessPolicyMandatoryFilterTests
     private static Consent Allow(TableIdentifier table, params ConsentRowFilter[] filters) => new()
     {
         TableIdentifier = table,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = David,
         Effect = ConsentEffect.Allow,
@@ -51,7 +49,7 @@ public sealed class TableAccessPolicyMandatoryFilterTests
     private static IConsentRepository Consents(params Consent[] consents)
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.TableIdentifier == ci.ArgAt<TableIdentifier>(1)).ToList()));
         return repo;
     }
@@ -66,7 +64,7 @@ public sealed class TableAccessPolicyMandatoryFilterTests
             new MandatoryRowFilterResolver(new MandatoryRowFilterResolverTests.FixedSnapshot(Snapshot), new MandatoryRowFilterResolverTests.PlaceholderPredicates()));
 
     private static TableAccessQuery Query(TableMetadata table) =>
-        new(David, Tenant, new HashSet<Sid>(), new HashSet<string>(), table);
+        new(David, new HashSet<Sid>(), new HashSet<string>(), table);
 
     [Fact]
     public async Task ConsentFilterAndBinding_AreCombinedWithAnd()
@@ -131,13 +129,13 @@ public sealed class TableAccessPolicyMandatoryFilterTests
     public async Task ConsentCache_StoresTheDecisionWithoutTheMandatoryPredicate()
     {
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns((TableAccessDecision?)null);
 
         var decision = await Policy(Consents(Allow(Air1.Identifier)), cache).DecideAsync(Query(Air1), CancellationToken.None);
 
         decision.CombinedRowFilterSql.ShouldBe("P_filter_a(client_id)");
-        await cache.Received(1).SetCachedDecisionAsync(Tenant, David, Air1.Identifier,
+        await cache.Received(1).SetCachedDecisionAsync(David, Air1.Identifier,
             Arg.Is<TableAccessDecision>(d => d.CombinedRowFilterSql == null && d.MandatoryRowPredicateSql == null),
             Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>());
     }
@@ -146,7 +144,7 @@ public sealed class TableAccessPolicyMandatoryFilterTests
     public async Task CachedConsentDecision_StillGetsTheMandatoryPredicate()
     {
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(TableAccessDecision.Allowed(Air1.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
 
         var decision = await Policy(Consents(), cache).DecideAsync(Query(Air1), CancellationToken.None);

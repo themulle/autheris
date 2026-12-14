@@ -28,13 +28,10 @@ public sealed class GdprDisclosureReportTests
         new Sid("S-1-5-21-privacy-admin"),
         [],
         ["GovernanceAdmin"],
-        Autheris.Tests.Common.TestTenants.Default,
-        IsGovernanceAdmin: false,
-        IsClusterAdmin: false);
+        IsGovernanceAdmin: false);
 
     private static AuditLogEntry Read(Sid actor, string decision = "ALLOW") => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         ActorSid = actor,
         TargetTable = Salary.ToString(),
         Decision = decision,
@@ -45,7 +42,7 @@ public sealed class GdprDisclosureReportTests
     private static (GdprDisclosureReportService Sut, IAuditLogRepository Audit) Create(IReadOnlyList<AuditLogEntry> entries, int? cap = null)
     {
         var audit = Substitute.For<IAuditLogRepository>();
-        audit.QueryAuditLogsAsync(Arg.Any<string?>(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        audit.QueryAuditLogsAsync(Arg.Any<string?>(), Arg.Any<Sid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult<IReadOnlyList<AuditLogEntry>>(entries.Take(call.ArgAt<int>(3)).ToList()));
         var sut = new GdprDisclosureReportService(
             Substitute.For<IContainerOwnership>(),
@@ -64,7 +61,7 @@ public sealed class GdprDisclosureReportTests
         await sut.GetGdprDataDisclosureReportAsync(Salary, Employee, 365, PrivacyAdminContext, CancellationToken.None);
 
         await audit.Received(1).QueryAuditLogsAsync(
-            Arg.Any<string?>(), Arg.Is<Sid?>(s => s == null), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>());
+            Arg.Any<string?>(), Arg.Is<Sid?>(s => s == null), Arg.Any<DateTimeOffset?>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -116,6 +113,6 @@ public sealed class GdprDisclosureReportTests
         await Should.ThrowAsync<GdprSubjectScopeUnresolvedException>(
             () => sut.GetGdprDataDisclosureReportAsync(null, Employee, 365, PrivacyAdminContext, CancellationToken.None));
 
-        await audit.DidNotReceiveWithAnyArgs().QueryAuditLogsAsync(default, default, default, default, default, default);
+        await audit.DidNotReceiveWithAnyArgs().QueryAuditLogsAsync(default, default, default, default, default);
     }
 }

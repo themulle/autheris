@@ -6,7 +6,6 @@ using System.Linq;
 using Autheris.Application.Policy.WriteGrants;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 /// <summary>
 /// Shared validation and approver-narrowing rules for governed consent write requests.
@@ -17,7 +16,6 @@ public static class WriteRuleWorkflowHelper
         TableMetadata meta,
         IReadOnlyList<WriteRule>? rules,
         TableIdentifier tableId,
-        TenantId tenantId,
         IRowPolicyDependencyIndex? policyDependencyIndex)
     {
         ArgumentNullException.ThrowIfNull(meta);
@@ -26,7 +24,7 @@ public static class WriteRuleWorkflowHelper
             return Array.Empty<WriteRule>();
         }
 
-        if (policyDependencyIndex != null && policyDependencyIndex.IsPolicyDependency(tenantId, tableId))
+        if (policyDependencyIndex != null && policyDependencyIndex.IsPolicyDependency(tableId))
         {
             throw new ConsentRequestException(
                 "VALIDATION_ERROR",

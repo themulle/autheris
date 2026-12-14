@@ -18,7 +18,7 @@ public sealed class WebhookSecretUnavailableException : Exception
 
 /// <summary>
 /// Protects subscription HMAC secrets at rest with an operator-provisioned key. The protected value is bound to the
-/// owning tenant and subscription, so a ciphertext copied to another row never decrypts.
+/// subscription, so a ciphertext copied to another row never decrypts.
 /// </summary>
 public interface IWebhookSecretProtector
 {
@@ -26,8 +26,11 @@ public interface IWebhookSecretProtector
     bool IsAvailable { get; }
 
     /// <exception cref="WebhookSecretUnavailableException">No usable key.</exception>
-    string Protect(string tenantId, string subscriptionId, string secret);
+    string Protect(string subscriptionId, string secret);
 
-    /// <exception cref="WebhookSecretUnavailableException">No usable key, wrong key or tenant/subscription, or malformed value.</exception>
-    string Unprotect(string tenantId, string subscriptionId, string protectedValue);
+    /// <exception cref="WebhookSecretUnavailableException">No usable key, wrong key or subscription, or malformed value.</exception>
+    string Unprotect(string subscriptionId, string protectedValue);
+
+    /// <summary>True for a value written before the single-domain conversion; a caller that holds the plaintext re-wraps it with <see cref="Protect"/>.</summary>
+    bool IsLegacy(string? protectedValue) => false;
 }

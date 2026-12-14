@@ -20,7 +20,7 @@ public static class ExternalApiPermissions
     public const string GrantsVerify = "Autheris.Grants.Verify";
 
     /// <summary>
-    /// App role an observer system's service principal needs, in addition to <see cref="ConsentRead"/>, for tenant-wide request and event
+    /// App role an observer system's service principal needs, in addition to <see cref="ConsentRead"/>, for domain-wide request and event
     /// reads (issue #1161). Registration as an observer alone is not enough.
     /// </summary>
     public const string ConsentObserve = "Autheris.Consent.Observe";
@@ -29,7 +29,7 @@ public static class ExternalApiPermissions
 
     private static readonly string[] InteractiveReadConsentRoles =
     [
-        "Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin", "TenantAdmin"
+        "Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin"
     ];
 
     public static bool IsServicePrincipal(ClaimsPrincipal? principal) =>
@@ -121,7 +121,7 @@ public static class ExternalApiPermissions
         return HasAppRole(principal, CatalogReadAdmin)
             || HasDelegatedScope(principal, CatalogReadAdmin)
             || (!HasAnyExternalScope(principal) &&
-                (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal) ||
+                (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) ||
                  GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AdminOnlyRoles)));
     }
 
@@ -144,11 +144,11 @@ public static class ExternalApiPermissions
 
         if (HasAnyExternalScope(principal))
         {
-            return Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal)
+            return Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal)
                 || GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AdminOnlyRoles);
         }
 
-        return Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal)
+        return Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal)
             || GatewayPolicies.HasAnyRole(principal, InteractiveReadConsentRoles)
             || HasAnyClaim(principal, PersonIdClaimTypes);
     }
@@ -168,7 +168,7 @@ public static class ExternalApiPermissions
         return HasAppRole(principal, GrantsVerify)
             || HasDelegatedScope(principal, GrantsVerify)
             || (!HasAnyExternalScope(principal)
-                && (Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal)
+                && (Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal)
                     || GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AuditReadRoles)
                     || GatewayPolicies.HasAnyRole(principal, GatewayPolicies.AdminOnlyRoles)));
     }

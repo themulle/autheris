@@ -30,7 +30,6 @@ public sealed class CallerQueryLimitsServiceTests
     private static GatewayOptions Options() => new()
     {
         WebSql = new WebSqlOptions { Enabled = true },
-        
         RateLimiting = new RateLimitingOptions
         {
             ClientTiers = new ClientTierOptions
@@ -46,7 +45,7 @@ public sealed class CallerQueryLimitsServiceTests
 
     private static ClaimsPrincipal Caller(string sid, string? scope)
     {
-        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, sid), new("sid", sid), DefaultTenantCaller.Claim };
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, sid), new("sid", sid) };
         if (scope is not null)
         {
             claims.Add(new Claim("scp", scope));

@@ -35,7 +35,6 @@ using Xunit;
 public sealed class CallerAttributeSecurityTests : IDisposable
 {
     private static readonly Sid AnalystGroup = new("S-analyst-group");
-    private static readonly TenantId Tenant = new("acme");
     private static readonly TableIdentifier Orders = new("d", "main", "orders");
     private const string Oid = "11111111-1111-1111-1111-111111111111";
     private readonly List<IDisposable> _disposables = [];
@@ -62,7 +61,7 @@ public sealed class CallerAttributeSecurityTests : IDisposable
     private async Task<TableAccessDecision> Decide(Func<CallerAttributeResult> behavior, bool registered = true, bool withPrincipal = true, int max = 50, CallerAttributeCardinality cardinality = CallerAttributeCardinality.List)
     {
         var definitions = registered
-            ? [CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, cardinality, cardinality == CallerAttributeCardinality.Scalar ? 1 : max, 60) with { Tenant = Tenant }]
+            ? [CallerAttributeTestSupport.Definition("cost_center", "claims", CallerAttributeType.Text, cardinality, cardinality == CallerAttributeCardinality.Scalar ? 1 : max, 60) with { }]
             : Array.Empty<CallerAttributeDefinition>();
         var registry = Substitute.For<ICallerAttributeRegistry>();
         registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, definitions, []));
@@ -72,17 +71,17 @@ public sealed class CallerAttributeSecurityTests : IDisposable
 
         var consent = new Consent
         {
-            TableIdentifier = Orders, TenantId = Tenant, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = ConsentEffect.Allow,
+            TableIdentifier = Orders, GranteeType = GranteeType.Group, GranteeSid = AnalystGroup, Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
             RowFilters = [new ConsentRowFilter { ColumnName = "cost_center", Operator = "IN", ValueJson = "[]", ValueSource = "USER_ATTRIBUTE", UserAttribute = "cost_center" }]
         };
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([consent]));
         var policy = new TableAccessPolicy(repo, new ConsentResolutionService(), Autheris.Application.Policy.Services.NullConsentCacheService.Instance, new GatewayOptions(), NullMandatoryRowFilterResolver.Instance,
             rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer()), callerAttributes: resolver);
         var principal = withPrincipal ? CallerAttributeTestSupport.Principal(CallerAttributeTestSupport.Bearer, [("oid", Oid)]) : null;
-        return await policy.DecideAsync(new TableAccessQuery(new Sid(Oid), Tenant, new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: principal), CancellationToken.None);
+        return await policy.DecideAsync(new TableAccessQuery(new Sid(Oid), new HashSet<Sid> { AnalystGroup }, new HashSet<string>(), Meta(), Principal: principal), CancellationToken.None);
     }
 
     // ---- ST-129-10 -----------------------------------------------------------------------------------------------------------------
@@ -137,7 +136,7 @@ public sealed class CallerAttributeSecurityTests : IDisposable
     [Fact]
     public void ST_129_19_ACallerSlot_AndABoundAttribute_AreNeverRegisteredAsACorrelatedKeySetSite()
     {
-        var filter = new VirtualFilter { TenantId = Tenant, Name = "f", Source = "lwetem_prod", Sql = "from conf.client client where target.client_id = client.client_id and client.dept = {{caller.dept}}" };
+        var filter = new VirtualFilter { Name = "f", Source = "lwetem_prod", Sql = "from conf.client client where target.client_id = client.client_id and client.dept = {{caller.dept}}" };
         var typed = SqlFilterCompiler.CompileTyped(filter, DatabaseDialect.PostgreSql, new FastSqlEngine());
         typed.Expression.ShouldBeOfType<ExistsExpression>();
 
@@ -145,7 +144,7 @@ public sealed class CallerAttributeSecurityTests : IDisposable
         bound.Expression.ShouldBeOfType<ExistsExpression>();
 
         var consent = new TypedRowFilterBuilder().BuildCombined(
-            [new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = ConsentEffect.Allow, RowFilters = [new ConsentRowFilter { ColumnName = "c", Operator = "IN", ValueSource = "USER_ATTRIBUTE", UserAttribute = "dept" }] }], [],
+            [new Consent { Effect = ConsentEffect.Allow, RowFilters = [new ConsentRowFilter { ColumnName = "c", Operator = "IN", ValueSource = "USER_ATTRIBUTE", UserAttribute = "dept" }] }], [],
             new TableIdentity("main", "orders"), null, new CallerAttributeSet(new Dictionary<string, CallerAttributeResult> { ["dept"] = Raw("D1") }));
         consent!.Expression.ShouldNotBeOfType<ExistsExpression>();
     }
@@ -194,7 +193,7 @@ public sealed class CallerAttributeSecurityTests : IDisposable
         var set = new CallerAttributeSet(new Dictionary<string, CallerAttributeResult> { ["cost_center"] = CallerAttributeResult.Resolved(value) });
 
         var predicate = new TypedRowFilterBuilder().BuildCombined(
-            [new Consent { TenantId = Autheris.Tests.Common.TestTenants.Default, Effect = ConsentEffect.Allow, RowFilters = [new ConsentRowFilter { ColumnName = "c", Operator = "IN", ValueSource = "USER_ATTRIBUTE", UserAttribute = "cost_center" }] }], [],
+            [new Consent { Effect = ConsentEffect.Allow, RowFilters = [new ConsentRowFilter { ColumnName = "c", Operator = "IN", ValueSource = "USER_ATTRIBUTE", UserAttribute = "cost_center" }] }], [],
             new TableIdentity("main", "orders"), null, set)!;
         var rendered = new PolicyPredicateRenderer().Render(predicate, TargetSqlDialect.PostgreSql, RowFilterAliases.Target);
 

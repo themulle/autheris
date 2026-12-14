@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class McpServerErrorEnvelopeTests
 {
-    private const string Tenant = "00000000-0000-0000-0000-000000000001";
 
     private sealed class FakeGuardrail(Func<McpToolCallRequest, CancellationToken, McpToolCallResult> respond) : IAiDataGuardrailService
     {
@@ -31,9 +30,8 @@ public sealed class McpServerErrorEnvelopeTests
     {
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "Bearer"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "Bearer"))
         };
-        http.Items[Autheris.Domain.Security.SecurityPrincipalContext.TenantIdItemKey] = new TenantId(Tenant);
         var services = extra ?? new ServiceCollection();
         services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = http });
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GatewayOptions()));

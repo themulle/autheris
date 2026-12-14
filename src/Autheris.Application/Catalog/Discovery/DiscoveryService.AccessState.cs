@@ -21,7 +21,6 @@ using Autheris.Application.Policy;
 using Autheris.Application.Policy.Classification;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.RowScopes;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
@@ -54,7 +53,7 @@ public sealed partial class DiscoveryService
         DiscoveryAccessState wanted,
         CancellationToken ct)
     {
-        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!, caller.Tenant);
+        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
         var memo = await LoadAccessMemoAsync(caller, sid, subject, scopeKey, ct).ConfigureAwait(false);
 
         List<TableMetadata>? undecided = null;
@@ -89,8 +88,8 @@ public sealed partial class DiscoveryService
 
         if (wanted != DiscoveryAccessState.Granted)
         {
-            memo.Pending ??= await LoadPendingRequestTablesAsync(sid, caller.Tenant, ct).ConfigureAwait(false);
-            memo.Expired ??= await LoadRecentlyExpiredTablesAsync(sid, caller.Tenant, ct).ConfigureAwait(false);
+            memo.Pending ??= await LoadPendingRequestTablesAsync(sid, ct).ConfigureAwait(false);
+            memo.Expired ??= await LoadRecentlyExpiredTablesAsync(sid, ct).ConfigureAwait(false);
         }
 
         var semanticReads = await DecideSemanticModelReadsAsync(caller, tables, ct).ConfigureAwait(false);
@@ -122,7 +121,7 @@ public sealed partial class DiscoveryService
 
     /// <summary>
     /// The grant sources of the caller, read once per scope: every table is a candidate when consent is bypassed, otherwise the tables an
-    /// active Allow read consent of the caller (user SIDs and group SIDs, caller tenant) targets, directly or by a pattern grant (never a hidden
+    /// active Allow read consent of the caller (user SIDs and group SIDs) targets, directly or by a pattern grant (never a hidden
     /// table by pattern). Zero trust: the consent resolver denies a read without such a consent, and an access profile never creates an allow
     /// (SR-M-07), so no other table can be granted. The decision point still decides every candidate; the set only spares it the tables it
     /// cannot allow.
@@ -162,7 +161,7 @@ public sealed partial class DiscoveryService
         var subjects = caller.Principal!.GetAllUserSids();
         subjects.Add(subject.UserSid);
         subjects.UnionWith(subject.GroupSids);
-        return ReadGrantCandidates.LoadAsync(_consentRepository!, subjects, _timeProvider.GetUtcNow(), caller.Tenant, _grantLimits, ct);
+        return ReadGrantCandidates.LoadAsync(_consentRepository!, subjects, _timeProvider.GetUtcNow(), _grantLimits, ct);
     }
 
     /// <summary>
@@ -182,7 +181,7 @@ public sealed partial class DiscoveryService
         var cache = _accessViewCache!;
 
         // A current entry is used without waiting for anyone; entries with omitted transient failures trigger re-check (#1063 §4c).
-        if (await cache.ReadStampAsync(caller.Tenant, ct).ConfigureAwait(false) is { } early &&
+        if (await cache.ReadStampAsync(ct).ConfigureAwait(false) is { } early &&
             cache.TryGet(cacheKey, early) is { Stale.Count: 0, Entry.HasTransientOmissions: false } current)
         {
             return CallerAccessMemo.FromView(current.Entry.Candidates, current.Entry.Allowed, stale: null, cacheKey);
@@ -192,7 +191,7 @@ public sealed partial class DiscoveryService
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (await cache.ReadStampAsync(caller.Tenant, ct).ConfigureAwait(false) is not { } stamp)
+            if (await cache.ReadStampAsync(ct).ConfigureAwait(false) is not { } stamp)
             {
                 return new CallerAccessMemo(await LoadGrantCandidatesAsync(caller, subject, ct).ConfigureAwait(false));
             }
@@ -237,7 +236,7 @@ public sealed partial class DiscoveryService
             var hasTransient = transientOmissions is { Count: > 0 };
             if (frozen.Count > 0 || !hasTransient)
             {
-                await cache.TrySetAsync(cacheKey, caller.Tenant, new AccessViewEntry(candidates, frozen, stamp, notAfter, hasTransient), ct).ConfigureAwait(false);
+                await cache.TrySetAsync(cacheKey, new AccessViewEntry(candidates, frozen, stamp, notAfter, hasTransient), ct).ConfigureAwait(false);
             }
 
             return memo;
@@ -251,7 +250,7 @@ public sealed partial class DiscoveryService
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
 
     /// <summary>
-    /// Issue #1044: the view cache key of the caller (tenant, user, channel and a hash over every claim except per-token bookkeeping the
+    /// Issue #1044: the view cache key of the caller (user, channel and a hash over every claim except per-token bookkeeping the
     /// policy never reads), or null when the view must not be cached: no cache, a stale view found by the page guard, or degraded group
     /// resolution. The cache itself refuses while its invalidation signal is degraded or authorization hooks are active.
     /// </summary>
@@ -271,7 +270,7 @@ public sealed partial class DiscoveryService
             .Select(static c => string.Create(CultureInfo.InvariantCulture, $"{c.Type.Length}:{c.Type}{c.Issuer.Length}:{c.Issuer}{c.Value.Length}:{c.Value}"))
             .Order(StringComparer.Ordinal);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(claims))));
-        return string.Join('|', caller.Tenant.Value, subject.UserSid.Value, caller.Channel.ToString(), hash);
+        return string.Join('|', subject.UserSid.Value, caller.Channel.ToString(), hash);
     }
 
     /// <summary>Per-token or per-request bookkeeping claims that no access decision reads; every other claim is part of the view key.</summary>
@@ -384,16 +383,16 @@ public sealed partial class DiscoveryService
 
         var ownersTask = _ownershipRepository is null
             ? Task.FromResult<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>>(new Dictionary<TableIdentifier, IReadOnlyList<ContainerOwnerEntry>>())
-            : _ownershipRepository.GetDataOwnersForTablesInTenantAsync(uncachedIds, caller.Tenant, ct);
+            : _ownershipRepository.GetDataOwnersForTablesAsync(uncachedIds, ct);
 
-        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!, caller.Tenant);
+        var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
 
         // Issue #1047: the read and the write capabilities of the page (canonical PDP path, zero data reads) share one batch read.
         var decisionsTask = _decisionPoint!.DecideOperationsManyAsync(
             subject, uncachedTables, [AccessOperation.Discover, AccessOperation.Insert, AccessOperation.Update, AccessOperation.Delete], AccessTransport.Discovery, ct).AsTask();
 
-        var pendingTask = LoadPendingRequestTablesAsync(sid, caller.Tenant, ct);
-        var expiredTask = LoadRecentlyExpiredTablesAsync(sid, caller.Tenant, ct);
+        var pendingTask = LoadPendingRequestTablesAsync(sid, ct);
+        var expiredTask = LoadRecentlyExpiredTablesAsync(sid, ct);
 
         await Task.WhenAll(ownersTask, decisionsTask, pendingTask, expiredTask).ConfigureAwait(false);
 
@@ -412,25 +411,25 @@ public sealed partial class DiscoveryService
         var pdp = _decisionPoint as AccessDecisionPoint;
         var colPrefetch = pdp?.LastColumnRowPrefetch;
         var defs = _classificationRepository is null
-            ? ClassificationAccessResolver.BuiltInCatalog(caller.Tenant.Value).Definitions
-            : colPrefetch?.CatalogFor(caller.Tenant.Value, prefetchNow)?.Definitions
+            ? ClassificationAccessResolver.BuiltInCatalog().Definitions
+            : colPrefetch?.CatalogFor(prefetchNow)?.Definitions
               ?? ClassificationHierarchyValidator.ResolveEffective(
-                  await _classificationRepository.GetClassificationsAsync(caller.Tenant.Value, includeInactive: true, ct).ConfigureAwait(false), caller.Tenant.Value);
-        var docLinks = await LoadDocumentLinksAsync(caller.Tenant.Value, uncachedTables, ct).ConfigureAwait(false);
+                  await _classificationRepository.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false));
+        var docLinks = await LoadDocumentLinksAsync(uncachedTables, ct).ConfigureAwait(false);
         var unclassifiedColumns = _classificationRepository is null
             ? []
             : uncachedTables.Where(static t => !t.Table.DiscoveryHidden)
                 .SelectMany(static t => t.Columns.Where(c => !c.DiscoveryHidden && !t.ColumnClassifications.ContainsKey(c.ColumnName)))
                 .Select(static c => c.Id.ToString()).Distinct().ToList();
-        var classificationsByColumnId = await ResolveUnclassifiedColumnsAsync(caller.Tenant.Value, unclassifiedColumns, colPrefetch, prefetchNow, ct).ConfigureAwait(false);
-        TenantAccessPolicy? tenantPolicy = _accessPolicySettings is null ? null : await _accessPolicySettings.GetEffectiveAsync(caller.Tenant, ct).ConfigureAwait(false);
-        var batchProtections = await ResolveBatchProtectionsWithPrefetchAsync(caller.Tenant, uncachedTables, pdp?.LastProtectionPrefetch, prefetchNow, ct).ConfigureAwait(false);
+        var classificationsByColumnId = await ResolveUnclassifiedColumnsAsync(unclassifiedColumns, colPrefetch, prefetchNow, ct).ConfigureAwait(false);
+        AccessPolicy? accessPolicy = _accessPolicySettings is null ? null : await _accessPolicySettings.GetEffectiveAsync(ct).ConfigureAwait(false);
+        var batchProtections = await ResolveBatchProtectionsWithPrefetchAsync(uncachedTables, pdp?.LastProtectionPrefetch, prefetchNow, ct).ConfigureAwait(false);
 
         var artifactsByTableId = _artifactStore is null
             ? null
             : await _artifactStore.GetAllForTablesAsync(uncachedTables.Select(static t => t.Table.Id).ToList(), ct).ConfigureAwait(false);
         var originsByTable = await ProductOriginResolver
-            .ResolveBatchAsync(uncachedTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
+            .ResolveBatchAsync(uncachedTables, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
             .ConfigureAwait(false);
         var semanticReads = await DecideSemanticModelReadsAsync(caller, uncachedTables, ct).ConfigureAwait(false);
 
@@ -449,13 +448,13 @@ public sealed partial class DiscoveryService
                 ?? allArtifacts.FirstOrDefault(a => a.Provenance != ArtifactProvenance.Import);
             var importArtifact = allArtifacts.FirstOrDefault(a => a.Provenance == ArtifactProvenance.Import && !string.IsNullOrWhiteSpace(a.SamplesJson));
             var importSamplesAvailable = importArtifact is not null
-                && (tenantPolicy?.ServeImportSamples ?? true)
-                && !(tenantPolicy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
+                && (accessPolicy?.ServeImportSamples ?? true)
+                && !(accessPolicy?.QuarantineSuspectedPiiSamples == true && CatalogPiiDetector.JsonHasSuspectedPii(importArtifact.SamplesJson));
             if (importSamplesAvailable && !decision.IsAllowed)
             {
                 // Same rule as the samples route: no import preview for a caller without access when some reader's rows are restricted.
                 importSamplesAvailable = !await DiscoveryArtifactService.IsTableRowRestrictedOrUndeterminedAsync(
-                    _rowRestrictionProbe, caller.Tenant.Value, table, ct).ConfigureAwait(false);
+                    _rowRestrictionProbe, table, ct).ConfigureAwait(false);
             }
 
             Dictionary<string, IReadOnlyList<ColumnClassification>>? repoColClasses = null;
@@ -474,11 +473,10 @@ public sealed partial class DiscoveryService
                 ? null
                 : batchProtections is not null && batchProtections.TryGetValue(table.Identifier, out var batchProtection)
                     ? batchProtection
-                    : await _protectionProvider.GetAsync(caller.Tenant, table.Identifier, ct).ConfigureAwait(false);
+                    : await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
             var mapped = DiscoveryAccessMapper.Map(
                 table, decision, owners, isPending, isExpired, artifacts, language,
-                isHidden: table.Table.DiscoveryHidden, insertDecisions[i], updateDecisions[i], deleteDecisions[i], defs, repoColClasses, caller.Tenant.Value,
-                hideMaskedTextForRestrictedScopes: _discoveryOptions.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true,
+                isHidden: table.Table.DiscoveryHidden, insertDecisions[i], updateDecisions[i], deleteDecisions[i], defs, repoColClasses, hideMaskedTextForRestrictedScopes: _discoveryOptions.Discovery?.HideMaskedColumnCatalogTextForRestrictedScopes == true,
                 effectiveProtection: protection,
                 importSamplesAvailable: importSamplesAvailable);
 
@@ -486,7 +484,6 @@ public sealed partial class DiscoveryService
             mapped = ProcedureProductMetadataResolver.ApplyTo(
                 mapped,
                 table,
-                caller.Tenant,
                 _procedureRegistry,
                 resolvedOrigin);
 
@@ -511,7 +508,7 @@ public sealed partial class DiscoveryService
                 table.Table.ObjectKind is DiscoveryObjectKind.SemanticModel or DiscoveryObjectKind.MetricView)
             {
                 var semanticInfo = await Autheris.Application.Catalog.Semantic.SemanticDiscoveryEnricher.BuildForTableAsync(
-                    table, caller.Tenant, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);
+                    table, _semanticCatalog, _metadataRepository, ct).ConfigureAwait(false);
                 if (semanticInfo is not null)
                 {
                     mapped = mapped with { Semantic = semanticInfo };
@@ -522,7 +519,7 @@ public sealed partial class DiscoveryService
             lock (_memoLock)
             {
                 _objectMemo[new ObjectMemoKey(scopeKey, DiscoveryObjectKind.Table, table.Identifier, langKey)] = mapped;
-                if (protection is not null) _protectionMemo[(caller.Tenant, table.Identifier)] = protection;
+                if (protection is not null) _protectionMemo[table.Identifier] = protection;
             }
         }
 
@@ -591,28 +588,28 @@ public sealed partial class DiscoveryService
     }
 
     private async ValueTask<IReadOnlyDictionary<string, IReadOnlyList<ColumnClassification>>> ResolveUnclassifiedColumnsAsync(
-        string tenantId, List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now, CancellationToken ct)
+        List<string> columnIds, ColumnPolicyRowPrefetch? colPrefetch, DateTimeOffset now, CancellationToken ct)
     {
         if (columnIds.Count == 0) return new Dictionary<string, IReadOnlyList<ColumnClassification>>();
-        if (colPrefetch is not null && colPrefetch.Covers(tenantId, columnIds, now))
+        if (colPrefetch is not null && colPrefetch.Covers(columnIds, now))
         {
             var dict = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in columnIds) { var rows = colPrefetch.ClassificationsOf(id); if (rows.Count > 0) dict[id] = rows; }
             return dict;
         }
-        return await _classificationRepository!.GetColumnClassificationsBatchAsync(columnIds, tenantId, ct).ConfigureAwait(false);
+        return await _classificationRepository!.GetColumnClassificationsBatchAsync(columnIds, ClassificationScopes.Local, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<IReadOnlyDictionary<TableIdentifier, EffectiveProtection>?> ResolveBatchProtectionsWithPrefetchAsync(
-        TenantId tenant, IReadOnlyList<TableMetadata> tables, ProtectionBatchPrefetch? protPrefetch, DateTimeOffset now, CancellationToken ct)
+        IReadOnlyList<TableMetadata> tables, ProtectionBatchPrefetch? protPrefetch, DateTimeOffset now, CancellationToken ct)
     {
         if (_protectionProvider is null) return null;
-        if (protPrefetch is null) return await _protectionProvider.ResolveManyAsync(tenant, tables, ct).ConfigureAwait(false);
+        if (protPrefetch is null) return await _protectionProvider.ResolveManyAsync(tables, ct).ConfigureAwait(false);
         var map = new Dictionary<TableIdentifier, EffectiveProtection>(tables.Count);
         List<TableMetadata>? missing = null;
-        foreach (var t in tables) { if (protPrefetch.TryGet(tenant, t.Identifier, now, out var p)) map[t.Identifier] = p; else (missing ??= []).Add(t); }
+        foreach (var t in tables) { if (protPrefetch.TryGet(t.Identifier, now, out var p)) map[t.Identifier] = p; else (missing ??= []).Add(t); }
         if (missing is { Count: > 0 })
-            foreach (var kv in await _protectionProvider.ResolveManyAsync(tenant, missing, ct).ConfigureAwait(false)) map[kv.Key] = kv.Value;
+            foreach (var kv in await _protectionProvider.ResolveManyAsync(missing, ct).ConfigureAwait(false)) map[kv.Key] = kv.Value;
         return map;
     }
 }

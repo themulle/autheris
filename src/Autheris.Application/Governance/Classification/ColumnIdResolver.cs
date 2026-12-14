@@ -14,7 +14,7 @@ public sealed record ColumnAddress(TableMetadata Meta, TableColumn Column)
 }
 
 /// <summary>
-/// Translates a parsed <c>domain.schema.table.column</c> address into the stored column. It applies no tenant or visibility filter:
+/// Translates a parsed <c>domain.schema.table.column</c> address into the stored column. It applies no visibility filter:
 /// the caller authorizes on <see cref="ColumnAddress.Meta"/> and answers every denial like an unknown column.
 /// </summary>
 public static class ColumnIdResolver

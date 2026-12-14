@@ -38,6 +38,8 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
 
     protected override bool RuntimeLoginRunsDdl => string.IsNullOrWhiteSpace(_repository.MigrationConnectionString);
 
+    protected override byte[]? AuditHmacKey => ((Autheris.Application.Audit.IAuditPurgeKeyProvider)_repository).GetAuditHmacKey();
+
     protected override async Task<string?> DescribeExcessPrivilegeAsync(DbConnection connection, CancellationToken ct)
     {
         // has_table_privilege / has_schema_privilege: read-only introspection of the effective privileges (role inheritance included).

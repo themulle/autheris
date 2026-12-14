@@ -14,7 +14,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>CR-ADG-08: Oracle runtime startup rules (WP-F1) and the tenant collision check (decision B-1).</summary>
+/// <summary>CR-ADG-08: Oracle runtime startup rules (WP-F1).</summary>
 [Trait("Category", "Security")]
 public sealed class OracleStartupValidationTests
 {
@@ -162,72 +162,5 @@ public sealed class OracleStartupValidationTests
     public void QuotedAdministrativeAccounts_AreRejected(string connectionString)
     {
         Should.Throw<SecurityException>(() => OracleConnectionStringPolicy.Validate(connectionString, requireTcps: false));
-    }
-
-    // ---- B-1 tenant collision check ----
-
-    [Fact]
-    public void TenantCollisions_AreFound_CaseInsensitively_AndDeniedByEverySpelling()
-    {
-        var ids = new[] { "acme", "ACME", "other", "Other", "other", "solo", null, " " };
-        var collisions = TenantCollisionCheck.FindCollisions(ids);
-        collisions.Count.ShouldBe(2);
-        collisions.SelectMany(c => c.Spellings).OrderBy(x => x, StringComparer.Ordinal).ShouldBe(new[] { "ACME", "Other", "acme", "other" });
-        TenantCollisionCheck.DeniedTenants(ids).OrderBy(x => x, StringComparer.Ordinal).ShouldBe(new[] { "ACME", "Other", "acme", "other" });
-        TenantCollisionCheck.DeniedTenants(ids).ShouldNotContain("solo");
-    }
-
-    [Fact]
-    public void IdenticalSpellings_AreNoCollision() =>
-        TenantCollisionCheck.FindCollisions(new[] { "acme", "acme", "beta" }).ShouldBeEmpty();
-
-    private static GatewayOptions CollidingTenants() => new()
-    {
-        WebSql = new WebSqlOptions
-        {
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["acme"] = ["ds"], ["ACME"] = ["ds"] }
-        }
-    };
-
-    [Fact]
-    public void CollidingTenants_StrictMode_RefusesTheStart_OutsideDevelopment()
-    {
-        var options = new GatewayOptions
-        {
-            WebSql = CollidingTenants().WebSql,
-            TenantIsolation = new TenantIsolationOptions { StrictCollisionStartup = true }
-        };
-        Should.Throw<ValidationException>(() => GatewayStartupValidator.ValidateTenantCollisions(options, Env(Environments.Production)));
-    }
-
-    [Fact]
-    public void CollidingTenants_Default_StartsAndLogsCritical_BecauseRequestsAreDeniedPerTenant()
-    {
-        var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger>();
-        logger.IsEnabled(Arg.Any<Microsoft.Extensions.Logging.LogLevel>()).Returns(true);
-
-        Should.NotThrow(() => GatewayStartupValidator.ValidateTenantCollisions(CollidingTenants(), Env(Environments.Production), logger));
-
-        logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "Log"
-            && (Microsoft.Extensions.Logging.LogLevel)c.GetArguments()[0]! == Microsoft.Extensions.Logging.LogLevel.Critical).ShouldBe(1);
-    }
-
-    [Fact]
-    public void CollidingTenants_OnlyWarn_InDevelopment()
-    {
-        Should.NotThrow(() => GatewayStartupValidator.ValidateTenantCollisions(CollidingTenants(), Env(Environments.Development)));
-    }
-
-    [Fact]
-    public void DistinctTenants_AreAccepted_OutsideDevelopment()
-    {
-        var options = new GatewayOptions
-        {
-            WebSql = new WebSqlOptions
-            {
-                TenantDataSourceAllowlist = new Dictionary<string, List<string>>(StringComparer.Ordinal) { ["acme"] = ["ds"], ["beta"] = ["ds"] }
-            }
-        };
-        Should.NotThrow(() => GatewayStartupValidator.ValidateTenantCollisions(options, Env(Environments.Production)));
     }
 }

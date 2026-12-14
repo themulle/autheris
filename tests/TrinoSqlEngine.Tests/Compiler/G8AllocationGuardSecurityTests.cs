@@ -4,6 +4,7 @@ using System.Security;
 using Antlr4.Runtime;
 using Antlr4.Runtime.Misc;
 using TrinoSqlEngine.Ast.Emit;
+using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Ast.Visitors;
 using TrinoSqlEngine.Governance;
 using TrinoSqlEngine.Tests.TimeZones;
@@ -24,10 +25,23 @@ public class G8AllocationGuardSecurityTests
 {
     private static readonly MaskSpec Nullify = new(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
 
-    private static CompileRequest Request(bool maskEmail, bool recursive = false, TargetSqlDialect dialect = TargetSqlDialect.SqlServer)
+    private static PolicyPredicate ColumnEquals(string column, string parameter, string value) => PolicyPredicate.Create(
+        new BinaryExpression(new ColumnReference(new SqlQualifiedName([new SqlIdentifier(column, true)])), BinaryOperator.Equal,
+            new PolicyParameterExpression(parameter, SqlParameterType.String)),
+        new Dictionary<string, PolicyValue> { [parameter] = new(value, SqlParameterType.String) });
+
+    private static CompileRequest Request(bool maskEmail, bool recursive = false, TargetSqlDialect dialect = TargetSqlDialect.SqlServer, bool regionPolicy = false)
     {
         var filters = new DictPolicyProvider();
-        filters.NoPolicy.Add(Orders);
+        if (regionPolicy)
+        {
+            filters.Predicates[Orders] = ColumnEquals("Region", "__pol_region", "EU");
+        }
+        else
+        {
+            filters.NoPolicy.Add(Orders);
+        }
+
         filters.NoPolicy.Add(Entitlements);
         filters.NoPolicy.Add(Lookup);
         var masks = new DictMaskProvider();
@@ -47,7 +61,6 @@ public class G8AllocationGuardSecurityTests
                 RowFilters = filters,
                 Masks = masks,
                 Catalog = Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
                 TablesWithMaskedColumns = maskEmail
                     ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders", "dbo.Orders" }
                     : FrozenSet<string>.Empty
@@ -135,12 +148,13 @@ public class G8AllocationGuardSecurityTests
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(orders,
-                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", "varchar"), new CatalogColumn("region", "varchar")),
-                "tenant_id", ImmutableArray.Create("region"), 1),
+                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("owner_id", "varchar"), new CatalogColumn("region", "varchar")), ImmutableArray.Create("region"), 1),
             new TableCatalogEntry(regions,
-                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("name", "varchar")),
-                null, ImmutableArray<string>.Empty, 1)
+                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("name", "varchar")), ImmutableArray<string>.Empty, 1)
         }, "dbo");
+        var rowFilters = new DictPolicyProvider();
+        rowFilters.Predicates[orders] = ColumnEquals("owner_id", "__pol_owner", "owner-1");
+        rowFilters.NoPolicy.Add(regions);
         var request = new CompileRequest
         {
             TargetDialect = TargetSqlDialect.PostgreSql,
@@ -148,21 +162,20 @@ public class G8AllocationGuardSecurityTests
             TokenGuards = SqlTokenSecurityOptions.Strict,
             Policy = new GovernancePolicy
             {
-                RowFilters = new DictPolicyProvider(),
+                RowFilters = rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
+                Catalog = catalog
             }
         };
 
         // no required filter on the table: nothing to check
         Assert.NotNull(Compile("SELECT id FROM regions", request));
 
-        // a required filter: the statement without it is refused, with it the tenant filter is still injected
+        // a required filter: the statement without it is refused, with it the row policy is still injected
         Assert.Throws<RequiredFilterColumnMissingException>(() => Compile("SELECT id FROM orders", request));
         var ok = Compile("SELECT id FROM orders WHERE region = 'EU'", request);
-        Assert.Contains("tenant_id", ok.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(ok.Parameters.ToArray(), p => Equals(p.Value, "acme"));
+        Assert.Contains("owner_id", ok.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(ok.Parameters.ToArray(), p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "owner-1"));
     }
 
     [Fact]
@@ -198,15 +211,17 @@ public class G8AllocationGuardSecurityTests
     [InlineData("SELECT em/**/ail FROM orders")]
     public void SecurityVisitor_MixedCaseAndCommentedKeywords_StillEnforced(string sql)
     {
-        // comment-split, case-variant and quoted inputs are either rejected by the token guards or end up masked and tenant-filtered;
-        // none may reach the output as the raw column or without the tenant predicate.
-        var request = Request(maskEmail: true);
+        // comment-split, case-variant and quoted inputs are either rejected by the token guards or end up masked and row-filtered;
+        // none may reach the output as the raw column or without the row policy predicate.
+        var request = Request(maskEmail: true, regionPolicy: true);
         var failure = Record.Exception(() => Compile(sql, request));
         if (failure is null)
         {
             var result = Compile(sql, request);
             Assert.Contains("NULL", result.Sql, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("TenantId", result.Sql, StringComparison.OrdinalIgnoreCase);
+            var policy = Assert.Single(result.Parameters, p => p.Origin == ParameterOrigin.Policy);
+            Assert.Equal("EU", policy.Value);
+            Assert.Contains(policy.Marker, result.Sql, StringComparison.Ordinal);
         }
         else
         {

@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Governance;
 
-/// <summary>WP-SC-10 / SEC-SC-16: keyset cursors, tenant-bound paged audit and consent listings, clamped-grant report.</summary>
+/// <summary>WP-SC-10 / SEC-SC-16: keyset cursors, paged audit and consent listings, clamped-grant report.</summary>
 public sealed class PagingTests
 {
     // The read-time clamp exists only for operator-configured limits (no compiled-in ceilings); these tests exercise a 180/30 day profile,
@@ -57,10 +57,10 @@ public sealed class PagingTests
     [Fact]
     public void SEC_SC_16_PageSize_IsClamped()
     {
-        new AuditLogPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: 0).EffectivePageSize.ShouldBe(1);
-        new AuditLogPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: 100000).EffectivePageSize.ShouldBe(AuditLogPageQuery.MaxPageSize);
-        new ConsentPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: -3).EffectivePageSize.ShouldBe(1);
-        new ConsentPageQuery(Autheris.Tests.Common.TestTenants.Default, PageSize: 100000).EffectivePageSize.ShouldBe(ConsentPageQuery.MaxPageSize);
+        new AuditLogPageQuery(PageSize: 0).EffectivePageSize.ShouldBe(1);
+        new AuditLogPageQuery(PageSize: 100000).EffectivePageSize.ShouldBe(AuditLogPageQuery.MaxPageSize);
+        new ConsentPageQuery(PageSize: -3).EffectivePageSize.ShouldBe(1);
+        new ConsentPageQuery(PageSize: 100000).EffectivePageSize.ShouldBe(ConsentPageQuery.MaxPageSize);
     }
 
     // ---- consent reader --------------------------------------------------------------------------------------------------------
@@ -72,15 +72,15 @@ public sealed class PagingTests
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default)
         {
             PageCalls++;
-            var ordered = all.Where(c => c.TenantId == query.Tenant).OrderBy(c => c.Id).ToList();
+            var ordered = all.Where(c => true).OrderBy(c => c.Id).ToList();
             var rest = query.AfterId is { } a ? ordered.Where(c => c.Id.CompareTo(a) > 0).ToList() : ordered;
             var page = rest.Take(query.EffectivePageSize).ToList();
             return Task.FromResult(new ConsentPage(page, rest.Count > page.Count ? page[^1].Id : null));
         }
 
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, CancellationToken ct = default) => throw new NotImplementedException();
@@ -89,10 +89,9 @@ public sealed class PagingTests
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
-    private static Consent C(int n, GranteeType type = GranteeType.User, DateTimeOffset? validTo = null, DateTimeOffset? validFrom = null, string tenant = "t1") => new()
+    private static Consent C(int n, GranteeType type = GranteeType.User, DateTimeOffset? validTo = null, DateTimeOffset? validFrom = null) => new()
     {
         Id = new Guid(n, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0]),
-        TenantId = new TenantId(tenant),
         TableIdentifier = Orders,
         GranteeType = type,
         GranteeSid = new Sid($"S-1-5-21-{n}"),
@@ -111,7 +110,7 @@ public sealed class PagingTests
         int pages = 0;
         do
         {
-            var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), AfterId: after, PageSize: 10), false, Now, Limits);
+            var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(AfterId: after, PageSize: 10), false, Now, Limits);
             seen.AddRange(page.Items.Select(c => c.Id));
             after = page.NextAfterId;
             pages++;
@@ -124,16 +123,6 @@ public sealed class PagingTests
     }
 
     [Fact]
-    public async Task SEC_SC_16_ConsentPages_AreTenantBound()
-    {
-        var repo = new ConsentPages([C(1, tenant: "t1"), C(2, tenant: "t2")]);
-
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1")), false, Now, Limits);
-
-        page.Items.ShouldHaveSingleItem().TenantId.Value.ShouldBe("t1");
-    }
-
-    [Fact]
     public async Task SEC_SC_20_ClampedReport_ListsOnlyLegacyIndividualGrants_AndInactiveOnesAreHiddenByDefault()
     {
         var legacyActive = C(1, validFrom: Now.AddDays(-10), validTo: DateTimeOffset.MaxValue);           // clamped to From+180d, still active
@@ -141,7 +130,7 @@ public sealed class PagingTests
         var normal = C(3);
         var role = C(4, GranteeType.Group, validFrom: Now.AddDays(-400), validTo: DateTimeOffset.MaxValue); // standing, never clamped
         var repo = new ConsentPages([legacyActive, legacyExpired, normal, role]);
-        var q = new ConsentPageQuery(new TenantId("t1"));
+        var q = new ConsentPageQuery();
 
         var activeClamped = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: true, Now, Limits);
         activeClamped.Items.Select(c => c.Id).ShouldBe([legacyActive.Id]);
@@ -156,7 +145,7 @@ public sealed class PagingTests
         var active = C(1);
         var expired = C(2, validFrom: Now.AddDays(-40), validTo: Now.AddDays(-30));
         var repo = new ConsentPages([active, expired]);
-        var q = new ConsentPageQuery(new TenantId("t1"), IncludeInactive: true);
+        var q = new ConsentPageQuery(IncludeInactive: true);
 
         var inactive = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, IndividualGrantLimits.Unbounded, inactiveOnly: true);
         var all = await ConsentPageReader.ReadAsync(repo, q, clampedOnly: false, Now, IndividualGrantLimits.Unbounded);
@@ -171,7 +160,7 @@ public sealed class PagingTests
         var all = Enumerable.Range(1, 400).Select(i => C(i)).ToList(); // nothing is clamped
         var repo = new ConsentPages(all);
 
-        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(new TenantId("t1"), PageSize: 10), clampedOnly: true, Now, Limits);
+        var page = await ConsentPageReader.ReadAsync(repo, new ConsentPageQuery(PageSize: 10), clampedOnly: true, Now, Limits);
 
         page.Items.ShouldBeEmpty();
         repo.PageCalls.ShouldBe(ConsentPageReader.MaxScanPages);
@@ -180,7 +169,7 @@ public sealed class PagingTests
 
     // ---- endpoints -------------------------------------------------------------------------------------------------------------
 
-    private static DefaultHttpContext Ctx(string role, string tenant = "t1", IContainerOwnership? owners = null, params (string Name, string Value)[] query)
+    private static DefaultHttpContext Ctx(string role, IContainerOwnership? owners = null, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection();
         services.AddSingleton(Limits);
@@ -194,8 +183,7 @@ public sealed class PagingTests
                 query.ToDictionary(static q => q.Name, static q => new Microsoft.Extensions.Primitives.StringValues(q.Value)));
         }
 
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME"), new Claim("tenant_id", tenant)], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
         return ctx;
     }
 
@@ -209,7 +197,6 @@ public sealed class PagingTests
     private static AuditLogEntry Entry(long seq) => new()
     {
         ChainSequence = seq,
-        TenantId = new TenantId("t1"),
         EventType = "TABLE_QUERY",
         ActorSid = new Sid("S-1-5-21-X"),
         TargetTable = "default.sales.orders",
@@ -218,7 +205,7 @@ public sealed class PagingTests
     };
 
     [Fact]
-    public async Task SEC_SC_16_AuditPage_GovernanceAdmin_GetsTenantPage_WithNextCursor()
+    public async Task SEC_SC_16_AuditPage_GovernanceAdmin_GetsPage_WithNextCursor()
     {
         var repo = Substitute.For<IAuditLogRepository>();
         AuditLogPageQuery? seen = null;
@@ -226,14 +213,13 @@ public sealed class PagingTests
             .Returns(new AuditLogPage([Entry(10), Entry(9)], 9));
 
         var result = await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin", query: [("limit", "2")]), repo, null, null, null, null);
-
-        seen!.Tenant.ShouldBe(new TenantId("t1"));
+        seen.ShouldNotBeNull();
         seen.PageSize.ShouldBe(2);
         seen.BeforeSequence.ShouldBeNull();
         var body = await Body(result);
         var next = System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("nextCursor").GetString();
         next.ShouldNotBeNull();
-        next.ShouldStartWith("l1.");
+        next.ShouldStartWith("l2.");
     }
 
     [Fact]
@@ -277,43 +263,23 @@ public sealed class PagingTests
     }
 
     [Fact]
-    public async Task SEC_SC_16_AuditPage_ForeignTenant_IsClusterAdminHeaderOnly()
-    {
-        var repo = Substitute.For<IAuditLogRepository>();
-        AuditLogPageQuery? seen = null;
-        repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
-
-        // a tenant administrator can never select another tenant: the header is refused before any handler runs
-        var foreign = Ctx("GovernanceAdmin");
-        foreign.Request.Headers["X-Tenant-ID"] = "t2";
-        Should.Throw<Autheris.Api.Security.CrossTenantHeaderException>(() => Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(foreign));
-
-        var admin = Ctx("ClusterAdmin");
-        admin.Request.Headers["X-Tenant-ID"] = "t2";
-        admin.Items[SecurityPrincipalContext.ItemKey] = Autheris.Api.Security.SecurityContextFactory.CreateFromHttpContext(admin);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(admin, repo, null, null, null, null)).ShouldBe(200);
-        seen!.Tenant.ShouldBe(new TenantId("t2"));
-    }
-
-    [Fact]
     [Trait("Category", "Security")]
-    public async Task Platform_Audit_Visible_To_ClusterAdmin_Only()
+    public async Task Platform_Audit_Visible_To_GatewayAdmin_Only()
     {
         var repo = Substitute.For<IAuditLogRepository>();
         AuditLogPageQuery? seen = null;
         repo.QueryAuditLogPageAsync(Arg.Do<AuditLogPageQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([], null));
 
-        // a tenant administrator can never reach the platform bucket.
+        // a governance administrator can never reach the platform bucket.
         StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GovernanceAdmin"), repo, null, null, null, "platform")).ShouldBe(403);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
 
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
-        seen!.Tenant.ShouldBe(TenantId.Platform);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GatewayAdmin"), repo, null, null, null, "platform")).ShouldBe(200);
 
-        // any other scope value stays rejected, also for ClusterAdmin
+        // any other scope value stays rejected, also for GatewayAdmin
         repo.ClearReceivedCalls();
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "_platform")).ShouldBe(400);
-        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("ClusterAdmin"), repo, null, null, null, "PLATFORM")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GatewayAdmin"), repo, null, null, null, "_platform")).ShouldBe(400);
+        StatusOf(await GovernanceEndpoints.ListAuditPageAsync(Ctx("GatewayAdmin"), repo, null, null, null, "PLATFORM")).ShouldBe(400);
         await repo.DidNotReceiveWithAnyArgs().QueryAuditLogPageAsync(default!, default);
     }
 

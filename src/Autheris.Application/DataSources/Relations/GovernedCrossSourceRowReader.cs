@@ -19,13 +19,11 @@ using Microsoft.Extensions.Options;
 /// Issue #223 / Production implementation of<see cref="ICrossSourceRowReader"/> that executes
 /// real parameterized queries against the target data source via <see cref="ISqlConnectionFactory"/>.
 /// <para>VF-02: the statement is built from catalog-checked identifiers only (quoted per dialect, no <c>SELECT *</c>), every value is bound
-/// with the dialect's marker style, a tenanted target always gets a bound tenant predicate, and the database session (tenant and user)
-/// is initialized before the read, so database-side row security applies.</para>
+/// with the dialect's marker style, and the database session (user) is initialized before the read, so database-side row security
+/// applies.</para>
 /// </summary>
 public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
 {
-    private const string TenantParameter = "vf_tenant";
-
     private readonly ISqlConnectionFactory _connectionFactory;
     private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly IDbSessionContextInitializer _sessionInitializer;
@@ -84,7 +82,7 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         }
 
         // Fail closed: a failing session initialization fails the request; there is no unscoped read.
-        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, request.Tenant, request.UserSid, purpose: null, ct: ct).ConfigureAwait(false);
+        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, request.UserSid, purpose: null, ct: ct).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
         command.Transaction = tx;
@@ -136,9 +134,8 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
 
         // Every identifier comes from the catalog spelling of the target; an unknown column is an error, never a guess.
         var joinKeys = request.JoinKeyColumns.Select(c => CatalogColumn(targetTable, c)).ToList();
-        var tenantColumn = targetTable.TenantColumnName;
         var projected = new List<string>();
-        foreach (var name in request.ProjectedColumns.Select(c => CatalogColumn(targetTable, c)).Concat(joinKeys).Concat(tenantColumn is null ? Array.Empty<string>() : new[] { tenantColumn }))
+        foreach (var name in request.ProjectedColumns.Select(c => CatalogColumn(targetTable, c)).Concat(joinKeys).Concat(Array.Empty<string>()))
         {
             if (!projected.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
@@ -183,13 +180,6 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         }
 
         sb.Append(')');
-
-        if (tenantColumn != null)
-        {
-            // A tenanted target is always restricted to the caller's tenant in the database, whatever the row policy says.
-            sb.Append(" AND ").Append(dialect.QuoteIdentifier(tenantColumn)).Append(" = ").Append(dialect.FormatParameterMarker(TenantParameter));
-            parameters.Add((dialect.FormatParameterName(TenantParameter), request.Tenant.Value));
-        }
 
         return (sb.ToString(), parameters);
     }

@@ -18,7 +18,6 @@ public sealed class CompileRequestFactoryTests
         RowFilters = new Empty(),
         Masks = new Empty(),
         Catalog = new InMemoryTableCatalog([], "main"),
-        Tenant = new TenantBinding("t", "acme", SqlParameterType.String),
         Dml = dml ?? DmlGuardOptions.Strict
     };
 
@@ -155,7 +154,6 @@ public sealed class CompileRequestFactoryTests
         request.Policy.RowFilters.ShouldBeSameAs(policy.RowFilters);
         request.Policy.Masks.ShouldBeSameAs(policy.Masks);
         request.Policy.Catalog.ShouldBeSameAs(policy.Catalog);
-        request.Policy.Tenant.ShouldBe(policy.Tenant);
     }
 
     [Fact]

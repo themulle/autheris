@@ -16,14 +16,12 @@ public sealed partial class ExternalCatalogReader
 {
     public async Task<ExternalCatalogResult<ExternalCatalogFacetsDto>> GetFacetsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? accessStatus = null,
         CancellationToken ct = default)
-        => await GetFacetsAsync(user, tenantId, accessStatus, q: null, mode: null, language: null, ct).ConfigureAwait(false);
+        => await GetFacetsAsync(user, accessStatus, q: null, mode: null, language: null, ct).ConfigureAwait(false);
 
     public async Task<ExternalCatalogResult<ExternalCatalogFacetsDto>> GetFacetsAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? accessStatus,
         string? q,
         string? mode = null,
@@ -74,23 +72,23 @@ public sealed partial class ExternalCatalogReader
             }
 
             var allTables = await LoadActiveTablesAsync(ct).ConfigureAwait(false);
-            var visibility = await ResolveCallerVisibilityAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
-            var (inScope, _) = await FilterAppScopeAndContainersAsync(user, tenantId, allTables, ct).ConfigureAwait(false);
+            var visibility = await ResolveCallerVisibilityAsync(user, allTables, ct).ConfigureAwait(false);
+            var (inScope, _) = await FilterAppScopeAndContainersAsync(user, allTables, ct).ConfigureAwait(false);
 
             var visible = inScope
                 .Where(t => !t.Table.DiscoveryHidden || CanViewHiddenTable(t, visibility))
                 .ToList();
 
             var productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(visible, tenantId, _procedureRegistry, _productRepository, OriginVisibility.FromTables(visible), ct)
+                .ResolveBatchAsync(visible, _procedureRegistry, _productRepository, OriginVisibility.FromTables(visible), ct)
                 .ConfigureAwait(false);
-            var semanticOrigins = await ResolveBatchOriginsAsync(visible, tenantId, OriginVisibility.FromTables(visible), ct).ConfigureAwait(false);
+            var semanticOrigins = await ResolveBatchOriginsAsync(visible, OriginVisibility.FromTables(visible), ct).ConfigureAwait(false);
             return ExternalCatalogResult.Ok(ToFacetsDto(DiscoveryService.BuildFacets(visible, productOrigins, semanticOrigins)));
         }
 
         try
         {
-            var caller = new CatalogCaller(user, tenantId, CatalogChannel.Rest);
+            var caller = new CatalogCaller(user, CatalogChannel.Rest);
             var normalizedLang = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
             var facets = searchText is null
                 ? await _discoveryService.FacetsAsync(accessFilter, caller, ct).ConfigureAwait(false)
@@ -116,7 +114,6 @@ public sealed partial class ExternalCatalogReader
 
     private async Task<bool> IsAppTableContainerVisibleAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         TableIdentifier tableId,
         CancellationToken ct)
     {
@@ -130,19 +127,18 @@ public sealed partial class ExternalCatalogReader
             return false;
         }
 
-        var snapshot = await _containerVisibility.GetAsync(tenantId, user, ct).ConfigureAwait(false);
+        var snapshot = await _containerVisibility.GetAsync(user, ct).ConfigureAwait(false);
         if (!snapshot.IsAvailable)
         {
             return false;
         }
 
-        var protection = await _protectionProvider.GetAsync(tenantId, tableId, ct).ConfigureAwait(false);
+        var protection = await _protectionProvider.GetAsync(tableId, ct).ConfigureAwait(false);
         return IsTableVisibleInContainer(snapshot, tableId, protection);
     }
 
     private async Task<IReadOnlyList<TableMetadata>> FilterContainerVisibleTablesAsync(
         ClaimsPrincipal user,
-        TenantId tenantId,
         IReadOnlyList<TableMetadata> tables,
         IReadOnlyDictionary<TableIdentifier, EffectiveProtection> protectionsByTable,
         CancellationToken ct)
@@ -157,7 +153,7 @@ public sealed partial class ExternalCatalogReader
             return [];
         }
 
-        var snapshot = await _containerVisibility.GetAsync(tenantId, user, ct).ConfigureAwait(false);
+        var snapshot = await _containerVisibility.GetAsync(user, ct).ConfigureAwait(false);
         if (!snapshot.IsAvailable)
         {
             return [];

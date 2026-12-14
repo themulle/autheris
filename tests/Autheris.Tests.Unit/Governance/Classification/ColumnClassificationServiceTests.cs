@@ -21,7 +21,7 @@ public sealed class ColumnClassificationServiceTests
         SecurityPrincipalContext principal,
         ColumnClassificationEdit edit,
         bool dryRun = false,
-        ClassificationAdminScope scope = ClassificationAdminScope.Tenant,
+        ClassificationAdminScope scope = ClassificationAdminScope.Local,
         Guid? columnId = null) =>
         f.Service.ApplyAsync(ColumnClassificationCaller.Manual(principal, scope), ColumnRef.ById((columnId ?? ColumnId).ToString()), edit, dryRun);
 
@@ -55,7 +55,7 @@ public sealed class ColumnClassificationServiceTests
 
         f.Store.Writes.Select(w => w.Source).ShouldBe(["OWNER", "ADMIN"]);
         ClassificationSource.Rank("OWNER").ShouldBe(ClassificationSource.Rank("ADMIN"));
-        f.Store.Writes.ShouldAllBe(w => w.Scope == "tenant-a" && !w.OwnSourceRemovalsOnly);
+        f.Store.Writes.ShouldAllBe(w => w.Scope == ClassificationScopes.Local && !w.OwnSourceRemovalsOnly);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class ColumnClassificationServiceTests
     {
         // A table delegate that is neither a governance administrator nor a member of the container owner group has no authority.
         var f = Create();
-        var delegateOnly = Principal("S-1-DELEGATE", "tenant-a", "Consumer");
+        var delegateOnly = Principal("S-1-DELEGATE", "Consumer");
 
         (await Apply(f, delegateOnly, Add("PII"))).Status.ShouldBe(DomainServiceStatus.Forbidden);
         (await Apply(f, delegateOnly, new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)))).Status.ShouldBe(DomainServiceStatus.Forbidden);
@@ -87,14 +87,14 @@ public sealed class ColumnClassificationServiceTests
     {
         var f = Create();
 
-        var result = await Apply(f, Principal("S-1-OWNER", "tenant-a", "Consumer", inOwnerGroup: true, degraded: true), Add("PII"));
+        var result = await Apply(f, Principal("S-1-OWNER", "Consumer", inOwnerGroup: true, degraded: true), Add("PII"));
 
         result.Status.ShouldBe(DomainServiceStatus.Forbidden);
         f.Store.Writes.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task Global_RequiresClusterAdmin()
+    public async Task Global_RequiresGatewayAdmin()
     {
         var f = Create();
 
@@ -103,7 +103,7 @@ public sealed class ColumnClassificationServiceTests
         denied.ErrorCode.ShouldBe(ColumnClassificationService.ScopeForbiddenCode);
         f.Store.Writes.ShouldBeEmpty();
 
-        (await Apply(f, ClusterAdmin(), Add("PII"), scope: ClassificationAdminScope.Global)).Status.ShouldBe(DomainServiceStatus.Ok);
+        (await Apply(f, GatewayAdmin(), Add("PII"), scope: ClassificationAdminScope.Global)).Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.Writes.ShouldHaveSingleItem().Scope.ShouldBe("*");
     }
 
@@ -130,7 +130,7 @@ public sealed class ColumnClassificationServiceTests
 
         // Ingestion: a stored Secret column is never lowered, not even by clearing the override.
         var secretColumn = Create(columnOverride: ProtectionClass.Secret);
-        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", TenantA);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync");
         var lowered = await secretColumn.Service.ApplyAsync(
             caller, ColumnRef.ById(ColumnId.ToString()), new ColumnClassificationEdit(null, null, null, new ProtectionEdit(null, null)), dryRun: false);
         lowered.Status.ShouldBe(DomainServiceStatus.Invalid);
@@ -143,7 +143,7 @@ public sealed class ColumnClassificationServiceTests
     public async Task Ingestion_cannot_lower_a_Secret_column()
     {
         var f = Create(columnOverride: ProtectionClass.Secret);
-        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync", TenantA);
+        var caller = ColumnClassificationCaller.Ingestion("system:dbt-sync");
 
         foreach (var dryRun in new[] { false, true })
         {
@@ -224,30 +224,16 @@ public sealed class ColumnClassificationServiceTests
     }
 
     [Fact]
-    public async Task TenantMismatch_404()
+    public async Task UnknownColumn_And_ColumnWithoutMetadata_Return_IdenticalProblem()
     {
-        var f = Create(tableOwnerTenant: "tenant-b");
-
-        var result = await Apply(f, GovernanceAdmin(), Add("PII"));
-
-        result.Status.ShouldBe(DomainServiceStatus.NotFound);
-        result.ErrorCode.ShouldBe(ColumnClassificationService.ColumnNotFoundCode);
-        f.Store.Writes.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task UnknownColumn_And_ForeignColumn_Return_IdenticalProblem()
-    {
-        var foreign = Create(tableOwnerTenant: "tenant-b");
         var f = Create();
 
         var unknownId = await Apply(f, GovernanceAdmin(), Add("PII"), columnId: Guid.NewGuid());
         var noMetadata = await Apply(f, GovernanceAdmin(), Add("PII"), columnId: UnknownColumnId);
-        var foreignColumn = await Apply(foreign, GovernanceAdmin(), Add("PII"));
         var notAGuid = await f.Service.ApplyAsync(
-            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Tenant), ColumnRef.ById("col-x"), Add("PII"), dryRun: false);
+            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Local), ColumnRef.ById("col-x"), Add("PII"), dryRun: false);
 
-        foreach (var other in new[] { noMetadata, foreignColumn, notAGuid })
+        foreach (var other in new[] { noMetadata, notAGuid })
         {
             other.Status.ShouldBe(unknownId.Status);
             other.ErrorCode.ShouldBe(unknownId.ErrorCode);
@@ -258,15 +244,9 @@ public sealed class ColumnClassificationServiceTests
     }
 
     [Fact]
-    public async Task ForeignColumnWithInvalidBody_Is404Not422()
+    public async Task InvalidBody_IsForbiddenWithoutAuthority_AndInvalidForAnAuthorizedCaller()
     {
-        var foreign = Create(tableOwnerTenant: "tenant-b");
         var malformed = ColumnClassificationEdit.Malformed("probe");
-
-        (await Apply(foreign, GovernanceAdmin(), malformed)).Status.ShouldBe(DomainServiceStatus.NotFound);
-        (await Apply(foreign, GovernanceAdmin(), Add("NOT_A_CODE"))).Status.ShouldBe(DomainServiceStatus.NotFound);
-        (await Apply(foreign, Stranger(), malformed)).Status.ShouldBe(DomainServiceStatus.NotFound);
-
         var own = Create();
         (await Apply(own, Stranger(), malformed)).Status.ShouldBe(DomainServiceStatus.Forbidden);
         (await Apply(own, GovernanceAdmin(), malformed)).Status.ShouldBe(DomainServiceStatus.Invalid);
@@ -316,7 +296,7 @@ public sealed class ColumnClassificationServiceTests
         var f = Create();
 
         var result = await f.Service.ApplyAsync(
-            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Tenant),
+            ColumnClassificationCaller.Manual(GovernanceAdmin(), ClassificationAdminScope.Local),
             ColumnRef.ByName(Orders.ToString(), "EMAIL"),
             Add("PII"),
             dryRun: false);
@@ -328,9 +308,9 @@ public sealed class ColumnClassificationServiceTests
     [Fact]
     public void Ingestion_Actor_MustBeSystemIdentity()
     {
-        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("S-1-USER", null));
-        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("system:", null));
-        Should.NotThrow(() => ColumnClassificationCaller.Ingestion("system:dbt-sync", null));
+        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("S-1-USER"));
+        Should.Throw<ArgumentException>(() => ColumnClassificationCaller.Ingestion("system:"));
+        Should.NotThrow(() => ColumnClassificationCaller.Ingestion("system:dbt-sync"));
     }
 
     [Fact]

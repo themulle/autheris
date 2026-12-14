@@ -88,7 +88,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) =>
             Task.FromResult(Consents.FirstOrDefault(c => c.Id == consentId));
 
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             var set = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             IReadOnlyList<Consent> match = Consents.Where(c =>
@@ -96,11 +96,11 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
                 c.TableIdentifier.Equals(table) &&
                 c.GranteeSid is { } g &&
                 set.Contains(g.Value) &&
-                (tenantId is null || c.TenantId == tenantId.Value)).ToList();
+                (true)).ToList();
             return Task.FromResult(match);
         }
 
-        public async Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public async Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
         {
             if (OnBeforeReadAllAsync is not null)
             {
@@ -111,7 +111,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             var sids = subjects.Select(s => s.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return Consents.Where(c =>
                 c.IsActive(at, IndividualGrantLimits.Unbounded) &&
-                (tenantId is null || c.TenantId == tenantId.Value) &&
+                (true) &&
                 c.GranteeSid is { } g &&
                 sids.Contains(g.Value)).ToList();
         }
@@ -210,7 +210,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         }
 
         public Task LoadDescriptionsAsync(IReadOnlyCollection<Consent> consents, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) => Task.FromResult(false);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) => throw new NotImplementedException();
@@ -222,7 +222,6 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             Id = c.Id,
             TableId = c.TableId,
             TableIdentifier = c.TableIdentifier,
-            TenantId = c.TenantId,
             Effect = c.Effect,
             GranteeType = c.GranteeType,
             GranteeSid = c.GranteeSid,
@@ -246,13 +245,13 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
 
     private sealed class AllowApplyRoleEvaluator : IGatewayRoleEvaluator
     {
-        public bool HasRole(ClaimsPrincipal? principal, GatewayRole role, string? tenantId = null) => true;
-        public bool HasRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null) => true;
-        public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles, string? tenantId = null) => true;
-        public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames, string? tenantId = null) => true;
-        public bool HasExactRole(ClaimsPrincipal? principal, string roleName, string? tenantId = null) => true;
-        public bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames, string? tenantId = null) => true;
-        public IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal, string? tenantId = null) =>
+        public bool HasRole(ClaimsPrincipal? principal, GatewayRole role) => true;
+        public bool HasRole(ClaimsPrincipal? principal, string roleName) => true;
+        public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles) => true;
+        public bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames) => true;
+        public bool HasExactRole(ClaimsPrincipal? principal, string roleName) => true;
+        public bool HasAnyExactRole(ClaimsPrincipal? principal, IEnumerable<string> roleNames) => true;
+        public IReadOnlySet<GatewayRole> GetEffectiveRoles(ClaimsPrincipal? principal) =>
             new HashSet<GatewayRole> { GatewayRole.GovernanceAdmin };
     }
 
@@ -268,35 +267,29 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             handler(pruneMode, dryRun);
     }
 
-    private static ClaimsPrincipal AdminPrincipal(string tenant = TenantA, string sid = AdminSid) =>
+    private static ClaimsPrincipal AdminPrincipal(string sid = AdminSid) =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim(ClaimTypes.Role, "GovernanceAdmin")            ],
             "test"));
 
-    private static ClaimsPrincipal NonAdminPrincipal(string tenant = TenantA, string sid = "S-1-5-21-OWNER") =>
+    private static ClaimsPrincipal NonAdminPrincipal(string sid = "S-1-5-21-OWNER") =>
         new(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, sid)            ],
             "test"));
 
     private static Consent SeedConsent(
         string tableName,
         ConsentGrantSource source,
         string grantee = GroupAlpha,
-        string tenant = TenantA,
         GranteeType granteeType = GranteeType.Group) =>
         new()
         {
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("default", "sales", tableName),
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = granteeType,
             GranteeSid = new Sid(grantee),
@@ -392,22 +385,20 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
     }
 
     [Fact]
-    public async Task Prune_NeverTouches_OtherTenant_Or_GranteeNotInManifest()
+    public async Task Prune_NeverTouches_GranteeNotInManifest()
     {
         var repo = new InMemoryPruneConsentRepository();
-        var otherTenant = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupAlpha, TenantB);
-        var otherGrantee = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupBeta, TenantA);
-        var target = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupAlpha, TenantA);
-        var kept = SeedConsent("orders", ConsentGrantSource.Declarative, GroupAlpha, TenantA);
-        repo.Consents.AddRange([otherTenant, otherGrantee, target, kept]);
+        var otherGrantee = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupBeta);
+        var target = SeedConsent("obsolete", ConsentGrantSource.Declarative, GroupAlpha);
+        var kept = SeedConsent("orders", ConsentGrantSource.Declarative, GroupAlpha);
+        repo.Consents.AddRange([otherGrantee, target, kept]);
         var svc = CreateService(repo);
 
-        var result = await svc.ApplyManifestAsync(AdminPrincipal(TenantA), ManifestFor(("orders", GroupAlpha)), pruneMode: DeclarativePruneMode.True);
+        var result = await svc.ApplyManifestAsync(AdminPrincipal(), ManifestFor(("orders", GroupAlpha)), pruneMode: DeclarativePruneMode.True);
 
         result.PrunedCount.ShouldBe(1);
         result.Pruned.ShouldHaveSingleItem().ConsentId.ShouldBe(target.Id);
         repo.Consents.Single(c => c.Id == target.Id).IsRevoked.ShouldBeTrue();
-        repo.Consents.Single(c => c.Id == otherTenant.Id).IsRevoked.ShouldBeFalse();
         repo.Consents.Single(c => c.Id == otherGrantee.Id).IsRevoked.ShouldBeFalse();
     }
 
@@ -519,8 +510,7 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         var repo = new InMemoryPruneConsentRepository();
         var keep = SeedConsent("orders", ConsentGrantSource.Declarative);
         var pruneCandidate = SeedConsent("obsolete", ConsentGrantSource.Declarative);
-        var foreignTenant = SeedConsent("foreign_tbl", ConsentGrantSource.Declarative, GroupAlpha, TenantB);
-        repo.Consents.AddRange([keep, pruneCandidate, foreignTenant]);
+        repo.Consents.AddRange([keep, pruneCandidate]);
         repo.TableEpochs[pruneCandidate.TableIdentifier] = 5;
         var svc = CreateService(repo);
 
@@ -532,7 +522,6 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
         dto.ConsentId.ShouldBe(pruneCandidate.Id);
         dto.Grantee.ShouldBe(GroupAlpha);
         dto.Table.ShouldBe("obsolete");
-        result.Pruned.ShouldNotContain(p => p.ConsentId == foreignTenant.Id);
 
         repo.ReplaceCalls.ShouldBe(0);
         repo.Consents.Single(c => c.Id == pruneCandidate.Id).IsRevoked.ShouldBeFalse();

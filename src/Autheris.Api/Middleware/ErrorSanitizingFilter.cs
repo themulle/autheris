@@ -142,7 +142,6 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "PENDING_REQUEST_LIMIT_EXCEEDED",
         "BUNDLE_LIMIT_EXCEEDED",
         "UNAUTHENTICATED",
-        "INVALID_TENANT",
         "INVALID_COLUMNS",
         "COLUMN_METADATA_UNAVAILABLE",
         // Bounded single-table DML & table write policy errors; fixed messages only.
@@ -161,7 +160,6 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "STEP_UP_REQUIRED",
         // #1615: request gate refusals (subscription admission, dbt quarantine, schema sunsetting, change stream lag); fixed text.
         GateCodes.NotAuthenticated,
-        GateCodes.TenantMismatch,
         GateCodes.GroupsDegraded,
         GateCodes.TokenExpired,
         GateCodes.TokenRevoked,
@@ -198,7 +196,6 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["PENDING_REQUEST_LIMIT_EXCEEDED"] = "The maximum number of pending permission requests has been reached.",
         ["BUNDLE_LIMIT_EXCEEDED"] = "The request bundle contains too many items.",
         ["UNAUTHENTICATED"] = "An authenticated subject is required.",
-        ["INVALID_TENANT"] = "A valid tenant is required.",
         ["INVALID_COLUMNS"] = "One or more requested columns are invalid.",
         ["COLUMN_METADATA_UNAVAILABLE"] = "Column metadata is unavailable for a column-scoped request.",
         ["GRAPHQL_VALIDATION_FAILED"] = ValidationMessage,
@@ -269,7 +266,6 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         ["COLUMN_NOT_RELEASED"] = "A requested column is not released for the current caller.",
         // The thrower's text named the table or model, the field and its sunset date; structured details stay in the extensions.
         [GateCodes.NotAuthenticated] = GateCodes.FixedMessage(GateCodes.NotAuthenticated),
-        [GateCodes.TenantMismatch] = GateCodes.FixedMessage(GateCodes.TenantMismatch),
         [GateCodes.GroupsDegraded] = GateCodes.FixedMessage(GateCodes.GroupsDegraded),
         [GateCodes.TokenExpired] = GateCodes.FixedMessage(GateCodes.TokenExpired),
         [GateCodes.TokenRevoked] = GateCodes.FixedMessage(GateCodes.TokenRevoked),
@@ -314,7 +310,6 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
         "ROW_POLICY_EXPRESSION_NOT_ALLOWED",
         "STEP_UP_REQUIRED",
         GateCodes.NotAuthenticated,
-        GateCodes.TenantMismatch,
         GateCodes.GroupsDegraded,
         GateCodes.TokenExpired,
         GateCodes.TokenRevoked,

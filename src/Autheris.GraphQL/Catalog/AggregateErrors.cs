@@ -115,7 +115,7 @@ internal static class AggregateFailureMapper
     public static GraphQLException? ForMetrics(Exception ex) => ex switch
     {
         GraphQLException g => g,
-        // Anti-oracle (C-11, T-S-09): an unknown metric, another tenant's metric and a metric without consent look the same.
+        // Anti-oracle (C-11, T-S-09): an unknown metric and a metric without consent look the same.
         System.Collections.Generic.KeyNotFoundException or TableNotFoundException or InvalidOperationException => AggregateErrors.Create(AggregationErrorCodes.UnknownMetric, AggregateErrors.UnknownMetricMessage),
         HitLStepUpRequiredException stepUp => AggregateErrors.StepUpRequired(stepUp.TicketId),
         GatewayForbiddenException f when f.Message.Contains("disabled by configuration", StringComparison.Ordinal) =>

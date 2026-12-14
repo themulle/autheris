@@ -35,12 +35,12 @@ public class MigrationPurgeStore
     private const string ExistsArchiveTableSsSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.GRANT_RECORD_HEADS_ARCHIVE', N'U') IS NULL THEN 0 ELSE 1 END";
 
     private const string SelectArchivedHeadsPgSql =
-        "SELECT tenant_id, last_seq, last_hash, archived_at, step " +
-        "FROM grant_record_heads_archive WHERE step = @step ORDER BY tenant_id";
+        "SELECT step, last_seq, last_hash, archived_at " +
+        "FROM grant_record_heads_archive WHERE step = @step";
 
     private const string SelectArchivedHeadsSsSql =
-        "SELECT tenant_id, last_seq, last_hash, archived_at, step " +
-        "FROM dbo.GRANT_RECORD_HEADS_ARCHIVE WHERE step = @step ORDER BY tenant_id";
+        "SELECT step, last_seq, last_hash, archived_at " +
+        "FROM dbo.GRANT_RECORD_HEADS_ARCHIVE WHERE step = @step";
 
     private const string MarkAuditedPgSql =
         "UPDATE migration_purge_report SET audited_at = @auditedAt WHERE step = @step AND audited_at IS NULL";
@@ -122,7 +122,6 @@ public class MigrationPurgeStore
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             rows.Add(new GrantRecordHeadArchiveEntry(
-                reader.GetString(4),
                 reader.GetString(0),
                 Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
                 reader.GetString(2),
@@ -173,11 +172,9 @@ public class MigrationPurgeStore
         }
 
         var builder = new StringBuilder();
-        foreach (var entry in heads.OrderBy(h => h.TenantId, StringComparer.Ordinal))
+        foreach (var entry in heads.OrderBy(h => h.Step, StringComparer.Ordinal))
         {
-            builder.Append(entry.TenantId)
-                .Append(':')
-                .Append(entry.LastSeq.ToString(CultureInfo.InvariantCulture))
+            builder.Append(entry.LastSeq.ToString(CultureInfo.InvariantCulture))
                 .Append(':')
                 .Append(entry.LastHash)
                 .Append('\n');

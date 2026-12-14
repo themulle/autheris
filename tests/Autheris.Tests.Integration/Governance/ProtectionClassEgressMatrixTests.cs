@@ -55,7 +55,6 @@ public sealed class ProtectionClassEgressMatrixTests(GovernancePostgresFixture f
         var metadata = new TableMetadata
         {
             Identifier = identifier,
-            OwnerTenantId = store.TenantA.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -68,7 +67,6 @@ public sealed class ProtectionClassEgressMatrixTests(GovernancePostgresFixture f
         };
         await store.TableMetadata.UpsertTableMetadataAsync(metadata);
         await store.GovernanceDomains.SetTableProtectionAsync(
-            store.TenantA,
             tableId,
             new ObjectProtection(tableClass, null),
             clearColumns: null,
@@ -79,11 +77,9 @@ public sealed class ProtectionClassEgressMatrixTests(GovernancePostgresFixture f
         var subject = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-CALLER-1"),
-            ResolvedTenant = store.TenantA,
             GroupSids = hasInternalEmployeeGroup ? new HashSet<Sid> { empSid } : new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };

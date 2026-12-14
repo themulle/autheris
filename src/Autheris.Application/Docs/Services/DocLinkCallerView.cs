@@ -20,10 +20,10 @@ using Autheris.Domain.Model;
 public interface IDocLinkCallerView
 {
     /// <summary>Keys of the visible documents linked to the target; <c>null</c> when the target is not discoverable for the caller.</summary>
-    Task<IReadOnlySet<DocKey>?> DocumentsLinkedToAsync(ClaimsPrincipal principal, string tenantId, TableIdentifier table, string? column, CancellationToken ct = default);
+    Task<IReadOnlySet<DocKey>?> DocumentsLinkedToAsync(ClaimsPrincipal principal, TableIdentifier table, string? column, CancellationToken ct = default);
 
     /// <summary>The discoverable targets (as <c>domain.schema.table[.column]</c>) of each document; documents without one are absent.</summary>
-    Task<IReadOnlyDictionary<DocKey, IReadOnlyList<string>>> VisibleTargetsOfAsync(ClaimsPrincipal principal, string tenantId, IReadOnlyList<DocKey> keys, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<DocKey, IReadOnlyList<string>>> VisibleTargetsOfAsync(ClaimsPrincipal principal, IReadOnlyList<DocKey> keys, CancellationToken ct = default);
 }
 
 public sealed class DocLinkCallerView : IDocLinkCallerView
@@ -37,22 +37,22 @@ public sealed class DocLinkCallerView : IDocLinkCallerView
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
     }
 
-    public async Task<IReadOnlySet<DocKey>?> DocumentsLinkedToAsync(ClaimsPrincipal principal, string tenantId, TableIdentifier table, string? column, CancellationToken ct = default)
+    public async Task<IReadOnlySet<DocKey>?> DocumentsLinkedToAsync(ClaimsPrincipal principal, TableIdentifier table, string? column, CancellationToken ct = default)
     {
-        var resolved = await ResolveAsync(principal, tenantId, new DocLinkTarget(column is null ? DocLinkTargetKind.Table : DocLinkTargetKind.Column, table.Domain, table.Schema, table.TableName, column), new Dictionary<TableIdentifier, DiscoveryObject?>(), ct).ConfigureAwait(false);
-        return resolved is null ? null : await _reader.LinkedDocumentsAsync(tenantId, table, resolved.Value.Column, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(principal, new DocLinkTarget(column is null ? DocLinkTargetKind.Table : DocLinkTargetKind.Column, table.Domain, table.Schema, table.TableName, column), new Dictionary<TableIdentifier, DiscoveryObject?>(), ct).ConfigureAwait(false);
+        return resolved is null ? null : await _reader.LinkedDocumentsAsync(table, resolved.Value.Column, ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyDictionary<DocKey, IReadOnlyList<string>>> VisibleTargetsOfAsync(ClaimsPrincipal principal, string tenantId, IReadOnlyList<DocKey> keys, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<DocKey, IReadOnlyList<string>>> VisibleTargetsOfAsync(ClaimsPrincipal principal, IReadOnlyList<DocKey> keys, CancellationToken ct = default)
     {
         var result = new Dictionary<DocKey, IReadOnlyList<string>>();
         var cache = new Dictionary<TableIdentifier, DiscoveryObject?>();
         foreach (var key in keys.Distinct())
         {
             var names = new List<string>();
-            foreach (var target in await _reader.TargetsOfAsync(tenantId, key, ct).ConfigureAwait(false))
+            foreach (var target in await _reader.TargetsOfAsync(key, ct).ConfigureAwait(false))
             {
-                if (await ResolveAsync(principal, tenantId, target, cache, ct).ConfigureAwait(false) is not { } r) continue;
+                if (await ResolveAsync(principal, target, cache, ct).ConfigureAwait(false) is not { } r) continue;
                 names.Add($"{r.Id.Domain}.{r.Id.Schema}.{r.Id.TableName}{(r.Column is null ? string.Empty : "." + r.Column)}");
             }
 
@@ -63,12 +63,12 @@ public sealed class DocLinkCallerView : IDocLinkCallerView
     }
 
     private async Task<(TableIdentifier Id, string? Column)?> ResolveAsync(
-        ClaimsPrincipal principal, string tenantId, DocLinkTarget target, Dictionary<TableIdentifier, DiscoveryObject?> cache, CancellationToken ct)
+        ClaimsPrincipal principal, DocLinkTarget target, Dictionary<TableIdentifier, DiscoveryObject?> cache, CancellationToken ct)
     {
         if (target.Kind == DocLinkTargetKind.Procedure || !TableIdentifier.TryCreate(target.Domain, target.Schema, target.Name, out var id)) return null;
         if (!cache.TryGetValue(id, out var obj))
         {
-            obj = await DiscoverAsync(principal, tenantId, id, ct).ConfigureAwait(false);
+            obj = await DiscoverAsync(principal, id, ct).ConfigureAwait(false);
             cache[id] = obj;
         }
 
@@ -79,12 +79,11 @@ public sealed class DocLinkCallerView : IDocLinkCallerView
     }
 
     /// <summary>Any failure (rate limit, repository error) means "not discoverable": the caller then sees nothing.</summary>
-    private async Task<DiscoveryObject?> DiscoverAsync(ClaimsPrincipal principal, string tenantId, TableIdentifier id, CancellationToken ct)
+    private async Task<DiscoveryObject?> DiscoverAsync(ClaimsPrincipal principal, TableIdentifier id, CancellationToken ct)
     {
         try
         {
-            var tenant = new TenantId(tenantId);
-            return await _discovery.GetAsync(id, new CatalogCaller(principal, tenant, CatalogChannel.Mcp), ct).ConfigureAwait(false);
+            return await _discovery.GetAsync(id, new CatalogCaller(principal, CatalogChannel.Mcp), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -20,7 +20,6 @@ using Xunit;
 /// <summary>Phase 5 L-5: the applied virtual filters of a statement are audited once per table, under the resolved qualified name.</summary>
 public sealed class GovernedRewriteVirtualFilterKeysTests
 {
-    private const string Tenant = "tenant_a";
 
     [Theory]
     [InlineData("SELECT id FROM public.orders")]
@@ -41,16 +40,16 @@ public sealed class GovernedRewriteVirtualFilterKeysTests
             .Returns(ci => TableAccessDecision.Allowed(ci.ArgAt<TableIdentifier>(3), new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true)
                 with { AppliedVirtualFilters = ["vf1"] });
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
         var options = Options.Create(new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "default" } });
         var rewriter = new GovernedSqlRewriter(
             options, consentResolution: resolution, tableRepository: repo, consentRepository: consents,
             policyFactory: GovernedTestSupport.PolicyFactory(repo), typedPolicies: GovernedTestSupport.TypedPolicies());
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L5"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-L5")], "Test")));
 
-        var rewrite = await rewriter.RewriteCoreAsync(sql, user, new TenantId(Tenant), dataSourceName: null, dmlContext: null, CancellationToken.None);
+        var rewrite = await rewriter.RewriteCoreAsync(sql, user, dataSourceName: null, dmlContext: null, CancellationToken.None);
 
         var filters = rewrite.VirtualFilters.ShouldNotBeNull();
         filters.Keys.ShouldBe([new TableIdentifier("default", "public", "orders").ToQualifiedName()]);

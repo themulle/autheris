@@ -53,7 +53,6 @@ public sealed class DataGrantApplier(
             TableIdentifier = req.TableIdentifier,
             ConsentRequestId = req.Id,
             Effect = ConsentEffect.Allow,
-            TenantId = req.TenantId,
             GranteeType = req.RequestedGranteeType,
             GranteeSid = granteeSid,
             CreatedBySid = approved.DecidedBy,
@@ -83,7 +82,6 @@ public sealed class DataGrantApplier(
         });
 
         var grantInput = new GrantRecordInput(
-            req.TenantId.Value,
             scopeJson,
             req.RequesterSid.Value,
             decisionJson,

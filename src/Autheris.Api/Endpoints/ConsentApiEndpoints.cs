@@ -23,7 +23,6 @@ using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -72,9 +71,8 @@ public static partial class ConsentApiEndpoints
         };
 
         var limit = Math.Max(1, perMinute);
-        // The tenant keeps a client id that repeats across tenants (multi-tenant app, free-text Keycloak client) from sharing a budget.
         var principalKey = ResolvePrincipalBucketKey(context.User);
-        var bucketKey = string.Concat("consent-api:", bucket.ToString(), ":", ResolveCaller(context).TenantId.Value, ":", principalKey);
+        var bucketKey = string.Concat("consent-api:", bucket.ToString(), ":", principalKey);
         var rateOptions = new PostAuthSidRateLimitOptions
         {
             TokenBucketCapacity = limit,
@@ -94,29 +92,23 @@ public static partial class ConsentApiEndpoints
             retryAfterSeconds: Math.Max(1, verdict.RetryAfterSeconds));
     }
 
-    internal static (TenantId TenantId, Sid? UserSid, string? ClientId, bool IsServicePrincipal, bool IsCrossTenantAdmin, bool IsPrivReader) ResolveCaller(HttpContext context)
+    internal static (Sid? UserSid, string? ClientId, bool IsServicePrincipal, bool IsPrivReader) ResolveCaller(HttpContext context)
     {
         var user = context.User;
-        var isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(user);
-        var claim = TenantClaimReader.Read(user);
-        var tenantId = claim.Kind == ClaimTenantKind.Valid
-            ? claim.Tenant
-            : context.GetSecurityContext()?.ResolvedTenant ?? TenantId.Platform;
         var isServicePrincipal = ExternalApiPermissions.IsServicePrincipal(user);
         var clientId = ExternalApiPermissions.GetClientId(user);
         var userSid = user.GetUserSid();
         var isConsentReviewer = user.IsConsentOnly()
             && !isServicePrincipal
             && GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ConsentReviewer]);
-        var isPrivReader = isClusterAdmin
+        var isPrivReader = GatewayAdminPolicy.IsGatewayAdmin(user)
             || GatewayPolicies.HasAnyRequestRole(context, GatewayPolicies.AdminOnlyRoles)
             || GatewayPolicies.HasAnyRequestRole(context, GatewayPolicies.AuditReadRoles)
             || isConsentReviewer;
-        return (tenantId, userSid, clientId, isServicePrincipal, isClusterAdmin, isPrivReader);
+        return (userSid, clientId, isServicePrincipal, isPrivReader);
     }
 
     internal static async Task<ExternalWorkflowSystem?> ResolveAuthorizedExternalSystemAsync(
-        TenantId tenantId,
         string? clientId,
         IConsentWorkflowConfigRepository workflowConfigRepo,
         CancellationToken ct)
@@ -126,14 +118,14 @@ public static partial class ConsentApiEndpoints
             return null;
         }
 
-        var system = await workflowConfigRepo.GetExternalWorkflowSystemByClientIdAsync(tenantId, clientId, ct).ConfigureAwait(false);
+        var system = await workflowConfigRepo.GetExternalWorkflowSystemByClientIdAsync(clientId, ct).ConfigureAwait(false);
 
         // Issue #1161: a system with an unrecognised role is treated like a missing one.
         return system is not null && (system.IsActiveWorkflow || system.IsActiveObserver) ? system : null;
     }
 
     /// <summary>
-    /// Issue #1161: tenant-wide reads need an enabled observer system AND a service-principal caller holding both the
+    /// Issue #1161: reads of every request need an enabled observer system AND a service-principal caller holding both the
     /// <c>Autheris.Consent.Read</c> and the <c>Autheris.Consent.Observe</c> app roles. Anything else is not an authorized observer.
     /// </summary>
     internal static bool IsAuthorizedObserver(ExternalWorkflowSystem? system, ClaimsPrincipal? caller) =>
@@ -152,25 +144,18 @@ public static partial class ConsentApiEndpoints
 
     internal static bool CanReadRequest(
         ConsentRequest req,
-        TenantId callerTenantId,
         Sid? callerSid,
         ExternalWorkflowSystem? callerSystem,
         bool isServicePrincipal,
-        bool isCrossTenantAdmin,
         bool isPrivReader,
         bool isAuthorizedObserver = false)
     {
-        if (!isCrossTenantAdmin && req.TenantId != callerTenantId)
-        {
-            return false;
-        }
-
         if (isServicePrincipal)
         {
-            // Issue #1161: an authorized observer reads every request of its tenant; a workflow system only the requests routed to it.
+            // Issue #1161: an authorized observer reads every request; a workflow system only the requests routed to it.
             if (isAuthorizedObserver)
             {
-                return callerSystem is { IsActiveObserver: true } && string.Equals(callerSystem.TenantId, req.TenantId.Value, StringComparison.Ordinal);
+                return callerSystem is { IsActiveObserver: true };
             }
 
             return callerSystem is { IsActiveWorkflow: true } && req.ExternalSystemId == callerSystem.Id;
@@ -186,18 +171,11 @@ public static partial class ConsentApiEndpoints
 
     internal static bool CanReadGrant(
         Consent consent,
-        TenantId callerTenantId,
         Sid? callerSid,
         bool isServicePrincipal,
-        bool isCrossTenantAdmin,
         bool isPrivReader,
         IReadOnlySet<Sid>? callerGroupSids = null)
     {
-        if (!isCrossTenantAdmin && consent.TenantId != callerTenantId)
-        {
-            return false;
-        }
-
         if (isServicePrincipal || isPrivReader)
         {
             return true;
@@ -280,8 +258,8 @@ public static partial class ConsentApiEndpoints
 
     internal static string FormatRequestETag(int version) => string.Concat("\"r", Math.Max(1, version).ToString(CultureInfo.InvariantCulture), "\"");
 
-    internal static string BuildScopedIdempotencyKey(string operation, TenantId tenantId, string callerScope, Guid targetId, string key) =>
-        string.Concat("consent-api:", operation, ":", tenantId.Value, ":", callerScope, ":", targetId.ToString("D"), ":", key);
+    internal static string BuildScopedIdempotencyKey(string operation, string callerScope, Guid targetId, string key) =>
+        string.Concat("consent-api:", operation, ":", callerScope, ":", targetId.ToString("D"), ":", key);
 
     internal static ConsentRequestDto ToRequestDto(ConsentRequest r) =>
         ToRequestDto(r, null);
@@ -289,7 +267,6 @@ public static partial class ConsentApiEndpoints
     internal static ConsentRequestDto ToRequestDto(ConsentRequest r, ApprovalEffectPreviewDto? effectPreview) =>
         new(
             r.Id,
-            r.TenantId.Value,
             r.TableIdentifier.ToString(),
             r.RequesterSid.Value,
             new GranteeRefDto(r.RequestedGranteeType.ToWire(), r.RequestedGranteeRef),
@@ -310,7 +287,6 @@ public static partial class ConsentApiEndpoints
     internal static ConsentGrantDto ToGrantDto(Consent c) =>
         new(
             c.Id,
-            c.TenantId.Value,
             c.TableIdentifier.ToString(),
             c.ConsentRequestId,
             c.Effect.ToWire(),
@@ -354,7 +330,6 @@ public sealed record GranteeRefDto(string Type, string? Id);
 
 public sealed record ConsentRequestDto(
     Guid Id,
-    string TenantId,
     string ObjectId,
     string RequesterSid,
     GranteeRefDto GranteeRef,
@@ -374,7 +349,6 @@ public sealed record ConsentRequestDto(
 
 public sealed record ConsentGrantDto(
     Guid Id,
-    string TenantId,
     string ObjectId,
     Guid? ConsentRequestId,
     string Effect,

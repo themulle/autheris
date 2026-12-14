@@ -44,7 +44,6 @@ public enum AccessTransport
 
 public sealed record WriteGrantQuery(
     ClaimsPrincipal? User = null,
-    TenantId? Tenant = null,
     TableMetadata? Table = null,
     IReadOnlySet<string>? WrittenColumns = null);
 
@@ -72,10 +71,10 @@ public sealed record AccessRequest(
     public Autheris.Application.Policy.ConsentBatchPrefetch? ConsentPrefetch { get; init; }
 
     /// <summary>
-    /// The caller tenant's effective access policy for a batch of decisions (<see cref="IAccessDecisionPoint.DecideManyAsync"/>),
+    /// The effective access policy for a batch of decisions (<see cref="IAccessDecisionPoint.DecideManyAsync"/>),
     /// read once. Null reads it per decision.
     /// </summary>
-    public Autheris.Application.Policy.TenantPolicyPrefetch? TenantPolicyPrefetch { get; init; }
+    public Autheris.Application.Policy.AccessPolicyPrefetch? AccessPolicyPrefetch { get; init; }
 
     /// <summary>
     /// The protection snapshots of a batch of decisions (<see cref="IAccessDecisionPoint.DecideManyAsync"/>), resolved once.

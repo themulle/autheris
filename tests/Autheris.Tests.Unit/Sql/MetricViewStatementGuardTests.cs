@@ -18,12 +18,10 @@ public sealed class MetricViewStatementGuardTests
 {
     private static TableMetadata MakeMetricView(
         int? minGroupSize = null,
-        string? countMeasure = null,
-        string? tenantColumn = null) =>
+        string? countMeasure = null) =>
         new()
         {
             Identifier = new TableIdentifier("dbx", "analytics", "sales_mv"),
-            TenantColumnName = tenantColumn,
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -186,34 +184,30 @@ public sealed class MetricViewStatementGuardTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void TenantPredicateOnDimension_IsAppliedBeforeAggregation()
+    public void RowPolicyOnDimension_IsAppliedBeforeAggregation()
     {
-        var mv = MakeMetricView(tenantColumn: "tenant_id");
+        var mv = MakeMetricView();
         Should.NotThrow(() =>
             MetricViewStatementGuard.EnforceForSingleTable(
                 "SELECT region, MEASURE(revenue) FROM analytics.sales_mv GROUP BY region",
                 mv,
                 AllowAll(mv, rowFilterSql: "region = 'EU'"),
                 DatabaseDialect.Databricks, 0, true));
-
-        var mvBadTenant = MakeMetricView(tenantColumn: "revenue");
-        Should.Throw<WebSqlPolicyException>(() =>
-            MetricViewStatementGuard.EnforceForSingleTable(
-                "SELECT region, MEASURE(revenue) FROM analytics.sales_mv GROUP BY region",
-                mvBadTenant,
-                AllowAll(mvBadTenant),
-                DatabaseDialect.Databricks, 0, true))
-            .Message.ShouldBe(MetricViewStatementGuard.RefusalMessage);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public void Measure_WithDivisionCastTimeBucket_UnderTenantPredicate_PassesExpressionGuard()
+    public void Measure_WithDivisionCastTimeBucket_UnderRowPolicy_PassesExpressionGuard()
     {
         var engine = new FastSqlEngine();
         var mvIdentity = new TableIdentity("analytics", "sales_mv");
         var filters = new InMemoryPolicyProvider();
-        filters.SetNoPolicy(mvIdentity);
+        filters.SetPredicate(mvIdentity, PolicyPredicate.Create(
+            new TrinoSqlEngine.Ast.Nodes.BinaryExpression(
+                new TrinoSqlEngine.Ast.Nodes.ColumnReference(new TrinoSqlEngine.Ast.Nodes.SqlQualifiedName(new[] { new TrinoSqlEngine.Ast.Nodes.SqlIdentifier("region", true) })),
+                TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal,
+                new TrinoSqlEngine.Ast.Nodes.PolicyParameterExpression("__pol_reg", SqlParameterType.String)),
+            new Dictionary<string, PolicyValue> { ["__pol_reg"] = new("EU", SqlParameterType.String) }));
         var catalog = new InMemoryTableCatalog([
             new TableCatalogEntry(mvIdentity, [
                 new CatalogColumn("region", "string"),
@@ -221,7 +215,7 @@ public sealed class MetricViewStatementGuardTests
                 new CatalogColumn("tenant_id", "string"),
                 new CatalogColumn("revenue", "decimal(18,2)"),
                 new CatalogColumn("row_count", "bigint")
-            ], "tenant_id", ImmutableArray<string>.Empty, 1, default, IsMetricView: true)
+            ], ImmutableArray<string>.Empty, 1, default, IsMetricView: true)
         ], "analytics");
 
         var compiled = engine.Compile(
@@ -236,16 +230,14 @@ public sealed class MetricViewStatementGuardTests
                 {
                     RowFilters = filters,
                     Masks = EmptyMaskProvider.Instance,
-                    Catalog = catalog,
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = catalog                }
             }, CancellationToken.None);
 
         compiled.Sql.ShouldContain("MEASURE(`revenue`)");
         compiled.Sql.ShouldNotContain("FROM (");
         compiled.Sql.ShouldContain("FROM `analytics`.`sales_mv`");
         compiled.Sql.ShouldContain("WHERE");
-        compiled.Sql.ShouldContain("`tenant_id`");
+        compiled.Sql.ShouldContain("`region` =");
     }
 
     [Fact]
@@ -550,10 +542,10 @@ public sealed class MetricViewStatementGuardTests
 
     private sealed class InMemoryPolicyProvider : IPolicyPredicateProvider
     {
-        private readonly HashSet<TableIdentity> _noPolicy = [];
-        public void SetNoPolicy(TableIdentity id) => _noPolicy.Add(id);
-        public bool ShouldApplyPolicy(TableIdentity table) => !_noPolicy.Contains(table);
-        public PolicyPredicate GetPredicate(TableIdentity table) => PolicyPredicate.DenyAll;
+        private readonly Dictionary<TableIdentity, PolicyPredicate> _predicates = [];
+        public void SetPredicate(TableIdentity id, PolicyPredicate predicate) => _predicates[id] = predicate;
+        public bool ShouldApplyPolicy(TableIdentity table) => true;
+        public PolicyPredicate GetPredicate(TableIdentity table) => _predicates.TryGetValue(table, out var p) ? p : PolicyPredicate.DenyAll;
     }
 
     private sealed class EmptyMaskProvider : IColumnMaskProvider

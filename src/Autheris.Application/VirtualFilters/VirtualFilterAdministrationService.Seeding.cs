@@ -8,6 +8,9 @@ using System.Threading.Tasks;
 
 public sealed partial class VirtualFilterAdministrationService
 {
+    // Sliding window of relaxations applied by the sync (timestamp, count); guarded by locking the list itself.
+    private readonly List<(DateTimeOffset Timestamp, int Count)> _removalHistory = [];
+
     public async Task<VirtualFilterSyncPlan> PlanSyncAsync(VirtualFilterSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -20,7 +23,7 @@ public sealed partial class VirtualFilterAdministrationService
         var validated = new List<VirtualFilter>(request.Filters.Count);
         foreach (var filter in request.Filters)
         {
-            validated.Add(await ValidateDefinitionAsync(filter with { TenantId = request.TenantId }, ct).ConfigureAwait(false));
+            validated.Add(await ValidateDefinitionAsync(filter, ct).ConfigureAwait(false));
         }
 
         // Binding options are validated for every profile of a plan or apply (the same rules as a single profile write).
@@ -64,7 +67,7 @@ public sealed partial class VirtualFilterAdministrationService
         }
 
         // The sync (including its deletes) and its audit entry commit in one transaction.
-        var audit = AuditEntry(request.TenantId, actor, "VIRTUAL_FILTER_SYNC_APPLIED", "virtual_filter:*",
+        var audit = AuditEntry(actor, "VIRTUAL_FILTER_SYNC_APPLIED", "virtual_filter:*",
             new { path = request.ManagedBy.Path, commit = request.ManagedBy.Commit, force, plan });
         await ApplyAsync(changes with
         {
@@ -76,10 +79,9 @@ public sealed partial class VirtualFilterAdministrationService
         // SR15-15: Record relaxations in the sliding window history
         if (plan.TotalRelaxations > 0)
         {
-            var historyList = _removalHistory.GetOrAdd(request.TenantId, _ => new List<(DateTimeOffset, int)>());
-            lock (historyList)
+            lock (_removalHistory)
             {
-                historyList.Add((DateTimeOffset.UtcNow, plan.TotalRelaxations));
+                _removalHistory.Add((DateTimeOffset.UtcNow, plan.TotalRelaxations));
             }
         }
 
@@ -88,16 +90,15 @@ public sealed partial class VirtualFilterAdministrationService
 
     private VirtualFilterSyncPlan BuildPlan(VirtualFilterSyncRequest request, VirtualFilterSnapshot snapshot, out VirtualFilterChangeSet changes)
     {
-        var tenant = request.TenantId;
-        var desiredFilters = request.Filters.Select(f => f with { TenantId = tenant, ManagedBy = request.ManagedBy }).ToList();
-        var desiredProfiles = request.Profiles.Select(p => p with { TenantId = tenant, ManagedBy = request.ManagedBy }).ToList();
+        var desiredFilters = request.Filters.Select(f => f with { ManagedBy = request.ManagedBy }).ToList();
+        var desiredProfiles = request.Profiles.Select(p => p with { ManagedBy = request.ManagedBy }).ToList();
         foreach (var filter in desiredFilters) filter.Validate();
         foreach (var profile in desiredProfiles) profile.Validate();
         EnsureUnique(desiredFilters.Select(f => f.Name), "virtual filter");
         EnsureUnique(desiredProfiles.Select(p => p.Name), "access profile");
 
-        var existingFilters = snapshot.Filters.Where(f => f.TenantId == tenant).ToList();
-        var existingProfiles = snapshot.Profiles.Where(p => p.TenantId == tenant).ToList();
+        var existingFilters = snapshot.Filters.ToList();
+        var existingProfiles = snapshot.Profiles.ToList();
         var unmanagedFilters = existingFilters.Where(f => f.ManagedBy == null).ToList();
         var unmanagedProfiles = existingProfiles.Where(p => p.ManagedBy == null).ToList();
 
@@ -164,13 +165,10 @@ public sealed partial class VirtualFilterAdministrationService
 
         var windowStart = DateTimeOffset.UtcNow.AddMinutes(-Math.Max(1, _options.MaxRemovalsWindowMinutes));
         int pastRelaxations = 0;
-        if (_removalHistory.TryGetValue(tenant, out var history))
+        lock (_removalHistory)
         {
-            lock (history)
-            {
-                history.RemoveAll(entry => entry.Timestamp < windowStart);
-                pastRelaxations = history.Sum(entry => entry.Count);
-            }
+            _removalHistory.RemoveAll(entry => entry.Timestamp < windowStart);
+            pastRelaxations = _removalHistory.Sum(entry => entry.Count);
         }
 
         int totalRelaxationsInWindow = pastRelaxations + planRelaxations;
@@ -184,8 +182,8 @@ public sealed partial class VirtualFilterAdministrationService
         {
             SaveFilters = saveFilters,
             SaveProfiles = saveProfiles,
-            DeleteProfiles = deleteProfiles.Select(n => (tenant, n)).ToList(),
-            DeleteFilters = deleteFilters.Select(n => (tenant, n)).ToList()
+            DeleteProfiles = deleteProfiles.ToList(),
+            DeleteFilters = deleteFilters.ToList()
         };
 
         return new VirtualFilterSyncPlan(

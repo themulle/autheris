@@ -69,7 +69,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
     public async Task<IReadOnlyList<OlapTableSource>> StageAsync(
         IReadOnlyList<StagingTableRequest> tables,
         ClaimsPrincipal user,
-        TenantId tenantId,
         FederationBudget budget,
         CancellationToken ct = default)
     {
@@ -99,14 +98,12 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 throw new GatewaySecurityException($"Access denied to table '{req.Metadata.Identifier}'.", "TABLE_DENIED");
             }
 
-            // SR-H-06: tenant/global data-source allowlists apply to every staged table before any read.
+            // SR-H-06: the data-source allowlist applies to every staged table before any read.
             // SQLA-07: both the identifier domain and the effective source (catalog SourceName, mapped) must pass; the connection below uses the latter.
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.EnsureAllowed(
-                _gatewayOptions.Value, tenantId,
-                req.Metadata.Identifier.Domain);
+                _gatewayOptions.Value, req.Metadata.Identifier.Domain);
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.EnsureAllowed(
-                _gatewayOptions.Value, tenantId,
-                Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(req.Metadata));
+                _gatewayOptions.Value, Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(req.Metadata));
 
             // Issue #447 C5: every staged table's source must allow the ingress, in this authorization pass before any read.
             await _transportGate.EnsureCatalogSourceAsync(
@@ -117,7 +114,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 // MISC-04: shared whole-identifier rule.
                 bool IsSatisfied(string reqCol) =>
                     Autheris.Application.DataSources.Services.RequiredFilterColumnRule.IsColumnSatisfied(
-                        reqCol, req.Metadata, req.Decision, req.PushdownFilter?.ConstrainedColumns, tenantColumnCounts: true);
+                        reqCol, req.Metadata, req.Decision, req.PushdownFilter?.ConstrainedColumns);
 
                 if (req.Metadata.RequiredFilterColumnGroups.Length > 0)
                 {
@@ -224,7 +221,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 var subtreeSessionArgs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
                 var subtreeSession = new ConnectorSessionContext(
                     Principal: user,
-                    Tenant: tenantId,
                     AccessDecision: req.Decision,
                     ProjectedColumns: subtree.ProjectedColumns.Count > 0 ? subtree.ProjectedColumns : subtree.SyntheticMetadata.Columns.Select(c => c.ColumnName).ToList(),
                     Arguments: subtreeSessionArgs,
@@ -304,7 +300,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
                     await _auditRepo.RecordAuditEventAsync(new AuditLogEntry
                     {
-                        TenantId = tenantId.Value,
                         EventType = AuditEventTypes.WebSqlCrossSourceSubtreeRead,
                         ActorSid = actorSid,
                         TargetTable = string.Join(",", subtree.MemberTables.Select(m => m.Metadata.Identifier.ToString())),
@@ -329,7 +324,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
                         await _auditRepo.RecordAuditEventAsync(new AuditLogEntry
                         {
-                            TenantId = tenantId.Value,
                             EventType = AuditEventTypes.WebSqlCrossSourceSourceRead,
                             ActorSid = actorSid,
                             TargetTable = member.Metadata.Identifier.ToString(),
@@ -403,7 +397,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
             var session = new ConnectorSessionContext(
                 Principal: user,
-                Tenant: tenantId,
                 AccessDecision: req.Decision,
                 ProjectedColumns: req.Projection.Count > 0 ? req.Projection : req.Metadata.Columns.Select(c => c.ColumnName).ToList(),
                 Arguments: sessionArgs,
@@ -494,7 +487,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
                         var batchSessionArgs = new Dictionary<string, object?>(sessionArgs);
                         var batchSession = new ConnectorSessionContext(
                             Principal: user,
-                            Tenant: tenantId,
                             AccessDecision: req.Decision,
                             ProjectedColumns: req.Projection.Count > 0 ? req.Projection : req.Metadata.Columns.Select(c => c.ColumnName).ToList(),
                             Arguments: batchSessionArgs,
@@ -646,7 +638,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
                 await _auditRepo.RecordAuditEventAsync(new AuditLogEntry
                 {
-                    TenantId = tenantId.Value,
                     EventType = AuditEventTypes.WebSqlCrossSourceSourceRead,
                     ActorSid = actorSid,
                     TargetTable = req.Metadata.Identifier.ToString(),
@@ -713,7 +704,6 @@ public sealed class FederatedStagingService : IFederatedStagingService
 
                         await _auditRepo.RecordAuditEventAsync(new AuditLogEntry
                         {
-                            TenantId = tenantId.Value,
                             EventType = AuditEventTypes.WebSqlCrossSourceSubtreeRead,
                             ActorSid = actorSid,
                             TargetTable = string.Join(",", tableNames),

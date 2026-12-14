@@ -33,7 +33,7 @@ public class DatabricksCapabilityTests
         Assert.False(Caps.SupportsLateral);                   // accepted only after the Spark proxy confirms it
         Assert.True(Caps.LimitGuaranteed);
         Assert.False(Caps.InDbHmac);                          // decision B-2
-        Assert.Equal(TenantComparisonStyle.CastBinary, Caps.TenantComparison);
+        Assert.Equal(ExactComparisonStyle.CastBinary, Caps.ExactComparison);
         Assert.Empty(Caps.AllowedTableFunctions);
     }
 }
@@ -212,21 +212,23 @@ public class DatabricksGeneratorTests
         Assert.Throws<SqlCompileNotSupportedException>(() => DialectCapabilityValidator.Validate(CompilerTestHelpers.Build(sql), caps));
     }
 
-    // ---- tenant predicate ----
+    // ---- exact string equality ----
 
     [Fact]
-    public void TenantPredicate_ComparesBinary_ForDatabricks()
+    public void ExactEquality_ComparesBinary_ForDatabricks()
     {
-        var expr = TrinoSqlEngine.Ast.Security.TenantPredicateFactory.Build(
-            DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks), "tenant", "__t", SqlParameterType.String);
+        var expr = TrinoSqlEngine.Ast.Security.ExactEqualityPredicateFactory.ExactEquals(
+            DialectCapabilityTable.Default.Get(TargetSqlDialect.Databricks),
+            new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("code", true) })),
+            new PolicyParameterExpression("__t", SqlParameterType.String));
         var stmt = new SelectStatement(null, new QuerySpecification(false, new SelectItem[] { new WildcardSelectItem(null) },
             new NamedTableSource(new SqlQualifiedName("t"), null),
             new SecurityPredicateExpression(expr, new SecurityPredicateId("main.s.t", 0), SecurityScope.Root), null, null), null, null);
         var c = SqlDialectGeneratorFactory.GetGenerator(TargetSqlDialect.Databricks)
             .Generate(stmt, new ParameterSource(new Dictionary<string, PolicyValue> { ["__t"] = new("acme", SqlParameterType.String) }.ToFrozenDictionary(), new Dictionary<string, object?>()), CancellationToken.None);
 
-        Assert.Contains("CAST(`tenant` AS BINARY) = CAST(:p1 AS BINARY)", c.Sql);
-        Assert.DoesNotContain("`tenant` = :p1", c.Sql);   // a plain equality conjunct is folded into a tautology by Spark on collated columns
+        Assert.Contains("CAST(`code` AS BINARY) = CAST(:p1 AS BINARY)", c.Sql);
+        Assert.DoesNotContain("`code` = :p1", c.Sql);   // a plain equality conjunct is folded into a tautology by Spark on collated columns
         Assert.Single(c.Parameters);
     }
 
@@ -292,7 +294,7 @@ public class DatabricksGeneratorTests
         var binder = new DatabricksCompiledSqlBinder();
         Assert.True(binder.CanBind(TargetSqlDialect.Databricks));
         var compiled = new CompiledSql("SELECT :p1", ImmutableArray.Create(
-                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Tenant, "t")),
+                new BoundParameter(":p1", "p1", 0, "acme", SqlParameterType.String, ParameterOrigin.Policy, "t")),
             TargetSqlDialect.Databricks, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
         using var cmd = new TrinoSqlEngine.Tests.Compiler.BinderMutationTests.RecCommand();
         binder.Bind(cmd, compiled, new Dictionary<string, object?>());
@@ -325,8 +327,7 @@ public class DatabricksGeneratorTests
             {
                 RowFilters = filters,
                 Masks = new DictMaskProvider(),
-                Catalog = PolicyFixtures.Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
+                Catalog = PolicyFixtures.Catalog()
             }
         }, CancellationToken.None);
     }

@@ -1,8 +1,6 @@
 namespace Autheris.Application.Governance.Services;
 
 using Autheris.Application.Governance.Ownership;
-using Autheris.Application.Tenancy;
-using Autheris.Domain.Tenancy;
 using System.Collections.Concurrent;
 using System.Security;
 using System.Security.Claims;
@@ -88,7 +86,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         public int Suppressed { get; set; }
     }
 
-    private readonly record struct Caller(Sid Sid, bool IsAdmin, TenantId Tenant, string AuthType);
+    private readonly record struct Caller(Sid Sid, bool IsAdmin, string AuthType);
 
     public async Task<DatasetCatalogResult> GetAsync(ClaimsPrincipal? caller, string datasetId, CancellationToken ct)
     {
@@ -103,15 +101,15 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             var snapshot = await _tables.GetDatasetSettingsAsync(gate.Table, gate.IncludeInactive, ct).ConfigureAwait(false);
             if (snapshot is not null)
             {
-                // The protection row of the caller's tenant is part of the entity tag (never another tenant's).
-                snapshot = snapshot with { Protection = await _tables.GetTableProtectionAsync(gate.Caller!.Value.Tenant, gate.Table, ct).ConfigureAwait(false) };
+                // The protection row is part of the entity tag.
+                snapshot = snapshot with { Protection = await _tables.GetTableProtectionAsync(gate.Table, ct).ConfigureAwait(false) };
             }
 
             return snapshot is null
                 ? new DatasetCatalogResult(DatasetCatalogOutcome.NotFound)
                 : new DatasetCatalogResult(DatasetCatalogOutcome.Unchanged, gate.Table, snapshot.Catalog, Snapshot: snapshot, ETag: DatasetSettingsETag.Compute(snapshot))
                 {
-                    StructuralVisible = HoldsGovernance(caller, gate.Caller!.Value.Tenant)
+                    StructuralVisible = HoldsGovernance(caller)
                 };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -158,15 +156,15 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             return new DatasetCatalogResult(DatasetCatalogOutcome.Unavailable);
         }
 
-        // Tenant rule of structural changes: a table outside the request tenant answers like an unknown one, also for a mixed body and on a dry run.
-        if ((structural || hasProtection) && !MayMutate(caller, before, actor.Tenant))
+        // Scope rule of structural changes: a table outside the governance domain answers like an unknown one, also for a mixed body and on a dry run.
+        if ((structural || hasProtection) && !MayMutate(before))
         {
             return await NotFoundWithProbeAsync(new DatasetCatalogResult(DatasetCatalogOutcome.NotFound), actor, dryRun, ct).ConfigureAwait(false);
         }
 
         // Every capability is decided before the first store call. Structural fields need governance capacity (never granted without a capability
         // source); tags and privacy flags are governance-owned: an IT administrator without governance capacity or ownership never edits them.
-        if (structural && !HoldsGovernance(caller, actor.Tenant))
+        if (structural && !HoldsGovernance(caller))
         {
             return new DatasetCatalogResult(DatasetCatalogOutcome.Forbidden, RequiredPolicy: GovernancePolicy);
         }
@@ -299,8 +297,6 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             edit.SamplesDisabled,
             requestedHiddenColumns)
         {
-            // Derived from the caller, never from a client flag.
-            Tenant = actor.Tenant,
             IncludeInactive = gate.IncludeInactive,
             AllowUnhide = actor.IsAdmin,
             DryRun = dryRun,
@@ -372,7 +368,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         var outcome = change.Changed || protectionApplied ? DatasetCatalogOutcome.Applied : DatasetCatalogOutcome.Unchanged;
         var result = new DatasetCatalogResult(outcome, table, after.Catalog, warning, Snapshot: after, ETag: change.AfterETag)
         {
-            StructuralVisible = HoldsGovernance(caller, actor.Tenant),
+            StructuralVisible = HoldsGovernance(caller),
             Protection = protectionPlan is not null && protectionResult is not null ? _protection!.ToProtectionOutcome(protectionPlan, protectionResult) : null
         };
         if (dryRun)
@@ -403,8 +399,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         return result;
     }
 
-    private bool HoldsGovernance(ClaimsPrincipal? principal, TenantId tenant) =>
-        _capabilities is not null && principal is not null && _capabilities.IsGovernance(principal, tenant);
+    private bool HoldsGovernance(ClaimsPrincipal? principal) =>
+        _capabilities is not null && principal is not null && _capabilities.IsGovernance(principal);
 
     private const string GovernancePolicy = "GovernanceAdmin";
     private const int MaxStateReasonLength = 500;
@@ -419,9 +415,9 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         return failure;
     }
 
-    private bool MayMutate(ClaimsPrincipal? principal, DatasetSettingsSnapshot snapshot, TenantId requestTenant) =>
+    private static bool MayMutate(DatasetSettingsSnapshot snapshot) =>
         snapshot.Target is { } target &&
-        DatasetMutationScope.MayMutate(principal, target, requestTenant, TenantResolver.EffectiveDefaultOf(_options.CurrentValue.Tenancy));
+        DatasetMutationScope.MayMutate(target);
 
     private static bool IsValidStateReason(string reason)
     {
@@ -516,8 +512,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 newState = change.After.State,
                 reason = stateReason?.Trim(),
                 source,
-                authType = actor.AuthType,
-                tenant = actor.Tenant.Value
+                authType = actor.AuthType
             }).ConfigureAwait(false);
         }
 
@@ -529,8 +524,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 before = change.Before.KeysUnavailable ? (object)new { unavailable = true } : KeyView(change.Before.Keys),
                 after = KeyView(change.After.Keys),
                 source,
-                authType = actor.AuthType,
-                tenant = actor.Tenant.Value
+                authType = actor.AuthType
             }).ConfigureAwait(false);
         }
 
@@ -542,8 +536,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 before = change.Before.RequiredFiltersUnavailable ? (object)new { unavailable = true } : FilterView(change.Before.RequiredFilters),
                 after = FilterView(change.After.RequiredFilters),
                 source,
-                authType = actor.AuthType,
-                tenant = actor.Tenant.Value
+                authType = actor.AuthType
             }).ConfigureAwait(false);
         }
 
@@ -566,7 +559,6 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     private Task AuditAsync(string eventType, Caller actor, TableIdentifier table, object details)
         => _audit.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = actor.Tenant,
             EventType = eventType,
             ActorSid = actor.Sid,
             TargetTable = table.ToString(),
@@ -609,8 +601,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
                 NewState: IsQueryable(change.After.State),
                 ChangedBySid: actor.Sid.Value,
                 Reason: reason?.Trim(),
-                Timestamp: _time.GetUtcNow(),
-                TenantId: actor.Tenant.Value), ct).ConfigureAwait(false);
+                Timestamp: _time.GetUtcNow()), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -644,8 +635,8 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     private async Task<bool> IsItOnlyWriterAsync(ClaimsPrincipal? principal, Caller actor, TableIdentifier table, CancellationToken ct)
     {
         if (_capabilities is null || !actor.IsAdmin || principal is null ||
-            !_capabilities.IsItAdmin(principal, actor.Tenant) ||
-            _capabilities.IsGovernance(principal, actor.Tenant))
+            !_capabilities.IsItAdmin(principal) ||
+            _capabilities.IsGovernance(principal))
         {
             return false;
         }
@@ -671,16 +662,14 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     private async Task<Gate> AuthorizeAsync(ClaimsPrincipal? principal, string? datasetId, bool inactiveWanted, CancellationToken ct)
     {
         var notFound = new DatasetCatalogResult(DatasetCatalogOutcome.NotFound);
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_options.CurrentValue.Tenancy);
-        var resolution = CallerScopeResolver.ResolutionOf(principal, catalogOwner);
-        var scope = CallerScopeResolver.Resolve(principal, resolution, catalogOwner);
+        var scope = CallerScopeResolver.Resolve(principal);
         if (scope == CallerScope.None || principal is null)
         {
             return new Gate(notFound, null, default);
         }
 
         var sid = principal.GetUserSid() ?? new Sid(principal.Identity?.Name ?? "ANONYMOUS");
-        var caller = new Caller(sid, scope is CallerScope.Global or CallerScope.CatalogOwner, TenantOf(resolution, principal), principal.Identity?.AuthenticationType ?? string.Empty);
+        var caller = new Caller(sid, scope is CallerScope.Global or CallerScope.CatalogOwner, principal.Identity?.AuthenticationType ?? string.Empty);
 
         var parsed = Parse(datasetId);
 
@@ -704,7 +693,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
 
         // An inactive or quarantined dataset resolves only for a governance caller who changes its state (or reads it); it is derived from
         // the principal here, never from the request.
-        var includeInactive = inactiveWanted && _capabilities is not null && _capabilities.IsGovernance(principal, caller.Tenant);
+        var includeInactive = inactiveWanted && _capabilities is not null && _capabilities.IsGovernance(principal);
         TableIdentifier? resolved = null;
         if (parsed is { } id)
         {
@@ -728,11 +717,11 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             return new Gate(notFound, caller.IsAdmin ? null : caller, default);
         }
 
-        // DT-SC-08: virtual tables / semantic models are tenant-scoped objects; the catalog-owner widening is physical metadata only. A caller
-        // that is not the global administrator reaches only the semantic tables of its own tenant schema (identical NotFound otherwise).
+        // DT-SC-08: the catalog-owner widening is physical metadata only. A caller that is not the global administrator reaches only the
+        // semantic tables of the governance domain's semantic schema (identical NotFound otherwise).
         if (scope != CallerScope.Global &&
             SemanticVirtualTables.IsInSemanticDomain(table) &&
-            !string.Equals(table.Schema, SemanticVirtualTables.TenantSchema(caller.Tenant), StringComparison.Ordinal))
+            !string.Equals(table.Schema, SemanticVirtualTables.DomainSchema(), StringComparison.Ordinal))
         {
             return new Gate(notFound, caller.IsAdmin ? null : caller, default);
         }
@@ -741,29 +730,6 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     }
 
     private static TableIdentifier? Parse(string? id) => DatasetId.TryParse(id, out var identifier) ? identifier : null;
-
-    // The scope is not None here, so the resolution usually carries the tenant; a ClusterAdmin without a resolved tenant is audited under its claim,
-    // and under the platform bucket (TenantId.Platform) when the claim is absent; an invalid claim is rethrown (and denied earlier by CallerScopeResolver). The platform bucket is audit-only, never a request tenant.
-    private static TenantId TenantOf(TenantResolution resolution, ClaimsPrincipal principal)
-    {
-        if (resolution.Tenant is { } resolved && resolved.Value is not null)
-        {
-            return resolved;
-        }
-
-        try
-        {
-            return principal.GetTenantId();
-        }
-        catch (Autheris.Domain.Exceptions.TenantClaimInvalidException)
-        {
-            throw; // an invalid claim is never mapped to the platform bucket
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return TenantId.Platform;
-        }
-    }
 
     private static bool TryNormalizeList(IReadOnlyList<string>? raw, out IReadOnlyList<string>? tags)
     {
@@ -831,14 +797,13 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         string eventType, Caller actor, TableIdentifier table, string source, DatasetCatalogSettings before, DatasetCatalogSettings after, string[]? loosened = null)
         => _audit.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = actor.Tenant,
             EventType = eventType,
             ActorSid = actor.Sid,
             TargetTable = table.ToString(),
             Decision = "ALLOW",
             DetailsJson = loosened is { Length: > 0 }
-                ? JsonSerializer.Serialize(new { before = View(before), after = View(after), loosened, source, authType = actor.AuthType, tenant = actor.Tenant.Value })
-                : JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+                ? JsonSerializer.Serialize(new { before = View(before), after = View(after), loosened, source, authType = actor.AuthType })
+                : JsonSerializer.Serialize(new { before = View(before), after = View(after), source, authType = actor.AuthType })
         }, CancellationToken.None);
 
     /// <summary>
@@ -852,12 +817,11 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     private Task AuditLooseningDeniedAsync(Caller actor, TableIdentifier table, string source, string[] loosened, CancellationToken ct)
         => _audit.RecordBestEffortAsync(new AuditLogEntry
         {
-            TenantId = actor.Tenant,
             EventType = AuditEventTypes.CatalogVisibilityChanged,
             ActorSid = actor.Sid,
             TargetTable = table.ToString(),
             Decision = "DENY",
-            DetailsJson = JsonSerializer.Serialize(new { reason = "loosening_requires_admin", loosened, source, authType = actor.AuthType, tenant = actor.Tenant.Value })
+            DetailsJson = JsonSerializer.Serialize(new { reason = "loosening_requires_admin", loosened, source, authType = actor.AuthType })
         }, ct);
 
     /// <summary>
@@ -945,7 +909,6 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         {
             await _audit.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = owner.Tenant,
                 EventType = AuditEventTypes.CatalogProbeSuppressed,
                 ActorSid = owner.Sid,
                 TargetTable = string.Empty,
@@ -958,12 +921,11 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
         {
             await _audit.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = probe.Tenant,
                 EventType = AuditEventTypes.CatalogVisibilityChanged,
                 ActorSid = probe.Sid,
                 TargetTable = string.Empty,
                 Decision = "DENY",
-                DetailsJson = JsonSerializer.Serialize(new { reason = "not_manageable", attempts, source, authType = probe.AuthType, tenant = probe.Tenant.Value })
+                DetailsJson = JsonSerializer.Serialize(new { reason = "not_manageable", attempts, source, authType = probe.AuthType })
             }, ct).ConfigureAwait(false);
         }
     }
@@ -979,15 +941,13 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
             return;
         }
 
-        var catalogOwner = TenantResolver.EffectiveDefaultOf(_options.CurrentValue.Tenancy);
-        var resolution = CallerScopeResolver.ResolutionOf(caller, catalogOwner);
-        var scope = CallerScopeResolver.Resolve(caller, resolution, catalogOwner);
+        var scope = CallerScopeResolver.Resolve(caller);
         if (scope == CallerScope.None || caller is null || scope is CallerScope.Global or CallerScope.CatalogOwner)
         {
             return;
         }
 
         var sid = caller.GetUserSid() ?? new Sid(caller.Identity?.Name ?? "ANONYMOUS");
-        await AuditProbeAsync(new Caller(sid, false, TenantOf(resolution, caller), caller.Identity?.AuthenticationType ?? string.Empty), ct, attempts, "manifest").ConfigureAwait(false);
+        await AuditProbeAsync(new Caller(sid, false, caller.Identity?.AuthenticationType ?? string.Empty), ct, attempts, "manifest").ConfigureAwait(false);
     }
 }

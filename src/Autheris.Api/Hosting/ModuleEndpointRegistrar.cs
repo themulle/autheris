@@ -32,7 +32,7 @@ public sealed record ModuleEndpointMetadata(string ModuleId);
 
 /// <summary>
 /// Guarded implementation of <see cref="IModuleEndpointRegistrar"/> that enforces authentication,
-/// authorization, rate limiting, audit logging, tenant context validation, and ingress transport metadata on module routes.
+/// authorization, rate limiting, audit logging, and ingress transport metadata on module routes.
 /// </summary>
 public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
 {
@@ -70,31 +70,17 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
             .AddEndpointFilter((invocationContext, next) => ExecuteModuleSecurityFilterAsync(_moduleId, invocationContext, next))
             .AddEndpointFilter(ModuleIdempotencyKeyFilter.InvokeAsync);
 
-        // The host markers document the header on a module route that opted in and carry its declared tenant scope into the host's tenant
-        // selection rule (both are read after the module's own conventions).
+        // The host marker documents the header on a module route that opted in (read after the module's own conventions).
         ((IEndpointConventionBuilder)group).Finally(static endpoint =>
         {
             if (endpoint.Metadata.OfType<ModuleIdempotencyKeyMetadata>().Any())
             {
                 endpoint.Metadata.Add(IdempotencyKeyMetadata.Instance);
             }
-
-            if (ToHostTenantScope(endpoint.Metadata.OfType<ModuleTenantScopeMetadata>().LastOrDefault()) is { } scope)
-            {
-                endpoint.Metadata.Add(scope);
-            }
         });
 
         return group;
     }
-
-    /// <summary>The host tenant scope of a module declaration, or null when the module declared none.</summary>
-    internal static TenantScopeMetadata? ToHostTenantScope(ModuleTenantScopeMetadata? declared) => declared?.Scope switch
-    {
-        ModuleTenantScope.ClusterWide => new TenantScopeMetadata(TenantScope.ClusterWide, declared.Reason),
-        ModuleTenantScope.SingleTenant => new TenantScopeMetadata(TenantScope.SingleTenant, declared.Reason),
-        _ => null,
-    };
 
     /// <summary>
     /// Runs the host <see cref="IdempotencyKeyEndpointFilter"/> for a module route marked with
@@ -382,8 +368,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         public string Decision { get; set; } = ErrorDecision;
 
         public string? ErrorType { get; set; }
-
-        public TenantId? Tenant { get; set; }
     }
 
     private static async ValueTask<IResult?> CheckPreconditionsAsync(HttpContext httpContext, ModuleAuditState state)
@@ -407,25 +391,10 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
                     var roles = authData.Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     if (roles.Length > 0 && !roles.Any(r => user.IsInRole(r)))
                     {
-                        state.Tenant = TryResolveTenant(httpContext);
                         return Results.StatusCode(StatusCodes.Status403Forbidden);
                     }
                 }
             }
-        }
-
-        // Enforce tenant context via EndpointSecurity.GetRequestTenant (fail-closed 403 when missing or invalid)
-        try
-        {
-            state.Tenant = EndpointSecurity.GetRequestTenant(httpContext);
-        }
-        catch (Autheris.Domain.Exceptions.GatewayUnauthorizedException)
-        {
-            return Results.StatusCode(StatusCodes.Status401Unauthorized);
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         // Enforce post-auth rate limiting when IRateLimiterService is registered
@@ -445,18 +414,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         }
 
         return null;
-    }
-
-    private static TenantId? TryResolveTenant(HttpContext httpContext)
-    {
-        try
-        {
-            return EndpointSecurity.GetRequestTenant(httpContext);
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            return null;
-        }
     }
 
     private static string ClassifyResponse(object? response, HttpContext httpContext)
@@ -491,7 +448,6 @@ public sealed class ModuleEndpointRegistrar : IModuleEndpointRegistrar
         {
             EventType = auditPolicy?.EventType ?? AuditEventTypes.CatalogRead,
             ActorSid = new Sid(sidValue),
-            TenantId = state.Tenant ?? TenantId.Platform,
             TargetTable = CapAuditString(httpContext.Request.Path.Value ?? $"module:{moduleId}"),
             Decision = state.Decision,
             DetailsJson = BuildModuleAuditDetails(moduleId, requestPath, state.ErrorType),

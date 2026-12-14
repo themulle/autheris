@@ -39,7 +39,7 @@ internal sealed class PgCompileEnv(string defaultSchema = "public")
             cols.Add(new CatalogColumn(parts[0], parts.Length > 1 ? parts[1] : "text"));
         }
 
-        _tables.Add(new TableCatalogEntry(new TableIdentity(defaultSchema, name), cols.ToImmutable(), tenantColumn, 1));
+        _tables.Add(new TableCatalogEntry(new TableIdentity(defaultSchema, name), cols.ToImmutable(), 1));
         return this;
     }
 
@@ -55,7 +55,7 @@ internal sealed class PgCompileEnv(string defaultSchema = "public")
         return this;
     }
 
-    public CompiledSql Compile(string sql, string tenant = "t1") =>
+    public CompiledSql Compile(string sql) =>
         Engine.Compile(
             sql.AsMemory(),
             new CompileRequest
@@ -69,7 +69,6 @@ internal sealed class PgCompileEnv(string defaultSchema = "public")
                     RowFilters = _policies,
                     Masks = _policies,
                     Catalog = new InMemoryTableCatalog(_tables, defaultSchema),
-                    Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String),
                     TablesWithConsentRowFilter = new HashSet<string>()
                 }
             },
@@ -95,18 +94,18 @@ internal sealed class PgGovernedSqlService(string connectionString, PgCompileEnv
     private readonly PostgreSqlCompiledSqlBinder _binder = new();
 
     public Task ExecuteGovernedQueryAsync(
-        GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId,
+        GovernedSqlQueryRequest request, ClaimsPrincipal user,
         Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+    public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
-        GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
     {
         var sql = GovernedSqlExecutionService.NormalizeClientParameters(request.Sql, request.Parameters, out _);
-        var compiled = env.Compile(sql, tenantId.Value);
+        var compiled = env.Compile(sql);
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(ct);

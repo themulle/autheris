@@ -35,7 +35,6 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
 
     [Theory]
     [InlineData("AUTH_NOT_AUTHENTICATED", "An authenticated identity is required.")]
-    [InlineData("AUTH_TENANT_MISMATCH", "The requested tenant does not match the tenant of the caller.")]
     [InlineData("AUTH_GROUPS_DEGRADED", "The group resolution of the caller expired or is degraded. Sign in again.")]
     [InlineData("AUTH_TOKEN_EXPIRED", "The authentication token expired.")]
     [InlineData("AUTH_TOKEN_REVOKED", "The authentication token was revoked.")]
@@ -65,7 +64,7 @@ public sealed class GraphQlGateErrorCodeSurfacingTests
     [Fact]
     public void Every_gate_code_has_a_fixed_message_and_is_registered()
     {
-        GraphQlGateErrorCodes.All.Count.ShouldBe(10);
+        GraphQlGateErrorCodes.All.Count.ShouldBe(9);
         foreach (var code in GraphQlGateErrorCodes.All)
         {
             GraphQlGateErrorCodes.FixedMessage(code).ShouldNotBeNullOrWhiteSpace();

@@ -47,7 +47,7 @@ public sealed class GovernedCatalogProviderTests
     }
 
     private static (GovernedCatalogProvider Provider, Clock Clock, IGovernanceRepository Governance) Build(
-        string provider, TableColumn[] columns, int ttl = 300, IGovernanceRepository? governance = null, string? tenantColumn = null,
+        string provider, TableColumn[] columns, int ttl = 300, IGovernanceRepository? governance = null,
         DiscoveryObjectKind objectKind = DiscoveryObjectKind.Table)
     {
         var gateway = new GatewayOptions
@@ -65,9 +65,7 @@ public sealed class GovernedCatalogProviderTests
             {
                 Table = new Table { SourceType = provider, SourceName = Source, SchemaName = "dbo", TableName = "orders", DataSourceType = DataSourceType.Sql, ObjectKind = objectKind },
                 Identifier = Orders,
-                Columns = columns,
-                TenantColumnName = tenantColumn
-            });
+                Columns = columns            });
         }
 
         var sut = new GovernedCatalogProvider(repo, Options.Create(gateway),
@@ -113,7 +111,7 @@ public sealed class GovernedCatalogProviderTests
             Col("tenant_id", "nvarchar(64)", "SQL_Latin1_General_CP1_CI_AS"),
             Col("amount", "decimal(18,2)")
         };
-        var (sut, _, _) = Build("SqlServer", columns, tenantColumn: "tenant_id");
+        var (sut, _, _) = Build("SqlServer", columns);
 
         var catalog = await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None);
         var entry = Resolve(catalog);
@@ -125,7 +123,6 @@ public sealed class GovernedCatalogProviderTests
             ("tenant_id", "nvarchar(64)", "SQL_Latin1_General_CP1_CI_AS"),
             ("amount", "decimal(18,2)", null)
         });
-        entry.TenantColumn.ShouldBe("tenant_id");
         entry.Version.ShouldBeGreaterThan(0);
     }
 
@@ -167,17 +164,6 @@ public sealed class GovernedCatalogProviderTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task UndeclaredTenantColumn_Denied()
-    {
-        var columns = new[] { Col("id", "int") };
-        var (sut, _, _) = Build("SqlServer", columns, tenantColumn: "tenant_id");
-
-        var entry = Resolve(await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None));
-        entry.ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void NullCollationStringKey_NotBindable()
     {
         // SEC-SIMPL-142: string keys with unknown collation are not bindable
@@ -199,12 +185,11 @@ public sealed class GovernedCatalogProviderTests
     public async Task Databricks_admission_follows_tier_only()
     {
         var columns = new[] { Col("id", "int"), Col("tenantid", "string", "UTF8_BINARY") };
-        var (sut, _, _) = Build("Databricks", columns, tenantColumn: "tenantid");
+        var (sut, _, _) = Build("Databricks", columns);
 
         var catalog = await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None);
         var entry = Resolve(catalog);
         entry.ShouldNotBeNull();
-        entry.TenantColumn.ShouldBe("tenantid");
     }
 
     [Fact]
@@ -269,19 +254,15 @@ public sealed class GovernedCatalogProviderTests
     public async Task TenantColumnGovernedAfterCachedLoad_TakesEffectWithinTheTtl()
     {
         var (sut, _, repo) = Build("SqlServer", new[] { Col("id", "int"), Col("amount", "decimal(18,2)") });
-        Resolve(await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None))!.TenantColumn.ShouldBeNull();
 
         repo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(new TableMetadata
         {
             Table = new Table { SourceType = "SqlServer", SourceName = Source, SchemaName = "dbo", TableName = "orders", DataSourceType = DataSourceType.Sql },
             Identifier = Orders,
-            Columns = new[] { Col("id", "int"), Col("amount", "decimal(18,2)"), Col("tenant_id", "nvarchar(64)") },
-            TenantColumnName = "tenant_id"
-        });
+            Columns = new[] { Col("id", "int"), Col("amount", "decimal(18,2)"), Col("tenant_id", "nvarchar(64)") }        });
 
         var entry = Resolve(await sut.GetCatalogAsync(Source, new[] { Orders }, CancellationToken.None));
         entry.ShouldNotBeNull();
-        entry.TenantColumn.ShouldBe("tenant_id");
     }
 
     [Fact]
@@ -329,9 +310,7 @@ public sealed class GovernedCatalogProviderTests
             {
                 RowFilters = policies,
                 Masks = policies,
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         }, CancellationToken.None);
 
         compiled.Sql.ShouldNotContain(collation, Case.Insensitive);
@@ -347,8 +326,7 @@ public sealed class GovernedCatalogProviderTests
         {
             new TableCatalogEntry(orders, ImmutableArray.Create(
                 new CatalogColumn("ID", "NUMBER(10)"), new CatalogColumn("TENANT_ID", "VARCHAR2(64)"), new CatalogColumn("REGION", "VARCHAR2(20)"),
-                new CatalogColumn("STATUS", "VARCHAR2(20)"), new CatalogColumn("AMOUNT", "NUMBER(18,2)"), new CatalogColumn("EMAIL", "VARCHAR2(200)")),
-                "TENANT_ID", 1)
+                new CatalogColumn("STATUS", "VARCHAR2(20)"), new CatalogColumn("AMOUNT", "NUMBER(18,2)"), new CatalogColumn("EMAIL", "VARCHAR2(200)")), 1)
         }, "AUTH_APP");
 
         var request = new CompileRequest
@@ -360,9 +338,7 @@ public sealed class GovernedCatalogProviderTests
             {
                 RowFilters = new NoPolicies(),
                 Masks = new NoPolicies(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
 
         var compiled = new FastSqlEngine().Compile("SELECT id, email FROM AUTH_APP.orders".AsMemory(), request, CancellationToken.None);

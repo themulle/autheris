@@ -8,7 +8,7 @@
 
 Heavy analytical queries, federated multi-source aggregations, and large dataset extracts can take minutes to process. Executing these queries synchronously over standard HTTP connections causes client-side connection drops, reverse-proxy timeouts (e.g. NGINX 504 Gateway Timeout), and thread pool starvation under high concurrent traffic.
 
-**F-DATA-07** provides an **Asynchronous Query Job Engine** based on a bounded .NET `System.Threading.Channels` queue and a fair, parallel scheduler. Long-running queries are accepted immediately with HTTP `202 Accepted`, executed in the background through the governed SQL pipeline (transport `AsyncJob`), and their governed results are staged in a tenant-partitioned scratch directory for later retrieval. In multi-replica deployments the job state is shared through the cluster state store, so status, cancel and (with a shared volume) result download work on any replica.
+**F-DATA-07** provides an **Asynchronous Query Job Engine** based on a bounded .NET `System.Threading.Channels` queue and a fair, parallel scheduler. Long-running queries are accepted immediately with HTTP `202 Accepted`, executed in the background through the governed SQL pipeline (transport `AsyncJob`), and their governed results are staged in a scratch directory for later retrieval. In multi-replica deployments the job state is shared through the cluster state store, so status, cancel and (with a shared volume) result download work on any replica.
 
 ---
 
@@ -16,8 +16,8 @@ Heavy analytical queries, federated multi-source aggregations, and large dataset
 
 - **No HTTP gateway timeouts**: clients submit queries and immediately receive a job `id` without keeping long-lived TCP connections open.
 - **Pre-storage governance (Zero-IDOR security)**: Row-Level Security (RLS) predicates and Dynamic Data Masking (DDM) are applied by the governed SQL pipeline **before** results are written to disk. Result files contain only masked, authorized data.
-- **Tenant and user isolation**: jobs and result files are bound to the submitting caller's tenant and user identity. Access by any other tenant or user returns HTTP `404 Not Found` (no information leakage) and is audited as `ASYNC_JOB_ACCESS_DENIED`.
-- **Fair parallel execution**: a node runs several jobs at once, caps the share of each tenant and serves waiting tenants round-robin, so one tenant cannot starve the others.
+- **Owner isolation**: jobs and result files are bound to the submitting caller's user identity. Access by any other user returns HTTP `404 Not Found` (no information leakage) and is audited as `ASYNC_JOB_ACCESS_DENIED`.
+- **Parallel execution**: a node runs several jobs at once and serves waiting jobs in submit order (FIFO).
 - **Automated lifecycle and storage cleanup**: finished jobs and their result files expire after a configurable retention window (default 24 h); crash leftovers are removed by a startup sweeper.
 
 ---
@@ -27,7 +27,7 @@ Heavy analytical queries, federated multi-source aggregations, and large dataset
 ```mermaid
 stateDiagram-v2
     [*] --> Queued: POST /api/v1/jobs/query (202 Accepted)
-    Queued --> Running: Scheduler grants a global and a per-tenant slot
+    Queued --> Running: Scheduler grants a slot
     Queued --> Cancelled: DELETE /api/v1/jobs/{id} or node shutdown
     Running --> Completed: Rows governed, masked and written to scratch
     Running --> Failed: Execution error or policy rejection
@@ -44,7 +44,7 @@ stateDiagram-v2
 | `IAsyncQueryJobManager` | API-facing contract: submit, status, result stream, cancel, purge. |
 | `IAsyncJobQueue` | Work-queue contract consumed by the background worker: `Reader` (pending execution items), `ScratchDirectory`, `TryTransitionAsync` (state change that never leaves a terminal state), `SweepOrphanedScratchFilesAsync`, `ApplyCancelSignalAsync` (cancel published by another node) and `Complete` (stop accepting jobs). Implemented by `AsyncQueryJobManager`, registered as a singleton. |
 | `AsyncQueryJobBackgroundWorker` | Hosted service: subscribes to remote cancel signals, runs the startup sweeper, the periodic purge loop and the scheduler. |
-| `AsyncJobScheduler` | Parallel, per-tenant fair dispatch of queued jobs (section 4). |
+| `AsyncJobScheduler` | Parallel FIFO dispatch of queued jobs (section 4). |
 
 ### 3.2 Sticky Terminal States
 
@@ -60,8 +60,8 @@ All routes require an authenticated principal with a resolvable user identity; a
 
 | Method | Endpoint | Success | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/jobs/query` | `202` + `Location: /api/v1/jobs/{jobId}` + `Retry-After: 2` | Submits an asynchronous query job. Accepts the optional `Idempotency-Key` header: a retry with the same key (same caller, tenant and body) replays the first `202` (same job, `Idempotent-Replayed: true`) instead of submitting a second job; a different body answers `422 IDEMPOTENCY_KEY_REUSED`, a duplicate still in flight `409 CONFLICT`. |
-| `GET` | `/api/v1/jobs` | `200` | The caller's own jobs of the request tenant, newest first: `{items, nextCursor}` paged with `limit` and `cursor`, filtered with `?state=` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`; any other value is `400`). Jobs of other callers or tenants are never listed. In a cluster the list covers the caller's 100 newest jobs on every replica (per-owner index, see 6). |
+| `POST` | `/api/v1/jobs/query` | `202` + `Location: /api/v1/jobs/{jobId}` + `Retry-After: 2` | Submits an asynchronous query job. Accepts the optional `Idempotency-Key` header: a retry with the same key (same caller and body) replays the first `202` (same job, `Idempotent-Replayed: true`) instead of submitting a second job; a different body answers `422 IDEMPOTENCY_KEY_REUSED`, a duplicate still in flight `409 CONFLICT`. |
+| `GET` | `/api/v1/jobs` | `200` | The caller's own jobs, newest first: `{items, nextCursor}` paged with `limit` and `cursor`, filtered with `?state=` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`; any other value is `400`). Jobs of other callers are never listed. In a cluster the list covers the caller's 100 newest jobs on every replica (per-owner index, see 6). |
 | `GET` | `/api/v1/jobs/{jobId}` | `200` | Returns the job: `id`, `kind` (`QUERY_JOB`), `state` (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`), `createdAt`, `links` (`self`; `result` only once `COMPLETED`; `cancel` only while `QUEUED` or `RUNNING`), `startedAt`, `completedAt`, `rowsProduced`, `bytesProduced`, `errorMessage`, `errorCode`, `ticketId`, `truncated` (`true` when the job's row limit cut rows that existed; the status and the result download then also carry `X-Autheris-Truncated: true`). While the job is queued or running the answer carries `Retry-After: 2`. Only the job owner can read it. |
 | `GET` | `/api/v1/jobs/{jobId}/result` | `200` | Streams the staged result file (`application/json` or `text/csv`, file name `query-result-{jobId}.{format}`). |
 | `DELETE` | `/api/v1/jobs/{jobId}` | `204` | Cancels a queued or running job and deletes its staged file. `404` when the job is unknown, not owned by the caller or already terminal. |
@@ -71,8 +71,8 @@ Error responses (RFC 7807 problem details):
 | Status | `Retry-After` | Cause |
 | :--- | :--- | :--- |
 | `400` | – | `INVALID_FORMAT`: the requested result format is not `json` or `csv`. |
-| `404` | – | `RESOURCE_NOT_FOUND`: unknown or malformed job id, other tenant or other owner (Zero-IDOR), result not available (job not `Completed`, file purged), or async jobs switched off. All cases answer the same body. |
-| `429` | `30` | `TOO_MANY_REQUESTS` (with `retryAfterSeconds`): the tenant has `MaxQueuedJobsPerTenant` queued or running jobs on this node, or the node queue (1,000 items) is full. |
+| `404` | – | `RESOURCE_NOT_FOUND`: unknown or malformed job id, other owner (Zero-IDOR), result not available (job not `Completed`, file purged), or async jobs switched off. All cases answer the same body. |
+| `429` | `30` | `TOO_MANY_REQUESTS` (with `retryAfterSeconds`): the node has `MaxQueuedJobs` queued or running jobs, the caller has `MaxActiveJobsPerUser`, the scratch directory holds `MaxScratchBytes`, or the node queue (1,000 items) is full. |
 | `503` | `5` | `SERVICE_UNAVAILABLE`: shutdown, the job queue no longer accepts jobs (worker stopped). |
 | `503` | `5` | `SERVICE_UNAVAILABLE`: the cluster state store is unavailable (cluster-wide topology): every submit, and requests for jobs this node does not hold locally. "Unknown" is never reported as "not found". |
 | `503` | `5` | `GET .../result` for a job owned by another node while the scratch directory is not shared; the problem body carries `code: ASYNC_JOB_RESULT_NODE_LOCAL`. |
@@ -95,22 +95,21 @@ The request body is `{ "query": "...", "format": "json" | "csv", "maxRows": 1000
 
 ---
 
-## 4. Parallel Scheduler & Tenant Fairness
+## 4. Parallel Scheduler
 
 Each node runs one `AsyncJobScheduler`:
 
 - At most `MaxConcurrentJobs` jobs execute in parallel on the node (default 4).
-- At most `MaxConcurrentJobsPerTenant` of them belong to the same tenant (default 2, never more than `MaxConcurrentJobs`).
-- Jobs of a tenant at its cap wait in a per-tenant queue. Whenever a slot is free, the scheduler first files every readable channel item under its tenant and then serves the tenants **round-robin**, skipping tenants at their cap. No tenant waits longer than one rotation, regardless of the backlog of others.
-- A finished job releases its per-tenant count and its global slot.
-- **Admission cap:** a submit is rejected with `429` when the tenant already has `MaxQueuedJobsPerTenant` (default 50) queued or running jobs **on this node**. The count and the reservation happen under one lock, so concurrent submits cannot overshoot it. Independently, the node queue holds at most 1,000 items; a full queue also answers `429`.
+- Waiting jobs are served in submit order (FIFO). Whenever a slot is free, the scheduler files every readable channel item and then starts the oldest waiting job.
+- A finished job releases its slot.
+- **Admission cap:** a submit is rejected with `429` when the node already has `MaxQueuedJobs` (default 50) queued or running jobs, when the caller already has `MaxActiveJobsPerUser` (default 10) of them, or when the result files exceed `MaxScratchBytes` (default 1 GB). The count and the reservation happen under one lock, so concurrent submits cannot overshoot it. Independently, the node queue holds at most 1,000 items; a full queue also answers `429`.
 - **Shutdown:** when the worker stops, the queue is completed (later submits get `503`). Running jobs are cancelled through the host stopping token and end `Cancelled`. Jobs still waiting are transitioned to `Cancelled` with the message `Job cancelled because the gateway is shutting down.` and counted in `autheris.asyncjobs.discarded`; the in-memory queue does not survive the process.
 
 ---
 
 ## 5. Scratch Directory & Cleanup
 
-Result files are written to `{ScratchDirectory}/{tenantId}/{jobId}.json` or `.csv`.
+Result files are written to `{ScratchDirectory}/{jobId}.json` or `.csv`.
 
 - `ScratchDirectory` must be an absolute path. When unset, `{ContentRoot}/scratch/jobs` is used.
 - The Helm chart runs with a read-only root filesystem and sets `Gateway__AsyncJobs__ScratchDirectory=/tmp/autheris-jobs` on the writable `/tmp` `emptyDir`. `tmpVolume.sizeLimit` (for example `"2Gi"`) bounds that volume; empty means unbounded.
@@ -126,17 +125,17 @@ When the cluster state is cluster-wide (external Redis/Garnet, see [F-OPS-02](f-
 
 ### 6.1 Job Records
 
-- Every state change writes the record `asyncjob:{tenant}:{jobId}` (`AsyncJobClusterRecord`): job id, tenant, owner, format, state, timestamps, row and byte counts, the sanitized error message, the result **file name** and the owner node id (a random id per process). The record deliberately holds **neither the SQL text nor an absolute file path**.
+- Every state change writes the record `asyncjob:{jobId}` (`AsyncJobClusterRecord`): job id, owner, format, state, timestamps, row and byte counts, the sanitized error message, the result **file name** and the owner node id (a random id per process). The record deliberately holds **neither the SQL text nor an absolute file path**.
 - The record TTL is `MaxTimeoutSeconds + RetentionHours` and is reset on every write.
 - The submit is fail-closed: if the record cannot be written, the job is rejected with `503`. Later writes that fail are logged and counted (`autheris.asyncjobs.cluster_write_failures`); the local state is kept.
-- Status, result and cancel resolve the local entry first and otherwise read the record under the requester's tenant key. Tenant and owner are verified in both cases (mismatch = `404`).
-- The job list (`GET /api/v1/jobs`) reads the per-owner index `asyncjobowner:{tenant}:{sha256(owner)}`: the ids of the owner's 100 newest jobs (no SID in the key). A submit adds its id under a short cluster lock, with the record TTL. Each listed id is read back through its record with the same tenant and owner check, so a stale or foreign entry is never listed. A failed index write does not fail the submit; the job is then listed on its own node only.
+- Status, result and cancel resolve the local entry first and otherwise read the record. The owner is verified in both cases (mismatch = `404`).
+- The job list (`GET /api/v1/jobs`) reads the per-owner index `asyncjobowner:{sha256(owner)}`: the ids of the owner's 100 newest jobs (no SID in the key). A submit adds its id under a short cluster lock, with the record TTL. Each listed id is read back through its record with the same owner check, so a stale or foreign entry is never listed. A failed index write does not fail the submit; the job is then listed on its own node only.
 
 ### 6.2 Cross-Node Cancel
 
 1. The receiving node re-reads the record; a finished job is not cancelled (`404`).
-2. It writes the authoritative cancel tombstone `asyncjob:{tenant}:{jobId}:cancel` (fail-closed: an unavailable store answers `503`), then publishes a best-effort signal on the channel `asyncjob:cancel`.
-3. The owner node applies the signal only if tenant and requester match its local job and a matching tombstone exists; a forged or misrouted signal changes nothing.
+2. It writes the authoritative cancel tombstone `asyncjob:{jobId}:cancel` (fail-closed: an unavailable store answers `503`), then publishes a best-effort signal on the channel `asyncjob:cancel`.
+3. The owner node applies the signal only if the requester matches its local job and a matching tombstone exists; a forged or misrouted signal changes nothing.
 4. Independently, the owner checks the tombstone before every state transition (three attempts for `Completed`/`Failed`), so a lost signal still stops the job at its next state write. A status read of a queued or running job with a tombstone already reports `Cancelled`.
 
 If the tombstone read stays unavailable, the transition proceeds and is counted in `autheris.asyncjobs.tombstone_check_failures`; the remaining window is a cancel issued while the shared state is down, which the owner then only honours through the signal.
@@ -163,8 +162,9 @@ Options are bound standalone from `Gateway:AsyncJobs` (`AsyncJobOptions`) and va
 | Key | Default | Validation | Description |
 | :--- | :--- | :--- | :--- |
 | `MaxConcurrentJobs` | `4` | 1..64 | Jobs executed in parallel on this node. |
-| `MaxConcurrentJobsPerTenant` | `2` | 1..`MaxConcurrentJobs` | Jobs of one tenant executed in parallel on this node. |
-| `MaxQueuedJobsPerTenant` | `50` | ≥ 1 | Queued plus running jobs of one tenant on this node; further submits get `429`. |
+| `MaxQueuedJobs` | `50` | | Queued plus running jobs on this node; further submits get `429`. Replaces the removed `MaxQueuedJobsPerTenant` and `MaxConcurrentJobsPerTenant`, which fail startup. |
+| `MaxActiveJobsPerUser` | `10` | | Queued plus running jobs of one user; further submits get `429`. |
+| `MaxScratchBytes` | `1073741824` | | Total bytes of result files; further submits get `429`. |
 | `DefaultTimeoutSeconds` | `300` | ≥ 1, ≤ `MaxTimeoutSeconds` | Timeout when the client supplies none. |
 | `MaxTimeoutSeconds` | `900` | ≥ 1 | Upper bound of a client timeout; also the orphan age of the sweeper and part of the record TTL and owner-lost deadline. |
 | `RetentionHours` | `24` | ≥ 1 | How long finished jobs and their files are kept. |
@@ -177,8 +177,8 @@ Options are bound standalone from `Gateway:AsyncJobs` (`AsyncJobOptions`) and va
   "Gateway": {
     "AsyncJobs": {
       "MaxConcurrentJobs": 8,
-      "MaxConcurrentJobsPerTenant": 2,
-      "MaxQueuedJobsPerTenant": 50,
+      "MaxQueuedJobs": 50,
+      "MaxActiveJobsPerUser": 10,
       "DefaultTimeoutSeconds": 300,
       "MaxTimeoutSeconds": 900,
       "RetentionHours": 24,
@@ -216,7 +216,7 @@ Instruments of the meter `Autheris.AsyncJobs` (OpenTelemetry instrument names; t
 | Instrument | Type | Description |
 | :--- | :--- | :--- |
 | `autheris.asyncjobs.running` | UpDownCounter | Jobs currently executing on this node. |
-| `autheris.asyncjobs.pending` | UpDownCounter | Jobs waiting for a per-tenant slot on this node. |
+| `autheris.asyncjobs.pending` | UpDownCounter | Jobs waiting for a slot on this node. |
 | `autheris.asyncjobs.discarded` | Counter | Jobs cancelled before start because the node shut down. |
 | `autheris.asyncjobs.cluster_write_failures` | Counter | Job record writes to the cluster state that failed (after submit). |
 | `autheris.asyncjobs.tombstone_check_failures` | Counter | Cancel tombstone reads that failed, so a transition proceeded without the check. |

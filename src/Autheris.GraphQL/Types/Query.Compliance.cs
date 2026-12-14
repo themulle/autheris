@@ -39,8 +39,9 @@ public sealed partial class Query
 
         Sid? sid = !string.IsNullOrWhiteSpace(subjectSid) ? new Sid(subjectSid) : (Sid?)null;
 
-        bool isClusterAdmin = callerContext.IsClusterAdmin;
-        bool canAccessForeignReports = isClusterAdmin || callerContext.Roles.Any(r =>
+        bool isGatewayAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(
+            Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor));
+        bool canAccessForeignReports = isGatewayAdmin || callerContext.Roles.Any(r =>
             r.Equals("GovernanceAdmin", StringComparison.OrdinalIgnoreCase));
 
         // Effective SID: If subjectSid is omitted, default to callerContext.UserSid unless caller is a privacy officer

@@ -172,7 +172,7 @@ public static partial class GatewayServiceCollectionExtensions
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.IdentityRealmOptionsValidator>();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.IdentityRealmsScimOptionsValidator>();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>, Autheris.Application.Identity.Validators.SubjectRoleOptionsValidator>();
-        // DT-A-11 / DT-SC-14: enabled schemes need explicit realms; a realm without binding needs a default tenant.
+        // DT-A-11: enabled schemes need explicit realms.
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Autheris.Domain.Options.Security.IdentityRealmsOptions>>(
             new Autheris.Application.Identity.Validators.IdentityRealmSchemeValidator(gatewayOptions));
         services.AddSingleton<WebSocketAuthInterceptor>();
@@ -202,7 +202,7 @@ public static partial class GatewayServiceCollectionExtensions
 
         gqlBuilder
             .UseDocumentParser()
-            // Issue #1776: tenant-neutral data product names are rewritten to the caller tenant's schema names before any check sees them.
+            // Issue #1776: short data product names are rewritten to their schema names before any check sees them.
             .UseRequest<Autheris.GraphQL.Interceptors.ProductNameTranslationMiddleware>()
             // Issue #1198: table-roots-only scopes are enforced before validation and cost, on every request (cache hits included).
             .UseRequest<Autheris.GraphQL.Interceptors.TableRootsOnlyScopeMiddleware>()

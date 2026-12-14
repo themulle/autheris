@@ -36,7 +36,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class PerCellProtectionMaskTests
 {
-    private static readonly TenantId Tenant = new("t1");
     private static readonly Sid CallerSid = new("S-1-5-21-CALLER-PC");
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
     private static readonly TableIdentity OrdersIdentity = new("dbo", "orders");
@@ -113,7 +112,6 @@ public sealed class PerCellProtectionMaskTests
         new()
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             TableIdentifier = OrdersId,
             GranteeType = GranteeType.User,
             GranteeSid = CallerSid,
@@ -176,7 +174,7 @@ public sealed class PerCellProtectionMaskTests
             rowScopeCompiler: compiler,
             timeProvider: time,
             protectionProvider: new StubProtectionProvider(protection),
-            accessPolicySettings: new StubSettings(TenantAccessPolicy.FromDeploymentDefaults(Tenant, new AccessPolicyOptions())),
+            accessPolicySettings: new StubSettings(AccessPolicy.FromDeploymentDefaults(new AccessPolicyOptions())),
             classificationResolver: classificationResolver,
             unmaskResolver: unmask);
     }
@@ -186,7 +184,6 @@ public sealed class PerCellProtectionMaskTests
         var catalogEntry = new TableCatalogEntry(
             OrdersIdentity,
             meta.Columns.Select(static c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-            meta.TenantColumnName,
             1L);
         var catalog = new InMemoryTableCatalog([catalogEntry], "dbo");
         var factory = new GovernancePolicyFactory(
@@ -197,7 +194,6 @@ public sealed class PerCellProtectionMaskTests
         var policy = await factory.CreateAsync(
             new GovernedPolicyInput(
                 "sales",
-                Tenant,
                 new Dictionary<TableIdentity, TableAccessDecision> { [OrdersIdentity] = decision },
                 new HashSet<TableIdentity>(),
                 GovernedSubqueryStrategy.Correlated)
@@ -244,7 +240,7 @@ public sealed class PerCellProtectionMaskTests
 
         // No unmask grant: email must be masked in every signature and in top-level ColumnAccess.
         var deniedUnmask = await CreatePolicy([euClear, vipMask], protection)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         deniedUnmask.IsAllowed.ShouldBeTrue();
         deniedUnmask.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
@@ -263,7 +259,7 @@ public sealed class PerCellProtectionMaskTests
         // With a covering unmask grant on email: Grant 1's Clear signature stays Clear; Grant 2 stays Mask.
         var unmask = new StubUnmaskResolver(new UnmaskCoverage(false, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "email" }));
         var withUnmask = await CreatePolicy([euClear, vipMask], protection, unmask: unmask)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         withUnmask.IsAllowed.ShouldBeTrue();
         withUnmask.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.RowDependent);
@@ -296,7 +292,7 @@ public sealed class PerCellProtectionMaskTests
         var protection = Protection(ColumnCategories(("email", "PII")));
 
         var withoutUnmask = await CreatePolicy([euClear, vipMask], protection)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         withoutUnmask.IsAllowed.ShouldBeTrue();
         withoutUnmask.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
@@ -310,7 +306,7 @@ public sealed class PerCellProtectionMaskTests
         // With covering unmask grant: Clear in Grant 1 signature, Mask in Grant 2 signature.
         var unmask = new StubUnmaskResolver(new UnmaskCoverage(wholeTable: true, new HashSet<string>()));
         var withUnmask = await CreatePolicy([euClear, vipMask], protection, unmask: unmask)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         withUnmask.IsAllowed.ShouldBeTrue();
         withUnmask.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.RowDependent);
@@ -343,7 +339,7 @@ public sealed class PerCellProtectionMaskTests
         var protection = Protection(ColumnCategories(("email", "PII")));
 
         var decision = await CreatePolicy([euClear, vipDeny], protection)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.RowDependent);
@@ -378,7 +374,7 @@ public sealed class PerCellProtectionMaskTests
         var unmask = new StubUnmaskResolver(new UnmaskCoverage(wholeTable: true, new HashSet<string>()));
 
         var decision = await CreatePolicy([euClear, vipMask], protection, unmask: unmask)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
@@ -420,10 +416,10 @@ public sealed class PerCellProtectionMaskTests
 
         var meta = OrdersMetadata(withSsnClassification: true);
         var protection = Protection(ColumnCategories(("notes", null)), tableMask: "PII");
-        var classRepo = new TestInMemoryClassificationStore(Tenant.Value);
+        var classRepo = new TestInMemoryClassificationStore();
 
         var withoutUnmask = await CreatePolicy([euClear, vipMaskEmail], protection, classificationRepo: classRepo)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         withoutUnmask.IsAllowed.ShouldBeTrue();
         withoutUnmask.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
@@ -436,7 +432,7 @@ public sealed class PerCellProtectionMaskTests
         // With covering unmask grant on email when both signatures grant Clear on email (while notes differs):
         var unmask = new StubUnmaskResolver(new UnmaskCoverage(false, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "email" }));
         var withUnmask = await CreatePolicy([euClear, vipClearEmailMaskNotes], protection, unmask: unmask, classificationRepo: classRepo)
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         withUnmask.IsAllowed.ShouldBeTrue();
         withUnmask.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Clear);
@@ -495,13 +491,12 @@ public sealed class PerCellProtectionMaskTests
         {
             ProfileId = "prof-unmasked",
             Name = "Unmasked",
-            TenantId = Tenant,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["*.*"]
         };
 
         var decision = await CreatePolicy([euClear, vipImplicit], protection, profiles: [unmaskedProfile])
-            .DecideAsync(new TableAccessQuery(CallerSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
+            .DecideAsync(new TableAccessQuery(CallerSid, new HashSet<Sid>(), new HashSet<string>(), meta, Claims: []), CancellationToken.None);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.GetColumnAccess("email").ShouldBe(ColumnAccessLevel.Mask);
@@ -517,20 +512,20 @@ public sealed class PerCellProtectionMaskTests
     private sealed class StubUnmaskResolver(UnmaskCoverage coverage) : IUnmaskGrantResolver
     {
         public ValueTask<UnmaskCoverage> ResolveAsync(
-            TenantId tenant, IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
+IReadOnlyCollection<Sid> subjects, bool groupsComplete, TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(coverage);
     }
 
     private sealed class StubProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(protection);
     }
 
-    private sealed class StubSettings(TenantAccessPolicy policy) : IAccessPolicySettingsProvider
+    private sealed class StubSettings(AccessPolicy policy) : IAccessPolicySettingsProvider
     {
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) => Task.FromResult(policy);
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) => Task.FromResult(policy);
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
@@ -553,17 +548,17 @@ public sealed class PerCellProtectionMaskTests
 
     private sealed class StubAccessProfileRepository(IReadOnlyList<AccessProfile> profiles) : IAccessProfileRepository
     {
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(profiles.FirstOrDefault(p => p.ProfileId == profileId));
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(profiles.FirstOrDefault(p => p.ProfileId == profileId));
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult(profiles);
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default) => Task.FromResult(profiles);
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeactivatedProfileAssignment>>([]);
     }
 }

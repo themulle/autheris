@@ -31,7 +31,6 @@ using AuthenticationOptions = Autheris.Domain.Options.AuthenticationOptions;
 [Trait("Category", "Security")]
 public sealed class RealmRoleOriginTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static IdentityRealm CreateRealm(
         string id,
@@ -41,7 +40,6 @@ public sealed class RealmRoleOriginTests
         new(
             id,
             kind,
-            TenantBindingSpecification.Fixed(TenantA),
             groupSource: groupSource,
             resolverChain: ["static-mapping"],
             provisioning: RealmProvisioningMode.None,
@@ -69,10 +67,10 @@ public sealed class RealmRoleOriginTests
         [
             new Claim(ClaimTypes.NameIdentifier, "alice"),
             new Claim("oid", "alice-oid"),
-            RoleResolutionClaims.CreateAllowedGatewayRolesClaim([GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin])
-        ], ClusterAdminPolicy.ForwardAuthScheme));
+            RoleResolutionClaims.CreateAllowedGatewayRolesClaim([GatewayRole.GatewayAdmin, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin])
+        ], GatewayAdminPolicy.ForwardAuthScheme));
 
-        var restrictedPrincipal = await restrictedPipeline.ProcessAsync(rawForwardAuth, ClusterAdminPolicy.ForwardAuthScheme, null, CancellationToken.None);
+        var restrictedPrincipal = await restrictedPipeline.ProcessAsync(rawForwardAuth, GatewayAdminPolicy.ForwardAuthScheme, null, CancellationToken.None);
 
         var evaluator = new GatewayRoleEvaluator(restrictedRegistry);
         restrictedPrincipal.GetUserRoles().ShouldContain("Consumer");
@@ -80,42 +78,41 @@ public sealed class RealmRoleOriginTests
         restrictedPrincipal.GetUserRoles().ShouldNotContain("GovernanceAdmin");
         restrictedPrincipal.GetUserRoles().ShouldNotContain("ClusterAdmin");
 
-        evaluator.HasRole(restrictedPrincipal, GatewayRole.Consumer, TenantA.Value).ShouldBeTrue();
-        evaluator.HasRole(restrictedPrincipal, GatewayRole.TenantAdmin, TenantA.Value).ShouldBeFalse();
-        evaluator.HasRole(restrictedPrincipal, GatewayRole.GovernanceAdmin, TenantA.Value).ShouldBeFalse();
-        evaluator.HasRole(restrictedPrincipal, GatewayRole.ClusterAdmin).ShouldBeFalse();
-        GatewayPolicies.HasRole(restrictedPrincipal, GatewayRole.TenantAdmin, TenantA.Value).ShouldBeFalse();
-        GatewayPolicies.HasRole(restrictedPrincipal, GatewayRole.GovernanceAdmin, TenantA.Value).ShouldBeFalse();
-        GatewayPolicies.HasRole(restrictedPrincipal, GatewayRole.ClusterAdmin).ShouldBeFalse();
+        evaluator.HasRole(restrictedPrincipal, GatewayRole.Consumer).ShouldBeTrue();
+        evaluator.HasRole(restrictedPrincipal, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        evaluator.HasRole(restrictedPrincipal, GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        evaluator.HasRole(restrictedPrincipal, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        GatewayPolicies.HasRole(restrictedPrincipal, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        GatewayPolicies.HasRole(restrictedPrincipal, GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        GatewayPolicies.HasRole(restrictedPrincipal, GatewayRole.GatewayAdmin).ShouldBeFalse();
 
         // Even an unforged pipeline AllowedGatewayRoles claim was replaced (not kept from inbound forgery).
         RoleResolutionClaims.TryReadAllowedGatewayRoles(restrictedPrincipal, out var stampedAllowed).ShouldBeTrue();
         stampedAllowed.ShouldBe([GatewayRole.Consumer]);
 
-        // 2. ForwardAuth realm explicitly allowing TenantAdmin & GovernanceAdmin (and even misconfigured ClusterAdmin):
-        //    TenantAdmin & GovernanceAdmin are allowed via resolver, while ClusterAdmin is NEVER honoured on ForwardAuth.
+        // 2. ForwardAuth realm explicitly allowing GovernanceAdmin (and even a misconfigured GatewayAdmin):
+        //    GovernanceAdmin is allowed via resolver, while GatewayAdmin (ClusterAdmin / TenantAdmin aliases) is NEVER honoured on ForwardAuth.
         var permittedRealm = CreateRealm(
             "forward-permitted",
             IdentityRealmKind.ForwardAuth,
             RealmGroupSource.Resolver,
             GatewayRole.Consumer,
-            GatewayRole.TenantAdmin,
             GatewayRole.GovernanceAdmin,
-            GatewayRole.ClusterAdmin);
+            GatewayRole.GatewayAdmin);
         var permittedRegistry = new FakeIdentityRealmRegistry(permittedRealm);
         var permittedPipeline = TestIdentityPipeline.Create(permittedRegistry, resolver);
 
         var permittedPrincipal = await permittedPipeline.ProcessAsync(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "alice"), new Claim("oid", "alice-oid")], ClusterAdminPolicy.ForwardAuthScheme)),
-            ClusterAdminPolicy.ForwardAuthScheme,
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "alice"), new Claim("oid", "alice-oid")], GatewayAdminPolicy.ForwardAuthScheme)),
+            GatewayAdminPolicy.ForwardAuthScheme,
             null,
             CancellationToken.None);
 
         var permittedEvaluator = new GatewayRoleEvaluator(permittedRegistry);
-        permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.TenantAdmin, TenantA.Value).ShouldBeTrue();
-        GatewayPolicies.HasRole(permittedPrincipal, GatewayRole.GovernanceAdmin, TenantA.Value).ShouldBeTrue();
-        permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.ClusterAdmin).ShouldBeFalse();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(permittedPrincipal).ShouldBeFalse();
+        GatewayPolicies.HasRole(permittedPrincipal, GatewayRole.GovernanceAdmin).ShouldBeTrue();
+        permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.GovernanceAdmin).ShouldBeTrue();
+        permittedEvaluator.HasRole(permittedPrincipal, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(permittedPrincipal).ShouldBeFalse();
 
         // 3. ForwardAuthAuthenticationHandler itself enforces AllowedGatewayRoles on header roles and always forbids admin headers.
         var forwardOptions = new GatewayOptions
@@ -164,18 +161,18 @@ public sealed class RealmRoleOriginTests
             new Claim("oid", "user-1"),
             new Claim(ClaimTypes.Role, "Consumer"),
             new Claim(ClaimTypes.Role, "GovernanceAdmin"),
-            new Claim(ClaimTypes.Role, "tenant-a:TenantAdmin"),
+            new Claim(ClaimTypes.Role, "TenantAdmin"),
             new Claim(ClaimTypes.Role, "ClusterAdmin")
         ], "Bearer"));
 
         var jwtProcessed = await jwtPipeline.ProcessAsync(jwtRaw, "Bearer", null, CancellationToken.None);
         var jwtEvaluator = new GatewayRoleEvaluator(jwtRegistry);
         jwtProcessed.GetUserRoles().ShouldBe(["Consumer"]);
-        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.Consumer, TenantA.Value).ShouldBeTrue();
-        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.GovernanceAdmin, TenantA.Value).ShouldBeFalse();
-        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.TenantAdmin, TenantA.Value).ShouldBeFalse();
-        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.ClusterAdmin).ShouldBeFalse();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(jwtProcessed).ShouldBeFalse();
+        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.Consumer).ShouldBeTrue();
+        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        jwtEvaluator.HasRole(jwtProcessed, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(jwtProcessed).ShouldBeFalse();
     }
 
     [Fact]
@@ -192,7 +189,7 @@ public sealed class RealmRoleOriginTests
         provider.AddMapping(
             "user-1",
             groups: ["S-1-5-21-1-2-3-5001"],
-            roles: ["Consumer", "tenant-a:SecurityAuditor", "GovernanceAdmin", "TenantAdmin", "ClusterAdmin"]);
+            roles: ["Consumer", "SecurityAuditor", "GovernanceAdmin", "TenantAdmin", "ClusterAdmin"]);
 
         var customProvider = Substitute.For<IRoleProvider>();
         customProvider.ProviderId.Returns("custom-ext");
@@ -211,7 +208,6 @@ public sealed class RealmRoleOriginTests
             "user1@corp.example",
             "User One",
             "user1@corp.example",
-            TenantA,
             resolverRealm.Id,
             []);
 
@@ -220,7 +216,7 @@ public sealed class RealmRoleOriginTests
         resolution.IsDegraded.ShouldBeFalse();
         resolution.Groups.ShouldBe(["S-1-5-21-1-2-3-5001"]);
         resolution.Roles.ShouldContain("Consumer");
-        resolution.Roles.ShouldContain("tenant-a:SecurityAuditor");
+        resolution.Roles.ShouldContain("SecurityAuditor");
         resolution.Roles.ShouldNotContain("GovernanceAdmin");
         resolution.Roles.ShouldNotContain("TenantAdmin");
         resolution.Roles.ShouldNotContain("ClusterAdmin");
@@ -237,11 +233,11 @@ public sealed class RealmRoleOriginTests
         var evaluator = new GatewayRoleEvaluator(registry);
 
         processed.GetGroupSids().Select(g => g.Value).ShouldBe(["S-1-5-21-1-2-3-5001"]);
-        evaluator.HasRole(processed, GatewayRole.Consumer, TenantA.Value).ShouldBeTrue();
-        evaluator.HasRole(processed, GatewayRole.SecurityAuditor, TenantA.Value).ShouldBeTrue();
-        evaluator.HasRole(processed, GatewayRole.GovernanceAdmin, TenantA.Value).ShouldBeFalse();
-        evaluator.HasRole(processed, GatewayRole.TenantAdmin, TenantA.Value).ShouldBeFalse();
-        evaluator.HasRole(processed, GatewayRole.ClusterAdmin).ShouldBeFalse();
-        evaluator.HasRole(processed, GatewayRole.SchemaPublisher, TenantA.Value).ShouldBeFalse();
+        evaluator.HasRole(processed, GatewayRole.Consumer).ShouldBeTrue();
+        evaluator.HasRole(processed, GatewayRole.SecurityAuditor).ShouldBeTrue();
+        evaluator.HasRole(processed, GatewayRole.GovernanceAdmin).ShouldBeFalse();
+        evaluator.HasRole(processed, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        evaluator.HasRole(processed, GatewayRole.GatewayAdmin).ShouldBeFalse();
+        evaluator.HasRole(processed, GatewayRole.SchemaPublisher).ShouldBeFalse();
     }
 }

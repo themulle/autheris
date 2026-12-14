@@ -28,7 +28,7 @@ public static class AuthPluginDiagnostics
             "autheris_auth_plugin_security_alerts_total",
             description: "Total number of auth plugin security alerts triggered");
 
-    public static void RecordInvocation(string pluginName, string extensionPoint, string outcome, double durationSeconds, string? tenant = null)
+    public static void RecordInvocation(string pluginName, string extensionPoint, string outcome, double durationSeconds)
     {
         var tags = new TagList
         {
@@ -36,11 +36,6 @@ public static class AuthPluginDiagnostics
             { "extension_point", extensionPoint },
             { "outcome", outcome }
         };
-
-        if (!string.IsNullOrEmpty(tenant))
-        {
-            tags.Add("tenant", tenant);
-        }
 
         InvocationDuration.Record(durationSeconds, tags);
         InvocationsTotal.Add(1, tags);

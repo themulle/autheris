@@ -20,7 +20,6 @@ using Xunit;
 /// <summary>#320 (SEC-RG-01/02): a source the caller may not use answers exactly like an unknown table (no existence oracle).</summary>
 public sealed class CrossSourceQueryRouterTests
 {
-    private static readonly TenantId Tenant = new("tenant_test");
 
     private static TableMetadata Orders(string source = "crm") => new()
     {
@@ -58,14 +57,12 @@ public sealed class CrossSourceQueryRouterTests
         var webSql = new WebSqlOptions
         {
             Enabled = true,
-            DefaultDataSourceName = "crm",
-            TenantDataSourceAllowlist = tenantAllowlist ?? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-        };
+            DefaultDataSourceName = "crm"        };
         return (new CrossSourceQueryRouter(repo, new CrossSourceOptions { Enabled = true }, new GatewayOptions { WebSql = webSql, DataSources = new SqlDataSourceOptions { Allowlist = ["crm", "down"] } }), repo);
     }
 
     private static Task<QueryRoutingDecision> Route(CrossSourceQueryRouter router, string sql) =>
-        router.RouteAsync(FastSqlEngine.Default.Analyze(sql.AsMemory()), null, Tenant, isDml: false, CancellationToken.None);
+        router.RouteAsync(FastSqlEngine.Default.Analyze(sql.AsMemory()), null, isDml: false, CancellationToken.None);
 
     [Theory]
     [InlineData("SELECT id FROM nosuch.public.orders")]
@@ -75,17 +72,6 @@ public sealed class CrossSourceQueryRouterTests
         var (router, _) = CreateRouter();
 
         await Should.ThrowAsync<WebSqlTableDeniedException>(() => Route(router, sql));
-    }
-
-    [Fact]
-    public async Task SourceNotEnabledForTenant_ThrowsTableDenied()
-    {
-        var (router, _) = CreateRouter(new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-        {
-            [Tenant.Value] = ["down"]
-        });
-
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => Route(router, "SELECT id FROM crm.public.orders"));
     }
 
     [Trait("Category", "Security")]
@@ -118,7 +104,6 @@ public sealed class CrossSourceQueryRouterTests
     {
         var (router, _) = CreateRouter(new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
         {
-            [Tenant.Value] = ["crm"]
         });
 
         var unknownSource = await Should.ThrowAsync<Exception>(() => Route(router, "SELECT id FROM nosuch.public.orders"));

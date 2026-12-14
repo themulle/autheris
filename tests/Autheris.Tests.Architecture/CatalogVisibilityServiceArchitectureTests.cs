@@ -15,7 +15,7 @@ public sealed class CatalogVisibilityServiceArchitectureTests
 {
     private const string Engine = "Autheris.Application.Services.CatalogVisibility";
     private const string McpEngine = "Autheris.Application.Mcp.Services.McpCatalogVisibility";
-    private static readonly string[] EngineMethods = ["VisibleTablesAsync", "FilterForSubject", "FilterToTenant"];
+    private static readonly string[] EngineMethods = ["VisibleTablesAsync", "FilterForSubject"];
 
     /// <summary>The service, the engine itself, and the DataAccess consumers (S12, plan OQ-3: consent-only by design).</summary>
     private static readonly string[] Allowed =
@@ -112,7 +112,7 @@ public sealed class CatalogVisibilityServiceArchitectureTests
     {
         // A new public method that returns catalog rows must be added to the guarded set (or consciously allowed here), otherwise a new
         // visibility entry point could bypass ICatalogVisibilityService unnoticed. FilterByContract only narrows by a schema contract and
-        // DropForeignVirtualTables only drops other tenants' virtual tables (no consent or tier decision), so both are allowed everywhere; ComputeAccessStatus returns a status string, not rows.
+        // DropForeignVirtualTables only drops virtual tables outside the domain schema (no consent or tier decision), so both are allowed everywhere; ComputeAccessStatus returns a status string, not rows.
         string[] narrowingOnly = ["FilterByContract", "DropForeignVirtualTables"];
         var module = CecilModuleCache.For(typeof(Autheris.Application.Services.ConsentResolutionService).Assembly);
         var engine = module.GetType(Engine);
@@ -147,8 +147,8 @@ public sealed class CatalogVisibilityServiceArchitectureTests
 /// <summary>Synthetic offender (test-only): a capturing lambda that calls the engine, compiled into a closure type nested in this class.</summary>
 internal static class SyntheticCatalogEngineCaller
 {
-    public static Func<IReadOnlyList<Autheris.Domain.Model.TableMetadata>> Build(IReadOnlyList<Autheris.Domain.Model.TableMetadata> all, Autheris.Domain.Common.TenantId tenant)
+    public static Func<IReadOnlyList<Autheris.Domain.Model.TableMetadata>> Build(IReadOnlyList<Autheris.Domain.Model.TableMetadata> all)
     {
-        return () => Autheris.Application.Services.CatalogVisibility.FilterToTenant(all, tenant, [], null);
+        return () => Autheris.Application.Services.CatalogVisibility.FilterForSubject(all, []);
     }
 }

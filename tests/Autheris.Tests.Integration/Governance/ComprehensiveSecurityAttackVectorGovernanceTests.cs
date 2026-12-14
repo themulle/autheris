@@ -40,7 +40,6 @@ public sealed class ComprehensiveSecurityAttackVectorGovernanceTests
 
         var entry1 = new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-2),
             ActorSid = new Sid("S-1-5-21-LEGIT-USER"),
@@ -70,7 +69,6 @@ public sealed class ComprehensiveSecurityAttackVectorGovernanceTests
 
         var entry1 = new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-2),
             ActorSid = new Sid("S-1-5-21-LEGIT-USER"),

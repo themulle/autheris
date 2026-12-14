@@ -48,61 +48,32 @@ public sealed class WebhookDispatcherServiceTests
         var subscription = new WebhookSubscription
         {
             IsActive = true,
-            IsClusterWide = true, // SR-M-12: tenant-less subscriptions need an explicit cluster-wide opt-in
             EventFilters = [filter]
         };
 
         // Act
-        var isMatch = subscription.MatchesEvent(eventType, null);
+        var isMatch = subscription.MatchesEvent(eventType);
 
         // Assert
         isMatch.ShouldBe(expectedMatch);
     }
 
     [Fact]
-    public void WebhookSubscription_TenantFilter_IsolatesTenants()
-    {
-        // Arrange
-        var subscription = new WebhookSubscription
-        {
-            IsActive = true,
-            TenantId = "tenant-a",
-            EventFilters = ["*"]
-        };
-
-        // Act & Assert
-        subscription.MatchesEvent("test.event", "tenant-a").ShouldBeTrue();
-        subscription.MatchesEvent("test.event", "tenant-b").ShouldBeFalse();
-        subscription.MatchesEvent("test.event", null).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void SR_M_12_TenantlessSubscription_WithoutClusterWideFlag_ReceivesNothing()
+    public void SR_M_12_SubscriptionWithoutPlatformOptIn_ReceivesNoPlatformEvents()
     {
         var subscription = new WebhookSubscription { IsActive = true, EventFilters = ["*"] };
 
-        subscription.MatchesEvent("security.alert", "tenant-a").ShouldBeFalse();
-        subscription.MatchesEvent("security.alert", null).ShouldBeFalse();
+        subscription.MatchesEvent("security.alert").ShouldBeTrue();
+        subscription.MatchesEvent("security.alert", isPlatformEvent: true).ShouldBeFalse();
     }
 
     [Fact]
-    public void SR_M_12_ClusterWideSubscription_ReceivesTenantAndGlobalEvents()
+    public void SR_M_12_PlatformOptIn_ReceivesPlatformAndDomainEvents()
     {
-        var subscription = new WebhookSubscription { IsActive = true, IsClusterWide = true, EventFilters = ["*"] };
+        var subscription = new WebhookSubscription { IsActive = true, IncludePlatformEvents = true, EventFilters = ["*"] };
 
-        subscription.MatchesEvent("security.alert", "tenant-a").ShouldBeTrue();
-        subscription.MatchesEvent("security.alert", "tenant-b").ShouldBeTrue();
-        subscription.MatchesEvent("security.alert", null).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void SR_M_12_TenantScopedSubscription_NeverReceivesGlobalOrForeignEvents_EvenIfClusterWideSet()
-    {
-        var subscription = new WebhookSubscription { IsActive = true, IsClusterWide = true, TenantId = "tenant-a", EventFilters = ["*"] };
-
-        subscription.MatchesEvent("x", "tenant-a").ShouldBeTrue();
-        subscription.MatchesEvent("x", "tenant-b").ShouldBeFalse();
-        subscription.MatchesEvent("x", null).ShouldBeFalse();
+        subscription.MatchesEvent("security.alert").ShouldBeTrue();
+        subscription.MatchesEvent("security.alert", isPlatformEvent: true).ShouldBeTrue();
     }
 
     [Theory]
@@ -127,8 +98,8 @@ public sealed class WebhookDispatcherServiceTests
             {
                 Subscriptions =
                 [
-                    new WebhookSubscription { Id = "sub-1", TargetUrl = "https://receiver.internal/webhook", EventFilters = ["governance.*"], Secret = "secret-key-456", IsClusterWide = true, MaxAttempts = 4 },
-                    new WebhookSubscription { Id = "sub-2", TargetUrl = "https://other.internal/webhook", EventFilters = ["catalog.*"], Secret = "secret-key-789", IsClusterWide = true }
+                    new WebhookSubscription { Id = "sub-1", TargetUrl = "https://receiver.internal/webhook", EventFilters = ["governance.*"], Secret = "secret-key-456", MaxAttempts = 4 },
+                    new WebhookSubscription { Id = "sub-2", TargetUrl = "https://other.internal/webhook", EventFilters = ["catalog.*"], Secret = "secret-key-789" }
                 ]
             }
         });
@@ -145,7 +116,6 @@ public sealed class WebhookDispatcherServiceTests
         row.EventSource.ShouldBe("https://autheris.gateway/events");
         row.MaxAttempts.ShouldBe(4);
         row.State.ShouldBe(WebhookOutboxState.Pending);
-        row.OwnerTenantId.ShouldBeNull();
         row.PayloadJson.ShouldContain("ev-test-100");
     }
 }

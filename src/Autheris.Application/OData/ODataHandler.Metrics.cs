@@ -26,32 +26,30 @@ public sealed partial class ODataHandler : IODataMetricEntitySetHandler
 
     internal ISemanticMetricQueryService? MetricQueryService { get; init; }
 
-    internal SemanticTenancy? SemanticTenancy { get; init; }
-
-    private bool MetricsAvailable => SemanticCatalog is not null && MetricQueryService is not null && SemanticTenancy is not null;
+    private bool MetricsAvailable => SemanticCatalog is not null && MetricQueryService is not null;
 
     /// <summary>The metric entity sets of the caller for <paramref name="tables"/>; cached on the per-principal table set by manifest version.</summary>
     private async Task<IReadOnlyList<ODataMetricEntitySet>> GetMetricEntitySetsAsync(
         ClaimsPrincipal principal, AuthorizedTableSet tables, CancellationToken ct)
     {
-        if (!MetricsAvailable || SemanticTenancy!.ResolveCallerTenant(principal) is not { } tenant)
+        if (!MetricsAvailable || !Autheris.Application.Catalog.Semantic.SemanticCatalogScope.HasStanding(principal))
         {
             return [];
         }
 
         try
         {
-            var manifestVersion = await SemanticCatalog!.GetManifestVersionAsync(tenant, ct).ConfigureAwait(false);
+            var manifestVersion = await SemanticCatalog!.GetManifestVersionAsync(ct).ConfigureAwait(false);
             if (tables.MetricSets is { } cached && string.Equals(cached.ManifestVersion, manifestVersion, StringComparison.Ordinal))
             {
                 return cached.Sets;
             }
 
-            var metrics = await SemanticCatalog.ListMetricsAsync(null, tenant, ct).ConfigureAwait(false);
+            var metrics = await SemanticCatalog.ListMetricsAsync(null, ct).ConfigureAwait(false);
             IReadOnlyList<ODataMetricEntitySet> sets = [];
             if (metrics.Count > 0)
             {
-                var models = await SemanticCatalog.ListSemanticModelsAsync(tenant, ct).ConfigureAwait(false);
+                var models = await SemanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
                 var catalogMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
                 foreach (var metric in metrics)
                 {

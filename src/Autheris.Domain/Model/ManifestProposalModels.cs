@@ -18,7 +18,7 @@ public enum ManifestProposalStatus
     /// <summary>Not decided within the proposal lifetime.</summary>
     Expired = 3,
 
-    /// <summary>Replaced by a newer proposal for the same tenant and manifest scope.</summary>
+    /// <summary>Replaced by a newer proposal for the same manifest scope.</summary>
     Superseded = 4
 }
 
@@ -30,9 +30,7 @@ public sealed class ManifestProposal
 {
     public Guid Id { get; init; }
 
-    public TenantId TenantId { get; init; }
-
-    /// <summary>The manifest scope (manifest name) within the tenant.</summary>
+    /// <summary>The manifest scope (manifest name).</summary>
     public string ScopeName { get; init; } = string.Empty;
 
     public Sid SubmittedBy { get; init; }

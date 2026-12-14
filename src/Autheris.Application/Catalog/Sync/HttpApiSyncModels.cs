@@ -9,8 +9,6 @@ using Autheris.Domain.Model;
 /// <summary>Authenticated caller context for HTTP/REST API Git sync operations.</summary>
 public sealed record HttpApiSyncCaller(
     Sid Sid,
-    TenantId Tenant,
-    bool IsClusterAdmin = false,
     bool ViaSyncPath = false);
 
 /// <summary>One repository file submitted to HTTP/REST API Git sync.</summary>

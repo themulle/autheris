@@ -53,7 +53,6 @@ public sealed class ViewDowngradeGuard(
         {
             await _audit.RecordAsync(new AuditLogEntry
             {
-                TenantId = product.Tenant,
                 OccurredAt = _time.GetUtcNow().ToUniversalTime(),
                 EventType = AuditEventTypes.ProductAccessDenied,
                 ActorSid = caller.UserSid,
@@ -79,7 +78,6 @@ public sealed class ViewDowngradeGuard(
 
         await _audit.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = product.Tenant,
             OccurredAt = _time.GetUtcNow().ToUniversalTime(),
             EventType = AuditEventTypes.ViewDowngraded,
             ActorSid = caller.UserSid,
@@ -104,12 +102,8 @@ public sealed class ViewDowngradeGuard(
 
     private async Task<bool> CanDowngradeAsync(SecurityPrincipalContext caller, DataProduct product, CancellationToken ct)
     {
-        if (caller.TenantId != product.Tenant)
-        {
-            return false;
-        }
 
-        if (_capabilities.IsGovernance(caller.Principal, product.Tenant))
+        if (_capabilities.IsGovernance(caller.Principal))
         {
             return true;
         }

@@ -28,7 +28,6 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
             builder.UseEnvironment("Development");
             builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             GovernanceTestDatabase.Apply(builder, "DbtAbsent");
-            builder.UseSetting("Gateway:Tenancy:DefaultTenantId", "tenant-1");
         }
     }
 
@@ -37,7 +36,6 @@ public sealed class DbtModuleAbsentTests : IClassFixture<DbtModuleAbsentTests.Ho
         var request = new HttpRequestMessage(method, path);
         request.Headers.Add("X-Test-User-Sid", "S-1-5-21-DBT-CONTRACT");
         request.Headers.Add("X-Test-Roles", "GovernanceAdmin");
-        request.Headers.Add("X-Test-Tenant-Id", "tenant-1");
         return request;
     }
 

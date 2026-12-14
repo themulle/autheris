@@ -42,20 +42,12 @@ public sealed class IncrementalDeliveryMiddleware
             return;
         }
 
-        // DT-SC-03: a slot key, not a decision; only a valid tenant claim contributes (an invalid or conflicting one is ignored).
-        var tenantClaim = Autheris.Domain.Tenancy.TenantClaimReader.Read(context.User);
-        var tenantId = tenantClaim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? tenantClaim.Tenant.Value : null;
+        // A slot key, not a decision.
         var subjectId = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                         ?? context.User.FindFirst("sub")?.Value
                         ?? context.User.FindFirst("oid")?.Value;
 
-        var clientKey = (tenantId, subjectId) switch
-        {
-            (not null, not null) => $"{tenantId}:{subjectId}",
-            (not null, null) => tenantId,
-            (null, not null) => subjectId,
-            _ => context.Connection.RemoteIpAddress?.ToString() ?? "anonymous"
-        };
+        var clientKey = subjectId ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
         if (!manager.TryAcquireStreamSlot(clientKey))
         {

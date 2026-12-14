@@ -8,11 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 
 public sealed record WriteGrantQuery(
     ClaimsPrincipal User,
-    TenantId Tenant,
     TableMetadata Table,
     WriteOperation Operation,
     IReadOnlySet<string> WrittenColumns)
@@ -49,5 +47,5 @@ public interface IWriteGrantEvaluator
 
 public interface IRowPolicyDependencyIndex
 {
-    bool IsPolicyDependency(TenantId tenant, TableIdentifier table);
+    bool IsPolicyDependency(TableIdentifier table);
 }

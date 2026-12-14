@@ -17,7 +17,7 @@ public sealed class ConsentQueryParameterGlossaryTests
     public async Task RequestList_LegacyTableParameter_Returns400_NoEcho()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var reader = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
+        var reader = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.ConsentRead);
 
         var response = await harness.ListRequestsAsync(reader, ("table", "secret_orders"));
 
@@ -32,7 +32,7 @@ public sealed class ConsentQueryParameterGlossaryTests
     public async Task Proof_LegacyFilterParameter_Returns400_NoEcho(string name)
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var verifier = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.GrantsVerify);
+        var verifier = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.GrantsVerify);
 
         var response = await harness.EvaluateProofAsync(verifier, (name, "S-1-5-21-VICTIM"));
 
@@ -45,7 +45,7 @@ public sealed class ConsentQueryParameterGlossaryTests
     public async Task Proof_WithoutLegacyNames_IsAnswered()
     {
         await using var harness = ConsentApiTestHarness.Create();
-        var verifier = ConsentApiTestHarness.BuildAppPrincipal("tenant-a", harness.RegisteredClientId, ExternalApiPermissions.GrantsVerify);
+        var verifier = ConsentApiTestHarness.BuildAppPrincipal(harness.RegisteredClientId, ExternalApiPermissions.GrantsVerify);
 
         (await harness.EvaluateProofAsync(verifier)).StatusCode.ShouldBe(StatusCodes.Status200OK);
     }

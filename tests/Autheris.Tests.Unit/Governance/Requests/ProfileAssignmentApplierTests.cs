@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests;
 using Autheris.Application.ConsentRequests.ProfileAssignments;
@@ -14,6 +15,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Grants;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.ConsentRequests.ProfileAssignments;
 using Autheris.Tests.Unit.Security;
 using Shouldly;
@@ -24,7 +26,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class ProfileAssignmentApplierTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Guid ProfileId = Guid.NewGuid();
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
@@ -76,7 +77,6 @@ public sealed class ProfileAssignmentApplierTests
                 {
                     ProfileId = ProfileId.ToString("D"),
                     Name = "SalesAnalyst",
-                    TenantId = TenantA,
                     TargetTables = [OrdersTable.ToString()]
                 })
                 : NullFake.UseDefault);
@@ -97,7 +97,7 @@ public sealed class ProfileAssignmentApplierTests
             {
                 var c = (Consent)args![1]!;
                 inserted.Add(c);
-                return Task.FromResult(new GrantRecord(TenantA.Value, 1, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+                return Task.FromResult(new GrantRecord(1, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
                     ConsentGrantSource.AccessProfile, ProfileId, "User", "user:alice", OrdersTable.ToString(), "{}", c.ValidFrom, c.ValidTo, "user:alice", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
 
@@ -151,7 +151,7 @@ public sealed class ProfileAssignmentApplierTests
         fx.Consents.Count.ShouldBe(grantCount);
         fx.Consents.Single(c => c.Id == patternConsent.Id).ApprovingOwners.ShouldContain(ProfileAssignmentTests.OwnerC.Value);
         fx.Records.Count(r => r.ConsentId == patternConsent.Id && r.RecordType == GrantRecordType.Issued).ShouldBe(2);
-        (await new GrantChainVerifier(fx, fx.Signer).VerifyTenantChainAsync(ProfileAssignmentTests.Tenant.Value)).IsValid.ShouldBeTrue();
+        (await new GrantChainVerifier(fx, fx.Signer).VerifyChainAsync()).IsValid.ShouldBeTrue();
     }
 
     [Fact]
@@ -200,7 +200,6 @@ public sealed class ProfileAssignmentApplierTests
         var forged = new ConsentRequest
         {
             Id = Guid.NewGuid(),
-            TenantId = ProfileAssignmentTests.Tenant,
             RequesterSid = ProfileAssignmentTests.Requester,
             RequestedGranteeType = GranteeType.User,
             RequestedGranteeRef = ProfileAssignmentTests.Requester.Value,
@@ -228,10 +227,111 @@ public sealed class ProfileAssignmentApplierTests
         return await applier.ApplyAsync(tx, approved);
     }
 
+    [Theory]
+    [InlineData("inactive")]
+    [InlineData("hidden")]
+    public async Task ProfileAssignmentApplier_Rejects_Ineligible_Target_With_404(string scenario)
+    {
+        var meta = scenario == "inactive"
+            ? PhysicalTable("inactive_t", isActive: false)
+            : PhysicalTable("hidden_t", discoveryHidden: true);
+        var tables = new InMemoryTableMetadataRepository();
+        tables.Add(meta);
+
+        var applier = new ProfileAssignmentApplier(ProfileFor(meta), tables, NullFake.Create<IGrantWriter>());
+        using var rawTx = new DummyDbTransaction();
+        var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
+            m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? rawTx : NullFake.UseDefault);
+
+        var ex = await Should.ThrowAsync<ConsentDecisionException>(() =>
+            applier.ApplyAsync(tx, new ApprovedPermission(CreateRequest(), new Sid("user:dg"), ApproverCapacity.Governance, false, Now, Now, Now.AddDays(10))));
+
+        ex.ErrorCode.ShouldBe("NOT_FOUND");
+        ex.StatusCode.ShouldBe(404);
+    }
+
+    [Fact]
+    public async Task ProfileAssignmentApplier_Admits_Active_NonHidden_Physical_And_Virtual_Table()
+    {
+        var physical = PhysicalTable("orders");
+        var virtualTable = VirtualTable("own_model");
+        var tables = new InMemoryTableMetadataRepository();
+        tables.Add(physical);
+        tables.Add(virtualTable);
+
+        var inserted = 0;
+        var grantWriter = NullFake.Create<IGrantWriter>((m, args) =>
+        {
+            if (m.Name == nameof(IGrantWriter.InsertAndGrantAsync))
+            {
+                inserted++;
+                var c = (Consent)args![1]!;
+                return Task.FromResult(new GrantRecord(inserted, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+                    c.GrantSource, null, c.GranteeType.ToString(), c.GranteeSid!.Value.Value, c.TableIdentifier.ToString(), "{}", c.ValidFrom, c.ValidTo, "user:dg", "{}", Now, Now, GrantRecordChain.GenesisHash));
+            }
+
+            return NullFake.UseDefault;
+        });
+
+        var applier = new ProfileAssignmentApplier(ProfileFor(physical, virtualTable), tables, grantWriter);
+        using var rawTx = new DummyDbTransaction();
+        var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
+            m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? rawTx : NullFake.UseDefault);
+
+        var created = await applier.ApplyAsync(tx, new ApprovedPermission(CreateRequest(), new Sid("user:dg"), ApproverCapacity.Governance, false, Now, Now, Now.AddDays(10)));
+
+        created.Count.ShouldBe(2);
+    }
+
+    private static IAccessProfileRepository ProfileFor(params TableMetadata[] targets) =>
+        NullFake.Create<IAccessProfileRepository>((m, _) => m.Name == nameof(IAccessProfileRepository.GetProfileAsync)
+            ? Task.FromResult<AccessProfile?>(new AccessProfile
+            {
+                ProfileId = ProfileId.ToString("D"),
+                Name = "Restricted",
+                TargetTables = targets.Select(t => t.Identifier.ToString()).ToList()
+            })
+            : NullFake.UseDefault);
+
+    private static TableMetadata PhysicalTable(string name, bool isActive = true, bool discoveryHidden = false) => new()
+    {
+        Identifier = new TableIdentifier("sales", "dbo", name),
+        Table = new Table
+        {
+            Id = Guid.NewGuid(),
+            SourceName = "sales",
+            SchemaName = "dbo",
+            TableName = name,
+            IsActive = isActive,
+            DiscoveryHidden = discoveryHidden,
+            DataSourceType = DataSourceType.Sql
+        },
+        Columns = [new TableColumn { ColumnName = "id", DataType = "varchar" }]
+    };
+
+    private static TableMetadata VirtualTable(string name)
+    {
+        var id = SemanticVirtualTables.IdentifierFor(name);
+        return new TableMetadata
+        {
+            Identifier = id,
+            Table = new Table
+            {
+                Id = Guid.NewGuid(),
+                SourceName = id.Domain,
+                SchemaName = id.Schema,
+                TableName = name,
+                DocumentationSource = SemanticVirtualTables.SourceMarker,
+                IsActive = true,
+                DataSourceType = DataSourceType.Sql
+            },
+            Columns = [new TableColumn { ColumnName = "id", DataType = "varchar" }]
+        };
+    }
+
     private static ConsentRequest CreateRequest() => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = TenantA,
         RequesterSid = new Sid("user:alice"),
         RequestedGranteeType = GranteeType.User,
         RequestedGranteeRef = "user:alice",

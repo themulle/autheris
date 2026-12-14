@@ -11,7 +11,7 @@ using Autheris.Domain.Security;
 /// ADR-017 / K-K10: Canonical Normalizer for claims at the Gateway ingress edge.
 /// Unifies Active Directory Windows-SIDs, OIDC/OAuth2 identity claims, and mTLS client certificates
 /// into strongly-typed, canonical claims (ClaimTypes.PrimarySid, ClaimTypes.Role,
-/// ClaimTypes.NameIdentifier, tenant_id). Group claims are not produced here: the identity pipeline resolves them
+/// ClaimTypes.NameIdentifier). Group claims are not produced here: the identity pipeline resolves them
 /// and is the only caller of <see cref="Normalize"/>.
 /// </summary>
 public static class ClaimsNormalizer
@@ -102,8 +102,6 @@ public static class ClaimsNormalizer
             }
         }
 
-        // The tenant is not decided here (DT-A-3): the claims transformation stamps the resolved tenant exactly once per ingress.
-
         // 3. Ensure ClaimTypes.Role is populated from any provider role claims and canonical GatewayRoles
         var existingRoles = identity.FindAll(ClaimTypes.Role)
             .Select(c => c.Value)
@@ -118,39 +116,16 @@ public static class ClaimsNormalizer
                 existingRoles.Add(role);
             }
 
-            var colonIdx = role.IndexOf(':', StringComparison.Ordinal);
-            if (colonIdx > 0)
+            // A prefixed role value (formerly tenant-scoped, "x:Role") grants nothing and is never canonicalized.
+            if (role.Contains(':', StringComparison.Ordinal))
             {
-                // Tenant-scoped role: "tenant-1:Consumer"
-                var roleTenant = role[..colonIdx];
-                var roleName = role[(colonIdx + 1)..];
-
-                if (GatewayRoleExtensions.TryParseRole(roleName, out var parsedRole))
-                {
-                    // Security Guard: ClusterAdmin and GovernanceAdmin are strictly global platform roles
-                    if (parsedRole is not (GatewayRole.ClusterAdmin or GatewayRole.GovernanceAdmin))
-                    {
-                        var canonicalTenantRole = $"{roleTenant}:{parsedRole}";
-                        if (!existingRoles.Contains(canonicalTenantRole))
-                        {
-                            identity.AddClaim(new Claim(ClaimTypes.Role, canonicalTenantRole));
-                            existingRoles.Add(canonicalTenantRole);
-                        }
-                    }
-                }
+                continue;
             }
-            else
+
             {
                 // Global role
                 if (GatewayRoleExtensions.TryParseRole(role, out var canonicalRole))
                 {
-                    // RV-04: ClusterAdmin is the only cross-tenant role (ClusterAdminPolicy). It must be granted literally and
-                    // is never synthesized from tenant-admin aliases such as GatewayAdmin / PlatformAdmin.
-                    if (canonicalRole == GatewayRole.ClusterAdmin && !ClusterAdminPolicy.IsClusterAdminRole(role))
-                    {
-                        continue;
-                    }
-
                     var canonicalName = canonicalRole.ToString();
                     if (!existingRoles.Contains(canonicalName))
                     {

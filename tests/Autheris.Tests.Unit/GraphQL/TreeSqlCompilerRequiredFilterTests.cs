@@ -82,13 +82,16 @@ public sealed class TreeSqlCompilerRequiredFilterTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void GraphQLTree_WithTenantPolicy_PassesWithoutClientFilter()
+    public void GraphQLTree_WithRowPolicyOnRequiredColumn_PassesWithoutClientFilter()
     {
         var meta = LogsMeta(["tenant_id"]);
-        var decision = TableAccessDecision.Allowed(Logs, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+        var decision = TypedTreeRowPolicy.Allowed(
+            Logs,
+            new Dictionary<string, ColumnAccessLevel>(),
+            TypedTreeRowPolicy.Text("tenant_id", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "tenant-123"));
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Logs] = new(meta, decision, TenantColumn: "tenant_id", TenantValue: "tenant-456")
+            [Logs] = new(meta, decision)
         };
 
         var rootNode = new TreeQueryNode(Logs, ["id", "action"])
@@ -98,8 +101,8 @@ public sealed class TreeSqlCompilerRequiredFilterTests
         };
 
         var compiled = TreeSqlCompiler.Compile(rootNode, access, DatabaseDialect.PostgreSql);
-        compiled.ShouldNotBeNull();
-        compiled.Sql.ShouldNotBeEmpty();
+        compiled.Sql.ShouldContain("\"tenant_id\" = ");
+        compiled.Parameters.Values.ShouldContain("tenant-123");
     }
 
     [Fact]

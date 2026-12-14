@@ -18,10 +18,6 @@ public static class AuditEventTypes
     public const string RateLimitExceeded = "RATE_LIMIT_EXCEEDED";
     public const string TokenRevoked = "TOKEN_REVOKED";
     public const string TokenRevokedHit = "TOKEN_REVOKED_HIT";
-    public const string TenantCollisionDenied = "TENANT_COLLISION_DENIED";
-    public const string CrossTenantAccessDenied = "CROSS_TENANT_ACCESS_DENIED";
-    public const string TenantCollisionResolved = "TENANT_COLLISION_RESOLVED";
-    public const string TenancyDefaultTenantConfigured = "TENANCY_DEFAULT_TENANT_CONFIGURED";
 
     // Catalog & Metadata Reads (Tier B)
     public const string CatalogRead = "CATALOG_READ";
@@ -66,6 +62,8 @@ public static class AuditEventTypes
     public const string AuditConfigChanged = "AUDIT_CONFIG_CHANGED";
     public const string AuditPipelineFault = "AUDIT_PIPELINE_FAULT";
     public const string AuditRetentionPurge = "AUDIT_RETENTION_PURGE";
+    /// <summary>Genesis entry written once after the single-domain conversion; it anchors the audit and grant-record chain heads verified by the migration.</summary>
+    public const string AuditChainRebased = "AUDIT_CHAIN_REBASED";
 
     // Catalog definition changes (Tier A, issue #94 06): declared primary key / index replacement with before and after.
     public const string CatalogKeyDefinitionChanged = "CATALOG_KEY_DEFINITION_CHANGED";
@@ -93,7 +91,6 @@ public static class AuditEventTypes
     public const string ConsentGranted = "CONSENT_GRANTED";
     public const string ConsentDenied = "CONSENT_DENIED";
     public const string ConsentRevoked = "CONSENT_REVOKED";
-    public const string ConsentTenantIntegrityRefused = "CONSENT_TENANT_INTEGRITY_REFUSED";
     public const string ConsentWithdrawn = "CONSENT_WITHDRAWN";
     public const string ConsentApplied = "CONSENT_APPLIED";
     public const string ConsentDescriptionChanged = "CONSENT_DESCRIPTION_CHANGED";
@@ -165,7 +162,6 @@ public static class AuditEventTypes
     public const string DocDocumentDeleted = "DOC_DOCUMENT_DELETED";
     public const string DocLinksChanged = "DOC_LINKS_CHANGED";
     public const string DocVisibilityChanged = "DOC_VISIBILITY_CHANGED";
-    public const string DocTenantPurged = "DOC_TENANT_PURGED";
     public const string DocIndexSyncRequested = "DOC_INDEX_SYNC_REQUESTED";
     public const string DocLegacyImportCompleted = "DOC_LEGACY_IMPORT_COMPLETED";
 

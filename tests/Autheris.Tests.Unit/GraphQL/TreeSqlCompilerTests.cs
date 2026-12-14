@@ -50,8 +50,7 @@ public sealed class TreeSqlCompilerTests
 
     private static Dictionary<TableIdentifier, TreeTableAccess> Access(
         IRowPolicy? articlesRowFilter = null,
-        IRowPolicy? authorsRowFilter = null,
-        string? tenant = null)
+        IRowPolicy? authorsRowFilter = null)
     {
         var authorsDecision = TypedTreeRowPolicy.Allowed(Authors,
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["tenant_id"] = ColumnAccessLevel.Deny },
@@ -61,7 +60,7 @@ public sealed class TreeSqlCompilerTests
             articlesRowFilter);
         return new Dictionary<TableIdentifier, TreeTableAccess>
         {
-            [Authors] = new(AuthorsMeta(), authorsDecision, tenant == null ? null : "tenant_id", tenant),
+            [Authors] = new(AuthorsMeta(), authorsDecision),
             [Articles] = new(ArticlesMeta(), articlesDecision)
         };
     }

@@ -40,7 +40,7 @@ internal sealed class TestCompileEnv
             cols.Add(new CatalogColumn(parts[0], parts.Length > 1 ? parts[1] : "TEXT"));
         }
 
-        _tables.Add(new TableCatalogEntry(new TableIdentity(DefaultSchema, name), cols.ToImmutable(), tenantColumn, 1));
+        _tables.Add(new TableCatalogEntry(new TableIdentity(DefaultSchema, name), cols.ToImmutable(), 1));
         return this;
     }
 
@@ -58,7 +58,6 @@ internal sealed class TestCompileEnv
     }
 
     public CompileRequest Request(
-        string tenant = "t1",
         StatementPermissions statements = StatementPermissions.ReadOnly,
         SqlTokenSecurityOptions? guards = null,
         IReadOnlySet<string>? consentTables = null) => new()
@@ -73,17 +72,15 @@ internal sealed class TestCompileEnv
             RowFilters = _policies,
             Masks = _policies,
             Catalog = new InMemoryTableCatalog(_tables, DefaultSchema),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String),
             TablesWithConsentRowFilter = consentTables ?? new HashSet<string>()
         }
     };
 
     public CompiledSql Compile(
         string sql,
-        string tenant = "t1",
         StatementPermissions statements = StatementPermissions.ReadOnly,
         SqlTokenSecurityOptions? guards = null) =>
-        Engine.Compile(sql.AsMemory(), Request(tenant, statements, guards).WithTestWritePermit(sql), CancellationToken.None);
+        Engine.Compile(sql.AsMemory(), Request(statements, guards).WithTestWritePermit(sql), CancellationToken.None);
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
     {

@@ -34,20 +34,13 @@ public enum DatabricksDriftMode
 }
 
 /// <summary>
-/// Provisioning of approved grants as Unity Catalog privileges for one Databricks data source. Only consents of
-/// <see cref="Tenant"/> on tables inside <see cref="AllowedSchemas"/> are provisioned; the gateway enforcement is unchanged and
+/// Provisioning of approved grants as Unity Catalog privileges for one Databricks data source. Only consents on tables inside <see cref="AllowedSchemas"/> are provisioned; the gateway enforcement is unchanged and
 /// never depends on the provisioning state.
 /// </summary>
 public sealed class DatabricksProvisioningOptions
 {
     /// <summary>Off (revoke only), DryRun (plan and audit, no changes) or Enforce (apply and revoke).</summary>
     public DatabricksProvisioningMode Mode { get; init; } = DatabricksProvisioningMode.Off;
-
-    /// <summary>
-    /// The single tenant whose consents are provisioned on this data source; consents of other tenants are not. Changing it revokes
-    /// the former tenant's privileges in the next cycles.
-    /// </summary>
-    public string? Tenant { get; init; }
 
     /// <summary>
     /// The schemas (<c>catalog.schema</c>) whose tables may be provisioned. The catalog must be the data source catalog. The

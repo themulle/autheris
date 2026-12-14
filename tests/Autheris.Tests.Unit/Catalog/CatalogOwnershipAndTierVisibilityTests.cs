@@ -28,18 +28,16 @@ using Xunit;
 
 public sealed class CatalogOwnershipAndTierVisibilityTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
     private static readonly TableIdentifier Customers = new("crm", "public", "customers");
     private static readonly TableIdentifier AuditLogs = new("system", "public", "audit_logs");
 
-    private static ClaimsPrincipal CreateUser(string sid = "S-1-USER", string tenant = Tenant, string[]? roles = null)
+    private static ClaimsPrincipal CreateUser(string sid = "S-1-USER", string[]? roles = null)
     {
         var claims = new List<Claim>
         {
             new("sub", sid),
-            new("http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid", sid),
-            new("tenant_id", tenant)
+            new("http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid", sid)
         };
         if (roles != null)
         {
@@ -51,10 +49,9 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
     }
 
-    /// <summary>Issue #111: persisted tiers apply on shared tables in Multi mode; the fixture tables are shared.</summary>
     private static IOptions<GatewayOptions> TierOptions() => Microsoft.Extensions.Options.Options.Create(new GatewayOptions
     {
-        Catalog = new DataCatalogOptions { SharedTables = [Orders.ToString(), Customers.ToString(), AuditLogs.ToString()] }
+        Catalog = new DataCatalogOptions()
     });
 
     private static TableMetadata CreateTableMetadata(TableIdentifier id, string description, IReadOnlyList<string> tags)
@@ -89,7 +86,6 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
         var activeConsent = new Consent
         {
             TableIdentifier = Orders,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
@@ -97,7 +93,6 @@ public sealed class CatalogOwnershipAndTierVisibilityTests
 
         var pendingReq = new ConsentRequest
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = Customers,
             Status = "PENDING",
             RequesterSid = new Sid("S-1-USER")

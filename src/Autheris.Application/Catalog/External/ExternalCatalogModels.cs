@@ -37,27 +37,22 @@ public sealed record CatalogChangesFeedResult(
     bool CursorExpired = false);
 
 /// <summary>
-/// Persistence contract for tenant-partitioned catalog object version hashes and monotonic change feed rows.
+/// Persistence contract for catalog object version hashes and monotonic change feed rows.
 /// </summary>
 public interface ICatalogChangeStore
 {
     Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
-        TenantId tenantId,
         CancellationToken ct = default);
 
     Task<long> ApplyVersionChangesAsync(
-        TenantId tenantId,
         IReadOnlyList<CatalogVersionUpsert> upserts,
         DateTimeOffset changedAt,
         CancellationToken ct = default);
 
     Task<CatalogChangesFeedResult> ReadCatalogChangesAsync(
-        TenantId tenantId,
         long sinceSeq,
         int limit,
         CancellationToken ct = default);
-
-    Task<IReadOnlyList<TenantId>> ListKnownTenantIdsAsync(CancellationToken ct = default);
 }
 
 /// <summary>

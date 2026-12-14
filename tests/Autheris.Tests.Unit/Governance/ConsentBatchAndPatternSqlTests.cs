@@ -21,7 +21,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ConsentBatchAndPatternSqlTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-1098-USER-1");
     private static readonly Sid GroupSid = new("S-1-5-21-1098-GROUP-1");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
@@ -41,8 +40,7 @@ public sealed class ConsentBatchAndPatternSqlTests
         await repo.GetActiveConsentsForSubjectsBatchAsync(
             [UserSid, GroupSid],
             [DomainBOrders, DomainBInvoices],
-            FixedNow,
-            TenantA);
+            FixedNow);
 
         var batchQuery = recorded.First(c => c.Sql.Contains("FROM CONSENTS c JOIN TABLES t", StringComparison.Ordinal));
         batchQuery.Sql.ShouldContain("c.grant_kind = 'DATA'");
@@ -50,7 +48,7 @@ public sealed class ConsentBatchAndPatternSqlTests
         batchQuery.Sql.ShouldContain("LOWER(t.schema_name) IN (");
         batchQuery.Sql.ShouldContain("LOWER(t.source_name) IN (");
         batchQuery.Sql.ShouldContain("c.grantee_sid_norm IN (");
-        batchQuery.Params["@tenantId"].ShouldBe(TenantA.Value);
+        batchQuery.Sql.ShouldNotContain("tenant_id");
         batchQuery.Params.Values.ShouldContain("orders");
         batchQuery.Params.Values.ShouldContain("invoices");
         batchQuery.Params.Values.ShouldContain("dbo");
@@ -59,16 +57,16 @@ public sealed class ConsentBatchAndPatternSqlTests
         batchQuery.Params.Values.ShouldContain(GroupSid.Value.ToUpperInvariant());
 
         recorded.Clear();
-        await repo.GetActivePatternConsentsForSubjectsAsync([UserSid], TenantA, FixedNow);
+        await repo.GetActivePatternConsentsForSubjectsAsync([UserSid], FixedNow);
         var patternQuery = recorded.ShouldHaveSingleItem();
         patternQuery.Sql.ShouldContain("c.grant_kind = 'DATA'");
         patternQuery.Sql.ShouldContain("c.object_pattern IS NOT NULL");
-        patternQuery.Sql.ShouldContain("c.tenant_id = @tenantId");
+        patternQuery.Sql.ShouldNotContain("tenant_id");
         patternQuery.Sql.ShouldContain("c.grantee_sid_norm IN (@s0)");
         patternQuery.Params["@s0"].ShouldBe(UserSid.Value.ToUpperInvariant());
 
         recorded.Clear();
-        var emptyResult = await repo.GetPatternConsentsForSubjectsWithPendingDeniesAsync([], TenantA, FixedNow);
+        var emptyResult = await repo.GetPatternConsentsForSubjectsWithPendingDeniesAsync([], FixedNow);
         emptyResult.ShouldBeEmpty();
         recorded.ShouldBeEmpty();
     }

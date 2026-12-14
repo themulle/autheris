@@ -31,10 +31,10 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
 {
     private static readonly VirtualFilterActor DbtActor = new(new Sid("S-1-5-21-DBT-SYNC"), IsSync: true);
 
-    // The direct dbt governance import runs as the calling user in the caller's tenant (the tenant of DavidProfile / DavidFilter).
+    // The direct dbt governance import runs as the calling user.
     // Access profiles are declarative grants: only a Data Governance caller may activate one (decision D5).
     private static readonly DbtGovernanceImportCaller ImportCaller =
-        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false, IsDataGovernance: true), Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile().TenantId);
+        new(new VirtualFilterActor(new Sid("S-1-5-21-LWE-GOVADMIN"), IsSync: false, IsDataGovernance: true));
 
     private readonly PostgreSqlGovernanceRepository _repository = GovernanceTestDatabase.CreateRepository(
         Substitute.For<IEpochValidationService>(),
@@ -104,7 +104,6 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
     public async Task ApplySync_WithAnInvalidBinding_IsRejectedAndStoresNothing()
     {
         var request = new VirtualFilterSyncRequest(
-            Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile().TenantId,
             new ManagedBy("governance/access", "c1"),
             [Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter()],
             [ProfileWith(b => b with { MaxPushdownKeys = 51 })]);
@@ -130,7 +129,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
             virtualFilterAdmin: _service,
             logger: NullLogger<DbtMetadataIngestionService>.Instance);
         const string json = """
-            {"access_profiles":{"david":{"tenant":"tenant_lwe","scope":"lwetem_prod.*.*","uncovered":"deny",
+            {"access_profiles":{"david":{"scope":"lwetem_prod.*.*","uncovered":"deny",
               "grantee":{"type":"user","sid":"S-1-5-21-LWE-DAVID"},
               "bindings":[{"filter":"nicht_ausgelieferte_krane","target":"lwetem_prod.*.*.client_id"}]}}}
             """;
@@ -177,11 +176,10 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
         var result = await dbt.IngestGovernanceStreamAsync(stream, ImportCaller);
 
-        // No payload tenant: the caller's request tenant. Not the sync actor: the save of the import caller activates the profile.
+        // Not the sync actor: the save of the import caller activates the profile.
         result.Success.ShouldBeTrue();
         result.Warnings.ShouldBeEmpty();
         var profile = (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
-        profile.TenantId.ShouldBe(ImportCaller.Tenant);
         profile.Status.ShouldBe(FilterApprovalStatus.Active);
         profile.CreatedBy.ShouldBe(ImportCaller.Actor.Sid);
     }

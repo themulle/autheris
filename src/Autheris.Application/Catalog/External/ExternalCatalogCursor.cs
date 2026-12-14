@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 internal static class ExternalCatalogCursor
 {
     public const int MaxCursorLength = 512;
-    private const string CursorVersion = "v2";
+    private const string CursorVersion = "v3";
     private const string DevSentinelKeyRef = "DEV_INSECURE_TEST_KEY_ONLY";
     private const string DevSentinelSaltRef = "dev-only-hmac-salt-secure-fallback";
     private static readonly byte[] PurposeInfo = "Autheris:ExternalCatalogCursor:v2"u8.ToArray();
@@ -80,14 +80,13 @@ internal static class ExternalCatalogCursor
         string? normalizedKind,
         DiscoveryAccessState? accessFilter,
         string? searchText,
-        TenantId tenantId,
         ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(user);
 
         var scopeHash = ComputeCallerScopeHash(user);
-        var material = FormatBindingMaterial(query, normalizedKind, accessFilter, searchText, tenantId, scopeHash);
+        var material = FormatBindingMaterial(query, normalizedKind, accessFilter, searchText, scopeHash);
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(material));
         return Base64UrlEncode(digest.AsSpan(0, 16));
     }
@@ -97,7 +96,6 @@ internal static class ExternalCatalogCursor
         string? normalizedKind,
         DiscoveryAccessState? accessFilter,
         string? searchText,
-        TenantId tenantId,
         string callerScopeHash)
     {
         var sb = new StringBuilder("ecb2");
@@ -114,7 +112,6 @@ internal static class ExternalCatalogCursor
         AppendField(sb, Normalize(query.Mode));
         AppendField(sb, Normalize(query.Sort));
         AppendField(sb, Normalize(query.Language));
-        AppendField(sb, tenantId.Value);
         AppendField(sb, callerScopeHash);
         return sb.ToString();
     }

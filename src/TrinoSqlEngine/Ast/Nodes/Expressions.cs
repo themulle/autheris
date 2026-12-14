@@ -37,7 +37,7 @@ public sealed record NamedBindMarkerExpression : Expression
 }
 
 /// <summary>
-/// A value bound by the gateway (tenant, policy, mask argument). It never originates from request text; the value comes from
+/// A value bound by the gateway (policy, mask argument). It never originates from request text; the value comes from
 /// the <see cref="ParameterSource"/> at emission time, so the AST (and a cached template) stays value-free.
 /// <paramref name="IsLikePattern"/> marks an admin-authored LIKE pattern whose wildcards are intentional; any other policy
 /// value used as a LIKE pattern is escaped.<paramref name="ColumnType"/> is the catalog data type of the column the

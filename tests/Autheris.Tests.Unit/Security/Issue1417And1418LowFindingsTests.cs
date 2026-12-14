@@ -158,7 +158,7 @@ public sealed class Issue1417And1418LowFindingsTests
             deputyRelations: relations);
 
         var govCaller = ContextFor("user:gov", role: "GovernanceAdmin");
-        var page = await inbox.GetContainerGrantsAsync(govCaller, TenantA, new ContainerRef(ContainerKind.Domain, DomainId), null, 20, false);
+        var page = await inbox.GetContainerGrantsAsync(govCaller, new ContainerRef(ContainerKind.Domain, DomainId), null, 20, false);
 
         page.ShouldNotBeNull();
         page!.Deputies!.Count.ShouldBe(5);
@@ -175,7 +175,7 @@ public sealed class Issue1417And1418LowFindingsTests
             timeProvider: new FakeTimeProvider(Now));
 
         var ownerBob = ContextFor(Bob, groups: [OwnerGroupSid]);
-        var listed = await deputyService.ListAsync(ownerBob, TenantA, holdsSyncRight: false, new DeputyRelationQuery(Container: new ContainerRef(ContainerKind.Domain, DomainId)));
+        var listed = await deputyService.ListAsync(ownerBob, holdsSyncRight: false, new DeputyRelationQuery(Container: new ContainerRef(ContainerKind.Domain, DomainId)));
 
         listed.Outcome.ShouldBe(DeputyRelationOutcome.Ok);
         listed.Relations!.Count.ShouldBe(5);
@@ -247,7 +247,7 @@ public sealed class Issue1417And1418LowFindingsTests
             tableRepo,
             logger: logger);
 
-        var caller = new ProductCaller(ProductHarness.SyncIdentity, ProductHarness.Tenant, false, true, false);
+        var caller = new ProductCaller(ProductHarness.SyncIdentity, false, true, false);
         var req = new ProductSyncRequest(
             caller,
             "abcdef1",
@@ -259,8 +259,8 @@ public sealed class Issue1417And1418LowFindingsTests
         await Should.ThrowAsync<InvalidOperationException>(() => sync.ApplyAsync(req));
 
         // Product rollback compensations still ran for both items even though procedure DeleteAsync threw during compensation.
-        (await store.GetProductAsync(ProductHarness.Tenant, "sales", "proc_one")).ShouldBeNull();
-        (await store.GetProductAsync(ProductHarness.Tenant, "sales", "proc_two")).ShouldBeNull();
+        (await store.GetProductAsync("sales", "proc_one")).ShouldBeNull();
+        (await store.GetProductAsync("sales", "proc_two")).ShouldBeNull();
 
         logger.Messages.ShouldContain(m => m.Contains("InvalidOperationException", StringComparison.Ordinal));
         var rejected = audit.Entries.Last(e => e.EventType == AuditEventTypes.ProductSyncRejected);
@@ -271,7 +271,7 @@ public sealed class Issue1417And1418LowFindingsTests
     private static IIdentityRealmRegistry Realms() =>
         NullFake.Create<IIdentityRealmRegistry>((m, args) => m.Name switch
         {
-            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)[new IdentityRealm(Realm, IdentityRealmKind.Customer, TenantBindingSpecification.Fixed(TenantA))],
+            nameof(IIdentityRealmRegistry.GetAllRealms) => (IReadOnlyList<IdentityRealm>)[],
             nameof(IIdentityRealmRegistry.TryGetRealm) => string.Equals((string?)args![0], Realm, StringComparison.OrdinalIgnoreCase),
             _ => NullFake.UseDefault
         });
@@ -280,17 +280,17 @@ public sealed class Issue1417And1418LowFindingsTests
     {
         public int MembershipChecks { get; private set; }
 
-        public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, TenantId tenant, CancellationToken ct = default) =>
-            inner.GetActiveRelationsAsync(caller, tenant, ct);
+        public ValueTask<IReadOnlyList<DeputyRelation>> GetActiveRelationsAsync(SecurityPrincipalContext? caller, CancellationToken ct = default) =>
+            inner.GetActiveRelationsAsync(caller, ct);
 
-        public ValueTask<bool> IsPrincipalOwnerMemberAsync(TenantId tenant, DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
+        public ValueTask<bool> IsPrincipalOwnerMemberAsync(DeputyRelation relation, Sid ownerGroupSid, CancellationToken ct = default)
         {
             MembershipChecks++;
-            return inner.IsPrincipalOwnerMemberAsync(tenant, relation, ownerGroupSid, ct);
+            return inner.IsPrincipalOwnerMemberAsync(relation, ownerGroupSid, ct);
         }
 
-        public ValueTask<bool> IsPrincipalSubjectAsync(TenantId tenant, DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
-            inner.IsPrincipalSubjectAsync(tenant, relation, subjectRef, ct);
+        public ValueTask<bool> IsPrincipalSubjectAsync(DeputyRelation relation, string? subjectRef, CancellationToken ct = default) =>
+            inner.IsPrincipalSubjectAsync(relation, subjectRef, ct);
     }
 
     private sealed class AllowOwnerOwnership(Sid owner) : IContainerOwnership
@@ -304,7 +304,7 @@ public sealed class Issue1417And1418LowFindingsTests
 
     private sealed class FailSecondUpsertAndDeleteProcRepo(string failUpsertName) : IProcedureDefinitionRepository
     {
-        public Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default) =>
+        public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>
             Task.FromResult<SyncedProcedureDefinition?>(null);
 
         public Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default) =>
@@ -315,10 +315,10 @@ public sealed class Issue1417And1418LowFindingsTests
                 ? throw new InvalidOperationException("simulated upsert failure")
                 : Task.CompletedTask;
 
-        public Task DeactivateByProductAsync(TenantId tenantId, string productSchema, string productName, string commitSha, DateTimeOffset updatedAt, CancellationToken ct = default) =>
+        public Task DeactivateByProductAsync(string productSchema, string productName, string commitSha, DateTimeOffset updatedAt, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default) =>
+        public Task DeleteAsync(string name, CancellationToken ct = default) =>
             throw new InvalidOperationException("simulated delete compensation failure");
     }
 

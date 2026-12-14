@@ -20,7 +20,6 @@ public sealed partial class ProductAddressEndpointTests
 {
     private const string ProductAddress = "sales.orders_view";
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-    private static readonly TenantId OtherTenant = new("tenant-b");
 
     private static async Task<ProductHarness> SeedAsync()
     {
@@ -30,21 +29,19 @@ public sealed partial class ProductAddressEndpointTests
         return harness;
     }
 
-    private static DefaultHttpContext Ctx(TenantId tenant, string? body = null, AuditContext? audit = null)
+    private static DefaultHttpContext Ctx(string? body = null, AuditContext? audit = null)
     {
         var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, ProductHarness.Alice.Value), new("tenant_id", tenant.Value!), new(ClaimTypes.Role, "DataProductAdmin") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, ProductHarness.Alice.Value), new(ClaimTypes.Role, "DataProductAdmin") };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var context = new DefaultHttpContext { User = principal, RequestServices = services, TraceIdentifier = "trace" };
-        var security = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: tenant) with
+        var security = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string> { "DataProductAdmin" },
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string> { "DataProductAdmin" },
             GroupResolutionStatus = GroupResolutionStatus.Complete,
         };
         context.Items[SecurityPrincipalContext.ItemKey] = security;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         if (audit is not null)
         {
             context.Features.Set(audit);
@@ -72,9 +69,9 @@ public sealed partial class ProductAddressEndpointTests
     [GeneratedRegex("\"(traceId|correlationId)\"\\s*:\\s*\"[^\"]*\"")]
     private static partial Regex Correlation();
 
-    private static async Task<(int Status, string Body)> GetAsync(ProductHarness h, string productId, TenantId? tenant = null)
+    private static async Task<(int Status, string Body)> GetAsync(ProductHarness h, string productId)
     {
-        var ctx = Ctx(tenant ?? ProductHarness.Tenant);
+        var ctx = Ctx();
         return await Render(ctx, await ProductEndpoints.GetAsync(productId, ctx, h.Service));
     }
 
@@ -115,7 +112,7 @@ public sealed partial class ProductAddressEndpointTests
     {
         var h = await SeedAsync();
         var before = h.Store.GetProductCalls;
-        var ctx = Ctx(ProductHarness.Tenant, """{"kind":"View","definition":"SELECT id FROM crm.public.orders"}""");
+        var ctx = Ctx("""{"kind":"View","definition":"SELECT id FROM crm.public.orders"}""");
 
         var (status, _) = await Render(ctx, await ProductEndpoints.PutAsync("sales", ctx, h.Service));
 
@@ -136,28 +133,15 @@ public sealed partial class ProductAddressEndpointTests
     }
 
     [Fact]
-    public async Task Get_ForeignTenantProduct_Returns404SameAsUnknown()
+    public async Task Get_UnknownAndBadGrammar_BodiesAreByteIdentical()
     {
         var h = await SeedAsync();
 
-        var foreign = await GetAsync(h, ProductAddress, OtherTenant);
-        var unknown = await GetAsync(h, "sales.no_such_product");
-
-        foreign.Status.ShouldBe(StatusCodes.Status404NotFound);
-        unknown.ShouldBe(foreign);
-    }
-
-    [Fact]
-    public async Task Get_UnknownAndForeignTenant_BodiesAreByteIdentical()
-    {
-        var h = await SeedAsync();
-
-        var foreign = await GetAsync(h, ProductAddress, OtherTenant);
         var unknown = await GetAsync(h, "sales.no_such_product");
         var badGrammar = await GetAsync(h, "sales.Bad-Name");
 
-        Encoding.UTF8.GetBytes(unknown.Body).ShouldBe(Encoding.UTF8.GetBytes(foreign.Body));
-        Encoding.UTF8.GetBytes(badGrammar.Body).ShouldBe(Encoding.UTF8.GetBytes(foreign.Body));
+        unknown.Status.ShouldBe(StatusCodes.Status404NotFound);
+        Encoding.UTF8.GetBytes(badGrammar.Body).ShouldBe(Encoding.UTF8.GetBytes(unknown.Body));
         badGrammar.Status.ShouldBe(StatusCodes.Status404NotFound);
     }
 
@@ -167,11 +151,11 @@ public sealed partial class ProductAddressEndpointTests
         var h = await SeedAsync();
 
         var ok = new AuditContext();
-        var okCtx = Ctx(ProductHarness.Tenant, audit: ok);
+        var okCtx = Ctx(audit: ok);
         await ProductEndpoints.GetAsync(ProductAddress, okCtx, h.Service);
 
         var bad = new AuditContext();
-        var badCtx = Ctx(ProductHarness.Tenant, audit: bad);
+        var badCtx = Ctx(audit: bad);
         await ProductEndpoints.GetAsync("sales.or%ders", badCtx, h.Service);
 
         ok.Target.ShouldBe(ProductAddress);
@@ -182,7 +166,7 @@ public sealed partial class ProductAddressEndpointTests
     public async Task Classify_UsesProductIdAndColumnSegment()
     {
         var h = await SeedAsync();
-        var ctx = Ctx(ProductHarness.Tenant, """{"class":"PiiMasked"}""");
+        var ctx = Ctx("""{"class":"PiiMasked"}""");
 
         var (status, body) = await Render(ctx, await ProductEndpoints.ClassifyAsync(ProductAddress, "total", ctx, h.Service));
 
@@ -197,7 +181,7 @@ public sealed partial class ProductAddressEndpointTests
         var h = await SeedAsync();
 
         var detail = await GetAsync(h, ProductAddress);
-        var listCtx = Ctx(ProductHarness.Tenant);
+        var listCtx = Ctx();
         var list = await Render(listCtx, await ProductEndpoints.ListAsync(listCtx, h.Service));
 
         using var detailJson = JsonDocument.Parse(detail.Body);

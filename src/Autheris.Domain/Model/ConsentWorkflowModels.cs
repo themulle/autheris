@@ -51,7 +51,8 @@ public enum ConsentGrantSource
 public enum WorkflowRouteScopeKind
 {
     Unknown = -1,
-    Tenant = 0,
+    /// <summary>The whole governance domain (stored as <c>GLOBAL</c>).</summary>
+    Global = 0,
     Domain = 1
 }
 
@@ -284,7 +285,7 @@ public static class ConsentWorkflowSqlMapping
 
     public static string ToSqlString(this WorkflowRouteScopeKind scopeKind) => scopeKind switch
     {
-        WorkflowRouteScopeKind.Tenant => "TENANT",
+        WorkflowRouteScopeKind.Global => "GLOBAL",
         WorkflowRouteScopeKind.Domain => "DOMAIN",
         _ => throw new ArgumentOutOfRangeException(nameof(scopeKind), scopeKind, "Unsupported workflow route scope kind.")
     };
@@ -293,8 +294,8 @@ public static class ConsentWorkflowSqlMapping
     {
         switch (value)
         {
-            case "TENANT":
-                scopeKind = WorkflowRouteScopeKind.Tenant;
+            case "GLOBAL":
+                scopeKind = WorkflowRouteScopeKind.Global;
                 return true;
             case "DOMAIN":
                 scopeKind = WorkflowRouteScopeKind.Domain;
@@ -307,7 +308,6 @@ public static class ConsentWorkflowSqlMapping
 }
 
 public sealed record ConsentWorkflowRoute(
-    string TenantId,
     WorkflowRouteScopeKind ScopeKind,
     string ScopeRef,
     ConsentWorkflowMode Mode,
@@ -324,7 +324,7 @@ public sealed record ConsentWorkflowRoute(
 
 /// <summary>
 /// Role of an external workflow system (issue #1161). <see cref="Workflow"/> systems can be route targets and decide routed requests;
-/// <see cref="Observer"/> systems receive every consent event of their tenant and read requests, but never decide or act.
+/// <see cref="Observer"/> systems receive every consent event and read requests, but never decide or act.
 /// <see cref="Unknown"/> is what an unrecognised stored value parses to; such a system receives nothing and reads nothing (fail closed).
 /// </summary>
 public enum ExternalWorkflowSystemRole
@@ -388,7 +388,6 @@ public static class ExternalWorkflowSystemRoleMapping
 
 public sealed record ExternalWorkflowSystem(
     Guid Id,
-    string TenantId,
     string Name,
     string ClientId,
     string WebhookUrl,

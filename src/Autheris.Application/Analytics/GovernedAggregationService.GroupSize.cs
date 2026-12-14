@@ -196,7 +196,6 @@ public sealed partial class GovernedAggregationService
     }
 
     private async Task<EffectiveMinGroupSize> ResolveEffectiveMinGroupSizeAsync(
-        TenantId tenantId,
         AggregationQuery query,
         TableMetadata metadata,
         CancellationToken ct)
@@ -204,7 +203,7 @@ public sealed partial class GovernedAggregationService
         EffectiveProtection? protection = null;
         if (_protectionProvider is not null)
         {
-            protection = await LoadProtectionFailClosedAsync(_protectionProvider, tenantId, metadata.Identifier, ct).ConfigureAwait(false);
+            protection = await LoadProtectionFailClosedAsync(_protectionProvider, metadata.Identifier, ct).ConfigureAwait(false);
         }
 
         return ResolveEffectiveMinGroupSize(query, metadata, protection);
@@ -221,13 +220,12 @@ public sealed partial class GovernedAggregationService
 
     internal static async Task<EffectiveProtection> LoadProtectionFailClosedAsync(
         IProtectionSnapshotProvider provider,
-        TenantId tenantId,
         TableIdentifier table,
         CancellationToken ct)
     {
         try
         {
-            return await provider.GetAsync(tenantId, table, ct).ConfigureAwait(false);
+            return await provider.GetAsync(table, ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

@@ -88,17 +88,14 @@ public sealed class LineageModuleTests
     {
         var graphStore = Substitute.For<ILineageGraphStore>();
         graphStore.GetAllNodes().Returns([
-            new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [], TenantId: "tenant-a")
+            new LineageNode("finance.dbo.invoices", "dbo.invoices", LineageNodeType.Table, [])
         ]);
 
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(graphStore);
         services.AddSingleton<IHostEnvironment>(new StubHostEnvironment(Environments.Production));
-        services.AddSingleton(Options.Create(new GatewayOptions
-        {
-            Tenancy = new TenancyOptions { DefaultTenantId = "tenant-a" }
-        }));
+        services.AddSingleton(Options.Create(new GatewayOptions()));
 
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -111,7 +108,7 @@ public sealed class LineageModuleTests
         await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var resolvedClient = scope.ServiceProvider.GetRequiredService<IOpenLineageClient>();
-        (await resolvedClient.PushLineageGraphAsync(new TenantId("tenant-a"))).ShouldBeFalse();
+        (await resolvedClient.PushLineageGraphAsync()).ShouldBeFalse();
 
         // Defense-in-depth check directly through SsrfProtectionHandler even when an endpoint passes startup URI parsing:
         var probeHandler = new RecordingHttpHandler();
@@ -162,7 +159,7 @@ public sealed class LineageModuleTests
         syncEndpoint.Metadata.GetMetadata<IngressTransportMetadata>().ShouldNotBeNull();
 
         var lineageClient = Substitute.For<IOpenLineageClient>();
-        lineageClient.PushLineageGraphAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>()).Returns(true);
+        lineageClient.PushLineageGraphAsync(Arg.Any<CancellationToken>()).Returns(true);
         var auditRepo = Substitute.For<IAuditLogRepository>();
 
         using var host = await new HostBuilder()
@@ -175,7 +172,7 @@ public sealed class LineageModuleTests
                     services.AddAuthentication(HeaderTestAuthHandler.SchemeName)
                         .AddScheme<AuthenticationSchemeOptions, HeaderTestAuthHandler>(HeaderTestAuthHandler.SchemeName, _ => { });
                     services.AddAuthorization(o =>
-                        o.AddPolicy(LineageEndpoints.GovernanceAdminPolicy, p => p.RequireRole("GovernanceAdmin", "ClusterAdmin")));
+                        o.AddPolicy(LineageEndpoints.GovernanceAdminPolicy, p => p.RequireRole("GovernanceAdmin", "GatewayAdmin")));
                     services.AddSingleton(lineageClient);
                     services.AddRequestContext();
                     services.AddAuditWriterOver(auditRepo);
@@ -202,7 +199,7 @@ public sealed class LineageModuleTests
         var ownerResponse = await client.SendAsync(ownerReq);
         ownerResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        await lineageClient.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default, default);
+        await lineageClient.DidNotReceiveWithAnyArgs().PushLineageGraphAsync(default);
 
         // 3. GovernanceAdmin allowed (200) and audited (never records query secrets)
         const string querySecret = "query-api-key-secret-xyz";
@@ -212,7 +209,6 @@ public sealed class LineageModuleTests
         adminResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         await lineageClient.Received(1).PushLineageGraphAsync(
-            Arg.Is<TenantId>(t => t.Value == "tenant-alpha"),
             Arg.Any<CancellationToken>());
         await auditRepo.Received(1).RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
         var auditEntry = auditRepo.ReceivedCalls()
@@ -281,7 +277,6 @@ public sealed class LineageModuleTests
                 OpenLineageApiKey = "kv://openlineage-api-key"
             }),
             logger,
-            Options.Create(new GatewayOptions()),
             new StubHostEnvironment(Environments.Production),
             secretProvider: new StubKeyVaultSecretProvider(secretKey));
 
@@ -290,7 +285,7 @@ public sealed class LineageModuleTests
             DateTimeOffset.UtcNow,
             "https://github.com/themulle/gql/autheris",
             "https://openlineage.io/spec/1-0-2/OpenLineage.json",
-            new { @namespace = "tenant-a", name = "sync" },
+            new { @namespace = "default", name = "sync" },
             [],
             []));
 
@@ -468,8 +463,7 @@ public sealed class LineageModuleTests
 
             var identity = new ClaimsIdentity([
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LINEAGE-TEST"),
-                new Claim(ClaimTypes.Role, roleHeader.ToString()),
-                new Claim("tenant_id", "tenant-alpha")
+                new Claim(ClaimTypes.Role, roleHeader.ToString())
             ], SchemeName);
 
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));

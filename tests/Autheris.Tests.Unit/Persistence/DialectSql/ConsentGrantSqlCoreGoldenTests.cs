@@ -8,14 +8,13 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Persistence.DialectSql;
 
-/// <summary>ARCH-MNT-22 WP3 L2 runtime golden: the shared consent grant core issues the pre-refactor SQL with the pre-refactor binding, tenant predicates included.</summary>
+/// <summary>ARCH-MNT-22 WP3 L2 runtime golden: the shared consent grant core issues the pre-refactor SQL with the pre-refactor binding.</summary>
 public sealed class ConsentGrantSqlCoreGoldenTests
 {
     private const string Area = "ConsentGrants";
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 8, 30, 0, TimeSpan.Zero);
     private static readonly TableIdentifier Table = new("Sales", "Crm", "Orders");
     private static readonly Sid Actor = new("S-1-5-21-ADMIN");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
@@ -41,7 +40,7 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         await ConsentGrantSqlCore.ReadRevokeTargetAsync(conn, tx, RevokeTargetSql(dialect), consentId, Actor, CancellationToken.None);
         await ConsentGrantSqlCore.MarkRevokedAsync(conn, tx, consentId, Actor, "because", clock, CancellationToken.None);
         conn.ScalarResult = Now.AddDays(1).ToUniversalTime();
-        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, Tenant, "desc"), clock, CancellationToken.None);
+        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, "desc"), clock, CancellationToken.None);
 
         updated.ShouldBeTrue();
         conn.Commands.Count.ShouldBe(4);
@@ -58,11 +57,11 @@ public sealed class ConsentGrantSqlCoreGoldenTests
 
         conn.Commands[2].CommandText.ShouldBe(golden.Fragment("UpdateConsentDescriptionInTransactionAsync", "SELECT valid_to"));
         conn.Commands[2].TransactionSet.ShouldBeTrue();
-        kit.ShouldBindExactly(conn.Commands[2], ("@id", consentId.ToString()), ("@t", "tenant-a"));
+        kit.ShouldBindExactly(conn.Commands[2], ("@id", consentId.ToString()));
 
         conn.Commands[3].CommandText.ShouldBe(golden.Fragment("UpdateConsentDescriptionInTransactionAsync", "UPDATE CONSENTS SET description"));
         conn.Commands[3].TransactionSet.ShouldBeTrue();
-        kit.ShouldBindExactly(conn.Commands[3], ("@d", "desc"), ("@id", consentId.ToString()), ("@t", "tenant-a"));
+        kit.ShouldBindExactly(conn.Commands[3], ("@d", "desc"), ("@id", consentId.ToString()));
         conn.TransactionSetCount.ShouldBe(4);
     }
 
@@ -81,21 +80,20 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         var rows = new DataTable();
         foreach (var (name, type) in new (string, Type)[]
                  {
-                     ("source_name", typeof(string)), ("schema_name", typeof(string)), ("table_name", typeof(string)), ("tenant_id", typeof(string)),
+                     ("source_name", typeof(string)), ("schema_name", typeof(string)), ("table_name", typeof(string)),
                      ("grantee_type", typeof(string)), ("grantee_sid", typeof(string)), ("is_revoked", typeof(int))
                  })
         {
             rows.Columns.Add(name, type);
         }
 
-        rows.Rows.Add("Sales", "Crm", "Orders", "not-a-valid-tenant!", granteeType, granteeSid, isRevoked);
+        rows.Rows.Add("Sales", "Crm", "Orders", granteeType, granteeSid, isRevoked);
         conn.EnqueueReader(rows);
 
         var target = await ConsentGrantSqlCore.ReadRevokeTargetAsync(conn, tx, PostgreSqlGovernanceRepository.ConsentGrantSql.RevokeTarget, Guid.NewGuid(), new Sid(actorSid), CancellationToken.None);
 
         target.ShouldNotBeNull();
         target.Value.Table.ShouldBe(Table);
-        target.Value.TenantRaw.ShouldBe("not-a-valid-tenant!"); // unparsed: parsing (divergence D2) stays in the dialect repository
         target.Value.IsGranteeSelf.ShouldBe(expectSelf);
         target.Value.AlreadyRevoked.ShouldBe(expectAlreadyRevoked);
     }
@@ -118,23 +116,23 @@ public sealed class ConsentGrantSqlCoreGoldenTests
         await using var tx = await conn.BeginTransactionAsync();
         conn.ScalarResult = Now.AddSeconds(-1).ToUniversalTime();
 
-        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), Tenant, "x"), new FakeTimeProvider(Now), CancellationToken.None);
+        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), "x"), new FakeTimeProvider(Now), CancellationToken.None);
 
         updated.ShouldBeFalse();
-        conn.Commands.Count.ShouldBe(1); // only the tenant-scoped select ran; no update was issued
+        conn.Commands.Count.ShouldBe(1); // only the select ran; no update was issued
     }
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task UpdateDescription_UnknownOrForeignTenantOrRevokedConsent_ChangesNothing()
+    public async Task UpdateDescription_UnknownOrRevokedConsent_ChangesNothing()
     {
         using var conn = DialectKit.PostgreSql.NewConnection();
         await using var tx = await conn.BeginTransactionAsync();
-        conn.ScalarResult = null; // the select carries tenant_id = @t AND is_revoked = 0, so a foreign or revoked row yields no valid_to
+        conn.ScalarResult = null; // the select carries is_revoked = 0, so an unknown or revoked row yields no valid_to
 
-        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), Tenant, "x"), new FakeTimeProvider(Now), CancellationToken.None);
+        var updated = await ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, new ConsentDescriptionUpdate(Guid.NewGuid(), "x"), new FakeTimeProvider(Now), CancellationToken.None);
 
         updated.ShouldBeFalse();
-        conn.Commands.Single().CommandText.ShouldContain("tenant_id = @t AND is_revoked = 0");
+        conn.Commands.Single().CommandText.ShouldContain("WHERE id = @id AND is_revoked = 0");
     }
 }

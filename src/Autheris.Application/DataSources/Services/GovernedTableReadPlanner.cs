@@ -28,8 +28,8 @@ public sealed class UnorderedPagingException : ArgumentException
 /// the shared table-read planner extracted from<c>GovernedDataQueryService</c> (column authorization,
 /// oracle-inference guard on filter and order columns, SQL formulation). Stateless and thread-safe.
 /// <para>
-/// No policy text is spliced here: the decision authorizes the request and drives column access; the row policy and the
-/// tenant restriction are applied exactly once, by the compiler on the governed path. Identifiers are emitted as quoted
+/// No policy text is spliced here: the decision authorizes the request and drives column access; the row policy is
+/// applied exactly once, by the compiler on the governed path. Identifiers are emitted as quoted
 /// catalog spellings and every value travels as a client parameter (or, for the REST text translator, as a literal that the
 /// compiler binds).
 /// </para>
@@ -609,7 +609,7 @@ public sealed partial class GovernedTableReadPlanner : IGovernedTableReadPlanner
 
         // MISC-04: whole-identifier rule shared with every other read path (no substring matching on the row filter text).
         bool IsSatisfied(string reqCol) =>
-            RequiredFilterColumnRule.IsColumnSatisfied(reqCol, metadata, decision, filter?.ConstrainedColumns, tenantColumnCounts: !isAggregate);
+            RequiredFilterColumnRule.IsColumnSatisfied(reqCol, metadata, decision, filter?.ConstrainedColumns);
 
         if (metadata.RequiredFilterColumnGroups.Length > 0)
         {

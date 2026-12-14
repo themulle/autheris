@@ -104,7 +104,6 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
                 actorSid: null,
                 since: since,
                 limit: _maxGdprAuditEvents + 1,
-                tenantId: callerContext.TenantId,
                 ct: ct).ConfigureAwait(false);
             if (auditLogs.Count > _maxGdprAuditEvents)
             {

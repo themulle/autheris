@@ -33,8 +33,6 @@ public sealed record DmlWritePermit(
 /// </summary>
 public sealed record DmlGuardOptions(
     bool EnforceWithCheckOption,
-    bool RequireTenantColumnInInsert,
-    bool DisallowTenantColumnModificationInUpdate,
     bool RejectUnfilteredDml,
     bool RejectMaskedColumnsInDml,
     bool RejectMaskedColumnsInPredicates,
@@ -42,7 +40,7 @@ public sealed record DmlGuardOptions(
     bool RejectWholeRowReferencesInDml,
     bool RejectPolicyColumnAssignment = true)
 {
-    public static DmlGuardOptions Strict { get; } = new(true, true, true, true, true, true, true, true, true);
+    public static DmlGuardOptions Strict { get; } = new(true, true, true, true, true, true, true);
 }
 
 /// <summary>Typed governance input of a compile (replaces string providers and the mutable options bag).</summary>
@@ -51,7 +49,6 @@ public sealed record GovernancePolicy
     public required IPolicyPredicateProvider RowFilters { get; init; }
     public required IColumnMaskProvider Masks { get; init; }
     public required ITableCatalog Catalog { get; init; }
-    public required TenantBinding Tenant { get; init; }
     public IPerCellColumnProvider PerCellColumns { get; init; } = EmptyPerCellColumnProvider.Instance;
     public DmlGuardOptions Dml { get; init; } = DmlGuardOptions.Strict;
     public DmlWritePermit? Write { get; init; }

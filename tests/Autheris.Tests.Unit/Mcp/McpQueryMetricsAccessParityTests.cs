@@ -38,13 +38,12 @@ using Xunit;
 /// </summary>
 public sealed class McpQueryMetricsAccessParityTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string CallerSid = "S-1-5-21-ANALYST-1";
     private const string OwnerGroupSid = "S-1-5-21-1004336348-1177238915-682003330-1512";
     private static readonly DateTimeOffset ValidFrom = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset ValidTo = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier BaseMart = new("analytics", "public", "sales_mart");
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "sales_mart");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(SemanticVirtualTables.Domain, "sales_mart");
 
     private sealed class NoDemo : IDemoDataSwitch
     {
@@ -127,7 +126,6 @@ public sealed class McpQueryMetricsAccessParityTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = target,
-            TenantId = TenantA,
             Effect = effect,
             GranteeType = granteeType,
             GranteeSid = new Sid(sid),
@@ -178,7 +176,7 @@ public sealed class McpQueryMetricsAccessParityTests
 
     private sealed class StaticProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(protection);
     }
 
@@ -191,7 +189,7 @@ public sealed class McpQueryMetricsAccessParityTests
         });
 
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(Manifest(), TenantA);
+        await catalog.RegisterManifestAsync(Manifest());
 
         var metaRepo = new InMemoryTableMetadataRepository(MartTable());
         var consentRepo = new InMemoryConsentRepository([.. consents]);
@@ -246,7 +244,7 @@ public sealed class McpQueryMetricsAccessParityTests
             semanticMetricAccess: metricService);
 
         var session = new McpSessionContext(
-            "s1", "agent", TenantA.Value!, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: CallerSid, Roles: ["Analyst"], GroupSids: groupSids);
 
         return new Harness { MetricService = metricService, Guardrail = guardrail, Session = session };

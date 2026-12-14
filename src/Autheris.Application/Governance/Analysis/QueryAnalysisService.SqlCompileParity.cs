@@ -11,7 +11,6 @@ using Autheris.Application.Sql.Errors;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using TrinoSqlEngine.Ast.Emit;
 
 public sealed partial class QueryAnalysisService
@@ -136,7 +135,7 @@ public sealed partial class QueryAnalysisService
         {
             var scheme = targetPrincipal.Identity?.AuthenticationType ?? SimulatedTargetAuthenticationType;
             var resolution = await _groupSidResolver
-                .ResolveAsync(targetPrincipal, realm, targetPrincipal.GetTenantId(), scheme, ct)
+                .ResolveAsync(targetPrincipal, realm, scheme, ct)
                 .ConfigureAwait(false);
             status = resolution.Status;
             expiresAt = resolution.ExpiresAt;
@@ -308,20 +307,4 @@ public sealed partial class QueryAnalysisService
         GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.SyntaxError),
         QueryName: queryName,
         BlocksExecution: true);
-
-    /// <summary>
-    /// A simulated target is evaluated inside the caller's tenant only: a target of another (or an unresolved) tenant is refused
-    /// before any compile or catalog read.
-    /// </summary>
-    private static void EnsureTargetInCallerTenant(ClaimsPrincipal caller, ClaimsPrincipal target)
-    {
-        var callerTenant = TenantClaimReader.Read(caller);
-        var targetTenant = TenantClaimReader.Read(target);
-        if (callerTenant.Kind != ClaimTenantKind.Valid ||
-            targetTenant.Kind != ClaimTenantKind.Valid ||
-            callerTenant.Tenant != targetTenant.Tenant)
-        {
-            throw new UnauthorizedAccessException("The target principal must belong to the caller's tenant.");
-        }
-    }
 }

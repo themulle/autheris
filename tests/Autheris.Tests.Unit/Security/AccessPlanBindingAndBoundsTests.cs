@@ -60,35 +60,58 @@ public sealed class AccessPlanBindingAndBoundsTests
     }
 
     [Fact]
+    public async Task GovernancePlanGet_OtherAdmin_NotFound()
+    {
+        var planningService = Substitute.For<IAccessPlanningService>();
+        var planResult = new AdminPlanAccessResult(
+            PlanId: "plan-123",
+            DatasetId: "sales.public.orders",
+            Diffs: [],
+            Warnings: [],
+            ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(15),
+            AdminSid: "S-1-5-21-CREATOR");
+        planningService.GetPlanAsync("plan-123", Arg.Any<CancellationToken>()).Returns(planResult);
+
+        static async Task<int?> GetAsync(IAccessPlanningService service, string sid, string role)
+        {
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, sid),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, role)
+                ], "TestAuth"))
+            };
+            var result = await Autheris.Api.Endpoints.GovernancePlanEndpoints.HandleGetAsync("plan-123", context, service, CancellationToken.None);
+            return (result as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode;
+        }
+
+        // Another admin never sees the plan, answered like a missing one.
+        (await GetAsync(planningService, "S-1-5-21-OTHER", "GovernanceAdmin")).ShouldBe(Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound);
+
+        // The creating admin sees the plan.
+        (await GetAsync(planningService, "S-1-5-21-CREATOR", "GovernanceAdmin")).ShouldBe(Microsoft.AspNetCore.Http.StatusCodes.Status200OK);
+
+        // A canonical GatewayAdmin sees every plan.
+        (await GetAsync(planningService, "S-1-5-21-GATEWAY-ADMIN", "GatewayAdmin")).ShouldBe(Microsoft.AspNetCore.Http.StatusCodes.Status200OK);
+    }
+
+    [Fact]
     public async Task ApplyAccess_TokenFromDifferentAdmin_Throws()
     {
         var service = CreateService();
-        var plan = await service.PlanAccessAsync(Request(), AdminA, "tenant-a");
+        var plan = await service.PlanAccessAsync(Request(), AdminA);
         var token = await ConfirmAsync(service, plan.PlanId, AdminA);
 
         await Should.ThrowAsync<SecurityException>(() =>
-            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminB, "tenant-a"));
+            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminB));
 
         await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
         await _consentRepo.DidNotReceiveWithAnyArgs().ReplaceConsentsAsync(default!, default!, default, default!, default!, default, default);
 
         // The legitimate admin can still apply: the failed attempt did not consume the token.
-        var ok = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminA, "tenant-a");
+        var ok = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminA);
         ok.Success.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task ApplyAccess_TenantMismatch_Throws()
-    {
-        var service = CreateService();
-        var plan = await service.PlanAccessAsync(Request(), AdminA, "tenant-a");
-        var token = await ConfirmAsync(service, plan.PlanId, AdminA);
-
-        await Should.ThrowAsync<SecurityException>(() =>
-            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminA, "tenant-b"));
-
-        await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
-        await _consentRepo.DidNotReceiveWithAnyArgs().ReplaceConsentsAsync(default!, default!, default, default!, default!, default, default);
     }
 
     [Fact]
@@ -96,10 +119,10 @@ public sealed class AccessPlanBindingAndBoundsTests
     {
         const string colonSid = "corp:S-1-5-21:500";
         var service = CreateService();
-        var plan = await service.PlanAccessAsync(Request(), colonSid, "tenant-a");
+        var plan = await service.PlanAccessAsync(Request(), colonSid);
         var token = await ConfirmAsync(service, plan.PlanId, colonSid);
 
-        var ok = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), colonSid, "tenant-a");
+        var ok = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), colonSid);
         ok.Success.ShouldBeTrue();
     }
 
@@ -121,9 +144,9 @@ public sealed class AccessPlanBindingAndBoundsTests
     public async Task ExpiredPlans_AreSweptFromStore()
     {
         var service = CreateService(new AccessPlanOptions { PlanTtlMinutes = 5, SweepIntervalSeconds = 1 });
-        var plan = await service.PlanAccessAsync(Request(), AdminA, "tenant-a");
+        var plan = await service.PlanAccessAsync(Request(), AdminA);
         var token = await ConfirmAsync(service, plan.PlanId, AdminA);
-        await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminA, "tenant-a");
+        await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminA);
 
         service.PlanCount.ShouldBe(1);
         service.ConsumedTokenCount.ShouldBe(1);

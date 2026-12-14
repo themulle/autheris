@@ -95,7 +95,6 @@ public sealed partial class GovernedSqlExecutor
     internal async Task<ResultCachePlan?> PlanResultCacheAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         GovernedRewrite rewrite,
         DmlAuditContext dmlContext,
         IReadOnlyDictionary<string, object?> clientValues,
@@ -121,7 +120,7 @@ public sealed partial class GovernedSqlExecutor
         var plan = new ResultCachePlan(participation, TimeSpan.FromSeconds(ttlSeconds));
         try
         {
-            return await BuildResultCachePlanAsync(plan, cache, connOptions, request, user, tenantId, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, nullShapes, ct).ConfigureAwait(false);
+            return await BuildResultCachePlanAsync(plan, cache, connOptions, request, user, rewrite, dmlContext, clientValues, sqlForRewrite, requestedDs, shapes, nullShapes, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -136,7 +135,6 @@ public sealed partial class GovernedSqlExecutor
         DataSourceConnectionOptions connOptions,
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         GovernedRewrite rewrite,
         DmlAuditContext dmlContext,
         IReadOnlyDictionary<string, object?> clientValues,
@@ -177,7 +175,7 @@ public sealed partial class GovernedSqlExecutor
             {
                 // The full statement is a second, complete rewrite: it passes consent, row policies and the function allowlist like any other.
                 full = await _rewriter.RewriteCoreAsync(
-                    sqlForRewrite, user, tenantId, requestedDs, new DmlAuditContext(), ct, fullLimit, probeExtraRow: true,
+                    sqlForRewrite, user, requestedDs, new DmlAuditContext(), ct, fullLimit, probeExtraRow: true,
                     plannedTableRead: request.PlannedTableRead,
                     gatewayLikePatternParameters: GovernedSqlExecutionService.GatewayParameterAliases(request.GatewayParameters),
                     clientLists: shapes, clientNulls: nullShapes, page: null, readOnlyRequired: request.ReadOnlyRequired, transport: request.Transport).ConfigureAwait(false);
@@ -197,7 +195,7 @@ public sealed partial class GovernedSqlExecutor
             keyRewrite = full;
         }
 
-        if (!TryBuildResultCacheKey(plan, request, user, tenantId, keyRewrite, clientValues, connOptions, paged && !skipCacheIo, out var key, stripPageOffset: paged && skipCacheIo))
+        if (!TryBuildResultCacheKey(plan, request, user, keyRewrite, clientValues, connOptions, paged && !skipCacheIo, out var key, stripPageOffset: paged && skipCacheIo))
         {
             return Ineligible(plan, dsName, WebSqlResultCacheReasons.UnkeyableValue);
         }
@@ -281,7 +279,6 @@ public sealed partial class GovernedSqlExecutor
         ResultCachePlan plan,
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         GovernedRewrite rewrite,
         IReadOnlyDictionary<string, object?> clientValues,
         DataSourceConnectionOptions connOptions,
@@ -303,7 +300,6 @@ public sealed partial class GovernedSqlExecutor
                 ? compiled.Parameters.Where(static p => p.Origin != ParameterOrigin.PageOffset).ToArray()
                 : compiled.Parameters;
             var input = new WebSqlResultCacheKeyInput(
-                tenantId,
                 user.GetUserSid()?.Value,
                 GovernancePolicyFactory.ComputePrincipalCacheKey(user),
                 rewrite.DataSourceName,
@@ -437,7 +433,6 @@ public sealed partial class GovernedSqlExecutor
     private async Task<bool> TryServeResultCacheAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         GovernedRewrite rewrite,
         GovernedRewrite pageRewrite,
         ResultCachePlan? plan,
@@ -451,7 +446,7 @@ public sealed partial class GovernedSqlExecutor
         }
 
         // A hit skips the connection and the provider guard only; the per-user and per-table read limit applies like on a miss.
-        var leases = await AcquireReadLeasesAsync(user, tenantId, rewrite, ct).ConfigureAwait(false);
+        var leases = await AcquireReadLeasesAsync(user, rewrite, ct).ConfigureAwait(false);
         try
         {
             fill.Served = true;
@@ -460,7 +455,7 @@ public sealed partial class GovernedSqlExecutor
                 : new CachedResultDataReader(hit.Result);
             var capture = KeysetCaptureFor(request, pageRewrite, reader);
             await rowWriter(capture ?? (DbDataReader)reader, hit.Result.Info, ct).ConfigureAwait(false);
-            NotifyPageOutcome(request, user, tenantId, rewrite, reader.HasMoreRows, capture);
+            NotifyPageOutcome(request, user, rewrite, reader.HasMoreRows, capture);
             return true;
         }
         finally
@@ -470,7 +465,7 @@ public sealed partial class GovernedSqlExecutor
     }
 
     /// <summary>Takes the per-user and per-table read leases, or throws the throttled error when one is exhausted. Null when no limit applies.</summary>
-    private async ValueTask<List<IDisposable>?> AcquireReadLeasesAsync(ClaimsPrincipal user, TenantId tenantId, GovernedRewrite rewrite, CancellationToken ct)
+    private async ValueTask<List<IDisposable>?> AcquireReadLeasesAsync(ClaimsPrincipal user, GovernedRewrite rewrite, CancellationToken ct)
     {
         var maxConcurrentReads = _options.Value.DataSources?.MaxConcurrentReadsPerUserAndTable ?? 0;
         if (_concurrencyGate == null || maxConcurrentReads <= 0 || rewrite.AccessedTables.Count == 0)
@@ -484,7 +479,7 @@ public sealed partial class GovernedSqlExecutor
         var keys = new List<string>(rewrite.AccessedTables.Count);
         foreach (var table in rewrite.AccessedTables)
         {
-            keys.Add($"{tenantId.Value}|{userSid}|{table.ToQualifiedName()}".ToLowerInvariant());
+            keys.Add($"{userSid}|{table.ToQualifiedName()}".ToLowerInvariant());
         }
 
         var wait = TimeSpan.FromMilliseconds(_options.Value.DataSources?.TableReadWaitTimeoutMs ?? 0);

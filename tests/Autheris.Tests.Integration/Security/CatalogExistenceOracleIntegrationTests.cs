@@ -24,7 +24,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<CatalogExistenceOracleIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
     private const string Caller = "S-ORACLE-CALLER";
     private static readonly Sid Owner = new("S-ORACLE-OWNER");
     private static readonly TableIdentifier InOpen = new("dom_oracle", "main", "in_open");
@@ -81,7 +80,7 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
     }
 
     [Fact]
-    public async Task Listings_facets_search_and_single_reads_agree_in_non_owner_tenant()
+    public async Task Listings_facets_search_and_single_reads_agree()
     {
         await SeedAsync();
         var client = Client();
@@ -117,18 +116,17 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
     }
 
     [Fact]
-    public async Task Owner_tenant_listings_and_single_reads_hide_on_request_and_open_unassigned_while_exposing_open_and_granted()
+    public async Task Listings_and_single_reads_hide_on_request_and_unassigned_while_exposing_open_and_granted()
     {
         using var root = new WebApplicationFactory<Program>();
         using var factory = root.WithWebHostBuilder(b =>
         {
-            b.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
             b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
             // the fixture sources must be enabled, a source that is not enabled is hidden from every listing (issue #1640)
             b.UseSetting("Gateway:DataSources:Allowlist:0", "dom_oracle");
             b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
             b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
-            b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogExistenceOracleOwnerTenant"));
+            b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogExistenceOracleUnassigned"));
         });
 
         var inUnassigned = new TableIdentifier("dom_oracle", "main", "in_unassigned");
@@ -137,21 +135,20 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             var grants = scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>();
-            var tenant = new TenantId(TenantA);
 
             var openId = await UpsertAsync(repo, InOpen);
             var closedId = await UpsertAsync(repo, InClosed);
             var grantedId = await UpsertAsync(repo, InGranted);
             _ = await UpsertAsync(repo, inUnassigned);
 
-            var unassigned = await domains.EnsureUnassignedAsync(tenant);
+            var unassigned = await domains.EnsureUnassignedAsync();
             await Should.ThrowAsync<InvalidOperationException>(() =>
                 domains.UpsertAsync(unassigned with { Visibility = CatalogVisibilityMode.Open }, unassigned.Version, Owner));
-            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, tenant, Owner, openId);
-            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, closedId);
-            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, grantedId);
+            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, Owner, openId);
+            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, closedId);
+            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, grantedId);
             await CatalogVisibilitySeeding.SeedCatalogGrantAsync(
-                grants, tenant, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
+                grants, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
 
             var searchEngine = scope.ServiceProvider.GetRequiredService<ICatalogSearchEngine>();
             var indexedTables = new List<TableMetadata>();
@@ -165,7 +162,6 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", Caller);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantA);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
 
         var missingBody = await (await client.GetAsync($"/api/v1/catalog/objects/{Missing}")).Content.ReadAsStringAsync();
@@ -230,17 +226,16 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
             var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
             var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
             var grants = scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>();
-            var tenant = new TenantId(TenantA);
 
             var openId = await UpsertAsync(repo, InOpen);
             var closedId = await UpsertAsync(repo, InClosed);
             var grantedId = await UpsertAsync(repo, InGranted);
 
-            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, tenant, Owner, openId);
-            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, closedId);
-            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenant, Owner, grantedId);
+            await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, Owner, openId);
+            await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, closedId);
+            var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, Owner, grantedId);
             await CatalogVisibilitySeeding.SeedCatalogGrantAsync(
-                grants, tenant, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
+                grants, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), new Sid(Caller), Owner);
 
             var searchEngine = scope.ServiceProvider.GetRequiredService<ICatalogSearchEngine>();
             var indexedTables = new List<TableMetadata>();
@@ -275,7 +270,6 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TenantA);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
         return client;
     }
@@ -297,7 +291,6 @@ public sealed class CatalogExistenceOracleIntegrationTests : IClassFixture<Catal
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogExistenceOracle"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 

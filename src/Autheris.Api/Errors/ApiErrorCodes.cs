@@ -12,8 +12,10 @@ public static class ApiErrorCodes
 {
     public const string BadRequest = "BAD_REQUEST";
     public const string InvalidQuery = "INVALID_QUERY";
+
+    /// <summary>The request carries an <c>X-Tenant-ID</c> header; Autheris has a single governance domain.</summary>
+    public const string TenantHeaderNotSupported = "TENANT_HEADER_NOT_SUPPORTED";
     public const string InvalidDomainScope = "INVALID_DOMAIN_SCOPE";
-    public const string InvalidTenantId = "INVALID_TENANT_ID";
     public const string InvalidJson = "INVALID_JSON";
     public const string MissingRequiredField = "MISSING_REQUIRED_FIELD";
     public const string RequestTimeout = "REQUEST_TIMEOUT";
@@ -24,13 +26,9 @@ public static class ApiErrorCodes
     public const string NotAcceptable = "NOT_ACCEPTABLE";
     public const string Unauthorized = "UNAUTHORIZED";
     public const string AccessDenied = "ACCESS_DENIED";
-    public const string CrossTenantAccessForbidden = "CROSS_TENANT_ACCESS_FORBIDDEN";
-    public const string TenantUnresolved = "TENANT_UNRESOLVED";
 
     /// <summary>Issue #447: the data source does not allow the ingress transport (also for an unknown source).</summary>
     public const string TransportNotAllowed = "TRANSPORT_NOT_ALLOWED";
-    public const string TenantClaimInvalid = "TENANT_CLAIM_INVALID";
-    public const string ConsentTenantInvalid = "CONSENT_TENANT_INVALID";
     public const string ReadOnlyToken = "READ_ONLY_TOKEN";
     public const string ConsentOnlyToken = "CONSENT_ONLY_TOKEN";
     public const string CsrfValidationFailed = "CSRF_VALIDATION_FAILED";
@@ -110,9 +108,6 @@ public static class ApiErrorCodes
     // O-5b step 2: codes of the middleware that used to write raw JSON; each is a fixed code, never derived from input.
     public const string AuthPluginFailed = "AUTH_PLUGIN_FAILED";
     public const string AuthPluginTimeout = "AUTH_PLUGIN_TIMEOUT";
-    public const string TenantRegistryUnavailable = "TENANT_REGISTRY_UNAVAILABLE";
-    public const string TenantUnknown = "TENANT_UNKNOWN";
-    public const string TenantRegistrationRateLimited = "TENANT_REGISTRATION_RATE_LIMITED";
     public const string TokenRevocationUnavailable = "TOKEN_REVOCATION_UNAVAILABLE";
     public const string IncrementalStreamLimitExceeded = "INCREMENTAL_STREAM_LIMIT_EXCEEDED";
     public const string InvalidSchemaContract = "INVALID_SCHEMA_CONTRACT";

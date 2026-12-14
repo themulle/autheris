@@ -32,7 +32,6 @@ public sealed class RejectAuthenticationHandler : AuthenticationHandler<Authenti
             {
                 await audit.RecordBestEffortAsync(new AuditLogEntry
                 {
-                    TenantId = TenantId.Platform,
                     EventType = AuditEventTypes.AuthFailed,
                     Decision = "DENY",
                     TraceId = Context.TraceIdentifier,

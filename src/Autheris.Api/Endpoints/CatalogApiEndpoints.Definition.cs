@@ -74,9 +74,9 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.CatalogReservedSourceName, "The dataset references a reserved system schema, catalog or dictionary view name.", httpContext);
         }
 
-        // Same answer for "not allowed for this tenant" and "not configured": no existence oracle.
+        // Same answer for "not allowed" and "not configured": no existence oracle.
         const string dataSourceNotConfiguredMessage = "The specified dataSource is not configured.";
-        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, EndpointSecurity.GetRequestTenant(httpContext), tableId.Domain))
+        if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, tableId.Domain))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
         }
@@ -126,11 +126,6 @@ public static partial class CatalogApiEndpoints
             {
                 return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "A column declared an invalid native type.", httpContext);
             }
-        }
-
-        if (!string.IsNullOrWhiteSpace(request.TenantColumn) && !colNames.Contains(request.TenantColumn))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The declared tenant column does not exist among the columns.", httpContext);
         }
 
         var pkCols = new List<string>();
@@ -216,7 +211,6 @@ public static partial class CatalogApiEndpoints
             {
                 Table = existing.Table with { SourceType = resolvedSourceType },
                 Columns = columns,
-                TenantColumnName = request.TenantColumn ?? existing.TenantColumnName,
                 PrimaryKeyColumns = pkCols,
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
@@ -253,7 +247,6 @@ public static partial class CatalogApiEndpoints
                     DataSourceType = DataSourceType.Sql
                 },
                 Columns = columns,
-                TenantColumnName = request.TenantColumn,
                 PrimaryKeyColumns = pkCols,
                 PrimaryKeyDirections = pkDirs,
                 Indexes = indexDefs,
@@ -276,7 +269,6 @@ public static partial class CatalogApiEndpoints
         var actorSid = httpContext.User.GetUserSid()?.Value ?? httpContext.User.Identity?.Name ?? "system-admin";
         await auditWriter.RecordRequiredAsync(new AuditLogEntry
         {
-            TenantId = EndpointSecurity.GetRequestTenant(httpContext),
             EventType = AuditEventTypes.CatalogKeyDefinitionChanged,
             ActorSid = actorSid,
             TargetTable = tableId.ToString(),
@@ -308,7 +300,6 @@ public sealed record CatalogDatasetDefinitionRequest(
     string DataSource,
     string Kind,
     System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionColumn> Columns,
-    string? TenantColumn = null,
     System.Collections.Generic.IReadOnlyList<string>? PrimaryKey = null,
     System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionIndex>? Indexes = null);
 

@@ -28,26 +28,22 @@ public sealed partial class McpQuerySqlPagingTests
 
         public ClaimsPrincipal? User { get; private set; }
 
-        public TenantId Tenant { get; private set; }
-
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<System.Data.Common.DbDataReader, GovernedResultInfo, System.Threading.CancellationToken, Task> rowWriter,
             System.Threading.CancellationToken ct = default)
         {
-            Record(request, user, tenantId);
-            return inner.ExecuteGovernedQueryAsync(request, user, tenantId, rowWriter, ct);
+            Record(request, user);
+            return inner.ExecuteGovernedQueryAsync(request, user, rowWriter, ct);
         }
 
         public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             System.Threading.CancellationToken ct = default)
         {
-            Record(request, user, tenantId);
+            Record(request, user);
             if (FailWith?.Invoke(request) is { } failure)
             {
                 throw failure;
@@ -59,21 +55,20 @@ public sealed partial class McpQuerySqlPagingTests
                 throw new TrinoSqlEngine.Ast.Emit.SqlPagingUnsupportedException();
             }
 
-            var result = await inner.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            var result = await inner.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
             return RewriteResult?.Invoke(result) ?? result;
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, System.Threading.CancellationToken ct = default) =>
-            inner.ValidateAsync(rawSql, user, tenantId, ct);
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, System.Threading.CancellationToken ct = default) =>
+            inner.ValidateAsync(rawSql, user, ct);
 
         public Task<GovernedSqlResult> RunAsync(GovernedSqlQueryRequest request) =>
-            inner.ExecuteQueryBufferedAsync(request, User!, Tenant);
+            inner.ExecuteQueryBufferedAsync(request, User!);
 
-        private void Record(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId)
+        private void Record(GovernedSqlQueryRequest request, ClaimsPrincipal user)
         {
             Requests.Add(request);
             User = user;
-            Tenant = tenantId;
         }
     }
 

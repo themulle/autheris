@@ -49,7 +49,7 @@ public interface IGovernedTreeQueryService
         CancellationToken ct = default) => ExecuteAsync(principal, root, requestHeaders, operationId, ct);
 
     /// <summary>
-    /// Counts the root rows the caller may read under the tenant column, row policy and <c>root.Where</c>; relations, order and paging are
+    /// Counts the root rows the caller may read under the row policy and <c>root.Where</c>; relations, order and paging are
     /// ignored. Uses the access decision memoized by a preceding <see cref="ExecuteAsync(ClaimsPrincipal?, TreeQueryNode, IReadOnlyDictionary{string, string[]}?, string, CancellationToken)"/>
     /// of the same operation and never resolves a new one: without it the call is refused.
     /// </summary>
@@ -89,8 +89,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 {
     private sealed class OperationMemo : IDisposable
     {
-        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string Tenant, string UserSid), ResolvedTableAccess> AccessByTable { get; } = new();
-        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string Tenant, string UserSid, bool Allowed), byte> Audited { get; } = new();
+        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string UserSid), ResolvedTableAccess> AccessByTable { get; } = new();
+        public System.Collections.Concurrent.ConcurrentDictionary<(TableIdentifier Table, string UserSid, bool Allowed), byte> Audited { get; } = new();
         public System.Collections.Concurrent.ConcurrentDictionary<string, OperationReadSlots> ReadSlots { get; } = new(StringComparer.Ordinal);
         public SemaphoreSlim Lock { get; } = new(1, 1);
         public DateTime CreatedAtUtc { get; } = DateTime.UtcNow;
@@ -130,7 +130,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private readonly TreeSecuredSourceBuilder? _securedSourceBuilder;
     private readonly IGatewayExecutionService? _executionService;
 
-    // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId, tenant, and user to isolate operations and prevent cross-tenant/cross-principal leak.
+    // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId and user to isolate operations and prevent cross-principal leak.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OperationMemo> _memos = new();
 
     private const int ThrottledRetryAfterSeconds = 2;
@@ -180,15 +180,13 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         {
             return [];
         }
-
-        var tenant = principal.GetTenantId().Value;
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {
             userSid = "anonymous";
         }
 
-        if (!_memos.TryGetValue($"{operationId}|{tenant}|{userSid}", out var memo))
+        if (!_memos.TryGetValue($"{operationId}|{userSid}", out var memo))
         {
             return [];
         }
@@ -199,7 +197,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var treeAccess = new Dictionary<TableIdentifier, TreeTableAccess>();
         foreach (var table in columnsByTable.Keys)
         {
-            if (!memo.AccessByTable.TryGetValue((table, tenant, userSid), out var access) || !access.Decision.IsAllowed)
+            if (!memo.AccessByTable.TryGetValue((table, userSid), out var access) || !access.Decision.IsAllowed)
             {
                 return [];
             }
@@ -277,15 +275,13 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
 
         EvictStaleMemosIfNecessary();
-
-        var tenant = principal.GetTenantId().Value;
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {
             userSid = "anonymous";
         }
 
-        var memoKey = $"{operationId}|{tenant}|{userSid}";
+        var memoKey = $"{operationId}|{userSid}";
         var memo = _memos.GetOrAdd(memoKey, _ => new OperationMemo());
 
         var maxRows = _options.GraphQL?.MaxResponseRows > 0 ? _options.GraphQL.MaxResponseRows : 1000;
@@ -323,7 +319,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             resolved[table] = access;
         }
 
-        await EnforceTreeStepUpAsync(principal, tenant, userSid, root, resolved, requestHeaders, ct).ConfigureAwait(false);
+        await EnforceTreeStepUpAsync(principal, userSid, root, resolved, requestHeaders, ct).ConfigureAwait(false);
 
         // 2. One SQL data source, provider dialect == catalog dialect. The source-name rule is shared with the schema
         //    (RelationExecutability.IsSameExecutionSource); the type and dialect checks stay separate here so that each
@@ -435,8 +431,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         foreach (var tableId in sameSourceTables)
         {
             var access = resolved[tableId];
-            var tenantColumn = TenantColumnScope.Require(access.Metadata, _options.DataSources);
-            treeAccess[tableId] = new TreeTableAccess(access.Metadata, access.Decision, tenantColumn, tenantColumn == null ? null : access.Tenant.Value);
+            treeAccess[tableId] = new TreeTableAccess(access.Metadata, access.Decision);
         }
 
         // Policy-independent client errors (required filter columns, invalid filters) are reported with their stable code before any
@@ -450,11 +445,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
                 && access.Decision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy
                 && _securedSourceBuilder is not null)
             {
-                // SQLA-06 follow-up: built per request from this table's own decision and tenant (C2, C9). F6: the tenant is the root's tenant.
-                if (access.Tenant != rootAccess.Tenant)
-                {
-                    throw new GatewaySecurityException("The row policy of this table is not supported in tree queries.", "TREE_ROW_POLICY_UNSUPPORTED");
-                }
 
                 var securedSource = await _securedSourceBuilder.BuildAsync(access, sourceName, dialect, ct).ConfigureAwait(false);
                 treeAccess[tableId] = treeAccess[tableId] with { SecuredSource = securedSource };
@@ -467,7 +457,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         using var lease = await AcquireReadSlotAsync(memo, rootAccess, ct).ConfigureAwait(false);
         var stmtSw = System.Diagnostics.Stopwatch.StartNew();
         var statsBox = new UsageStatsBox();
-        var json = await RunAsync(compiled, connOptions, dialect, rootAccess.Tenant, rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);
+        var json = await RunAsync(compiled, connOptions, dialect, rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);
         stmtSw.Stop();
         long measuredRows = 0;
         try
@@ -492,10 +482,9 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 
         // Parse JSON for HMAC pseudonymization or cross-source merging
         var node = JsonNode.Parse(json) ?? new JsonArray();
-        tenant = rootAccess.Tenant.Value;
         foreach (var hmac in compiled.HmacColumns)
         {
-            var rule = MaskingRule.CreateTenantScopedHmacRule(hmac.Rule, tenant, _options.DataMasking?.HmacKeyId);
+            var rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(hmac.Rule, _options.DataMasking?.HmacKeyId);
             Pseudonymize(node, hmac.Path, 0, hmac.Column, rule);
         }
 
@@ -537,13 +526,12 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         IReadOnlyDictionary<string, string[]>? requestHeaders,
         CancellationToken ct)
     {
-        var tenant = principal.GetTenantId().Value;
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {
             userSid = "anonymous";
         }
-        var key = (table, tenant, userSid);
+        var key = (table, userSid);
 
         if (memo.AccessByTable.TryGetValue(key, out var cached))
         {
@@ -569,9 +557,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 
     private async Task AuditOnceAsync(OperationMemo memo, ResolvedTableAccess access, TableIdentifier table, CancellationToken ct)
     {
-        var tenant = access.Tenant.Value;
         var userSid = string.IsNullOrWhiteSpace(access.UserSid.Value) ? "anonymous" : access.UserSid.Value;
-        var auditKey = (table, tenant, userSid, access.Decision.IsAllowed);
+        var auditKey = (table, userSid, access.Decision.IsAllowed);
 
         if (!memo.Audited.TryAdd(auditKey, 1))
         {
@@ -579,7 +566,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         }
 
         await GovernedQueryStages.RecordTableReadAsync(
-            _auditWriter, access.Tenant, access.UserSid, table, access.Decision.IsAllowed,
+            _auditWriter, access.UserSid, table, access.Decision.IsAllowed,
             GovernedQueryStages.DecisionDetails(access.Decision, path: "graphql_tree"), ct,
             usageRecorder: access.Decision.IsAllowed ? null : _usageRecorder,
             dataSource: access.Decision.IsAllowed ? null : access.Metadata.Table.SourceName, grants: access.Decision.Grants).ConfigureAwait(false);
@@ -589,7 +576,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         CompiledTreeQuery compiled,
         DataSourceConnectionOptions connOptions,
         DatabaseDialect dialect,
-        TenantId tenant,
         string? userSid,
         string? purpose,
         CancellationToken ct,
@@ -603,7 +589,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             tx = await _sessionInitializer.InitializeSessionAsync(
                 connection,
                 dialect,
-                tenant,
                 AccessMode.ReadOnly,
                 userSid: userSid,
                 purpose: purpose,
@@ -622,7 +607,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             }
 
             bool allowStatementText = _options.Logging?.AllowStatementText ?? true;
-            if (_options.Logging?.LogGeneratedSql == true && allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            if (_options.Logging?.LogGeneratedSql == allowStatementText && _logger != null && _logger.IsEnabled(LogLevel.Debug))
             {
                 if (SqlTextScrubber.TryScrub(compiled.Sql, dialect, out var scrubbed, out var queryHash))
                 {

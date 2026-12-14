@@ -20,7 +20,6 @@ using NSubstitute;
 /// <summary>Issue #127: shared fixtures for the scope-aware column level tests (catalog, analysis, parity).</summary>
 internal static class ScopeLevelTestKit
 {
-    public const string Tenant = "tenant-a";
     public const string UserSid = "S-1-USER";
     public const string ScopeA = "scope-a";
     public const string ScopeB = "scope-b";
@@ -68,12 +67,9 @@ internal static class ScopeLevelTestKit
     public static ConsentColumnRule Rule(string column, ColumnAccessLevel level, params string[] scopes) =>
         new() { ColumnName = column, AccessLevel = level, ApplicableScopes = scopes };
 
-    public static Consent Allow(params ConsentColumnRule[] rules) => Allow(Tenant, rules);
-
-    public static Consent Allow(string tenant, params ConsentColumnRule[] rules) => new()
+    public static Consent Allow(params ConsentColumnRule[] rules) => new()
     {
         TableIdentifier = Orders,
-        TenantId = new TenantId(tenant),
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(UserSid),
@@ -86,7 +82,6 @@ internal static class ScopeLevelTestKit
     public static Consent DenyEffect(params ConsentColumnRule[] rules) => new()
     {
         TableIdentifier = Orders,
-        TenantId = new TenantId(Tenant),
         Effect = ConsentEffect.Deny,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(UserSid),
@@ -107,14 +102,12 @@ internal static class ScopeLevelTestKit
     public static ClaimsPrincipal Principal(
         string? scopeClaimType = null,
         string? scopes = null,
-        string tenant = Tenant,
         string authenticationType = "MCP",
         params string[] roles)
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, UserSid),
-            new("tenant_id", tenant)
+            new(ClaimTypes.PrimarySid, UserSid)
         };
 
         if (scopeClaimType != null && scopes != null)
@@ -136,7 +129,6 @@ internal static class ScopeLevelTestKit
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
         return repo;
@@ -160,13 +152,12 @@ internal static class ScopeLevelTestKit
     {
         var tableRepo = MetadataRepository(table);
         var consentRepo = ConsentRepository(consents);
-        var effectiveOptions = gatewayOptions ?? new GatewayOptions { Catalog = new Autheris.Domain.Options.DataCatalogOptions { SharedTables = [table.Identifier.ToString()] } };
+        var effectiveOptions = gatewayOptions ?? new GatewayOptions();
         return new McpDatasetCatalog(
             tableRepo,
             consentRepo,
             Substitute.For<IGatewayExecutionService>(),
             auditLogRepository: auditLogRepository ?? Substitute.For<IAuditLogRepository>(),
-            // Persisted tiers (issue #111) apply on shared tables in Multi mode: the table under test is shared so tier fixtures stay meaningful.
             options: Options.Create(effectiveOptions),
             consentResolution: resolver,
             logger: logger,

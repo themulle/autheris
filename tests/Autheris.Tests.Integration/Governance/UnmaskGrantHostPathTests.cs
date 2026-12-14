@@ -57,7 +57,6 @@ public sealed class UnmaskGrantHostPathTests : IClassFixture<UnmaskGrantHostPath
                 Id = Guid.NewGuid(),
                 TableId = air1.Table.Id,
                 TableIdentifier = Air1Id,
-                TenantId = new TenantId(Tenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(DavidSid),

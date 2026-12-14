@@ -33,15 +33,14 @@ public sealed class CallerAttributeDisclosureTests
             Columns = [new TableColumn { ColumnName = "id", DataType = "int" }, new TableColumn { ColumnName = "cost_center", DataType = "varchar" }]
         });
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(),
             Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>()).Returns(decision);
         var ownership = Substitute.For<IContainerOwnership>();
         ownership.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>()).Returns(owner);
         return new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership,
-            Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }),
             traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
     }
 
@@ -53,7 +52,7 @@ public sealed class CallerAttributeDisclosureTests
                 [[new ConsentRowFilter { ColumnName = "cost_center", Operator = "IN", ValueSource = "USER_ATTRIBUTE", UserAttribute = "secret_attribute_name" }]], [])
         };
 
-    private static ClaimsPrincipal User() => new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "test"));
+    private static ClaimsPrincipal User() => new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "test"));
 
     [Theory]
     [InlineData(false)]

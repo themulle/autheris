@@ -31,7 +31,6 @@ public sealed class UserLikeEscapeEmissionTests
                 new CatalogColumn("TenantId", "nvarchar(64)"),
                 new CatalogColumn("Email", "nvarchar(200)"),
                 new CatalogColumn("Name", "nvarchar(200)")),
-            "TenantId",
             1)
     }, "dbo");
 
@@ -56,9 +55,7 @@ public sealed class UserLikeEscapeEmissionTests
                 {
                     RowFilters = rowFilters ?? new DictPolicyProvider(),
                     Masks = new DictMaskProvider(),
-                    Catalog = Catalog,
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = Catalog                }
             },
             CancellationToken.None);
 
@@ -176,10 +173,10 @@ public sealed class UserLikeEscapeEmissionTests
     }
 
     [Theory]
-    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p", "[name] LIKE REPLACE(CAST(@p1 AS nvarchar(max)), '[', '[[]')")]
-    [InlineData("SELECT id FROM orders WHERE name NOT LIKE (__param_p)", "[name] NOT LIKE REPLACE(CAST(@p1 AS nvarchar(max)), '[', '[[]')")]
-    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", "[name] LIKE REPLACE(CAST((@p1 + CAST(@p2 AS nvarchar(max)) + @p1) AS nvarchar(max)), '[', '[[]')")]
-    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', __param_p, '%')", "[name] LIKE REPLACE(CAST(CONCAT(@p1, @p2, @p1) AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE __param_p", "[name] LIKE REPLACE(CAST(@p0 AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name NOT LIKE (__param_p)", "[name] NOT LIKE REPLACE(CAST(@p0 AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE '%' || __param_p || '%'", "[name] LIKE REPLACE(CAST((@p0 + CAST(@p1 AS nvarchar(max)) + @p0) AS nvarchar(max)), '[', '[[]')")]
+    [InlineData("SELECT id FROM orders WHERE name LIKE concat('%', __param_p, '%')", "[name] LIKE REPLACE(CAST(CONCAT(@p0, @p1, @p0) AS nvarchar(max)), '[', '[[]')")]
     public void SqlServer_CallerParameterPattern_IsBoundNeverInlined_AndBracketIsReplaced(string sql, string expected)
     {
         var compiled = Compile(sql, TargetSqlDialect.SqlServer);
@@ -267,8 +264,8 @@ public sealed class UserLikeEscapeEmissionTests
         var pg = Compile(sql, TargetSqlDialect.PostgreSql).Sql;
         var databricks = Compile(sql, TargetSqlDialect.Databricks).Sql;
 
-        Assert.EndsWith("WHERE \"name\" LIKE ($2 || $3 || $2) ESCAPE ''", pg, StringComparison.Ordinal);
-        Assert.EndsWith(@"WHERE `name` LIKE replace((:p2 || :p3 || :p2), '\\', '\\\\') ESCAPE '\\'", databricks, StringComparison.Ordinal);
+        Assert.EndsWith("WHERE \"name\" LIKE ($1 || $2 || $1) ESCAPE ''", pg, StringComparison.Ordinal);
+        Assert.EndsWith(@"WHERE `name` LIKE replace((:p1 || :p2 || :p1), '\\', '\\\\') ESCAPE '\\'", databricks, StringComparison.Ordinal);
     }
 
     [Theory]

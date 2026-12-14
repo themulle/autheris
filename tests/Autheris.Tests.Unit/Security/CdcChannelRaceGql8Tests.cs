@@ -18,7 +18,7 @@ using Xunit;
 public sealed class CdcChannelRaceGql8Tests
 {
     private static CdcEvent Event(string id) =>
-        new(id, new TableIdentifier("default", "public", "orders"), CdcOperation.Insert, "tenant-a", null, null, DateTimeOffset.UtcNow);
+        new(id, new TableIdentifier("default", "public", "orders"), CdcOperation.Insert, null, null, DateTimeOffset.UtcNow);
 
     [Fact]
     public async Task JoinWhileLastSubscriberLeaves_NewSubscriberStillReceivesEvents()

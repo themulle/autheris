@@ -54,7 +54,6 @@ public sealed class McpSessionStore : IMcpSessionStore
 
     public McpSessionContext CreateSession(
         string servicePrincipalId,
-        string tenantId,
         string? userSid,
         IReadOnlyList<string>? roles = null,
         IReadOnlyList<string>? groupSids = null,
@@ -65,10 +64,6 @@ public sealed class McpSessionStore : IMcpSessionStore
         bool groupsDegraded = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(servicePrincipalId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        // Strict TenantId domain validation prevents injection into downstream logs/JSON (N-9)
-        var validatedTenant = new Autheris.Domain.Common.TenantId(tenantId);
 
         var now = _timeProvider.GetUtcNow();
         var boundedGroupsExpireAt = BoundGroupsExpireAt(now, groupSids, groupsExpireAt);
@@ -104,7 +99,6 @@ public sealed class McpSessionStore : IMcpSessionStore
             session = new McpSessionContext(
                 sessionId,
                 servicePrincipalId,
-                validatedTenant.Value,
                 now,
                 now,
                 userSid,
@@ -139,8 +133,8 @@ public sealed class McpSessionStore : IMcpSessionStore
         var safeCreatedSessionId = sessionId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
         var safeCreatedSpn = servicePrincipalId.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
         var safeCreatedUserSid = (userSid ?? "none").Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-        _logger.LogInformation("Created new MCP session {SessionId} for principal {PrincipalId} (UserSid: {UserSid}) in tenant {TenantId}.",
-            safeCreatedSessionId, safeCreatedSpn, safeCreatedUserSid, validatedTenant.Value);
+        _logger.LogInformation("Created new MCP session {SessionId} for principal {PrincipalId} (UserSid: {UserSid}).",
+            safeCreatedSessionId, safeCreatedSpn, safeCreatedUserSid);
 
         return session;
     }

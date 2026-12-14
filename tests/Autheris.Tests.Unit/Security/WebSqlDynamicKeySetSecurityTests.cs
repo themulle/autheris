@@ -208,7 +208,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         };
 
         var stagingServiceA = Staging(registry, gatewayOptionsWithoutOptIn, auditWithoutOptIn);
-        var stagedA = await stagingServiceA.StageAsync([reqCustomers, reqOrders], User(), Tenant, Budget());
+        var stagedA = await stagingServiceA.StageAsync([reqCustomers, reqOrders], User(), Budget());
 
         stagedA.Count.ShouldBe(2);
         await auditWithoutOptIn.Received().RecordAuditEventAsync(
@@ -230,7 +230,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         };
 
         var stagingServiceB = Staging(registry, gatewayOptionsWithOptIn, auditWithOptIn);
-        var stagedB = await stagingServiceB.StageAsync([reqCustomers, reqOrders], User(), Tenant, Budget());
+        var stagedB = await stagingServiceB.StageAsync([reqCustomers, reqOrders], User(), Budget());
 
         stagedB.Count.ShouldBe(2);
         await auditWithOptIn.Received().RecordAuditEventAsync(
@@ -302,7 +302,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         var staging = Staging(registry, gatewayOptions, audit);
 
         // When bounds are exceeded, it cleanly falls back to plain staging without throwing unhandled exception
-        var staged = await staging.StageAsync([reqCustomers, reqOrders], User(), Tenant, budget);
+        var staged = await staging.StageAsync([reqCustomers, reqOrders], User(), budget);
 
         staged.Count.ShouldBe(2);
         // Target table audit records keySetFilter: false (plain staging read executed)
@@ -389,7 +389,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         };
 
         var staging = Staging(registry, gatewayOptions);
-        var staged = await staging.StageAsync([reqCustomers, reqOrders], User(), Tenant, Budget());
+        var staged = await staging.StageAsync([reqCustomers, reqOrders], User(), Budget());
 
         var orderStaged = staged.First(s => s.Table == orders.Identifier);
         // Disjoint key batches must preserve duplicate rows so aggregates/COUNT/UNION ALL in DuckDB stay accurate
@@ -407,8 +407,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
             TimeoutSeconds: 30,
             MaxParallelSourceReads: 2);
         var tightEx = await Should.ThrowAsync<Autheris.Domain.Exceptions.GatewaySecurityException>(async () =>
-            await staging.StageAsync([reqCustomers, reqOrders], User(), Tenant,
-                tightBudget with { MaxStagedRowsPerTable = 1 }));
+            await staging.StageAsync([reqCustomers, reqOrders], User(),                 tightBudget with { MaxStagedRowsPerTable = 1 }));
         tightEx.ErrorCode.ShouldBe("ROW_LIMIT_EXCEEDED");
     }
 
@@ -471,7 +470,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         };
 
         var staging = Staging(registry, gatewayOptions, audit);
-        await staging.StageAsync([reqCustomers, reqOrders], User(), Tenant, Budget());
+        await staging.StageAsync([reqCustomers, reqOrders], User(), Budget());
 
         var orderAudit = recordedAudits.FirstOrDefault(a => a.TargetTable == orders.Identifier.ToString());
         orderAudit.ShouldNotBeNull();
@@ -561,7 +560,7 @@ public sealed class WebSqlDynamicKeySetSecurityTests
         };
 
         var staging = Staging(registry, gatewayOptions);
-        var staged = await staging.StageAsync([reqCustomers, reqOrders], User(), Tenant, Budget());
+        var staged = await staging.StageAsync([reqCustomers, reqOrders], User(), Budget());
 
         var stagedOrders = staged.First(s => s.Table == orders.Identifier).GovernedRows;
         stagedOrders.Count.ShouldBe(3);

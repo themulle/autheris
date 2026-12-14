@@ -97,14 +97,10 @@ public static class AdminWritePrivilegesEndpoints
                 ApiErrorCodes.BadRequest,
                 "The data source dialect is not recognized.");
         }
-
-        TenantId tenantId = EndpointSecurity.GetSecurityContext(httpContext)?.TenantId
-                            ?? EndpointSecurity.GetRequestTenant(httpContext);
         DateTimeOffset now = (timeProvider ?? TimeProvider.System).GetUtcNow();
 
         var activeWriteConsents = await LoadActiveWriteConsentsForDataSourceAsync(
             consentRepository,
-            tenantId,
             matchedName,
             gatewayOptions,
             now,
@@ -122,12 +118,12 @@ public static class AdminWritePrivilegesEndpoints
 
         if (writePolicyRepository is not null && activeWriteConsents.Count > 0)
         {
-            var policiesByTableId = (await writePolicyRepository.ListAsync(tenantId, ct).ConfigureAwait(false))
+            var policiesByTableId = (await writePolicyRepository.ListAsync(ct).ConfigureAwait(false))
                 .ToDictionary(static p => p.TableId);
             activeWriteConsents = FilterConsentsByWritePolicy(activeWriteConsents, metadataByTable, policiesByTableId);
         }
 
-        var report = BuildPrivilegesReport(matchedName, dialect, tenantId, activeWriteConsents, metadataByTable);
+        var report = BuildPrivilegesReport(matchedName, dialect, activeWriteConsents, metadataByTable);
         return Results.Ok(report);
     }
 
@@ -173,7 +169,6 @@ public static class AdminWritePrivilegesEndpoints
                     ValidFrom = consent.ValidFrom,
                     ValidTo = consent.ValidTo,
                     IsRevoked = consent.IsRevoked,
-                    TenantId = consent.TenantId,
                     GrantKind = consent.GrantKind,
                     WriteRules = allowedRules
                 });
@@ -184,7 +179,6 @@ public static class AdminWritePrivilegesEndpoints
 
     private static async Task<List<Consent>> LoadActiveWriteConsentsForDataSourceAsync(
         IConsentRepository consentRepository,
-        TenantId tenantId,
         string dataSourceName,
         GatewayOptions gatewayOptions,
         DateTimeOffset now,
@@ -197,7 +191,7 @@ public static class AdminWritePrivilegesEndpoints
         while (true)
         {
             ConsentPage page = await consentRepository.GetConsentPageAsync(
-                new ConsentPageQuery(tenantId, IncludeInactive: false, AfterId: after, PageSize: ConsentPageQuery.MaxPageSize),
+                new ConsentPageQuery(IncludeInactive: false, AfterId: after, PageSize: ConsentPageQuery.MaxPageSize),
                 ct).ConfigureAwait(false);
 
             foreach (Consent consent in page.Items)
@@ -290,7 +284,6 @@ public static class AdminWritePrivilegesEndpoints
     internal static object BuildPrivilegesReport(
         string dataSourceName,
         DatabaseDialect dialect,
-        TenantId tenantId,
         List<Consent> consents,
         IReadOnlyDictionary<TableIdentifier, TableMetadata> metadataByTable)
     {
@@ -305,7 +298,6 @@ public static class AdminWritePrivilegesEndpoints
             }
 
             metadataByTable.TryGetValue(consent.TableIdentifier, out var metadata);
-            string? tenantColumn = metadata?.TenantColumnName;
 
             foreach (WriteRule rule in consent.WriteRules)
             {
@@ -317,10 +309,6 @@ public static class AdminWritePrivilegesEndpoints
                         {
                             acc.InsertColumns.Add(col);
                         }
-                        if (!string.IsNullOrWhiteSpace(tenantColumn))
-                        {
-                            acc.InsertColumns.Add(tenantColumn);
-                        }
                         break;
 
                     case WriteOperation.Update:
@@ -328,12 +316,12 @@ public static class AdminWritePrivilegesEndpoints
                         {
                             acc.UpdateColumns.Add(col);
                         }
-                        AddWhereColumns(acc.SelectColumns, tenantColumn, metadata, rule, consent);
+                        AddWhereColumns(acc.SelectColumns, metadata, rule, consent);
                         break;
 
                     case WriteOperation.Delete:
                         acc.RequiresDelete = true;
-                        AddWhereColumns(acc.SelectColumns, tenantColumn, metadata, rule, consent);
+                        AddWhereColumns(acc.SelectColumns, metadata, rule, consent);
                         break;
                 }
             }
@@ -370,7 +358,6 @@ public static class AdminWritePrivilegesEndpoints
         {
             dataSource = dataSourceName,
             dialect = dialect.ToWire(),
-            tenantId = tenantId.Value,
             tables = tableEntries,
             grantStatements = statements,
             notes
@@ -379,16 +366,10 @@ public static class AdminWritePrivilegesEndpoints
 
     private static void AddWhereColumns(
         SortedSet<string> selectColumns,
-        string? tenantColumn,
         TableMetadata? metadata,
         WriteRule rule,
         Consent consent)
     {
-        if (!string.IsNullOrWhiteSpace(tenantColumn))
-        {
-            selectColumns.Add(tenantColumn);
-        }
-
         if (metadata?.PrimaryKeyColumns is { Count: > 0 })
         {
             foreach (string pk in metadata.PrimaryKeyColumns)

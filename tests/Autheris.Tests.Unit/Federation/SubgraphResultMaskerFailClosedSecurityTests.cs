@@ -90,7 +90,7 @@ public sealed class SubgraphResultMaskerFailClosedSecurityTests
 
     private sealed class ThrowingMaskingCatalog : IFederatedMaskingCatalog
     {
-        public ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(TenantId tenant, CancellationToken ct = default)
+        public ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(CancellationToken ct = default)
             => throw new InvalidOperationException("Catalog storage unavailable");
     }
 }

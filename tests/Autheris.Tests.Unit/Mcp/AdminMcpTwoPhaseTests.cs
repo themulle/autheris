@@ -151,7 +151,7 @@ public sealed class AdminMcpTwoPhaseTests
         // Act & Assert
         await Should.ThrowAsync<SecurityException>(async () =>
         {
-            await service.ApplyAccessAsync(applyWithoutToken, AdminSid, "tenant-a");
+            await service.ApplyAccessAsync(applyWithoutToken, AdminSid);
         });
 
         await _consentRepo.DidNotReceiveWithAnyArgs().CreateConsentAsync(default!, default);
@@ -195,7 +195,7 @@ public sealed class AdminMcpTwoPhaseTests
             Grants: [new("analyst_bob", new Dictionary<string, string> { ["id"] = "clear", ["total_amount"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(30))],
             Reason: "Authorized financial report");
 
-        var planResult = await service.PlanAccessAsync(planRequest, AdminSid, "tenant-a");
+        var planResult = await service.PlanAccessAsync(planRequest, AdminSid);
         var enrollment = _totpService.GenerateEnrollment(AdminSid, "admin@autheris.local");
         await _totpSecretStore.SetSecretAsync(AdminSid, enrollment.SecretBase32);
         var validTotp = _totpService.GenerateTotpCode(enrollment.SecretBase32);
@@ -205,8 +205,7 @@ public sealed class AdminMcpTwoPhaseTests
         // Act
         var applyResult = await service.ApplyAccessAsync(
             new AdminApplyAccessRequest(planResult.PlanId, confirmResult.ConfirmationToken),
-            AdminSid,
-            "tenant-a");
+            AdminSid);
 
         // Assert
         applyResult.Success.ShouldBeTrue();
@@ -233,8 +232,7 @@ public sealed class AdminMcpTwoPhaseTests
         {
             await service.ApplyAccessAsync(
                 new AdminApplyAccessRequest(planResult.PlanId, confirmResult.ConfirmationToken),
-                AdminSid,
-                "tenant-a");
+                AdminSid);
         });
     }
 
@@ -255,15 +253,15 @@ public sealed class AdminMcpTwoPhaseTests
             DryRun: false);
 
         // Act
-        var result = await service.RegisterDatasourceAsync(request, AdminSid, isClusterAdmin: true);
+        var result = await service.RegisterDatasourceAsync(request, AdminSid);
 
         // Assert
         result.ShouldNotBeNull();
         result.Status.ShouldBe("inactive"); // SEC M-30 Inactive on creation
         result.IsConfigured.ShouldBeTrue();
         result.SecretRef.ShouldNotBeNullOrWhiteSpace();
-        result.SecretRef.ShouldBe("datasource:finance:_platform:sap_erp:auth_secret");
-        secretProvider.Received(1).SetSecret("datasource:finance:_platform:sap_erp:auth_secret", Arg.Any<byte[]>());
+        result.SecretRef.ShouldBe("datasource:finance:sap_erp:auth_secret");
+        secretProvider.Received(1).SetSecret("datasource:finance:sap_erp:auth_secret", Arg.Any<byte[]>());
 
         // Cleartext secret MUST NEVER be returned in result
         result.ToString().ShouldNotContain(cleartextSecret);
@@ -290,12 +288,11 @@ public sealed class AdminMcpTwoPhaseTests
                 DatasetId,
                 [new PrincipalAccessGrant("analyst_bob", new Dictionary<string, string> { ["id"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(30))],
                 "tenant scoping"),
-            AdminSid,
-            "tenant-a");
+            AdminSid);
         plan.ShouldNotBeNull();
 
         await bus.Received(1).PublishAsync(
-            Arg.Is<AccessPlanCreatedEvent>(e => e.TenantId == "tenant-a"), Arg.Any<CancellationToken>());
+            Arg.Is<AccessPlanCreatedEvent>(e => true), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -349,7 +346,6 @@ public sealed class AdminMcpTwoPhaseTests
         var nonAdminSession = new McpSessionContext(
             SessionId: "sess-user-1",
             ServicePrincipalId: "analyst-bob",
-            TenantId: "default",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             Roles: ["DataAnalyst"]); // No admin role!
@@ -388,7 +384,6 @@ public sealed class AdminMcpTwoPhaseTests
         var adminSession = new McpSessionContext(
             SessionId: "sess-admin-1",
             ServicePrincipalId: AdminSid,
-            TenantId: "default",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             Roles: ["ClusterAdmin"]); // SR-H-02: MCP admin tools are cluster-admin only
@@ -426,7 +421,7 @@ public sealed class AdminMcpTwoPhaseTests
             Grants: [new("user_eve", new Dictionary<string, string> { ["id"] = "clear" }, null, DateTimeOffset.UtcNow.AddDays(30))],
             Reason: "colon SID test");
 
-        var planResult = await _service.PlanAccessAsync(planRequest, colonAdminSid, "tenant-a");
+        var planResult = await _service.PlanAccessAsync(planRequest, colonAdminSid);
         var enrollment = _totpService.GenerateEnrollment(colonAdminSid, "admin@autheris.local");
         await _totpSecretStore.SetSecretAsync(colonAdminSid, enrollment.SecretBase32);
 
@@ -440,8 +435,7 @@ public sealed class AdminMcpTwoPhaseTests
         // Act 2: Apply with the confirmation token
         var applyResult = await _service.ApplyAccessAsync(
             new AdminApplyAccessRequest(planResult.PlanId, confirmResult.ConfirmationToken),
-            colonAdminSid,
-            "tenant-a");
+            colonAdminSid);
 
         // Assert
         applyResult.Success.ShouldBeTrue();

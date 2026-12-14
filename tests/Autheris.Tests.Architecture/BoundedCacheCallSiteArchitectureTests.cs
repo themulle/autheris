@@ -19,7 +19,6 @@ public sealed class BoundedCacheCallSiteArchitectureTests
 
     private static IEnumerable<Assembly> ProductionAssemblies() =>
     [
-        typeof(Autheris.Domain.Common.TenantId).Assembly,
         typeof(BoundedCache<,>).Assembly,
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
         typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly,

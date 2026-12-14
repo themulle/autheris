@@ -36,7 +36,6 @@ public sealed class ConsentGrantWriterPersistenceTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             TableIdentifier = Orders,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.ServicePrincipal,
@@ -45,7 +44,7 @@ public sealed class ConsentGrantWriterPersistenceTests
             ValidTo = Now.AddDays(5),
             CreatedBySid = new Sid("admin")
         };
-        var input = new GrantRecordInput("tenant-a", "{}", "admin", "{}", Now, RecordType: GrantRecordType.Issued);
+        var input = new GrantRecordInput("{}", "admin", "{}", Now, RecordType: GrantRecordType.Issued);
 
         using var tx = new DummyDbTransaction();
         var record = await writer.InsertAndGrantAsync(tx, consent, input);
@@ -66,7 +65,7 @@ public sealed class ConsentGrantWriterPersistenceTests
                 captured = (GrantRecordInput)args![2]!;
                 var consent = (Consent)args[1]!;
                 return Task.FromResult(new GrantRecord(
-                    consent.TenantId.Value, 1, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, consent.ConsentRequestId,
+1, Guid.NewGuid(), GrantRecordType.Issued, consent.Id, consent.ConsentRequestId,
                     consent.GrantSource, null, captured.GranteeType!, captured.GranteeRef!, Orders.ToString(), "{}",
                     consent.ValidFrom, consent.ValidTo, "admin", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
@@ -82,7 +81,6 @@ public sealed class ConsentGrantWriterPersistenceTests
             RequestedGranteeType = GranteeType.ServicePrincipal,
             RequestedGranteeRef = "sp-1",
             BusinessJustification = "Service principal access.",
-            TenantId = new TenantId("tenant-a"),
             RequestKind = ConsentRequestKind.Data,
             GrantKind = PermissionGrantKind.Data
         };
@@ -101,7 +99,7 @@ public sealed class ConsentGrantWriterPersistenceTests
     {
         public List<GrantRecord> Appended { get; } = [];
 
-        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, string tenantId, CancellationToken ct = default) =>
+        public Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default) =>
             Task.FromResult((0L, GrantRecordChain.GenesisHash));
 
         public Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default)
@@ -110,11 +108,11 @@ public sealed class ConsentGrantWriterPersistenceTests
             return Task.CompletedTask;
         }
 
-        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, string tenantId, Guid consentId, long seq, CancellationToken ct = default) => Task.CompletedTask;
+        public Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task InsertConsentRowAsync(DbTransaction transaction, Consent consent, long grantRecordSeq, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task<IReadOnlyList<GrantRecord>> ReadTenantChainAsync(string tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GrantRecord>>(Appended);
     }
 

@@ -41,7 +41,7 @@ public static class UcProvisioningPlanner
     /// <summary>The identity provider id form used in the ledger: a GUID in lower-case "D" format, or null for anything else.</summary>
     public static string? NormalizeExternalId(string? id) => Guid.TryParse(id?.Trim(), out var guid) ? guid.ToString("D") : null;
 
-    /// <summary>Whether an active deny consent of the tenant covers the table: a table deny or a pattern deny that matches it.</summary>
+    /// <summary>Whether an active deny consent covers the table: a table deny or a pattern deny that matches it.</summary>
     public static bool HasDeny(TableIdentifier table, IEnumerable<Consent> tableConsents, IEnumerable<Consent> patternConsents)
     {
         foreach (var consent in tableConsents)
@@ -151,8 +151,4 @@ public static class UcProvisioningPlanner
         var delay = TimeSpan.FromSeconds(seconds);
         return delay < cap ? delay : cap;
     }
-
-    /// <summary>The tenant a provisioning section names, or null when it is missing or invalid (nothing is provisioned then).</summary>
-    public static TenantId? ProvisioningTenant(DatabricksProvisioningOptions? provisioning) =>
-        provisioning?.Tenant is { } raw && TenantId.TryParse(raw.Trim(), out var tenant) ? (TenantId?)tenant : null;
 }

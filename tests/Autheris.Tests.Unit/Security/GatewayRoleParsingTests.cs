@@ -38,8 +38,6 @@ public class GatewayRoleParsingTests
         var user = PrincipalWith(raw);
 
         _evaluator.GetEffectiveRoles(user).ShouldBeEmpty();
-        _evaluator.GetEffectiveRoles(user, "tenant-1").ShouldBeEmpty();
-        _evaluator.GetEffectiveRoles(user, "a").ShouldBeEmpty();
     }
 
     [Fact]
@@ -48,7 +46,7 @@ public class GatewayRoleParsingTests
         var user = PrincipalWith(":ClusterAdmin");
 
         _evaluator.GetEffectiveRoles(user).ShouldBeEmpty();
-        _evaluator.HasRole(user, GatewayRole.ClusterAdmin).ShouldBeFalse();
+        _evaluator.HasRole(user, GatewayRole.GatewayAdmin).ShouldBeFalse();
     }
 
     [Theory]
@@ -58,7 +56,7 @@ public class GatewayRoleParsingTests
         var user = PrincipalWith(raw);
 
         _evaluator.HasRole(user, "ClusterAdmin").ShouldBeFalse();
-        _evaluator.HasRole(user, "SchemaPublisher", "tenant-1").ShouldBeFalse();
+        _evaluator.HasRole(user, "SchemaPublisher").ShouldBeFalse();
     }
 
     [Fact]
@@ -77,15 +75,13 @@ public class GatewayRoleParsingTests
         var context = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-U1"),
-            TenantId = new TenantId("tenant-1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string> { raw },
-            ClusterRoles = new HashSet<string> { raw },
+            Roles = new HashSet<string> { raw },
             AuthenticationScheme = "Test"
         };
 
-        context.IsClusterAdmin.ShouldBeFalse();
-        context.HasRole(GatewayRole.ClusterAdmin).ShouldBeFalse();
+        context.IsGatewayAdmin.ShouldBeFalse();
+        context.HasRole(GatewayRole.GatewayAdmin).ShouldBeFalse();
         context.HasRole(GatewayRole.SchemaPublisher).ShouldBeFalse();
     }
 
@@ -98,13 +94,10 @@ public class GatewayRoleParsingTests
 
         var global = _evaluator.GetEffectiveRoles(user);
         global.Count.ShouldBe(1);
-        global.ShouldContain(GatewayRole.ClusterAdmin);
-        _evaluator.GetEffectiveRoles(user, "tenant-1").ShouldContain(GatewayRole.SchemaPublisher);
-        _evaluator.GetEffectiveRoles(user, "tenant-2").ShouldContain(GatewayRole.Consumer);
-        _evaluator.GetEffectiveRoles(user, "tenant-2").ShouldNotContain(GatewayRole.SchemaPublisher);
+        global.ShouldContain(GatewayRole.GatewayAdmin);
 
         var wildcardOnly = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "*:Consumer")], "Test"));
-        _evaluator.GetEffectiveRoles(wildcardOnly, "tenant-2").ShouldBeEmpty();
+        _evaluator.GetEffectiveRoles(wildcardOnly).ShouldBeEmpty();
     }
 
     [Theory]
@@ -121,25 +114,6 @@ public class GatewayRoleParsingTests
         if (expected)
         {
             role.ShouldBe(GatewayRole.SchemaPublisher);
-        }
-    }
-
-    [Theory]
-    [InlineData("t1:SchemaPublisher", true)]
-    [InlineData("*:Consumer", true)]
-    [InlineData("t1:DataOwner", false)]
-    [InlineData(":SchemaPublisher", false)]
-    [InlineData("t1:", false)]
-    [InlineData(":", false)]
-    [InlineData("a:b:SchemaPublisher", false)]
-    [InlineData("SchemaPublisher", false)]
-    [InlineData("t1:Nope", false)]
-    public void TryParseTenantScopedRole_RequiresExactlyOneColonAndNonEmptyParts(string input, bool expected)
-    {
-        GatewayRoleExtensions.TryParseTenantScopedRole(input, out var tenant, out _).ShouldBe(expected);
-        if (!expected)
-        {
-            tenant.ShouldBeEmpty();
         }
     }
 }

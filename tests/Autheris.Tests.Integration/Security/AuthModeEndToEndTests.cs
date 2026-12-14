@@ -42,7 +42,6 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
     private const string EntraTenant = "11111111-1111-1111-1111-111111111111";
     private const string EntraClient = "22222222-2222-2222-2222-222222222222";
     private const string Issuer = $"https://login.microsoftonline.com/{EntraTenant}/v2.0";
-    private const string RequestTenant = "e2e-tenant";
     private const string BasicUser = "e2e-basic-user";
     private const string BasicPassword = "E2e-Basic-Password-1!";
     private const string ForwardSecret = "e2e-forward-auth-shared-secret-0123456789";
@@ -71,9 +70,6 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
                 builder.UseEnvironment("Development");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 builder.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create(nameof(AuthModeEndToEndTests)));
-                // appsettings.Development.json sets the default tenant and wins over UseSetting; a later configuration source overrides it.
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = RequestTenant }));
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
 
                 builder.UseSetting("Gateway:Authentication:Mode", "Both");
@@ -162,7 +158,6 @@ public sealed class AuthModeEndToEndTests : IClassFixture<AuthModeEndToEndTests.
             {
                 TableId = meta!.Table.Id,
                 TableIdentifier = id,
-                TenantId = new TenantId(RequestTenant),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group,
                 GranteeSid = new Sid(GroupSid),

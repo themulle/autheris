@@ -36,7 +36,6 @@ using Xunit;
 /// </summary>
 public sealed class GovernancePolicyEndToEndIntegrationTests
 {
-    private static readonly TenantId Tenant = new("acme");
     private static readonly Sid User = new("S-1");
     private static readonly TableIdentifier OrdersId = new("d", "public", "orders");
     private static readonly TableIdentity Orders = new("public", "orders");
@@ -59,13 +58,17 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
     private static Consent EuConsent() => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = User,
         Effect = ConsentEffect.Allow,
         ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
         ValidTo = DateTimeOffset.UtcNow.AddDays(1),
-        RowFilters = [new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = "\"EU\"" }],
+        // one filter group: both conditions are AND-combined
+        RowFilters =
+        [
+            new ConsentRowFilter { ColumnName = "region", Operator = "EQ", ValueType = "string", ValueJson = "\"EU\"" },
+            new ConsentRowFilter { ColumnName = "tenant_id", Operator = "EQ", ValueType = "string", ValueJson = "\"acme\"" }
+        ],
         ColumnRules =
         [
             new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
@@ -84,15 +87,15 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
             rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer()),
             maskPolicyFactory: new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(Options.Create(new GatewayOptions()))));
         var decision = await accessPolicy.DecideAsync(
-            new TableAccessQuery(User, Tenant, new HashSet<Sid>(), new HashSet<string>(), Meta), CancellationToken.None);
+            new TableAccessQuery(User, new HashSet<Sid>(), new HashSet<string>(), Meta), CancellationToken.None);
 
         var catalog = new InMemoryTableCatalog([new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("id", "INTEGER"), new CatalogColumn("tenant_id", "TEXT"), new CatalogColumn("region", "TEXT"),
-            new CatalogColumn("email", "TEXT"), new CatalogColumn("ssn", "TEXT")), "tenant_id", 1)], "public");
+            new CatalogColumn("email", "TEXT"), new CatalogColumn("ssn", "TEXT")), 1)], "public");
         var provider = new StubCatalogProvider(catalog);
 
         var policy = await new GovernancePolicyFactory(provider, new StubTableMetadataRepository(), Options.Create(new GatewayOptions())).CreateAsync(
-            new GovernedPolicyInput("ds", Tenant, new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = decision },
+            new GovernedPolicyInput("ds", new Dictionary<TableIdentity, TableAccessDecision> { [Orders] = decision },
                 new HashSet<TableIdentity>(), GovernedSubqueryStrategy.Correlated)
             { Metadata = new Dictionary<TableIdentity, TableMetadata> { [Orders] = Meta } },
             CancellationToken.None);
@@ -102,7 +105,7 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
     }
 
     [RequiresContainerRuntimeFact]
-    public async Task ConsentRowFilter_TenantIsolation_MaskAndDeny_AreAllEnforcedFromOneAssembledPolicy()
+    public async Task ConsentRowFilters_MaskAndDeny_AreAllEnforcedFromOneAssembledPolicy()
     {
         await using var db = await PostgreSqlTestDatabase.CreateAsync();
         if (!db.IsAvailable)
@@ -137,7 +140,7 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
             rows.Add(row.Select(v => v is DBNull ? null : v).ToArray());
         }
 
-        // Only the acme/EU row: the US row by the consent filter, 'other' and 'ACME' by the exact tenant comparison.
+        // Only the acme/EU row: the US row by the region filter, 'other' and 'ACME' by the exact tenant_id comparison of the same group.
         rows.Count.ShouldBe(1);
         Convert.ToInt32(rows[0][0], System.Globalization.CultureInfo.InvariantCulture).ShouldBe(1);
         rows[0][1].ShouldBe("***");
@@ -152,9 +155,9 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
 
     private sealed class StubConsentRepository(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
             => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
             => Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);

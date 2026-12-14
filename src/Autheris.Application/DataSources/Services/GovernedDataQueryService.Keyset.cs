@@ -17,7 +17,7 @@ using Autheris.Domain.Security;
 
 /// <summary>
 /// Total count and keyset paging of the REST data API. The count is the governed count statement of the shared planner (the path GraphQL and
-/// OData use), so the row policy, the tenant restriction and the client filter apply exactly as to the page. Keyset cursors are the signed,
+/// OData use), so the row policy and the client filter apply exactly as to the page. Keyset cursors are the signed,
 /// context-bound cursors of <see cref="IKeysetCursorEncoder"/>, bound to this surface by <see cref="KeysetCursorContextFactory.ForDataApi"/>.
 /// </summary>
 public sealed partial class GovernedDataQueryService
@@ -57,7 +57,6 @@ public sealed partial class GovernedDataQueryService
         }
 
         var cursorContext = KeysetCursorContextFactory.ForDataApi(
-            context.TenantId.Value,
             metadata,
             key.Columns,
             context.User.GetUserSid()?.Value,
@@ -70,7 +69,7 @@ public sealed partial class GovernedDataQueryService
             return new KeysetPlan(key.Columns, cursorContext, null);
         }
 
-        // Signature, expiry, key, tenant, caller, table and request shape are verified before any value is used.
+        // Signature, expiry, key, caller, table and request shape are verified before any value is used.
         var values = _cursorEncoder!.DecodeCursor(request.After!, metadata, cursorContext);
         return new KeysetPlan(key.Columns, cursorContext, BuildSeek(metadata, key, values));
     }
@@ -242,7 +241,6 @@ public sealed partial class GovernedDataQueryService
             result = await _sqlExecutionService.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest(planned.Sql, planned.Parameters.Count > 0 ? planned.Parameters : null, Transport: request.Transport, PlannedTableRead: true),
                 context.User,
-                context.TenantId,
                 ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)

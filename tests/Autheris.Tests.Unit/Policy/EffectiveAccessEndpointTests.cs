@@ -97,7 +97,7 @@ public sealed class EffectiveAccessEndpointTests
         service.LastQuery.Cursor.ShouldBeNull();
         using var doc = JsonDocument.Parse(body);
         var cursor = doc.RootElement.GetProperty("nextCursor").GetString()!;
-        cursor.ShouldStartWith("l1.");
+        cursor.ShouldStartWith("l2.");
         cursor.ShouldNotContain("inner-position-1");
         doc.RootElement.TryGetProperty("items", out _).ShouldBeTrue();
         doc.RootElement.TryGetProperty("objects", out _).ShouldBeFalse();

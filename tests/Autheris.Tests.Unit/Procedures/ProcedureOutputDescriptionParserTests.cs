@@ -53,7 +53,6 @@ public sealed class ProcedureOutputDescriptionParserTests
 
         var product = new DataProduct(
             Id: Guid.NewGuid(),
-            Tenant: new TenantId("tenant-a"),
             Schema: "sales",
             Name: "get_orders",
             Kind: DataProductKind.Procedure,

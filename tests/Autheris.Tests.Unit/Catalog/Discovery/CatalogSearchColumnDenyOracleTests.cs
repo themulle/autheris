@@ -38,8 +38,6 @@ public sealed class CatalogSearchColumnDenyOracleTests
     private const string VisibleOnlyTerm = "pineapplezone";
     private const string MaskedMarker = "hiddenmaskmarker";
     private const string RandomTerm = "quuxbazrandomword";
-
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-813");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
 
@@ -48,7 +46,6 @@ public sealed class CatalogSearchColumnDenyOracleTests
     private static TableMetadata BuildTable(string name, string markerColumn = DeniedColumn, bool hiddenMarker = true) => new()
     {
         Identifier = new TableIdentifier("crm", "dbo", name),
-        OwnerTenantId = Tenant.Value,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -130,15 +127,15 @@ public sealed class CatalogSearchColumnDenyOracleTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: engine);
         return (discovery, repo);
     }
 
-    private static ClaimsPrincipal Principal() => DiscoveryTestBuilder.User(UserSid.Value, Tenant.Value);
+    private static ClaimsPrincipal Principal() => DiscoveryTestBuilder.User(UserSid.Value);
 
-    private static CatalogCaller CallerOf() => DiscoveryTestBuilder.Caller(Principal(), Tenant);
+    private static CatalogCaller CallerOf() => DiscoveryTestBuilder.Caller(Principal());
 
     private static async Task<IReadOnlyList<DiscoveryObject>> SearchAsync(DiscoveryService discovery, string term, string? mode, int limit = 25) =>
         await discovery.SearchAsync(term, new DiscoverySearchOptions(null, limit, mode, null, DiscoverySurface.Search), CallerOf());
@@ -148,7 +145,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
         new TestInMemoryConsentRepository([], filterWindow: false),
         new FakeMcpGatewayExecution(),
         new FakeMcpAuditRepo(),
-        options: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } }),
+        options: Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } }),
         discoveryService: discovery);
 
     [Theory]
@@ -286,7 +283,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
     public async Task SearchCatalogDetailed_DeniedColumn_NoHitForAllTermsAndModes()
     {
         var (discovery, tables) = await CreateAsync(Caller.DenyOneColumn, BuildTable("patients"));
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var consents = new TestInMemoryConsentRepository([], filterWindow: false);
         var service = new CatalogDiscoveryService(
             tables,
@@ -295,7 +292,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consents, options),
             consentRepository: consents,
             discoveryService: discovery);
-        var context = new RequestContext(Tenant, UserSid, User: Principal());
+        var context = new RequestContext(UserSid, User: Principal());
 
         foreach (var mode in new[] { CatalogSearchMode.KeywordBm25, CatalogSearchMode.Hybrid, CatalogSearchMode.SemanticVector })
         {
@@ -370,7 +367,6 @@ public sealed class CatalogSearchColumnDenyOracleTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             TableIdentifier = table.Identifier,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -379,7 +375,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             ValidTo = FixedNow.AddDays(30)
         };
         var consents = new TestInMemoryConsentRepository([consent], filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var engine = new CatalogSearchEngine(
             new ConstantVectorGenerator(),
             Options.Create(new CatalogSearchOptions()),
@@ -394,7 +390,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             searchEngine: engine,
             consentRepository: consents,
             timeProvider: new AdjustableClassificationTimeProvider(FixedNow));
-        var context = new RequestContext(Tenant, UserSid, User: Principal());
+        var context = new RequestContext(UserSid, User: Principal());
 
         foreach (var term in new[] { DeniedColumn, Marker, RandomTerm })
         {
@@ -451,7 +447,6 @@ public sealed class CatalogSearchColumnDenyOracleTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             TableIdentifier = table.Identifier,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -460,7 +455,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             ValidTo = FixedNow.AddDays(30)
         };
         var consents = new TestInMemoryConsentRepository([consent], filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var engine = new CatalogSearchEngine(
             new ConstantVectorGenerator(),
             Options.Create(new CatalogSearchOptions()),
@@ -473,7 +468,7 @@ public sealed class CatalogSearchColumnDenyOracleTests
             Options.Create(options),
             Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consents, options),
             searchEngine: engine);
-        var context = new RequestContext(Tenant, UserSid, User: Principal());
+        var context = new RequestContext(UserSid, User: Principal());
 
         (await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("region", Mode: CatalogSearchMode.KeywordBm25), context)).ShouldBeEmpty();
         (await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("directory", Mode: CatalogSearchMode.KeywordBm25), context)).Count.ShouldBe(1);
@@ -493,9 +488,9 @@ public sealed class CatalogSearchColumnDenyOracleTests
     {
         public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }

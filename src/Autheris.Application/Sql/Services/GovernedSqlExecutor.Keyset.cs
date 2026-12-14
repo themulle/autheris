@@ -301,7 +301,6 @@ public sealed partial class GovernedSqlExecutor
     private string? TryEncodeKeysetNextToken(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         KeysetCaptureReader? capture,
         long nextOffset,
         long maxOffset)
@@ -324,8 +323,7 @@ public sealed partial class GovernedSqlExecutor
             request.Sql,
             request.TokenBoundParameters,
             user,
-            tenantId,
-            PageTokenSourceBinding(request, tenantId),
+            PageTokenSourceBinding(request),
             request.Transport ?? "WebSql",
             nextOffset,
             page.Size,
@@ -344,7 +342,6 @@ public sealed partial class GovernedSqlExecutor
     private string? TryEncodeKeysetResumeToken(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         KeysetCaptureReader? capture,
         int rowsKept)
     {
@@ -359,8 +356,7 @@ public sealed partial class GovernedSqlExecutor
             request.Sql,
             request.TokenBoundParameters,
             user,
-            tenantId,
-            PageTokenSourceBinding(request, tenantId),
+            PageTokenSourceBinding(request),
             request.Transport ?? "WebSql",
             page.Offset + rowsKept,
             page.Size,

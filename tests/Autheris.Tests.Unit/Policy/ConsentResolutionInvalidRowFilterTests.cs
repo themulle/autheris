@@ -22,7 +22,6 @@ public sealed class ConsentResolutionInvalidRowFilterTests
     private static Consent Consent(ConsentEffect effect, params ConsentRowFilter[] filters) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         TableIdentifier = Table,
         Effect = effect,
         GranteeType = GranteeType.User,

@@ -68,14 +68,12 @@ public sealed class DbtSyncOptInTests
         string tableName,
         string? dbtUniqueId,
         string displayName,
-        string domain = "warehouse",
-        string? ownerTenantId = "warehouse")
+        string domain = "warehouse")
     {
         var tableId = Guid.NewGuid();
         return new TableMetadata
         {
             Identifier = new TableIdentifier(domain, "erp", tableName),
-            OwnerTenantId = ownerTenantId,
             Table = new Table
             {
                 Id = tableId,
@@ -96,13 +94,10 @@ public sealed class DbtSyncOptInTests
     }
 
     private static DbtGovernanceImportCaller Caller(
-        bool isClusterAdmin = false,
         bool updateDisplayNames = false,
         bool deactivateOrphaned = false) =>
         new(
             new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false),
-            new TenantId("warehouse"),
-            IsClusterAdmin: isClusterAdmin,
             UpdateDisplayNames: updateDisplayNames,
             DeactivateOrphaned: deactivateOrphaned);
 
@@ -165,22 +160,6 @@ public sealed class DbtSyncOptInTests
 
         result.RenamedCount.ShouldBe(0);
         repo.Peek(Id("orders"))!.Table.DisplayName.ShouldBe("orders");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task UpdateDisplayNames_EntryOwnedByOtherTenant_IsNotRenamed()
-    {
-        var (service, repo, _) = CreateHarness(Seed("tabc100108", "source.pkg.erp.tabc100108", "Company 108", ownerTenantId: "finance"));
-
-        var result = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(updateDisplayNames: true));
-
-        result.RenamedCount.ShouldBe(0);
-        repo.Peek(Id("tabc100108"))!.Table.DisplayName.ShouldBe("Company 108");
-
-        var adminResult = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(isClusterAdmin: true, updateDisplayNames: true));
-        adminResult.RenamedCount.ShouldBe(1);
-        repo.Peek(Id("tabc100108"))!.Table.DisplayName.ShouldBe("tabc100108");
     }
 
     [Fact]
@@ -251,27 +230,8 @@ public sealed class DbtSyncOptInTests
 
         var stored = repo.Peek(Id("tabc100999"))!;
         stored.Table.ShouldBe(orphan.Table with { IsActive = false });
-        stored.OwnerTenantId.ShouldBe(orphan.OwnerTenantId);
         stored.Columns.Select(c => c.Id).ShouldBe(orphan.Columns.Select(c => c.Id));
         repo.UpsertedTables.Where(t => t.Identifier == Id("tabc100999")).ShouldAllBe(t => !t.Table.IsActive);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task DeactivateOrphaned_EntryOfOtherTenant_IsNotDeactivated()
-    {
-        var (service, repo, audit) = CreateHarness(
-            Seed("tabc100108", "source.pkg.erp.tabc100108", "tabc100108"),
-            Seed("tabc100999", "source.pkg.erp.tabc100999", "tabc100999", domain: "finance", ownerTenantId: "finance"),
-            Seed("tabc100777", "source.pkg.erp.tabc100777", "tabc100777", ownerTenantId: "finance"));
-
-        var result = await service.IngestManifestStreamAsync(Manifest("tabc100108"), Caller(deactivateOrphaned: true));
-
-        result.DeactivatedCount.ShouldBe(0);
-        result.Deactivated.ShouldBeEmpty();
-        repo.Peek(Id("tabc100999", "finance"))!.Table.IsActive.ShouldBeTrue();
-        repo.Peek(Id("tabc100777"))!.Table.IsActive.ShouldBeTrue();
-        audit.Entries.ShouldNotContain(e => e.EventType == AuditEventTypes.DbtOrphanDeactivated);
     }
 
     [Fact]
@@ -304,7 +264,7 @@ public sealed class DbtSyncOptInTests
 
         var records = audit.Entries.Where(e => e.EventType == AuditEventTypes.DbtOrphanDeactivated).ToList();
         records.Select(e => e.TargetTable).Order().ShouldBe(["warehouse.erp.tabc100998", "warehouse.erp.tabc100999"]);
-        records.ShouldAllBe(e => e.ActorSid == new Sid("S-1-5-21-TEST") && e.Decision == AuditDecisions.Allow && e.TenantId == new TenantId("warehouse"));
+        records.ShouldAllBe(e => e.ActorSid == new Sid("S-1-5-21-TEST") && e.Decision == AuditDecisions.Allow);
         records[0].DetailsJson!.ShouldContain("source.pkg.erp.tabc10099");
     }
 

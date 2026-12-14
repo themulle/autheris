@@ -28,7 +28,6 @@ public static class ODataServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>(),
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<Autheris.Application.Catalog.ICatalogVersionProvider>(),
-            sp.GetRequiredService<Autheris.Application.Tenancy.ITenantResolver>(),
             sp.GetRequiredService<Autheris.Application.DataSources.IDataSourceOptionsResolver>(),
             sp.GetRequiredService<Autheris.Application.DataSources.IIngressTransportContext>(),
             sp.GetRequiredService<IODataQueryPolicyEnforcer>())
@@ -41,7 +40,6 @@ public static class ODataServiceCollectionExtensions
             RelationRepository = sp.GetService<Autheris.Application.Common.Interfaces.ITableRelationRepository>(),
             SemanticCatalog = sp.GetService<Autheris.Application.Catalog.Semantic.ISemanticCatalogService>(),
             MetricQueryService = sp.GetService<Autheris.Application.Analytics.ISemanticMetricQueryService>(),
-            SemanticTenancy = sp.GetService<Autheris.Application.Catalog.Semantic.SemanticTenancy>(),
             RowLimits = sp.GetService<Microsoft.Extensions.Options.IOptionsMonitor<GatewayOptions>>()?.CurrentValue.RowLimits?.OData
                 ?? gatewayOptions.RowLimits?.OData
                 ?? new ChannelRowLimitOptions()

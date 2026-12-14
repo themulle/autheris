@@ -38,7 +38,7 @@ public sealed partial class VirtualFilterAdministrationService
                     Limit: Autheris.Application.Catalog.CatalogTableQuery.MaxLimit),
                 ct: ct).ConfigureAwait(false);
             var attributes = _callerAttributes is null ? null : await _callerAttributes.GetAsync(ct).ConfigureAwait(false);
-            return SqlFilterCompiler.Validate(filter, tables, _options.AllowedReferenceTables, _dataSources?.RequireTenantColumn == true, _dataSources?.TenantColumnExemptTables, attributes);
+            return SqlFilterCompiler.Validate(filter, tables, _options.AllowedReferenceTables, attributes);
         }
 
         if (filter.Structured != null && _catalog != null)
@@ -57,7 +57,7 @@ public sealed partial class VirtualFilterAdministrationService
 
     private static void ValidateProfileCrossSourceBindings(VirtualFilterAccessProfile profile, IReadOnlyList<VirtualFilter> allFilters)
     {
-        var filters = allFilters.Where(f => f.TenantId == profile.TenantId).ToDictionary(f => f.Name, StringComparer.Ordinal);
+        var filters = allFilters.ToDictionary(f => f.Name, StringComparer.Ordinal);
         foreach (var binding in profile.Bindings)
         {
             if (!filters.TryGetValue(binding.FilterName, out var filter))
@@ -120,9 +120,9 @@ public sealed partial class VirtualFilterAdministrationService
         await VirtualFilterBindingValidator.ValidateAsync([profile], _federation, _catalog, explicitKeyBudgets, ct).ConfigureAwait(false);
 
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
-        EnsureFiltersExist(profile, snapshot.Filters.Where(f => f.TenantId == profile.TenantId).Select(f => f.Name));
+        EnsureFiltersExist(profile, snapshot.Filters.Select(f => f.Name));
         ValidateProfileCrossSourceBindings(profile, snapshot.Filters);
-        var existing = FindProfile(snapshot, profile.TenantId, profile.Name);
+        var existing = FindProfile(snapshot, profile.Name);
         EnsureWritable(existing?.ManagedBy, profile.ManagedBy, actor, $"access profile '{profile.Name}'");
 
         EnsureDataGovernance(actor);
@@ -162,29 +162,29 @@ public sealed partial class VirtualFilterAdministrationService
 
         var evt = existing == null ? "ACCESS_PROFILE_CREATED" : "ACCESS_PROFILE_UPDATED";
         // Fail closed: the audit entry (hashes only) is written in the transaction of the change; a failing audit rolls the change back.
-        var audit = AuditEntry(profile.TenantId, actor, evt,
+        var audit = AuditEntry(actor, evt,
             $"access_profile:{profile.Name}", new { name = profile.Name, status = direct.Status.ToString(), before = existing?.ComputeDefinitionHash(), after = profile.ComputeDefinitionHash() });
         await ApplyAsync(new VirtualFilterChangeSet { SaveProfiles = [direct], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
         return direct;
     }
 
-    public async Task DeleteProfileAsync(TenantId tenantId, string name, VirtualFilterActor actor, CancellationToken ct = default)
+    public async Task DeleteProfileAsync(string name, VirtualFilterActor actor, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(actor);
         EnsureDataGovernance(actor);
         var snapshot = await _repository.LoadSnapshotAsync(ct).ConfigureAwait(false);
-        var existing = FindProfile(snapshot, tenantId, name) ?? throw new KeyNotFoundException($"The access profile '{name}' does not exist.");
+        var existing = FindProfile(snapshot, name) ?? throw new KeyNotFoundException($"The access profile '{name}' does not exist.");
         EnsureWritable(existing.ManagedBy, null, actor, $"access profile '{name}'");
         EnsureNoSelfWideningOnProfiles(actor, [existing]);
 
         // The delete and its audit entry commit in one transaction (never a delete without an entry, never an entry without the delete).
-        var audit = AuditEntry(tenantId, actor, "ACCESS_PROFILE_DELETED", $"access_profile:{name}", new { name, before = existing.ComputeDefinitionHash() });
-        await ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [(tenantId, name)], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
+        var audit = AuditEntry(actor, "ACCESS_PROFILE_DELETED", $"access_profile:{name}", new { name, before = existing.ComputeDefinitionHash() });
+        await ApplyAsync(new VirtualFilterChangeSet { DeleteProfiles = [name], AuditEntries = [audit] }, snapshot.Generation, ct).ConfigureAwait(false);
     }
 
     private static IEnumerable<VirtualFilterAccessProfile> ProfilesUsingFilter(
-        VirtualFilterSnapshot snapshot, TenantId tenantId, string filterName) =>
-        snapshot.Profiles.Where(p => p.TenantId == tenantId && p.Bindings.Any(b => b.FilterName == filterName));
+        VirtualFilterSnapshot snapshot, string filterName) =>
+        snapshot.Profiles.Where(p => p.Bindings.Any(b => b.FilterName == filterName));
 
     private static void EnsureNoSelfWideningOnProfiles(VirtualFilterActor actor, IEnumerable<VirtualFilterAccessProfile> profiles)
     {
@@ -224,11 +224,11 @@ public sealed partial class VirtualFilterAdministrationService
         }
     }
 
-    private static VirtualFilter? FindFilter(VirtualFilterSnapshot snapshot, TenantId tenantId, string name) =>
-        snapshot.Filters.FirstOrDefault(f => f.TenantId == tenantId && string.Equals(f.Name, name, StringComparison.Ordinal));
+    private static VirtualFilter? FindFilter(VirtualFilterSnapshot snapshot, string name) =>
+        snapshot.Filters.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
 
-    private static VirtualFilterAccessProfile? FindProfile(VirtualFilterSnapshot snapshot, TenantId tenantId, string name) =>
-        snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenantId && string.Equals(p.Name, name, StringComparison.Ordinal));
+    private static VirtualFilterAccessProfile? FindProfile(VirtualFilterSnapshot snapshot, string name) =>
+        snapshot.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
 
     private static void EnsureFiltersExist(VirtualFilterAccessProfile profile, IEnumerable<string> filterNames)
     {
@@ -264,20 +264,20 @@ public sealed partial class VirtualFilterAdministrationService
         }
     }
 
-    /// <summary>Every superseded filter exists in the tenant and the supersedes graph has no cycle.</summary>
-    private static void ValidateSupersedes(IReadOnlyList<VirtualFilter> tenantFilters)
+    /// <summary>Every superseded filter exists and the supersedes graph has no cycle.</summary>
+    private static void ValidateSupersedes(IReadOnlyList<VirtualFilter> filters)
     {
-        var byName = tenantFilters.ToDictionary(f => f.Name, StringComparer.Ordinal);
-        foreach (var filter in tenantFilters)
+        var byName = filters.ToDictionary(f => f.Name, StringComparer.Ordinal);
+        foreach (var filter in filters)
         {
             foreach (var superseded in filter.Supersedes.Where(s => !byName.ContainsKey(s)))
             {
-                throw new ArgumentException($"The virtual filter '{filter.Name}' supersedes the unknown filter '{superseded}'.", nameof(tenantFilters));
+                throw new ArgumentException($"The virtual filter '{filter.Name}' supersedes the unknown filter '{superseded}'.", nameof(filters));
             }
         }
 
         var state = new Dictionary<string, int>(StringComparer.Ordinal); // 1 = visiting, 2 = done
-        foreach (var filter in tenantFilters)
+        foreach (var filter in filters)
         {
             Visit(filter.Name, []);
         }
@@ -288,7 +288,7 @@ public sealed partial class VirtualFilterAdministrationService
             {
                 if (s == 1)
                 {
-                    throw new ArgumentException($"The supersedes relation has a cycle: {string.Join(" -> ", path.Append(name))}.", nameof(tenantFilters));
+                    throw new ArgumentException($"The supersedes relation has a cycle: {string.Join(" -> ", path.Append(name))}.", nameof(filters));
                 }
 
                 return;
@@ -307,9 +307,8 @@ public sealed partial class VirtualFilterAdministrationService
     }
 
     /// <summary>The audit entry of a change; the store writes it in the transaction of the change.</summary>
-    private static AuditLogEntry AuditEntry(TenantId tenantId, VirtualFilterActor actor, string eventType, string target, object details) => new()
+    private static AuditLogEntry AuditEntry(VirtualFilterActor actor, string eventType, string target, object details) => new()
     {
-        TenantId = tenantId,
         EventType = eventType,
         ActorSid = actor.Sid,
         TargetTable = target,

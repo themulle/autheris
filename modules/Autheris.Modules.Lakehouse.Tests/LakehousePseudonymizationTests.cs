@@ -23,7 +23,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// POL-4: Lakehouse and DeltaLake executor: distinct pseudonyms per tenant, no double masking.
+/// POL-4: Lakehouse and DeltaLake executor: in-database masking is attested, no double masking.
 /// </summary>
 public sealed class LakehousePseudonymizationTests
 {
@@ -31,7 +31,7 @@ public sealed class LakehousePseudonymizationTests
     {
         DataMasking = new DataMaskingOptions
         {
-            HmacSecretKeyVaultRef = "dev-salt-key-for-tenant-pseudonyms-32bytes-long",
+            HmacSecretKeyVaultRef = "dev-salt-key-for-lake-pseudonyms-32bytes-long-x",
             HmacKeyId = "master-key"
         },
         Lakehouse = new LakehouseOptions
@@ -57,30 +57,7 @@ public sealed class LakehousePseudonymizationTests
     }
 
     [Fact]
-    public void MaskingRule_CreateTenantScopedHmacRule_GeneratesDistinctPseudonymsPerTenant()
-    {
-        const string cleartext = "customer@example.com";
-        var baseRule = new MaskingRule { RuleType = "HMAC", HmacKeyId = "lake-key" };
-
-        var ruleTenantA = MaskingRule.CreateTenantScopedHmacRule(baseRule, "tenant-a");
-        var ruleTenantB = MaskingRule.CreateTenantScopedHmacRule(baseRule, "tenant-b");
-
-        var pseudonymA = _maskingProvider.MaskValue("email", cleartext, ruleTenantA)?.ToString();
-        var pseudonymB = _maskingProvider.MaskValue("email", cleartext, ruleTenantB)?.ToString();
-
-        pseudonymA.ShouldNotBeNull();
-        pseudonymB.ShouldNotBeNull();
-        pseudonymA.ShouldNotBe(cleartext);
-        pseudonymB.ShouldNotBe(cleartext);
-        pseudonymA.ShouldNotBe(pseudonymB);
-
-        // Deterministic within same tenant
-        var pseudonymA2 = _maskingProvider.MaskValue("email", cleartext, ruleTenantA)?.ToString();
-        pseudonymA2.ShouldBe(pseudonymA);
-    }
-
-    [Fact]
-    public async Task DeltaLakeExecutor_ProducesDistinctPseudonymsPerTenant_AndSetsInDbMaskingExecuted()
+    public async Task DeltaLakeExecutor_MasksTheColumn_AndSetsInDbMaskingExecuted()
     {
         var reader = Substitute.For<IDeltaMetadataReader>();
         var pruner = new DeltaPartitionPruner(NullLogger<DeltaPartitionPruner>.Instance);
@@ -92,7 +69,7 @@ public sealed class LakehousePseudonymizationTests
             Table = new Table { SourceName = "lake", SchemaName = "sales", TableName = "delta_orders", DataSourceType = DataSourceType.LakehouseDelta },
             Columns =
             [
-                new TableColumn { ColumnName = "tenantId", DataType = "string" },
+                new TableColumn { ColumnName = "region", DataType = "string" },
                 new TableColumn { ColumnName = "secret_col", DataType = "string" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
@@ -103,19 +80,19 @@ public sealed class LakehousePseudonymizationTests
 
         var files = new List<DeltaDataFile>
         {
-            new("file1.parquet", new Dictionary<string, string> { ["tenantId"] = "tenant-a" }, 1, 0, true, 1,
-                new Dictionary<string, string> { ["tenantId"] = "tenant-a" },
-                new Dictionary<string, string> { ["tenantId"] = "tenant-a" }),
-            new("file2.parquet", new Dictionary<string, string> { ["tenantId"] = "tenant-b" }, 1, 0, true, 1,
-                new Dictionary<string, string> { ["tenantId"] = "tenant-b" },
-                new Dictionary<string, string> { ["tenantId"] = "tenant-b" })
+            new("file1.parquet", new Dictionary<string, string> { ["region"] = "eu" }, 1, 0, true, 1,
+                new Dictionary<string, string> { ["region"] = "eu" },
+                new Dictionary<string, string> { ["region"] = "eu" }),
+            new("file2.parquet", new Dictionary<string, string> { ["region"] = "us" }, 1, 0, true, 1,
+                new Dictionary<string, string> { ["region"] = "us" },
+                new Dictionary<string, string> { ["region"] = "us" })
         };
 
         var snapshot = new DeltaSnapshot(
             "s3://lake/delta_orders", 1, 0,
             new DeltaTableMetadata("id", "delta_orders", null, "parquet",
-                new DeltaSchema("struct", [new DeltaField("tenantId", "string"), new DeltaField("secret_col", "string")]),
-                ["tenantId"], 0, new Dictionary<string, string>()),
+                new DeltaSchema("struct", [new DeltaField("region", "string"), new DeltaField("secret_col", "string")]),
+                ["region"], 0, new Dictionary<string, string>()),
             files,
             new DeltaProtocol(1, 2));
 
@@ -132,66 +109,38 @@ public sealed class LakehousePseudonymizationTests
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity());
 
-        // 1. Tenant A
-        var contextA = new DataSourceExecutionContext(
+        var context = new DataSourceExecutionContext(
             "lake",
             metadata,
             principal,
             TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
             {
-                ["tenantId"] = ColumnAccessLevel.Clear,
+                ["region"] = ColumnAccessLevel.Clear,
                 ["secret_col"] = ColumnAccessLevel.Mask
             }),
             new Dictionary<string, object?>(),
-            new List<string> { "tenantId", "secret_col" },
+            new List<string> { "region", "secret_col" },
             null,
             1000,
-            0,
-            new TenantId("tenant-a"));
+            0);
 
-        var rowsA = await executor.ExecuteAsync(contextA);
-        contextA.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
-        rowsA.Count.ShouldBe(1);
-        var pseudoA = rowsA[0]["secret_col"]?.ToString();
-        pseudoA.ShouldNotBeNull();
-
-        // 2. Tenant B
-        var contextB = new DataSourceExecutionContext(
-            "lake",
-            metadata,
-            principal,
-            TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
-            {
-                ["tenantId"] = ColumnAccessLevel.Clear,
-                ["secret_col"] = ColumnAccessLevel.Mask
-            }),
-            new Dictionary<string, object?>(),
-            new List<string> { "tenantId", "secret_col" },
-            null,
-            1000,
-            0,
-            new TenantId("tenant-b"));
-
-        var rowsB = await executor.ExecuteAsync(contextB);
-        contextB.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
-        rowsB.Count.ShouldBe(1);
-        var pseudoB = rowsB[0]["secret_col"]?.ToString();
-        pseudoB.ShouldNotBeNull();
-
-        // Assert: Tenants produce different pseudonyms
-        pseudoA.ShouldNotBe(pseudoB);
+        var rows = await executor.ExecuteAsync(context);
+        context.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
+        rows.Count.ShouldBeGreaterThan(0);
+        var pseudonym = rows[0]["secret_col"]?.ToString();
+        pseudonym.ShouldNotBeNull();
     }
 
     [Fact]
-    public async Task LakehouseIcebergExecutor_ProducesDistinctPseudonymsPerTenant_AndSetsInDbMaskingExecuted()
+    public async Task LakehouseIcebergExecutor_MasksTheColumn_AndSetsInDbMaskingExecuted()
     {
         var metaReader = Substitute.For<IIcebergMetadataReader>();
         var pruner = new IcebergPartitionPruner(NullLogger<IcebergPartitionPruner>.Instance);
 
         var icebergTableMeta = new IcebergTableMetadata(
             "uuid-1", 2, "s3://lake/orders", 1, 1000, 101,
-            new IcebergSchema(0, [new IcebergField(1, "tenantId", "string", true), new IcebergField(2, "customerEmail", "string", true)]),
-            new IcebergPartitionSpec(0, [new IcebergPartitionField(1, 1000, "tenantId", "identity")]),
+            new IcebergSchema(0, [new IcebergField(1, "region", "string", true), new IcebergField(2, "customerEmail", "string", true)]),
+            new IcebergPartitionSpec(0, [new IcebergPartitionField(1, 1000, "region", "identity")]),
             [new IcebergSnapshot(101, 1000, "manifest-list.json")]
         );
 
@@ -200,8 +149,8 @@ public sealed class LakehousePseudonymizationTests
 
         var files = new List<IcebergDataFile>
         {
-            new("file1.parquet", "PARQUET", new Dictionary<string, string> { ["tenantId"] = "tenant-alpha" }, 10, 1024),
-            new("file2.parquet", "PARQUET", new Dictionary<string, string> { ["tenantId"] = "tenant-beta" }, 10, 1024)
+            new("file1.parquet", "PARQUET", new Dictionary<string, string> { ["region"] = "eu" }, 10, 1024),
+            new("file2.parquet", "PARQUET", new Dictionary<string, string> { ["region"] = "us" }, 10, 1024)
         };
 
         metaReader.LoadDataFilesAsync(Arg.Any<IcebergTableMetadata>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -222,7 +171,7 @@ public sealed class LakehousePseudonymizationTests
             Table = new Table { SourceName = "lake", SchemaName = "sales", TableName = "orders", DataSourceType = DataSourceType.LakehouseIceberg },
             Columns =
             [
-                new TableColumn { ColumnName = "tenantId", DataType = "string" },
+                new TableColumn { ColumnName = "region", DataType = "string" },
                 new TableColumn { ColumnName = "customerEmail", DataType = "string" }
             ],
             ColumnMaskingRules = new Dictionary<string, MaskingRule>(StringComparer.OrdinalIgnoreCase)
@@ -233,53 +182,26 @@ public sealed class LakehousePseudonymizationTests
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity());
 
-        // Tenant Alpha
-        var contextAlpha = new DataSourceExecutionContext(
+        var context = new DataSourceExecutionContext(
             "lake",
             metadata,
             principal,
             TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
             {
-                ["tenantId"] = ColumnAccessLevel.Clear,
+                ["region"] = ColumnAccessLevel.Clear,
                 ["customerEmail"] = ColumnAccessLevel.Mask
             }),
             new Dictionary<string, object?>(),
-            new List<string> { "tenantId", "customerEmail" },
+            new List<string> { "region", "customerEmail" },
             null,
             1000,
-            0,
-            new TenantId("tenant-alpha"));
+            0);
 
-        var rowsAlpha = await executor.ExecuteAsync(contextAlpha);
-        contextAlpha.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
-        rowsAlpha.Count.ShouldBeGreaterThan(0);
-        var pseudoAlpha = rowsAlpha[0]["customerEmail"]?.ToString();
-        pseudoAlpha.ShouldNotBeNull();
-
-        // Tenant Beta
-        var contextBeta = new DataSourceExecutionContext(
-            "lake",
-            metadata,
-            principal,
-            TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>
-            {
-                ["tenantId"] = ColumnAccessLevel.Clear,
-                ["customerEmail"] = ColumnAccessLevel.Mask
-            }),
-            new Dictionary<string, object?>(),
-            new List<string> { "tenantId", "customerEmail" },
-            null,
-            1000,
-            0,
-            new TenantId("tenant-beta"));
-
-        var rowsBeta = await executor.ExecuteAsync(contextBeta);
-        contextBeta.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
-        rowsBeta.Count.ShouldBeGreaterThan(0);
-        var pseudoBeta = rowsBeta[0]["customerEmail"]?.ToString();
-        pseudoBeta.ShouldNotBeNull();
-
-        pseudoAlpha.ShouldNotBe(pseudoBeta);
+        var rows = await executor.ExecuteAsync(context);
+        context.Attestation.InDbColumnMaskingExecuted.ShouldBeTrue();
+        rows.Count.ShouldBeGreaterThan(0);
+        var pseudonym = rows[0]["customerEmail"]?.ToString();
+        pseudonym.ShouldNotBeNull();
     }
 
     [Fact]
@@ -320,7 +242,6 @@ public sealed class LakehousePseudonymizationTests
             rawRows,
             metadata,
             decision,
-            tenantId: "tenant-alpha",
             rlsPushdownExecuted: false,
             inDbMaskingExecuted: true,
             policy: policy);
@@ -334,7 +255,6 @@ public sealed class LakehousePseudonymizationTests
             rawRows,
             metadata,
             decision,
-            tenantId: "tenant-alpha",
             rlsPushdownExecuted: false,
             inDbMaskingExecuted: false,
             policy: policy);

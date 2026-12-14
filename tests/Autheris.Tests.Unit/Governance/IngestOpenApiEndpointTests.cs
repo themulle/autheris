@@ -67,17 +67,6 @@ public sealed class IngestOpenApiEndpointTests
     }
 
     [Fact]
-    public async Task ForeignDomain_Gets403_WithoutTheBodyBeingRead()
-    {
-        var (context, body, ingestion) = Create("SchemaPublisher", "tenant-alpha", "?domain=tenant-bravo");
-
-        var result = await GovernanceEndpoints.IngestOpenApiAsync(context, UseCase(ingestion));
-
-        ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
-        body.WasRead.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task NonPublisher_WithMalformedTenantClaim_Gets403_NotAnException()
     {
         var (context, body, ingestion) = Create("StandardUser", "bad tenant <script>");

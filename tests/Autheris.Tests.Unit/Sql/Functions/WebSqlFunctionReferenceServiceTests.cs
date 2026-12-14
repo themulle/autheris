@@ -31,7 +31,7 @@ public sealed class WebSqlFunctionReferenceServiceTests
     private static async Task<string> DenialAsync(string[] sources)
     {
         var (service, _) = Rig();
-        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(sources, User(), Tenant, default));
+        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(sources, User(), default));
         return ex.Message;
     }
 
@@ -39,7 +39,7 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task NoSources_ReturnsCoreOnly()
     {
         var (service, _) = Rig();
-        var set = await service.ResolveAsync([], User(), Tenant, default);
+        var set = await service.ResolveAsync([], User(), default);
         set.Functions.ShouldNotBeEmpty();
         set.Functions.ShouldAllBe(f => f.Scope == SqlFunctionScope.Core);
     }
@@ -48,7 +48,7 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task SingleSqlSource_ListsDialectFunctions()
     {
         var (service, _) = Rig();
-        var set = await service.ResolveAsync(["erp"], User(), Tenant, default);
+        var set = await service.ResolveAsync(["erp"], User(), default);
         set.Functions.ShouldContain(f => f.Name == "dateadd" && f.Scope == SqlFunctionScope.Source);
     }
 
@@ -56,7 +56,7 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task TwoSources_AreFederated_NoDialectOnlyFunction()
     {
         var (service, _) = Rig();
-        var set = await service.ResolveAsync(["erp", "crm"], User(), Tenant, default);
+        var set = await service.ResolveAsync(["erp", "crm"], User(), default);
         set.Functions.ShouldNotContain(f => f.Name == "dateadd");
     }
 
@@ -64,7 +64,7 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task NonSqlSource_ListsFederatedSet()
     {
         var (service, _) = Rig();
-        var set = await service.ResolveAsync(["web"], User(), Tenant, default);
+        var set = await service.ResolveAsync(["web"], User(), default);
         set.Functions.ShouldNotContain(f => f.Name == "dateadd");
         set.Functions.ShouldAllBe(f => f.Federated);
     }
@@ -73,9 +73,9 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task OptionsReload_ChangesTheETag()
     {
         var (service, monitor) = Rig();
-        var before = await service.ResolveAsync(["erp"], User(), Tenant, default);
+        var before = await service.ResolveAsync(["erp"], User(), default);
         monitor.CurrentValue = Options("strpos");
-        var after = await service.ResolveAsync(["erp"], User(), Tenant, default);
+        var after = await service.ResolveAsync(["erp"], User(), default);
         after.ETag.ShouldNotBe(before.ETag);
         after.Functions.ShouldContain(f => f.Name == "strpos" && f.Instance);
     }
@@ -96,30 +96,11 @@ public sealed class WebSqlFunctionReferenceServiceTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task OtherTenantSource_IsIndistinguishableFromUnknown()
-    {
-        var unknown = await DenialAsync(["nonexistent"]);
-        var other = await DenialAsync(["other"]);
-        other.ShouldBe(unknown);
-
-        // A consent of another tenant does not make the source visible.
-        var catalog = new[] { Crm.Foreign };
-        var repo = Wp0.Tables(catalog);
-        var consents = Wp0.Consents(Wp0.Allow(Crm.Foreign.Identifier, "S-1-5-21-USER", Wp0.TenantB, "id"));
-        var visibility = TrinoMetadataVisibilityFakes.AllowAll(catalog);
-        var service = new Autheris.Application.Sql.Functions.WebSqlFunctionReferenceService(
-            repo, visibility.Discovery, visibility.DecisionPoint, new MutableMonitor(Options()), consents);
-        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["other"], User(), Tenant, default));
-        ex.Message.ShouldBe(unknown);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public async Task SourceOutsideDataSourceAllowlist_IsDenied()
     {
         // Consent exists but discovery (the allowlist and policy filter) does not list the source.
         var (service, _) = Create([Crm.Secret], [Crm.Secret], discovered: []);
-        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["hr"], User(), Tenant, default));
+        var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ResolveAsync(["hr"], User(), default));
         ex.Message.ShouldBe(TrinoMetadataQueryHandler.FunctionSourceDeniedMessage);
     }
 
@@ -140,8 +121,8 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task TwoUsersSameSources_GetIdenticalSetAndEtag()
     {
         var (service, _) = Rig();
-        var a = await service.ResolveAsync(["crm", "erp"], User(), Tenant, default);
-        var b = await service.ResolveAsync(["ERP", "crm"], User(), Tenant, default);
+        var a = await service.ResolveAsync(["crm", "erp"], User(), default);
+        var b = await service.ResolveAsync(["ERP", "crm"], User(), default);
         b.ETag.ShouldBe(a.ETag);
         b.Functions.Select(f => f.Name).ShouldBe(a.Functions.Select(f => f.Name));
     }
@@ -151,9 +132,9 @@ public sealed class WebSqlFunctionReferenceServiceTests
     public async Task ShowAsync_UsesTheSameVisibilityAndRows()
     {
         var (service, _) = Rig();
-        var result = await service.ShowAsync("SHOW FUNCTIONS FROM erp LIKE 'dateadd'", User(), Tenant, null, default);
+        var result = await service.ShowAsync("SHOW FUNCTIONS FROM erp LIKE 'dateadd'", User(), null, default);
         result.Rows.ShouldNotBeEmpty();
         result.Rows.ShouldAllBe(r => (string)r["Function"]! == "dateadd" && (string)r["Scope"]! == "source");
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ShowAsync("SHOW FUNCTIONS FROM hr", User(), Tenant, null, default));
+        await Should.ThrowAsync<WebSqlTableDeniedException>(() => service.ShowAsync("SHOW FUNCTIONS FROM hr", User(), null, default));
     }
 }

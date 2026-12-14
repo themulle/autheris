@@ -35,10 +35,10 @@ public interface ICallerAttributeRepository
         CallerAttributeDefinition definition, string actor, DateTimeOffset at, AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default);
 
     /// <summary>Deletes the definition; <paramref name="audit"/> is written in the same transaction, and only when a row was deleted.</summary>
-    Task<CallerAttributeChangeResult> DeleteDefinitionAsync(TenantId tenant, string name, AuditLogEntry? audit = null, CancellationToken ct = default);
+    Task<CallerAttributeChangeResult> DeleteDefinitionAsync(string name, AuditLogEntry? audit = null, CancellationToken ct = default);
 
     /// <summary>Inserts or replaces the active service set; <paramref name="audit"/> is written in the same transaction after the write.</summary>
     Task<CallerAttributeChangeResult> SaveServiceSetAsync(
-        TenantId tenant, string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at,
+string applicationId, string attributeName, IReadOnlyList<string> values, string actor, DateTimeOffset at,
         AuditLogEntry? audit = null, IReadOnlyList<string>? expectedHashes = null, CancellationToken ct = default);
 }

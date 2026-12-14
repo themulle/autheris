@@ -20,50 +20,52 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: the settings are one row; reads see exactly that row and nothing once it is deleted.
         if (!Store.IsAvailable) return;
 
-        await Repo.UpsertAsync(Store.TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 30), expectedVersion: 0, Alice);
+        (await Repo.GetAsync()).ShouldBeNull();
 
-        var loadedA = await Repo.GetAsync(Store.TenantA);
-        var loadedB = await Repo.GetAsync(Store.TenantB);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 30), expectedVersion: 0, Alice);
 
-        loadedA.ShouldNotBeNull();
-        loadedA.Settings.MaxSelfGrantDays.ShouldBe(30);
-        loadedB.ShouldBeNull();
+        var loaded = await Repo.GetAsync();
+        loaded.ShouldNotBeNull();
+        loaded.Settings.MaxSelfGrantDays.ShouldBe(30);
+        loaded.Version.ShouldBe(1);
+
+        (await Repo.DeleteIfVersionAsync(1)).ShouldBeTrue();
+        (await Repo.GetAsync()).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: a second create (expected version 0) never overwrites the existing row.
         if (!Store.IsAvailable) return;
 
-        await Repo.UpsertAsync(Store.TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 45), expectedVersion: 0, Alice);
-        await Repo.UpsertAsync(Store.TenantB, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 90), expectedVersion: 0, Bob);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 45), expectedVersion: 0, Alice);
+        var second = await Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 90), expectedVersion: 0, Bob);
 
-        var a = await Repo.GetAsync(Store.TenantA);
-        var b = await Repo.GetAsync(Store.TenantB);
-
-        a.ShouldNotBeNull();
-        a.Settings.MaxSelfGrantDays.ShouldBe(45);
-        b.ShouldNotBeNull();
-        b.Settings.MaxSelfGrantDays.ShouldBe(90);
+        second.Status.ShouldBe(AccessPolicyWriteStatus.Conflict);
+        var stored = await Repo.GetAsync();
+        stored.ShouldNotBeNull();
+        stored.Settings.MaxSelfGrantDays.ShouldBe(45);
+        stored.Version.ShouldBe(1);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; missing settings and invalid versions are refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(default));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(TenantId.Platform));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(default, new TenantAccessPolicyUpdate(), 0, Alice));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(TenantId.Platform, new TenantAccessPolicyUpdate(), 0, Alice));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteIfVersionAsync(default, 1));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteIfVersionAsync(TenantId.Platform, 1));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(null!, 0, Alice));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(new AccessPolicyUpdate(), -1, Alice));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.DeleteIfVersionAsync(0));
+        (await Repo.GetAsync()).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -73,31 +75,28 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var created = await Repo.UpsertAsync(
-            Store.TenantA,
-            new TenantAccessPolicyUpdate(MaxSelfGrantDays: 120, SelfGrantCeiling: ProtectionClass.Internal),
+            new AccessPolicyUpdate(MaxSelfGrantDays: 120, SelfGrantCeiling: ProtectionClass.Internal),
             expectedVersion: 0,
             Alice);
         created.Status.ShouldBe(AccessPolicyWriteStatus.Created);
         created.Stored!.Version.ShouldBe(1);
 
         var updated = await Repo.UpsertAsync(
-            Store.TenantA,
-            new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60, SelfGrantCeiling: ProtectionClass.Internal),
+            new AccessPolicyUpdate(MaxSelfGrantDays: 60, SelfGrantCeiling: ProtectionClass.Internal),
             expectedVersion: 1,
             Bob);
         updated.Status.ShouldBe(AccessPolicyWriteStatus.Updated);
         updated.Stored!.Version.ShouldBe(2);
 
         var stale = await Repo.UpsertAsync(
-            Store.TenantA,
-            new TenantAccessPolicyUpdate(MaxSelfGrantDays: 10),
+            new AccessPolicyUpdate(MaxSelfGrantDays: 10),
             expectedVersion: 1,
             Bob);
         stale.Status.ShouldBe(AccessPolicyWriteStatus.Conflict);
 
-        (await Repo.DeleteIfVersionAsync(Store.TenantA, 1)).ShouldBeFalse();
-        (await Repo.DeleteIfVersionAsync(Store.TenantA, 2)).ShouldBeTrue();
-        (await Repo.GetAsync(Store.TenantA)).ShouldBeNull();
+        (await Repo.DeleteIfVersionAsync(1)).ShouldBeFalse();
+        (await Repo.DeleteIfVersionAsync(2)).ShouldBeTrue();
+        (await Repo.GetAsync()).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -107,8 +106,8 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var results = await Task.WhenAll(
-            Repo.UpsertAsync(Store.TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 30), 0, Alice),
-            Repo.UpsertAsync(Store.TenantA, new TenantAccessPolicyUpdate(MaxSelfGrantDays: 60), 0, Bob));
+            Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 30), 0, Alice),
+            Repo.UpsertAsync(new AccessPolicyUpdate(MaxSelfGrantDays: 60), 0, Bob));
 
         results.Count(r => r.Status == AccessPolicyWriteStatus.Created).ShouldBe(1);
         results.Count(r => r.Status == AccessPolicyWriteStatus.Conflict).ShouldBe(1);
@@ -118,7 +117,7 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
     public override async Task Paging_is_stable_and_ordered()
     {
         if (!Store.IsAvailable) return;
-        var current = await Repo.GetAsync(Store.TenantA);
+        var current = await Repo.GetAsync();
         current.ShouldBeNull();
     }
 
@@ -126,8 +125,8 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
     public override async Task Page_size_above_cap_is_clamped_or_rejected()
     {
         if (!Store.IsAvailable) return;
-        await Repo.UpsertAsync(Store.TenantA, new TenantAccessPolicyUpdate(MaxPageSize: 250), 0, Alice);
-        var loaded = await Repo.GetAsync(Store.TenantA);
+        await Repo.UpsertAsync(new AccessPolicyUpdate(MaxPageSize: 250), 0, Alice);
+        var loaded = await Repo.GetAsync();
         loaded!.Settings.MaxPageSize.ShouldBe(250);
     }
 
@@ -135,7 +134,7 @@ public abstract class AccessPolicySettingsContract : GovernanceContractBase
     public override async Task Soft_deleted_rows_are_invisible_to_reads()
     {
         if (!Store.IsAvailable) return;
-        (await Repo.GetAsync(Store.TenantB)).ShouldBeNull();
+        (await Repo.GetAsync()).ShouldBeNull();
     }
 }
 

@@ -33,7 +33,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernanceWriteAuthorizationTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
 
     public static IEnumerable<object[]> PolicyProtectedWriteRoutes()
@@ -52,7 +51,7 @@ public sealed class GovernanceWriteAuthorizationTests
     /// </summary>
     public static IEnumerable<object[]> ExplicitlyItAllowedWriteRoutes()
     {
-        yield return ["POST /api/v1/governance/sunsetting/rules", GatewayPolicies.ClusterAdmin, "ClusterAdmin"];
+        yield return ["POST /api/v1/governance/sunsetting/rules", GatewayPolicies.ItAdmin, "ClusterAdmin"];
         yield return ["POST /api/v1/governance/catalog/ingest-openapi", GatewayPolicies.OpenApiPublish, "TenantAdmin"];
     }
 
@@ -72,9 +71,9 @@ public sealed class GovernanceWriteAuthorizationTests
         yield return ["PUT columns/{id}/mask-overrides/{code}"];
     }
 
-    private static ClaimsPrincipal TenantAdmin() => Wp0.User("S-1-5-21-it", Tenant.Value, ["TenantAdmin"]);
+    private static ClaimsPrincipal TenantAdmin() => Wp0.User("S-1-5-21-it", ["TenantAdmin"]);
 
-    private static ClaimsPrincipal ClusterAdmin() => Wp0.User("S-1-5-21-root", null, ["ClusterAdmin"]);
+    private static ClaimsPrincipal ClusterAdmin() => Wp0.User("S-1-5-21-root", ["ClusterAdmin"]);
 
     private static async Task<bool> PolicyAllowsAsync(ClaimsPrincipal user, string policy)
     {
@@ -117,15 +116,15 @@ public sealed class GovernanceWriteAuthorizationTests
 
         foreach (var user in new[] { TenantAdmin(), ClusterAdmin() })
         {
-            caps.IsGovernance(user, Tenant).ShouldBeFalse($"{route}: IT is not governance");
-            caps.CanEditPolicy(user, Tenant).ShouldBeFalse($"{route}: IT cannot edit policy");
+            caps.IsGovernance(user).ShouldBeFalse($"{route}: IT is not governance");
+            caps.CanEditPolicy(user).ShouldBeFalse($"{route}: IT cannot edit policy");
 
-            var ctx = SecurityPrincipalContext.FromPrincipal(user, overrideTenant: Tenant) with
+            var ctx = SecurityPrincipalContext.FromPrincipal(user) with
             {
                 GroupSids = new HashSet<Sid>(),
                 GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete
             };
-            (await caps.CanClassifyAsync(ctx, new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), Tenant, CancellationToken.None))
+            (await caps.CanClassifyAsync(ctx, new ContainerRef(ContainerKind.Domain, Guid.NewGuid()), CancellationToken.None))
                 .ShouldBeFalse($"{route}: IT cannot classify");
         }
     }
@@ -133,9 +132,9 @@ public sealed class GovernanceWriteAuthorizationTests
     [Fact]
     public async Task Governance_admin_is_allowed_by_the_same_policy()
     {
-        var dg = Wp0.User("S-1-5-21-dg", Tenant.Value, ["GovernanceAdmin"]);
+        var dg = Wp0.User("S-1-5-21-dg", ["GovernanceAdmin"]);
         (await PolicyAllowsAsync(dg, GatewayPolicies.GovernanceAdmin)).ShouldBeTrue();
-        new GovernanceCapabilities().IsGovernance(dg, Tenant).ShouldBeTrue();
+        new GovernanceCapabilities().IsGovernance(dg).ShouldBeTrue();
     }
 
     private static DatasetCatalogAdminService CatalogService(IGovernanceCapabilities caps, Writes writes)
@@ -197,10 +196,10 @@ public sealed class GovernanceWriteAuthorizationTests
 
     private sealed class StubCapabilities(bool it, bool governance) : IGovernanceCapabilities
     {
-        public bool IsGovernance(ClaimsPrincipal? principal, TenantId tenant) => governance;
-        public bool IsItAdmin(ClaimsPrincipal? principal, TenantId tenant) => it;
+        public bool IsGovernance(ClaimsPrincipal? principal) => governance;
+        public bool IsItAdmin(ClaimsPrincipal? principal) => it;
         public ValueTask<bool> IsOwnerMemberAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, TenantId objectTenant, CancellationToken ct) => ValueTask.FromResult(false);
-        public bool CanEditPolicy(ClaimsPrincipal? principal, TenantId objectTenant) => governance;
+        public ValueTask<bool> CanClassifyAsync(SecurityPrincipalContext principal, ContainerRef container, CancellationToken ct) => ValueTask.FromResult(false);
+        public bool CanEditPolicy(ClaimsPrincipal? principal) => governance;
     }
 }

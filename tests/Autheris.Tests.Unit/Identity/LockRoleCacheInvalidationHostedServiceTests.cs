@@ -24,7 +24,7 @@ public sealed class LockRoleCacheInvalidationHostedServiceTests
 
         await sut.StartAsync(CancellationToken.None);
         handler.ShouldNotBeNull();
-        handler!(new LockPubSubMessage("t1", "realm-1", "user-1", "leaver", DateTimeOffset.UtcNow));
+        handler!(new LockPubSubMessage("realm-1", "user-1", "leaver", DateTimeOffset.UtcNow));
 
         cache.Received(1).Invalidate("realm-1", "user-1");
     }
@@ -40,7 +40,7 @@ public sealed class LockRoleCacheInvalidationHostedServiceTests
         using var sut = new LockRoleCacheInvalidationHostedService(channel, cache);
 
         await sut.StartAsync(CancellationToken.None);
-        handler!(new LockPubSubMessage("t1", "realm-1", "user-1", "leaver", DateTimeOffset.UtcNow));
+        handler!(new LockPubSubMessage("realm-1", "user-1", "leaver", DateTimeOffset.UtcNow));
 
         cache.Received(1).InvalidateAll();
     }

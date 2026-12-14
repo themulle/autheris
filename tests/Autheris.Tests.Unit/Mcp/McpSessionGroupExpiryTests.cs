@@ -33,7 +33,6 @@ public sealed class McpSessionGroupExpiryTests
 {
     private const string SidGroup = "S-1-5-21-100-200-300-6001";
     private const string UserSid = "S-1-5-21-100-200-300-1001";
-    private static readonly TenantId Tenant = new("tenant-mcp");
 
     [Fact]
     public async Task Session_denied_after_expiry()
@@ -49,7 +48,6 @@ public sealed class McpSessionGroupExpiryTests
         // Even if caller supplies an explicit expiry beyond GroupCacheTtlMinutes, session creation bounds GroupsExpireAt to 5m.
         var session = store.CreateSession(
             servicePrincipalId: "mcp-agent",
-            tenantId: Tenant.Value,
             userSid: UserSid,
             roles: ["Analyst"],
             groupSids: [SidGroup],
@@ -77,7 +75,6 @@ public sealed class McpSessionGroupExpiryTests
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = tableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(SidGroup),
@@ -113,7 +110,7 @@ public sealed class McpSessionGroupExpiryTests
 
         var allowed = await pdp.DecideAsync(
             new AccessRequest(
-                SecurityPrincipalContext.FromPrincipal(freshPrincipal, Tenant, timeProvider: time),
+                SecurityPrincipalContext.FromPrincipal(freshPrincipal, timeProvider: time),
                 meta,
                 AccessOperation.Read,
                 AccessTransport.Mcp),
@@ -134,7 +131,7 @@ public sealed class McpSessionGroupExpiryTests
 
         var denied = await pdp.DecideAsync(
             new AccessRequest(
-                SecurityPrincipalContext.FromPrincipal(expiredPrincipal, Tenant, timeProvider: time),
+                SecurityPrincipalContext.FromPrincipal(expiredPrincipal, timeProvider: time),
                 meta,
                 AccessOperation.Read,
                 AccessTransport.Mcp),

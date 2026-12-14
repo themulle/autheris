@@ -46,7 +46,6 @@ public sealed class DeputyDecisionTests
         RequestedValidFrom = Now,
         RequestedValidTo = Now.AddDays(30),
         UpdatedAt = Now.AddHours(-1),
-        TenantId = TenantA,
         Version = 1,
         RequestKind = ConsentRequestKind.Data,
         GrantKind = PermissionGrantKind.Data
@@ -105,7 +104,7 @@ public sealed class DeputyDecisionTests
         var mine = Pending("user:requester");
         var bobs = Pending(Bob.ObjectSid);
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
-            m.Name == nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync)
+            m.Name == nameof(IConsentApprovalRepository.QueryConsentRequestsAsync)
                 ? Task.FromResult(new ConsentRequestPage([mine, bobs], null))
                 : NullFake.UseDefault);
         var inbox = new PermissionInboxService(
@@ -120,11 +119,11 @@ public sealed class DeputyDecisionTests
             deputies: new DeputyAuthority(_relations, Directory(), _time),
             deputyRelations: _relations);
 
-        var page = await inbox.GetInboxAsync(ContextFor(Alice), TenantA, null, 50);
+        var page = await inbox.GetInboxAsync(ContextFor(Alice), null, 50);
         page.Items.ShouldHaveSingleItem().Request.Id.ShouldBe(mine.Id, "never B's own request");
 
         _relations.Rows.Clear();
-        (await inbox.GetInboxAsync(ContextFor(Alice), TenantA, null, 50)).Items.ShouldBeEmpty();
+        (await inbox.GetInboxAsync(ContextFor(Alice), null, 50)).Items.ShouldBeEmpty();
     }
 
     private PermissionRequestEngine Engine(ConsentRequest request, InMemoryAuditWriter audit)
@@ -154,7 +153,6 @@ public sealed class DeputyDecisionTests
                     Status = record.NewStatus,
                     RequestedAt = request.RequestedAt,
                     RequestedValidTo = record.ApprovedValidTo,
-                    TenantId = request.TenantId,
                     Version = 2,
                     RequestKind = request.RequestKind,
                     GrantKind = request.GrantKind,
@@ -180,7 +178,7 @@ public sealed class DeputyDecisionTests
 
     private sealed class FixedProtection : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, DomainId),
                 OwnerGroupSid,

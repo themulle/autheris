@@ -50,7 +50,6 @@ public static class DmlRequestGuard
         HttpContext httpContext,
         string sql,
         bool dmlAllowed,
-        TenantId tenantId,
         ILogger logger,
         CancellationToken ct,
         string keyPrefix = "websql-dml:")
@@ -61,14 +60,13 @@ public static class DmlRequestGuard
         }
 
         var statementClass = SqlStatementClassifier.Classify(sql, logger);
-        return RefuseClassifiedDmlRequestAsync(httpContext, statementClass, dmlAllowed, tenantId, logger, ct, keyPrefix);
+        return RefuseClassifiedDmlRequestAsync(httpContext, statementClass, dmlAllowed, logger, ct, keyPrefix);
     }
 
     public static Task<bool> RefuseClassifiedDmlRequestAsync(
         HttpContext httpContext,
         RequestStatementClass statementClass,
         bool dmlAllowed,
-        TenantId tenantId,
         ILogger logger,
         CancellationToken ct,
         string keyPrefix = "websql-dml:")
@@ -78,7 +76,7 @@ public static class DmlRequestGuard
             return Task.FromResult(false);
         }
 
-        return RefuseCoreAsync(httpContext, statementClass, tenantId, logger, keyPrefix, ct);
+        return RefuseCoreAsync(httpContext, statementClass, logger, keyPrefix, ct);
     }
 
     internal static async Task<(bool Handled, DmlIdempotencyLease? Lease)> TryGuardDmlWithReplayAsync(
@@ -87,7 +85,6 @@ public static class DmlRequestGuard
         string? dataSource,
         IReadOnlyDictionary<string, object?>? parameters,
         bool dmlAllowed,
-        TenantId tenantId,
         int ttlSeconds,
         ILogger logger,
         CancellationToken ct,
@@ -100,7 +97,7 @@ public static class DmlRequestGuard
 
         var statementClass = SqlStatementClassifier.Classify(sql, logger);
         var (valid, store, reservationKey) = await ValidateDmlCallerAndKeyAsync(
-            httpContext, statementClass, tenantId, logger, keyPrefix, ct, dataSource).ConfigureAwait(false);
+            httpContext, statementClass, logger, keyPrefix, ct, dataSource).ConfigureAwait(false);
         if (!valid)
         {
             return (true, null);
@@ -136,7 +133,7 @@ public static class DmlRequestGuard
 
             if (existing is null || !string.Equals(existing.Fingerprint, fingerprint, StringComparison.Ordinal))
             {
-                await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.IdempotencyConflict, logger).ConfigureAwait(false);
+                await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.IdempotencyConflict, logger).ConfigureAwait(false);
                 await ApiProblems.WriteAsync(
                     httpContext,
                     StatusCodes.Status409Conflict,
@@ -149,7 +146,7 @@ public static class DmlRequestGuard
             DmlIdempotencyOutcome? outcome = await store.GetAsync<DmlIdempotencyOutcome>(outcomeKey, ct).ConfigureAwait(false);
             if (outcome is null)
             {
-                await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.IdempotencyConflict, logger).ConfigureAwait(false);
+                await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.IdempotencyConflict, logger).ConfigureAwait(false);
                 await ApiProblems.WriteAsync(
                     httpContext,
                     StatusCodes.Status409Conflict,
@@ -168,7 +165,7 @@ public static class DmlRequestGuard
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.Error(ex, "Idempotency reservation failed. TraceId={TraceId}", httpContext.TraceIdentifier);
-            await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.IdempotencyUnavailable, logger).ConfigureAwait(false);
+            await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.IdempotencyUnavailable, logger).ConfigureAwait(false);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "The request cannot be processed now; retry later.", ct).ConfigureAwait(false);
             return (true, null);
         }
@@ -202,13 +199,12 @@ public static class DmlRequestGuard
     private static async Task<bool> RefuseCoreAsync(
         HttpContext httpContext,
         RequestStatementClass statementClass,
-        TenantId tenantId,
         ILogger logger,
         string keyPrefix,
         CancellationToken ct)
     {
         var (valid, store, reservationKey) = await ValidateDmlCallerAndKeyAsync(
-            httpContext, statementClass, tenantId, logger, keyPrefix, ct).ConfigureAwait(false);
+            httpContext, statementClass, logger, keyPrefix, ct).ConfigureAwait(false);
         if (!valid)
         {
             return true;
@@ -227,14 +223,14 @@ public static class DmlRequestGuard
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.Error(ex, "Idempotency reservation failed. TraceId={TraceId}", httpContext.TraceIdentifier);
-            await AuditRejectionAsync(httpContext, tenantId, null, DmlDenyCodes.IdempotencyUnavailable, logger);
+            await AuditRejectionAsync(httpContext, null, DmlDenyCodes.IdempotencyUnavailable, logger);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "The request cannot be processed now; retry later.", ct);
             return true;
         }
 
         if (!reserved)
         {
-            await AuditRejectionAsync(httpContext, tenantId, null, DmlDenyCodes.IdempotencyConflict, logger);
+            await AuditRejectionAsync(httpContext, null, DmlDenyCodes.IdempotencyConflict, logger);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status409Conflict, ApiErrorCodes.Conflict, "This idempotency key was already used.", ct);
             return true;
         }
@@ -245,7 +241,6 @@ public static class DmlRequestGuard
     private static async Task<(bool Proceed, IIdempotencyStore? Store, string? ReservationKey)> ValidateDmlCallerAndKeyAsync(
         HttpContext httpContext,
         RequestStatementClass statementClass,
-        TenantId tenantId,
         ILogger logger,
         string keyPrefix,
         CancellationToken ct,
@@ -266,7 +261,7 @@ public static class DmlRequestGuard
         // The read-only marking wins over the scope; without the explicit scope no key is validated or reserved.
         if (httpContext.User.IsReadOnly() || !httpContext.User.HasWriteScope())
         {
-            await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.ReadOnlyToken, logger).ConfigureAwait(false);
+            await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.ReadOnlyToken, logger).ConfigureAwait(false);
             await WebSqlEndpoints.WriteWebSqlErrorAsync(httpContext, new WebSqlPolicyException(
                 "This token only permits read access; DML statements are rejected.",
                 WebSqlPolicyException.ReadOnlyTokenCode), logger, ct);
@@ -276,7 +271,7 @@ public static class DmlRequestGuard
         var callerIdentity = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(callerIdentity))
         {
-            await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.IdentityRequired, logger).ConfigureAwait(false);
+            await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.IdentityRequired, logger).ConfigureAwait(false);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "A canonical user identity is required.", ct);
             return (false, null, null);
         }
@@ -285,7 +280,7 @@ public static class DmlRequestGuard
         if (key.Length is 0 or > MaxIdempotencyKeyLength || !Ascii.IsValid(key) || string.IsNullOrWhiteSpace(key)
             || key.AsSpan().IndexOfAnyInRange('\0', ' ') >= 0 || key.Contains('\u007f', StringComparison.Ordinal))
         {
-            await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.IdempotencyKeyRequired, logger).ConfigureAwait(false);
+            await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.IdempotencyKeyRequired, logger).ConfigureAwait(false);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status400BadRequest, ApiErrorCodes.BadRequest,
                 $"idempotency_key_required: Data-changing statements require an '{IdempotencyKeyHeader}' header of 1 to {MaxIdempotencyKeyLength} ASCII characters.", ct);
             return (false, null, null);
@@ -294,12 +289,12 @@ public static class DmlRequestGuard
         var store = httpContext.RequestServices?.GetService<IIdempotencyStore>();
         if (store == null)
         {
-            await AuditRejectionAsync(httpContext, tenantId, dataSource, DmlDenyCodes.IdempotencyUnavailable, logger).ConfigureAwait(false);
+            await AuditRejectionAsync(httpContext, dataSource, DmlDenyCodes.IdempotencyUnavailable, logger).ConfigureAwait(false);
             await ApiProblems.WriteAsync(httpContext, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.ServiceUnavailable, "The request cannot be processed now; retry later.", ct);
             return (false, null, null);
         }
 
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{tenantId.Value}\0{callerIdentity}\0{key}"));
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{callerIdentity}\0{key}"));
         var reservationKey = keyPrefix + Convert.ToHexString(digest);
         return (true, store, reservationKey);
     }
@@ -310,7 +305,6 @@ public static class DmlRequestGuard
     /// </summary>
     internal static async Task AuditRejectionAsync(
         HttpContext httpContext,
-        TenantId tenantId,
         string? dataSource,
         string denyCode,
         ILogger logger,
@@ -325,7 +319,7 @@ public static class DmlRequestGuard
         try
         {
             await writer.RecordRequiredAsync(
-                DmlRejectionAudit.CreateEntry(tenantId, httpContext.User, dataSource, denyCode, policyReason),
+                DmlRejectionAudit.CreateEntry(httpContext.User, dataSource, denyCode, policyReason),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -340,7 +334,7 @@ public static class DmlRequestGuard
     /// The safety net of the WebSQL endpoint: a DML statement that failed without a DML audit record (a refusal outside the governed
     /// executor) gets one here, classified from the exception. The HTTP response is not affected.
     /// </summary>
-    internal static Task AuditUnauditedRejectionAsync(HttpContext httpContext, Exception error, TenantId tenantId, string? dataSource, ILogger logger)
+    internal static Task AuditUnauditedRejectionAsync(HttpContext httpContext, Exception error, string? dataSource, ILogger logger)
     {
         if (DmlRejectionAudit.IsAudited(error) || (error is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested))
         {
@@ -349,6 +343,6 @@ public static class DmlRequestGuard
 
         var (denyCode, policyReason) = DmlDenyCodes.Classify(error);
         DmlRejectionAudit.MarkAudited(error);
-        return AuditRejectionAsync(httpContext, tenantId, dataSource, denyCode, logger, policyReason);
+        return AuditRejectionAsync(httpContext, dataSource, denyCode, logger, policyReason);
     }
 }

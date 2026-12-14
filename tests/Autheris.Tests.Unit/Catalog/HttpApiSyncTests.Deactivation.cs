@@ -24,7 +24,7 @@ public sealed partial class HttpApiSyncTests
 
         await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, files));
 
-        var customerId = new TableIdentifier("acme", "crm", "customer");
+        var customerId = new TableIdentifier("default", "crm", "customer");
         var stored = repo.Tables[customerId];
         repo.Tables[customerId] = stored with
         {
@@ -62,7 +62,7 @@ public sealed partial class HttpApiSyncTests
 
         await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, fullFiles));
 
-        var orderId = new TableIdentifier("acme", "crm", "order");
+        var orderId = new TableIdentifier("default", "crm", "order");
         var customerOnlySpec = """
             {
               "openapi": "3.0.3",

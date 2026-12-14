@@ -59,7 +59,6 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("crm", "api", "items"),
-            OwnerTenantId = "tenant-a",
             Table = new Table
             {
                 SourceName = "crm",
@@ -88,7 +87,7 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
         var repo = new InMemoryTableMetadataRepository();
         repo.UpsertTableMetadataAsync(table).GetAwaiter().GetResult();
 
-        var gatewayOptions = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gatewayOptions = new GatewayOptions { };
         var accessPoint = new FakeAccessDecisionPoint(_ =>
             TableAccessDecision.Allowed(
                 table.Identifier,
@@ -171,7 +170,6 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
         consents.Add(new Consent
         {
             TableIdentifier = table.Identifier,
-            TenantId = new TenantId("tenant-a"),
             Effect = ConsentEffect.Allow,
             GranteeSid = new Sid("S-1-5-21-100"),
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -183,7 +181,7 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
             ]
         });
 
-        var gwOptions = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var gwOptions = new GatewayOptions { };
         var catalog = new McpDatasetCatalog(
             repo,
             consents,
@@ -415,8 +413,7 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
         };
         var unpagedUrl = executor.BuildUrl(
             unpaged,
-            new Dictionary<string, object?> { ["limit"] = 50, ["offset"] = 10, ["status"] = "open", ["tenant_id"] = "spoof" },
-            tenant: new TenantId("tenant-a"));
+            new Dictionary<string, object?> { ["limit"] = 50, ["offset"] = 10, ["status"] = "open", ["tenant_id"] = "spoof" });
         unpagedUrl.ShouldBe("https://api.example.com/v1/items?status=open");
 
         var customPaged = new HttpEndpointDescriptor
@@ -430,8 +427,7 @@ public sealed class HttpPerTablePaginationAndNoLimitOffsetTests
         };
         var customPagedUrl = executor.BuildUrl(
             customPaged,
-            new Dictionary<string, object?> { ["limit"] = 50, ["offset"] = 10, ["resultOffset"] = 0, ["resultLimit"] = 25 },
-            tenant: new TenantId("tenant-a"));
+            new Dictionary<string, object?> { ["limit"] = 50, ["offset"] = 10, ["resultOffset"] = 0, ["resultLimit"] = 25 });
         customPagedUrl.ShouldBe("https://api.example.com/v1/items?resultOffset=0&resultLimit=25");
     }
 

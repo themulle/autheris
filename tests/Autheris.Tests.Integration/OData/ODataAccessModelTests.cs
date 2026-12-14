@@ -26,7 +26,6 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
     private static readonly TableIdentifier CustomersTable = new("erp", "main", "customers");
     private static readonly Sid EuAnalystSid = new("S-1-5-21-ODATA-EU-ANALYST");
     private static readonly Sid DeniedUserSid = new("S-1-5-21-ODATA-DENIED-USER");
-    private const string Tenant = "erp";
 
     private readonly Fixture _fixture;
     private WebApplicationFactory<Program> _factory => _fixture.Factory;
@@ -50,7 +49,6 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
             var dbPath = _dbPath;
             Factory = _root.WithWebHostBuilder(builder =>
             {
-                builder.UseSetting("Gateway:Tenancy:DefaultTenantId", Tenant);
                 builder.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 builder.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "5000");
                 builder.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
@@ -137,7 +135,6 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
 
         await repo.CreateConsentAsync(new Consent
         {
-            TenantId = new TenantId(Tenant),
             TableId = meta.Table.Id,
             TableIdentifier = CustomersTable,
             Effect = ConsentEffect.Allow,
@@ -175,7 +172,6 @@ public sealed class ODataAccessModelTests : IClassFixture<ODataAccessModelTests.
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid.Value);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
         return client;
     }

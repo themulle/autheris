@@ -12,7 +12,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
@@ -25,7 +24,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// #1063 §1, #1088: end-to-end visibility parity of one Reader of the catalog owner tenant across every external catalog surface: REST
+/// #1063 §1, #1088: end-to-end visibility parity of one Reader across every external catalog surface: REST
 /// <c>/api/v1/catalog/objects</c>, <c>/datasets</c>, <c>/search</c>, <c>/objects/facets</c>, <c>/objects/{id}</c>, <c>/datasets/{id}</c>,
 /// GraphQL <c>catalog</c> / <c>catalogObject</c> and the MCP tool <c>search_catalog</c> (listing); <c>describe_dataset</c>
 /// describes every catalog-visible table (withholding value-bearing metadata without a data grant, issue #1150) while <c>describe_dataset(format: compact)</c>
@@ -36,16 +35,13 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture<ExternalCatalogSurfaceParityIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private const string UserSid = "S-1-PARITY-INT-USER";
-    private const string TenantBUserSid = "S-1-PARITY-INT-B-USER";
     private const string AdminSid = "S-1-PARITY-INT-GOVADMIN";
     private static readonly Sid OtherOwner = new("S-1-PARITY-INT-OTHER-OWNER");
 
     // Every table name starts with a distinct word, so no name is a substring of another and a text match on one name is unambiguous.
 
-    /// <summary>Open container of the caller's tenant: visible without any grant.</summary>
+    /// <summary>Open container: visible without any grant.</summary>
     private static readonly TableIdentifier OpenTable = new("dom_parity", "main", "alpha_open_orders");
 
     /// <summary>Unassigned, with a data grant (Allow consent) of the caller: visible.</summary>
@@ -69,17 +65,10 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
     /// <summary>No container (the system container Unassigned, OnRequest), no grant: invisible.</summary>
     private static readonly TableIdentifier UnassignedTable = new("dom_parity", "main", "hotel_unassigned_orders");
 
-    /// <summary>Published in an Open container of tenant B only (with a tenant-B grant): invisible to tenant A.</summary>
-    private static readonly TableIdentifier ForeignTable = new("dom_b", "main", "india_foreign_orders");
-
-    /// <summary>Semantic virtual table owned by tenant B, even with a (stray) tenant-A data grant of the caller: invisible.</summary>
-    private static readonly TableIdentifier ForeignVirtualTable =
-        new(SemanticVirtualTables.Domain, SemanticVirtualTables.TenantSchema(new TenantId(TenantB)), "juliet_foreign_virtual_orders");
-
     private static readonly TableIdentifier[] AllTables =
     [
         OpenTable, ConsentTable, CatalogGrantTable, HiddenOwnedTable, HiddenOpenTable, HiddenConsentTable,
-        OnRequestTable, UnassignedTable, ForeignTable, ForeignVirtualTable
+        OnRequestTable, UnassignedTable
     ];
 
     private static readonly TableIdentifier[] HiddenTables = [HiddenOwnedTable, HiddenOpenTable, HiddenConsentTable];
@@ -110,8 +99,6 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         {
             Factory = Root.WithWebHostBuilder(b =>
             {
-                // Tenant A is the catalog owner: tables without an owner tenant belong to it, so its container owner groups own them.
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", TenantA);
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
@@ -137,10 +124,10 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
     public ExternalCatalogSurfaceParityIntegrationTests(HostFixture fixture) => _fixture = fixture;
 
     [Fact]
-    public async Task EveryExternalCatalogSurface_ShowsExactlyTheSameTables_ForHiddenOwnerContainerAndForeignTenantCases()
+    public async Task EveryExternalCatalogSurface_ShowsExactlyTheSameTables_ForHiddenOwnerAndContainerCases()
     {
         await EnsureSeededAsync();
-        using var client = CreateClient(UserSid, TenantA, "Reader");
+        using var client = CreateClient(UserSid, "Reader");
 
         var surfaces = await CollectVisibleTablesPerSurfaceAsync(client);
 
@@ -155,7 +142,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
     public async Task McpSchemaTools_DescribeOnlyCatalogVisibleTablesWithADataGrant_AndAnswerInvisibleTablesLikeMissingOnes()
     {
         await EnsureSeededAsync();
-        using var client = CreateClient(UserSid, TenantA, "Reader");
+        using var client = CreateClient(UserSid, "Reader");
         await using var mcp = await McpTestClient.ConnectAsync(client);
         var missing = new TableIdentifier("dom_parity", "main", "kilo_missing_orders");
 
@@ -204,7 +191,7 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
     public async Task InvisibleTables_AnswerLikeAMissingTable_OnRestDetailReads()
     {
         await EnsureSeededAsync();
-        using var client = CreateClient(UserSid, TenantA, "Reader");
+        using var client = CreateClient(UserSid, "Reader");
         var missing = new TableIdentifier("dom_parity", "main", "kilo_missing_orders");
 
         using var missingObject = await client.GetAsync($"/api/v1/catalog/objects/{missing}");
@@ -223,21 +210,17 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
     }
 
     [Fact]
-    public async Task SeededState_IsReal_AdminSeesTheHiddenTablesAsHidden_AndTenantBSeesItsOwnTable()
+    public async Task SeededState_IsReal_AdminSeesTheHiddenTablesAsHidden()
     {
         await EnsureSeededAsync();
 
         // The hidden flag is persisted and the tables exist: the catalog owner's GovernanceAdmin reads them, flagged hidden.
-        using var admin = CreateClient(AdminSid, TenantA, "GovernanceAdmin");
+        using var admin = CreateClient(AdminSid, "GovernanceAdmin");
         foreach (var table in HiddenTables)
         {
             using var doc = await GetJsonAsync(admin, $"/api/v1/catalog/objects/{table}");
             doc.RootElement.GetProperty("hidden").GetBoolean().ShouldBeTrue(table.ToString());
         }
-
-        // The foreign table is invisible to tenant A because of the tenant boundary, not because it is unreachable.
-        using var tenantB = CreateClient(TenantBUserSid, TenantB, "Reader");
-        (await tenantB.GetAsync($"/api/v1/catalog/objects/{ForeignTable}")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     private static async Task<SortedDictionary<string, string[]>> CollectVisibleTablesPerSurfaceAsync(HttpClient client)
@@ -414,12 +397,11 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         return entry.GetProperty("datasetId").GetString()!;
     }
 
-    private HttpClient CreateClient(string sid, string tenant, string roles)
+    private HttpClient CreateClient(string sid, string roles)
     {
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }
@@ -449,14 +431,11 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
         var domains = scope.ServiceProvider.GetRequiredService<IGovernanceDomainRepository>();
         var grants = scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>();
-        var tenantA = new TenantId(TenantA);
-        var tenantB = new TenantId(TenantB);
         var user = new Sid(UserSid);
 
         var ids = new Dictionary<TableIdentifier, Guid>();
         foreach (var table in AllTables)
         {
-            var isVirtual = table.Equals(ForeignVirtualTable);
             await repo.UpsertTableMetadataAsync(new TableMetadata
             {
                 Table = new Table
@@ -467,7 +446,6 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
                     SchemaName = table.Schema,
                     SourceType = "PostgreSql",
                     SourceName = table.Domain,
-                    DocumentationSource = isVirtual ? SemanticVirtualTables.SourceMarker : null,
                     IsActive = true
                 },
                 Identifier = table,
@@ -476,25 +454,20 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
             ids[table] = (await repo.GetTableMetadataAsync(table))!.Table.Id;
         }
 
-        // Containers of tenant A (the catalog owner); the caller is the owner group of exactly one container.
-        await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, tenantA, OtherOwner, ids[OpenTable], ids[HiddenOpenTable]);
-        await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenantA, user, ids[HiddenOwnedTable]);
-        await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenantA, OtherOwner, ids[OnRequestTable], ids[HiddenConsentTable]);
-        var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, tenantA, OtherOwner, ids[CatalogGrantTable]);
+        // Containers; the caller is the owner group of exactly one container.
+        await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, OtherOwner, ids[OpenTable], ids[HiddenOpenTable]);
+        await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, user, ids[HiddenOwnedTable]);
+        await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, OtherOwner, ids[OnRequestTable], ids[HiddenConsentTable]);
+        var grantedDomain = await CatalogVisibilitySeeding.SeedOnRequestDomainAsync(domains, OtherOwner, ids[CatalogGrantTable]);
         await CatalogVisibilitySeeding.SeedCatalogGrantAsync(
-            grants, tenantA, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), user, OtherOwner);
+            grants, new ContainerRef(ContainerKind.Domain, grantedDomain.Id), user, OtherOwner);
 
-        // Tenant B publishes its table in its own Open container and grants its own user.
-        await CatalogVisibilitySeeding.SeedOpenDomainAsync(domains, tenantB, new Sid(TenantBUserSid), ids[ForeignTable]);
-        await CreateAllowConsentAsync(repo, ForeignTable, ids[ForeignTable], tenantB, new Sid(TenantBUserSid));
-
-        // Data grants of the caller: on a visible table, on a hidden table it does not own, and a stray one on tenant B's virtual table.
-        await CreateAllowConsentAsync(repo, ConsentTable, ids[ConsentTable], tenantA, user);
-        await CreateAllowConsentAsync(repo, HiddenConsentTable, ids[HiddenConsentTable], tenantA, user);
-        await CreateAllowConsentAsync(repo, ForeignVirtualTable, ids[ForeignVirtualTable], tenantA, user);
+        // Data grants of the caller: on a visible table, and on a hidden table it does not own.
+        await CreateAllowConsentAsync(repo, ConsentTable, ids[ConsentTable], user);
+        await CreateAllowConsentAsync(repo, HiddenConsentTable, ids[HiddenConsentTable], user);
 
         // The hidden flag goes through the dataset catalog admin endpoint (the product writer of discovery flags), as the catalog owner's GovernanceAdmin.
-        using (var admin = CreateClient(AdminSid, TenantA, "GovernanceAdmin"))
+        using (var admin = CreateClient(AdminSid, "GovernanceAdmin"))
         {
             foreach (var table in HiddenTables)
             {
@@ -516,14 +489,13 @@ public sealed class ExternalCatalogSurfaceParityIntegrationTests : IClassFixture
         await searchEngine.RebuildIndexAsync(indexed);
     }
 
-    private static Task CreateAllowConsentAsync(IGovernanceRepository repo, TableIdentifier table, Guid tableId, TenantId tenant, Sid grantee)
+    private static Task CreateAllowConsentAsync(IGovernanceRepository repo, TableIdentifier table, Guid tableId, Sid grantee)
     {
         var now = DateTimeOffset.UtcNow;
         return repo.CreateConsentAsync(new Consent
         {
             TableId = tableId,
             TableIdentifier = table,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = grantee,

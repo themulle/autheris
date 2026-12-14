@@ -67,8 +67,6 @@ public class CustomQueryPollerStreamOptions
     }
 
     public SoftDeleteDefinition? SoftDelete { get; set; }
-    public string? TenantColumn { get; set; }
-    public string? OwnerTenantId { get; set; }
 }
 
 public sealed class CustomQueryPollerStreamDefinition : CustomQueryPollerStreamOptions

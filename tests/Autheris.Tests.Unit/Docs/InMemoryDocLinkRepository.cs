@@ -18,36 +18,36 @@ internal sealed class InMemoryDocLinkRepository : IDocLinkRepository
         lock (_gate) return [.. _rows];
     }
 
-    public Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(string tenantId, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct = default)
+    public Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(IReadOnlyList<DocLinkTarget> targets, CancellationToken ct = default)
     {
         lock (_gate)
         {
             return Task.FromResult<IReadOnlyList<DocLinkRecord>>(_rows
-                .Where(r => r.TenantId == tenantId && targets.Any(t => t.Domain == r.Target.Domain && t.Schema == r.Target.Schema && t.Name == r.Target.Name))
+                .Where(r => targets.Any(t => t.Domain == r.Target.Domain && t.Schema == r.Target.Schema && t.Name == r.Target.Name))
                 .ToList());
         }
     }
 
-    public Task<IReadOnlyList<DocLinkRecord>> ListForSourceAsync(string tenantId, DocLinkSource source, CancellationToken ct = default)
+    public Task<IReadOnlyList<DocLinkRecord>> ListForSourceAsync(DocLinkSource source, CancellationToken ct = default)
     {
-        lock (_gate) return Task.FromResult<IReadOnlyList<DocLinkRecord>>(_rows.Where(r => r.TenantId == tenantId && r.Source == source).ToList());
+        lock (_gate) return Task.FromResult<IReadOnlyList<DocLinkRecord>>(_rows.Where(r => r.Source == source).ToList());
     }
 
-    public Task ReplaceForSourceAsync(string tenantId, DocLinkSource source, IReadOnlyList<DocLinkTarget> targets, string actor, CancellationToken ct = default)
+    public Task ReplaceForSourceAsync(DocLinkSource source, IReadOnlyList<DocLinkTarget> targets, string actor, CancellationToken ct = default)
     {
         if (targets.Distinct().Count() > DocLinkLimits.MaxTargetsPerSource) throw new ArgumentException("Too many link targets.", nameof(targets));
         lock (_gate)
         {
-            _rows.RemoveAll(r => r.TenantId == tenantId && r.Source == source);
-            _rows.AddRange(targets.Distinct().Select(t => new DocLinkRecord(tenantId, Guid.NewGuid(), source, t, actor, DateTimeOffset.UtcNow)));
+            _rows.RemoveAll(r => r.Source == source);
+            _rows.AddRange(targets.Distinct().Select(t => new DocLinkRecord(Guid.NewGuid(), source, t, actor, DateTimeOffset.UtcNow)));
         }
 
         return Task.CompletedTask;
     }
 
-    public Task<int> DeleteForSourceAsync(string tenantId, DocLinkSource source, CancellationToken ct = default)
+    public Task<int> DeleteForSourceAsync(DocLinkSource source, CancellationToken ct = default)
     {
-        lock (_gate) return Task.FromResult(_rows.RemoveAll(r => r.TenantId == tenantId && r.Source == source));
+        lock (_gate) return Task.FromResult(_rows.RemoveAll(r => r.Source == source));
     }
 
     internal void RemoveForDeletedDocument(DocKey key)
@@ -56,8 +56,8 @@ internal sealed class InMemoryDocLinkRepository : IDocLinkRepository
         lock (_gate) _rows.RemoveAll(r => r.Source == source);
     }
 
-    internal void RemoveForTenant(string tenantId)
+    internal void RemoveForTenant()
     {
-        lock (_gate) _rows.RemoveAll(r => r.TenantId == tenantId);
+        lock (_gate) _rows.RemoveAll(r => true);
     }
 }

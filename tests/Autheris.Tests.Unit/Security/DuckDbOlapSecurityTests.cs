@@ -357,7 +357,7 @@ public sealed class DuckDbOlapSecurityTests
         // Arrange
         var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
         httpContext.Response.Body = new System.IO.MemoryStream();
-        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "testuser")], "Bearer"));
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "testuser")], "Bearer"));
 
         var invalidJsonBytes = System.Text.Encoding.UTF8.GetBytes("{ broken json: ");
         httpContext.Request.Body = new System.IO.MemoryStream(invalidJsonBytes);
@@ -414,7 +414,7 @@ public sealed class DuckDbOlapSecurityTests
             RequestServices = new ServiceCollection().AddAuditWriterOver(new InMemoryAuditLogRepository()).BuildServiceProvider()
         };
         httpContext.Response.Body = new MemoryStream();
-        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "Bearer"));
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "Bearer"));
 
         var json = JsonSerializer.Serialize(new
         {
@@ -455,7 +455,7 @@ public sealed class DuckDbOlapSecurityTests
             .Returns(x => { x[1] = connector; return true; });
 
         var accessResolver = Substitute.For<ICrossDomainAccessResolver>();
-        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true));
         var options = Options.Create(new GatewayOptions
         {

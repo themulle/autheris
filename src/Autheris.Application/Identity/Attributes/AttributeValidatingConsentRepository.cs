@@ -118,8 +118,8 @@ public sealed class AttributeValidatingConsentRepository : IConsentRepository, I
         await InnerDescriptions.ReplaceConsentsAsync(revokeConsentIds, create, actor, reason, authority, auditEntries, descriptionUpdates, prunedConsentIds, pruneReason, ct).ConfigureAwait(false);
     }
 
-    public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default) =>
-        InnerDescriptions.UpdateConsentDescriptionWithAuditAsync(consentId, tenant, description, audit, ct);
+    public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) =>
+        InnerDescriptions.UpdateConsentDescriptionWithAuditAsync(consentId, description, audit, ct);
 
     public Task LoadDescriptionsAsync(IReadOnlyCollection<Consent> consents, CancellationToken ct = default) =>
         InnerDescriptions.LoadDescriptionsAsync(consents, ct);
@@ -127,24 +127,24 @@ public sealed class AttributeValidatingConsentRepository : IConsentRepository, I
     private async Task ValidateAsync(Consent consent, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        await _guard.EnsureMayMaterializeAsync(consent.TenantId, consent.TableIdentifier, consent.RowFilters, ct).ConfigureAwait(false);
+        await _guard.EnsureMayMaterializeAsync(consent.TableIdentifier, consent.RowFilters, ct).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
-        _inner.GetActiveConsentsForSubjectsAsync(subjects, table, atTime, tenantId, ct);
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetActiveConsentsForSubjectsAsync(subjects, table, atTime, ct);
 
     public Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>>> GetActiveConsentsForSubjectsBatchAsync(
-        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
-        _inner.GetActiveConsentsForSubjectsBatchAsync(subjects, tables, atTime, tenantId, ct);
+        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetActiveConsentsForSubjectsBatchAsync(subjects, tables, atTime, ct);
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
-        _inner.GetAllActiveConsentsForSubjectsAsync(subjects, roles, atTime, tenantId, ct);
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
+        _inner.GetAllActiveConsentsForSubjectsAsync(subjects, roles, atTime, ct);
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentHeadersForSubjectsAsync(IEnumerable<Sid> subjects, DateTimeOffset? atTime, TenantId tenantId, CancellationToken ct = default) =>
-        _inner.GetAllActiveConsentHeadersForSubjectsAsync(subjects, atTime, tenantId, ct);
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentHeadersForSubjectsAsync(IEnumerable<Sid> subjects, DateTimeOffset? atTime, CancellationToken ct = default) =>
+        _inner.GetAllActiveConsentHeadersForSubjectsAsync(subjects, atTime, ct);
 
-    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default) =>
-        _inner.GetNextScheduledAllowAsync(subjects, atTime, tenantId, ct);
+    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetNextScheduledAllowAsync(subjects, atTime, ct);
 
     public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => _inner.GetConsentByIdAsync(consentId, ct);
 
@@ -161,34 +161,31 @@ public sealed class AttributeValidatingConsentRepository : IConsentRepository, I
         _inner.RevokeSystemConsentAsync(consentId, owner, revokedBySid, reason, ct);
 
     public Task<bool> RevokeSystemConsentByIdAsync(
-        TenantId tenantId, Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) =>
-        _inner.RevokeSystemConsentByIdAsync(tenantId, consentId, revokedBySid, reason, kind, renewedConsentId, ct);
+Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) =>
+        _inner.RevokeSystemConsentByIdAsync(consentId, revokedBySid, reason, kind, renewedConsentId, ct);
 
-    public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
-        _inner.GetActiveGrantsForSubjectsAsync(tenantId, subjects, atTime, maxResults, ct);
+    public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
+        _inner.GetActiveGrantsForSubjectsAsync(subjects, atTime, maxResults, ct);
 
     public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAfterAsync(
-        TenantId tenantId, IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default) =>
-        _inner.GetActiveGrantsForSubjectsAfterAsync(tenantId, subjects, atTime, afterId, maxResults, ct);
-
-    public Task<IReadOnlyList<TableIdentifier>> GetTablesWithConsentsForTenantAsync(TenantId tenantId, CancellationToken ct = default) =>
-        _inner.GetTablesWithConsentsForTenantAsync(tenantId, ct);
+IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, Guid? afterId, int maxResults, CancellationToken ct = default) =>
+        _inner.GetActiveGrantsForSubjectsAfterAsync(subjects, atTime, afterId, maxResults, ct);
 
     public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => _inner.GetConsentPageAsync(query, ct);
 
-    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        _inner.GetActivePatternConsentsAsync(tenantId, atTime, ct);
+    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetActivePatternConsentsAsync(atTime, ct);
 
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsForSubjectsAsync(
-        IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        _inner.GetActivePatternConsentsForSubjectsAsync(subjects, tenantId, atTime, ct);
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetActivePatternConsentsForSubjectsAsync(subjects, atTime, ct);
 
-    public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        _inner.GetPatternConsentsWithPendingDeniesAsync(tenantId, atTime, ct);
+    public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetPatternConsentsWithPendingDeniesAsync(atTime, ct);
 
     public Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
-        IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        _inner.GetPatternConsentsForSubjectsWithPendingDeniesAsync(subjects, tenantId, atTime, ct);
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetPatternConsentsForSubjectsWithPendingDeniesAsync(subjects, atTime, ct);
 
     public Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
         _inner.GetActiveInternalPatternConsentsAsync(atTime, ct);
@@ -196,10 +193,10 @@ public sealed class AttributeValidatingConsentRepository : IConsentRepository, I
     // The interface defaults of the two reads below return nothing; not forwarding them silently drops every unmask grant (#1009 A-3)
     // and every recently expired consent of the registered repository.
     public Task<IReadOnlyList<Consent>> GetActiveUnmaskGrantsForSubjectsAsync(
-        IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default) =>
-        _inner.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, atTime, tenantId, ct);
+        IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
+        _inner.GetActiveUnmaskGrantsForSubjectsAsync(subjects, table, atTime, ct);
 
     public Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(
-        Sid userSid, TenantId tenantId, DateTimeOffset since, CancellationToken ct = default) =>
-        _inner.GetRecentlyExpiredTableIdsAsync(userSid, tenantId, since, ct);
+        Sid userSid, DateTimeOffset since, CancellationToken ct = default) =>
+        _inner.GetRecentlyExpiredTableIdsAsync(userSid, since, ct);
 }

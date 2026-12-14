@@ -7,8 +7,8 @@ using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// 150 logs the duration of the parse, validate, compile and execute stages for the first
-/// <see cref="MaxOperations"/> occurrences of each stage. The request context is never read, so no document text, variables, user or
-/// tenant can reach the log.
+/// <see cref="MaxOperations"/> occurrences of each stage. The request context is never read, so no document text, variables or user
+/// can reach the log.
 /// </summary>
 public sealed partial class ColdPathTimingListener(ILogger<ColdPathTimingListener> logger) : ExecutionDiagnosticEventListener
 {

@@ -344,7 +344,6 @@ public sealed class TableObjectKindHydrationTests
         return new TableMetadata
         {
             Identifier = id,
-            OwnerTenantId = "tenant-a",
             Table = new Table
             {
                 Id = Guid.NewGuid(),

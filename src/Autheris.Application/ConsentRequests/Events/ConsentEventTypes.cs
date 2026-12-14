@@ -34,7 +34,6 @@ public static class ConsentEventTypes
 public sealed record ConsentEventLinks(string Self, string? Events = null);
 
 public sealed record ConsentThinEventPayload(
-    string TenantId,
     Guid? RequestId,
     Guid? GrantId,
     string ObjectId,
@@ -58,7 +57,6 @@ public static class ConsentEventPayloads
     {
         ArgumentNullException.ThrowIfNull(request);
         return new ConsentThinEventPayload(
-            request.TenantId.Value,
             request.Id,
             null,
             request.TableIdentifier.ToString(),
@@ -82,7 +80,6 @@ public static class ConsentEventPayloads
             ? consent.TableIdentifier.ToString()
             : consent.TableId.ToString("D");
         return new ConsentThinEventPayload(
-            consent.TenantId.Value,
             consent.ConsentRequestId,
             consent.Id,
             objectId,
@@ -102,7 +99,6 @@ public static class ConsentEventPayloads
 }
 
 public sealed record ConsentEventWrite(
-    string TenantId,
     Guid EventId,
     string EventType,
     string SubjectId,
@@ -111,7 +107,6 @@ public sealed record ConsentEventWrite(
     Guid? ExternalSystemId = null);
 
 public sealed record ConsentEventRecord(
-    string TenantId,
     long Seq,
     Guid Id,
     string Type,
@@ -122,7 +117,6 @@ public sealed record ConsentEventRecord(
 public sealed record PendingConsentEventDelivery(
     Guid EventId,
     Guid ExternalSystemId,
-    string TenantId,
     string EventType,
     string SubjectId,
     string PayloadJson,

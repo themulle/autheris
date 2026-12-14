@@ -213,7 +213,6 @@ public sealed class UsageOptionsValidatorTests
             [
                 new InitialTariffConfig
                 {
-                    TenantId = "*",
                     DataSource = "pg-main",
                     BasePerQuery = 0.01m,
                     UnitLabel = "credits",
@@ -234,7 +233,6 @@ public sealed class UsageOptionsValidatorTests
             [
                 new InitialTariffConfig
                 {
-                    TenantId = "t1",
                     DataSource = "pg-main",
                     BasePerQuery = 0m,
                     UnitLabel = "credits",
@@ -269,24 +267,12 @@ public sealed class UsageOptionsValidatorTests
                 {
                     Scope = UsageQuotaScope.Group,
                     Subject = "S-1-5-21-100-200",
-                    Tenant = "tenant-a",
                     Period = UsageQuotaPeriod.Month,
                     Metric = UsageQuotaMetric.CostUnits,
                     Limit = 500m,
                     SoftLimitRatio = 0.85,
                     UnitLabel = "credits"
-                },
-                new UsageQuota
-                {
-                    Scope = UsageQuotaScope.Tenant,
-                    Subject = "*",
-                    Tenant = "*",
-                    Period = UsageQuotaPeriod.Day,
-                    Metric = UsageQuotaMetric.Requests,
-                    Limit = 10_000m,
-                    SoftLimitRatio = 0.8
-                }
-            ]
+                }            ]
         };
 
         var result = _validator.Validate(null, options);
@@ -304,7 +290,6 @@ public sealed class UsageOptionsValidatorTests
                 {
                     Scope = UsageQuotaScope.User,
                     Subject = "not-a-sid",
-                    Tenant = "tenant-a",
                     Period = UsageQuotaPeriod.Day,
                     Metric = UsageQuotaMetric.CostUnits,
                     Limit = 0m,
@@ -315,7 +300,6 @@ public sealed class UsageOptionsValidatorTests
                 {
                     Scope = UsageQuotaScope.Group,
                     Subject = "S-1-5-21-100-1",
-                    Tenant = "tenant-a",
                     Period = UsageQuotaPeriod.Day,
                     Metric = UsageQuotaMetric.Requests,
                     Limit = 10m
@@ -324,7 +308,6 @@ public sealed class UsageOptionsValidatorTests
                 {
                     Scope = UsageQuotaScope.Group,
                     Subject = "S-1-5-21-100-1",
-                    Tenant = "tenant-a",
                     Period = UsageQuotaPeriod.Day,
                     Metric = UsageQuotaMetric.Requests,
                     Limit = 20m

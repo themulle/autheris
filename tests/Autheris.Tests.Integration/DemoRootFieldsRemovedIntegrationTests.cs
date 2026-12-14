@@ -43,7 +43,6 @@ public sealed class DemoRootFieldsRemovedIntegrationTests : IDisposable
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-SIM");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sim");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
 
         using var response = await Post(client, query);
@@ -109,7 +108,6 @@ public sealed class DemoRootFieldsRemovedIntegrationTests : IDisposable
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-SIM");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sim");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
 
         using var response = await Post(client, query);

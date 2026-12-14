@@ -32,14 +32,14 @@ public static class FunctionalRightMappingValidator
     }
 
     /// <summary>
-    /// True for the rights that are an IT or governance capacity (the privileged rights, TenantAdmin and GovernanceAdmin): they come
+    /// True for the rights that are an IT or governance capacity (the privileged rights, GatewayAdmin with its alias names, and GovernanceAdmin): they come
     /// only from the identity configuration, never from a mapping, in every realm (this also covers the customer-realm ceiling).
     /// </summary>
     public static bool ConfersCapacity(FunctionalRight right) =>
         right.IsPrivileged ||
-        right == FunctionalRight.TenantAdmin ||
+        right == FunctionalRight.GatewayAdmin ||
         right == FunctionalRight.GovernanceAdmin ||
-        right == FunctionalRight.ClusterAdmin;
+        Autheris.Domain.Security.GatewayRoleExtensions.GatewayAdminAliases.Contains(right.Value, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// A right that names a gateway role is conferred only when the realm is known and lists that role in its allowed gateway roles

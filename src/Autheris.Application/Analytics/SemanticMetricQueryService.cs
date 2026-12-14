@@ -46,7 +46,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     private readonly ILogger<SemanticMetricQueryService>? _logger;
     private SemanticModelAccessDecider? _accessDecider;
     private readonly IAuditWriter? _auditWriter;
-    private readonly SemanticTenancy _tenancy;
+    private readonly SemanticCatalogScope _tenancy;
     private readonly IPolicyExpressionParser _policyParser;
     private readonly IReadOnlyList<ISemanticQueryBackend> _backends;
     private readonly GatewayOptions? _gatewayOptions;
@@ -90,7 +90,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _resultCache = resultCache;
         _transportGate = transportGate;
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
@@ -133,7 +133,7 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         _analyticsOptions = analyticsOptions?.Value ?? new AnalyticsOptions();
         _resultCache = resultCache;
         _transportGate = transportGate;
-        _tenancy = SemanticTenancy.FromOptions(gatewayOptions);
+        _tenancy = SemanticCatalogScope.Instance;
         _policyParser = policyParser ?? PolicyParserSetup.CreateParser();
         _catalogService = catalogService ?? throw new ArgumentNullException(nameof(catalogService));
         _aggregationService = aggregationService ?? throw new ArgumentNullException(nameof(aggregationService));
@@ -177,8 +177,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
     {
         var planned = await PlanMetricQueryAsync(principal, request, ct).ConfigureAwait(false);
         var userSid = planned.UserSid;
-        var tenantId = planned.TenantId;
-        TenantId? catalogTenant = planned.CatalogTenant;
         var preferredBackend = planned.PreferredBackend;
         var resolvedMetrics = planned.ResolvedMetrics;
         var catalogVersion = planned.CatalogVersion;
@@ -202,7 +200,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             {
                 // A missing backing table and a denied one are one indistinguishable error for the caller; the true reason stays in the audit.
                 await RecordMetricAuditAsync(
-                    tenantId,
                     userSid,
                     notFound.Table,
                     allowed: false,
@@ -232,7 +229,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             var (modelDecision, modelMetricConsent) = await ResolveMetricAndTableDecisionCoreAsync(
                 principal,
                 userSid,
-                tenantId,
                 meta,
                 resolvedMetrics.Values.ToList(),
                 inputMetrics,
@@ -242,7 +238,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             if (!modelDecision.IsAllowed)
             {
                 await RecordMetricAuditAsync(
-                    tenantId,
                     userSid,
                     meta.Identifier,
                     allowed: false,
@@ -277,7 +272,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:metrics",
                     Principal: principal,
-                    TenantId: tenantId.Value,
                     RequesterSid: userSid.Value,
                     Tables: targets,
                     CanonicalPayload: payload),
@@ -300,7 +294,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         var preparedGroups = await BuildPreparedFilterGroupsAsync(
             principal,
             userSid,
-            tenantId,
             request,
             preferredBackend,
             resolvedMetrics,
@@ -320,8 +313,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         if (request.PlanOnly)
         {
             return await BuildPlanOnlyResultAsync(
-                tenantId,
-                catalogTenant.Value,
                 request,
                 resolvedMetrics,
                 catalogVersion,
@@ -346,7 +337,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
 
         var cachePlan = PlanResultCache(
             principal,
-            tenantId,
             request,
             targetModel,
             allInvolvedModels,
@@ -374,7 +364,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 {
                     backendResult = await ExecutePreparedFilterGroupsAsync(
                         principal,
-                        tenantId,
                         request,
                         allModels,
                         preparedGroups,
@@ -383,7 +372,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
                 catch (Exception ex)
                 {
                     await RecordMetricAuditAsync(
-                        tenantId,
                         userSid,
                         tableId,
                         allowed: false,
@@ -409,8 +397,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             baseGroups = await AugmentWithTimeSpineOrOffsetTargetsAsync(
                 baseGroups,
                 principal,
-                tenantId,
-                catalogTenant.Value,
                 evalPlan,
                 postTimeWhereAst,
                 requestWhere?.Parameters,
@@ -491,7 +477,6 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
         AddResultCacheAuditFields(auditDetails, cachePlan, cacheLookup, servedFromCache);
 
         await RecordMetricAuditAsync(
-            tenantId,
             userSid,
             tableId,
             allowed: true,
@@ -501,10 +486,9 @@ public sealed partial class SemanticMetricQueryService : ISemanticMetricQuerySer
             ct).ConfigureAwait(false);
 
         var aggregateSelections = BuildValueKindSelections(evalPlan.AllRequiredMeasures, resolvedMetrics.Values, resolvedTables);
-        var factsTenant = string.IsNullOrWhiteSpace(tenantId.Value) ? catalogTenant.Value : tenantId;
         var datasetFacts = allInvolvedModels
             .Select(model => DatasetAccessFacts.From(
-                SemanticVirtualTables.IdentifierFor(factsTenant, model.Name),
+                SemanticVirtualTables.IdentifierFor(model.Name),
                 [],
                 tableDecisions[model.Name]))
             .ToList();

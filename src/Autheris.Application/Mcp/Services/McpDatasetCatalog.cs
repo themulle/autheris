@@ -2,7 +2,6 @@ namespace Autheris.Application.Mcp.Services;
 
 using Autheris.Application.Governance.Ownership;
 using Autheris.Application.Catalog;
-using Autheris.Application.Tenancy;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -243,7 +242,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             graphQlTarget = graphQlMap == null || string.IsNullOrWhiteSpace(graphQlField)
                 ? null
-                : await graphQlMap.ResolveRootFieldAsync(graphQlField, McpCatalogVisibility.SafeTenantId(principal), ct).ConfigureAwait(false);
+                : await graphQlMap.ResolveRootFieldAsync(graphQlField, ct).ConfigureAwait(false);
             if (graphQlTarget is null)
             {
                 return EmptyDatasetList(offset, limit, language, overview);
@@ -329,7 +328,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             var procQuery = new Autheris.Application.Procedures.Interfaces.ProcedureVisibilityQuery(
                 Domain: domain,
                 Mode: ProcedureMode.Read);
-            var visibleProcedures = await _procedureCatalog.ListVisibleAsync(principal, principal.GetTenantId(), procQuery, ct).ConfigureAwait(false);
+            var visibleProcedures = await _procedureCatalog.ListVisibleAsync(principal, procQuery, ct).ConfigureAwait(false);
             foreach (var proc in visibleProcedures.Where(p => p.Definition.Mode == ProcedureMode.Read && !string.IsNullOrWhiteSpace(p.Definition.ResultTable)))
             {
                 var def = proc.Definition;
@@ -512,7 +511,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         var negotiatedLanguage = _languageNegotiator?.NegotiateLanguage(language, _localizationOptions?.Value.SupportedLanguages, _localizationOptions?.Value.DefaultLanguage);
 
-        var columnAccessLevels = ResolveColumnLevels(principal, table, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != true && string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
+        var columnAccessLevels = ResolveColumnLevels(principal, table, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
             bypass: options?.Value.IsMcpAuthBypassed == true);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
@@ -720,10 +719,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
         try
         {
-            var tenant = McpCatalogVisibility.SafeTenantId(principal);
-            var owners = !string.IsNullOrWhiteSpace(tenant.Value) && !TenantId.IsReserved(tenant)
-                ? await dataOwnershipRepository.GetDataOwnersForTableInTenantAsync(id, tenant, ct).ConfigureAwait(false)
-                : await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false);
+            var owners = await dataOwnershipRepository.GetDataOwnersForTableAsync(id, ct).ConfigureAwait(false);
             var activeOwners = owners.Where(o => o.IsActive).ToList();
             if (displayNameOnly)
             {
@@ -763,7 +759,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         }
 
         // Fail-closed checks (OQ-35 / Decision D-153-1): unknown, inactive, invisible, non-read and result-less look alike.
-        var registered = await _procedureCatalog.FindVisibleAsync(procName, principal, principal.GetTenantId(), ct).ConfigureAwait(false);
+        var registered = await _procedureCatalog.FindVisibleAsync(procName, principal, ct).ConfigureAwait(false);
         if (registered == null ||
             registered.Definition.Mode != ProcedureMode.Read ||
             string.IsNullOrWhiteSpace(registered.Definition.ResultTable))
@@ -796,7 +792,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
             ? "GRANTED"
             : CatalogVisibility.ComputeAccessStatus(resId.Value, activeConsents, pendingRequests, isAdmin);
 
-        var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != true && string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase), bypass: options?.Value.IsMcpAuthBypassed == true);
+        var levels = ResolveColumnLevels(principal, resMeta, activeConsents, isAdmin, isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase), bypass: options?.Value.IsMcpAuthBypassed == true);
 
         // Project columns: Denied columns completely omitted; Masked -> "mask"; Clear -> "clear"
         var projectedColumns = new List<McpDatasetColumn>();
@@ -1012,7 +1008,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     private int VisibleColumnCount(ClaimsPrincipal principal, TableMetadata table, IReadOnlyList<Consent> activeConsents, bool isAdmin, string accessStatus)
     {
         var levels = ResolveColumnLevels(principal, table, activeConsents, isAdmin,
-            isGranted: options?.Value.IsMcpAuthBypassed != true && string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
+            isGranted: options?.Value.IsMcpAuthBypassed != string.Equals(accessStatus, "GRANTED", StringComparison.OrdinalIgnoreCase),
             bypass: options?.Value.IsMcpAuthBypassed == true);
         return table.Columns.Count(c => levels.TryGetValue(c.ColumnName, out var level) && level != Autheris.Domain.Interfaces.ColumnAccessLevel.Deny);
     }
@@ -1020,11 +1016,11 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     /// <summary>
     /// Issue #127: the only producer of column levels for MCP dataset description. The level is the one the
     /// data path resolves for the same caller: token scopes from the claims overload (as <c>TableAccessPolicy</c>), consents
-    /// of the caller's tenant, <see cref="Autheris.Domain.Interfaces.IConsentResolutionService"/> and
+    /// of the caller, <see cref="Autheris.Domain.Interfaces.IConsentResolutionService"/> and
     /// <c>GetEffectiveColumnAccess</c>. A caller with an access status other than GRANTED (feature
     /// <c>ReleaseProfileToCatalogViewers</c>) gets the catalog baseline lowered by Deny-effect consents; a GRANTED caller whose
     /// decision is denied, and any resolution failure, yields Deny for every column. Nothing is cached across callers: a cache
-    /// key here would have to include tenant, user SID and the hash of groups, roles and scopes.
+    /// key here would have to include user SID and the hash of groups, roles and scopes.
     /// </summary>
     private IReadOnlyDictionary<string, Autheris.Domain.Interfaces.ColumnAccessLevel> ResolveColumnLevels(
         ClaimsPrincipal principal,
@@ -1045,8 +1041,8 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         ClaimsPrincipal principal, GatewayOptions? gatewayOptions, IConsentRepository consentRepository, IConsentApprovalRepository? approvalRepository, ILogger? logger, CancellationToken ct)
     {
         var roles = principal.GetUserRoles();
-        // The caller class comes from the canonical resolver; a GovernanceAdmin without a resolvable tenant is no administrator.
-        var scope = CallerScopeResolver.Resolve(principal, TenantResolver.EffectiveDefaultOf(gatewayOptions?.Tenancy));
+        // The caller class comes from the canonical resolver.
+        var scope = CallerScopeResolver.Resolve(principal);
         if (logger != null)
         {
             CallerScopeDiagnostics.ReportIfClaimlessAdmin(logger, principal, scope);
@@ -1063,18 +1059,16 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             return (Array.Empty<Consent>(), Array.Empty<ConsentRequest>(), false);
         }
-
-        var tenantId = principal.GetTenantId();
         var subjects = principal.GetGroupSids().Append(userSid.Value).ToList();
         var activeConsents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(
-            subjects, roles, DateTimeOffset.UtcNow, tenantId, ct).ConfigureAwait(false);
+            subjects, roles, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
         IReadOnlyList<ConsentRequest> pendingRequests = Array.Empty<ConsentRequest>();
         if (approvalRepository != null)
         {
             try
             {
-                pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid.Value, tenantId, "PENDING", ct).ConfigureAwait(false);
+                pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid.Value, "PENDING", ct).ConfigureAwait(false);
             }
             catch
             {
@@ -1158,14 +1152,12 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
         {
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
-
-        var tenantId = McpCatalogVisibility.SafeTenantId(principal);
         // The host always injects the repository-backed resolver; the built-in-rules fallback is created once per catalog instance, not per call.
         var resolver = _classificationResolver ?? (_fallbackResolver ??= new Autheris.Application.Policy.Classification.ClassificationAccessResolver(
             new Autheris.Application.Sql.Masking.SqlDataMaskingProvider(Options.Create(options?.Value ?? new GatewayOptions()))));
         var allowGrants = activeConsents.Where(c => c.Effect == ConsentEffect.Allow && c.TableIdentifier == table.Identifier).ToList();
         var scopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims);
-        var (perGrant, combinedWinners) = await resolver.ResolveForTableAsync(table, allowGrants, tenantId, scopes, ct: ct).ConfigureAwait(false);
+        var (perGrant, combinedWinners) = await resolver.ResolveForTableAsync(table, allowGrants, scopes, ct: ct).ConfigureAwait(false);
         var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in table.Columns)
         {
@@ -1207,7 +1199,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
     /// <summary>
     /// The domain, schema and table <c>describe_dataset</c> shows: the parts of the short name for a product (<c>products</c>, schema, name) and a
-    /// semantic model (<c>semantic</c>, empty schema, model), otherwise the catalog identity. The tenant schema is never shown (#1762).
+    /// semantic model (<c>semantic</c>, empty schema, model), otherwise the catalog identity. The domain schema is never shown (#1762).
     /// </summary>
     internal static (string Domain, string Schema, string Table) ShownParts(TableIdentifier id) =>
         Autheris.Application.Catalog.CatalogObjectNames.TryShortParts(id, out var schema, out var name)
@@ -1235,7 +1227,7 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
     private bool IsBypassed => options?.Value.IsMcpAuthBypassed == true;
 
     private CatalogCaller CallerOf(ClaimsPrincipal principal) =>
-        new(principal, McpCatalogVisibility.SafeTenantId(principal), CatalogChannel.Mcp);
+        new(principal, CatalogChannel.Mcp);
 
     /// <summary>
     /// The discoverable tables and the admin view that shaped them. SEC H-02: only the explicit (production-blocked) MCP auth bypass
@@ -1260,10 +1252,10 @@ public sealed partial class McpDatasetCatalog : IMcpDatasetCatalog
 
     /// <summary>
     /// The dataset a tool argument names for the caller: a <c>domain.schema.table</c> id, or a short product or semantic-model name (also a bare
-    /// model name) resolved in the caller's own tenant (#1762).
+    /// model name) resolved in the domain schema (#1762).
     /// </summary>
     internal static bool TryParseDatasetFor(ClaimsPrincipal principal, string? dataset, out TableIdentifier id) =>
-        Autheris.Application.Catalog.CatalogObjectNames.TryParseStrict(dataset, McpCatalogVisibility.SafeTenantId(principal), allowBareModelName: true, out id);
+        Autheris.Application.Catalog.CatalogObjectNames.TryParseStrict(dataset, allowBareModelName: true, out id);
 
     private async Task<(TableMetadata Table, CatalogOutputShape Shape)> FindVisibleAsync(ClaimsPrincipal principal, string dataset, CancellationToken ct)
     {

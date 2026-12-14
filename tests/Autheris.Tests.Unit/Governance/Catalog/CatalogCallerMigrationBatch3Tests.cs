@@ -44,7 +44,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogCallerMigrationBatch3Tests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid AliceSid = new("S-1-5-21-100-1");
 
     [Fact]
@@ -75,9 +74,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             repo, exec, NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
         var tenantUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.PrimarySid, AliceSid.Value)        ], "TestAuth"));
         var csdl = await odataHandler.GetMetadataCsdlAsync(tenantUser);
         csdl.ShouldContain("invoices");
         csdl.ShouldNotContain("archived");
@@ -106,9 +103,9 @@ public sealed class CatalogCallerMigrationBatch3Tests
     [Fact]
     public async Task EffectiveAccessService_ExactFallbackAndPattern_And_GrantEffectPreview_NeverGetAllTablesAsync()
     {
-        var orders = MakeTable("pg", "sales", "orders", isActive: true, sensitiveCol: false, ownerTenant: TenantA.Value);
-        var archived = MakeTable("pg", "sales", "archived", isActive: false, sensitiveCol: false, ownerTenant: TenantA.Value);
-        var foreign = MakeTable("pg", "hr", "payroll", isActive: true, sensitiveCol: false, ownerTenant: "tenant-b");
+        var orders = MakeTable("pg", "sales", "orders", isActive: true, sensitiveCol: false);
+        var archived = MakeTable("pg", "sales", "archived", isActive: false, sensitiveCol: false);
+        var foreign = MakeTable("pg", "hr", "payroll", isActive: true, sensitiveCol: false);
         var repo = new RecordingCatalogRepository([orders, archived, foreign]) { ReturnNullOnSingleLookup = true };
 
         var consents = new StubConsentRepo([]);
@@ -123,7 +120,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
             auditWriter: audit,
             ownershipRepository: owners);
         var subjects = new StubSubjectResolver();
-        var caller = BuildContext(AliceSid, TenantA);
+        var caller = BuildContext(AliceSid);
         subjects.Register(AliceSid.Value, caller);
 
         var effectiveAccess = new EffectiveAccessService(pdp, repo, visibility, owners, consents, subjects, audit);
@@ -152,14 +149,14 @@ public sealed class CatalogCallerMigrationBatch3Tests
     [Fact]
     public async Task FederatedMasking_DbtExposure_ExternalCatalogReader_And_Indexer_NeverGetAllTablesAsync()
     {
-        var active = MakeTable("pg", "sales", "customers", isActive: true, sensitiveCol: true, ownerTenant: TenantA.Value);
-        var inactive = MakeTable("pg", "sales", "old_customers", isActive: false, sensitiveCol: true, ownerTenant: TenantA.Value);
+        var active = MakeTable("pg", "sales", "customers", isActive: true, sensitiveCol: true);
+        var inactive = MakeTable("pg", "sales", "old_customers", isActive: false, sensitiveCol: true);
         var repo = new RecordingCatalogRepository([active, inactive], pageSize: 1);
 
         var maskingCatalog = new CatalogFederatedMaskingCatalog(
             repo,
             Options.Create(new GatewayOptions()));
-        var classifications = await maskingCatalog.GetClassificationsAsync(TenantA);
+        var classifications = await maskingCatalog.GetClassificationsAsync();
         classifications.ShouldContainKey("secretcolactive");
         classifications.ShouldNotContainKey("secretcololdold_customers");
 
@@ -171,8 +168,7 @@ public sealed class CatalogCallerMigrationBatch3Tests
         var consents = new InMemoryExternalConsentRepository();
         var owners = new PerUserOwnershipRepository();
         var changeStore = new InMemoryCatalogChangeStore();
-        changeStore.ExtraTenantIds.Add(TenantA.Value);
-        var gatewayOptions = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() });
+        var gatewayOptions = Options.Create(new GatewayOptions { });
         var indexer = new CatalogChangeIndexerHostedService(
             repo,
             consents,
@@ -180,7 +176,6 @@ public sealed class CatalogCallerMigrationBatch3Tests
             changeStore,
             gatewayOptions);
         await indexer.IndexOnceAsync();
-        await indexer.IndexTenantAsync(TenantA, preloadedTables: null);
 
         var reader = new ExternalCatalogReader(
             repo,
@@ -193,10 +188,8 @@ public sealed class CatalogCallerMigrationBatch3Tests
             environment: new Autheris.Tests.Common.TestHostEnvironment());
         var appUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, AliceSid.Value),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth"));
-        var listResult = await reader.ListObjectsAsync(appUser, TenantA, new ExternalCatalogListQuery());
+            new Claim(ClaimTypes.PrimarySid, AliceSid.Value)        ], "TestAuth"));
+        var listResult = await reader.ListObjectsAsync(appUser, new ExternalCatalogListQuery());
         listResult.IsSuccess.ShouldBeTrue();
 
         repo.GetAllCalls.ShouldBe(0);
@@ -208,12 +201,10 @@ public sealed class CatalogCallerMigrationBatch3Tests
         string schema,
         string tableName,
         bool isActive,
-        bool sensitiveCol,
-        string? ownerTenant = null) =>
+        bool sensitiveCol) =>
         new()
         {
             Identifier = new TableIdentifier(domain, schema, tableName),
-            OwnerTenantId = ownerTenant,
             Table = new Table
             {
                 Id = Guid.NewGuid(),
@@ -233,20 +224,16 @@ public sealed class CatalogCallerMigrationBatch3Tests
                 sensitiveCol ? new[] { $"secret_col_{(isActive ? "active" : "old_" + tableName)}" } : Array.Empty<string>())
         };
 
-    private static SecurityPrincipalContext BuildContext(Sid userSid, TenantId tenant) =>
+    private static SecurityPrincipalContext BuildContext(Sid userSid) =>
         new()
         {
             Principal = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, userSid.Value),
-                new Claim("tid", tenant.Value)
-            ], "test")),
+                new Claim(ClaimTypes.PrimarySid, userSid.Value)            ], "test")),
             UserSid = userSid,
-            TenantId = tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "test"
         };
 
@@ -313,8 +300,8 @@ public sealed class CatalogCallerMigrationBatch3Tests
     {
         private readonly Dictionary<string, SecurityPrincipalContext> _map = new(StringComparer.Ordinal);
         public void Register(string sid, SecurityPrincipalContext ctx) => _map[sid] = ctx;
-        public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, TenantId tenant, CancellationToken ct) =>
-            ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) && found.TenantId == tenant ? found : null);
+        public ValueTask<SecurityPrincipalContext?> ResolveAsync(string? sid, string? upn, CancellationToken ct) =>
+            ValueTask.FromResult(sid is not null && _map.TryGetValue(sid, out var found) ? found : null);
     }
 
     private sealed class StubAuditWriter : IAuditWriter
@@ -347,9 +334,9 @@ public sealed class CatalogCallerMigrationBatch3Tests
 
     private sealed class StubConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult(consents);
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);

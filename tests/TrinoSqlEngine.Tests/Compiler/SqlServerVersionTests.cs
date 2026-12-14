@@ -30,8 +30,7 @@ public class SqlServerVersionTests
         {
             RowFilters = filters ?? new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
+            Catalog = Catalog()
         }
     };
 
@@ -214,7 +213,7 @@ public class SqlServerVersionTests
     [Trait("Category", "Security")]
     public void Sql2022_RowFilter_OnlyDistinctPredicateDiffers()
     {
-        // without the distinct predicate the two versions are byte identical (tenant predicate and the greatest/least filter included)
+        // without the distinct predicate the two versions are byte identical (the greatest/least filter included)
         Assert.Equal(CompileWithFilter(GreatestLeastPredicate("greatest"), SqlServerVersion.Sql2017),
             CompileWithFilter(GreatestLeastPredicate("greatest"), SqlServerVersion.Sql2022));
 
@@ -228,9 +227,11 @@ public class SqlServerVersionTests
         Assert.Contains("IS DISTINCT FROM", v2022);
         Assert.DoesNotContain("INTERSECT", v2022);
 
-        // replacing the one predicate by a placeholder makes the statements equal: nothing else (tenant guard, parameters) changed
-        string n2017 = v2017.Replace("NOT EXISTS (SELECT [Region] INTERSECT SELECT @p1)", "<D>", StringComparison.Ordinal);
-        string n2022 = v2022.Replace("[Region] IS DISTINCT FROM @p1", "<D>", StringComparison.Ordinal);
+        // replacing the one predicate by a placeholder makes the statements equal: nothing else (parameters included) changed
+        string n2017 = v2017.Replace("NOT EXISTS (SELECT [Region] INTERSECT SELECT @p0)", "<D>", StringComparison.Ordinal);
+        string n2022 = v2022.Replace("[Region] IS DISTINCT FROM @p0", "<D>", StringComparison.Ordinal);
+        Assert.Contains("<D>", n2017, StringComparison.Ordinal);
+        Assert.Contains("<D>", n2022, StringComparison.Ordinal);
         Assert.Equal(n2017, n2022);
     }
 

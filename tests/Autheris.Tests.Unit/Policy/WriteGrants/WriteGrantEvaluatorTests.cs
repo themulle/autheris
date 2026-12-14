@@ -12,7 +12,6 @@ using Autheris.Application.Policy.WriteGrants;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
-using Autheris.Domain.Tenancy;
 using Shouldly;
 using Xunit;
 
@@ -20,7 +19,6 @@ using Xunit;
 public sealed class WriteGrantEvaluatorTests
 {
     private static readonly TableIdentifier TestTable = new("test_domain", "dbo", "customers");
-    private static readonly TenantId TestTenant = new("tenant-test");
     private static readonly Sid UserSid = new("S-1-5-21-1-2-3-1001");
     private static readonly Sid GroupSid = new("S-1-5-21-1-2-3-4001");
 
@@ -34,7 +32,6 @@ public sealed class WriteGrantEvaluatorTests
         var claims = new List<Claim>();
         var sid = userSid ?? UserSid;
         claims.Add(new Claim(ClaimTypes.PrimarySid, sid.Value));
-        claims.Add(new Claim("tenant_id", TestTenant.Value));
 
         if (groupResolution.HasValue)
         {
@@ -97,7 +94,6 @@ public sealed class WriteGrantEvaluatorTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = TestTable,
-            TenantId = TestTenant,
             GranteeType = granteeType,
             GranteeSid = granteeSid ?? UserSid,
             ValidFrom = validFrom ?? now.AddHours(-1),
@@ -119,7 +115,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id", "name"], StringComparer.OrdinalIgnoreCase));
@@ -144,7 +139,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id", "name", "email"], StringComparer.OrdinalIgnoreCase));
@@ -166,7 +160,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Update,
             new HashSet<string>(["email"], StringComparer.OrdinalIgnoreCase));
@@ -189,7 +182,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Update,
             new HashSet<string>(["colA", "colB"], StringComparer.OrdinalIgnoreCase));
@@ -211,7 +203,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Update,
             new HashSet<string>(["colA", "colB"], StringComparer.OrdinalIgnoreCase));
@@ -233,7 +224,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo, allowDeleteGrants: false);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Delete,
             ImmutableHashSet<string>.Empty);
@@ -255,7 +245,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo, allowDeleteGrants: true);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Delete,
             ImmutableHashSet<string>.Empty);
@@ -278,7 +267,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo, allowDeleteGrants: true);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Delete,
             ImmutableHashSet<string>.Empty);
@@ -300,7 +288,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -320,7 +307,6 @@ public sealed class WriteGrantEvaluatorTests
         var user = CreateUserPrincipal(role: "ClusterAdmin");
         var query = new WriteGrantQuery(
             user,
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -340,7 +326,6 @@ public sealed class WriteGrantEvaluatorTests
         var user = CreateUserPrincipal(role: "WebSqlWriter");
         var query = new WriteGrantQuery(
             user,
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -363,7 +348,6 @@ public sealed class WriteGrantEvaluatorTests
         var user = CreateUserPrincipal(groupSid: GroupSid, isPluginGroup: false);
         var query = new WriteGrantQuery(
             user,
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -387,7 +371,6 @@ public sealed class WriteGrantEvaluatorTests
         var user = CreateUserPrincipal(groupSid: GroupSid, isPluginGroup: true); // minted with "AuthPlugin" issuer
         var query = new WriteGrantQuery(
             user,
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -410,7 +393,6 @@ public sealed class WriteGrantEvaluatorTests
         var user = CreateUserPrincipal(groupResolution: GroupResolutionStatus.Degraded);
         var query = new WriteGrantQuery(
             user,
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -434,7 +416,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -456,7 +437,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -476,7 +456,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -502,7 +481,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -526,7 +504,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo, policyDependencyIndex: depIndex);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -546,7 +523,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["id"]));
@@ -569,7 +545,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Insert,
             new HashSet<string>(["colA", "colB"]));
@@ -593,7 +568,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Update,
             new HashSet<string>(["colA", "colB"]));
@@ -617,7 +591,6 @@ public sealed class WriteGrantEvaluatorTests
         var sut = new WriteGrantEvaluator(repo);
         var query = new WriteGrantQuery(
             CreateUserPrincipal(),
-            TestTenant,
             meta,
             WriteOperation.Update,
             new HashSet<string>(["id", "secret_key"]));
@@ -639,7 +612,7 @@ public sealed class WriteGrantEvaluatorTests
         }
 
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
-            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+            IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
             if (ShouldThrow)
             {
@@ -649,14 +622,14 @@ public sealed class WriteGrantEvaluatorTests
             var subjectSet = subjects.ToHashSet();
             IReadOnlyList<Consent> result = _consents
                 .Where(c => c.TableIdentifier.Equals(table) &&
-                            (tenantId == null || c.TenantId == tenantId.Value) &&
+                            (true) &&
                             c.IsActive(atTime, IndividualGrantLimits.Unbounded) &&
                             c.GranteeSid.HasValue && subjectSet.Contains(c.GranteeSid.Value))
                 .ToList();
             return Task.FromResult(result);
         }
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>([]);
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) =>
@@ -694,6 +667,6 @@ public sealed class WriteGrantEvaluatorTests
 
     private sealed class TestPolicyDependencyIndex(bool isDependency = true) : IRowPolicyDependencyIndex
     {
-        public bool IsPolicyDependency(TenantId tenant, TableIdentifier table) => isDependency;
+        public bool IsPolicyDependency(TableIdentifier table) => isDependency;
     }
 }

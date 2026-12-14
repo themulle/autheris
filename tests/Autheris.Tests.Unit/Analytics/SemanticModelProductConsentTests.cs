@@ -33,22 +33,18 @@ using Xunit;
 
 public sealed class SemanticModelProductConsentTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private const string CallerSid = "S-1-5-21-ANALYST-1";
     private const string NoGrantSid = "S-1-5-21-ANALYST-0";
     private static readonly DateTimeOffset FixedValidFrom = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset FixedValidTo = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier BaseMartId = new("analytics", "public", "sales_mart");
 
-    private static ClaimsPrincipal MakePrincipal(string sid, TenantId? tenant = null) =>
+    private static ClaimsPrincipal MakePrincipal(string sid) =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", (tenant ?? TenantA).Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static TableMetadata MakeMartTable(
         bool? nonPersonal = true,
@@ -125,12 +121,10 @@ public sealed class SemanticModelProductConsentTests
         TableIdentifier targetId,
         string sid,
         ConsentEffect effect,
-        TenantId? tenant = null,
         params string[] clearCols) => new()
     {
         Id = Guid.NewGuid(),
         TableIdentifier = targetId,
-        TenantId = tenant ?? TenantA,
         Effect = effect,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
@@ -164,7 +158,7 @@ public sealed class SemanticModelProductConsentTests
         });
 
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(MakeManifest(), TenantA);
+        await catalog.RegisterManifestAsync(MakeManifest());
 
         var metaRepo = new InMemoryTableMetadataRepository(table);
         var consentRepo = new InMemoryConsentRepository([.. consents]);
@@ -273,7 +267,7 @@ public sealed class SemanticModelProductConsentTests
     public async Task SemanticModelProductGrant_CuresMissingBaseTableConsent_WhilePreservingAggregateOnlyAndMinGroupSize()
     {
         var productGrant = MakeConsent(
-            ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "sales_mart"),
+            ProductSource.ObjectOf(SemanticVirtualTables.Domain, "sales_mart"),
             CallerSid,
             ConsentEffect.Allow,
             clearCols: ["region", "revenue", "order_id"]);
@@ -298,7 +292,6 @@ public sealed class SemanticModelProductConsentTests
             harness.SqlRewriter.RewriteCoreAsync(
                 "SELECT * FROM analytics.public.sales_mart",
                 caller,
-                TenantA,
                 "analytics",
                 dmlContext: null,
                 CancellationToken.None));
@@ -310,7 +303,7 @@ public sealed class SemanticModelProductConsentTests
     {
         var baseDeny = MakeConsent(BaseMartId, CallerSid, ConsentEffect.Deny);
         var productGrant = MakeConsent(
-            ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "sales_mart"),
+            ProductSource.ObjectOf(SemanticVirtualTables.Domain, "sales_mart"),
             CallerSid,
             ConsentEffect.Allow,
             clearCols: ["region", "revenue"]);
@@ -329,7 +322,7 @@ public sealed class SemanticModelProductConsentTests
     public async Task ExplicitDenyOnSemanticModelProduct_BlocksMetricQuery_EvenWithMetricGrant()
     {
         var productDeny = MakeConsent(
-            ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "sales_mart"),
+            ProductSource.ObjectOf(SemanticVirtualTables.Domain, "sales_mart"),
             CallerSid,
             ConsentEffect.Deny);
         var metricAllow = MakeConsent(
@@ -353,7 +346,7 @@ public sealed class SemanticModelProductConsentTests
     {
         // Even though the product grant claims Clear on customer_email, the base column protection masks it.
         var productGrant = MakeConsent(
-            ProductSource.ObjectOf(TenantA, SemanticVirtualTables.Domain, "sales_mart"),
+            ProductSource.ObjectOf(SemanticVirtualTables.Domain, "sales_mart"),
             CallerSid,
             ConsentEffect.Allow,
             clearCols: ["region", "revenue", "customer_email"]);
@@ -379,25 +372,6 @@ public sealed class SemanticModelProductConsentTests
                 new MetricQueryRequest(["net_revenue"], GroupBy: ["customer_email"])));
     }
 
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SemanticModelProductGrant_FromForeignTenant_NeverCuresLocalTenantConsentMissing()
-    {
-        var foreignGrant = MakeConsent(
-            ProductSource.ObjectOf(TenantB, SemanticVirtualTables.Domain, "sales_mart"),
-            NoGrantSid,
-            ConsentEffect.Allow,
-            tenant: TenantB,
-            clearCols: ["region", "revenue"]);
-
-        var harness = await BuildHarnessAsync(MakeMartTable(), [foreignGrant], SampleRows());
-
-        await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            harness.MetricService.QueryMetricsAsync(
-                MakePrincipal(NoGrantSid, TenantA),
-                new MetricQueryRequest(["net_revenue"], GroupBy: ["region"])));
-    }
-
     private sealed class Harness
     {
         public required SemanticMetricQueryService MetricService { get; init; }
@@ -414,7 +388,7 @@ public sealed class SemanticModelProductConsentTests
 
     private sealed class StaticProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(protection);
     }
 }

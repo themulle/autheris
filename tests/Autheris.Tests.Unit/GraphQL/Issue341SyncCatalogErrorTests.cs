@@ -52,7 +52,7 @@ public sealed class Issue341SyncCatalogErrorTests
     public async Task SyncDataCatalog_SecurityException_SyncFailedFixed_CauseLogged_AuthorizationBeforeTry()
     {
         var sync = Substitute.For<IDataCatalogSyncService>();
-        sync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        sync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<CatalogSyncResult>>(_ => throw new SecurityException("egress to host internal.example refused"));
         await using var sp = ProviderFor(sync);
         var audit = Substitute.For<IAuditWriter>();
@@ -73,7 +73,7 @@ public sealed class Issue341SyncCatalogErrorTests
     public async Task SyncDataCatalog_GatewayForbidden_AnswersAccessDenied()
     {
         var sync = Substitute.For<IDataCatalogSyncService>();
-        sync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        sync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<CatalogSyncResult>>(_ => throw new GatewayForbiddenException("detail with table hr.salaries"));
         await using var sp = ProviderFor(sync);
         var (accessor, _) = Accessor();
@@ -88,7 +88,7 @@ public sealed class Issue341SyncCatalogErrorTests
     public async Task SyncDataCatalog_FailureAuditUnavailable_StillAnswersSyncFailed()
     {
         var sync = Substitute.For<IDataCatalogSyncService>();
-        sync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        sync.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<CatalogSyncResult>>(_ => throw new InvalidOperationException("boom"));
         await using var sp = ProviderFor(sync);
         var audit = Substitute.For<IAuditWriter>();

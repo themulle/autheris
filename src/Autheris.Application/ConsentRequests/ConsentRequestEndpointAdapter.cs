@@ -39,9 +39,6 @@ public sealed class ConsentRequestEndpointAdapter(
             throw new ConsentRequestException("VALIDATION_ERROR", "A write-only access request requires at least one write rule.");
         }
 
-        var tenant = ConsentTenantResolver.Resolve(
-            principal, command.ContextTenant, ClusterAdminPolicy.IsCanonicalClusterAdmin(principal));
-
         var hasClear = command.RequestedUnmaskColumns is { Count: > 0 };
         if (hasClear && command.RequestedWriteRules is { Count: > 0 })
         {
@@ -56,13 +53,13 @@ public sealed class ConsentRequestEndpointAdapter(
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             primary = await _engine.SubmitAsync(
-                Build(command, tenant, ConsentRequestKind.Unmask, PermissionTarget.ForTable(table, columns), includeRead: false),
+                Build(command, ConsentRequestKind.Unmask, PermissionTarget.ForTable(table, columns), includeRead: false),
                 ct).ConfigureAwait(false);
         }
         else
         {
             primary = await _engine.SubmitAsync(
-                Build(command, tenant, ConsentRequestKind.Data, PermissionTarget.ForTable(table), includeRead: command.RequestWriteOnly != true),
+                Build(command, ConsentRequestKind.Data, PermissionTarget.ForTable(table), includeRead: command.RequestWriteOnly != true),
                 ct).ConfigureAwait(false);
         }
 
@@ -85,13 +82,11 @@ public sealed class ConsentRequestEndpointAdapter(
 
     private static PermissionRequestSubmission Build(
         ConsentRequestSubmission command,
-        TenantId tenant,
         ConsentRequestKind kind,
         PermissionTarget target,
         bool includeRead) =>
         new(
             command.Principal!,
-            tenant,
             kind,
             target,
             GranteeType.User,

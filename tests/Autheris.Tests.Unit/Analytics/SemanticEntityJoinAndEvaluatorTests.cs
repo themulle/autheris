@@ -209,7 +209,7 @@ public sealed class SemanticEntityJoinAndEvaluatorTests
             ManifestVersion: "1.0");
 
         backend.CanHandle(plan).ShouldBeTrue();
-        var result = await backend.ExecuteAsync(AuthenticatedUser, new TenantId("default"), plan);
+        var result = await backend.ExecuteAsync(AuthenticatedUser, plan);
 
         result.BackendName.ShouldBe(SemanticBackendKind.DatabricksMetricView);
         result.EnforcementMode.ShouldBe(SemanticEnforcementMode.Hybrid);
@@ -305,7 +305,7 @@ public sealed class SemanticEntityJoinAndEvaluatorTests
             HasMetricScopedConsent: false,
             ManifestVersion: "2.0");
 
-        var backendResult = await sqlBackend.ExecuteAsync(AuthenticatedUser, new TenantId("default"), plan);
+        var backendResult = await sqlBackend.ExecuteAsync(AuthenticatedUser, plan);
         var (enriched, _) = SemanticMetricEvaluator.EnrichRows(
             backendResult.Groups, null, joinPlan.AllDependencyMetrics, joinPlan.InvolvedModels, ["region"]);
 
@@ -324,13 +324,13 @@ public sealed class SemanticEntityJoinAndEvaluatorTests
     {
         public List<string> CapturedSqls { get; } = [];
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             CapturedSqls.Add(request.Sql);
             return Task.FromResult(responder(request.Sql));
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class NoOpAggregationService : IGovernedAggregationService

@@ -38,16 +38,14 @@ using Xunit;
 public sealed class WebSqlMaterializationReviewFindingsTests
 {
     private static readonly TableIdentifier OrdersTable = new("erp", "sales", "orders");
-    private static readonly TenantId TenantA = new("tenant-a");
 
-    private static WebSqlMaterializedEntry MakeEntry(string id, string userSid = "u1", string tenantId = "tenant-a", long bytes = 1024, DateTimeOffset? now = null)
+    private static WebSqlMaterializedEntry MakeEntry(string id, string userSid = "u1", long bytes = 1024, DateTimeOffset? now = null)
     {
         var ts = now ?? new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
         var cols = new List<MaterializedColumnInfo> { new("id", "integer") };
         return new WebSqlMaterializedEntry
         {
             MaterializationId = id,
-            TenantId = tenantId,
             UserSid = userSid,
             PrincipalCacheKey = "pk-" + userSid,
             SourceStatementDigest = "digest-" + id,
@@ -82,23 +80,23 @@ public sealed class WebSqlMaterializationReviewFindingsTests
         store.Put(MakeEntry("m3", "u1", bytes: 100), maxCopiesPerUser: 1, maxTotalBytes: 100_000);
 
         store.Count.ShouldBe(1);
-        store.TryGet("m1", TenantA, "u1", out _, out var r1).ShouldBeFalse();
+        store.TryGet("m1", "u1", out _, out var r1).ShouldBeFalse();
         r1.ShouldBe(WebSqlMaterializationExpiredReasons.Evicted);
-        store.TryGet("m2", TenantA, "u1", out _, out var r2).ShouldBeFalse();
+        store.TryGet("m2", "u1", out _, out var r2).ShouldBeFalse();
         r2.ShouldBe(WebSqlMaterializationExpiredReasons.Evicted);
-        store.TryGet("m3", TenantA, "u1", out var e3, out _).ShouldBeTrue();
+        store.TryGet("m3", "u1", out var e3, out _).ShouldBeTrue();
         e3!.MaterializationId.ShouldBe("m3");
 
         // Trigger global byte eviction of u1's only tracked entry, then verify u1's cap still holds afterwards.
         store.Put(MakeEntry("u2-big", "u2", bytes: 950), maxCopiesPerUser: 2, maxTotalBytes: 1000);
-        store.TryGet("m3", TenantA, "u1", out _, out var r3).ShouldBeFalse();
+        store.TryGet("m3", "u1", out _, out var r3).ShouldBeFalse();
         r3.ShouldBe(WebSqlMaterializationExpiredReasons.Evicted);
 
         store.Put(MakeEntry("m4", "u1", bytes: 100), maxCopiesPerUser: 1, maxTotalBytes: 10_000);
         store.Put(MakeEntry("m5", "u1", bytes: 100), maxCopiesPerUser: 1, maxTotalBytes: 10_000);
-        store.TryGet("m4", TenantA, "u1", out _, out var r4).ShouldBeFalse();
+        store.TryGet("m4", "u1", out _, out var r4).ShouldBeFalse();
         r4.ShouldBe(WebSqlMaterializationExpiredReasons.Evicted);
-        store.TryGet("m5", TenantA, "u1", out var e5, out _).ShouldBeTrue();
+        store.TryGet("m5", "u1", out var e5, out _).ShouldBeTrue();
         e5!.MaterializationId.ShouldBe("m5");
     }
 
@@ -111,19 +109,19 @@ public sealed class WebSqlMaterializationReviewFindingsTests
         for (int i = 0; i < 40; i++)
         {
             store.Put(MakeEntry("reuse-id", "u1"), maxCopiesPerUser: 10, maxTotalBytes: 100_000);
-            store.InvalidateForGovernance("reuse-id", TenantA, "u1");
+            store.InvalidateForGovernance("reuse-id", "u1");
             store.TombstoneCount.ShouldBe(store.TombstoneOrderCount);
         }
 
         // Fill remaining capacity with distinct live tombstones up to maxTombstones (64).
         for (int i = 0; i < 63; i++)
         {
-            store.InvalidateForGovernance($"live-{i}", TenantA, "u1");
+            store.InvalidateForGovernance($"live-{i}", "u1");
         }
 
         store.TombstoneCount.ShouldBe(64);
         store.TombstoneOrderCount.ShouldBe(64);
-        store.TryGet("live-0", TenantA, "u1", out _, out var liveReason).ShouldBeFalse();
+        store.TryGet("live-0", "u1", out _, out var liveReason).ShouldBeFalse();
         liveReason.ShouldBe(WebSqlMaterializationExpiredReasons.GovernanceChanged);
     }
 
@@ -186,7 +184,7 @@ public sealed class WebSqlMaterializationReviewFindingsTests
 
         var created = await service.MaterializeAsync(
             new GovernedSqlQueryRequest("SELECT id, payload FROM sales.orders", DataSourceName: "erp"),
-            user, TenantA);
+            user);
 
         created.Truncated.ShouldBeTrue();
         created.RowCount.ShouldBeGreaterThan(100);
@@ -263,8 +261,7 @@ public sealed class WebSqlMaterializationReviewFindingsTests
         public List<string> ExecutedSqls { get; } = [];
 
         public async Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId,
-            Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user,             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             ExecutedSqls.Add(request.Sql);
             using var table = new System.Data.DataTable();
@@ -274,10 +271,10 @@ public sealed class WebSqlMaterializationReviewFindingsTests
             await rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray.Create(false)), ct).ConfigureAwait(false);
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -287,8 +284,7 @@ public sealed class WebSqlMaterializationReviewFindingsTests
         public bool BufferedCalled { get; private set; }
 
         public async Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId,
-            Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user,             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             request.OnDatasetFacts?.Invoke([new DatasetAccessFacts(OrdersTable, [], [])]);
             var cols = new[]
@@ -301,17 +297,16 @@ public sealed class WebSqlMaterializationReviewFindingsTests
         }
 
         public Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId,
-            Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
-            ExecuteGovernedQueryAsync(request, user, tenantId, (r, _, t) => rowWriter(r, t), ct);
+            GovernedSqlQueryRequest request, ClaimsPrincipal user,             Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+            ExecuteGovernedQueryAsync(request, user, (r, _, t) => rowWriter(r, t), ct);
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
         {
             BufferedCalled = true;
             throw new NotSupportedException();
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
@@ -377,8 +372,8 @@ public sealed class WebSqlMaterializationReviewFindingsTests
 
     private sealed class StaticGovEpochStore : IGovernanceEpochStore
     {
-        public Task<long> GetEpochAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(1L);
-        public Task<long> BumpEpochAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(2L);
+        public Task<long> GetEpochAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task<long> BumpEpochAsync(CancellationToken ct = default) => Task.FromResult(2L);
     }
 
     private sealed class StaticTableEpochService : IEpochValidationService

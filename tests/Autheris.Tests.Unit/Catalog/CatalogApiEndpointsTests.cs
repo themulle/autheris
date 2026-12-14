@@ -21,13 +21,12 @@ public sealed class CatalogApiEndpointsTests
     private readonly ICatalogDiscoveryService _discoveryService = Substitute.For<ICatalogDiscoveryService>();
     private readonly IPrincipalResolverService _resolverService = Substitute.For<IPrincipalResolverService>();
 
-    private static HttpContext CreateContext(string user = "admin", string tenant = "tenant-a", string[]? roles = null)
+    private static HttpContext CreateContext(string user = "admin", string[]? roles = null)
     {
         var context = new DefaultHttpContext();
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, user),
-            new("tenant_id", tenant)
+            new(ClaimTypes.NameIdentifier, user)
         };
         if (roles != null)
         {
@@ -62,7 +61,7 @@ public sealed class CatalogApiEndpointsTests
         _discoveryService.SearchCatalogAsync("customers", "crm", Arg.Any<RequestContext>(), Arg.Any<CancellationToken>())
             .Returns(expected);
 
-        var result = await _discoveryService.SearchCatalogAsync("customers", "crm", new RequestContext(new TenantId("tenant-a"), new Sid("user:admin")));
+        var result = await _discoveryService.SearchCatalogAsync("customers", "crm", new RequestContext(new Sid("user:admin")));
         result.Count.ShouldBe(1);
         result[0].Table.ShouldBe("customers");
     }
@@ -94,7 +93,7 @@ public sealed class CatalogApiEndpointsTests
             .Returns(expected);
 
         var query = new CatalogSearchQuery("customers", "crm", 10, CatalogSearchMode.Hybrid);
-        var result = await _discoveryService.SearchCatalogDetailedAsync(query, new RequestContext(new TenantId("tenant-a"), new Sid("user:admin")));
+        var result = await _discoveryService.SearchCatalogDetailedAsync(query, new RequestContext(new Sid("user:admin")));
         result.Count.ShouldBe(1);
         result[0].TableIdentifier.TableName.ShouldBe("customers");
         result[0].CombinedScore.ShouldBe(0.88, 0.001);
@@ -112,7 +111,7 @@ public sealed class CatalogApiEndpointsTests
         _resolverService.ResolvePrincipalAsync("david", Arg.Any<RequestContext>(), Arg.Any<CancellationToken>())
             .Returns(expected);
 
-        var result = await _resolverService.ResolvePrincipalAsync("david", new RequestContext(new TenantId("tenant-a"), new Sid("user:admin")));
+        var result = await _resolverService.ResolvePrincipalAsync("david", new RequestContext(new Sid("user:admin")));
         result.Count.ShouldBe(1);
         result[0].DisplayName.ShouldBe("david");
         result[0].ExactMatch.ShouldBeTrue();

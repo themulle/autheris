@@ -18,7 +18,6 @@ public sealed record RowScopeGrant(
 
 /// <summary>Input to <see cref="RowScopeCompiler"/> describing the caller, target table, grants, and narrowing inputs.</summary>
 public sealed record RowScopeCompileRequest(
-    TenantId Tenant,
     Sid UserSid,
     IReadOnlySet<Sid> GroupSids,
     TableMetadata Metadata,

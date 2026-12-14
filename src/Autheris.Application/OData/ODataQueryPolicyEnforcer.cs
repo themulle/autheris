@@ -37,9 +37,7 @@ public sealed class ODataQueryPolicyEnforcer : IODataQueryPolicyEnforcer
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(metadata);
-
-        var tenantId = principal.GetTenantId();
-        var secContext = SecurityPrincipalContext.FromPrincipal(principal, tenantId);
+        var secContext = SecurityPrincipalContext.FromPrincipal(principal);
         var request = new AccessRequest(
             secContext,
             metadata,

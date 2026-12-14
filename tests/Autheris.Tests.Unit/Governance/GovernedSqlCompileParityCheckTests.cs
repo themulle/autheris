@@ -23,22 +23,19 @@ public sealed class GovernedSqlCompileParityCheckTests
     {
         public string? LastDataSource { get; private set; }
 
-        public TenantId? LastTenant { get; private set; }
-
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, string? dataSourceName, CancellationToken ct = default)
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, string? dataSourceName, CancellationToken ct = default)
         {
             LastDataSource = dataSourceName;
-            LastTenant = tenantId;
             return fail() is { } ex ? Task.FromException(ex) : Task.CompletedTask;
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, Func<DbDataReader, CancellationToken, Task> rowWriter, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 
@@ -57,7 +54,6 @@ public sealed class GovernedSqlCompileParityCheckTests
 
         failure.ShouldBeNull();
         execution.LastDataSource.ShouldBe("demo");
-        execution.LastTenant.ShouldBe(new TenantId("tenant-a"));
     }
 
     [Fact]

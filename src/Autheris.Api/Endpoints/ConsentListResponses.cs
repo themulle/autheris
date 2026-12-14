@@ -20,7 +20,7 @@ public sealed record ContainerGrantsResponse(
     IReadOnlyList<object>? Deputies) : Page<ConsentGrantDto>(Items, NextCursor);
 
 /// <summary>
-/// A page of virtual filters. The profiles of the caller's tenants come on the first page only (they are few and bounded by the same
+/// A page of virtual filters. The profiles come on the first page only (they are few and bounded by the same
 /// row ceiling); later pages omit them.
 /// </summary>
 public sealed record VirtualFilterListPage(

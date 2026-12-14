@@ -36,22 +36,20 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
     private static readonly Sid OwnerSid = new("S-1-5-21-1001-30");
     private static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-512");
 
-    private static HttpContext BuildHttp(TenantId tenant, Sid sid, string role, IReadOnlySet<Sid>? groups = null, string? ifMatch = null)
+    private static HttpContext BuildHttp(Sid sid, string role, IReadOnlySet<Sid>? groups = null, string? ifMatch = null)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid.Value),
-            new("tenant_id", tenant.Value),
             new(ClaimTypes.Role, role)
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         var http = new DefaultHttpContext { User = principal };
-        http.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: tenant) with
+        http.Items[SecurityPrincipalContext.ItemKey] = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupSids = groups ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete
         };
-        http.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
         if (ifMatch is not null)
         {
             http.Request.Headers.IfMatch = ifMatch;
@@ -72,7 +70,6 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
         await store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = tableRef,
-            OwnerTenantId = store.TenantA.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -98,7 +95,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             caps,
             policyProvider);
 
-        var govHttp = BuildHttp(store.TenantA, GovSid, "GovernanceAdmin");
+        var govHttp = BuildHttp(GovSid, "GovernanceAdmin");
         var createResult = await GovernanceDomainEndpoints.CreateDomainAsync(
             govHttp,
             new GovernanceDomainEndpoints.CreateDomainRequest("Customers", OwnerGroupSid: OwnerGroupSid.Value, DefaultClass: "CONFIDENTIAL", Visibility: "ON_REQUEST"),
@@ -106,7 +103,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             CancellationToken.None);
         (createResult as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status201Created);
 
-        var domainsList = await store.GovernanceDomains.ListAsync(store.TenantA);
+        var domainsList = await store.GovernanceDomains.ListAsync();
         var created = domainsList.Single(d => d.Name == "Customers");
 
         await GovernanceDomainEndpoints.AssignTablesAsync(
@@ -116,7 +113,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             domainService,
             CancellationToken.None);
 
-        var itHttp = BuildHttp(store.TenantA, ItSid, "TenantAdmin");
+        var itHttp = BuildHttp(ItSid, "GatewayAdmin");
         (await GovernanceDomainEndpoints.AssignOwnerGroupAsync(
             itHttp,
             created.Id,
@@ -126,10 +123,9 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
 
         (await domainService.SetTableProtectionAsync(
             ColumnClassificationCaller.Manual(
-                (SecurityPrincipalContext)itHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Tenant),
-            store.TenantA, tableRef.ToString(), ProtectionClass.Public, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
+                (SecurityPrincipalContext)itHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Local), tableRef.ToString(), ProtectionClass.Public, null)).Status.ShouldBe(DomainServiceStatus.Forbidden);
 
-        var ownerHttp = BuildHttp(store.TenantA, OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
+        var ownerHttp = BuildHttp(OwnerSid, "Consumer", new HashSet<Sid> { OwnerGroupSid });
         var columnService = new ColumnClassificationService(
             domainService,
             store.TableMetadata,
@@ -138,13 +134,13 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             caps);
         var ownerClassify = await columnService.ApplyAsync(
             ColumnClassificationCaller.Manual(
-                (SecurityPrincipalContext)ownerHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Tenant),
+                (SecurityPrincipalContext)ownerHttp.Items[SecurityPrincipalContext.ItemKey]!, ClassificationAdminScope.Local),
             ColumnRef.ById(emailColumnId.ToString()),
             new ColumnClassificationEdit(null, null, null, new ProtectionEdit(ProtectionClass.Secret, "PII_EMAIL")),
             dryRun: false);
         ownerClassify.Status.ShouldBe(DomainServiceStatus.Ok);
 
-        var (tableProt, colProts) = await store.GovernanceDomains.GetProtectionAsync(store.TenantA, tableId);
+        var (tableProt, colProts) = await store.GovernanceDomains.GetProtectionAsync(tableId);
         tableProt.ShouldBeNull();
         colProts["email"].Class.ShouldBe(ProtectionClass.Secret);
         colProts["email"].MaskCategory.ShouldBe("PII_EMAIL");
@@ -164,7 +160,7 @@ public sealed class GovernanceDomainEndpointsTests(GovernancePostgresFixture fix
             store.Services.GetRequiredService<IAuditWriter>(),
             store.Services.GetRequiredService<IGovernanceCapabilities>(),
             store.Services.GetRequiredService<IAccessPolicySettingsProvider>());
-        var govHttp = BuildHttp(store.TenantA, GovSid, "GovernanceAdmin");
+        var govHttp = BuildHttp(GovSid, "GovernanceAdmin");
 
         foreach (var datasetId in new[] { "crm.%2Epublic.customers", "crm%2Fpublic%2Fcustomers", "%252E.public.customers" })
         {

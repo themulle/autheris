@@ -20,14 +20,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Implementation of deterministic v2 keyset cursor encoder and decoder.
-/// Generates opaque signed <c>v2|kid|iat|payload.sig</c> tokens over composite primary key values and request binding context.
-/// Verifies HMAC-SHA256 signature in constant time before inspecting fields, rejects non-v2 cursors, unknown key ids,
+/// Implementation of deterministic v3 keyset cursor encoder and decoder.
+/// Generates opaque signed <c>v3|kid|iat|payload.sig</c> tokens over composite primary key values and request binding context.
+/// Verifies HMAC-SHA256 signature in constant time before inspecting fields, rejects non-v3 cursors, unknown key ids,
 /// cursors older than 24 hours, and future-dated timestamps beyond 5 minutes of clock skew, and returns one uniform error.
 /// </summary>
 public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
 {
-    private const string CursorVersion = "v2";
+    private const string CursorVersion = "v3";
     private static readonly byte[] KeyIdDomain = Encoding.UTF8.GetBytes("autheris:keyset-cursor:kid:v2");
     private static readonly TimeSpan MaxCursorAge = TimeSpan.FromHours(24);
     private static readonly TimeSpan MaxFutureSkew = TimeSpan.FromMinutes(5);
@@ -452,13 +452,12 @@ public sealed class KeysetCursorEncoder : IKeysetCursorEncoder
 
     /// <summary>
     /// Canonical, injective rendering of the context: every field is length-prefixed so a delimiter inside a value
-    /// (for example a tenant id containing <c>|</c>) cannot shift content into a neighbouring field. Identifiers are
-    /// case-insensitive in the catalog and are lower-cased; tenant, caller and request hash are compared exactly.
+    /// (for example a caller id containing <c>|</c>) cannot shift content into a neighbouring field. Identifiers are
+    /// case-insensitive in the catalog and are lower-cased; caller and request hash are compared exactly.
     /// </summary>
     private static string FormatContext(KeysetCursorContext context)
     {
         var sb = new StringBuilder("kc2");
-        AppendField(sb, context.TenantId);
         AppendField(sb, context.DataSource?.ToLowerInvariant());
         AppendField(sb, context.Schema?.ToLowerInvariant());
         AppendField(sb, context.TableName?.ToLowerInvariant());

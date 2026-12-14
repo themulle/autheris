@@ -52,7 +52,7 @@ dataVolume:
 # (Root Certificate=... in the connection string) or add custom endpoint definitions.
 # With gateway.production.enforceRequiredSettings=true, extraEnv entries named like a chart-managed variable or ConfigMap key,
 # ASPNETCORE_ENVIRONMENT, DOTNET_ENVIRONMENT, AUTHERIS_ALLOW_DEV_IN_CONTAINER or starting with Gateway__DataMasking__, Gateway__Hosting__,
-# Gateway__Authentication__, Authentication__, Gateway__Audit__, Gateway__Tenancy__, Gateway__DataSources__, Gateway__GovernanceDb__ fail the render.
+# Gateway__Authentication__, Authentication__, Gateway__Audit__, Gateway__DataSources__, Gateway__GovernanceDb__ fail the render.
 # extraEnvFrom cannot be inspected and is operator-trusted: only reference Secrets/ConfigMaps you control.
 extraEnv: []
 extraEnvFrom: []
@@ -76,7 +76,7 @@ ingress:
   # The cluster-internal admin API (the admin API prefix) is denied at the ingress by default: the prefix is routed to an
   # endpoint-less Service, so the controller answers 503 instead of forwarding it through the catch-all "/" path.
   # Only the boolean true exposes it (any other value keeps the deny); set it only on an internal-only ingress and keep
-  # the NetworkPolicy. The application authorization (ClusterAdmin) stays the real control.
+  # the NetworkPolicy. The application authorization (GatewayAdmin) stays the real control.
   exposeAdmin: false
   # nginx only (className: nginx): the deny rule is rendered with nginx.ingress.kubernetes.io/use-regex "true" so
   # mixed-case admin paths match as well. WARNING: use-regex applies to the whole host: every Ingress object that shares a host with
@@ -159,7 +159,7 @@ gateway:
   aspnetcoreEnvironment: "Production"
 
   # SEC2-09: when true, rendering fails unless exactly one authentication provider is fully configured, forwardAuth has
-  # trusted proxies and tenant-column enforcement is on (enabled in values.production.yaml).
+  # trusted proxies (enabled in values.production.yaml).
   production:
     enforceRequiredSettings: false
 
@@ -195,25 +195,15 @@ gateway:
         key: "krb5.keytab"
         mountPath: "/etc/autheris/krb5"
     # Explicit identity realms (Authentication:Realms:Realms, DT-A-11). Every enabled provider needs a realm of the matching kind
-    # (EntraWorkforce, Adfs, ForwardAuth, Kerberos); there are no implicit realms. A realm without fixedTenantId binds to
-    # gateway.tenancy.defaultTenantId; with neither the gateway refuses to start. Example:
+    # (EntraWorkforce, Adfs, ForwardAuth, Kerberos); there are no implicit realms. Autheris has a single governance domain; an optional
+    # admission filter admits only principals whose claim carries a listed value. Example:
     # realms:
     #   workforce:
     #     kind: EntraWorkforce
-    #     fixedTenantId: "corp"
     #     allowedGatewayRoles: [Consumer, DataSteward]
+    #     admission: { claimName: "tid", allowedValues: ["<directory id>"] }
     #     # optional: provisioning (default None), userKeyClaim, upnClaim, groupSource, metadataAddress, issuers[], audiences[], resolverChain[]
     realms: {}
-
-  # Gateway:Tenancy:DefaultTenantId: the tenant of principals without a tenant claim and the binding of realms without their own.
-  tenancy:
-    defaultTenantId: ""
-
-  # Gateway:DataSources:RequireTenantColumn: refuse tables without a tenant column (fail closed).
-  dataSources:
-    requireTenantColumn: false
-    # Explicit opt-out for production: accept shared tables without a tenant column.
-    requireTenantColumnExemption: false
 
   # Gateway:Hosting:AllowedHosts (SR-L-02): Host values the gateway accepts and the CSRF Origin allow-list.
   # Required outside Development (the gateway refuses to start without it). When empty, the ingress hosts are used.
@@ -364,7 +354,7 @@ monitoring:
     auth:
       # bearer: Prometheus sends "Authorization: Bearer <token>" read from tokenSecret.
       #         The token must be accepted by the gateway's JWT bearer authentication and carry the MetricsScraper (or
-      #         ClusterAdmin) role: /metrics requires the MetricsScrape policy (SEC2-09).
+      #         GatewayAdmin) role: /metrics requires the MetricsScrape policy (SEC2-09).
       # mtls:   client certificate via tlsConfig (provide tlsConfig below).
       # none:   unauthenticated scrape (not allowed when requireAuth is true).
       type: bearer

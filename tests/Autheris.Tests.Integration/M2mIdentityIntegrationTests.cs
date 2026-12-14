@@ -38,16 +38,12 @@ public class M2mIdentityIntegrationTests : IClassFixture<M2mIdentityIntegrationT
         }
     }
 
-    private HttpClient CreateM2mClient(string appId = "spn-etl-batch-01", string? tenant = "tenant-alpha")
+    private HttpClient CreateM2mClient(string appId = "spn-etl-batch-01")
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         client.DefaultRequestHeaders.Add("X-Test-AppId", appId);
         client.DefaultRequestHeaders.Add("X-Test-IdTyp", "app");
-        if (!string.IsNullOrWhiteSpace(tenant))
-        {
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
-        }
         return client;
     }
 
@@ -71,7 +67,6 @@ public class M2mIdentityIntegrationTests : IClassFixture<M2mIdentityIntegrationT
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.ServicePrincipal,
                 GranteeSid = new Sid(appId),
-                TenantId = new TenantId("tenant-alpha"),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(30),
                 ColumnRules = new[]
@@ -148,7 +143,6 @@ public class M2mIdentityIntegrationTests : IClassFixture<M2mIdentityIntegrationT
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.ServicePrincipal,
                 GranteeSid = new Sid(appId),
-                TenantId = new TenantId("tenant-alpha"),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
                 ValidTo = DateTimeOffset.UtcNow.AddDays(30),
                 ColumnRules = new[]

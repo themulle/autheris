@@ -22,7 +22,7 @@ public sealed class ListCursorCodecTests
     private const string Key = "list-cursor-codec-test-key-0123456789abcdef";
     private static readonly DateTimeOffset Start = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly ListCursorBinding Binding = new("tenant-a", "S-1-5-21-1", "usage:users", ListCursorBinding.ComputeFilterHash([new("tenant", "tenant-a")]));
+    private static readonly ListCursorBinding Binding = new("S-1-5-21-1", "usage:users", ListCursorBinding.ComputeFilterHash([new("region", "eu")]));
 
     private static IOptions<GatewayOptions> Options(string? key) =>
         Microsoft.Extensions.Options.Options.Create(new GatewayOptions
@@ -46,7 +46,7 @@ public sealed class ListCursorCodecTests
 
         var cursor = codec.Encode("pg.dbo.orders|7", Binding);
 
-        cursor.ShouldStartWith("l1.");
+        cursor.ShouldStartWith("l2.");
         codec.TryDecode(cursor, Binding, out var position).ShouldBeTrue();
         position.ShouldBe("pg.dbo.orders|7");
     }
@@ -70,21 +70,20 @@ public sealed class ListCursorCodecTests
         failure.ShouldBe(ListCursorFailure.MacMismatch);
     }
 
-    public static TheoryData<string> BindingMutations => new() { "tenant", "caller", "route", "filter" };
+    public static TheoryData<string> BindingMutations => new() { "caller", "route", "filter" };
 
     [Theory]
     [MemberData(nameof(BindingMutations))]
-    public void Other_Tenant_Caller_Route_Filter_Rejected(string mutation)
+    public void Other_Caller_Route_Filter_Rejected(string mutation)
     {
         // SEC-1620-1, SEC-1620-6
         var codec = Create();
         var cursor = codec.Encode("p1", Binding);
         var other = mutation switch
         {
-            "tenant" => Binding with { TenantId = "tenant-b" },
             "caller" => Binding with { CallerId = "S-1-5-21-2" },
             "route" => Binding with { RouteId = "usage:groups" },
-            _ => Binding with { FilterHash = ListCursorBinding.ComputeFilterHash([new("tenant", "tenant-b")]) },
+            _ => Binding with { FilterHash = ListCursorBinding.ComputeFilterHash([new("region", "us")]) },
         };
 
         codec.TryDecode(cursor, other, out var position).ShouldBeFalse();
@@ -139,7 +138,7 @@ public sealed class ListCursorCodecTests
         var codec = Create();
         var keyset = new KeysetCursorEncoder(Key).EncodeCursor(
             new Dictionary<string, object?> { ["id"] = 1 },
-            new KeysetCursorContext(TenantId: "tenant-a", DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo", RequestHash: "h"));
+            new KeysetCursorContext(DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo", RequestHash: "h"));
 
         codec.TryDecode(keyset, Binding, out _).ShouldBeFalse();
         codec.TryDecode(PageCursor.Encode("v2|pg.dbo.t|5|binding|mac"), Binding, out _).ShouldBeFalse();
@@ -159,7 +158,7 @@ public sealed class ListCursorCodecTests
             PrimaryKeyColumns = ["id"],
             Columns = [new TableColumn { ColumnName = "id", DataType = "integer" }],
         };
-        var context = new KeysetCursorContext(TenantId: "tenant-a", DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo");
+        var context = new KeysetCursorContext(DataSource: "s", TableName: "t", Caller: "S-1-5-21-1", Schema: "dbo");
 
         Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(listCursor, metadata, context));
     }
@@ -173,8 +172,8 @@ public sealed class ListCursorCodecTests
         var parts = valid.Split('.');
         var inputs = new[]
         {
-            null, string.Empty, "l1", "l1.", "l1..", "l1.abc", "l1.abc.", $"l1.{parts[1]}", $"l1.{parts[1]}.", $"{parts[1]}.{parts[2]}",
-            $"l2.{parts[1]}.{parts[2]}", "garbage", "l1.%%%.%%%", $"l1.{parts[1]}.{parts[2]}.extra",
+            null, string.Empty, "l2", "l2.", "l2..", "l2.abc", "l2.abc.", $"l2.{parts[1]}", $"l2.{parts[1]}.", $"{parts[1]}.{parts[2]}",
+            $"l1.{parts[1]}.{parts[2]}", $"l9.{parts[1]}.{parts[2]}", "garbage", "l2.%%%.%%%", $"l2.{parts[1]}.{parts[2]}.extra",
         };
 
         foreach (var input in inputs)
@@ -222,7 +221,7 @@ public sealed class ListCursorCodecTests
         var wrongMac = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         foreach (var payload in new[] { "AAAA", "%%%", "YQ" })
         {
-            codec.TryDecode($"l1.{payload}.{wrongMac}", Binding, out _, out var failure).ShouldBeFalse();
+            codec.TryDecode($"l2.{payload}.{wrongMac}", Binding, out _, out var failure).ShouldBeFalse();
             failure.ShouldBe(ListCursorFailure.MacMismatch, payload);
         }
 
@@ -233,11 +232,10 @@ public sealed class ListCursorCodecTests
     }
 
     [Fact]
-    public void Encode_Requires_Tenant_Caller_And_Route()
+    public void Encode_Requires_Caller_And_Route()
     {
         var codec = Create();
 
-        Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { TenantId = " " }));
         Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { CallerId = string.Empty }));
         Should.Throw<ArgumentException>(() => codec.Encode("p1", Binding with { RouteId = string.Empty }));
         Should.Throw<ArgumentException>(() => codec.Encode(string.Empty, Binding));

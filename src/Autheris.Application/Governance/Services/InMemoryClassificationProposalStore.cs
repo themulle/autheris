@@ -21,21 +21,13 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     public Task SaveProposalAsync(TableClassificationProposal proposal, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(proposal);
-        if (_proposals.TryGetValue(proposal.ProposalId, out var existing) &&
-            existing.TenantId is { } existingTenant &&
-            (proposal.TenantId is not { } nextTenant ||
-             !string.Equals(existingTenant.Value, nextTenant.Value, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new InvalidOperationException("Cannot overwrite a classification proposal belonging to a different tenant.");
-        }
-
         _proposals[proposal.ProposalId] = proposal;
         return Task.CompletedTask;
     }
 
-    public Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, TenantId tenantId, CancellationToken ct = default)
+    public Task<TableClassificationProposal?> GetProposalByIdAsync(Guid proposalId, CancellationToken ct = default)
     {
-        if (_proposals.TryGetValue(proposalId, out var proposal) && MatchesTenant(proposal, tenantId))
+        if (_proposals.TryGetValue(proposalId, out var proposal))
         {
             return Task.FromResult<TableClassificationProposal?>(proposal);
         }
@@ -44,18 +36,11 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
     }
 
     public Task<IReadOnlyList<TableClassificationProposal>> GetPendingProposalsAsync(
-        TenantId tenantId,
         string? reviewerRole = null,
         Sid? ownerSid = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            return Task.FromResult<IReadOnlyList<TableClassificationProposal>>(Array.Empty<TableClassificationProposal>());
-        }
-
-        IEnumerable<TableClassificationProposal> query = _proposals.Values
-            .Where(p => MatchesTenant(p, tenantId));
+        IEnumerable<TableClassificationProposal> query = _proposals.Values;
 
         // Single approval (Amendment 2): either decider (owner or Data Governance) sees every open proposal; a legacy proposal waiting
         // for the retired second stage is open as well.
@@ -75,24 +60,13 @@ public sealed class InMemoryClassificationProposalStore : IClassificationProposa
         return Task.FromResult(results);
     }
 
-    public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, TenantId tenantId, CancellationToken ct = default)
+    public Task<TableClassificationProposal?> GetProposalByTableAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            return Task.FromResult<TableClassificationProposal?>(null);
-        }
-
         var proposal = _proposals.Values
-            .Where(p => MatchesTenant(p, tenantId) && p.TableIdentifier.Equals(table))
+            .Where(p => p.TableIdentifier.Equals(table))
             .OrderByDescending(p => p.CreatedAtUtc)
             .FirstOrDefault();
 
         return Task.FromResult(proposal);
     }
-
-    private static bool MatchesTenant(TableClassificationProposal proposal, TenantId tenantId) =>
-        !string.IsNullOrWhiteSpace(tenantId.Value) &&
-        proposal.TenantId is { } proposalTenant &&
-        !string.IsNullOrWhiteSpace(proposalTenant.Value) &&
-        string.Equals(proposalTenant.Value, tenantId.Value, StringComparison.OrdinalIgnoreCase);
 }

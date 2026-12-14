@@ -60,12 +60,10 @@ public class DmlCompileTests
             {
                 new TableCatalogEntry(Orders, System.Collections.Immutable.ImmutableArray.Create(
                     new CatalogColumn("Id", "NUMBER(10)"), new CatalogColumn("TenantId", "VARCHAR2(64)"), new CatalogColumn("Region", "VARCHAR2(20)"),
-                    new CatalogColumn("Status", "VARCHAR2(20)"), new CatalogColumn("Amount", "NUMBER(18,2)"), new CatalogColumn("Email", "VARCHAR2(200)")),
-                    "TenantId", 1),
+                    new CatalogColumn("Status", "VARCHAR2(20)"), new CatalogColumn("Amount", "NUMBER(18,2)"), new CatalogColumn("Email", "VARCHAR2(200)")), 1),
                 new TableCatalogEntry(Entitlements, System.Collections.Immutable.ImmutableArray.Create(
-                    new CatalogColumn("Id", "NUMBER(10)"), new CatalogColumn("TenantId", "VARCHAR2(64)"), new CatalogColumn("OrderId", "NUMBER(10)")),
-                    "TenantId", 1),
-                new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "VARCHAR2(10)")), null, 1)
+                    new CatalogColumn("Id", "NUMBER(10)"), new CatalogColumn("TenantId", "VARCHAR2(64)"), new CatalogColumn("OrderId", "NUMBER(10)")), 1),
+                new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "VARCHAR2(10)")), 1)
             }, "dbo");
         }
 
@@ -73,18 +71,15 @@ public class DmlCompileTests
         {
             new TableCatalogEntry(Orders, System.Collections.Immutable.ImmutableArray.Create(
                 new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("Region", "varchar"),
-                new CatalogColumn("Status", "varchar"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "varchar")),
-                "TenantId", 1),
+                new CatalogColumn("Status", "varchar"), new CatalogColumn("Amount", "decimal(18,2)"), new CatalogColumn("Email", "varchar")), 1),
             new TableCatalogEntry(Entitlements, System.Collections.Immutable.ImmutableArray.Create(
-                new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("OrderId", "integer")),
-                "TenantId", 1),
-            new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "varchar")), null, 1)
+                new CatalogColumn("Id", "integer"), new CatalogColumn("TenantId", "varchar"), new CatalogColumn("OrderId", "integer")), 1),
+            new TableCatalogEntry(Lookup, System.Collections.Immutable.ImmutableArray.Create(new CatalogColumn("Code", "varchar")), 1)
         }, "dbo");
     }
 
     private CompileRequest Request(
         TargetSqlDialect dialect,
-        string tenant = "acme",
         StatementPermissions statements = StatementPermissions.Insert | StatementPermissions.Update | StatementPermissions.Delete | StatementPermissions.Merge,
         DmlGuardOptions? dml = null) => new()
     {
@@ -97,13 +92,12 @@ public class DmlCompileTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = _catalogOverride ?? CatalogFor(dialect),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String),
             Dml = dml ?? DmlGuardOptions.Strict
         }
     };
 
-    private CompiledSql Compile(TargetSqlDialect dialect, string sql, string tenant = "acme", DmlGuardOptions? dml = null) =>
-        _engine.Compile(sql.AsMemory(), Request(dialect, tenant, dml: dml).WithTestWritePermit(sql), CancellationToken.None);
+    private CompiledSql Compile(TargetSqlDialect dialect, string sql, DmlGuardOptions? dml = null) =>
+        _engine.Compile(sql.AsMemory(), Request(dialect, dml: dml).WithTestWritePermit(sql), CancellationToken.None);
 
     private void Rejected(TargetSqlDialect dialect, string sql, DmlGuardOptions? dml = null) =>
         Assert.ThrowsAny<Exception>(() => Compile(dialect, sql, dml: dml));
@@ -118,7 +112,18 @@ public class DmlCompileTests
         Assert.Equal(TestWritePermits.MergeNotSupportedMessage, ex.Message);
     }
 
-    private static int Tenants(CompiledSql c) => c.Parameters.Count(p => p.Origin == ParameterOrigin.Tenant);
+    /// <summary>A row policy on entitlements ("OrderId &gt; 0"), so that a read of entitlements carries a security predicate.</summary>
+    private void EntitlementsPolicy()
+    {
+        _rowFilters.NoPolicy.Remove(Entitlements);
+        _rowFilters.Predicates[Entitlements] = PolicyPredicate.Create(
+            new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("OrderId", true) })),
+                BinaryOperator.GreaterThan, new PolicyParameterExpression("__pol_min_order", SqlParameterType.Int32)),
+            new Dictionary<string, PolicyValue> { ["__pol_min_order"] = new(0, SqlParameterType.Int32) });
+    }
+
+    private static int PolicyValues(CompiledSql c, object value) => c.Parameters.Count(p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, value));
 
     // ---- permissions and capability gating ----
 
@@ -156,48 +161,6 @@ public class DmlCompileTests
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void InsertValues_ForcesTheBoundTenant_NeverTheLiteral(TargetSqlDialect dialect)
-    {
-        var c = Compile(dialect, "INSERT INTO orders (id, tenantid, status) VALUES (1, 'acme', 'open'), (2, 'acme', 'closed')");
-        Assert.Equal(SqlStatementClass.Insert, c.StatementClass);
-        Assert.Equal(1, Tenants(c));   // both rows share the one bound tenant marker
-        Assert.DoesNotContain("acme", c.Sql);
-        Assert.Contains("Orders", c.Sql);
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
-        Assert.DoesNotContain(c.Parameters, p => p.Origin == ParameterOrigin.QueryLiteral && Equals(p.Value, "acme"));
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
-    public void InsertValues_TenantOfAnotherTenant_IsRejected(TargetSqlDialect dialect)
-    {
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'other')");
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'acme'), (2, 'other')");
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'ACME')");   // exact, not case-insensitive
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'acme ')");
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
-    public void InsertValues_TenantAsExpressionOrParameter_IsRejected(TargetSqlDialect dialect)
-    {
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, __param_t)");
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, lower('ACME'))");
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, (SELECT tenantid FROM orders))");
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, NULL)");
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
-    public void Insert_TenantColumnMissing_IsRejected_AndTheRequirementCannotBeRelaxedPerRequest(TargetSqlDialect dialect)
-    {
-        RejectedSecurity(dialect, "INSERT INTO orders (id, status) VALUES (1, 'open')");
-        var relaxed = DmlGuardOptions.Strict with { RequireTenantColumnInInsert = false };
-        Assert.Throws<SqlCompileConfigurationException>(() => Compile(dialect, "INSERT INTO orders (id, status) VALUES (1, 'open')", dml: relaxed));
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
     public void Insert_WithoutColumnList_IsRejected(TargetSqlDialect dialect) =>
         RejectedSecurity(dialect, "INSERT INTO orders VALUES (1, 'acme', 'EU', 'open', 1.5, 'x')");
 
@@ -229,7 +192,7 @@ public class DmlCompileTests
         Assert.Equal(1, one.ExpectedAffectedRows);
         Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), one.AppliedPredicates);
         Assert.Contains(one.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
-        Assert.Contains(one.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Contains(one.Parameters, p => true);
         Assert.Contains("WHERE", one.Sql);
         Assert.Contains("autheris_ins", one.Sql);
 
@@ -515,33 +478,23 @@ public class DmlCompileTests
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void InsertSelect_SourceIsSecuredLikeDql_AndTenantIsForced(TargetSqlDialect dialect)
+    public void InsertSelect_SourceIsSecuredLikeDql(TargetSqlDialect dialect)
     {
+        EntitlementsPolicy();
         var c = Compile(dialect, "INSERT INTO orders (id, tenantid, status) SELECT id, 'acme', status FROM entitlements WHERE id > 5");
         Assert.Equal(SqlStatementClass.Insert, c.StatementClass);
-        Assert.Equal(1, Tenants(c));
+        Assert.Equal(1, PolicyValues(c, 0));
         Assert.DoesNotContain("acme", c.Sql);
         Assert.Contains("Entitlements", c.Sql);
-        Assert.Contains(new SecurityPredicateId("dbo.Entitlements", 0), c.AppliedPredicates);
+        Assert.Contains(new SecurityPredicateId("dbo.Entitlements", 1), c.AppliedPredicates);
     }
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void InsertSelect_TenantFromTheSourceColumn_OrWildcard_IsRejected(TargetSqlDialect dialect)
+    public void InsertSelect_Wildcard_OrAProjectionOfTheWrongWidth_IsRejected(TargetSqlDialect dialect)
     {
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) SELECT id, tenantid FROM orders");
         RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) SELECT * FROM orders");
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) SELECT id, 'other' FROM orders");
         RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) SELECT 1, 'acme', 3 FROM orders");
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
-    public void InsertSelect_UnionBranches_EachCarryTheTenant(TargetSqlDialect dialect)
-    {
-        var c = Compile(dialect, "INSERT INTO orders (id, tenantid) SELECT id, 'acme' FROM orders UNION ALL SELECT id, 'acme' FROM entitlements");
-        Assert.Equal(1, Tenants(c));
-        RejectedSecurity(dialect, "INSERT INTO orders (id, tenantid) SELECT id, 'acme' FROM orders UNION ALL SELECT id, 'other' FROM entitlements");
     }
 
     [Theory]
@@ -610,22 +563,21 @@ public class DmlCompileTests
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void Update_InjectsTenantAndPolicyIntoTheWhere(TargetSqlDialect dialect)
+    public void Update_InjectsThePolicyIntoTheWhere(TargetSqlDialect dialect)
     {
         RegionPolicy();
         var c = Compile(dialect, "UPDATE orders SET status = 'closed' WHERE id = 7");
         Assert.Equal(SqlStatementClass.Update, c.StatementClass);
-        Assert.Equal(1, Tenants(c));
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
-        Assert.Contains(new SecurityPredicateId("dbo.Orders", 0), c.AppliedPredicates);
+        Assert.Equal(1, PolicyValues(c, "EU"));
         Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), c.AppliedPredicates);
-        Assert.DoesNotContain("acme", c.Sql);
+        Assert.DoesNotContain("closed", c.Sql);
     }
 
     [Theory]
     [MemberData(nameof(DialectData))]
     public void Update_UserOrCannotAbsorbTheInjectedPredicates(TargetSqlDialect dialect)
     {
+        RegionPolicy();
         var c = Compile(dialect, "UPDATE orders SET status = 'x' WHERE id = 1 OR id = 2");
         int where = c.Sql.IndexOf("WHERE", StringComparison.Ordinal);
         Assert.Contains("(", c.Sql[where..]);
@@ -665,14 +617,6 @@ public class DmlCompileTests
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void Update_TenantColumnAssignment_IsRejected(TargetSqlDialect dialect)
-    {
-        RejectedSecurity(dialect, "UPDATE orders SET tenantid = 'other' WHERE id = 1");
-        RejectedSecurity(dialect, "UPDATE orders SET TENANTID = 'acme' WHERE id = 1");
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
     public void Update_PolicyReferencedColumnAssignment_IsRejected_SecAdg06(TargetSqlDialect dialect)
     {
         RegionPolicy();
@@ -698,7 +642,7 @@ public class DmlCompileTests
     public void EveryRelaxedDmlGuardSwitch_IsRejected_WithATypedConfigurationError_ForAnyStatement(TargetSqlDialect dialect)
     {
         var switches = typeof(DmlGuardOptions).GetProperties().Where(p => p.PropertyType == typeof(bool)).ToList();
-        Assert.Equal(9, switches.Count);   // a new switch must be added to the strict check, not skipped
+        Assert.Equal(7, switches.Count);   // a new switch must be added to the strict check, not skipped
         foreach (var guard in switches)
         {
             var relaxed = DmlGuardOptions.Strict with { };
@@ -754,9 +698,10 @@ public class DmlCompileTests
     {
         // Databricks refuses a subquery in the condition (CR-ADG-39): its WHERE stays plain
         string where = dialect == TargetSqlDialect.Databricks ? "id = 1" : "id IN (SELECT orderid FROM entitlements WHERE id > 3)";
+        EntitlementsPolicy();
         var c = Compile(dialect, "UPDATE orders SET status = (SELECT max(id) FROM entitlements) WHERE " + where);
-        Assert.Equal(1, Tenants(c));
-        Assert.Contains(new SecurityPredicateId("dbo.Entitlements", 0), c.AppliedPredicates);
+        Assert.Contains(new SecurityPredicateId("dbo.Entitlements", 1), c.AppliedPredicates);
+        Assert.True(PolicyValues(c, 0) >= 1);
         Assert.True(CountOf(c.Sql, "[Entitlements]", "\"Entitlements\"", "`Entitlements`") >= (dialect == TargetSqlDialect.Databricks ? 1 : 2));
     }
 
@@ -788,13 +733,13 @@ public class DmlCompileTests
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void Delete_InjectsTenantAndPolicy_AndRejectsUnfilteredScope(TargetSqlDialect dialect)
+    public void Delete_InjectsThePolicy_AndRejectsUnfilteredScope(TargetSqlDialect dialect)
     {
         RegionPolicy();
         var c = Compile(dialect, "DELETE FROM orders WHERE id = 7");
         Assert.Equal(SqlStatementClass.Delete, c.StatementClass);
-        Assert.Equal(1, Tenants(c));
-        Assert.Contains(c.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "EU"));
+        Assert.Equal(1, PolicyValues(c, "EU"));
+        Assert.Contains(new SecurityPredicateId("dbo.Orders", 1), c.AppliedPredicates);
         Assert.Throws<UnfilteredDmlException>(() => Compile(dialect, "DELETE FROM orders"));
         Assert.Throws<UnfilteredDmlException>(() => Compile(dialect, "DELETE FROM orders WHERE 1 = 1"));
         Assert.Throws<UnfilteredDmlException>(() => Compile(dialect, "DELETE FROM orders WHERE id = id"));
@@ -827,9 +772,10 @@ public class DmlCompileTests
     public void Delete_SubqueryInWhere_IsSecured(TargetSqlDialect dialect)
     {
         if (dialect == TargetSqlDialect.Databricks) return;   // CR-ADG-39: rejected at compile time, see the next test
+        EntitlementsPolicy();
         var c = Compile(dialect, "DELETE FROM orders WHERE id IN (SELECT orderid FROM entitlements)");
-        Assert.Contains(new SecurityPredicateId("dbo.Entitlements", 0), c.AppliedPredicates);
-        Assert.Equal(1, Tenants(c));
+        Assert.Contains(new SecurityPredicateId("dbo.Entitlements", 1), c.AppliedPredicates);
+        Assert.Equal(1, PolicyValues(c, 0));
     }
 
     // CR-ADG-39: Delta refuses a subquery in the condition of UPDATE and DELETE at analysis; the compiler says so with a typed error.
@@ -1075,13 +1021,17 @@ public class DmlCompileTests
 
     [Theory]
     [MemberData(nameof(DialectData))]
-    public void DmlTemplates_AreValueFree_AndRebindTheTenantOnAHit(TargetSqlDialect dialect)
+    public void DmlTemplates_AreValueFree_AndRebindThePolicyValueOnAHit(TargetSqlDialect dialect)
     {
-        var first = Compile(dialect, "DELETE FROM orders WHERE id = 7", "tenant-one");
-        var second = Compile(dialect, "DELETE FROM orders WHERE id = 7", "tenant-two");
+        _rowFilters.NoPolicy.Remove(Orders);
+        _rowFilters.Predicates[Orders] = RegionPredicate("region-one");
+        var first = Compile(dialect, "DELETE FROM orders WHERE id = 7");
+        _rowFilters.Predicates[Orders] = RegionPredicate("region-two");
+        var second = Compile(dialect, "DELETE FROM orders WHERE id = 7");
         Assert.Equal(first.Sql, second.Sql);
-        Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "tenant-two"));
-        Assert.DoesNotContain(second.Parameters, p => Equals(p.Value, "tenant-one"));
+        Assert.DoesNotContain("region-", second.Sql);
+        Assert.Contains(second.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "region-two"));
+        Assert.DoesNotContain(second.Parameters, p => Equals(p.Value, "region-one"));
         Assert.Equal(1, _engine.CompileCache.Stats.Hits);
     }
 
@@ -1116,15 +1066,6 @@ public class DmlCompileTests
             Assert.DoesNotContain("LIMIT", c.Sql);
             Assert.DoesNotContain("ROWNUM", c.Sql);
         }
-    }
-
-    [Theory]
-    [MemberData(nameof(DialectData))]
-    public void ErrorMessages_NeverEchoTheTenantValue(TargetSqlDialect dialect)
-    {
-        var ex = Assert.ThrowsAny<SecurityException>(() => Compile(dialect, "INSERT INTO orders (id, tenantid) VALUES (1, 'victim-tenant')", "caller-tenant"));
-        Assert.DoesNotContain("victim-tenant", ex.Message);
-        Assert.DoesNotContain("caller-tenant", ex.Message);
     }
 
     private static int CountOf(string text, params string[] needles) =>

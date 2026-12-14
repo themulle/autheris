@@ -102,7 +102,7 @@ public sealed partial class Query
 
     /// <summary>
     /// The caller context of an authenticated principal. An unauthenticated or SID-less caller is refused first (UNAUTHORIZED with
-    /// <paramref name="authenticationRequiredMessage"/>), then a caller without a valid tenant (never a default tenant, DT-A-3).
+    /// <paramref name="authenticationRequiredMessage"/>).
     /// </summary>
     private static CallerSecurityContext GetCallerSecurityContext(
         IHttpContextAccessor? httpContextAccessor,
@@ -125,31 +125,8 @@ public sealed partial class Query
             return sessionSecurityContext;
         }
 
-        TenantId tenantId;
-        if (!Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasSessionPrincipalOverride(resolverContext) &&
-            httpContextAccessor?.HttpContext?.Items.TryGetValue("TenantId", out var tidObj) == true &&
-            tidObj is TenantId tid)
-        {
-            tenantId = tid;
-        }
-        else
-        {
-            try
-            {
-                tenantId = principal.GetTenantId();
-            }
-            catch (Autheris.Domain.Exceptions.GatewaySecurityException)
-            {
-                throw new GraphQLException(ErrorBuilder.New()
-                    .SetCode("UNAUTHORIZED")
-                    .SetMessage("No valid tenant in the authentication token.")
-                    .Build());
-            }
-        }
-
         return Autheris.GraphQL.Security.GraphQlCallerPrincipal.ResolveCallerSecurityContext(
             principal,
-            fallbackTenant: tenantId,
             fallbackUserSid: userSid);
     }
 }

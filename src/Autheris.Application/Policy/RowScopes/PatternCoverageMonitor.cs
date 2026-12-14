@@ -245,7 +245,6 @@ public sealed class PatternCoverageMonitor : BackgroundService
                 RequestedValidFrom = now,
                 RequestedValidTo = consent.ValidTo,
                 UpdatedAt = now,
-                TenantId = consent.TenantId,
                 WorkflowMode = ConsentWorkflowMode.Internal,
                 RequestKind = consent.ProfileAssignmentId.HasValue
                     ? ConsentRequestKind.ProfileAssignment
@@ -276,7 +275,6 @@ public sealed class PatternCoverageMonitor : BackgroundService
             var actorSid = consent.GranteeSid ?? new Sid("SYSTEM");
             var audit = new AuditLogEntry
             {
-                TenantId = consent.TenantId,
                 EventType = AuditEventTypes.PatternCoverageChanged,
                 ActorSid = actorSid,
                 TargetTable = tableMeta.Identifier.ToString(),

@@ -75,7 +75,7 @@ public sealed class McpServerTests
         var logger = NullLogger<AiDataGuardrailService>.Instance;
         var guardrail = new AiDataGuardrailService(registry, options, logger, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-1", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-1", "agent-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         // Act
@@ -111,7 +111,7 @@ public sealed class McpServerTests
         var logger = NullLogger<AiDataGuardrailService>.Instance;
         var guardrail = new AiDataGuardrailService(registry, options, logger, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-2", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-2", "agent-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         // Act
@@ -136,7 +136,7 @@ public sealed class McpServerTests
         var logger = NullLogger<AiDataGuardrailService>.Instance;
         var guardrail = new AiDataGuardrailService(registry, options, logger, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-3", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-3", "agent-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         // Act
@@ -157,7 +157,7 @@ public sealed class McpServerTests
         var registry = new McpToolRegistry();
         var options = Options.Create(new GatewayOptions());
         var guardrail = new AiDataGuardrailService(registry, options, NullLogger<AiDataGuardrailService>.Instance, global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
-        var session = new McpSessionContext("sess-invalid-ds", "agent-principal", "tenant-alpha", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-invalid-ds", "agent-principal", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("describe_dataset", "{}");
 
         // Act
@@ -182,7 +182,7 @@ public sealed class McpServerTests
             NullLogger<AiDataGuardrailService>.Instance,
             auditLogRepository: auditRepo, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-audit-1", "agent-audit", "tenant-audit", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-audit-1", "agent-audit", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);
@@ -213,7 +213,7 @@ public sealed class McpServerTests
             decisionPoint: policyService,
             tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-deny-1", "agent-unauthorized", "tenant-test", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-deny-1", "agent-unauthorized", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);
@@ -254,7 +254,7 @@ public sealed class McpServerTests
             auditLogRepository: auditRepo,
             tableMetadataRepository: metadataRepo, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
-        var session = new McpSessionContext("sess-4eyes-1", "agent-claude", "tenant-test", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-4eyes-1", "agent-claude", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_customers", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);
@@ -307,7 +307,6 @@ public sealed class McpServerTests
             Arg.Any<System.Collections.Generic.IReadOnlyList<Sid>>(),
             Arg.Any<System.Collections.Generic.IReadOnlyList<string>>(),
             Arg.Any<DateTimeOffset>(),
-            Arg.Any<TenantId>(),
             Arg.Any<System.Threading.CancellationToken>())
             .Returns(Task.FromResult((System.Collections.Generic.IReadOnlyList<Consent>)new System.Collections.Generic.List<Consent>()));
 
@@ -320,7 +319,7 @@ public sealed class McpServerTests
             stepUpApprovalService: stepUpService,
             consentRepository: consentRepo, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.From(static r => TableAccessDecision.Denied(r.Object.Identifier, "no consent")));
 
-        var session = new McpSessionContext("sess-1", "sp-analyst", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-analyst");
+        var session = new McpSessionContext("sess-1", "sp-analyst", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-analyst");
         var request = new McpToolCallRequest("query_customers", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);
@@ -332,7 +331,7 @@ public sealed class McpServerTests
 
         // Step-up approval must NOT be requested!
         await stepUpService.DidNotReceiveWithAnyArgs().RequestStepUpApprovalAsync(
-            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<System.Threading.CancellationToken>());
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<System.Threading.CancellationToken>());
 
         // Audit log must NOT leak Four-Eyes
         await auditRepo.Received(1).RecordAuditEventAsync(
@@ -368,7 +367,7 @@ public sealed class McpServerTests
             auditLogRepository: auditRepo,
             tableMetadataRepository: metadataRepo, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
-        var session = new McpSessionContext("sess-1", "sp-analyst", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-analyst");
+        var session = new McpSessionContext("sess-1", "sp-analyst", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-analyst");
         var request = new McpToolCallRequest("query_customers", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);
@@ -388,7 +387,7 @@ public sealed class McpServerTests
     public async Task McpSessionStore_RegisterAndSendSseEvent_ShouldDispatchEventToActiveStream()
     {
         var store = new McpSessionStore(NullLogger<McpSessionStore>.Instance);
-        var session = store.CreateSession("svc-ai", "tenant-1", userSid: null);
+        var session = store.CreateSession("svc-ai", userSid: null);
 
         string? receivedEvent = null;
         string? receivedData = null;
@@ -444,7 +443,7 @@ public sealed class McpServerTests
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, queryExecutor, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll(), tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
         var request = new McpToolCallRequest("query_customers", """{"limit":1}""");
-        var session = new McpSessionContext("session-otel", "agent-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("session-otel", "agent-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         // Act
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);

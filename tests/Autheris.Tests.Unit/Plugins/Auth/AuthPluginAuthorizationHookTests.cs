@@ -25,7 +25,6 @@ using Xunit;
 
 public sealed class AuthPluginAuthorizationHookTests
 {
-    private static readonly TenantId TestTenant = new("tenant-beta");
     private static readonly TableIdentifier TestTable = new("data_source", "public", "customers");
 
     private sealed class StubAuthHook(
@@ -69,7 +68,6 @@ public sealed class AuthPluginAuthorizationHookTests
     private static TableAccessQuery CreateQuery() =>
         new(
             new Sid("user-1"),
-            TestTenant,
             new HashSet<Sid> { new("S-analyst-group") },
             new HashSet<string> { "Analyst" },
             CreateMetadata(),
@@ -84,12 +82,11 @@ public sealed class AuthPluginAuthorizationHookTests
 
         var consentRepo = Substitute.For<IConsentRepository>();
         // Return an allow consent so baseline passes
-        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([
                 new Consent
                 {
                     TableIdentifier = TestTable,
-                    TenantId = TestTenant,
                     GranteeType = GranteeType.Group,
                     GranteeSid = new Sid("S-analyst-group"),
                     Effect = ConsentEffect.Allow,

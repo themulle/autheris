@@ -36,7 +36,6 @@ public sealed class GrantProjectionTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = new TableIdentifier("sales", "dbo", "orders"),
-        TenantId = new TenantId("tenant-a"),
         ConsentRequestId = Guid.NewGuid(),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("user:alice"),

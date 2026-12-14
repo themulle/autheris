@@ -31,11 +31,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 public static partial class GovernanceEndpoints
 {
-    // DT-A-3: no sentinel; an unresolved request tenant throws TENANT_UNRESOLVED (mapped to 403) at the tenant read.
-    private static TenantId ResolveRequestTenant(HttpContext context) => EndpointSecurity.GetRequestTenant(context);
-
     /// <summary>
-    /// keyset-paged audit listing. Data Governance, Security Auditor and (for a foreign tenant) canonical ClusterAdmin read the tenant; an
+    /// keyset-paged audit listing. Data Governance, Security Auditor and GatewayAdmin read the whole log; an
     /// owner-group member reads only the entries of objects in the containers whose owner group they belong to. <c>view</c> narrows the listing
     /// (<c>decisions</c>, <c>self-grants</c>, <c>decisions-by-service-principals</c>). A malformed or foreign cursor is a 400, never a silent restart.
     /// </summary>
@@ -44,17 +41,13 @@ public static partial class GovernanceEndpoints
 
     internal static async Task<IResult> GetArticle10CertificateAsync(IEuAiActAuditExporter exporter, HttpContext context)
     {
-        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
+        var isPrivileged = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
         if (!isPrivileged)
         {
             return ApiProblems.Forbidden(httpContext: context);
         }
 
-        // The request tenant only: the claim tenant, or the X-Tenant-ID tenant of a canonical ClusterAdmin.
-        var reqTenant = EndpointSecurity.GetRequestTenant(context);
-        var tenantId = !string.IsNullOrWhiteSpace(reqTenant.Value) ? reqTenant.Value : throw new Autheris.Domain.Exceptions.TenantUnresolvedException();
-
-        var cert = await exporter.GenerateCertificateAsync(tenantId, context.RequestAborted).ConfigureAwait(false);
+        var cert = await exporter.GenerateCertificateAsync(context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["X-Certificate-Id"] = cert.CertificateId;
         context.Response.Headers["X-Integrity-Seal"] = cert.IntegritySealSha256;
         return Results.Ok(cert);
@@ -70,28 +63,16 @@ public static partial class GovernanceEndpoints
         string? view = null,
         TimeProvider? timeProvider = null)
     {
-        // The tenant form reads the request tenant, so a canonical ClusterAdmin names it; the platform bucket refuses a tenant override below.
-        if (scope is null && EndpointSecurity.RequireTenantSelectionForClusterAdmin(context) is { } selectionRequired)
-        {
-            return selectionRequired;
-        }
-
-        var effectiveTenant = ResolveRequestTenant(context);
-        var tenantWide = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
+        var fullScope = GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
         if (scope is not null)
         {
-            // The platform bucket is a bucket selector, not a tenant selector: canonical ClusterAdmin only, evaluated before any read.
-            if (EndpointSecurity.ValidateBucketScope(context, scope, PlatformScope, "The caller may not read the audit log of another tenant.") is { } scopeProblem)
+            // The legacy platform selector names the whole log: GatewayAdmin only, evaluated before any read.
+            if (EndpointSecurity.ValidateBucketScope(context, scope, PlatformScope, "The caller may not read the whole audit log.") is { } scopeProblem)
             {
                 return scopeProblem;
             }
 
-            effectiveTenant = TenantId.Platform;
-            tenantWide = true;
-        }
-        else if (EndpointSecurity.IsTenantOverride(context))
-        {
-            tenantWide = true;
+            fullScope = true;
         }
 
         SecurityPrincipalContext caller;
@@ -104,7 +85,7 @@ public static partial class GovernanceEndpoints
             return ApiProblems.Forbidden(httpContext: context);
         }
 
-        // without the registered service only the tenant-wide path works; an owner scope then fails closed (403)
+        // without the registered service only the full-scope path works; an owner scope then fails closed (403)
         var reader = context.RequestServices.GetService<AuditReadService>() ?? new AuditReadService(auditRepository);
 
         // Paging and filter validation run after the authorization gates: a caller who may not read the log never learns from a 400.
@@ -120,33 +101,32 @@ public static partial class GovernanceEndpoints
 
         async Task<IResult> RefuseUnlessForbiddenAsync(IResult problem)
         {
-            if (tenantWide)
+            if (fullScope)
             {
                 return problem;
             }
 
             // An owner scope is authorized by the reader (owned objects); ask only that question before answering a 400.
             var allowed = await reader.CanReadAsync(
-                new AuditReadRequest(caller, effectiveTenant, false, objectId, actor, null, view, null, null),
+                new AuditReadRequest(caller, false, objectId, actor, null, view, null, null),
                 context.RequestAborted).ConfigureAwait(false);
             return allowed ? problem : ApiProblems.Forbidden(httpContext: context);
         }
 
-        // The cursor is bound to the effective tenant (the platform bucket or a tenant override included), the caller, the route
-        // and every filter, so it can neither move to another scope nor widen it. The reader still checks its own scope tag.
+        // The cursor is bound to the caller, the route and every filter, so it can neither move to another scope nor widen it. The reader
+        // still checks its own scope tag.
         if (!context.TryCreateBinding(AuditRouteId, out var binding, out var bindingProblem))
         {
             return bindingProblem!;
         }
 
-        binding = binding with { TenantId = effectiveTenant.Value };
         if (!context.TryUnwrapCursor(pageRequest.Cursor, binding, out var position, out var cursorProblem))
         {
             return cursorProblem!;
         }
 
         var result = await reader.ReadAsync(
-            new AuditReadRequest(caller, effectiveTenant, tenantWide, objectId, actor, since, view, position, pageRequest.Limit),
+            new AuditReadRequest(caller, fullScope, objectId, actor, since, view, position, pageRequest.Limit),
             context.RequestAborted).ConfigureAwait(false);
 
         switch (result.Outcome)
@@ -174,8 +154,7 @@ public static partial class GovernanceEndpoints
                 actorKind = AuditActorKindReader.Read(e),
                 objectId = e.TargetTable,
                 targetColumn = e.TargetColumn,
-                traceId = e.TraceId,
-                tenantId = e.TenantId.Value
+                traceId = e.TraceId
             }),
             nextCursor = context.WrapNextCursor(result.NextCursor, binding),
             scopeTruncated = result.ScopeTruncated
@@ -186,7 +165,6 @@ public static partial class GovernanceEndpoints
     {
         app.MapGet("/api/v1/governance/audit", ListAuditPageAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithTenantSelectionInHandler("Serves the platform bucket (scope=platform) and the request tenant; the handler requires the tenant header for the tenant form.")
             .WithAudit(AuditLevel.Summarized, AuditEventTypes.AuditRead);
 
         // P11: Automated Schema Deprecation & Client-Impact Sunsetting (Smart Sunsetting Engine)
@@ -202,18 +180,18 @@ public static partial class GovernanceEndpoints
 
             var rules = await sunsettingService.GetRulesAsync(context.RequestAborted);
             return Results.Ok(rules);
-        }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
+        }).RequireAuthorization(GatewayPolicies.SunsettingRead).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
         app.MapPost("/api/v1/governance/sunsetting/rules", (
             FieldSunsettingRule? rule,
             ISchemaSunsettingService sunsettingService,
             HttpContext context) => RegisterSunsettingRuleAsync(rule, sunsettingService, context))
-            .RequireAuthorization(GatewayPolicies.ClusterAdmin).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
+            .RequireAuthorization(GatewayPolicies.ItAdmin).WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
 
         app.MapPost("/api/v1/governance/sunsetting/evaluate", (
             EvaluateFieldSunsettingRequest? request,
             ISchemaSunsettingService sunsettingService,
-            HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithClusterWideScope("Sunsetting rules are global, not tenant-scoped.").WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
+            HttpContext context) => EvaluateSunsettingAsync(request, sunsettingService, context)).RequireAuthorization(GatewayPolicies.SunsettingEvaluate).WithAudit(AuditLevel.Full, AuditEventTypes.AuthSucceeded);
 
         // F-AI-12-B: EU AI Act Article 10 Compliance Certificate Endpoint
         app.MapGet("/api/v1/governance/eu-ai-act/article-10-certificate", (
@@ -233,7 +211,6 @@ public static partial class GovernanceEndpoints
             HttpContext context,
             CancellationToken ct) => ExportGdprPdfAsync(domain, schema, table, subjectSid, timeWindowDays, gdprService, pdfExporter, context, ct))
           .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-          .WithSingleTenantScope("The handler decides the governance authority; the disclosure report covers the request tenant.")
           .WithAudit(AuditLevel.Full, AuditEventTypes.AuditExport);
     }
 
@@ -258,25 +235,22 @@ public static partial class GovernanceEndpoints
         var groupSids = principal.GetGroupSids().ToList();
         var roles = principal.GetUserRoles().ToList();
 
-        var tenantId = EndpointSecurity.GetRequestTenant(context);
-
         bool isGovAdmin = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
-        bool isClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        bool isGatewayAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
 
         var callerContext = new CallerSecurityContext(
             userSid.Value,
             groupSids,
             roles,
-            tenantId,
             isGovAdmin,
-            isClusterAdmin);
+            IsGatewayAdmin: isGatewayAdmin);
 
         TableIdentifier? tableId = !string.IsNullOrWhiteSpace(domain) && !string.IsNullOrWhiteSpace(schema) && !string.IsNullOrWhiteSpace(table)
             ? new TableIdentifier(domain, schema, table)
             : null;
         Sid? sid = !string.IsNullOrWhiteSpace(subjectSid) ? new Sid(subjectSid) : (Sid?)null;
 
-        bool canAccessForeignReports = isGovAdmin || isClusterAdmin;
+        bool canAccessForeignReports = isGovAdmin || isGatewayAdmin;
         var effectiveSid = sid ?? (canAccessForeignReports ? (Sid?)null : callerContext.UserSid);
 
         if (effectiveSid.HasValue && !effectiveSid.Value.Equals(callerContext.UserSid) && !canAccessForeignReports)

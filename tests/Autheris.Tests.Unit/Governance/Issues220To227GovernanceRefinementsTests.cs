@@ -39,19 +39,17 @@ public sealed class Issues220To227GovernanceRefinementsTests
         var aggregator = new UsageAggregator();
         var recorder = new UsageRecorder(aggregator);
         var tableId = new TableIdentifier("sales", "dbo", "orders");
-        var tenantId = new TenantId("tenant-gold");
         var userSid = new Sid("S-1-5-21-USER");
         var caller = new CallerContext(Application: "sales-app", Version: "1.0", ClientId: "client-app-99");
 
         using (var scope = UsageRequestScope.Begin(
-            new UsageIdentity(tenantId, userSid, new HashSet<Sid>()),
+            new UsageIdentity(userSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             caller,
             aggregator))
         {
             recorder.Record(
                 new UsageFact(tableId, "sales", UsageOutcome.Allow, Rows: 42, RowsMeasured: true, AnalysisCost: 0, Grants: Array.Empty<GrantRef>(), Source: default),
-                tenantId,
                 userSid);
             scope.Complete(durationMs: 12, bytes: 128, statusCode: 200);
         }
@@ -117,7 +115,7 @@ public sealed class Issues220To227GovernanceRefinementsTests
         var encoder = new KeysetCursorEncoder(secret);
 
         var pkValues = new Dictionary<string, object?> { ["id"] = 100 };
-        var cursorContext = new Autheris.Application.DataSources.Interfaces.KeysetCursorContext("tenant-1", "sales", "orders", "asc", ["id"], "caller", "dbo");
+        var cursorContext = new Autheris.Application.DataSources.Interfaces.KeysetCursorContext("sales", "orders", "asc", ["id"], "caller", "dbo");
         var token = encoder.EncodeCursor(pkValues, cursorContext);
         token.ShouldContain(".");
 
@@ -140,7 +138,7 @@ public sealed class Issues220To227GovernanceRefinementsTests
         var encoder = new KeysetCursorEncoder(secret);
 
         var pkValues = new Dictionary<string, object?> { ["id"] = 100 };
-        var cursorContext = new Autheris.Application.DataSources.Interfaces.KeysetCursorContext("tenant-1", "sales", "orders", "asc", ["id"], "caller", "dbo");
+        var cursorContext = new Autheris.Application.DataSources.Interfaces.KeysetCursorContext("sales", "orders", "asc", ["id"], "caller", "dbo");
         var token = encoder.EncodeCursor(pkValues, cursorContext);
         var parts = token.Split('.');
         var tampered = parts[0] + "tampered." + parts[1];

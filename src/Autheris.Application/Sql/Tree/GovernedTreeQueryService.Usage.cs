@@ -39,7 +39,6 @@ public sealed partial class GovernedTreeQueryService
                 AnalysisCost: 0,
                 Grants: outcome == UsageOutcome.Allow ? GovernedQueryStages.ToGrantRefs(access.Decision) : Array.Empty<GrantRef>(),
                 Source: source),
-            access.Tenant,
             access.UserSid);
     }
 }

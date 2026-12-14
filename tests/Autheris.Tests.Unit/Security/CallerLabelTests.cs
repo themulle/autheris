@@ -102,10 +102,8 @@ public sealed class CallerLabelTests
         SecurityPrincipalContext Subject(CallerContext? caller) => new()
         {
             UserSid = new Sid("S-1-5-21-1-2-3-1001"),
-            TenantId = new TenantId("tenant-a"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "test",
             Caller = caller
         };

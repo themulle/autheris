@@ -26,7 +26,6 @@ public sealed class AuthzMigrationTests
 {
     private const string AdminSid = "S-1-5-21-ADMIN-500";
     private const string Grantee = "S-1-5-21-ALICE-1001";
-    private const string Tenant = "tenant-a";
 
     [Fact]
     [Trait("Category", "Security")]
@@ -62,12 +61,12 @@ public sealed class AuthzMigrationTests
         var plan = await service.PlanAccessAsync(
             new AdminPlanAccessRequest("sales.public.orders",
                 [new PrincipalAccessGrant(Grantee, new Dictionary<string, string> { ["id"] = "clear" }, null, validUntil)], "report access"),
-            AdminSid, Tenant);
+            AdminSid);
         var enrollment = totp.GenerateEnrollment(AdminSid, "admin@autheris.local");
         await secrets.SetSecretAsync(AdminSid, enrollment.SecretBase32);
         var confirm = await service.ConfirmPlanAsync(plan.PlanId, totp.GenerateTotpCode(enrollment.SecretBase32), AdminSid);
 
-        var result = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken), AdminSid, new TenantId(Tenant));
+        var result = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, confirm.ConfirmationToken), AdminSid);
 
         result.Success.ShouldBeTrue();
         result.Message!.ShouldNotContain("tuple", Case.Insensitive);
@@ -75,7 +74,6 @@ public sealed class AuthzMigrationTests
         var grant = created.ShouldHaveSingleItem();
         grant.Effect.ShouldBe(ConsentEffect.Allow);
         grant.GranteeSid!.Value.Value.ShouldBe(Grantee);
-        grant.TenantId.Value.ShouldBe(Tenant);
         grant.ValidTo.ShouldBe(validUntil);
         grant.ColumnRules.Select(r => (r.ColumnName, r.AccessLevel)).ShouldBe([("id", ColumnAccessLevel.Clear)]);
     }
@@ -86,7 +84,7 @@ public sealed class AuthzMigrationTests
     {
         var repo = Substitute.For<IAccessProfileRepository>();
         repo.GetDeactivatedAssignmentsAsync(Arg.Any<CancellationToken>())
-            .Returns([new DeactivatedProfileAssignment(Tenant, "p1", Grantee, "User", "OD32_PROFILE_ASSIGNMENT_REQUIRES_APPROVAL")]);
+            .Returns([new DeactivatedProfileAssignment("p1", Grantee, "User", "OD32_PROFILE_ASSIGNMENT_REQUIRES_APPROVAL")]);
 
         var result = await AuthzMigrationReportEndpoints.GetAsync(Context("ClusterAdmin"), repo, CancellationToken.None);
 
@@ -97,10 +95,9 @@ public sealed class AuthzMigrationTests
 
     [Theory]
     [InlineData("GovernanceAdmin")]
-    [InlineData("TenantAdmin")]
     [InlineData("tenant-a:ClusterAdmin")]
     [Trait("Category", "Security")]
-    public async Task MigrationReport_ClusterAdminOnly(string role)
+    public async Task MigrationReport_GatewayAdminOnly(string role)
     {
         var repo = Substitute.For<IAccessProfileRepository>();
 

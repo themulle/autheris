@@ -9,34 +9,35 @@ using System.Collections.Generic;
 /// </summary>
 public enum GatewayRole
 {
-    // Global Platform & Administration
-    ClusterAdmin = 1,
-    TenantAdmin = 2,
+    // Platform & Administration. Value 1 (the former cross-tenant administrator) is retired and never reused.
+
+    /// <summary>The one IT administration role. The legacy names TenantAdmin, PlatformAdmin and ClusterAdmin are accepted as aliases.</summary>
+    GatewayAdmin = 2,
     GovernanceAdmin = 3,
     SecurityAuditor = 4,
 
-    // Schema Publishing & Consumption (Can be tenant-scoped)
+    // Schema Publishing & Consumption
     SchemaPublisher = 12,
     Consumer = 20,
 
-    // Virtual filters: maintenance and repository sync are separate and never implied by ClusterAdmin, GovernanceAdmin, or TenantAdmin.
+    // Virtual filters: maintenance and repository sync are separate and never implied by GatewayAdmin or GovernanceAdmin.
     FilterAdmin = 30,
     FilterSync = 31,
 
-    // Caller attributes: approving data-granting changes and revealing attribute values are separate and never implied by ClusterAdmin, GovernanceAdmin, or TenantAdmin.
+    // Caller attributes: approving data-granting changes and revealing attribute values are separate and never implied by GatewayAdmin or GovernanceAdmin.
     CallerAttributeApprover = 32,
     CallerAttributeInspector = 33,
 
-    // Discovery artifact ingestion: uploading or deleting pre-computed discovery artifacts for tables in the caller's tenant.
+    // Discovery artifact ingestion: uploading or deleting pre-computed discovery artifacts for cataloged tables.
     CatalogArtifactUploader = 34,
 
     // Data products: creating products over any objects can expose data base owners would not release, and the Git sync identity
-    // creates products from a repository. Both are tenant-scoped only and implied by NO role, ClusterAdmin included.
+    // creates products from a repository. Both are granted explicitly and implied by NO role, GatewayAdmin included.
     DataProductAdmin = 35,
     DataProductSync = 36,
 
     // Deputy relations (issue #1126): the identity of an external absence/HR system that reconciles person-to-person deputy relations.
-    // Tenant-scoped only and implied by NO role, ClusterAdmin and TenantAdmin included.
+    // Granted explicitly and implied by NO role, GatewayAdmin included.
     DeputySync = 37,
 
     /// <summary>
@@ -49,7 +50,7 @@ public enum GatewayRole
     MetricsScraper = 39,
 
     /// <summary>
-    /// Service identity that ingests CDC events into its own tenant. Implies no other role and is implied by no other role.
+    /// Service identity that ingests CDC events. Implies no other role and is implied by no other role.
     /// </summary>
     CdcIngestionService = 40,
 
@@ -64,8 +65,10 @@ public static class GatewayRoleExtensions
 {
     private static readonly Dictionary<string, GatewayRole> NameToRole = new(StringComparer.Ordinal)
     {
-        ["ClusterAdmin"] = GatewayRole.ClusterAdmin,
-        ["TenantAdmin"] = GatewayRole.TenantAdmin,
+        ["GatewayAdmin"] = GatewayRole.GatewayAdmin,
+        ["TenantAdmin"] = GatewayRole.GatewayAdmin,
+        ["PlatformAdmin"] = GatewayRole.GatewayAdmin,
+        ["ClusterAdmin"] = GatewayRole.GatewayAdmin,
         ["GovernanceAdmin"] = GatewayRole.GovernanceAdmin,
         ["SecurityAuditor"] = GatewayRole.SecurityAuditor,
         ["SchemaPublisher"] = GatewayRole.SchemaPublisher,
@@ -84,27 +87,17 @@ public static class GatewayRoleExtensions
         ["DbtAdmin"] = GatewayRole.DbtAdmin
     };
 
+    /// <summary>The legacy names accepted as aliases of <see cref="GatewayRole.GatewayAdmin"/>.</summary>
+    public static readonly IReadOnlyList<string> GatewayAdminAliases = ["TenantAdmin", "PlatformAdmin", "ClusterAdmin"];
+
     /// <summary>
-    /// Lenient parser: strips any tenant prefix (everything up to the last ':') before the lookup. Must NOT be used for authorization
-    /// decisions on raw claim values; use <see cref="TryParseGlobalRole"/> or <see cref="TryParseTenantScopedRole"/> instead.
+    /// Strict parser: trims and performs an exact name lookup (aliases included). A value containing ':' (a formerly tenant-prefixed role) is
+    /// rejected and grants nothing.
     /// </summary>
-    public static bool TryParseRole(string? roleName, out GatewayRole role)
-    {
-        if (string.IsNullOrWhiteSpace(roleName))
-        {
-            role = default;
-            return false;
-        }
-
-        // Support tenant-prefixed roles: "tenant-id:Consumer"
-        var colonIdx = roleName.LastIndexOf(':', StringComparison.Ordinal);
-        var lookupName = colonIdx >= 0 ? roleName[(colonIdx + 1)..] : roleName;
-
-        return NameToRole.TryGetValue(lookupName.Trim(), out role);
-    }
+    public static bool TryParseRole(string? roleName, out GatewayRole role) => TryParseGlobalRole(roleName, out role);
 
     /// <summary>
-    /// Strict parser for a global role value: trims, rejects any value containing ':' and performs an exact name lookup (no prefix stripping).
+    /// Strict parser for a role value: trims, rejects any value containing ':' and performs an exact name lookup (no prefix stripping).
     /// </summary>
     public static bool TryParseGlobalRole(string? roleName, out GatewayRole role)
     {
@@ -124,47 +117,10 @@ public static class GatewayRoleExtensions
     }
 
     /// <summary>
-    /// Strict parser for a tenant-scoped role value "tenant:Role": requires exactly one ':' with a non-empty tenant part and an exactly
-    /// matching role name. Anything else (leading colon, multiple colons, empty parts) is rejected.
+    /// Case-insensitive strict parser for a role name (aliases included). Rejects numeric strings, prefixed values (':') and unknown names.
     /// </summary>
-    public static bool TryParseTenantScopedRole(string? raw, out string tenant, out GatewayRole role)
+    public static bool TryParseGatewayRoleValue(string? raw, out GatewayRole role)
     {
-        tenant = string.Empty;
-        role = default;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        var colonIdx = raw.IndexOf(':', StringComparison.Ordinal);
-        if (colonIdx <= 0 || colonIdx != raw.LastIndexOf(':', StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var tenantPart = raw[..colonIdx].Trim();
-        var rolePart = raw[(colonIdx + 1)..].Trim();
-        if (tenantPart.Length == 0 || rolePart.Length == 0)
-        {
-            return false;
-        }
-
-        if (!NameToRole.TryGetValue(rolePart, out role))
-        {
-            return false;
-        }
-
-        tenant = tenantPart;
-        return true;
-    }
-
-    /// <summary>
-    /// Case-insensitive strict parser for either a global role ("GovernanceAdmin") or a single-colon
-    /// tenant-scoped role ("tenant-a:GovernanceAdmin"). Rejects numeric strings, empty parts, and multiple colons.
-    /// </summary>
-    public static bool TryParseGatewayRoleValue(string? raw, out string? tenant, out GatewayRole role)
-    {
-        tenant = null;
         role = default;
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -172,47 +128,31 @@ public static class GatewayRoleExtensions
         }
 
         var trimmed = raw.Trim();
-        var colonIdx = trimmed.IndexOf(':', StringComparison.Ordinal);
-        string rolePart;
-        if (colonIdx >= 0)
+        if (trimmed.Contains(':', StringComparison.Ordinal))
         {
-            if (colonIdx == 0 || colonIdx != trimmed.LastIndexOf(':', StringComparison.Ordinal) || colonIdx == trimmed.Length - 1)
-            {
-                return false;
-            }
-
-            var tenantPart = trimmed[..colonIdx].Trim();
-            rolePart = trimmed[(colonIdx + 1)..].Trim();
-            if (tenantPart.Length == 0 || rolePart.Length == 0)
-            {
-                return false;
-            }
-
-            tenant = tenantPart;
-        }
-        else
-        {
-            rolePart = trimmed;
+            return false;
         }
 
-        foreach (var candidate in Enum.GetValues<GatewayRole>())
+        foreach (var (name, candidate) in NameToRole)
         {
-            if (string.Equals(candidate.ToString(), rolePart, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, trimmed, StringComparison.OrdinalIgnoreCase))
             {
                 role = candidate;
                 return true;
             }
         }
 
-        tenant = null;
         return false;
     }
 
+    /// <summary>The canonical claim value of a raw role value (an alias maps to its role name); null when the value is no gateway role.</summary>
+    public static string? CanonicalName(string? raw) => TryParseGlobalRole(raw, out var role) ? role.ToString() : null;
+
     /// <summary>
-    /// True for the roles that exist only as tenant-scoped grants ("tenant:Role") and are implied by no other role: a global claim never
-    /// confers them and <see cref="Implies"/> never derives them (not even from ClusterAdmin).
+    /// True for the roles that are only conferred by an explicit grant of exactly that role and are implied by no other role:
+    /// <see cref="Implies"/> never derives them (not even from GatewayAdmin).
     /// </summary>
-    public static bool IsTenantScopedOnly(this GatewayRole role) =>
+    public static bool IsExplicitOnly(this GatewayRole role) =>
         role is GatewayRole.DataProductAdmin or GatewayRole.DataProductSync or GatewayRole.DeputySync;
 
     /// <summary>
@@ -225,30 +165,20 @@ public static class GatewayRoleExtensions
             return true;
         }
 
-        // Data products and deputy sync: these roles can expose data or decider capacity, so no role implies them, ClusterAdmin included.
-        if (required.IsTenantScopedOnly())
+        // Data products and deputy sync: these roles can expose data or decider capacity, so no role implies them, GatewayAdmin included.
+        if (required.IsExplicitOnly())
         {
             return false;
         }
 
-        // ClusterAdmin implies IT-administration, auditing, publishing, consumption, and catalog artifact upload.
-        // It does NOT imply GovernanceAdmin, Filter*, CallerAttribute*, or DataProduct* roles.
-        if (granted == GatewayRole.ClusterAdmin)
-        {
-            return required is GatewayRole.TenantAdmin
-                or GatewayRole.SecurityAuditor
-                or GatewayRole.SchemaPublisher
-                or GatewayRole.Consumer
-                or GatewayRole.CatalogArtifactUploader;
-        }
-
-        // TenantAdmin implies auditing, publishing, and consumer within tenant scope.
-        // It does NOT imply GovernanceAdmin, ClusterAdmin, or dedicated filter/caller/product roles.
-        if (granted == GatewayRole.TenantAdmin)
+        // GatewayAdmin implies IT administration, auditing, publishing, consumption, and catalog artifact upload.
+        // It does NOT imply GovernanceAdmin, Filter*, CallerAttribute*, DataProduct*, DeputySync or ConsentReviewer.
+        if (granted == GatewayRole.GatewayAdmin)
         {
             return required is GatewayRole.SecurityAuditor
                 or GatewayRole.SchemaPublisher
-                or GatewayRole.Consumer;
+                or GatewayRole.Consumer
+                or GatewayRole.CatalogArtifactUploader;
         }
 
         // GovernanceAdmin implies auditing, publishing, and consumer.

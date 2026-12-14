@@ -29,7 +29,6 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-ADMIN");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "ClusterAdmin,GovernanceAdmin");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         return client;
     }
 
@@ -83,6 +82,9 @@ public sealed class RemovedEndpointsTests : IClassFixture<RemovedEndpointsTests.
     [InlineData("GET", "/api/v1/authz/objects/default.dbo.orders/grants")]
     [InlineData("GET", "/api/v1/consent/grants")]
     [InlineData("GET", "/api/v1/consents/grants")]
+    [InlineData("POST", "/api/v1/admin/tenant-registry/tenant-a/resolve-collision")]
+    [InlineData("DELETE", "/api/v1/docs/tenants/tenant-a")]
+    [InlineData("GET", "/api/v1/usage/tenant")]
     public async Task Removed_routes_return_404_for_admin_and_anonymous(string method, string route)
     {
         using var admin = CreateAdminClient();

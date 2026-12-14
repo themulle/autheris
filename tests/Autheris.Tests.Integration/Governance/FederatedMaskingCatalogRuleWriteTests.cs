@@ -17,7 +17,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class FederatedMaskingCatalogRuleWriteTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private readonly PostgreSqlGovernanceRepositoryHandle _handle = new();
 
@@ -32,16 +31,15 @@ public sealed class FederatedMaskingCatalogRuleWriteTests : IDisposable
         {
             Identifier = new TableIdentifier("src_a", "dbo", "orders"),
             Table = new Table { Id = tableId, SourceName = "src_a", SchemaName = "dbo", TableName = "orders", DisplayName = "orders", IsActive = true },
-            OwnerTenantId = "tenant-a",
             Columns = [new TableColumn { ColumnName = "pin", DataType = "TEXT" }],
             ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["pin"] = new MaskingRule { RuleType = ruleType } }
         };
 
         var live = new CatalogFederatedMaskingCatalog(real, Options.Create(new GatewayOptions()));
         await real.UpsertTableMetadataAsync(Stored("MASK_EMAIL"));
-        (await live.GetClassificationsAsync(TenantA))["pin"].RuleType.ShouldBe("MASK_EMAIL");
+        (await live.GetClassificationsAsync())["pin"].RuleType.ShouldBe("MASK_EMAIL");
         await real.UpsertTableMetadataAsync(Stored("NULLIFY"));
-        (await live.GetClassificationsAsync(TenantA))["pin"].RuleType.ShouldBe("NULLIFY");
+        (await live.GetClassificationsAsync())["pin"].RuleType.ShouldBe("NULLIFY");
     }
 
     private sealed class PostgreSqlGovernanceRepositoryHandle

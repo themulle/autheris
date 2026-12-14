@@ -21,6 +21,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-14
+
+### Changed (breaking)
+- Single governance domain (#1851): Autheris no longer has tenants. One deployment is one governance domain; the tenant dimension is gone
+  from the code, the governance schema, the API, tokens and cursors, configuration and the module abstractions.
+  - Requests carrying an `X-Tenant-ID` header are rejected before authentication with 400 `TENANT_HEADER_NOT_SUPPORTED` (the value is
+    never echoed). The Envoy ext_authz check route is exempt because it forwards the headers of the checked upstream request. The query
+    selectors `?tenant=` and `?tenantId=` still answer 400 `INVALID_QUERY`. Subgraph requests no longer carry a tenant header.
+  - Roles: `GatewayAdmin` replaces `ClusterAdmin` and `TenantAdmin`; the names `TenantAdmin`, `PlatformAdmin` and `ClusterAdmin` stay
+    accepted as aliases. `GatewayAdmin` does not imply `GovernanceAdmin`, the filter, caller-attribute, data-product, deputy-sync or
+    consent-reviewer roles. Prefixed role values (`x:Role`) grant nothing. `DataProductAdmin`, `DataProductSync` and `DeputySync` are
+    granted unprefixed. The former ClusterAdmin-only routes require `GatewayAdmin` (`ItAdmin` policy). A token revocation by a
+    non-GatewayAdmin administrator never matches a GatewayAdmin token.
+  - The automatic tenant-column row filter of customer tables (read predicate, DML forcing, session context value, `{{tenant}}` in
+    virtual filters) is removed without replacement; per-table row filters, access-profile row scopes, virtual filters and caller
+    attribute predicates are unchanged. A virtual filter that still uses `{{tenant}}` is rejected at validation and compile.
+  - Removed routes: `POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision`, `DELETE /api/v1/docs/tenants/{tenantId}`.
+  - Removed error codes: `TENANT_*` (except `TENANT_HEADER_NOT_SUPPORTED`), `CROSS_TENANT_ACCESS_FORBIDDEN`, `INVALID_TENANT_ID`,
+    `CONSENT_TENANT_INVALID`, `CDC_TENANT_COLUMN_MISSING`. Added: `TENANT_HEADER_NOT_SUPPORTED`, `GOVERNANCE_MULTI_TENANT_DATA`.
+  - Payloads lose their `tenantId` / `tenant` members (REST, WebSQL, GraphQL, OData, MCP, Trino and Arrow error bodies, audit export,
+    webhooks and CloudEvents: the `tenantid` extension attribute is gone). The GraphQL enum value `TENANT_COLUMN` is removed.
+  - Page tokens, list and change cursors and cache keys changed format: cursors issued before the upgrade are rejected as expired.
+    Old and new replicas must not share one Redis.
+  - Audit entries and grant records use a new canonical layout without the tenant field; entries written before the upgrade are
+    no longer re-verifiable after the migration (they are verified by the migration step before it runs).
+  - Webhook subscriptions: `IncludePlatformEvents` replaces `IsClusterWide`; a subscription without a tenant now receives every
+    matching event.
+  - Module abstractions 2.0.0: `IModuleRequestContext.GetRequestTenant` and the module tenant scope conventions are removed.
+- Configuration (#1851): every former tenancy key fails startup and the message names its replacement: `Gateway:Tenancy:*`,
+  `Gateway:TenantIsolation:*`, `Gateway:Authentication:ForwardAuth:{TenantHeader,TrustUpstreamTenant,AllowedTenantIds}`,
+  `Gateway:Authentication:BasicAuth:Users:*:TenantId`, `Authentication:Realms:Realms:*:{FixedTenantId,TenantClaimName,TenantClaimMapping}`
+  (use `Authentication:Realms:Realms:*:Admission:{ClaimName,AllowedValues}`), `Gateway:Federation:TenantHeaderName`,
+  `Gateway:DataSources:{RequireTenantColumn,TenantColumnExemptTables}`, `Gateway:WebSql:{TenantDataSourceAllowlist,TenantDataSourceAllowlistMode}`
+  (use `Gateway:DataSources:Allowlist`), `Gateway:Webhooks:Subscriptions:*:{TenantId,IsClusterWide}`, `Gateway:Catalog:SharedTables`, `Gateway:Catalog:Discovery:TenantOverrides`,
+  the OpenMetadata tenant mapping, the usage quota `Tenant` and tariff `TenantId`, the custom query poller tenant keys,
+  `Gateway:Telemetry:IncludeTenant` and every `*PerTenant*` limit (`Gateway:AsyncJobs:MaxQueuedJobs`, `Gateway:ResourceGroups:MaxPersistentConnections`,
+  `Gateway:GraphQL:MaxSubscriptions`, `Gateway:Events:CdcWebhooks:MaxSubscriptions`, `Docs:Quota:MaxDocuments` and `Docs:Quota:MaxBytes` replace them).
+  A workforce realm and a customer realm configured together need `Authentication:Realms:AllowMixedAudiences=true`.
+
+### Upgrade notes
+- Governance schema step 0004 drops the tenant dimension. It refuses to run (`GOVERNANCE_MULTI_TENANT_DATA`, nothing executed) when the
+  database holds governance data of more than one tenant or when a rebuilt key would collide; split or export the extra tenants first.
+  The former tenant id is kept in `governance_domain` only to keep derived identities stable (semantic virtual table schema, webhook
+  secrets encrypted before the upgrade).
+- Before any statement, step 0004 verifies the existing audit chain and every grant-record chain with the configured audit HMAC key
+  and refuses to run when one does not verify (`AUDIT_LEGACY_CHAIN_INVALID`, nothing executed). Keep the key that wrote the existing
+  entries configured for the upgrade. A fresh database has no such rows and migrates without a configured key; a Development database
+  whose entries were written with the process-ephemeral key (no key configured) cannot be verified and has to be recreated.
+- Replace realm tenant bindings with an admission filter where a realm must only admit some directories or customers.
+- Redis token revocations written with a tenant scope are converted at startup; do not run old and new versions against one Redis.
+- Webhook subscriptions that had neither a tenant nor `IsClusterWide` were dormant and become live after the upgrade: they receive every
+  matching governance event (each active subscription is listed in the startup log). Review or delete them before upgrading; platform
+  events need `IncludePlatformEvents=true`. Webhook secrets encrypted before the upgrade keep working and are re-encrypted on first use.
+
 ## [2.9.4] - 2026-12-14
 
 ### Fixed

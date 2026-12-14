@@ -24,7 +24,6 @@ using Xunit;
 
 public sealed class DbtSemanticModelProductAndMetadataTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private const string ProductOwnerSid = "S-1-5-21-9001-100";
     private const string DomainOwnerSid = "S-1-5-21-9001-200";
@@ -113,11 +112,11 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         }
         """;
 
-        var adminCaller = new ProductCaller(new Sid("importer"), TenantA, IsDataProductAdmin: true);
-        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, adminCaller);
+        var adminCaller = new ProductCaller(new Sid("importer"), IsDataProductAdmin: true);
+        var manifest = await harness.Service.ParseAndIngestAsync(json, adminCaller);
 
         (manifest.ImportDiagnostics ?? []).ShouldBeEmpty();
-        var product = await harness.Products.GetProductAsync(TenantA, "semantic", "orders_cube");
+        var product = await harness.Products.GetProductAsync("semantic", "orders_cube");
         product.ShouldNotBeNull();
         product!.Kind.ShouldBe(DataProductKind.SemanticModel);
         product.OwnerGroupSid.ShouldBe(new Sid(ProductOwnerSid));
@@ -125,7 +124,7 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         product.DefaultClass.ShouldBe(ProtectionClass.Internal);
         product.BaseObjects.ShouldBe([new TableIdentifier("analytics", "public", "orders")]);
 
-        var virtualId = SemanticVirtualTables.IdentifierFor(TenantA, "orders_cube");
+        var virtualId = SemanticVirtualTables.IdentifierFor("orders_cube");
         var vTable = await harness.Tables.GetTableMetadataAsync(virtualId);
         vTable.ShouldNotBeNull();
         vTable!.Table.ObjectKind.ShouldBe(DiscoveryObjectKind.SemanticModel);
@@ -179,15 +178,15 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         }
         """;
 
-        var adminCaller = new ProductCaller(new Sid("S-1-5-21-9001-1"), TenantA, IsDataProductAdmin: true);
-        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, adminCaller);
+        var adminCaller = new ProductCaller(new Sid("S-1-5-21-9001-1"), IsDataProductAdmin: true);
+        var manifest = await harness.Service.ParseAndIngestAsync(json, adminCaller);
         (manifest.ImportDiagnostics ?? []).ShouldBeEmpty();
 
-        var product = await harness.Products.GetProductAsync(TenantA, "semantic", "vis_model");
+        var product = await harness.Products.GetProductAsync("semantic", "vis_model");
         product.ShouldNotBeNull();
         product!.Visibility.ShouldBe(expectedMode);
 
-        var vTable = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(TenantA, "vis_model"));
+        var vTable = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor("vis_model"));
         vTable!.Table.DiscoveryHidden.ShouldBe(expectedHidden);
     }
 
@@ -245,8 +244,8 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         }
         """;
 
-        var adminCaller = new ProductCaller(new Sid("S-1-5-21-9001-1"), TenantA, IsDataProductAdmin: true);
-        var manifest = await harness.Service.ParseAndIngestAsync(json, TenantA, adminCaller);
+        var adminCaller = new ProductCaller(new Sid("S-1-5-21-9001-1"), IsDataProductAdmin: true);
+        var manifest = await harness.Service.ParseAndIngestAsync(json, adminCaller);
 
         manifest.ImportDiagnostics.ShouldNotBeNull();
         manifest.ImportDiagnostics!.ShouldContain(d => d.Code == "OWNER_MISSING" && d.ModelName == "no_owner_model");
@@ -257,12 +256,12 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         manifest.ImportDiagnostics!.ShouldContain(d => d.Code == "META_SYNONYMS_LIMIT" && d.MemberName == "region");
         manifest.ImportDiagnostics!.ShouldContain(d => d.Code == "META_FORMAT_INVALID" && d.MemberName == "rev");
 
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "no_owner_model")).ShouldBeNull();
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "bad_owner_model")).ShouldBeNull();
+        (await harness.Products.GetProductAsync("semantic", "no_owner_model")).ShouldBeNull();
+        (await harness.Products.GetProductAsync("semantic", "bad_owner_model")).ShouldBeNull();
 
-        var vNoOwner = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(TenantA, "no_owner_model"));
+        var vNoOwner = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor("no_owner_model"));
         vNoOwner!.Table.DiscoveryHidden.ShouldBeTrue();
-        var vBadOwner = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(TenantA, "bad_owner_model"));
+        var vBadOwner = await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor("bad_owner_model"));
         vBadOwner!.Table.DiscoveryHidden.ShouldBeTrue();
     }
 
@@ -323,7 +322,6 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         {
             var opts = new GatewayOptions
             {
-                Tenancy = TenancyShape.Multi.Options(),
                 Dbt = new DbtOptions
                 {
                     DatabaseMappings = dbtDatabaseMappings is null
@@ -343,13 +341,12 @@ public sealed class DbtSemanticModelProductAndMetadataTests
                 timeProvider: new FakeTimeProvider(FixedNow));
         }
 
-        public void AddBaseTable(string domain, string schema, string name, string? ownerTenant = null)
+        public void AddBaseTable(string domain, string schema, string name)
         {
             var id = new TableIdentifier(domain, schema, name);
             _tables.UpsertTableMetadataAsync(new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = ownerTenant ?? TenantA.Value,
                 Table = new Table
                 {
                     Id = Guid.NewGuid(),
@@ -405,42 +402,42 @@ public sealed class DbtSemanticModelProductAndMetadataTests
 
     private sealed class FakeProductRepo : IDataProductRepository
     {
-        private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _byKey = [];
-        private readonly Dictionary<(string Tenant, Guid Id), DataProduct> _byId = [];
+        private readonly Dictionary<(string Schema, string Name), DataProduct> _byKey = [];
+        private readonly Dictionary<Guid, DataProduct> _byId = [];
 
-        public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default) =>
-            Task.FromResult(_byKey.GetValueOrDefault((tenant.Value!, schema.ToLowerInvariant(), name.ToLowerInvariant())));
+        public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default) =>
+            Task.FromResult(_byKey.GetValueOrDefault((schema.ToLowerInvariant(), name.ToLowerInvariant())));
 
-        public Task<DataProduct?> GetProductByIdAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
-            Task.FromResult(_byId.GetValueOrDefault((tenant.Value!, productId)));
+        public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
+            Task.FromResult(_byId.GetValueOrDefault(productId));
 
-        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(TenantId tenant, string? afterKey, int limit, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Where(p => p.Tenant == tenant).Take(limit).ToList());
+        public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DataProduct>>(_byId.Values.Take(limit).ToList());
 
         public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProduct>>([]);
 
         public Task<ProductWriteOutcome> CreateProductAsync(DataProduct product, DataProductVersion initialVersion, CancellationToken ct = default)
         {
-            _byKey[(product.Tenant.Value!, product.Schema.ToLowerInvariant(), product.Name.ToLowerInvariant())] = product;
-            _byId[(product.Tenant.Value!, product.Id)] = product;
+            _byKey[(product.Schema.ToLowerInvariant(), product.Name.ToLowerInvariant())] = product;
+            _byId[product.Id] = product;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Created, product));
         }
 
         public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct updated, int expectedVersion, DataProductVersion? newRevision, CancellationToken ct = default)
         {
-            _byKey[(updated.Tenant.Value!, updated.Schema.ToLowerInvariant(), updated.Name.ToLowerInvariant())] = updated;
-            _byId[(updated.Tenant.Value!, updated.Id)] = updated;
+            _byKey[(updated.Schema.ToLowerInvariant(), updated.Name.ToLowerInvariant())] = updated;
+            _byId[updated.Id] = updated;
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Replaced, updated));
         }
 
-        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataProductVersion>>([]);
 
-        public Task<bool> DeleteCreatedProductAsync(TenantId tenant, Guid productId, int version, CancellationToken ct = default) =>
+        public Task<bool> DeleteCreatedProductAsync(Guid productId, int version, CancellationToken ct = default) =>
             Task.FromResult(false);
 
-        public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int currentVersion, int? removeRevisionVersion, CancellationToken ct = default) =>
+        public Task<bool> RevertReplacedProductAsync(DataProduct previous, int currentVersion, int? removeRevisionVersion, CancellationToken ct = default) =>
             Task.FromResult(false);
     }
 
@@ -465,7 +462,7 @@ public sealed class DbtSemanticModelProductAndMetadataTests
         public Task MarkDeadLetteredAsync(Guid eventId, Guid externalSystemId, string leaseOwner, DateTimeOffset deadLetteredAt, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<ConsentEventFeedPage> ReadFeedAsync(TenantId tenantId, long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
+        public Task<ConsentEventFeedPage> ReadFeedAsync(long sinceSeq, int pageSize, Guid? externalSystemId = null, DateTimeOffset? retentionCutoff = null, CancellationToken ct = default) =>
             Task.FromResult(new ConsentEventFeedPage([], 0L, false));
 
         public Task<int> PurgeExpiredEventsAsync(DateTimeOffset olderThan, CancellationToken ct = default) =>

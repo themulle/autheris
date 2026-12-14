@@ -40,7 +40,6 @@ public sealed partial class GovernedTableReadPlanner
         BulkTableStreamRequest request,
         TableMetadata metadata,
         TableAccessDecision decision,
-        string? tenantId = null,
         string? callerSid = null)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -119,7 +118,7 @@ public sealed partial class GovernedTableReadPlanner
             // MISC-04: the row filter text counts only through whole identifiers (shared rule); the typed client filter keeps its own check.
             bool IsSatisfied(string req) =>
                 (request.Filter != null && IsColumnConstrained(request.Filter, req)) ||
-                RequiredFilterColumnRule.IsColumnSatisfied(req, metadata, decision, clientConstrainedColumns: null, tenantColumnCounts: false);
+                RequiredFilterColumnRule.IsColumnSatisfied(req, metadata, decision, clientConstrainedColumns: null);
 
             if (metadata.RequiredFilterColumnGroups.Length > 0)
             {
@@ -172,9 +171,9 @@ public sealed partial class GovernedTableReadPlanner
                 throw new InvalidOperationException("An IKeysetCursorEncoder must be provided to decode keyset cursors.");
             }
 
-            // The context is built by the same factory the endpoint issues cursors with (tenant, caller, table, key,
+            // The context is built by the same factory the endpoint issues cursors with (caller, table, key,
             // direction, filter and projection), and verified with the same DI encoder; any mismatch fails closed.
-            var cursorContext = KeysetCursorContextFactory.ForBulkStream(tenantId, metadata, pkCols, callerSid, request, streamKey.Directions);
+            var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, pkCols, callerSid, request, streamKey.Directions);
             var pkValues = _cursorEncoder.DecodeCursor(request.Cursor, metadata, cursorContext);
 
             var cursorParamNames = new List<string>(pkCols.Count);

@@ -149,8 +149,9 @@ public sealed class OracleDialectTests
     [Fact]
     public void FastSqlEngine_Compile_OracleDialect_GeneratesValidOracleSql()
     {
-        var compiled = new TrinoSqlEngine.Tests.Security.ProbeEnv(TargetSqlDialect.Oracle)
-            .Compile("SELECT id, email FROM orders ORDER BY id OFFSET 5 LIMIT 10");
+        var env = new TrinoSqlEngine.Tests.Security.ProbeEnv(TargetSqlDialect.Oracle);
+        env.ColumnPolicy(TrinoSqlEngine.Tests.Compiler.PolicyFixtures.Orders, "TenantId", "acme");
+        var compiled = env.Compile("SELECT id, email FROM orders ORDER BY id OFFSET 5 LIMIT 10");
         string sql = compiled.Sql;
 
         // 1. Double quotes; the user's unquoted names fold to upper case, the catalog name is emitted as cataloged
@@ -158,10 +159,10 @@ public sealed class OracleDialectTests
         Assert.Contains("\"ID\"", sql, StringComparison.Ordinal);
         Assert.Contains("\"EMAIL\"", sql, StringComparison.Ordinal);
         Assert.Contains("\"dbo\".\"Orders\"", sql, StringComparison.Ordinal);
-        // 2. The tenant value is bound (Oracle named marker), never part of the text
-        Assert.Contains("\"TenantId\" = :p1", sql, StringComparison.Ordinal);
+        // 2. The row-policy value is bound (Oracle named marker), never part of the text
+        Assert.Matches("\"TenantId\" = :p[0-9]+", sql);
         Assert.DoesNotContain("acme", sql, StringComparison.Ordinal);
-        Assert.Contains(compiled.Parameters, p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant);
+        Assert.Contains(compiled.Parameters, p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy && Equals(p.Value, "acme"));
         // 3. Table alias without AS keyword
         Assert.DoesNotContain(") AS \"ORDERS\"", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(") \"ORDERS\"", sql, StringComparison.Ordinal);

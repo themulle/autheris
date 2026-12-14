@@ -49,7 +49,6 @@ public sealed class TypedVirtualFilterTests
 
     private static VirtualFilter SqlFilter(string sql) => new()
     {
-        TenantId = new TenantId("tenant_lwe"),
         Name = "typed_sql_filter",
         Source = "lwetem_prod",
         Sql = sql
@@ -222,10 +221,6 @@ public sealed class TypedVirtualFilterTests
         Should.Throw<Exception>(() => new StructuredFilterSqlBuilder().BuildTyped(filter, Binding, Air1(DatabaseDialect.PostgreSql), DatabaseDialect.PostgreSql, "__gql_vf_"));
     }
 
-    // ------------------------------------------------------------------ resolver
-
-    private static readonly TenantId Tenant = MandatoryRowFilterResolverTests.Tenant;
-
     private static VirtualFilter KeyedFilter(string name, string value) => VirtualFilterModelTests.DavidFilter(name) with
     {
         Structured = VirtualFilterModelTests.DavidFilter().Structured! with
@@ -243,7 +238,7 @@ public sealed class TypedVirtualFilterTests
     }
 
     private static MandatoryFilterQuery Query(TableMetadata table) =>
-        new(MandatoryRowFilterResolverTests.David, new HashSet<Sid>(), new HashSet<string>(), Tenant, table);
+        new(MandatoryRowFilterResolverTests.David, new HashSet<Sid>(), new HashSet<string>(), table);
 
     [Fact]
     public async Task Resolver_TwoFilters_YieldOneTypedPredicate_WithDistinctParameterNames()
@@ -314,7 +309,7 @@ public sealed class TypedVirtualFilterTests
         var table = Air1(DatabaseDialect.PostgreSql);
         var resolver = Resolver(new StructuredFilterSqlBuilder(), KeyedFilter("filter_a", "EU"));
         var query = new TableAccessQuery(
-            MandatoryRowFilterResolverTests.David, Tenant, new HashSet<Sid>(), new HashSet<string>(), table);
+            MandatoryRowFilterResolverTests.David, new HashSet<Sid>(), new HashSet<string>(), table);
 
         return await Policy(resolver, factory).DecideAsync(query, CancellationToken.None);
     }

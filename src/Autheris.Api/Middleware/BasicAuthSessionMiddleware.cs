@@ -42,9 +42,8 @@ public sealed class BasicAuthSessionMiddleware
                 await BasicAuthSession.IssueAsync(context, user).ConfigureAwait(false);
 
                 _logger.LogInformation(
-                    "Basic session issued for {User} (tenant {Tenant}).",
-                    user.Username,
-                    BasicAuthPrincipalFactory.ResolveTenant(user));
+                    "Basic session issued for {User}.",
+                    user.Username);
             }
         }
 

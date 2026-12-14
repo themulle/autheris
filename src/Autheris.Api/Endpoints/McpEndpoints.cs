@@ -35,7 +35,6 @@ public static class McpEndpoints
     internal sealed record McpCaller(
         string PrincipalId,
         string? UserSid,
-        string TenantId,
         IReadOnlyList<string> Roles,
         IReadOnlyList<string> GroupSids,
         string? ClientIp = null,
@@ -132,7 +131,7 @@ public static class McpEndpoints
     }
 
     /// <summary>
-    /// SEC H-16: Resolves subject (<c>GetUserSid()</c>), tenant (<c>context.Items</c>) and authorization attributes
+    /// SEC H-16: Resolves subject (<c>GetUserSid()</c>) and authorization attributes
     /// of the current request.
     /// </summary>
     private static bool IsAppOnlyIdentity(ClaimsPrincipal principal, string userSid) =>
@@ -146,13 +145,13 @@ public static class McpEndpoints
             string.Equals(principal.FindFirst(t)?.Value, userSid, StringComparison.OrdinalIgnoreCase));
 
     // Without a security context the raw role claims are used. The session principal is rebuilt with the "MCP" authentication type, which
-    // loses the ForwardAuth marker that ClusterAdminPolicy needs, so a ClusterAdmin claim of a non-canonical identity (forward-auth proxy
-    // headers) is dropped here, exactly as SecurityContextFactory partitions the roles.
-    private static List<string> RolesWithoutUntrustedClusterAdmin(ClaimsPrincipal principal)
+    // loses the ForwardAuth marker that GatewayAdminPolicy needs, so a GatewayAdmin claim of a non-canonical identity (forward-auth proxy
+    // headers) is dropped here, exactly as SecurityContextFactory builds the roles.
+    private static List<string> RolesWithoutUntrustedGatewayAdmin(ClaimsPrincipal principal)
     {
-        var canonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        var isGatewayAdmin = GatewayAdminPolicy.IsGatewayAdmin(principal);
         return principal.GetUserRoles()
-            .Where(r => canonicalClusterAdmin || !ClusterAdminPolicy.IsClusterAdminRole(r))
+            .Where(r => isGatewayAdmin || !GatewayAdminPolicy.IsGatewayAdminRole(r))
             .ToList();
     }
 
@@ -178,8 +177,6 @@ public static class McpEndpoints
                   ?? principal.Identity?.Name
                 : null)
             ?? (allowOpenMcp ? "anonymous-ai-agent" : "unknown-agent");
-
-        var tenantId = (securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(context)).Value;
         var userSid = isAuthenticated ? (securityContext != null ? securityContext.UserSid.Value : principal.GetUserSid()?.Value) : null;
         // SR-M-08: a token without a user identity (app-only; the "user" SID resolved to the client id) carries no user SID, so the
         // session principal stays an application identity and no user-level consent applies.
@@ -189,7 +186,7 @@ public static class McpEndpoints
         }
 
         var roles = isAuthenticated
-            ? (securityContext != null ? securityContext.TenantRoles.Concat(securityContext.ClusterRoles).ToList() : RolesWithoutUntrustedClusterAdmin(principal))
+            ? (securityContext != null ? securityContext.Roles.ToList() : RolesWithoutUntrustedGatewayAdmin(principal))
             : new List<string>();
         // SR-M-08: group SIDs are user-level grants; an app-only identity (no user SID) carries none on any MCP path.
         var groupSids = isAuthenticated && !string.IsNullOrWhiteSpace(userSid)
@@ -231,7 +228,7 @@ public static class McpEndpoints
         }
 
         var groupsDegraded = isAuthenticated && Autheris.Domain.Identity.GroupResolutionClaims.Read(principal) != Autheris.Domain.Identity.GroupResolutionStatus.Complete;
-        return new McpCaller(principalId, userSid, tenantId, roles, groupSids, clientIp, isReadOnly, additionalClaims,
+        return new McpCaller(principalId, userSid, roles, groupSids, clientIp, isReadOnly, additionalClaims,
             Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded);
     }
 

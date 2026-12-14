@@ -92,7 +92,6 @@ public enum ParityScenarioId
     S06_DegradedGroupsDeny,
     S07_ExpiredConsentDenied,
     S08_RevokedConsentDenied,
-    S09_TenantMismatchDenied,
     S10_RowFilterApplied,
     S11_MandatoryVirtualFilterApplied,
     S12_UnresolvedCallerAttribute,
@@ -103,9 +102,7 @@ public enum ParityScenarioId
     S17_RestrictedScopeCleared,
     S18_DelegatedEnforcementMode,
     S19_UnauthenticatedDenied,
-    S20_InvalidTenantClaimDenied,
     S21_MissingUserSidDenied,
-    S22_ForeignTenantObject,
     S23_SecretTablePiiSnapshotMasked,
     S24_SecretTableUngrantedDenied,
     S30_FilteredAndUnfilteredGrantUnion,
@@ -174,7 +171,6 @@ public sealed record ParityProtectionSetup(ProtectionClass TableClass, string? S
 public sealed record ParityScenario(
     ParityScenarioId Id,
     ClaimsPrincipal Principal,
-    TenantId EffectiveTenant,
     TableMetadata Table,
     IReadOnlyList<Consent> Consents,
     IReadOnlyList<AccessProfile> AccessProfiles,
@@ -188,8 +184,6 @@ public sealed record ParityScenario(
 
 internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
 {
-    internal static readonly TenantId TenantA = new("tenant-a");
-    internal static readonly TenantId TenantB = new("tenant-b");
     // Group SIDs are only read from the claims when they are canonical (S-1-<authority>-<digits>...), so the fixtures must be numeric.
     internal static readonly Sid AliceSid = new("S-1-5-21-9001-9002-9003-1001");
     internal static readonly Sid BobSid = new("S-1-5-21-9001-9002-9003-1002");
@@ -200,8 +194,8 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     // catalog source type (PostgreSql), so the data has to live in a real PostgreSQL database.
     private static readonly Lazy<Task<string>> ParityDatabase = new(() => PostgresDataSource.CreateAsync(
         "paritymatrix",
-        "CREATE TABLE main.orders (id integer, region text, ssn text, tenant_id text); " +
-        "INSERT INTO main.orders VALUES (1, 'EMEA', '123-45-6789', 'tenant-a');"));
+        "CREATE TABLE main.orders (id integer, region text, ssn text); " +
+        "INSERT INTO main.orders VALUES (1, 'EMEA', '123-45-6789');"));
 
     public static IReadOnlyList<ParitySurface> AllSurfaces { get; } = Enum.GetValues<ParitySurface>();
 
@@ -324,7 +318,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options)),
             callerAttributes);
         var ipResolver = scenario.SimulateIpMismatch ? new FixedIpResolver(IPAddress.Parse("198.51.100.77")) : null;
-        using var protectionSetup = CreateProtectionScope(scenario.Protection, metadataRepo, scenario.EffectiveTenant, scenario.Table);
+        using var protectionSetup = CreateProtectionScope(scenario.Protection, metadataRepo, scenario.Table);
 
         var pdp = new AccessDecisionPoint(
             options,
@@ -390,7 +384,6 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     {
         try
         {
-            var tenant = s.Principal.GetTenantId();
             var connectionString = await ParityDatabase.Value.ConfigureAwait(false);
             var sqlOptions = Options.Create(new GatewayOptions
             {
@@ -405,7 +398,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             var hasRowFilter = s.Consents.Any(c => c.RowFilters.Count > 0) || s.Expected.HasRowFilter;
             try
             {
-                var result = await exec.ExecuteQueryBufferedAsync(req, s.Principal, tenant, ct);
+                var result = await exec.ExecuteQueryBufferedAsync(req, s.Principal, ct);
                 object? ssnVal = null;
                 var ssnPresent = result.Rows.Count > 0 && result.Rows[0].TryGetValue("ssn", out ssnVal);
                 var ssnNull = ssnPresent && (ssnVal is null || ssnVal is DBNull);
@@ -416,7 +409,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             catch (WebSqlTableDeniedException)
             {
                 // #1278: explicitly projected Deny column throws 403; probe without ssn to separate column-deny from table-deny.
-                await exec.ExecuteQueryBufferedAsync(req with { Sql = "SELECT id, region FROM main.orders" }, s.Principal, tenant, ct);
+                await exec.ExecuteQueryBufferedAsync(req with { Sql = "SELECT id, region FROM main.orders" }, s.Principal, ct);
                 return new ParityOutcome(true, HasRowFilter: hasRowFilter && s.Consents.Any(c => c.RowFilters.Count > 0), HasMandatoryFilter: s.Expected.HasMandatoryFilter, SsnMasked: false, SsnDenied: true);
             }
         }
@@ -430,8 +423,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         IAccessDecisionPoint pdp, ITableMetadataRepository metaRepo, IAuditLogRepository auditRepo,
         IOptions<GatewayOptions> options, ParityScenario s, CancellationToken ct)
     {
-        if (s.Principal.Identity?.IsAuthenticated != true || s.Principal.GetUserSid() is null ||
-            SecurityPrincipalContext.FromPrincipal(s.Principal).TenantClaimInvalid)
+        if (s.Principal.Identity?.IsAuthenticated != true || s.Principal.GetUserSid() is null)
         {
             return new ParityOutcome(false);
         }
@@ -463,7 +455,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             AllowingTransportGate.Instance, pdp);
         try
         {
-            var res = await svc.ExecuteAsync("get_orders", null, s.Principal, s.Principal.GetTenantId(), ct);
+            var res = await svc.ExecuteAsync("get_orders", null, s.Principal, ct);
             var ssnMasked = res.Columns.Contains("ssn", StringComparer.OrdinalIgnoreCase) &&
                             res.Rows.Count > 0 && res.Rows[0].TryGetValue("ssn", out var ssnVal) &&
                             string.Equals(ssnVal?.ToString(), "[REDACTED]", StringComparison.Ordinal);
@@ -505,7 +497,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         IAccessDecisionPoint pdp, IOptions<GatewayOptions> options, ParityScenario s)
     {
         var olap = new DefaultCrossDomainAccessResolver(pdp, options);
-        return SafeDecisionAsync(s.Table.Identifier, () => olap.ResolveAccessAsync(s.Principal, s.Table.Identifier, s.Table, s.Principal.GetTenantId()));
+        return SafeDecisionAsync(s.Table.Identifier, () => olap.ResolveAccessAsync(s.Principal, s.Table.Identifier, s.Table));
     }
 
     private static async Task<ParityOutcome> EvaluateFederationAsync(
@@ -528,7 +520,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
                 CrossSource = new CrossSourceOptions { Enabled = true } },
             DataSources = new SqlDataSourceOptions { Allowlist = ["default_ref"] } // the second source is enabled like any other (#1640)
         });
-        using var fedProtectionScope = CreateProtectionScope(s.Protection, federatedMeta, s.EffectiveTenant, s.Table, secondTable);
+        using var fedProtectionScope = CreateProtectionScope(s.Protection, federatedMeta, s.Table, secondTable);
         var federatedPdp = new AccessDecisionPoint(
             federatedOptions, resolution, federatedConsents, NullConsentCacheService.Instance, ipResolver, mandatory,
             accessProfileRepository: profiles, typedPolicies: typed, protectionProvider: fedProtectionScope?.Provider);
@@ -541,10 +533,9 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             AllowingTransportGate.Instance, null, federatedPdp);
         try
         {
-            var tenant = s.Principal.GetTenantId();
             var req = new GovernedSqlQueryRequest(
                 "SELECT a.id, a.region FROM main.orders a JOIN main.orders_ref b ON a.id = b.id", DataSourceName: "default", Transport: SqlTransports.WebSql);
-            await fed.ExecuteQueryBufferedAsync(req, s.Principal, tenant, ct);
+            await fed.ExecuteQueryBufferedAsync(req, s.Principal, ct);
             var direct = await federatedPdp.DecideAsync(new AccessRequest(SecurityContextOf(s), s.Table, AccessOperation.Read, AccessTransport.Federation), ct);
             return Normalize(direct, s.Table);
         }
@@ -567,11 +558,6 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             .AddSingleton<ISqlEngine>(FastSqlEngine.Default)
             .BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = sp, User = s.Principal };
-        if (SecurityPrincipalContext.FromPrincipal(s.Principal).TenantClaimInvalid)
-        {
-            return new ParityOutcome(false);
-        }
-
         var allowed = await ArrowExportEndpoints.IsReadPermittedAsync(ctx, s.Table.Identifier, null, ct);
         return new ParityOutcome(allowed);
     }
@@ -582,8 +568,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
         IClientIpResolver? ipResolver, ParityScenario s, CancellationToken ct)
     {
         var enforcer = new StreamRlsPolicyEnforcer(pdp, metaRepo, new PassthroughMaskingProvider(), new Autheris.Tests.Common.FakeEpochValidationService(), NullLogger<StreamRlsPolicyEnforcer>.Instance, consentRepo, resolution, NullConsentCacheService.Instance, ipResolver ?? Autheris.Tests.Common.Fakes.NullClientIpResolver.Instance, options, mandatory, Autheris.Tests.Common.Fakes.DisabledCallerAttributeResolver.Instance, TimeProvider.System, AllowingTransportGate.Instance, Autheris.Domain.Model.IndividualGrantLimits.Unbounded);
-        var evt = new CdcEvent("evt_1", s.Table.Identifier, CdcOperation.Insert, s.EffectiveTenant.Value,
-            null, new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789" }, DateTimeOffset.UtcNow);
+        var evt = new CdcEvent("evt_1", s.Table.Identifier, CdcOperation.Insert,             null, new Dictionary<string, object?> { ["id"] = 1, ["region"] = "EMEA", ["ssn"] = "123-45-6789" }, DateTimeOffset.UtcNow);
         var decision = await enforcer.EvaluateAndMaskAsync(evt, s.Principal, ct);
         if (!decision.IsAllowed || decision.MaskedPayload is null)
         {
@@ -622,7 +607,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             NullLogger<IcebergRestCatalogFederationService>.Instance, auditRepo, pdp, consentRepo, AllowingTransportGate.Instance);
         try
         {
-            await svc.LoadTableAsync(s.EffectiveTenant.Value, lakehouseTable.Identifier.Schema, lakehouseTable.Identifier.TableName, s.Principal, ct);
+            await svc.LoadTableAsync(lakehouseTable.Identifier.Domain, lakehouseTable.Identifier, s.Principal, ct);
             return new ParityOutcome(true);
         }
         catch (Exception ex) when (IsAuthorizationFailure(ex))
@@ -640,12 +625,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
 
         var envoy = new EnvoyExtAuthzService(pdp, metaRepo, NullLogger<EnvoyExtAuthzService>.Instance);
         var subject = SecurityContextOf(s);
-        if (subject.TenantClaimInvalid)
-        {
-            return new ParityOutcome(false);
-        }
-
-        var headers = new Dictionary<string, string> { ["X-User-Sid"] = subject.UserSid.Value, ["X-Tenant-Id"] = s.EffectiveTenant.Value };
+        var headers = new Dictionary<string, string> { ["X-User-Sid"] = subject.UserSid.Value};
         var res = await envoy.CheckHttpAsync("GET", $"/tables/{s.Table.Identifier.ToQualifiedName()}", headers, subject, ct);
         return new ParityOutcome(res.Status.Code == EnvoyStatus.Ok.Code);
     }
@@ -653,7 +633,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     private static async Task<ParityOutcome> EvaluateDiscoveryAsync(IAccessDecisionPoint pdp, ParityScenario s, CancellationToken ct)
     {
         var subject = SecurityContextOf(s);
-        if (!subject.IsAuthenticated || s.Principal.GetUserSid() is null || subject.TenantClaimInvalid)
+        if (!subject.IsAuthenticated || s.Principal.GetUserSid() is null)
         {
             return new ParityOutcome(false);
         }
@@ -665,7 +645,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     private static async Task<ParityOutcome> EvaluateExplainAsync(IAccessDecisionPoint pdp, ParityScenario s, CancellationToken ct)
     {
         var subject = SecurityContextOf(s);
-        if (!subject.IsAuthenticated || s.Principal.GetUserSid() is null || subject.TenantClaimInvalid)
+        if (!subject.IsAuthenticated || s.Principal.GetUserSid() is null)
         {
             return new ParityOutcome(false);
         }
@@ -745,7 +725,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             ColumnMaskingRules = s.Table.ColumnMaskingRules
         };
         var subject = SecurityContextOf(s);
-        if (!subject.IsAuthenticated || s.Principal.GetUserSid() is null || subject.TenantClaimInvalid)
+        if (!subject.IsAuthenticated || s.Principal.GetUserSid() is null)
         {
             return new ParityOutcome(false);
         }
@@ -756,10 +736,7 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
 
     private static SecurityPrincipalContext SecurityContextOf(ParityScenario s)
     {
-        // An invalid tenant claim is never replaced by the scenario tenant: the decision point must see it and deny.
-        var claimInvalid = SecurityPrincipalContext.FromPrincipal(s.Principal).TenantClaimInvalid;
-        TenantId? overrideTenant = claimInvalid || string.IsNullOrEmpty(s.EffectiveTenant.Value) ? (TenantId?)null : s.EffectiveTenant;
-        return SecurityPrincipalContext.FromPrincipal(s.Principal, overrideTenant);
+        return SecurityPrincipalContext.FromPrincipal(s.Principal);
     }
 
     private static async ValueTask<TableAccessDecision> SafeDecisionAsync(TableIdentifier table, Func<Task<TableAccessDecision>> call)
@@ -780,8 +757,6 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
             or GatewayForbiddenException
             or GatewaySecurityException
             or TableNotFoundException
-            or TenantUnresolvedException
-            or TenantClaimInvalidException
             or WebSqlPolicyException
             or WebSqlTableDeniedException;
 
@@ -789,9 +764,9 @@ internal sealed partial class CrossTransportParityHarness : IAsyncDisposable
     {
         var subject = SecurityContextOf(s);
         return new McpSessionContext(
-            "sess-parity", "svc-parity", s.EffectiveTenant.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "sess-parity", "svc-parity", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: s.Principal.GetUserSid()?.Value,
-            Roles: subject.TenantRoles.ToList(),
+            Roles: subject.Roles.ToList(),
             GroupSids: subject.GroupSids.Select(g => g.Value).ToList(),
             GroupsDegraded: subject.GroupResolutionStatus == GroupResolutionStatus.Degraded);
     }

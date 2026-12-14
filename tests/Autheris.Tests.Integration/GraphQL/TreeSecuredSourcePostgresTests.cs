@@ -24,7 +24,7 @@ public sealed class TreeSecuredSourcePostgresTests
         await PostgresTreeHarness.SeedAsync(db.ConnectionString);
 
         var harness = new PostgresTreeHarness(db.ConnectionString);
-        var access = await harness.TreeAccessAsync(PostgresTreeHarness.OrdersId, PostgresTreeHarness.ExistsPolicy(), "t1");
+        var access = await harness.TreeAccessAsync(PostgresTreeHarness.OrdersId, PostgresTreeHarness.ExistsPolicy());
         var map = new Dictionary<TableIdentifier, TreeTableAccess> { [PostgresTreeHarness.OrdersId] = access };
 
         foreach (var value in new[] { "@p0", "$1", "@gq1", "@p10", "'; DROP TABLE orders; --" })

@@ -36,7 +36,6 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
     private const string RealmId = "group-exit-oidc";
     private const string ClientId = "group-exit-client";
     private const string Issuer = "https://group-exit-idp.example.org/oauth2";
-    private const string Tenant = "group-exit-tenant";
     private const string SubjectId = "user-exit-1";
     private const string KeyId = "kid-group-exit";
     private static readonly string GroupSid = SidFormat.FormatRealmGroupKey(RealmId, "group-5001");
@@ -69,7 +68,6 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = Tenant,
                 ["Gateway:Authentication:Mode"] = "Direct",
                 ["Gateway:Authentication:GroupCacheTtlMinutes"] = "5",
                 ["Gateway:Authentication:EntraId:Enabled"] = enableEntraId ? "true" : "false",
@@ -80,7 +78,6 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
                 [$"Authentication:Realms:Realms:{RealmId}:GroupSource"] = nameof(RealmGroupSource.Resolver),
                 [$"Authentication:Realms:Realms:{RealmId}:ResolverChain:0"] = "toggle-exit-provider",
                 [$"Authentication:Realms:Realms:{RealmId}:Provisioning"] = nameof(RealmProvisioningMode.None),
-                [$"Authentication:Realms:Realms:{RealmId}:FixedTenantId"] = Tenant,
                 [$"Authentication:Realms:Realms:{RealmId}:Jwks:File"] = jwksFile
             })
             .Build();
@@ -163,7 +160,7 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
             di.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Mcp.Services.McpSessionStore>>(),
             timeProvider: time,
             options: di.GetRequiredService<IOptions<GatewayOptions>>());
-        var mcpSession = sessions.CreateSession("mcp-agent", Tenant, $"{RealmId}|{SubjectId}", groupSids: [GroupSid]);
+        var mcpSession = sessions.CreateSession("mcp-agent", $"{RealmId}|{SubjectId}", groupSids: [GroupSid]);
         mcpSession.GroupsExpireAt.ShouldBe(time.GetUtcNow().AddMinutes(5));
 
         var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger<IdentityPipeline>>();
@@ -186,7 +183,7 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         registry.Initialize(realmsOptions);
         realmsOptions.Realms[RealmId].ResolverChain.ShouldBe([Autheris.Application.Identity.Providers.ScimStoreRoleProvider.Id, "toggle-exit-provider"]);
         var store = Substitute.For<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
-        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        store.GetEffectiveGroupSidsForUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new Autheris.Domain.Interfaces.EffectiveScimGroupsResult(
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 MaxDepthExceeded: false,
@@ -212,10 +209,9 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         // Initial authentication populates the cache and resolves realm group key + user SID + fixed tenant.
         var first = await pipeline.ProcessAsync(RawOidcPrincipal(scheme), scheme, null, CancellationToken.None);
         captured.ShouldBeEmpty();
-        var firstCtx = SecurityPrincipalContext.FromPrincipal(first, new TenantId(Tenant), timeProvider: time);
+        var firstCtx = SecurityPrincipalContext.FromPrincipal(first, timeProvider: time);
         firstCtx.IsAuthenticated.ShouldBeTrue();
         firstCtx.UserSid.Value.ShouldBe($"{RealmId}|{SubjectId}");
-        firstCtx.ResolvedTenant.ShouldBe(new TenantId(Tenant));
         firstCtx.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Complete);
         firstCtx.GroupSids.ShouldContain(new Sid(GroupSid));
         firstCtx.GroupsExpireAt.ShouldBe(time.GetUtcNow().AddMinutes(5));
@@ -224,24 +220,24 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         member = false;
         time.Advance(TimeSpan.FromMinutes(2));
         var warm = await pipeline.ProcessAsync(RawOidcPrincipal(scheme), scheme, null, CancellationToken.None);
-        var warmCtx = SecurityPrincipalContext.FromPrincipal(warm, new TenantId(Tenant), timeProvider: time);
+        var warmCtx = SecurityPrincipalContext.FromPrincipal(warm, timeProvider: time);
         warmCtx.GroupSids.ShouldContain(new Sid(GroupSid));
 
         // Advance past the 5m TTL bound (total 5m01s): DI RoleResolverCache sees FakeTimeProvider expiry and queries provider -> access ends.
         time.Advance(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(1));
         var freshAfterExpiry = await pipeline.ProcessAsync(RawOidcPrincipal(scheme), scheme, null, CancellationToken.None);
-        var afterExpiryCtx = SecurityPrincipalContext.FromPrincipal(freshAfterExpiry, new TenantId(Tenant), timeProvider: time);
+        var afterExpiryCtx = SecurityPrincipalContext.FromPrincipal(freshAfterExpiry, timeProvider: time);
         afterExpiryCtx.GroupSids.ShouldBeEmpty();
 
         // Previously stamped pipeline principal also degrades once its TTL expires.
         var staleReused = await pipeline.ProcessAsync(first, scheme, null, CancellationToken.None);
-        var staleCtx = SecurityPrincipalContext.FromPrincipal(staleReused, new TenantId(Tenant), timeProvider: time);
+        var staleCtx = SecurityPrincipalContext.FromPrincipal(staleReused, timeProvider: time);
         staleCtx.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Degraded);
         staleCtx.GroupSids.ShouldBeEmpty();
 
         // Bound MCP session built from live IOptions<GatewayOptions> also degrades past its 5m expiry.
         var expiredMcpPrincipal = Autheris.Application.Mcp.Services.McpProtocolHandler.BuildPrincipalFromSession(mcpSession, time)!;
-        var expiredMcpCtx = SecurityPrincipalContext.FromPrincipal(expiredMcpPrincipal, new TenantId(Tenant), timeProvider: time);
+        var expiredMcpCtx = SecurityPrincipalContext.FromPrincipal(expiredMcpPrincipal, timeProvider: time);
         expiredMcpCtx.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Degraded);
         expiredMcpCtx.GroupSids.ShouldBeEmpty();
     }

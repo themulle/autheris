@@ -36,17 +36,13 @@ public sealed class CatalogDatasetDefinitionEndpointTests
     private static IOptions<GatewayOptions> CreateOptions(
         string dataSource = "sales",
         string provider = "PostgreSql",
-        IReadOnlyDictionary<string, string>? mappings = null,
-        Dictionary<string, List<string>>? tenantAllowlist = null)
+        IReadOnlyDictionary<string, string>? mappings = null)
     {
         var webSql = new WebSqlOptions
         {
             DataSourceMappings = mappings == null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, string>(mappings, StringComparer.OrdinalIgnoreCase),
-            TenantDataSourceAllowlist = tenantAllowlist == null
-                ? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, List<string>>(tenantAllowlist, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(mappings, StringComparer.OrdinalIgnoreCase)
         };
         return Options.Create(new GatewayOptions
         {
@@ -165,7 +161,6 @@ public sealed class CatalogDatasetDefinitionEndpointTests
                 new CatalogDatasetDefinitionColumn("amount", "decimal(10,2)"),
                 new CatalogDatasetDefinitionColumn("tenant_id", "nvarchar(64)")
             ],
-            TenantColumn: "tenant_id",
             PrimaryKey: ["id DESC"]);
 
         var createResult = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
@@ -178,7 +173,6 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         stored.Table.SourceType.ShouldBe("PostgreSql");
         stored.Table.Dialect.ShouldBe(DatabaseDialect.PostgreSql);
         stored.Columns.Count.ShouldBe(3);
-        stored.TenantColumnName.ShouldBe("tenant_id");
         stored.PrimaryKeyColumns.ShouldBe(new[] { "id" });
         stored.PrimaryKeyDirections.ShouldBe(new[] { KeyColumnDirection.Descending });
 
@@ -196,7 +190,6 @@ public sealed class CatalogDatasetDefinitionEndpointTests
                 new CatalogDatasetDefinitionColumn("status", "varchar(20)"),
                 new CatalogDatasetDefinitionColumn("tenant_id", "nvarchar(64)")
             ],
-            TenantColumn: "tenant_id",
             PrimaryKey: ["id"]);
 
         var replaceResult = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
@@ -425,48 +418,8 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         repo.Stored.ColumnMaskingRules.ShouldContainKey("date_key");
     }
 
-    private static Dictionary<string, List<string>> Allowlist(string tenant, string source) =>
-        new(StringComparer.OrdinalIgnoreCase) { [tenant] = [source] };
-
     private static CatalogDatasetDefinitionRequest SalesRequest() =>
         new(1, "sales", "table", [new CatalogDatasetDefinitionColumn("id", "int")]);
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task PutDatasetDefinition_RejectsSourceNotAllowedForTenant()
-    {
-        var repo = new FakeTableMetadataRepository();
-        var audit = new NullAuditWriter();
-
-        var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
-            "sales.public.orders", SalesRequest(), repo, audit,
-            CreateOptions(tenantAllowlist: Allowlist("tenant-b", "sales")), CreateContext(), CancellationToken.None);
-
-        var problem = result.ShouldBeOfType<ProblemHttpResult>();
-        problem.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        repo.UpsertCalls.ShouldBe(0);
-        audit.WriteCalls.ShouldBe(0);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task PutDatasetDefinition_NotAllowedAndNotConfigured_AreIndistinguishable()
-    {
-        var notAllowed = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
-            "sales.public.orders", SalesRequest(), new FakeTableMetadataRepository(), new NullAuditWriter(),
-            CreateOptions(tenantAllowlist: Allowlist("tenant-b", "sales")), CreateContext(), CancellationToken.None);
-        var notConfigured = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
-            "ghost.public.orders",
-            new CatalogDatasetDefinitionRequest(1, "ghost", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
-            new FakeTableMetadataRepository(), new NullAuditWriter(),
-            CreateOptions(), CreateContext(), CancellationToken.None);
-
-        var a = notAllowed.ShouldBeOfType<ProblemHttpResult>();
-        var b = notConfigured.ShouldBeOfType<ProblemHttpResult>();
-        a.StatusCode.ShouldBe(b.StatusCode);
-        a.ProblemDetails.Extensions["code"]?.ToString().ShouldBe(b.ProblemDetails.Extensions["code"]?.ToString());
-        a.ProblemDetails.Detail.ShouldBe(b.ProblemDetails.Detail);
-    }
 
     [Fact]
     [Trait("Category", "Security")]
@@ -476,7 +429,7 @@ public sealed class CatalogDatasetDefinitionEndpointTests
 
         var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
             "sales.public.orders", SalesRequest(), repo, new NullAuditWriter(),
-            CreateOptions(tenantAllowlist: Allowlist("tenant-a", "sales")), CreateContext(), CancellationToken.None);
+            CreateOptions(), CreateContext(), CancellationToken.None);
 
         ((IStatusCodeHttpResult)result).StatusCode.ShouldBe(StatusCodes.Status200OK);
         repo.UpsertCalls.ShouldBe(1);
@@ -563,5 +516,41 @@ public sealed class CatalogDatasetDefinitionEndpointTests
         problem.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         repo.UpsertCalls.ShouldBe(0);
         audit.WriteCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task PutDatasetDefinition_NotAllowedAndNotConfigured_AreIndistinguishable()
+    {
+        // "sales" has a connection but is not on the allowlist; "ghost" is on the allowlist but has no connection.
+        static IOptions<GatewayOptions> OptionsWith(params string[] allowlist) => Options.Create(new GatewayOptions
+        {
+            DataSources = new SqlDataSourceOptions
+            {
+                Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["sales"] = new DataSourceConnectionOptions { Provider = "PostgreSql" }
+                },
+                Allowlist = [.. allowlist]
+            },
+            WebSql = new WebSqlOptions()
+        });
+
+        var notAllowed = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "sales.public.orders",
+            new CatalogDatasetDefinitionRequest(1, "sales", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
+            new FakeTableMetadataRepository(), new NullAuditWriter(),
+            OptionsWith("erp"), CreateContext(), CancellationToken.None);
+        var notConfigured = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            "ghost.public.orders",
+            new CatalogDatasetDefinitionRequest(1, "ghost", "table", [new CatalogDatasetDefinitionColumn("id", "int")]),
+            new FakeTableMetadataRepository(), new NullAuditWriter(),
+            OptionsWith("ghost"), CreateContext(), CancellationToken.None);
+
+        var a = notAllowed.ShouldBeOfType<ProblemHttpResult>();
+        var b = notConfigured.ShouldBeOfType<ProblemHttpResult>();
+        a.StatusCode.ShouldBe(b.StatusCode);
+        a.ProblemDetails.Extensions["code"]?.ToString().ShouldBe(b.ProblemDetails.Extensions["code"]?.ToString());
+        a.ProblemDetails.Detail.ShouldBe(b.ProblemDetails.Detail);
     }
 }

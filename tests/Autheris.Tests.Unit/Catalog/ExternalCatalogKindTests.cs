@@ -23,8 +23,8 @@ public sealed class ExternalCatalogKindTests
     public async Task KindFilter_NumericOrUnknown_Returns400_NoEcho(string kind)
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a");
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        harness.AddTable("pg", "customers");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var response = await harness.ListObjectsAsync(person, kind: kind);
 
@@ -41,9 +41,9 @@ public sealed class ExternalCatalogKindTests
     public async Task KindFilter_CaseInsensitive_Succeeds(string kind)
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        var view = harness.AddTable("pg", "v_customers", ownerTenantId: "tenant-a", kind: DiscoveryObjectKind.View);
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a");
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        var view = harness.AddTable("pg", "v_customers", kind: DiscoveryObjectKind.View);
+        harness.AddTable("pg", "customers");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var response = await harness.ListObjectsAsync(person, kind: kind);
 
@@ -57,8 +57,8 @@ public sealed class ExternalCatalogKindTests
     public async Task ObjectList_EmitsUpperSnakeVocabularyOnly()
     {
         await using var harness = ExternalCatalogTestHarness.Create();
-        harness.AddTable("pg", "customers", ownerTenantId: "tenant-a");
-        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("tenant-a", "S-1-5-21-PERSON", scopes: "Apps.Read");
+        harness.AddTable("pg", "customers");
+        var person = ExternalCatalogTestHarness.BuildDelegatedUserPrincipal("S-1-5-21-PERSON", scopes: "Apps.Read");
 
         var item = (await harness.ListObjectsAsync(person)).ReadJson().GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
 

@@ -29,7 +29,7 @@ public sealed class McpGetChangesToolTests
     private static readonly TableIdentifier Table = new("crm", "public", "customers");
 
     private static McpSessionContext Session(IReadOnlyDictionary<string, string>? claims = null) =>
-        new("sess-1", "user-a", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-a", Roles: ["Viewer"], AdditionalClaims: claims);
+        new("sess-1", "user-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "user-a", Roles: ["Viewer"], AdditionalClaims: claims);
 
     private static McpToolDefinition Tool => McpDatasetTools.Definitions().Single(t => t.Name == McpDatasetTools.GetChanges);
 

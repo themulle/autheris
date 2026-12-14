@@ -5,7 +5,6 @@ namespace Autheris.Application.Governance.Notifications;
 /// </summary>
 public sealed record GovernanceNotificationMessage(
     string EventType,
-    string TenantId,
     string RealmId,
     string SubjectOrGroupId,
     string Summary,

@@ -115,13 +115,12 @@ public sealed class ScimEndpointAuthorizationTests : IClassFixture<ScimEndpointA
         {
             var identityRepo = scope.ServiceProvider.GetRequiredService<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
             var before = await identityRepo.GetEffectiveGroupSidsForUserAsync(
-                new Autheris.Domain.Common.TenantId("default"), "workforce-entra", userId);
+"workforce-entra", userId);
             before.GroupObjectSids.ShouldContain(groupSid);
 
             var consentCache = scope.ServiceProvider.GetRequiredService<Autheris.Application.Common.Interfaces.IConsentCacheService>();
             var cachedTable = new Autheris.Domain.Common.TableIdentifier("default", "public", "scim_next_req");
             await consentCache.SetCachedDecisionAsync(
-                new Autheris.Domain.Common.TenantId("default"),
                 new Autheris.Domain.Common.Sid(userId),
                 cachedTable,
                 Autheris.Domain.Interfaces.TableAccessDecision.Allowed(
@@ -130,7 +129,6 @@ public sealed class ScimEndpointAuthorizationTests : IClassFixture<ScimEndpointA
                     hasUnconstrainedColumnAllow: true),
                 TimeSpan.FromMinutes(5));
             (await consentCache.GetCachedDecisionAsync(
-                new Autheris.Domain.Common.TenantId("default"),
                 new Autheris.Domain.Common.Sid(userId),
                 cachedTable)).ShouldNotBeNull();
         }
@@ -154,7 +152,7 @@ public sealed class ScimEndpointAuthorizationTests : IClassFixture<ScimEndpointA
         {
             var identityRepo = verifyScope.ServiceProvider.GetRequiredService<Autheris.Domain.Interfaces.IIdentityStoreRepository>();
             var after = await identityRepo.GetEffectiveGroupSidsForUserAsync(
-                new Autheris.Domain.Common.TenantId("default"), "workforce-entra", userId);
+"workforce-entra", userId);
             after.GroupObjectSids.ShouldNotContain(groupSid);
         }
     }

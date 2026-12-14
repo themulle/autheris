@@ -29,7 +29,7 @@ public sealed class ProductReadAccess(ITableMetadataRepository tables, IAccessDe
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(product);
-        var meta = await tables.GetTableMetadataAsync(ProductSource.ObjectOf(product.Tenant, product.Schema, product.Name), ct).ConfigureAwait(false);
+        var meta = await tables.GetTableMetadataAsync(ProductSource.ObjectOf(product.Schema, product.Name), ct).ConfigureAwait(false);
         if (meta is null || !meta.Table.IsActive)
         {
             return Denied;
@@ -119,7 +119,7 @@ public sealed class ProductDiscoveryService(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     /// <summary>
-    /// One page of the products the caller may see. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// One page of the products the caller may see. The returned cursor is opaque, bound to the caller, and marks the scan
     /// position rather than the last visible item. A page may therefore hold fewer than <paramref name="limit"/> items, or none, while
     /// the cursor is set; the listing is complete once the cursor is null.
     /// </summary>
@@ -130,7 +130,7 @@ public sealed class ProductDiscoveryService(
         var page = await ProductListScan.ScanAsync(products, cursors, caller, afterCursor, limit, async (product, token) =>
         {
             var privileged = IsPrivileged(caller, product);
-            if (product.Tenant != caller.Tenant || (!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
+            if ((!privileged && product.Status is DataProductStatus.Retired or DataProductStatus.Invalid))
             {
                 return null;
             }
@@ -154,17 +154,17 @@ public sealed class ProductDiscoveryService(
         SecurityPrincipalContext security, ProductCaller caller, string schema, string name, CancellationToken ct = default)
     {
         var explained = await ExplainAsync(security, caller, schema, name, ct).ConfigureAwait(false);
-        var product = await products.GetProductAsync(caller.Tenant, explained.Schema, explained.Name, ct).ConfigureAwait(false)
+        var product = await products.GetProductAsync(explained.Schema, explained.Name, ct).ConfigureAwait(false)
             ?? throw NotFound();
-        return usage?.Snapshot(caller.Tenant, product.Id) ?? new ProductUsageSnapshot(0, 0, 0, 0, 0, 0, null);
+        return usage?.Snapshot(product.Id) ?? new ProductUsageSnapshot(0, 0, 0, 0, 0, 0, null);
     }
 
     public async Task<ProductExplanation> ExplainAsync(
         SecurityPrincipalContext security, ProductCaller caller, string schema, string name, CancellationToken ct = default)
     {
-        var product = await products.GetProductAsync(caller.Tenant, schema.Trim().ToLowerInvariant(), name.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
+        var product = await products.GetProductAsync(schema.Trim().ToLowerInvariant(), name.Trim().ToLowerInvariant(), ct).ConfigureAwait(false);
         var privileged = product is not null && IsPrivileged(caller, product);
-        if (product is null || product.Tenant != caller.Tenant)
+        if (product is null)
         {
             throw NotFound();
         }
@@ -189,7 +189,6 @@ public sealed class ProductDiscoveryService(
     private static string StateOf(ProductAccessView view, string column) => view.ColumnStates.TryGetValue(column, out var s) ? s : "denied";
 
     private static bool IsPrivileged(ProductCaller caller, DataProduct product) =>
-        caller.Tenant == product.Tenant &&
         (caller.CanReadAll || ProductAuthorityService.IsProductOwner(caller, product) ||
          string.Equals(caller.Sid.Value, product.CreatedBy.Value, StringComparison.OrdinalIgnoreCase));
 

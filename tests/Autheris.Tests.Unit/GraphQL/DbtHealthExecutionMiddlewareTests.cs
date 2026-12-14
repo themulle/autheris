@@ -98,13 +98,12 @@ public class DbtHealthExecutionMiddlewareTests
         circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(new DbtHealthState(tableId, DbtModelHealthStatus.Quarantined, Array.Empty<DbtTestFailure>(), DateTimeOffset.UtcNow));
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
 
         accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
             .Returns(new ResolvedTableAccess(
                 new TableMetadata { Identifier = tableId, Table = new Table { TableName = "orders", SchemaName = "dbo", SourceName = "finance" } },
                 TableAccessDecision.Denied(tableId, "Not authorized"),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -139,13 +138,12 @@ public class DbtHealthExecutionMiddlewareTests
         circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(new DbtHealthState(tableId, DbtModelHealthStatus.Quarantined, Array.Empty<DbtTestFailure>(), DateTimeOffset.UtcNow));
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
 
         accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
             .Returns(new ResolvedTableAccess(
                 new TableMetadata { Identifier = tableId, Table = new Table { TableName = "orders", SchemaName = "dbo", SourceName = "finance" } },
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -181,7 +179,7 @@ public class DbtHealthExecutionMiddlewareTests
         circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(new DbtHealthState(tableId, DbtModelHealthStatus.Quarantined, Array.Empty<DbtTestFailure>(), DateTimeOffset.UtcNow));
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
 
         // Do not register accessResolver
         var executor = await CreateExecutorAsync(circuitBreaker, tableRepo, accessResolver: null);
@@ -211,12 +209,11 @@ public class DbtHealthExecutionMiddlewareTests
         circuitBreaker.GetTableHealthAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>())
             .Returns(new DbtHealthState(tableId, status, Array.Empty<DbtTestFailure>(), DateTimeOffset.UtcNow));
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
         accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
             .Returns(new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -323,11 +320,11 @@ public class DbtHealthExecutionMiddlewareTests
         var accessResolver = Substitute.For<ITableAccessResolver>();
         var ownershipRepo = Substitute.For<IContainerOwnership>();
 
-        var tableId = new TableIdentifier("tenant-1", "default", "orders");
+        var tableId = new TableIdentifier("shop", "default", "orders");
         var meta = new TableMetadata
         {
             Identifier = tableId,
-            Table = new Table { Id = Guid.NewGuid(), SourceName = "tenant-1", SchemaName = "default", TableName = "orders", IsActive = true },
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "shop", SchemaName = "default", TableName = "orders", IsActive = true },
             Columns = []
         };
         tableRepo.StubAllTables(new[] { meta });
@@ -343,7 +340,7 @@ public class DbtHealthExecutionMiddlewareTests
 
         // Caller holds global "DataOwner" role, is NOT an owner of orders in IContainerOwnership, and has no access.
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.NameIdentifier, "user-1"), new Claim(ClaimTypes.Role, "DataOwner") },
+            new[] { new Claim(ClaimTypes.NameIdentifier, "user-1"), new Claim(ClaimTypes.Role, "DataOwner") },
             "TestAuth"));
         ownershipRepo.IsAuthorizedApproverForTableAsync(tableId, Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(false);
@@ -351,7 +348,6 @@ public class DbtHealthExecutionMiddlewareTests
             .Returns(new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Denied(tableId, "No consent"),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 
@@ -377,11 +373,11 @@ public class DbtHealthExecutionMiddlewareTests
         var accessResolver = Substitute.For<ITableAccessResolver>();
         var ownershipRepo = Substitute.For<IContainerOwnership>();
 
-        var tableId = new TableIdentifier("tenant-1", "default", "orders");
+        var tableId = new TableIdentifier("shop", "default", "orders");
         var meta = new TableMetadata
         {
             Identifier = tableId,
-            Table = new Table { Id = Guid.NewGuid(), SourceName = "tenant-1", SchemaName = "default", TableName = "orders", IsActive = true },
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "shop", SchemaName = "default", TableName = "orders", IsActive = true },
             Columns = []
         };
         tableRepo.StubAllTables(new[] { meta });
@@ -396,7 +392,7 @@ public class DbtHealthExecutionMiddlewareTests
                 DateTimeOffset.UtcNow));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.NameIdentifier, "owner-1") },
+            new[] { new Claim(ClaimTypes.NameIdentifier, "owner-1") },
             "TestAuth"));
         ownershipRepo.IsAuthorizedApproverForTableAsync(tableId, Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(true);
@@ -422,11 +418,11 @@ public class DbtHealthExecutionMiddlewareTests
         var tableRepo = Substitute.For<ITableMetadataRepository>();
         var accessResolver = Substitute.For<ITableAccessResolver>();
 
-        var tableId = new TableIdentifier("tenant-1", "default", "secret_orders");
+        var tableId = new TableIdentifier("shop", "default", "secret_orders");
         var meta = new TableMetadata
         {
             Identifier = tableId,
-            Table = new Table { Id = Guid.NewGuid(), SourceName = "tenant-1", SchemaName = "default", TableName = "secret_orders", IsActive = true },
+            Table = new Table { Id = Guid.NewGuid(), SourceName = "shop", SchemaName = "default", TableName = "secret_orders", IsActive = true },
             Columns = []
         };
         tableRepo.StubAllTables(new[] { meta });
@@ -438,12 +434,11 @@ public class DbtHealthExecutionMiddlewareTests
                 ? new DbtHealthState(tableId, DbtModelHealthStatus.Quarantined, [], DateTimeOffset.UtcNow)
                 : new DbtHealthState(ci.Arg<TableIdentifier>(), DbtModelHealthStatus.Healthy, [], DateTimeOffset.UtcNow));
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { DefaultTenantCaller.Claim, new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "Alice") }, "TestAuth"));
         accessResolver.ResolveTableAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<string>?>(), Arg.Any<IReadOnlyDictionary<string, string[]>?>(), Arg.Any<CancellationToken>())
             .Returns(new ResolvedTableAccess(
                 meta,
                 TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(), null, true),
-                new TenantId("tenant-1"),
                 new Sid("user-1"),
                 principal));
 

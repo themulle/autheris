@@ -152,10 +152,8 @@ public class MaskTests
         var secret = "s3cr3t-key-material";
         var p = new BoundParameter("@p0", "@p0", 0, secret, SqlParameterType.String, ParameterOrigin.Mask, "m");
         var v = new PolicyValue(secret, SqlParameterType.String);
-        var t = new TenantBinding("__t", secret, SqlParameterType.String);
         Assert.DoesNotContain(secret, p.ToString());
         Assert.DoesNotContain(secret, v.ToString());
-        Assert.DoesNotContain(secret, t.ToString());
         var spec = new MaskSpec(MaskKind.Hmac, new MaskArguments(), new Dictionary<string, PolicyValue> { ["k"] = v }.ToFrozenDictionary());
         Assert.DoesNotContain(secret, spec.ToString());
         var compiled = new CompiledSql("SELECT 1", ImmutableArray.Create(p), TargetSqlDialect.SqlServer, SqlStatementClass.Select, ImmutableArray<SecurityPredicateId>.Empty, "v");
@@ -209,7 +207,6 @@ public class MaskTests
 
     private TypedPolicyContext Context(DialectCapabilities? caps = null) => new(
         PolicyFixtures.Catalog(), _rowFilters, _masks,
-        new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
         caps ?? DialectCapabilityTable.Default.Get(TargetSqlDialect.SqlServer));
 
     private static MaskSpec RedactSpec() => new(MaskKind.Redact,

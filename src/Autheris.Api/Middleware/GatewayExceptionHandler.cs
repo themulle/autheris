@@ -103,12 +103,7 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
                 ? GatewayDenialStatusMapper.SpecificCode(denied) ?? CodeForStatus(status)
                 : CodeForStatus(status);
 
-            // DEF-02: a data-integrity refusal of a consent is a deliberate deny (403, fixed title); the governed code tells operators which one.
-            if (exception is ConsentTenantIntegrityException)
-            {
-                code = ApiErrorCodes.ConsentTenantInvalid;
-            }
-            else if (exception is Autheris.Application.Governance.Grants.Records.GrantRecordUnavailableException)
+            if (exception is Autheris.Application.Governance.Grants.Records.GrantRecordUnavailableException)
             {
                 code = ApiErrorCodes.GrantRecordUnavailable;
             }
@@ -167,7 +162,6 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         new("/api/v1/audit"),
         new("/api/v1/usage"),
         new(ApiRoutes.Webhooks),
-        new("/api/v1/tenants"),
         new("/api/v1/domains"),
         new("/api/v1/products"),
         new("/api/v1/access-profiles")

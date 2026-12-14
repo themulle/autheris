@@ -11,14 +11,13 @@ using Autheris.Domain.Model;
 /// </summary>
 public interface IProcedureDefinitionRepository
 {
-    Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default);
+    Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default);
 
     Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default);
 
     Task UpsertAsync(SyncedProcedureDefinition definition, CancellationToken ct = default);
 
     Task DeactivateByProductAsync(
-        TenantId tenantId,
         string productSchema,
         string productName,
         string commitSha,
@@ -26,7 +25,7 @@ public interface IProcedureDefinitionRepository
         CancellationToken ct = default);
 
     /// <summary>Compensating rollback for a failed sync apply: removes a newly inserted procedure declaration.</summary>
-    Task DeleteAsync(TenantId tenantId, string name, CancellationToken ct = default) => Task.CompletedTask;
+    Task DeleteAsync(string name, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 /// <summary>No-op fallback used when no SQL governance store is configured.</summary>
@@ -38,7 +37,7 @@ public sealed class EmptyProcedureDefinitionRepository : IProcedureDefinitionRep
     {
     }
 
-    public Task<SyncedProcedureDefinition?> GetAsync(TenantId tenantId, string name, CancellationToken ct = default) =>
+    public Task<SyncedProcedureDefinition?> GetAsync(string name, CancellationToken ct = default) =>
         Task.FromResult<SyncedProcedureDefinition?>(null);
 
     public Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default) =>
@@ -48,7 +47,6 @@ public sealed class EmptyProcedureDefinitionRepository : IProcedureDefinitionRep
         Task.CompletedTask;
 
     public Task DeactivateByProductAsync(
-        TenantId tenantId,
         string productSchema,
         string productName,
         string commitSha,

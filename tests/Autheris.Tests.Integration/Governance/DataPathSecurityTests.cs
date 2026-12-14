@@ -69,7 +69,7 @@ public class DataPathSecurityTests : IDisposable
         _query = new Query();
         _visibility = Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(
             _repository, _repository,
-            new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } });
+            new Autheris.Domain.Options.GatewayOptions());
     }
 
     private Task<IReadOnlyList<TableMetadataDto>> GetCatalogWithCallerLevelsAsync(IHttpContextAccessor accessor)
@@ -138,7 +138,7 @@ public class DataPathSecurityTests : IDisposable
 
         claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker());
         claims.Add(Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete));
-        var identity = new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth", ClaimTypes.Name, ClaimTypes.Role);
+        var identity = new ClaimsIdentity(claims, "TestAuth", ClaimTypes.Name, ClaimTypes.Role);
         var principal = new ClaimsPrincipal(identity);
         var context = new DefaultHttpContext { User = principal };
         return new IsolatedHttpContextAccessor(context);
@@ -154,7 +154,6 @@ public class DataPathSecurityTests : IDisposable
 
         await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -218,7 +217,7 @@ public class DataPathSecurityTests : IDisposable
     public async Task Catalog_WhenDomainSpecifiedOrInScope_FiltersToDomain()
     {
         var options = Options.Create(new GatewayOptions());
-        var accessor = CreateAccessor(new Sid("S-1-5-21-ADMIN"), roles: ["ClusterAdmin"]);
+        var accessor = CreateAccessor(new Sid("S-1-5-21-ADMIN"), roles: ["GatewayAdmin"]);
         accessor.HttpContext!.Items["Autheris.DomainScope"] = "finance";
 
         var catalogFromScope = await _query.GetCatalogAsync(domain: null, first: null, offset: null, search: null,
@@ -234,7 +233,7 @@ public class DataPathSecurityTests : IDisposable
     public async Task Catalog_WhenPaginationAndSearchSpecified_PaginatesAndFilters()
     {
         var options = Options.Create(new GatewayOptions());
-        var accessor = CreateAccessor(new Sid("S-1-5-21-ADMIN"), roles: ["ClusterAdmin"]);
+        var accessor = CreateAccessor(new Sid("S-1-5-21-ADMIN"), roles: ["GatewayAdmin"]);
 
         var searchResult = await _query.GetCatalogAsync(domain: null, first: 1, offset: null, search: "finance_table_1",
             _repository, _repository, accessor, options, _visibility);
@@ -254,7 +253,6 @@ public class DataPathSecurityTests : IDisposable
         // Allow table consent
         await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -268,7 +266,6 @@ public class DataPathSecurityTests : IDisposable
         var emailCol = meta.Columns.First(c => c.ColumnName == "email");
         await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Deny,
@@ -306,7 +303,7 @@ public class DataPathSecurityTests : IDisposable
         {
             new(ClaimTypes.Name, "unidentified_user")
         };
-        var identity = new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth");
+        var identity = new ClaimsIdentity(claims, "TestAuth");
         var principal = new ClaimsPrincipal(identity);
 
         var ex = await Should.ThrowAsync<GatewaySecurityException>(async () =>
@@ -359,7 +356,6 @@ public class DataPathSecurityTests : IDisposable
         // Consent with row filter: id = 1
         await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -404,7 +400,6 @@ public class DataPathSecurityTests : IDisposable
         // Consent specifies ONLY id (Clear). All other columns (amount, name, etc.) are unlisted.
         await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -453,7 +448,6 @@ public class DataPathSecurityTests : IDisposable
         // Consent specifies ONLY id (Clear).
         await _repository.CreateConsentAsync(new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableId = meta.Table.Id,
             TableIdentifier = table,
             Effect = ConsentEffect.Allow,
@@ -498,7 +492,7 @@ public class DataPathSecurityTests : IDisposable
             rowFilterSql: "(id, name) IN ((1, 'Sample finance_table_1 Record #1'), (2, 'Sample finance_table_1 Record #2'))",
             hasUnconstrainedColumnAllow: true);
 
-        await _cacheService.SetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table, decision, TimeSpan.FromMinutes(5));
+        await _cacheService.SetCachedDecisionAsync(userSid, table, decision, TimeSpan.FromMinutes(5));
 
         var accessor = CreateAccessor(userSid);
         var (rows, returnedDecision) = await _executionService.ExecuteTableQueryAsync(accessor.HttpContext?.User, table, first: 10);
@@ -525,7 +519,7 @@ public class DataPathSecurityTests : IDisposable
             rowFilterSql: "EXISTS (SELECT 1 FROM some_secret_table WHERE some_secret_table.id = finance_table_1.id)",
             hasUnconstrainedColumnAllow: true);
 
-        await _cacheService.SetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, userSid, table, decision, TimeSpan.FromMinutes(5));
+        await _cacheService.SetCachedDecisionAsync(userSid, table, decision, TimeSpan.FromMinutes(5));
 
         var accessor = CreateAccessor(userSid);
         var (rows, returnedDecision) = await _executionService.ExecuteTableQueryAsync(accessor.HttpContext?.User, table, first: 10);

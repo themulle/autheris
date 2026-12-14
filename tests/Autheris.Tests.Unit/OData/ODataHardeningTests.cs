@@ -482,7 +482,6 @@ public sealed class ODataHardeningTests
             devEnv,
             memoryCache,
             StaticCatalogVersionProvider.Instance,
-            new Autheris.Application.Tenancy.TenantResolver(() => new TenancyOptions(), null, NullLogger<Autheris.Application.Tenancy.TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new Autheris.Application.DataSources.IngressTransportContext(),
             DenyAllODataQueryPolicyEnforcer.Instance)
@@ -529,7 +528,6 @@ public sealed class ODataHardeningTests
             new ProdWebEnv(),
             memoryCache,
             StaticCatalogVersionProvider.Instance,
-            new Autheris.Application.Tenancy.TenantResolver(() => new TenancyOptions(), null, NullLogger<Autheris.Application.Tenancy.TenantResolver>.Instance),
             PermissiveDataSourceOptionsResolver.Instance,
             new Autheris.Application.DataSources.IngressTransportContext(),
             DenyAllODataQueryPolicyEnforcer.Instance);

@@ -1,7 +1,6 @@
 namespace Autheris.Application.Identity.Providers;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -20,7 +19,7 @@ public sealed class GraphRoleProvider : IRoleProvider
     private readonly TimeSpan _circuitBreakDuration;
     private readonly int _maxGroups;
     private readonly TimeProvider _time;
-    private readonly ConcurrentDictionary<string, TenantCircuitBreaker> _breakers = new(StringComparer.Ordinal);
+    private readonly CircuitBreaker _breaker = new();
 
     public GraphRoleProvider(
         IGraphClientAdapter adapter,
@@ -38,23 +37,9 @@ public sealed class GraphRoleProvider : IRoleProvider
         _time = timeProvider ?? TimeProvider.System;
     }
 
-    public bool IsCircuitBreakerOpen
-    {
-        get
-        {
-            var now = _time.GetUtcNow();
-            return _breakers.Values.Any(b => b.IsOpen(now));
-        }
-    }
+    public bool IsCircuitBreakerOpen => _breaker.IsOpen(_time.GetUtcNow());
 
-    public int ConsecutiveFailures =>
-        _breakers.Values.Select(b => b.ConsecutiveFailures).DefaultIfEmpty(0).Max();
-
-    public bool IsCircuitBreakerOpenForTenant(TenantId tenantId) =>
-        _breakers.TryGetValue(TenantKey(tenantId), out var breaker) && breaker.IsOpen(_time.GetUtcNow());
-
-    public int GetConsecutiveFailures(TenantId tenantId) =>
-        _breakers.TryGetValue(TenantKey(tenantId), out var breaker) ? breaker.ConsecutiveFailures : 0;
+    public int ConsecutiveFailures => _breaker.ConsecutiveFailures;
 
     public async Task<ProviderRoleResult> GetRolesAsync(
         ResolvedIdentity identity,
@@ -64,10 +49,9 @@ public sealed class GraphRoleProvider : IRoleProvider
         ArgumentNullException.ThrowIfNull(identity);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var breaker = _breakers.GetOrAdd(TenantKey(identity.TenantId), static _ => new TenantCircuitBreaker());
-        if (breaker.IsOpen(_time.GetUtcNow()))
+        if (_breaker.IsOpen(_time.GetUtcNow()))
         {
-            // Circuit is open for this tenant - fail closed
+            // Circuit is open - fail closed
             return ProviderRoleResult.FailedResult;
         }
 
@@ -79,7 +63,7 @@ public sealed class GraphRoleProvider : IRoleProvider
             var groups = await _adapter.GetTransitiveMemberOfAsync(identity.UserKey, linkedCts.Token).ConfigureAwait(false);
             var appRoles = await _adapter.GetAppRoleAssignmentsAsync(identity.UserKey, linkedCts.Token).ConfigureAwait(false);
 
-            breaker.RecordSuccess();
+            _breaker.RecordSuccess();
 
             // More groups than the cap (a further page beyond it) is unknown, not a truncated list: a dropped group could carry a deny.
             if (groups.Count > _maxGroups)
@@ -88,7 +72,7 @@ public sealed class GraphRoleProvider : IRoleProvider
             }
 
             var tokenIssuer = FirstClaimValue(identity.RawClaims, "iss");
-            if (!Autheris.Domain.Tenancy.TenantClaimReader.TryReadEntraDirectoryId(identity.RawClaims, out var tokenTid)
+            if (!EntraDirectoryClaim.TryReadEntraDirectoryId(identity.RawClaims, out var tokenTid)
                 || !SidFormat.HasTenantBoundEntraIssuers(realm, tokenIssuer, tokenTid))
                 return ProviderRoleResult.FailedResult;
 
@@ -120,28 +104,25 @@ public sealed class GraphRoleProvider : IRoleProvider
         }
         catch (GraphThrottledException throttled)
         {
-            // 429 Throttle response - record failure and trip this tenant's circuit for Retry-After duration if large
+            // 429 Throttle response - record failure and trip the circuit for Retry-After duration if large
             var backoff = throttled.RetryAfter > TimeSpan.Zero ? throttled.RetryAfter : _circuitBreakDuration;
-            breaker.RecordFailure(_time.GetUtcNow(), _failureThreshold, backoff);
+            _breaker.RecordFailure(_time.GetUtcNow(), _failureThreshold, backoff);
             return ProviderRoleResult.FailedResult;
         }
         catch (Exception)
         {
-            // Fail-closed on adapter error or provider timeout for this tenant
-            breaker.RecordFailure(_time.GetUtcNow(), _failureThreshold, _circuitBreakDuration);
+            // Fail-closed on adapter error or provider timeout
+            _breaker.RecordFailure(_time.GetUtcNow(), _failureThreshold, _circuitBreakDuration);
             return ProviderRoleResult.FailedResult;
         }
     }
 
-    public void ResetCircuitBreaker() => _breakers.Clear();
-
-    private static string TenantKey(TenantId tenantId) =>
-        string.IsNullOrWhiteSpace(tenantId.Value) ? "__default__" : tenantId.Value;
+    public void ResetCircuitBreaker() => _breaker.RecordSuccess();
 
     private static string? FirstClaimValue(IReadOnlyList<System.Security.Claims.Claim> claims, string type) =>
         claims.FirstOrDefault(c => string.Equals(c.Type, type, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(c.Value))?.Value;
 
-    private sealed class TenantCircuitBreaker
+    private sealed class CircuitBreaker
     {
         private readonly object _lock = new();
         private int _consecutiveFailures;

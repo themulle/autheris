@@ -27,7 +27,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<CatalogAccessViewCacheIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant-view";
     private const string UserSid = "S-1-5-21-1044-1044-1044-1001";
     private const string GroupSid = "S-1-5-21-1044-1044-1044-3001";
 
@@ -154,7 +153,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", UserSid);
         client.DefaultRequestHeaders.Add("X-Test-Group-Sids", GroupSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         client.DefaultRequestHeaders.Add("X-Test-Scope", "Autheris.Catalog.Read");
         return client;
     }
@@ -176,7 +174,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
                 b.UseSetting("Gateway:Catalog:Discovery:RequestsPerMinute", "100000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogAccessViewCache"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 
@@ -209,7 +206,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
             {
                 TableId = meta!.Table.Id,
                 TableIdentifier = id,
-                TenantId = new TenantId(Tenant),
                 Effect = effect,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(UserSid),
@@ -226,7 +222,6 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
             DataSource = "dom_view",
             ColumnSetMode = ColumnSetMode.AllNonHidden,
             WorkflowMode = ConsentWorkflowMode.External,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -238,7 +233,7 @@ public sealed class CatalogAccessViewCacheIntegrationTests : IClassFixture<Catal
         {
             // The grantee revokes its own consent.
             var self = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.PrimarySid, UserSid), new Claim("tenant_id", Tenant)], "test"));
+                [new Claim(ClaimTypes.PrimarySid, UserSid)], "test"));
             return Repo().RevokeConsentAsync(consentId, new Sid(UserSid), "test revoke", ConsentRevocationAuthority.FromPrincipal(self));
         }
 

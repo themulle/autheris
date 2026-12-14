@@ -26,7 +26,7 @@ public static partial class McpQueryGuideBuilder
     {
         var sb = new StringBuilder(8192);
         AppendReferenceHeader(sb, "# Autheris WebSQL Reference", version);
-        sb.AppendLine("This reference describes Autheris WebSQL (governed ANSI/Trino-style SQL). Every statement runs under the caller's row filters, column masks, tenant isolation, and consent.");
+        sb.AppendLine("This reference describes Autheris WebSQL (governed ANSI/Trino-style SQL). Every statement runs under the caller's row filters, column masks, and consent.");
         sb.AppendLine();
 
         AppendWebSqlEntryAndLimits(sb);
@@ -52,7 +52,7 @@ public static partial class McpQueryGuideBuilder
     {
         var sb = new StringBuilder(8192);
         AppendReferenceHeader(sb, "# Autheris GraphQL Reference", version);
-        sb.AppendLine("This reference describes the Autheris GraphQL query dialect. Every operation runs under the caller's row filters, column masks, tenant isolation, and consent.");
+        sb.AppendLine("This reference describes the Autheris GraphQL query dialect. Every operation runs under the caller's row filters, column masks, and consent.");
         sb.AppendLine();
 
         AppendGraphQlEntryAndLimits(sb);
@@ -156,7 +156,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
         sb.AppendLine("### Paging (`page`, `next`) & Keyset Seek Continuation");
         sb.AppendLine("- Request a page with `\"page\": { \"size\": n }` (bounded by the installation/scope page-size limit). The answer includes `page` (`number`, `offset`, `size`), `truncated`, and while more eligible rows exist, `next`.");
-        sb.AppendLine($"- For the following page, resend the identical `sql`, `parameters`, and `dataSource` with `\"next\": \"<token>\"` (`page` may be omitted; if sent, `page.size` must match). Tokens are signed, bound to the statement, parameter values, caller, tenant, data source, and transport, and expire after the installation's token lifetime (`{GovernedSqlErrorCodes.PagingTokenInvalid}` on mismatch or expiry).");
+        sb.AppendLine($"- For the following page, resend the identical `sql`, `parameters`, and `dataSource` with `\"next\": \"<token>\"` (`page` may be omitted; if sent, `page.size` must match). Tokens are signed, bound to the statement, parameter values, caller, data source, and transport, and expire after the installation's token lifetime (`{GovernedSqlErrorCodes.PagingTokenInvalid}` on mismatch or expiry).");
         sb.AppendLine($"- Paging is refused together with `?wait_timeout`, Parquet output, or non-`SELECT` statements (`{GovernedSqlErrorCodes.PagingUnsupported}`).");
         sb.AppendLine("- **Keyset Continuation Beyond Offset Limit:** Up to the installation offset ceiling, pages advance by offset unless continuing a keyset page. Beyond the offset limit, keyset seek continuation applies automatically when the statement meets all keyset rules:");
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
@@ -291,7 +291,6 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine("- `" + GovernedSqlErrorCodes.CheckOptionViolation + "` (403): DML write violated row-policy check option.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.DmlWriteConnectionMissing + "` (403): Data source has no dedicated DML write connection.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.DmlNotSupportedForSource + "` (403): Data source has no transaction (Databricks); DML is not supported on it.");
-        sb.AppendLine("- `" + GovernedSqlErrorCodes.TenantIdCollision + "` (403): Tenant isolation check failed.");
         sb.AppendLine("- `TRANSPORT_NOT_ALLOWED` (403): Data source does not permit the WebSQL or MCP transport.");
         sb.AppendLine("- `READ_ONLY_TOKEN` (403): Read-only token attempted a DML statement.");
         sb.AppendLine("- `" + GovernedSqlErrorCodes.MethodNotAllowed + "` (405): Non-read statement sent over a read-only GET surface.");
@@ -536,7 +535,7 @@ public static partial class McpQueryGuideBuilder
     {
         sb.AppendLine("## 10. Subscriptions");
         sb.AppendLine();
-        sb.AppendLine("- When GraphQL Subscriptions are enabled on the installation, WebSocket subscriptions stream governed change-data-capture events (`Subscription` root type). Open connections validate caller identity, tenant binding, per-subject and per-tenant concurrency limits, and periodic token revocation checks.");
+        sb.AppendLine("- When GraphQL Subscriptions are enabled on the installation, WebSocket subscriptions stream governed change-data-capture events (`Subscription` root type). Open connections validate caller identity, per-subject concurrency limits, and periodic token revocation checks.");
         sb.AppendLine();
     }
 
@@ -549,7 +548,7 @@ public static partial class McpQueryGuideBuilder
         sb.AppendLine();
         sb.AppendLine("### Error Codes");
         sb.AppendLine("- **Request, Parse & Validation:** `INVALID_JSON`, `MISSING_REQUIRED_FIELD`, `GRAPHQL_PARSE_FAILED`, `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_VARIABLE_INVALID`, `QUERY_TOO_COMPLEX`, `QUERY_TOO_DEEP`, `INTERNAL_SERVER_ERROR`.");
-        sb.AppendLine("- **Authentication, Scope & Transport:** `UNAUTHENTICATED`, `UNAUTHORIZED`, `INVALID_TENANT`, `FORBIDDEN`, `ACCESS_DENIED`, `ROOT_FIELD_NOT_ALLOWED`, `TRANSPORT_NOT_ALLOWED`, `READ_ONLY_TOKEN`.");
+        sb.AppendLine("- **Authentication, Scope & Transport:** `UNAUTHENTICATED`, `UNAUTHORIZED`, `FORBIDDEN`, `ACCESS_DENIED`, `ROOT_FIELD_NOT_ALLOWED`, `TRANSPORT_NOT_ALLOWED`, `READ_ONLY_TOKEN`.");
         sb.AppendLine("- **Query, Paging & Governance:** `INVALID_QUERY`, `INVALID_QUERY_OPTION`, `KEYSET_PAGINATION_UNAVAILABLE`, `REQUIRED_FILTER_COLUMN_MISSING`, `FILTER_ON_MASKED_COLUMN`, `COLUMN_NOT_RELEASED`, `MASKED`, `RELATION_KEY_MASKED`, `CROSS_SOURCE_KEY_MASKED`, `CROSS_SOURCE_RELATION_NOT_ENABLED`, `ROW_POLICY_EXPRESSION_NOT_ALLOWED`, `RESPONSE_TOO_LARGE`, `NOT_IMPLEMENTED`.");
         sb.AppendLine($"- **Aggregations & Metrics:** `{AggregationErrorCodes.AliasInvalid}`, `{AggregationErrorCodes.ArgumentInvalid}`, `{AggregationErrorCodes.InvalidFunctionForType}`, `{AggregationErrorCodes.LimitExceeded}`, `{AggregationErrorCodes.OrderInvalid}`, `{AggregationErrorCodes.ResultTypeMismatch}`, `AGGREGATION_COLUMN_UNAVAILABLE`, `AGGREGATION_ROW_CAP_EXCEEDED`, `AGGREGATION_DISABLED`, `AGGREGATION_ON_MASKED_COLUMN`, `AGG_NEGATED_FILTER_REJECTED`, `{AggregationErrorCodes.PrivacyRestricted}`, `{AggregationErrorCodes.TimeBucketUnsupported}`, `{AggregationErrorCodes.TimeBucketLimitExceeded}`, `{AggregationErrorCodes.NotSupported}`, `{AggregationErrorCodes.UnknownMetric}`, `{AggregationErrorCodes.MetricFilterInvalid}`.");
         sb.AppendLine("- **Rate Limits, Timeouts & Availability:** `RATE_LIMIT_EXCEEDED`, `RATE_LIMIT`, `TOO_MANY_REQUESTS`, `SCOPE_CONCURRENCY_EXCEEDED`, `TIMEOUT`, `UNAVAILABLE` (observe `Retry-After` / `retryAfterSeconds`).");

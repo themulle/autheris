@@ -34,7 +34,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
 
     public ValueTask<DbtHealthState> GetTableHealthAsync(TableIdentifier table, CancellationToken ct = default)
     {
-        // EXT-08: Exact match only; eliminate cross-tenant and prefix collisions
+        // EXT-08: Exact match only; eliminate prefix collisions
         if (_states.TryGetValue(table, out var exactState))
         {
             return ValueTask.FromResult(exactState);
@@ -73,7 +73,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
         return Task.FromResult(snapshot);
     }
 
-    public async Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, TenantId tenant, CancellationToken ct = default)
+    public async Task<DbtRunResultsReport> RecordRunResultsAsync(Stream runResultsStream, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(runResultsStream);
 
@@ -114,7 +114,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
         var tableStatuses = new Dictionary<TableIdentifier, DbtModelHealthStatus>();
         var unattributedFailures = new List<string>();
 
-        var knownModels = _testTargetMap?.GetKnownModels(tenant) ?? new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
+        var knownModels = _testTargetMap?.GetKnownModels() ?? new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
 
         if (root.TryGetProperty("results", out var resultsElem) && resultsElem.ValueKind == JsonValueKind.Array)
         {
@@ -143,11 +143,19 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                     uniqueId.StartsWith("seed.", StringComparison.OrdinalIgnoreCase))
                 {
                     var modelName = ExtractModelNameFromUniqueId(uniqueId);
-                    if ((_testTargetMap == null || !_testTargetMap.TryResolveModel(tenant, uniqueId, out var tableId)) &&
-                        (_testTargetMap == null || !_testTargetMap.TryResolveModel(tenant, modelName, out tableId)) &&
+                    if ((_testTargetMap == null || !_testTargetMap.TryResolveModel(uniqueId, out var tableId)) &&
+                        (_testTargetMap == null || !_testTargetMap.TryResolveModel(modelName, out tableId)) &&
                         !knownModels.TryGetValue(modelName, out tableId))
                     {
-                        tableId = new TableIdentifier(tenant.Value, "default", modelName);
+                        // A model the last manifest sync did not map has no catalog identity; its failure is reported as unattributed.
+                        if (string.Equals(status, "error", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(status, "fail", StringComparison.OrdinalIgnoreCase))
+                        {
+                            unattributedFailures.Add(uniqueId);
+                            _logger?.LogWarning("Unattributed model failure for {UniqueId}: no matching catalog table found.", uniqueId);
+                        }
+
+                        continue;
                     }
 
                     if (string.Equals(status, "error", StringComparison.OrdinalIgnoreCase) ||
@@ -190,13 +198,13 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                         var testPart = parts.Length >= 3 ? parts[2] : uniqueId;
 
                         IReadOnlyList<TableIdentifier> targetTables;
-                        if (_testTargetMap != null && _testTargetMap.TryResolveTest(tenant, uniqueId, out var resolved) && resolved.Count > 0)
+                        if (_testTargetMap != null && _testTargetMap.TryResolveTest(uniqueId, out var resolved) && resolved.Count > 0)
                         {
                             targetTables = resolved;
                         }
                         else
                         {
-                            // Unresolvable test: candidate matching against tenant known model names
+                            // Unresolvable test: candidate matching against the known model names
                             var candidates = FindCandidateModels(uniqueId, knownModels);
                             if (candidates.Count > 0)
                             {
@@ -205,7 +213,7 @@ public sealed class DbtHealthCircuitBreaker : IDbtHealthCircuitBreaker
                             else
                             {
                                 unattributedFailures.Add(uniqueId);
-                                _logger?.LogWarning("Unattributed test failure for {UniqueId}: no matching model found for tenant {Tenant}.", uniqueId, tenant);
+                                _logger?.LogWarning("Unattributed test failure for {UniqueId}: no matching model found.", uniqueId);
                                 targetTables = Array.Empty<TableIdentifier>();
                             }
                         }

@@ -28,10 +28,10 @@ public sealed class ProcedureDiscoveryTests
 {
     private sealed class FakeProcedureCatalog(IReadOnlyList<RegisteredProcedure> entries) : IProcedureCatalog
     {
-        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct)
             => Task.FromResult(entries);
 
-        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct)
             => Task.FromResult(entries.FirstOrDefault(e => string.Equals(e.Definition.Name, name, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -84,10 +84,9 @@ public sealed class ProcedureDiscoveryTests
     public async Task DiscoveryService_SurfacesActiveReadProcedures_AndOmitsNonEligibleOnes()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: "tenant-a");
-        var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_orders", ownerTenantId: "tenant-a", hidden: true);
-        var foreign = DiscoveryTestBuilder.MakeTable("sales", "foreign_orders", ownerTenantId: "tenant-b");
-        tables.Tables.AddRange([orders, hidden, foreign]);
+        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders");
+        var hidden = DiscoveryTestBuilder.MakeTable("sales", "hidden_orders", hidden: true);
+        tables.Tables.AddRange([orders, hidden]);
 
         var catalog = new FakeProcedureCatalog([
             MakeProc("get_orders", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.orders", "dbo.orders"),
@@ -95,8 +94,7 @@ public sealed class ProcedureDiscoveryTests
             MakeProc("disabled_proc", "sales", ProcedureMode.Read, ProcedureState.Disabled, "dbo.orders", "dbo.orders"),
             MakeProc("write_proc", "sales", ProcedureMode.Write, ProcedureState.Active, "dbo.orders", "dbo.orders"),
             MakeProc("empty_governed", "sales", ProcedureMode.Read, ProcedureState.Active, null),
-            MakeProc("uses_hidden", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.hidden_orders", "dbo.hidden_orders"),
-            MakeProc("uses_foreign", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.foreign_orders", "dbo.foreign_orders")
+            MakeProc("uses_hidden", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.hidden_orders", "dbo.hidden_orders")
         ]);
 
         var pdp = new FakeAccessDecisionPoint(req =>
@@ -112,12 +110,12 @@ public sealed class ProcedureDiscoveryTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             procedureCatalog: catalog,
             logger: NullLogger<DiscoveryService>.Instance);
 
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER", "tenant-a"));
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-USER"));
 
         var page = await service.ListAsync(new DiscoveryQuery(Surface: DiscoverySurface.Rest), caller);
         var procedures = page.Items.Where(static i => i.Kind == DiscoveryObjectKind.Procedure).ToList();
@@ -148,7 +146,7 @@ public sealed class ProcedureDiscoveryTests
     public async Task DiscoveryService_ProcedureAccessStates_ReflectExecutePdpAndPendingOrExpired()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: "tenant-a");
+        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders");
         tables.Tables.Add(orders);
 
         var catalog = new FakeProcedureCatalog([
@@ -177,20 +175,20 @@ public sealed class ProcedureDiscoveryTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             procedureCatalog: catalog);
 
-        var requestedCaller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-REQ", "tenant-a"));
+        var requestedCaller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-REQ"));
         var requested = await service.GetAsync(new TableIdentifier("sales", "procedure", "get_orders"), requestedCaller);
         requested!.Access.ShouldBe(DiscoveryAccessState.Requested);
 
-        var expiredCaller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-EXP", "tenant-a"));
+        var expiredCaller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-EXP"));
         var expired = await service.GetAsync(new TableIdentifier("sales", "procedure", "get_orders"), expiredCaller);
         expired!.Access.ShouldBe(DiscoveryAccessState.Expired);
 
         consents.RecentlyExpired = new HashSet<TableIdentifier>();
-        var noneCaller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-NONE", "tenant-a"));
+        var noneCaller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-NONE"));
         var none = await service.GetAsync(new TableIdentifier("sales", "procedure", "get_orders"), noneCaller);
         none!.Access.ShouldBe(DiscoveryAccessState.None);
         none.RowScope.ShouldBeNull();
@@ -200,7 +198,7 @@ public sealed class ProcedureDiscoveryTests
     public async Task McpDatasetCatalog_WithDiscoveryServiceAndProcedureCatalog_DoesNotDuplicateProcedures()
     {
         var tables = new FakeDiscoveryTableRepository();
-        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders", ownerTenantId: "tenant-a");
+        var orders = DiscoveryTestBuilder.MakeTable("sales", "orders");
         tables.Tables.Add(orders);
 
         var proc = MakeProc("get_orders", "sales", ProcedureMode.Read, ProcedureState.Active, "dbo.orders", "dbo.orders");
@@ -214,7 +212,7 @@ public sealed class ProcedureDiscoveryTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             procedureCatalog: procCatalog);
 
@@ -225,7 +223,7 @@ public sealed class ProcedureDiscoveryTests
             procedureCatalog: procCatalog,
             discoveryService: discovery);
 
-        var caller = DiscoveryTestBuilder.User("S-USER", "tenant-a");
+        var caller = DiscoveryTestBuilder.User("S-USER");
         var list = await mcp.ListDatasetsAsync(caller);
 
         list.Datasets.Count(d => string.Equals(d.Kind, "procedure", StringComparison.OrdinalIgnoreCase)).ShouldBe(1);

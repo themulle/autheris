@@ -32,7 +32,7 @@ public sealed class Issue117AccessExplanationDisclosureTests
 
     private static ClaimsPrincipal User(params Claim[] extra) =>
         new(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), .. extra],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), .. extra],
             "test"));
 
     private static TableMetadata Meta() => new()
@@ -53,9 +53,9 @@ public sealed class Issue117AccessExplanationDisclosureTests
         tableRepo.GetTableMetadataAsync(Unknown, Arg.Any<CancellationToken>()).Returns((TableMetadata?)null);
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -68,7 +68,7 @@ public sealed class Issue117AccessExplanationDisclosureTests
         ownership.IsAuthorizedApproverForTableAsync(Arg.Any<TableIdentifier>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(owner);
 
-        return new Fixture(new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership, Microsoft.Extensions.Options.Options.Create(new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }), traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), ownership, resolution);
+        return new Fixture(new EffectiveAccessExplanationService(tableRepo, consentRepo, resolution, ownership, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder()), ownership, resolution);
     }
 
     private static TableAccessDecision DeniedDecision() => TableAccessDecision.Denied(Denied, "No active allow consent.");
@@ -110,17 +110,16 @@ public sealed class Issue117AccessExplanationDisclosureTests
         var tableRepo = Substitute.For<ITableMetadataRepository>();
         tableRepo.GetTableMetadataAsync(Denied, Arg.Any<CancellationToken>()).Returns(Meta());
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var visibilityConsent = new Consent
         {
             TableIdentifier = Denied,
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Effect = ConsentEffect.Allow,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
         };
-        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([visibilityConsent]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(
@@ -128,11 +127,8 @@ public sealed class Issue117AccessExplanationDisclosureTests
                 Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>())
             .Returns(DeniedDecision());
 
-        // The principal has no tenant claim: it belongs to the default tenant (the legacy tenant of the Mode=Single bridge).
         var service = new EffectiveAccessExplanationService(
-            tableRepo, consentRepo, resolution, gatewayOptions: Microsoft.Extensions.Options.Options.Create(
-                new Autheris.Domain.Options.GatewayOptions { Tenancy = new Autheris.Domain.Options.TenancyOptions { DefaultTenantId = "default-tenant" } }),
-                traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
+            tableRepo, consentRepo, resolution, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
         var result = await service.ExplainMyAccessAsync(User(), Denied);
 
         result.Decision.ShouldBe("DENIED");
@@ -177,7 +173,7 @@ public sealed class Issue117AccessExplanationDisclosureTests
 
     private static ClaimsPrincipal ReadOnlyUser(params Claim[] extra)
     {
-        var identity = new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), .. extra], "test");
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), .. extra], "test");
         TokenAccessScope.MarkReadOnly(identity);
         return new ClaimsPrincipal(identity);
     }

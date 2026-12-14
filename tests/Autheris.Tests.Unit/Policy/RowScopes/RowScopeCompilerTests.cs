@@ -34,7 +34,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RowScopeCompilerTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-USER-1");
     private static readonly Sid GroupSid = new("S-1-5-21-GROUP-1");
     private static readonly TableIdentifier OrdersId = new("prod", "sales", "orders");
@@ -75,7 +74,6 @@ public sealed class RowScopeCompilerTests
 
     private static VirtualFilter LiveParamPolicy(string name, string paramName, int maxValues = 10, string keyCol = "client.client_id") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = "prod",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -91,7 +89,6 @@ public sealed class RowScopeCompilerTests
 
     private static VirtualFilter LiveStatusPolicy(string name, string keyCol = "org.org_id", string col = "org.status", string val = "ACTIVE") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = "prod",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -106,7 +103,6 @@ public sealed class RowScopeCompilerTests
 
     private static VirtualFilter CompositeKeySetPolicy(string name, string source = "ref_src") => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = source,
         EvaluationMode = RowPolicyEvaluationMode.KeySet,
@@ -145,7 +141,7 @@ public sealed class RowScopeCompilerTests
         var grant2 = new RowScopeGrant("g2", ConsentGrantSource.ConsentRequest, [new GrantRowScopeEntry("region_policy", Params("regions", "US", "UK"))]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [grant1, grant2]));
+UserSid, new HashSet<Sid>(), OrdersTable(), [grant1, grant2]));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -170,7 +166,7 @@ public sealed class RowScopeCompilerTests
         ]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [grant]));
+UserSid, new HashSet<Sid>(), OrdersTable(), [grant]));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -192,7 +188,7 @@ public sealed class RowScopeCompilerTests
         var denyGrant = new RowScopeGrant("g-deny", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("region_policy", Params("regions", "EU"), Uncovered: UncoveredPolicy.Deny)]);
         var deniedOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), tableWithoutRegion, [denyGrant]));
+UserSid, new HashSet<Sid>(), tableWithoutRegion, [denyGrant]));
         deniedOutcome.IsDenied.ShouldBeTrue();
         deniedOutcome.DenyCode.ShouldBe(RowScopeCompiler.NoContributingGrantCode);
         deniedOutcome.Predicate.ShouldBeNull();
@@ -202,7 +198,7 @@ public sealed class RowScopeCompilerTests
         var denyGrant2 = new RowScopeGrant("g-deny-2", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("region_policy", Params("regions", "US"), Uncovered: UncoveredPolicy.Deny)]);
         var multiDeniedOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), tableWithoutRegion, [denyGrant, denyGrant2]));
+UserSid, new HashSet<Sid>(), tableWithoutRegion, [denyGrant, denyGrant2]));
         multiDeniedOutcome.IsDenied.ShouldBeTrue();
         multiDeniedOutcome.DenyCode.ShouldBe(RowScopeCompiler.NoContributingGrantCode);
         multiDeniedOutcome.Predicate.ShouldBeNull();
@@ -212,7 +208,7 @@ public sealed class RowScopeCompilerTests
         var coveredGrant = new RowScopeGrant("g-ok", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("org_policy", new Dictionary<string, JsonElement>())]);
         var partialOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), tableWithoutRegion, [denyGrant, coveredGrant]));
+UserSid, new HashSet<Sid>(), tableWithoutRegion, [denyGrant, coveredGrant]));
         partialOutcome.IsDenied.ShouldBeFalse();
         partialOutcome.Predicate.ShouldNotBeNull();
         TrinoSqlEngine.Ast.Security.AstReflection.Collect<ExistsExpression>(partialOutcome.Predicate!.Expression).Count.ShouldBe(1);
@@ -221,7 +217,7 @@ public sealed class RowScopeCompilerTests
         var skipGrant = new RowScopeGrant("g-skip", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("region_policy", Params("regions", "EU"), Uncovered: UncoveredPolicy.Skip)]);
         var skippedOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), tableWithoutRegion, [skipGrant]));
+UserSid, new HashSet<Sid>(), tableWithoutRegion, [skipGrant]));
         skippedOutcome.IsDenied.ShouldBeFalse();
         skippedOutcome.Predicate.ShouldBeNull();
         skippedOutcome.IsUnfilteredGrantUnion.ShouldBeTrue();
@@ -239,7 +235,7 @@ public sealed class RowScopeCompilerTests
         var unfiltered = new RowScopeGrant("g2", ConsentGrantSource.ConsentRequest, []);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [filtered, unfiltered]));
+UserSid, new HashSet<Sid>(), OrdersTable(), [filtered, unfiltered]));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.IsUnfilteredGrantUnion.ShouldBeTrue();
@@ -254,7 +250,6 @@ public sealed class RowScopeCompilerTests
         var hardPolicy = LiveStatusPolicy("hard_org_policy");
         var hardProfile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "hard-group",
             GranteeType = GranteeType.Group,
             GranteeSid = GroupSid,
@@ -269,7 +264,7 @@ public sealed class RowScopeCompilerTests
         var consentGrant = new RowScopeGrant("g1", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("region_policy", Params("regions", "EU"))]);
         var constrained = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid> { GroupSid }, OrdersTable(), [consentGrant]));
+UserSid, new HashSet<Sid> { GroupSid }, OrdersTable(), [consentGrant]));
         constrained.IsDenied.ShouldBeFalse();
         constrained.Predicate.ShouldNotBeNull();
         constrained.Predicate!.Expression.ShouldBeOfType<BinaryExpression>().Operator.ShouldBe(BinaryOperator.And);
@@ -278,7 +273,7 @@ public sealed class RowScopeCompilerTests
         // Owner unfiltered grant + hard policy -> hard policy STILL applies.
         var ownerUnfiltered = new RowScopeGrant("owner-1", ConsentGrantSource.Declarative, []);
         var ownerOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid> { GroupSid }, OrdersTable(), [ownerUnfiltered]));
+UserSid, new HashSet<Sid> { GroupSid }, OrdersTable(), [ownerUnfiltered]));
         ownerOutcome.IsDenied.ShouldBeFalse();
         ownerOutcome.IsUnfilteredGrantUnion.ShouldBeTrue();
         ownerOutcome.Predicate.ShouldNotBeNull();
@@ -292,7 +287,6 @@ public sealed class RowScopeCompilerTests
         var hardPolicy = LiveStatusPolicy("hard_region_policy", keyCol: "org.region");
         var denyProfile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "hard-uncovered",
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -304,7 +298,7 @@ public sealed class RowScopeCompilerTests
         var ownerGrant = new RowScopeGrant("owner-1", ConsentGrantSource.Declarative, []);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(includeRegion: false), [ownerGrant]));
+UserSid, new HashSet<Sid>(), OrdersTable(includeRegion: false), [ownerGrant]));
         outcome.IsDenied.ShouldBeTrue();
         outcome.DenyCode.ShouldBe(RowScopeCompiler.HardPolicyUncoveredCode);
         outcome.DenyStep.ShouldBe(DecisionStep.ExplicitDeny);
@@ -312,7 +306,6 @@ public sealed class RowScopeCompilerTests
         // An unsupported grantee type on a hard row policy is never skipped: the compile throws, so the decision denies.
         var unsupportedProfile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "unsupported-hard",
             GranteeType = (GranteeType)3,
             Scope = "prod.sales.*",
@@ -321,7 +314,7 @@ public sealed class RowScopeCompilerTests
         };
         var unsupportedCompiler = CreateCompiler(new VirtualFilterSnapshot(1, [hardPolicy], [unsupportedProfile]));
         await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await unsupportedCompiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(includeRegion: true), [ownerGrant])));
+UserSid, new HashSet<Sid>(), OrdersTable(includeRegion: true), [ownerGrant])));
     }
 
     [Theory]
@@ -344,7 +337,7 @@ public sealed class RowScopeCompilerTests
             [new GrantRowScopeEntry("ks_composite", new Dictionary<string, JsonElement>())]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [grant], TargetDialect: dialect));
+UserSid, new HashSet<Sid>(), OrdersTable(), [grant], TargetDialect: dialect));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -357,7 +350,7 @@ public sealed class RowScopeCompilerTests
         var liveGrant = new RowScopeGrant("g2", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("live_composite", new Dictionary<string, JsonElement>())]);
         var liveOutcome = await liveCompiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [liveGrant], TargetDialect: dialect));
+UserSid, new HashSet<Sid>(), OrdersTable(), [liveGrant], TargetDialect: dialect));
         liveOutcome.IsDenied.ShouldBeFalse();
         liveOutcome.Predicate.ShouldNotBeNull();
         var liveSql = RenderSql(liveOutcome.Predicate!, dialect);
@@ -382,7 +375,7 @@ public sealed class RowScopeCompilerTests
         var grant = new RowScopeGrant("g1", ConsentGrantSource.ConsentRequest,
             [new GrantRowScopeEntry("ks_nulls", new Dictionary<string, JsonElement>())]);
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [grant], TargetDialect: TargetSqlDialect.PostgreSql));
+UserSid, new HashSet<Sid>(), OrdersTable(), [grant], TargetDialect: TargetSqlDialect.PostgreSql));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -396,7 +389,6 @@ public sealed class RowScopeCompilerTests
         var hardPolicy = LiveStatusPolicy("hard_org_policy");
         var hardProfile = new VirtualFilterAccessProfile
         {
-            TenantId = Tenant,
             Name = "hard-user",
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -410,7 +402,6 @@ public sealed class RowScopeCompilerTests
         var writeConsent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             TableIdentifier = OrdersId,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -448,12 +439,9 @@ public sealed class RowScopeCompilerTests
             IsAuthenticated = true,
             AuthenticationScheme = "Test",
             UserSid = UserSid,
-            ResolvedTenant = Tenant,
-            TenantClaimInvalid = false,
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             Claims = principal.Claims,
             ClientIp = IPAddress.Loopback,
             Principal = principal
@@ -461,7 +449,7 @@ public sealed class RowScopeCompilerTests
 
         var writtenColumns = new HashSet<string>(["amount"], StringComparer.OrdinalIgnoreCase);
         var tableWithOrg = OrdersTable();
-        var writeQueryWithOrg = new Autheris.Application.Policy.Pdp.WriteGrantQuery(principal, Tenant, tableWithOrg, writtenColumns);
+        var writeQueryWithOrg = new Autheris.Application.Policy.Pdp.WriteGrantQuery(principal, tableWithOrg, writtenColumns);
         var decision = await pdp.DecideAsync(
             new AccessRequest(
                 subject,
@@ -501,7 +489,7 @@ public sealed class RowScopeCompilerTests
                 tableWithoutOrg,
                 AccessOperation.Update,
                 AccessTransport.WebSql,
-                Write: new Autheris.Application.Policy.Pdp.WriteGrantQuery(principal, Tenant, tableWithoutOrg, writtenColumns)));
+                Write: new Autheris.Application.Policy.Pdp.WriteGrantQuery(principal, tableWithoutOrg, writtenColumns)));
         deniedUncovered.IsAllowed.ShouldBeFalse();
         deniedUncovered.Reasons.ShouldContain(r => r.Code == RowScopeCompiler.HardPolicyUncoveredCode && r.Step == DecisionStep.ExplicitDeny);
     }
@@ -516,7 +504,7 @@ public sealed class RowScopeCompilerTests
         var g1 = new RowScopeGrant("g1", ConsentGrantSource.ConsentRequest, [new GrantRowScopeEntry("region_policy", Params("regions", "EU", "UK"))]);
         var g2 = new RowScopeGrant("g2", ConsentGrantSource.ConsentRequest, [new GrantRowScopeEntry("region_policy", Params("regions", "US"))]);
         var splitOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [g1, g2]));
+UserSid, new HashSet<Sid>(), OrdersTable(), [g1, g2]));
 
         splitOutcome.IsDenied.ShouldBeFalse();
         splitOutcome.Predicate.ShouldNotBeNull();
@@ -527,7 +515,7 @@ public sealed class RowScopeCompilerTests
         // Single grant exceeding MaxValues=2 -> denied fail-closed.
         var overCapGrant = new RowScopeGrant("g-over", ConsentGrantSource.ConsentRequest, [new GrantRowScopeEntry("region_policy", Params("regions", "EU", "UK", "US"))]);
         var deniedOutcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), OrdersTable(), [overCapGrant]));
+UserSid, new HashSet<Sid>(), OrdersTable(), [overCapGrant]));
         deniedOutcome.IsDenied.ShouldBeTrue();
         deniedOutcome.DenyCode.ShouldBe(VirtualFilterErrorCodes.RowPolicyParameterInvalid);
     }
@@ -543,7 +531,6 @@ public sealed class RowScopeCompilerTests
         public ValueTask<VirtualFilterKeySet> GetAsync(
             VirtualFilter filter,
             IReadOnlyList<VirtualFilterKeyType> keyTypes,
-            TenantId tenant,
             CancellationToken ct = default) =>
             ValueTask.FromResult(keySet);
     }

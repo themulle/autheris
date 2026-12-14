@@ -34,7 +34,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -70,7 +69,6 @@ public class AccessPlanningService : IAccessPlanningService
     private readonly IProtectionSnapshotProvider? _protectionProvider;
 
     private async Task<IReadOnlyList<DateTimeOffset?>> EnsureGrantsAllowedAsync(
-        TenantId tenantId,
         ClaimsPrincipal? caller,
         Sid actorSid,
         AdminPlanAccessRequest request,
@@ -89,7 +87,7 @@ public class AccessPlanningService : IAccessPlanningService
         if (request.Grants.Count > 0 && meta is not null)
         {
             var possiblySecret = _protectionProvider is not null
-                ? SecretFourEyesRule.MaxEffectiveClass(await _protectionProvider.GetAsync(tenantId, meta.Identifier, ct).ConfigureAwait(false)) == ProtectionClass.Secret
+                ? SecretFourEyesRule.MaxEffectiveClass(await _protectionProvider.GetAsync(meta.Identifier, ct).ConfigureAwait(false)) == ProtectionClass.Secret
                 : isApply && GrantClassifier.Classify([meta]) == GrantSensitivity.Sensitive;
             if (possiblySecret)
             {
@@ -109,7 +107,7 @@ public class AccessPlanningService : IAccessPlanningService
             if (hasParsedGrantee && granteeType == GranteeType.Group)
             {
                 var sod = await _separationOfDuties.CheckGroupMembershipAsync(
-                    tenantId, caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
+                    caller, actorSid, null, null, granteeId, ct).ConfigureAwait(false);
                 if (!sod.Allowed)
                 {
                     throw new SecurityException($"Self-grant is not allowed: {sod.Reason}");
@@ -136,9 +134,6 @@ public class AccessPlanningService : IAccessPlanningService
 
         return maxValidTo;
     }
-
-    private static string? NormalizeTenant(string? tenantId)
-        => string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
 
     private static readonly HashSet<string> PiiKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -207,24 +202,14 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminPlanAccessResult> PlanAccessAsync(
         AdminPlanAccessRequest request,
         string adminSid,
-        string? tenantId = null,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
-
-        var normalizedTenant = NormalizeTenant(tenantId);
-        var claimTenant = caller is not null && normalizedTenant is null
-            ? TenantClaimReader.Read(caller)
-            : default;
-        var planTenant = normalizedTenant is not null
-            ? new TenantId(normalizedTenant)
-            : claimTenant.Kind == ClaimTenantKind.Valid ? claimTenant.Tenant : default;
-
         var tableId = ParseTableIdentifier(request.DatasetId);
         var meta = await _tableRepo.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
-        if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(meta, planTenant, allowDiscoveryHidden: true))
+        if (!Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(meta, allowDiscoveryHidden: true))
         {
             meta = null;
         }
@@ -268,7 +253,7 @@ public class AccessPlanningService : IAccessPlanningService
 
         // every individual (user) principal needs a mandatory, class-bounded validUntil already at planning time.
         await EnsureGrantsAllowedAsync(
-            planTenant, caller, actorSid, request, meta, diffs, now,
+            caller, actorSid, request, meta, diffs, now,
             ActorIdentifiers.Collect(caller, actorSid, null), isApply: false, ct).ConfigureAwait(false);
 
         var planId = $"plan_{Guid.NewGuid():N}";
@@ -278,7 +263,7 @@ public class AccessPlanningService : IAccessPlanningService
 
         // ARC-C-05: plans live in the shared store with a TTL; an unavailable store fails the operation.
         var saved = await _store.TrySavePlanAsync(
-            new StoredAccessPlan(result, request, adminSid, TenantId: NormalizeTenant(tenantId)),
+            new StoredAccessPlan(result, request, adminSid),
             planTtl,
             _planOptions.MaxPendingPlansPerAdmin,
             ct).ConfigureAwait(false);
@@ -296,8 +281,7 @@ public class AccessPlanningService : IAccessPlanningService
                 DatasetId: request.DatasetId,
                 RequesterSid: adminSid,
                 GrantCount: request.Grants.Count,
-                Timestamp: DateTimeOffset.UtcNow,
-                TenantId: NormalizeTenant(tenantId)), ct).ConfigureAwait(false);
+                Timestamp: DateTimeOffset.UtcNow), ct).ConfigureAwait(false);
         }
 
         return result;
@@ -355,16 +339,9 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminApplyAccessResult> ApplyAccessAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        TenantId tenantId,
         ClaimsPrincipal? caller = null,
         CancellationToken ct = default)
     {
-        // GOV-04: the tuples are scoped to the caller tenant only; a missing tenant is never replaced by a domain or default.
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            throw new SecurityException("A tenant is required to apply an access plan.");
-        }
-
         var consentRepository = _consentRepository
             ?? throw new SecurityException("Access plans are applied as grant records; no grant store is available.");
 
@@ -373,7 +350,7 @@ public class AccessPlanningService : IAccessPlanningService
         IReadOnlyList<Consent> consents = [];
         DateTimeOffset now = default;
 
-        var stored = await ConsumeConfirmedPlanAsync(request, adminSid, tenantId.Value, AccessPlanKind.Access, async (plan, innerCt) =>
+        var stored = await ConsumeConfirmedPlanAsync(request, adminSid, AccessPlanKind.Access, async (plan, innerCt) =>
         {
             foreach (var grant in plan.Request.Grants)
             {
@@ -387,20 +364,21 @@ public class AccessPlanningService : IAccessPlanningService
 
             // Re-evaluated at apply time before consuming the confirmation token so stale or invalid plans do not burn it.
             var applyMeta = await _tableRepo.GetTableMetadataAsync(tableId, innerCt).ConfigureAwait(false);
-            if (!Autheris.Application.Catalog.CatalogTenantOwnership.IsEligibleTargetInTenant(applyMeta, tenantId, allowDiscoveryHidden: true))
+            if (!Autheris.Application.Catalog.CatalogTargetEligibility.IsEligibleTarget(applyMeta, allowDiscoveryHidden: true))
             {
                 applyMeta = null;
             }
+
             now = _time.GetUtcNow();
             var maxValidTo = await EnsureGrantsAllowedAsync(
-                tenantId, caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
+                caller, actorSid, plan.Request, applyMeta, plan.Result.Diffs, now,
                 ActorIdentifiers.Collect(caller, actorSid, null), isApply: true, innerCt).ConfigureAwait(false);
             if (applyMeta is null)
             {
                 throw new SecurityException($"Table '{plan.Request.DatasetId}' does not exist; a grant record needs a registered table.");
             }
 
-            consents = AccessGrantRecords.Build(plan.Request.Grants, applyMeta, tableId, tenantId, adminSid, now, maxValidTo);
+            consents = AccessGrantRecords.Build(plan.Request.Grants, applyMeta, tableId, adminSid, now, maxValidTo);
             foreach (var consent in consents)
             {
                 consent.Validate();
@@ -410,7 +388,6 @@ public class AccessPlanningService : IAccessPlanningService
         var auditEntry = new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = tenantId,
             OccurredAt = now,
             EventType = AuditEventTypes.AdminApplyAccess,
             ActorSid = actorSid,
@@ -450,8 +427,7 @@ public class AccessPlanningService : IAccessPlanningService
                 DatasetId: stored.Request.DatasetId,
                 ApproverSid: adminSid,
                 AppliedGrantCount: consents.Count,
-                Timestamp: _time.GetUtcNow(),
-                TenantId: NormalizeTenant(tenantId) ?? stored.TenantId), ct).ConfigureAwait(false);
+                Timestamp: _time.GetUtcNow()), ct).ConfigureAwait(false);
         }
 
         return new AdminApplyAccessResult(true, request.PlanId, consents.Count, "Access applied successfully as grant records.");
@@ -459,12 +435,11 @@ public class AccessPlanningService : IAccessPlanningService
 
     /// <summary>
     /// The checks every apply shares (SR-L-06, ADR-03): the plan exists, has the expected kind, is unexpired, belongs to the confirming
-    /// administrator and tenant, the confirmation token matches the confirmed token, is valid and unexpired, and is consumed once cluster-wide.
+    /// administrator, the confirmation token matches the confirmed token, is valid and unexpired, and is consumed once cluster-wide.
     /// </summary>
     private async Task<StoredAccessPlan> ConsumeConfirmedPlanAsync(
         AdminApplyAccessRequest request,
         string adminSid,
-        string? tenantId,
         AccessPlanKind expectedKind,
         Func<StoredAccessPlan, CancellationToken, Task>? beforeConsume,
         CancellationToken ct)
@@ -494,17 +469,10 @@ public class AccessPlanningService : IAccessPlanningService
             throw new SecurityException($"Plan '{request.PlanId}' has expired.");
         }
 
-        // SR-L-06: apply is bound to the confirming administrator and the planning tenant.
+        // SR-L-06: apply is bound to the confirming administrator.
         if (!string.Equals(stored.AdminSid, adminSid, StringComparison.OrdinalIgnoreCase))
         {
             throw new SecurityException("Plan confirmation must be performed by the initiating administrator.");
-        }
-
-        var callerTenant = NormalizeTenant(tenantId);
-        if (stored.TenantId == null || callerTenant == null ||
-            !string.Equals(stored.TenantId, callerTenant, StringComparison.Ordinal))
-        {
-            throw new SecurityException("Plan belongs to a different tenant.");
         }
 
         if (string.IsNullOrWhiteSpace(stored.ConfirmedTokenHash) ||
@@ -548,7 +516,6 @@ public class AccessPlanningService : IAccessPlanningService
         string target,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
@@ -571,7 +538,6 @@ public class AccessPlanningService : IAccessPlanningService
             result,
             new AdminPlanAccessRequest(target, [], string.Empty),
             adminSid,
-            TenantId: NormalizeTenant(tenantId),
             PlanKind: AccessPlanKind.AdminOperation,
             AdminOperation: new AdminOperationPlan(operation, argumentsDigest));
 
@@ -589,14 +555,13 @@ public class AccessPlanningService : IAccessPlanningService
         string operation,
         string argumentsDigest,
         string adminSid,
-        string? tenantId = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         ArgumentException.ThrowIfNullOrWhiteSpace(argumentsDigest);
 
         // The binding is checked before the token is consumed, so a mismatched call does not burn the confirmation.
-        await ConsumeConfirmedPlanAsync(request, adminSid, tenantId, AccessPlanKind.AdminOperation, (plan, _) =>
+        await ConsumeConfirmedPlanAsync(request, adminSid, AccessPlanKind.AdminOperation, (plan, _) =>
         {
             var bound = plan.AdminOperation;
             if (bound is null ||
@@ -610,11 +575,10 @@ public class AccessPlanningService : IAccessPlanningService
         }, ct).ConfigureAwait(false);
     }
 
-    private Task RecordAdminAuditAsync(string eventType, TenantId tenant, string adminSid, string target, object details, CancellationToken ct) =>
+    private Task RecordAdminAuditAsync(string eventType, string adminSid, string target, object details, CancellationToken ct) =>
         _audit.RecordRequiredAsync(new AuditLogEntry
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             OccurredAt = DateTimeOffset.UtcNow,
             EventType = eventType,
             ActorSid = new Sid(adminSid),
@@ -627,14 +591,11 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminRegisterDatasourceResult> RegisterDatasourceAsync(
         AdminRegisterDatasourceRequest request,
         string adminSid,
-        string? tenantId = null,
-        bool isClusterAdmin = false,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSid);
 
-        DatasourceSecretRefPolicy.RequireOwnDomain(request.Domain, NormalizeTenant(tenantId), isClusterAdmin);
         var datasourceId = $"{request.Domain.ToLowerInvariant()}.{request.Name.ToLowerInvariant()}";
         string? secretRef = null;
         IKeyVaultSecretProvider? inlineStore = null;
@@ -661,10 +622,9 @@ public class AccessPlanningService : IAccessPlanningService
             {
                 var probeSchema = string.IsNullOrWhiteSpace(resolvedConn.DefaultSchema) ? "default" : resolvedConn.DefaultSchema;
                 if (_protectionProvider is not null &&
-                    TenantId.TryParse(tenantId, out var resolvedTenant) &&
                     TableIdentifier.TryCreate(request.Domain, probeSchema, request.Name, out var candidateTable))
                 {
-                    var snap = await _protectionProvider.GetAsync(resolvedTenant, candidateTable, ct).ConfigureAwait(false);
+                    var snap = await _protectionProvider.GetAsync(candidateTable, ct).ConfigureAwait(false);
                     DelegatedProtectionValidator.Validate(resolvedConn.EnforcementMode, request.Name, snap);
                 }
                 else
@@ -683,7 +643,7 @@ public class AccessPlanningService : IAccessPlanningService
                     "Inline datasource secrets require a writable IKeyVaultSecretProvider; supply Auth.SecretRef instead.");
             }
 
-            secretRef = DatasourceSecretRefPolicy.NewAuthSecretRef(_secretProvider, request.Domain, NormalizeTenant(tenantId), request.Name);
+            secretRef = DatasourceSecretRefPolicy.NewAuthSecretRef(_secretProvider, request.Domain, request.Name);
             inlineStore = _secretProvider;
         }
         else if (!string.IsNullOrWhiteSpace(request.Auth?.SecretRef))
@@ -695,7 +655,7 @@ public class AccessPlanningService : IAccessPlanningService
 
         // Write-ahead: the required record exists before the secret is stored.
         await RecordAdminAuditAsync(
-            AuditEventTypes.AdminRegisterDatasource, TenantId.TryParse(tenantId, out var auditTenant) ? auditTenant : TenantId.Platform, adminSid, datasourceId,
+            AuditEventTypes.AdminRegisterDatasource, adminSid, datasourceId,
             new
             {
                 datasourceId,
@@ -730,7 +690,6 @@ public class AccessPlanningService : IAccessPlanningService
             SecretRef: secretRef,
             Message: "Datasource registered in inactive status (SEC M-30).");
     }
-
 
     internal const string LifecycleStateSourceMetaKey = DatasetLifecycle.StateSourceMetaKey;
 
@@ -784,7 +743,7 @@ public class AccessPlanningService : IAccessPlanningService
     public async Task<AdminPlanAccessResult?> GetPlanAsync(string planId, CancellationToken ct = default)
     {
         var stored = await _store.GetPlanAsync(planId, ct).ConfigureAwait(false);
-        return stored is null ? null : stored.Result with { TenantId = stored.TenantId, AdminSid = stored.AdminSid };
+        return stored is null ? null : stored.Result with { AdminSid = stored.AdminSid };
     }
 
     internal void SweepExpired(bool force) => (_store as InMemoryAccessPlanStore)?.Sweep(force);

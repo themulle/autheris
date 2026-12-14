@@ -22,12 +22,10 @@ using Microsoft.AspNetCore.Http;
 /// </summary>
 public static class GatewayPolicies
 {
-    private static readonly IGatewayRoleEvaluator Evaluator = new GatewayRoleEvaluator();
 
     public const string GovernanceAdmin = "GovernanceAdmin";
     public const string ItAdmin = nameof(ItAdmin);
     public const string AuditRead = nameof(AuditRead);
-    public const string ClusterAdmin = "ClusterAdmin";
     public const string SchemaPublisher = "SchemaPublisher";
 
     /// <summary>Prometheus scrape endpoint; any authenticated user is not enough.</summary>
@@ -69,21 +67,20 @@ public static class GatewayPolicies
 
     /// <summary>
     /// Security review: SCIM provisioning endpoints. Authenticates only with the SCIM secret scheme and requires the
-    /// dedicated provisioner role (a SCIM secret holder is not a ClusterAdmin).
+    /// dedicated provisioner role (a SCIM secret holder is not a GatewayAdmin).
     /// </summary>
     public const string Scim = "Scim";
     public const string ScimProvisionerRole = "SCIM_PROVISIONER";
 
     public static readonly string[] GovernanceAdminRoles = ["GovernanceAdmin"];
-    public static readonly string[] ItAdminRoles = ["TenantAdmin"];
+    public static readonly string[] ItAdminRoles = ["GatewayAdmin"];
     public static readonly string[] AuditReadRoles = ["GovernanceAdmin", "SecurityAuditor"];
-    public static readonly string[] ClusterAdminRoles = [];
-    public static readonly string[] SchemaPublisherRoles = ["SchemaPublisher", "GovernanceAdmin", "TenantAdmin"];
+    public static readonly string[] SchemaPublisherRoles = ["SchemaPublisher", "GovernanceAdmin", "GatewayAdmin"];
     public static readonly string[] MetricsScrapeRoles = [nameof(GatewayRole.MetricsScraper)];
 
-    public static readonly string[] AdminOnlyRoles = ["GovernanceAdmin", "TenantAdmin"];
-    public static readonly string[] McpCallerRoles = ["Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin", "TenantAdmin"];
-    public static readonly string[] UsageAdminRoles = ["TenantAdmin"];
+    public static readonly string[] AdminOnlyRoles = ["GovernanceAdmin", "GatewayAdmin"];
+    public static readonly string[] McpCallerRoles = ["Consumer", "SchemaPublisher", "SecurityAuditor", "GovernanceAdmin", "GatewayAdmin"];
+    public static readonly string[] UsageAdminRoles = ["GatewayAdmin"];
     public static readonly string[] ScimProvisionerRoles = [ScimProvisionerRole];
     public static readonly string[] CatalogArtifactUploaderRoles = ["CatalogArtifactUploader"];
     public static readonly string[] CallerAttributeReadRoles = ["GovernanceAdmin", "SecurityAuditor", "FilterAdmin", "CallerAttributeApprover"];
@@ -97,85 +94,28 @@ public static class GatewayPolicies
     public static readonly string[] EffectiveFilterInspectRoles = ["FilterAdmin", "GovernanceAdmin", "SecurityAuditor"];
     public static readonly string[] ProductSyncRoles = ["DataProductSync"];
     public static readonly string[] DeputySyncRoles = ["DeputySync", "GovernanceAdmin"];
-    public static readonly string[] OpenApiPublishRoles = ["GovernanceAdmin", "SchemaPublisher", "TenantAdmin"];
+    public static readonly string[] OpenApiPublishRoles = ["GovernanceAdmin", "SchemaPublisher", "GatewayAdmin"];
     public static readonly string[] ProfileAdminRoles = ["GovernanceAdmin"];
-    public static readonly string[] ProfileReadRoles = ["TenantAdmin", "GovernanceAdmin", "SecurityAuditor"];
-    public static readonly string[] SunsettingReadRoles = ["GovernanceAdmin", "SchemaPublisher", "TenantAdmin"];
-    public static readonly string[] SunsettingEvaluateRoles = ["GovernanceAdmin", "SchemaPublisher", "Consumer", "TenantAdmin"];
-    public static readonly string[] ComplianceCertificateReadRoles = ["GovernanceAdmin", "TenantAdmin", "SecurityAuditor"];
+    public static readonly string[] ProfileReadRoles = ["GatewayAdmin", "GovernanceAdmin", "SecurityAuditor"];
+    public static readonly string[] SunsettingReadRoles = ["GovernanceAdmin", "SchemaPublisher", "GatewayAdmin"];
+    public static readonly string[] SunsettingEvaluateRoles = ["GovernanceAdmin", "SchemaPublisher", "Consumer", "GatewayAdmin"];
+    public static readonly string[] ComplianceCertificateReadRoles = ["GovernanceAdmin", "GatewayAdmin", "SecurityAuditor"];
 
     /// <summary>
-    /// Checks if principal satisfies the strongly-typed GatewayRole requirement,
-    /// respecting role hierarchy (e.g. ClusterAdmin implies TenantAdmin/SecurityAuditor)
-    /// and tenant-bound role prefixes for non-cluster roles.
+    /// Checks whether the principal satisfies the strongly-typed GatewayRole requirement with the role hierarchy (for example GatewayAdmin
+    /// implies SecurityAuditor). Prefixed role values grant nothing, and GatewayAdmin is never accepted from ForwardAuth.
     /// </summary>
-    public static bool HasRole(ClaimsPrincipal? principal, GatewayRole role, string? tenantId = null)
+    public static bool HasRole(ClaimsPrincipal? principal, GatewayRole role)
     {
         if (principal?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
 
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
+        foreach (var granted in SecurityPrincipalContext.BuildRoles(principal))
         {
-            return false;
-        }
-
-        bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        if (role == GatewayRole.ClusterAdmin)
-        {
-            return isCanonicalClusterAdmin;
-        }
-
-        if (!TryResolvePrincipalTenantScope(claim, tenantId, isCanonicalClusterAdmin, out var effectiveTenant))
-        {
-            return false;
-        }
-
-        if (GatewayRole.GovernanceAdmin.Implies(role) &&
-            GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.GovernanceAdmin), effectiveTenant))
-        {
-            return true;
-        }
-
-        if (GatewayRole.TenantAdmin.Implies(role) &&
-            GatewayRoleEvaluator.HasTenantBoundRole(principal, nameof(GatewayRole.TenantAdmin), effectiveTenant))
-        {
-            return true;
-        }
-
-        return HasEffectiveGatewayRole(principal, role, effectiveTenant);
-    }
-
-    /// <summary>
-    /// Checks if the request principal and resolved tenant satisfy the strongly-typed GatewayRole requirement.
-    /// </summary>
-    public static bool HasRequestRole(HttpContext context, GatewayRole role)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        if (!TryResolveHttpContextRoleScope(context, out var effectiveTenant, out var security))
-        {
-            return false;
-        }
-
-        if (security != null && security.HasRole(role))
-        {
-            return true;
-        }
-
-        return HasRole(context.User, role, effectiveTenant);
-    }
-
-    /// <summary>
-    /// Checks if principal satisfies any of the strongly-typed GatewayRoles.
-    /// </summary>
-    public static bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles, string? tenantId = null)
-    {
-        ArgumentNullException.ThrowIfNull(roles);
-        foreach (var role in roles)
-        {
-            if (HasRole(principal, role, tenantId))
+            if (GatewayRoleExtensions.TryParseGlobalRole(granted, out var parsed) &&
+                (role.IsExplicitOnly() ? parsed == role : parsed.Implies(role)))
             {
                 return true;
             }
@@ -184,21 +124,41 @@ public static class GatewayPolicies
         return false;
     }
 
-    /// <summary>
-    /// Checks if the request principal and resolved tenant satisfy any of the strongly-typed GatewayRoles.
-    /// </summary>
+    /// <summary>Checks whether the request principal satisfies the strongly-typed GatewayRole requirement.</summary>
+    public static bool HasRequestRole(HttpContext context, GatewayRole role)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.User?.Identity?.IsAuthenticated != true)
+        {
+            return false;
+        }
+
+        return (TryGetSecurityContext(context, out var security) && security.HasRole(role)) || HasRole(context.User, role);
+    }
+
+    /// <summary>Checks whether the principal satisfies any of the strongly-typed GatewayRoles.</summary>
+    public static bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        foreach (var role in roles)
+        {
+            if (HasRole(principal, role))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Checks whether the request principal satisfies any of the strongly-typed GatewayRoles.</summary>
     public static bool HasAnyRequestRole(HttpContext context, IReadOnlyList<GatewayRole> roles)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(roles);
-        if (!TryResolveHttpContextRoleScope(context, out var effectiveTenant, out var security))
-        {
-            return false;
-        }
-
         foreach (var role in roles)
         {
-            if ((security != null && security.HasRole(role)) || HasRole(context.User, role, effectiveTenant))
+            if (HasRequestRole(context, role))
             {
                 return true;
             }
@@ -208,10 +168,10 @@ public static class GatewayPolicies
     }
 
     /// <summary>
-    /// True when the principal carries any of the given roles by exact name (unprefixed or scoped to the
-    /// resolved tenant claim, excluding wildcard prefixes and ForwardAuth ClusterAdmin escalation).
+    /// True when the principal carries any of the given roles by exact name (no hierarchy). Gateway role names (and their aliases) are
+    /// matched on the canonical role set (no ForwardAuth GatewayAdmin, prefixed values grant nothing); other names through the role claims.
     /// </summary>
-    public static bool HasAnyRole(ClaimsPrincipal? principal, IReadOnlyList<string> roles, string? tenantId = null)
+    public static bool HasAnyRole(ClaimsPrincipal? principal, IReadOnlyList<string> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
         if (principal?.Identity?.IsAuthenticated != true || roles.Count == 0)
@@ -219,59 +179,32 @@ public static class GatewayPolicies
             return false;
         }
 
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
-        bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        if (!TryResolvePrincipalTenantScope(claim, tenantId, isCanonicalClusterAdmin, out var effectiveTenant))
-        {
-            return false;
-        }
-
-        return HasAnyExactRoleCore(principal, roles, effectiveTenant);
+        return HasAnyExactRole(SecurityPrincipalContext.BuildRoles(principal), roles);
     }
 
-    /// <summary>
-    /// True when the request principal carries any of the given roles by exact name (unprefixed or scoped
-    /// to the resolved request tenant, excluding wildcard prefixes and ForwardAuth ClusterAdmin escalation).
-    /// </summary>
+    /// <summary>True when the request principal carries any of the given roles by exact name (see <see cref="HasAnyRole(ClaimsPrincipal?, IReadOnlyList{string})"/>).</summary>
     public static bool HasAnyRequestRole(HttpContext context, IReadOnlyList<string> roles)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(roles);
-        if (roles.Count == 0 || !TryResolveHttpContextRoleScope(context, out var effectiveTenant, out var security))
+        if (roles.Count == 0 || context.User?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
 
-        if (HasAnyExactRoleCore(context.User, roles, effectiveTenant))
-        {
-            return true;
-        }
+        return HasAnyRole(context.User, roles) || (TryGetSecurityContext(context, out var security) && HasAnyExactRole(security.Roles, roles));
+    }
 
-        if (security == null)
-        {
-            return false;
-        }
-
-        bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(context.User);
+    private static bool HasAnyExactRole(IReadOnlySet<string> granted, IReadOnlyList<string> roles)
+    {
         foreach (var roleName in roles)
         {
-            if (string.Equals(roleName, nameof(GatewayRole.ClusterAdmin), StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(roleName) || roleName.Contains(':', StringComparison.Ordinal))
             {
-                if (isCanonicalClusterAdmin && security.IsClusterAdmin)
-                {
-                    return true;
-                }
-
                 continue;
             }
 
-            if (security.TenantRoles.Contains(roleName) ||
-                (!string.IsNullOrEmpty(effectiveTenant) && security.TenantRoles.Contains($"{effectiveTenant}:{roleName}")))
+            if (granted.Contains(GatewayRoleExtensions.CanonicalName(roleName) ?? roleName.Trim()))
             {
                 return true;
             }
@@ -310,20 +243,17 @@ public static class GatewayPolicies
         options.AddPolicy(AuditRead, policy => policy
             .RequireAuthenticatedUser()
             .RequireAssertion(AllowsAuditRead));
-        options.AddPolicy(ClusterAdmin, policy => policy
-            .RequireAuthenticatedUser()
-            .RequireAssertion(ctx => ClusterAdminPolicy.IsCanonicalClusterAdmin(ctx.User)));
         AddSecurityRolePolicy(options, SchemaPublisher, [GatewayRole.SchemaPublisher]);
         options.AddPolicy(MetricsScrape, policy => policy
             .RequireAuthenticatedUser()
-            .RequireAssertion(ctx => ClusterAdminPolicy.IsCanonicalClusterAdmin(ctx.User) || HasAnyRole(ctx.User, MetricsScrapeRoles)));
+            .RequireAssertion(ctx => GatewayAdminPolicy.IsGatewayAdmin(ctx.User) || HasAnyRole(ctx.User, MetricsScrapeRoles)));
 
         options.AddPolicy(AdminOnly, policy => policy
             .RequireAuthenticatedUser()
             .RequireAssertion(ctx => AllowsGovernanceAdmin(ctx) || AllowsItAdmin(ctx)));
         options.AddPolicy(MetricsScraper, policy => policy
             .RequireAuthenticatedUser()
-            .RequireAssertion(ctx => ClusterAdminPolicy.IsCanonicalClusterAdmin(ctx.User) || HasAnyRole(ctx.User, MetricsScrapeRoles)));
+            .RequireAssertion(ctx => GatewayAdminPolicy.IsGatewayAdmin(ctx.User) || HasAnyRole(ctx.User, MetricsScrapeRoles)));
         options.AddPolicy(UsageAdmin, policy => policy
             .RequireAuthenticatedUser()
             .RequireAssertion(AllowsItAdmin));
@@ -357,17 +287,7 @@ public static class GatewayPolicies
 
         options.AddPolicy(CatalogArtifactUploader, policy => policy
             .RequireAuthenticatedUser()
-            .RequireAssertion(ctx =>
-            {
-                var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(ctx.User);
-                if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-                {
-                    return false;
-                }
-
-                var tenantId = claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null;
-                return HasAnyRole(ctx.User, [GatewayRole.CatalogArtifactUploader], tenantId);
-            }));
+            .RequireAssertion(ctx => HasAnyRole(ctx.User, [GatewayRole.CatalogArtifactUploader])));
 
         // Security review: previously RequireAuthorization(GatewayAuthSchemes.Scim) referenced a non-existent policy.
         // Only an identity issued by the SCIM scheme carrying the provisioner role is accepted, so a user token with a
@@ -404,26 +324,26 @@ public static class GatewayPolicies
             .RequireAssertion(AllowsProductAccess));
         AddSecurityRolePolicy(options, ProductSync,
             [GatewayRole.DataProductSync]);
-        // Issue #1126: deputy relation reconciliation by the tenant-bound sync identity or Data Governance; never IT administration.
+        // Issue #1126: deputy relation reconciliation by the sync identity or Data Governance; never IT administration.
         AddSecurityRolePolicy(options, DeputySync,
             [GatewayRole.DeputySync, GatewayRole.GovernanceAdmin]);
 
         AddSecurityRolePolicy(options, OpenApiPublish,
-            [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.TenantAdmin]);
+            [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.GatewayAdmin]);
         AddSecurityRolePolicy(options, ProfileAdmin,
             [GatewayRole.GovernanceAdmin]);
         AddSecurityRolePolicy(options, ProfileRead,
-            [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
+            [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor]);
         AddSecurityRolePolicy(options, SunsettingRead,
-            [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.TenantAdmin]);
+            [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.GatewayAdmin]);
         AddSecurityRolePolicy(options, SunsettingEvaluate,
-            [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.Consumer, GatewayRole.TenantAdmin]);
+            [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher, GatewayRole.Consumer, GatewayRole.GatewayAdmin]);
         AddSecurityRolePolicy(options, ComplianceCertificateRead,
-            [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin, GatewayRole.SecurityAuditor]);
+            [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin, GatewayRole.SecurityAuditor]);
 
         options.AddPolicy(SqlEndpointRegister, policy => policy
             .RequireAuthenticatedUser()
-            .RequireAssertion(ctx => EndpointSecurity.IsCanonicalClusterAdmin(ctx.User) && !ctx.User.IsReadOnly()));
+            .RequireAssertion(ctx => GatewayAdminPolicy.IsGatewayAdmin(ctx.User) && !ctx.User.IsReadOnly()));
     }
 
     /// <summary>True when the principal has an authenticated SCIM-scheme identity with the provisioner role and no other roles.</summary>
@@ -458,7 +378,6 @@ public static class GatewayPolicies
             GovernanceAdmin => GovernanceAdminRoles,
             ItAdmin => ItAdminRoles,
             AuditRead => AuditReadRoles,
-            ClusterAdmin => ClusterAdminRoles,
             SchemaPublisher => SchemaPublisherRoles,
             MetricsScrape => MetricsScrapeRoles,
             MetricsScraper => MetricsScrapeRoles,
@@ -481,7 +400,7 @@ public static class GatewayPolicies
             OpenApiPublish => OpenApiPublishRoles,
             ProfileAdmin => ProfileAdminRoles,
             ProfileRead => ProfileReadRoles,
-            SqlEndpointRegister => ClusterAdminRoles,
+            SqlEndpointRegister => ItAdminRoles,
             SunsettingRead => SunsettingReadRoles,
             SunsettingEvaluate => SunsettingEvaluateRoles,
             ComplianceCertificateRead => ComplianceCertificateReadRoles,
@@ -517,11 +436,11 @@ public static class GatewayPolicies
     }
 
     private static bool AllowsGovernanceAdmin(AuthorizationHandlerContext ctx)
-        => HasTenantBoundRole(ctx, nameof(GatewayRole.GovernanceAdmin));
+        => HasExactRole(ctx, nameof(GatewayRole.GovernanceAdmin));
 
     /// <summary>
     /// True when the request satisfies the <see cref="GovernanceAdmin"/> policy exactly as an endpoint with
-    /// <c>.RequireAuthorization(GatewayPolicies.GovernanceAdmin)</c> evaluates it (authenticated user, tenant-bound role in the request scope).
+    /// <c>.RequireAuthorization(GatewayPolicies.GovernanceAdmin)</c> evaluates it (authenticated user, exact role).
     /// For code that lists what such an endpoint would accept, so the listing and the endpoint never disagree.
     /// </summary>
     internal static bool SatisfiesGovernanceAdminPolicy(HttpContext context)
@@ -543,48 +462,27 @@ public static class GatewayPolicies
             return false;
         }
 
-        return ClusterAdminPolicy.IsCanonicalClusterAdmin(ctx.User)
-            || HasTenantBoundRole(ctx, nameof(GatewayRole.TenantAdmin));
+        return GatewayAdminPolicy.IsGatewayAdmin(ctx.User);
     }
 
     private static bool AllowsAuditRead(AuthorizationHandlerContext ctx)
         => AllowsGovernanceAdmin(ctx)
             || HasSecurityRole(ctx, [GatewayRole.SecurityAuditor]);
 
-    private static bool HasTenantBoundRole(AuthorizationHandlerContext ctx, string roleName)
+    /// <summary>The exact (unprefixed, non-implied) role on the request's security context, or on the principal outside a request.</summary>
+    private static bool HasExactRole(AuthorizationHandlerContext ctx, string roleName)
     {
         if (ctx.User?.Identity?.IsAuthenticated != true)
         {
             return false;
         }
 
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(ctx.User);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
         if (ctx.Resource is HttpContext httpContext)
         {
-            if (!TryGetSecurityContext(httpContext, out var security) || security.TenantClaimInvalid)
-            {
-                return false;
-            }
-
-            var resolvedTenant = security.ResolvedTenant?.Value;
-            if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid &&
-                !string.IsNullOrEmpty(resolvedTenant) &&
-                !string.Equals(claim.Tenant.Value, resolvedTenant, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            var scopedRole = string.IsNullOrEmpty(resolvedTenant) ? null : $"{resolvedTenant}:{roleName}";
-            return security.TenantRoles.Contains(roleName) ||
-                   (scopedRole != null && security.TenantRoles.Contains(scopedRole));
+            return TryGetSecurityContext(httpContext, out var security) && HasAnyExactRole(security.Roles, [roleName]);
         }
 
-        return GatewayRoleEvaluator.HasTenantBoundRole(ctx.User, roleName);
+        return HasAnyRole(ctx.User, [roleName]);
     }
 
     internal static bool HasSecurityRole(
@@ -598,7 +496,7 @@ public static class GatewayPolicies
                 return true;
             }
 
-            if (GatewayRole.TenantAdmin.Implies(required) && HasTenantBoundRole(ctx, nameof(GatewayRole.TenantAdmin)))
+            if (GatewayRole.GatewayAdmin.Implies(required) && AllowsItAdmin(ctx))
             {
                 return true;
             }
@@ -606,43 +504,10 @@ public static class GatewayPolicies
 
         if (ctx.Resource is HttpContext httpContext)
         {
-            if (!TryGetSecurityContext(httpContext, out var security) || security.TenantClaimInvalid)
-            {
-                return false;
-            }
-
-            if (security.HasAnyRole(gatewayRoles))
-            {
-                return true;
-            }
-
-            var resolvedTenant = security.ResolvedTenant?.Value;
-            return !string.IsNullOrEmpty(resolvedTenant) &&
-                   HasAnyRole(ctx.User, gatewayRoles, resolvedTenant);
+            return TryGetSecurityContext(httpContext, out var security) && security.HasAnyRole(gatewayRoles);
         }
 
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(ctx.User);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
-        var claimTenant = claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null;
-        if (HasAnyRole(ctx.User, gatewayRoles, claimTenant))
-        {
-            return true;
-        }
-
-        // Tenant-scoped-only roles are excluded from Evaluator.GetEffectiveRoles global branch; match unprefixed or claim-tenant-prefixed explicitly (no '*' wildcard).
-        foreach (var role in gatewayRoles)
-        {
-            if (role.IsTenantScopedOnly() && HasTenantBoundRole(ctx, role.ToString()))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return HasAnyRole(ctx.User, gatewayRoles);
     }
 
     private static bool AllowsProductAccess(AuthorizationHandlerContext ctx)
@@ -652,247 +517,9 @@ public static class GatewayPolicies
             return false;
         }
 
-        if (ctx.Resource is HttpContext httpContext)
-        {
-            if (!TryGetSecurityContext(httpContext, out var security))
-            {
-                return false;
-            }
-
-            bool hasSync = security.HasRole(GatewayRole.DataProductSync) || Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductSync), security.ResolvedTenant?.Value);
-            bool hasAdmin = security.HasRole(GatewayRole.DataProductAdmin)
-                || Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductAdmin), security.ResolvedTenant?.Value)
-                || EndpointSecurity.IsCanonicalClusterAdmin(ctx.User);
-            return !hasSync || hasAdmin;
-        }
-
-        bool sync = Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductSync));
-        bool admin = Evaluator.HasExactRole(ctx.User, nameof(GatewayRole.DataProductAdmin)) || EndpointSecurity.IsCanonicalClusterAdmin(ctx.User);
+        bool sync = HasExactRole(ctx, nameof(GatewayRole.DataProductSync));
+        bool admin = HasExactRole(ctx, nameof(GatewayRole.DataProductAdmin)) || GatewayAdminPolicy.IsGatewayAdmin(ctx.User);
         return !sync || admin;
-    }
-
-    private static bool IsForwardAuthPrincipal(ClaimsPrincipal principal) =>
-        principal.Identities.Any(i =>
-            i.IsAuthenticated &&
-            string.Equals(i.AuthenticationType, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
-
-    private static bool TryResolvePrincipalTenantScope(
-        Autheris.Domain.Tenancy.ClaimTenant claim,
-        string? explicitTenantId,
-        bool isCanonicalClusterAdmin,
-        out string? effectiveTenant)
-    {
-        var trimmedTenant = string.IsNullOrWhiteSpace(explicitTenantId) ? null : explicitTenantId.Trim();
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid)
-        {
-            if (trimmedTenant != null &&
-                !string.Equals(claim.Tenant.Value, trimmedTenant, StringComparison.OrdinalIgnoreCase) &&
-                !isCanonicalClusterAdmin)
-            {
-                effectiveTenant = null;
-                return false;
-            }
-
-            effectiveTenant = trimmedTenant ?? claim.Tenant.Value;
-            return true;
-        }
-
-        effectiveTenant = trimmedTenant;
-        return true;
-    }
-
-    private static bool TryResolveHttpContextRoleScope(
-        HttpContext context,
-        out string? effectiveTenant,
-        out SecurityPrincipalContext? security)
-    {
-        security = null;
-        effectiveTenant = null;
-
-        var principal = context.User;
-        if (principal?.Identity?.IsAuthenticated != true)
-        {
-            return false;
-        }
-
-        var claim = Autheris.Domain.Tenancy.TenantClaimReader.Read(principal);
-        if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Invalid)
-        {
-            return false;
-        }
-
-        bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        if (context.Items.TryGetValue(SecurityPrincipalContext.ItemKey, out var secObj) && secObj is SecurityPrincipalContext sec)
-        {
-            if (sec.TenantClaimInvalid)
-            {
-                return false;
-            }
-
-            var resolved = sec.ResolvedTenant?.Value;
-            if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid &&
-                !string.IsNullOrEmpty(resolved) &&
-                !string.Equals(claim.Tenant.Value, resolved, StringComparison.OrdinalIgnoreCase) &&
-                !isCanonicalClusterAdmin)
-            {
-                return false;
-            }
-
-            security = sec;
-            effectiveTenant = !string.IsNullOrEmpty(resolved)
-                ? resolved
-                : (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null);
-            return true;
-        }
-
-        if (context.Items.TryGetValue(SecurityPrincipalContext.TenantIdItemKey, out var itemTenantObj) && itemTenantObj is TenantId itemTenant)
-        {
-            if (claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid &&
-                !string.Equals(claim.Tenant.Value, itemTenant.Value, StringComparison.OrdinalIgnoreCase) &&
-                !isCanonicalClusterAdmin)
-            {
-                return false;
-            }
-
-            effectiveTenant = itemTenant.Value;
-            return true;
-        }
-
-        if (context.Request.Headers.TryGetValue(SecurityContextFactory.TenantHeaderName, out var hv) && !string.IsNullOrWhiteSpace(hv))
-        {
-            var headerTenant = hv.ToString().Trim();
-            if (!isCanonicalClusterAdmin &&
-                (claim.Kind != Autheris.Domain.Tenancy.ClaimTenantKind.Valid ||
-                 !string.Equals(claim.Tenant.Value, headerTenant, StringComparison.OrdinalIgnoreCase)))
-            {
-                return false;
-            }
-
-            effectiveTenant = headerTenant;
-            return true;
-        }
-
-        effectiveTenant = claim.Kind == Autheris.Domain.Tenancy.ClaimTenantKind.Valid ? claim.Tenant.Value : null;
-        return true;
-    }
-
-    private static bool HasEffectiveGatewayRole(ClaimsPrincipal principal, GatewayRole required, string? effectiveTenant)
-    {
-        bool isForwardAuth = IsForwardAuthPrincipal(principal);
-        foreach (var granted in Evaluator.GetEffectiveRoles(principal, effectiveTenant))
-        {
-            if (isForwardAuth && granted == GatewayRole.ClusterAdmin)
-            {
-                continue;
-            }
-
-            if (granted.Implies(required))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasAnyExactRoleCore(ClaimsPrincipal principal, IReadOnlyList<string> roles, string? effectiveTenant)
-    {
-        bool isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        bool isForwardAuth = IsForwardAuthPrincipal(principal);
-        bool hasAllowed = Autheris.Domain.Identity.RoleResolutionClaims.TryReadAllowedGatewayRoles(principal, out var allowedRoles);
-
-        foreach (var raw in principal.GetUserRoles())
-        {
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                continue;
-            }
-
-            var trimmed = raw.Trim();
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(trimmed, out _, out var parsedGatewayRole))
-            {
-                if (isForwardAuth && parsedGatewayRole == GatewayRole.ClusterAdmin)
-                {
-                    continue;
-                }
-
-                if (hasAllowed && !allowedRoles.Contains(parsedGatewayRole))
-                {
-                    continue;
-                }
-            }
-
-            if (!trimmed.Contains(':', StringComparison.Ordinal))
-            {
-                if (string.Equals(trimmed, nameof(GatewayRole.ClusterAdmin), StringComparison.OrdinalIgnoreCase) &&
-                    !isCanonicalClusterAdmin)
-                {
-                    continue;
-                }
-
-                foreach (var roleName in roles)
-                {
-                    if (string.Equals(trimmed, roleName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-                }
-
-                continue;
-            }
-
-            if (string.IsNullOrEmpty(effectiveTenant))
-            {
-                continue;
-            }
-
-            var firstColon = trimmed.IndexOf(':', StringComparison.Ordinal);
-            var lastColon = trimmed.LastIndexOf(':', StringComparison.Ordinal);
-            if (firstColon <= 0 || firstColon != lastColon || firstColon == trimmed.Length - 1)
-            {
-                continue;
-            }
-
-            var roleTenant = trimmed[..firstColon];
-            var parsedRoleName = trimmed[(firstColon + 1)..];
-            if (roleTenant == "*" ||
-                !string.Equals(roleTenant, effectiveTenant, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(parsedRoleName, nameof(GatewayRole.ClusterAdmin), StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            foreach (var roleName in roles)
-            {
-                if (string.Equals(parsedRoleName, roleName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-        }
-
-        foreach (var roleName in roles)
-        {
-            if (string.Equals(roleName, nameof(GatewayRole.ClusterAdmin), StringComparison.OrdinalIgnoreCase) &&
-                !isCanonicalClusterAdmin)
-            {
-                continue;
-            }
-
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(roleName, out _, out var requiredGatewayRole) &&
-                ((isForwardAuth && requiredGatewayRole == GatewayRole.ClusterAdmin) ||
-                 (hasAllowed && !allowedRoles.Contains(requiredGatewayRole))))
-            {
-                continue;
-            }
-
-            if (principal.IsInRole(roleName))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

@@ -62,7 +62,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         public Task<int> PurgeAsync(DateTimeOffset deliveredBefore, DateTimeOffset deadBefore, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    /// <summary>Mimics the real enforcer's contract: tenant claim must match, a configurable deny set, and masks forbidden columns.</summary>
+    /// <summary>Mimics the real enforcer's contract: a configurable deny set, and masks forbidden columns.</summary>
     private sealed class FakeEnforcer : IStreamRlsPolicyEnforcer
     {
         public bool Deny { get; set; }
@@ -77,9 +77,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
             {
                 throw ex;
             }
-
-            var tenant = subscriber.FindFirst("tenant_id")?.Value;
-            if (Deny || !string.Equals(tenant, cdcEvent.TenantId, StringComparison.OrdinalIgnoreCase))
+            if (Deny)
             {
                 return ValueTask.FromResult(StreamSecurityDecision.Denied("secret-reason-text"));
             }
@@ -170,10 +168,10 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         }
 
         public async Task<CloudEventWebhookSubscription> AddSubscription(
-            string id = "sub-1", string tenant = "tenant-a", string filter = "*", string? sid = "S-1-5-21-CREATOR",
+            string id = "sub-1", string filter = "*", string? sid = "S-1-5-21-CREATOR",
             DateTimeOffset? createdAt = null, bool snapshot = true)
         {
-            var sub = new CloudEventWebhookSubscription(id, tenant, "https://example.test/h", filter, [], "enc:v1:x",
+            var sub = new CloudEventWebhookSubscription(id, "https://example.test/h", filter, [], "enc:v1:x",
                 CreatedBySid: snapshot ? sid : null,
                 CreatedByGroupSids: snapshot ? ["G-1"] : null,
                 CreatedByRoles: snapshot ? ["Analyst"] : null,
@@ -184,8 +182,8 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     }
 
     private static CdcEvent Event(
-        string tenant = "tenant-a", string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = null) =>
-        new(eventId, Orders, CdcOperation.Insert, tenant, null,
+        string eventId = "pg_orders_123", IReadOnlyDictionary<string, object?>? after = null) =>
+        new(eventId, Orders, CdcOperation.Insert, null,
             after ?? new Dictionary<string, object?> { ["id"] = 7, ["name"] = "visible", ["ssn"] = "123-45-6789" }, Now);
 
     [Fact]
@@ -201,8 +199,6 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         var row = f.Outbox.Rows.ShouldHaveSingleItem();
         row.Source.ShouldBe(WebhookSubscriptionSource.CloudEvent);
         row.SubscriptionId.ShouldBe("sub-1");
-        row.OwnerTenantId.ShouldBe("tenant-a");
-        row.EventTenantId.ShouldBe("tenant-a");
         row.PayloadJson.ShouldContain("visible");
         row.PayloadJson.ShouldNotContain("123-45-6789");
         row.EventType.ShouldBe("autheris.cdc.insert");
@@ -265,7 +261,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     }
 
     [Fact]
-    public async Task Service_EvaluatesAsCreatorSnapshot_WithTenantFromSubscription()
+    public async Task Service_EvaluatesAsCreatorSnapshot()
     {
         var f = new Fixture();
         await f.AddSubscription(sid: "S-1-5-21-CREATOR");
@@ -274,7 +270,6 @@ public sealed partial class CdcWebhookDeliveryServiceTests
 
         var principal = f.Enforcer.Principals.ShouldHaveSingleItem();
         principal.GetUserSid()!.Value.Value.ShouldBe("S-1-5-21-CREATOR");
-        principal.FindFirst("tenant_id")!.Value.ShouldBe("tenant-a");
     }
 
     [Fact]
@@ -292,44 +287,16 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     }
 
     [Fact]
-    public async Task Service_DoesNotDeliver_CrossTenantEvent()
+    public async Task Service_EnqueuesOneRowPerMatchingSubscription()
     {
         var f = new Fixture();
-        await f.AddSubscription(tenant: "tenant-a");
-
-        await f.Create().ProcessEventAsync(Event(tenant: "tenant-b"), default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-        f.Enforcer.Principals.ShouldBeEmpty(); // not even evaluated: the tenant-scoped lookup finds nothing
-    }
-
-    [Fact]
-    public async Task Service_DoesNotDeliver_WhenStoreReturnsForeignTenantSubscription()
-    {
-        var f = new Fixture();
-        var foreign = await f.AddSubscription(tenant: "tenant-a");
-        var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.ListSubscriptionsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>([foreign]));
-        f.Store = store;
-
-        await f.Create().ProcessEventAsync(Event(tenant: "tenant-b"), default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Service_SubscriptionCache_IsKeyedByTenant()
-    {
-        var f = new Fixture();
-        await f.AddSubscription(id: "a", tenant: "tenant-a");
-        await f.AddSubscription(id: "b", tenant: "tenant-b", sid: "S-B");
+        await f.AddSubscription(id: "a");
+        await f.AddSubscription(id: "b", sid: "S-B");
         var service = f.Create();
 
-        await service.ProcessEventAsync(Event(tenant: "tenant-a", eventId: "e1"), default);
-        await service.ProcessEventAsync(Event(tenant: "tenant-b", eventId: "e2"), default);
+        await service.ProcessEventAsync(Event(eventId: "e1"), default);
 
-        f.Outbox.Rows.Select(r => (r.SubscriptionId, r.EventTenantId)).ShouldBe([("a", "tenant-a"), ("b", "tenant-b")], ignoreOrder: true);
+        f.Outbox.Rows.Select(r => r.SubscriptionId).ShouldBe(["a", "b"], ignoreOrder: true);
     }
 
     [Fact]
@@ -346,21 +313,6 @@ public sealed partial class CdcWebhookDeliveryServiceTests
         f.Time.Advance(TimeSpan.FromSeconds(6));
         await service.ProcessEventAsync(Event(eventId: "e2"), default);
         f.Outbox.Rows.ShouldHaveSingleItem();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task Service_UntenantedEvent_IsNeverFannedOut(string? tenant)
-    {
-        var f = new Fixture();
-        await f.AddSubscription();
-
-        await f.Create().ProcessEventAsync(Event() with { TenantId = tenant }, default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-        f.Enforcer.Principals.ShouldBeEmpty();
     }
 
     [Fact]
@@ -471,7 +423,6 @@ public sealed partial class CdcWebhookDeliveryServiceTests
 
         var entry = f.AuditEntries.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.CdcWebhookDeliveryBatch);
-        entry.TenantId.Value.ShouldBe("tenant-a");
         entry.ActorSid.Value.ShouldBe("S-1-5-21-CREATOR");
         entry.Decision.ShouldBe("ALLOW");
         using var details = JsonDocument.Parse(entry.DetailsJson);
@@ -564,35 +515,18 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     }
 
     [Fact]
-    public async Task Service_TenantComparison_IsOrdinal_NoCaseFolding()
-    {
-        var f = new Fixture();
-        var sub = await f.AddSubscription(tenant: "tenant-a");
-        var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.ListSubscriptionsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>([sub]));
-        f.Store = store;
-
-        await f.Create().ProcessEventAsync(Event(tenant: "TENANT-A"), default);
-
-        f.Outbox.Rows.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Service_Cache_IsBounded_ExpiredEntriesAreEvicted()
     {
         var f = new Fixture();
         var service = f.Create();
         for (var i = 0; i < 1500; i++)
         {
-            await service.ProcessEventAsync(Event(tenant: "tenant-" + i), default);
+            await service.ProcessEventAsync(Event(), default);
             if (i % 100 == 0)
             {
                 f.Time.Advance(TimeSpan.FromSeconds(6));
             }
         }
-
-        service.CachedTenantCount.ShouldBeLessThanOrEqualTo(1024);
     }
 
     [Fact]
@@ -700,8 +634,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
                 new Consent
                 {
                     TableIdentifier = Orders, Effect = ConsentEffect.Allow, GranteeType = GranteeType.User,
-                    GranteeSid = new Sid("S-1-5-21-CREATOR"), TenantId = new TenantId("tenant-a"),
-                    ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30),
+                    GranteeSid = new Sid("S-1-5-21-CREATOR"),                     ValidFrom = Now.AddDays(-1), ValidTo = Now.AddDays(30),
                     ColumnRules =
                     [
                         new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear },
@@ -712,7 +645,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
             ]
             : [];
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
         var policy = Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll();
 
@@ -745,7 +678,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     [Trait("Category", "Security")]
     public async Task Drops_events_for_locked_inactive_and_foreign_realm_subjects()
     {
-        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce, Autheris.Domain.Identity.TenantBindingSpecification.Fixed(new TenantId("tenant-a")));
+        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce);
         var lockedDefault = new Fixture
         {
             IdentityStore = Autheris.Tests.Unit.Security.NullFake.Create<IIdentityStoreRepository>((method, args) =>
@@ -780,7 +713,7 @@ public sealed partial class CdcWebhookDeliveryServiceTests
     [Trait("Category", "Security")]
     public async Task Allowed_subject_is_delivered_positive_control()
     {
-        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce, Autheris.Domain.Identity.TenantBindingSpecification.Fixed(new TenantId("tenant-a")));
+        var partnerRealm = new Autheris.Domain.Identity.IdentityRealm("partner-realm", Autheris.Domain.Identity.IdentityRealmKind.EntraWorkforce);
         var activeUser = new Autheris.Domain.Identity.ScimUser("S-1-5-21-CREATOR", "ext-1", "creator@example.com", "Creator", "creator@example.com", true, null, Now, Now, ObjectSid: "S-1-5-21-CREATOR");
         var f = new Fixture
         {

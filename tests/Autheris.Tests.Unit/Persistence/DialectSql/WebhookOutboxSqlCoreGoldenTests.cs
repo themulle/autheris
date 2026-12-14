@@ -17,8 +17,8 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
 
     public static TheoryData<string> Dialects() => DialectKit.Names();
 
-    private static WebhookOutboxMessage Message(string? owner = "tenant-a", string? eventTenant = "tenant-b") =>
-        new("w1", WebhookSubscriptionSource.CloudEvent, "sub1", owner, eventTenant, "ev1", "type.x", "src", Now, "{\"p\":1}", 0, 8,
+    private static WebhookOutboxMessage Message() =>
+        new("w1", WebhookSubscriptionSource.CloudEvent, "sub1", "ev1", "type.x", "src", Now, "{\"p\":1}", 0, 8,
             WebhookOutboxState.Pending, Later, null, null, null, null, Now.AddSeconds(-5));
 
     private static string Resolve(string fragment) => fragment switch
@@ -63,10 +63,10 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         _ => throw new ArgumentOutOfRangeException(nameof(dialect))
     };
 
-    private static string ListSql(string dialect, WebhookOwnerScope scope) => dialect switch
+    private static string ListSql(string dialect) => dialect switch
     {
-        "PostgreSql" => PostgreSqlGovernanceRepository.WebhookOutboxSql.ListDeadLetters(scope),
-        "SqlServer" => SqlServerGovernanceRepository.WebhookOutboxSql.ListDeadLetters(scope),
+        "PostgreSql" => PostgreSqlGovernanceRepository.WebhookOutboxSql.ListDeadLetters,
+        "SqlServer" => SqlServerGovernanceRepository.WebhookOutboxSql.ListDeadLetters,
         _ => throw new ArgumentOutOfRangeException(nameof(dialect))
     };
 
@@ -100,23 +100,9 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         command.TransactionSet.ShouldBeFalse();
         kit.ShouldBindExactly(
             command,
-            ("@id", "w1"), ("@source", 1), ("@sub", "sub1"), ("@owner", "tenant-a"), ("@evTenant", "tenant-b"), ("@evId", "ev1"),
+            ("@id", "w1"), ("@source", 1), ("@sub", "sub1"), ("@evId", "ev1"),
             ("@evType", "type.x"), ("@evSource", "src"), ("@evTime", WebhookOutboxMapping.Ms(Now)), ("@payload", "{\"p\":1}"),
             ("@attempt", 0), ("@maxAttempts", 8), ("@state", 0), ("@next", WebhookOutboxMapping.Ms(Later)), ("@created", WebhookOutboxMapping.Ms(Now.AddSeconds(-5))));
-    }
-
-    [Theory]
-    [MemberData(nameof(Dialects))]
-    public async Task Enqueue_ClusterRow_BindsDbNullOwnerAndEventTenant(string dialect)
-    {
-        var kit = DialectKit.Of(dialect);
-        using var conn = kit.NewConnection();
-
-        await GovernanceRepository.WebhookOutboxSql.EnqueueAsync(conn, EnqueueSql(dialect), Message(owner: null, eventTenant: null), CancellationToken.None);
-
-        var parameters = conn.Commands.Single().Parameters;
-        parameters.Single(p => p.Name == "@owner").Value.ShouldBe(DBNull.Value);
-        parameters.Single(p => p.Name == "@evTenant").Value.ShouldBe(DBNull.Value);
     }
 
     [Trait("Category", "Security")]
@@ -239,44 +225,18 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
     [Trait("Category", "Security")]
     [Theory]
     [MemberData(nameof(Dialects))]
-    public async Task ListDeadLetters_WithTenant_BindsTenantPredicate(string dialect)
+    public async Task ListDeadLetters_ListsEveryDeadLetter_AndBindsOnlyTheClampedLimit(string dialect)
     {
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
-        var scope = new WebhookOwnerScope("tenant-a", false);
 
-        await GovernanceRepository.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect, scope), scope, 0, CancellationToken.None);
-
-        var command = conn.Commands.Single();
-        command.CommandText.ShouldBe(ExpectedListSql(kit, "owner_tenant_id = @tenant"));
-        command.CommandText.ShouldContain("owner_tenant_id = @tenant");
-        kit.ShouldBindExactly(command, ("@tenant", "tenant-a"), ("@limit", 1));
-    }
-
-    [Trait("Category", "Security")]
-    [Theory]
-    [MemberData(nameof(Dialects))]
-    public async Task ListDeadLetters_ClusterScope_UsesNullOwnerPredicateAndBindsNoTenant(string dialect)
-    {
-        var kit = DialectKit.Of(dialect);
-        using var conn = kit.NewConnection();
-        var scope = new WebhookOwnerScope(null, true);
-
-        await GovernanceRepository.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect, scope), scope, 50, CancellationToken.None);
+        await GovernanceRepository.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect), 0, CancellationToken.None);
 
         var command = conn.Commands.Single();
-        command.CommandText.ShouldBe(ExpectedListSql(kit, "owner_tenant_id IS NULL"));
-        kit.ShouldBindExactly(command, ("@limit", 50));
-    }
-
-    private static string ExpectedListSql(DialectKit kit, string ownerPredicate)
-    {
-        var f = kit.Golden(Area).Of("ListDeadLettersAsync");
-        var select = f.Single(x => x.Contains("SELECT ", StringComparison.Ordinal));
-        var columns = f.Single(x => x.StartsWith("id, subscription_id", StringComparison.Ordinal));
-        var where = f.Single(x => x.Contains("WHERE state = 3 AND", StringComparison.Ordinal));
-        var order = f.Single(x => x.Contains("ORDER BY created_ms", StringComparison.Ordinal));
-        return select + columns + where + f.Single(x => x == ownerPredicate) + order;
+        command.CommandText.ShouldBe(ListSql(dialect));
+        command.CommandText.ShouldContain("WHERE state = 3");
+        command.CommandText.ShouldContain("ORDER BY created_ms DESC, id");
+        kit.ShouldBindExactly(command, ("@limit", 1));
     }
 
     [Theory]

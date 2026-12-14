@@ -31,13 +31,12 @@ public static class GrantRowScopeValidator
     public const string InvalidParameterCode = "ROW_POLICY_PARAMETER_INVALID";
 
     /// <summary>
-    /// Validates every entry in <paramref name="entries"/> against the tenant's active row policies in <paramref name="snapshot"/>.
+    /// Validates every entry in <paramref name="entries"/> against the active row policies in <paramref name="snapshot"/>.
     /// When <paramref name="targetTable"/> is supplied (single-object grant), also verifies cross-source KeySet requirements
     /// and that every mapped key column exists on the target table.
     /// </summary>
     public static void Validate(
         IReadOnlyList<GrantRowScopeEntry>? entries,
-        TenantId tenantId,
         VirtualFilterSnapshot snapshot,
         TableMetadata? targetTable = null)
     {
@@ -64,10 +63,10 @@ public static class GrantRowScopeValidator
                     $"Row-scope entry '{entry.PolicyName}' has an invalid uncovered policy value.");
             }
 
-            var policy = FindFilter(snapshot, tenantId, entry.PolicyName)
+            var policy = FindFilter(snapshot, entry.PolicyName)
                 ?? throw new RowScopeValidationException(
                     PolicyNotFoundCode,
-                    $"Row policy '{entry.PolicyName}' does not exist in the tenant.");
+                    $"Row policy '{entry.PolicyName}' does not exist.");
 
             if (policy.Status != FilterApprovalStatus.Active)
             {
@@ -102,12 +101,11 @@ public static class GrantRowScopeValidator
         }
     }
 
-    private static VirtualFilter? FindFilter(VirtualFilterSnapshot snapshot, TenantId tenantId, string name)
+    private static VirtualFilter? FindFilter(VirtualFilterSnapshot snapshot, string name)
     {
         foreach (var filter in snapshot.Filters)
         {
-            if (filter.TenantId.Equals(tenantId) &&
-                string.Equals(filter.Name, name, StringComparison.Ordinal))
+            if (string.Equals(filter.Name, name, StringComparison.Ordinal))
             {
                 return filter;
             }

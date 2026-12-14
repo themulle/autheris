@@ -9,10 +9,9 @@ public sealed record ProtectionEdit(ProtectionClass? Class, string? MaskCategory
 
 /// <summary>
 /// One rank-aware column write. <see cref="Source"/> is set by the calling service only, never from request input. <see cref="Scope"/> is
-/// <c>*</c> (global) or a tenant id; <see cref="Tenant"/> addresses the protection row and is required whenever <see cref="Protection"/> is set.
+/// <c>*</c> (global) or <c>local</c>.
 /// </summary>
 public sealed record ColumnClassificationWrite(
-    TenantId? Tenant,
     string Scope,
     string TableColumnId,
     string Source,
@@ -48,7 +47,6 @@ public sealed record ColumnClassificationWriteResult(ColumnWriteOutcome Outcome,
 /// candidate list never comes from a stale read.
 /// </summary>
 public sealed record TableProtectionWrite(
-    TenantId Tenant,
     Guid TableId,
     ObjectProtection Protection,
     ProtectionClass DeclaredClass,

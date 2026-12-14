@@ -65,7 +65,7 @@ public sealed class AiDataGuardrailDecisionPointTests
                 ? (metadataOf?.Invoke(ci.Arg<TableIdentifier>()) ?? new TableMetadata { Identifier = ci.Arg<TableIdentifier>(), Table = new Table { IsActive = true } })
                 : null);
         var map = Substitute.For<IGraphQlCatalogMap>();
-        map.ResolveDocumentTablesAsync(Arg.Any<string>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        map.ResolveDocumentTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult(documentTables is null ? [Orders] : documentTables(ci.Arg<string>())));
         var audit = new InMemoryAuditLogRepository();
         var bus = Substitute.For<IGatewayEventBus>();
@@ -94,9 +94,9 @@ public sealed class AiDataGuardrailDecisionPointTests
     {
         var repo = Substitute.For<IConsentRepository>();
         IReadOnlyList<Consent> consents = granted
-            ? [new Consent { TableIdentifier = Orders, TenantId = new TenantId("tenant-a"), Effect = ConsentEffect.Allow, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-USER") }]
+            ? [new Consent { TableIdentifier = Orders, Effect = ConsentEffect.Allow, GranteeType = GranteeType.User, GranteeSid = new Sid("S-1-USER") }]
             : [];
-        repo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        repo.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consents));
         return repo;
     }
@@ -112,7 +112,7 @@ public sealed class AiDataGuardrailDecisionPointTests
     }
 
     private static McpSessionContext Session() =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
     [Fact]
     public async Task Tool_call_denied_when_decision_point_denies()
@@ -228,7 +228,7 @@ public sealed class AiDataGuardrailDecisionPointTests
         AccessRequest? captured = null;
         var h = Create(t => TableAccessDecision.Denied(t, "degraded"), r => captured = r);
         var session = new McpSessionContext(
-            "s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: "S-1-USER", GroupSids: ["S-1-GROUP"], GroupsDegraded: true);
 
         var result = await h.Guardrail.ExecuteToolWithGuardrailAsync(

@@ -38,9 +38,7 @@ public class PipelineSeamTests
         {
             RowFilters = _rowFilters,
             Masks = _masks,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = Catalog()        }
     };
 
     private CompiledSql Compile(TargetSqlDialect dialect, string sql = "SELECT id FROM orders", CancellationToken ct = default) =>

@@ -46,7 +46,6 @@ public class TypedGuardMutationTests
             RowFilters = _rowFilters,
             Masks = _masks,
             Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String),
             TablesWithMaskedColumns = _maskedTables
         }
     }.WithTestWritePermit(sql), CancellationToken.None);

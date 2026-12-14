@@ -260,8 +260,6 @@ public sealed class WebhookDeliveryHostedService : BackgroundService
 
         if (_auditWriter is not null)
         {
-            var tenantRaw = message.EventTenantId ?? message.OwnerTenantId;
-            var tenant = TenantId.TryParse(tenantRaw, out var parsedTenant) ? parsedTenant : TenantId.Platform;
             var detailsJson = JsonSerializer.Serialize(new
             {
                 channel = "webhook_outbox",
@@ -282,8 +280,7 @@ public sealed class WebhookDeliveryHostedService : BackgroundService
                 TargetTable = "webhook_outbox",
                 Decision = "FAILED",
                 TraceId = Guid.NewGuid().ToString("N"),
-                DetailsJson = detailsJson,
-                TenantId = tenant
+                DetailsJson = detailsJson
             }, ct).ConfigureAwait(false);
         }
     }

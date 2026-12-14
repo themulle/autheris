@@ -86,11 +86,6 @@ public sealed class CrossSourceOptionsValidator : IValidateOptions<GatewayOption
             failures.Add($"{p}:MaxConcurrentQueries must be at least 1.");
         }
 
-        if (o.MaxConcurrentQueriesPerTenant < 1)
-        {
-            failures.Add($"{p}:MaxConcurrentQueriesPerTenant must be at least 1.");
-        }
-
         if (o.MaxThreads is < 1 or > 8)
         {
             failures.Add($"{p}:MaxThreads must be between 1 and 8.");

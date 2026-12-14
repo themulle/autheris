@@ -80,7 +80,6 @@ internal static class AuditChainViolationGate
         return new AuditLogEntry
         {
             Id = entry.Id,
-            TenantId = entry.TenantId,
             OccurredAt = entry.OccurredAt,
             EventType = entry.EventType,
             ActorSid = entry.ActorSid,
@@ -105,7 +104,6 @@ internal static class AuditChainViolationGate
 
         return new AuditLogEntry
         {
-            TenantId = trigger.TenantId,
             EventType = AuditEventTypes.AuditPipelineFault,
             ActorSid = trigger.ActorSid,
             TargetTable = "AUDIT_LOG_ENTRIES",

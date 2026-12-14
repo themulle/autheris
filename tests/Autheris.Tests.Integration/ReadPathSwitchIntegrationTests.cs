@@ -49,7 +49,6 @@ internal static class ReadPathHost
         var c = factory.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-RPS-USER");
         c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_rps");
         return c;
     }
 

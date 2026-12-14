@@ -14,10 +14,10 @@ internal static class CloudEventSubscriptionMapping
 {
     /// <summary>Column order read by <see cref="Read"/>.</summary>
     public const string Columns =
-        "id, tenant_id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms";
+        "id, target_url, filter_table, filter_operations, hmac_secret_protected, is_enabled, custom_headers_json, created_by_sid, created_by_groups_json, created_by_roles_json, created_ms";
 
     public const string InsertParameters =
-        "@id, @tenant, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created";
+        "@id, @url, @filter, @ops, @secret, @enabled, @headers, @sid, @groups, @roles, @created";
 
     public static string? OperationsJson(IReadOnlyList<CdcOperation> ops) =>
         ops.Count == 0 ? null : JsonSerializer.Serialize(ops.Select(o => (int)o));
@@ -35,9 +35,8 @@ internal static class CloudEventSubscriptionMapping
     public static void Validate(CloudEventWebhookSubscription s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        ArgumentException.ThrowIfNullOrWhiteSpace(s.TenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(s.Id);
-        if (s.Id.Length > CloudEventOutboxMessageFactory.MaxSubscriptionIdLength || s.TenantId.Length > 128
+        if (s.Id.Length > CloudEventOutboxMessageFactory.MaxSubscriptionIdLength
             || (s.TargetUrl?.Length ?? 0) > 2048 || (s.FilterTable?.Length ?? 0) > 512 || (s.CreatedBySid?.Length ?? 0) > 256)
         {
             throw new ArgumentException("Subscription field exceeds its storage bound.", nameof(s));
@@ -51,7 +50,7 @@ internal static class CloudEventSubscriptionMapping
         }
     }
 
-    /// <summary>Reads the current row; a row with malformed JSON columns is skipped (<c>null</c>) so one bad row cannot break the whole tenant.</summary>
+    /// <summary>Reads the current row; a row with malformed JSON columns is skipped (<c>null</c>) so one bad row cannot break the whole subscription list.</summary>
     public static CloudEventWebhookSubscription? TryRead(DbDataReader r)
     {
         try
@@ -66,23 +65,22 @@ internal static class CloudEventSubscriptionMapping
 
     public static CloudEventWebhookSubscription Read(DbDataReader r)
     {
-        var ops = r.IsDBNull(4)
+        var ops = r.IsDBNull(3)
             ? []
-            : (IReadOnlyList<CdcOperation>)JsonSerializer.Deserialize<int[]>(r.GetString(4))!.Select(i => (CdcOperation)i).ToList();
-        var headers = r.IsDBNull(7) ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(r.GetString(7));
+            : (IReadOnlyList<CdcOperation>)JsonSerializer.Deserialize<int[]>(r.GetString(3))!.Select(i => (CdcOperation)i).ToList();
+        var headers = r.IsDBNull(6) ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(r.GetString(6));
         return new CloudEventWebhookSubscription(
             Id: r.GetString(0),
-            TenantId: r.GetString(1),
-            TargetUrl: r.GetString(2),
-            FilterTable: r.GetString(3),
+            TargetUrl: r.GetString(1),
+            FilterTable: r.GetString(2),
             FilterOperations: ops,
-            HmacSecret: r.IsDBNull(5) ? string.Empty : r.GetString(5),
-            IsEnabled: Convert.ToInt64(r.GetValue(6)) != 0,
+            HmacSecret: r.IsDBNull(4) ? string.Empty : r.GetString(4),
+            IsEnabled: Convert.ToInt64(r.GetValue(5)) != 0,
             CustomHeaders: headers,
-            CreatedBySid: r.IsDBNull(8) ? null : r.GetString(8),
-            CreatedByGroupSids: r.IsDBNull(9) ? null : JsonSerializer.Deserialize<string[]>(r.GetString(9)),
-            CreatedByRoles: r.IsDBNull(10) ? null : JsonSerializer.Deserialize<string[]>(r.GetString(10)),
-            CreatedAt: DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(11)));
+            CreatedBySid: r.IsDBNull(7) ? null : r.GetString(7),
+            CreatedByGroupSids: r.IsDBNull(8) ? null : JsonSerializer.Deserialize<string[]>(r.GetString(8)),
+            CreatedByRoles: r.IsDBNull(9) ? null : JsonSerializer.Deserialize<string[]>(r.GetString(9)),
+            CreatedAt: DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(10)));
     }
 
     public static IReadOnlyList<CloudEventWebhookSubscription> Filter(
@@ -95,6 +93,6 @@ internal static class CloudEventSubscriptionMapping
 
     public static InvalidOperationException Duplicate() => new("A webhook subscription with this id already exists.");
 
-    public static InvalidOperationException QuotaExceeded(string tenantId, int max) =>
-        new($"Maximum webhook subscriptions ({max}) reached for tenant '{tenantId}'.");
+    public static InvalidOperationException QuotaExceeded(int max) =>
+        new($"Maximum webhook subscriptions ({max}) reached.");
 }

@@ -69,7 +69,7 @@ public sealed class AsyncJobStepUpTests : IDisposable
             var ticketContext = sp.GetRequiredService<IHitLStepUpTicketContext>();
             return new StubGovernedSqlExecutionService
             {
-                OnBuffered = (_, _, _, _) =>
+                OnBuffered = (_, _, _) =>
                 {
                     seenTicket = ticketContext.SuppliedTicketId;
                     executed = true;
@@ -81,12 +81,12 @@ public sealed class AsyncJobStepUpTests : IDisposable
             manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit,
             NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
 
-        var submitted = await manager.SubmitJobAsync(request, User("alice"), new TenantId("t"));
+        var submitted = await manager.SubmitJobAsync(request, User("alice"));
         await worker.StartAsync(CancellationToken.None);
         AsyncJobDescriptor? terminal = null;
         await WaitHelper.WaitUntil(async () =>
         {
-            var job = await manager.GetJobAsync(submitted.JobId, new TenantId("t"), "alice");
+            var job = await manager.GetJobAsync(submitted.JobId, "alice");
             terminal = job?.State is AsyncJobState.Failed or AsyncJobState.Completed ? job : null;
             return terminal is not null;
         }, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.FromMilliseconds(50));
@@ -121,7 +121,7 @@ public sealed class AsyncJobStepUpTests : IDisposable
         var (manager, job, _) = await RunJobAsync(new AsyncQueryJobRequest("SELECT salary FROM pg.hr.salaries"),
             _ => throw new HitLStepUpRequiredException(Ticket, new TableIdentifier("pg", "hr", "salaries")));
 
-        (await manager.GetJobAsync(job.JobId, new TenantId("t"), "bob")).ShouldBeNull();
+        (await manager.GetJobAsync(job.JobId, "bob")).ShouldBeNull();
 
         var ownerContext = StatusContext("alice");
         await (await AsyncJobEndpoints.GetJobStatusHandler(job.JobId, manager, ownerContext, CancellationToken.None)).ExecuteAsync(ownerContext);
@@ -176,25 +176,25 @@ public sealed class AsyncJobStepUpTests : IDisposable
         public AsyncQueryJobRequest? Received { get; private set; }
 
         public Task<AsyncJobDescriptor> SubmitJobAsync(
-            AsyncQueryJobRequest request, ClaimsPrincipal user, TenantId tenantId, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default)
+            AsyncQueryJobRequest request, ClaimsPrincipal user, DataSourceTransportFlags ingress = DataSourceTransportFlags.None, CancellationToken ct = default)
         {
             Received = request;
-            return Task.FromResult(new AsyncJobDescriptor("job-1", "t", "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
+            return Task.FromResult(new AsyncJobDescriptor("job-1", "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow));
         }
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<Stream?> GetJobResultStreamAsync(
-            string jobId, TenantId tenantId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository,
+            string jobId, ClaimsPrincipal user, IAccessDecisionPoint decisionPoint, ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<System.Collections.Generic.IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
 
             throw new NotSupportedException();
 
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) => throw new NotSupportedException();

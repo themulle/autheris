@@ -67,7 +67,6 @@ public sealed class Issue805807DiscoveryKeysAndFiltersTests
             },
             Columns = baseTable.Columns,
             ColumnClassifications = baseTable.ColumnClassifications,
-            OwnerTenantId = baseTable.OwnerTenantId,
             CatalogTags = baseTable.CatalogTags,
             PrimaryKeyColumns = pk ?? ["device", "ts"],
             PrimaryKeyDirections = pkDirections ?? [KeyColumnDirection.Ascending, KeyColumnDirection.Descending],
@@ -89,15 +88,15 @@ public sealed class Issue805807DiscoveryKeysAndFiltersTests
         repo.Tables.Add(table);
         var audit = new FakeAuditWriter();
         var discovery = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp, audit: audit);
-        var user = DiscoveryTestBuilder.User("S-1-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-1-USER");
         var mcp = new McpDatasetCatalog(repo, new FakeDiscoveryConsentRepository(), Substitute.For<IGatewayExecutionService>(), discoveryService: discovery);
         var rest = new CatalogDiscoveryService(
             repo,
             audit,
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             logger: NullLogger<CatalogDiscoveryService>.Instance,
             discoveryService: discovery);
-        return (mcp, rest, new RequestContext(user, new TenantId("tenant-a")), user);
+        return (mcp, rest, new RequestContext(user), user);
     }
 
     [Fact]
@@ -356,7 +355,6 @@ public sealed class Issue805807DiscoveryKeysAndFiltersTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = new TenantId("tenant-a"),
             TableIdentifier = Readings,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-USER"),
@@ -365,16 +363,16 @@ public sealed class Issue805807DiscoveryKeysAndFiltersTests
             ValidTo = DateTimeOffset.UtcNow.AddDays(30)
         };
         var consents = new TestInMemoryConsentRepository([consent], filterWindow: false);
-        var options = new GatewayOptions { Tenancy = TenancyShape.Multi.Options() };
+        var options = new GatewayOptions { };
         var rest = new CatalogDiscoveryService(
             repo,
             new FakeAuditWriter(),
             Options.Create(options),
             CatalogVisibilityTestFactory.Create(repo, consents, options),
             consentRepository: consents);
-        var user = DiscoveryTestBuilder.User("S-1-USER", "tenant-a");
+        var user = DiscoveryTestBuilder.User("S-1-USER");
 
-        var detail = await rest.GetDatasetDetailAsync(Readings, new RequestContext(user, new TenantId("tenant-a")));
+        var detail = await rest.GetDatasetDetailAsync(Readings, new RequestContext(user));
 
         detail.ShouldNotBeNull();
         detail.Columns.ShouldNotContain(c => c.Name == "reading");

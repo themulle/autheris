@@ -13,7 +13,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Autheris.GraphQL.Interceptors;
 using Autheris.GraphQL.Security;
 using HotChocolate;
@@ -359,7 +358,6 @@ internal static class ProcedureGraphQlTypes
 
         var accessor = ctx.Services.GetService<IHttpContextAccessor>();
         var principal = GraphQlCallerPrincipal.Resolve(ctx, accessor);
-        var tenantId = ResolveTenantId(ctx, accessor, principal);
 
         var inputs = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         foreach (var arg in proc.Arguments)
@@ -387,7 +385,6 @@ internal static class ProcedureGraphQlTypes
                 proc.ProcedureName,
                 inputs,
                 principal,
-                tenantId,
                 ctx.RequestAborted).ConfigureAwait(false);
         }
         catch (Autheris.Domain.Exceptions.HitLStepUpRequiredException ex)
@@ -441,36 +438,6 @@ internal static class ProcedureGraphQlTypes
         {
             throw CreateGraphQlError("INTERNAL_ERROR", InternalErrorMessage);
         }
-    }
-
-    private static TenantId ResolveTenantId(
-        IResolverContext ctx,
-        IHttpContextAccessor? accessor,
-        System.Security.Claims.ClaimsPrincipal principal)
-    {
-        if (ctx.ContextData.TryGetValue(nameof(CallerSecurityContext), out var secObj) && secObj is CallerSecurityContext secCtx)
-        {
-            return secCtx.TenantId;
-        }
-
-        var contextTenant = GraphQlCallerPrincipal.ResolveContextTenantId(ctx, accessor);
-        if (contextTenant != default)
-        {
-            return contextTenant;
-        }
-
-        var claimTenant = TenantClaimReader.Read(principal);
-        if (claimTenant.Kind == ClaimTenantKind.Valid)
-        {
-            return claimTenant.Tenant;
-        }
-
-        if (claimTenant.Kind == ClaimTenantKind.Invalid)
-        {
-            throw CreateGraphQlError("TENANT_INVALID", "Tenant claim is invalid.");
-        }
-
-        return default;
     }
 
     private static object? ResolveColumnValue(IResolverContext ctx, ProcedureGraphQlColumn col)

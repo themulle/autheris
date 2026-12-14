@@ -17,7 +17,6 @@ using Autheris.Application.Governance.Grants;
 using Autheris.Application.Governance.Provisioning;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
@@ -89,19 +88,7 @@ public static class GrantListEndpoints
             return Denied(context, filterProblem!, filterReason);
         }
 
-        TenantId tenant;
-        SecurityPrincipalContext security;
-        try
-        {
-            security = context.GetSecurityContext();
-            tenant = EndpointSecurity.GetRequestTenant(context);
-        }
-        catch (GatewaySecurityException)
-        {
-            return Denied(context, ApiProblems.Forbidden(ApiErrorCodes.TenantUnresolved, "A valid tenant context is required.", context), "TENANT_UNRESOLVED");
-        }
-
-        var scope = await service.AuthorizeAsync(BuildCaller(context, security, tenant), filter, ct).ConfigureAwait(false);
+        var scope = await service.AuthorizeAsync(BuildCaller(context, context.GetSecurityContext()), filter, ct).ConfigureAwait(false);
         if (scope.Outcome == GrantListOutcome.Forbidden)
         {
             return Denied(context, ApiProblems.Forbidden(httpContext: context), "FORBIDDEN");
@@ -161,17 +148,15 @@ public static class GrantListEndpoints
             filter.Mine || scope.View == GrantListView.Self ? scope.GroupsTruncated : null));
     }
 
-    internal static GrantListCaller BuildCaller(HttpContext context, SecurityPrincipalContext security, TenantId tenant)
+    internal static GrantListCaller BuildCaller(HttpContext context, SecurityPrincipalContext security)
     {
         var user = context.User;
         var isServicePrincipal = ExternalApiPermissions.IsServicePrincipal(user);
         return new GrantListCaller(
             security,
-            tenant,
             isServicePrincipal,
             ExternalApiPermissions.HasAppRole(user, ExternalApiPermissions.ConsentRead),
-            user.IsConsentOnly() && !isServicePrincipal && GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ConsentReviewer]),
-            ClusterAdminPolicy.IsCanonicalClusterAdmin(user));
+            user.IsConsentOnly() && !isServicePrincipal && GatewayPolicies.HasAnyRequestRole(context, [GatewayRole.ConsentReviewer]));
     }
 
     private static bool TryParseFilter(HttpContext context, out GrantListFilter filter, out IResult? problem, out string reason)

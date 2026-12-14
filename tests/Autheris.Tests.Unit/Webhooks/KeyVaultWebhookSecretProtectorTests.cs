@@ -35,9 +35,9 @@ public sealed class KeyVaultWebhookSecretProtectorTests
     {
         var p = Create(Kek);
 
-        var protectedValue = p.Protect("t1", "s1", "super-secret-value");
+        var protectedValue = p.Protect("s1", "super-secret-value");
 
-        p.Unprotect("t1", "s1", protectedValue).ShouldBe("super-secret-value");
+        p.Unprotect("s1", protectedValue).ShouldBe("super-secret-value");
     }
 
     [Fact]
@@ -45,31 +45,30 @@ public sealed class KeyVaultWebhookSecretProtectorTests
     {
         var p = Create(Kek);
 
-        var a = p.Protect("t1", "s1", "super-secret-value");
-        var b = p.Protect("t1", "s1", "super-secret-value");
+        var a = p.Protect("s1", "super-secret-value");
+        var b = p.Protect("s1", "super-secret-value");
 
-        a.ShouldStartWith("enc:v1:");
+        a.ShouldStartWith("enc:v2:");
         a.ShouldNotContain("super-secret-value");
         a.ShouldNotBe(b);
     }
 
     [Fact]
-    public void Unprotect_WithOtherSubscriptionOrTenant_Throws()
+    public void Unprotect_WithOtherSubscription_Throws()
     {
         var p = Create(Kek);
-        var protectedValue = p.Protect("t1", "s1", "super-secret-value");
+        var protectedValue = p.Protect("s1", "super-secret-value");
 
-        Should.Throw<WebhookSecretUnavailableException>(() => p.Unprotect("t1", "s2", protectedValue));
-        Should.Throw<WebhookSecretUnavailableException>(() => p.Unprotect("t2", "s1", protectedValue));
+        Should.Throw<WebhookSecretUnavailableException>(() => p.Unprotect("s2", protectedValue));
     }
 
     [Fact]
     public void Unprotect_WithDifferentKek_Throws()
     {
-        var protectedValue = Create(Kek).Protect("t1", "s1", "x-secret-value");
+        var protectedValue = Create(Kek).Protect("s1", "x-secret-value");
 
         Should.Throw<WebhookSecretUnavailableException>(() =>
-            Create(Encoding.UTF8.GetBytes(new string('z', 40))).Unprotect("t1", "s1", protectedValue));
+            Create(Encoding.UTF8.GetBytes(new string('z', 40))).Unprotect("s1", protectedValue));
     }
 
     [Theory]
@@ -79,7 +78,7 @@ public sealed class KeyVaultWebhookSecretProtectorTests
     [InlineData("enc:v1:AAAA")]
     [InlineData("plain")]
     public void Unprotect_Malformed_Throws(string value) =>
-        Should.Throw<WebhookSecretUnavailableException>(() => Create(Kek).Unprotect("t1", "s1", value));
+        Should.Throw<WebhookSecretUnavailableException>(() => Create(Kek).Unprotect("s1", value));
 
     [Fact]
     public void ShortKek_IsNotAvailable_AndProtectThrows()
@@ -87,7 +86,7 @@ public sealed class KeyVaultWebhookSecretProtectorTests
         var p = Create(Encoding.UTF8.GetBytes("too-short"));
 
         p.IsAvailable.ShouldBeFalse();
-        Should.Throw<WebhookSecretUnavailableException>(() => p.Protect("t1", "s1", "x"));
+        Should.Throw<WebhookSecretUnavailableException>(() => p.Protect("s1", "x"));
     }
 
     [Fact]
@@ -105,8 +104,8 @@ public sealed class KeyVaultWebhookSecretProtectorTests
         var p = new KeyVaultWebhookSecretProtector(vault);
 
         _ = p.IsAvailable;
-        var v = p.Protect("t", "s", "x-secret");
-        p.Unprotect("t", "s", v);
+        var v = p.Protect("s", "x-secret");
+        p.Unprotect("s", v);
         _ = p.IsAvailable;
 
         vault.Received(1).GetSecretBytes("cdc-webhook-kek");

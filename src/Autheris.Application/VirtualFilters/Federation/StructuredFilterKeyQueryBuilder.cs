@@ -12,30 +12,22 @@ internal sealed record VirtualFilterKeyQuery(string Sql, IReadOnlyList<KeyValueP
 /// F-GOV-14 (M4): the query that reads the authorized key tuples of a structured Virtual Filter in its
 /// key source:
 /// <c>SELECT DISTINCT [TOP (n)] &lt;alias.key&gt; AS &lt;key&gt;, ... FROM ... [INNER JOIN ...] WHERE &lt;conditions&gt;
-/// AND &lt;alias.tenant&gt; = @vf_tenant ... AND &lt;alias.key&gt; IS NOT NULL ... [LIMIT n]</c>.
+/// AND &lt;alias.key&gt; IS NOT NULL ... [LIMIT n]</c>.
 /// The complete definition is evaluated in SQL (the same FROM/JOIN/condition rendering as the SQL-channel predicate);
-/// every value and the tenant are bound parameters; the caller asks for <c>MaxAuthorizedKeys + 1</c> rows to detect an
+/// every value is a bound parameter; the caller asks for <c>MaxAuthorizedKeys + 1</c> rows to detect an
 /// overflow instead of truncating.
 /// </summary>
 internal static class StructuredFilterKeyQueryBuilder
 {
-    internal const string TenantParameter = "@vf_tenant";
-
     /// <param name="filter">A structured filter (validated identifiers).</param>
     /// <param name="dialect">Dialect of the key source: SQL Server or PostgreSQL.</param>
-    /// <param name="tenantColumnsByAlias">Tenant column per table alias of the definition (tables without one are absent).</param>
-    /// <param name="tenantId">The caller's tenant (bound as <see cref="TenantParameter"/>).</param>
     /// <param name="maxRows">Row limit of the query (<c>MaxAuthorizedKeys + 1</c>).</param>
     internal static VirtualFilterKeyQuery Build(
         VirtualFilter filter,
         DatabaseDialect dialect,
-        IReadOnlyDictionary<string, string> tenantColumnsByAlias,
-        string tenantId,
         int maxRows)
     {
         ArgumentNullException.ThrowIfNull(filter);
-        ArgumentNullException.ThrowIfNull(tenantColumnsByAlias);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRows, 1);
         if (dialect is not (DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql))
         {
@@ -57,21 +49,6 @@ internal static class StructuredFilterKeyQueryBuilder
         }
 
         var where = definition.Where.Select(c => StructuredFilterSqlParts.Condition(c, dialect, Bind)).ToList();
-
-        // WI-19: every tenanted table of the definition is restricted to the caller's tenant.
-        var aliases = new[] { definition.FromAlias }.Concat(definition.Joins.Select(j => j.Alias));
-        foreach (var alias in aliases)
-        {
-            if (tenantColumnsByAlias.TryGetValue(alias, out var tenantColumn))
-            {
-                where.Add($"{dialect.QuoteIdentifier(alias)}.{dialect.QuoteIdentifier(tenantColumn)} = {TenantParameter}");
-            }
-        }
-
-        if (where.Any(w => w.Contains(TenantParameter, StringComparison.Ordinal)))
-        {
-            parameters.Add(new KeyValuePair<string, object>(TenantParameter, tenantId));
-        }
 
         var keys = filter.KeyColumns.Select(k => dialect.QuoteQualifiedColumn(k)).ToList();
         where.AddRange(keys.Select(k => $"{k} IS NOT NULL"));

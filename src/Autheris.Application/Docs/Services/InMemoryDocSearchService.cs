@@ -53,7 +53,6 @@ public sealed class InMemoryDocSearchService : IDocSearchService
     public Task RemoveDocumentAsync(DocKey key, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        var tenantKey = key.TenantId?.Trim() ?? string.Empty;
         var categoryName = key.Category.ToString();
 
         lock (_writeGate)
@@ -61,7 +60,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var existingKey in index.Keys)
             {
-                if (string.Equals(existingKey.TenantKey, tenantKey, StringComparison.Ordinal) &&
+                if (existingKey.IsUserContent == key.IsUserContent &&
                     string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
@@ -77,7 +76,6 @@ public sealed class InMemoryDocSearchService : IDocSearchService
     public Task SetDocumentHiddenAsync(DocKey key, bool hidden, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        var tenantKey = key.TenantId?.Trim() ?? string.Empty;
         var categoryName = key.Category.ToString();
 
         lock (_writeGate)
@@ -85,35 +83,12 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             var index = _chunks;
             foreach (var (existingKey, chunk) in index)
             {
-                if (string.Equals(existingKey.TenantKey, tenantKey, StringComparison.Ordinal) &&
+                if (existingKey.IsUserContent == key.IsUserContent &&
                     string.Equals(existingKey.ChunkId.AppId, key.AppId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.Category, categoryName, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(existingKey.ChunkId.DocId, key.DocId, StringComparison.OrdinalIgnoreCase))
                 {
                     index[existingKey] = chunk with { DiscoveryHidden = hidden };
-                }
-            }
-        }
-
-        return Task.CompletedTask;
-    }
-
-    public Task RemoveTenantAsync(string tenantId, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            return Task.CompletedTask;
-        }
-
-        var normalized = tenantId.Trim();
-        lock (_writeGate)
-        {
-            var index = _chunks;
-            foreach (var existingKey in index.Keys)
-            {
-                if (string.Equals(existingKey.TenantKey, normalized, StringComparison.Ordinal))
-                {
-                    index.TryRemove(existingKey, out _);
                 }
             }
         }
@@ -246,16 +221,17 @@ public sealed class InMemoryDocSearchService : IDocSearchService
                     Summary: chunk.Summary,
                     RelevanceScore: score,
                     MatchedTerms: matchedTerms,
-                    SourceFile: DocSourcePath.ToSafe(chunk.SourceFile),
-                    TenantId: chunk.TenantId
-                ));
+                    SourceFile: DocSourcePath.ToSafe(chunk.SourceFile))
+                {
+                    IsUserContent = chunk.IsUserContent
+                });
             }
         }
 
-        // Stable ordering: score, then official documentation before tenant documents, then the chunk identifier.
+        // Stable ordering: score, then official documentation before user documents, then the chunk identifier.
         var sorted = results
             .OrderByDescending(r => r.RelevanceScore)
-            .ThenBy(r => r.TenantId is null ? 0 : 1)
+            .ThenBy(r => r.IsUserContent ? 1 : 0)
             .ThenBy(r => r.Id.ToString(), StringComparer.Ordinal)
             .Take(limit > 0 ? limit : 10)
             .ToList();
@@ -271,20 +247,15 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         ArgumentNullException.ThrowIfNull(id);
         var snapshot = _chunks;
 
-        // Official documentation always takes precedence over tenant documentation for identical identifiers.
-        if (snapshot.TryGetValue(new DocIndexKey(string.Empty, id), out var official) && scope.CanSee(official))
+        // Official documentation always takes precedence over user-authored documentation for identical identifiers.
+        if (snapshot.TryGetValue(new DocIndexKey(false, id), out var official) && scope.CanSee(official))
         {
             return Task.FromResult<DocChunk?>(official with { SourceFile = DocSourcePath.ToSafe(official.SourceFile) });
         }
 
-        if (scope.TenantId is not null &&
-            snapshot.TryGetValue(new DocIndexKey(scope.TenantId, id), out var tenantChunk) &&
-            scope.CanSee(tenantChunk))
-        {
-            return Task.FromResult<DocChunk?>(tenantChunk with { SourceFile = DocSourcePath.ToSafe(tenantChunk.SourceFile) });
-        }
-
-        return Task.FromResult<DocChunk?>(null);
+        return Task.FromResult<DocChunk?>(snapshot.TryGetValue(new DocIndexKey(true, id), out var userChunk) && scope.CanSee(userChunk)
+            ? userChunk with { SourceFile = DocSourcePath.ToSafe(userChunk.SourceFile) }
+            : null);
     }
 
     public Task<ErrorCodeDefinition?> LookupErrorCodeAsync(string errorCode, CancellationToken cancellationToken = default) =>
@@ -318,9 +289,10 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             RootCause: $"Referenced in documentation section '{matchingChunk.Title}'.",
             Resolution: matchingChunk.Content,
             RunbookRef: matchingChunk.Category == DocCategory.Runbook ? matchingChunk.Id.ToString() : null,
-            SourceFile: DocSourcePath.ToSafe(matchingChunk.SourceFile),
-            TenantId: matchingChunk.TenantId
-        );
+            SourceFile: DocSourcePath.ToSafe(matchingChunk.SourceFile))
+        {
+            IsUserContent = matchingChunk.IsUserContent
+        };
 
         return Task.FromResult<ErrorCodeDefinition?>(def);
     }
@@ -346,7 +318,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
     }
 
     private static DocIndexKey KeyOf(DocChunk chunk) =>
-        new(chunk.TenantId?.Trim() ?? string.Empty, chunk.Id);
+        new(chunk.IsUserContent, chunk.Id);
 
     /// <summary>The best documentation section for a code that the caller may read, or null.</summary>
     private DocChunk? FindErrorCodeChunk(string cleanCode, DocAccessScope scope) =>
@@ -355,7 +327,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             .Select(c => (Chunk: c, MatchRank: ErrorCodeMatchRank(c, cleanCode)))
             .Where(x => x.MatchRank >= 0)
             .OrderBy(x => x.MatchRank)
-            .ThenBy(x => x.Chunk.TenantId is null ? 0 : 1)
+            .ThenBy(x => x.Chunk.IsUserContent ? 1 : 0)
             .ThenBy(x => x.Chunk.Id.ToString(), StringComparer.Ordinal)
             .Select(x => x.Chunk)
             .FirstOrDefault();
@@ -381,8 +353,10 @@ public sealed class InMemoryDocSearchService : IDocSearchService
             RootCause: rootCause,
             Resolution: chunk?.Content ?? "No documentation section describes this code yet; the message of the error states the condition.",
             RunbookRef: chunk?.Category == DocCategory.Runbook ? chunk.Id.ToString() : null,
-            SourceFile: chunk is null ? RegistrySourceFile : DocSourcePath.ToSafe(chunk.SourceFile),
-            TenantId: chunk?.TenantId);
+            SourceFile: chunk is null ? RegistrySourceFile : DocSourcePath.ToSafe(chunk.SourceFile))
+        {
+            IsUserContent = chunk?.IsUserContent ?? false
+        };
     }
 
     private static string DescribeChannels(ErrorChannels channels)
@@ -408,14 +382,14 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         return chunk.Title.Contains(cleanCode, StringComparison.OrdinalIgnoreCase) ? 1 : -1;
     }
 
-    private readonly record struct DocIndexKey(string TenantKey, DocChunkIdentifier ChunkId);
+    private readonly record struct DocIndexKey(bool IsUserContent, DocChunkIdentifier ChunkId);
 
     private sealed class DocIndexKeyComparer : IEqualityComparer<DocIndexKey>
     {
         public static readonly DocIndexKeyComparer Instance = new();
 
         public bool Equals(DocIndexKey x, DocIndexKey y) =>
-            string.Equals(x.TenantKey, y.TenantKey, StringComparison.Ordinal) &&
+            x.IsUserContent == y.IsUserContent &&
             string.Equals(x.ChunkId.AppId, y.ChunkId.AppId, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.Category, y.ChunkId.Category, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(x.ChunkId.DocId, y.ChunkId.DocId, StringComparison.OrdinalIgnoreCase) &&
@@ -424,7 +398,7 @@ public sealed class InMemoryDocSearchService : IDocSearchService
         public int GetHashCode(DocIndexKey obj)
         {
             var hash = new HashCode();
-            hash.Add(obj.TenantKey, StringComparer.Ordinal);
+            hash.Add(obj.IsUserContent);
             hash.Add(obj.ChunkId.AppId, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.Category, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.ChunkId.DocId, StringComparer.OrdinalIgnoreCase);

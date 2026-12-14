@@ -54,7 +54,7 @@ internal sealed class RecordingWriteInvalidator : Autheris.Application.Governanc
     public List<string> Calls { get; } = [];
 
     public Task InvalidateTablesAsync(
-        TenantId? tenant, IEnumerable<TableIdentifier> tables, Autheris.Application.Catalog.CatalogVersion? catalogVersion = null,
+IEnumerable<TableIdentifier> tables, Autheris.Application.Catalog.CatalogVersion? catalogVersion = null,
         Action<string>? metadataInvalidator = null, CancellationToken ct = default)
     {
         Calls.Add(nameof(InvalidateTablesAsync));
@@ -62,7 +62,7 @@ internal sealed class RecordingWriteInvalidator : Autheris.Application.Governanc
     }
 
     public Task InvalidateWideAsync(
-        TenantId? tenant, Autheris.Application.Catalog.CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null,
+Autheris.Application.Catalog.CatalogVersion? catalogVersion = null, long governanceEpoch = 0, Guid? tableId = null,
         DateTimeOffset? occurredAtUtc = null, bool invalidateAccessProfiles = false, CancellationToken ct = default)
     {
         Calls.Add(nameof(InvalidateWideAsync));
@@ -76,11 +76,9 @@ internal sealed class RecordingWriteInvalidator : Autheris.Application.Governanc
     }
 }
 
-/// <summary>A tenant-a table with one column, an owner group, and a real service over fakes.</summary>
+/// <summary>A table with one column, an owner group, and a real service over fakes.</summary>
 internal sealed class ColumnClassificationFixture
 {
-    public static readonly TenantId TenantA = new("tenant-a");
-    public static readonly TenantId TenantB = new("tenant-b");
     public static readonly Guid ColumnId = Guid.Parse("3f6c4b0e-5a37-4d6b-9d1e-0a1b2c3d4e5f");
     public static readonly Guid UnknownColumnId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     public static readonly Sid OwnerGroupSid = new("S-1-5-21-1001-512");
@@ -92,7 +90,7 @@ internal sealed class ColumnClassificationFixture
 
     private int _commits;
 
-    private ColumnClassificationFixture(string? tableOwnerTenant, IAuditWriter audit, ProtectionClass tableClass, ProtectionClass? columnOverride)
+    private ColumnClassificationFixture(IAuditWriter audit, ProtectionClass tableClass, ProtectionClass? columnOverride)
     {
         var domainId = Guid.NewGuid();
         var tableId = Guid.NewGuid();
@@ -102,11 +100,11 @@ internal sealed class ColumnClassificationFixture
         ((IAtomicGovernanceDomainRepository)Domains)
             .ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => RunAtomicAsync(call.Arg<Func<CancellationToken, Task>>(), call.Arg<CancellationToken>()));
-        Domains.GetAsync(TenantA, domainId, Arg.Any<CancellationToken>())
-            .Returns(new GovernanceDomain(domainId, TenantA, "CRM", null, null, OwnerGroupSid, tableClass, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
-        Domains.GetContainerForTableAsync(Arg.Any<TenantId>(), tableId, Arg.Any<CancellationToken>())
+        Domains.GetAsync(domainId, Arg.Any<CancellationToken>())
+            .Returns(new GovernanceDomain(domainId, "CRM", null, null, OwnerGroupSid, tableClass, CatalogVisibilityMode.OnRequest, false, 1, T0, T0));
+        Domains.GetContainerForTableAsync(tableId, Arg.Any<CancellationToken>())
             .Returns(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domainId), OwnerGroupSid, tableClass, CatalogVisibilityMode.OnRequest, IsValid: true));
-        Domains.GetProtectionAsync(Arg.Any<TenantId>(), tableId, Arg.Any<CancellationToken>())
+        Domains.GetProtectionAsync(tableId, Arg.Any<CancellationToken>())
             .Returns((
                 (ObjectProtection?)new ObjectProtection(tableClass),
                 (IReadOnlyDictionary<string, ObjectProtection>)(columnOverride is { } c
@@ -116,11 +114,10 @@ internal sealed class ColumnClassificationFixture
         Tables = new InMemoryTableMetadataRepository(new TableMetadata
         {
             Identifier = Orders,
-            OwnerTenantId = tableOwnerTenant,
             Table = new Table { Id = tableId, SourceName = "crm", SchemaName = "public", TableName = "orders", IsActive = true },
             Columns = [new TableColumn { Id = ColumnId, TableId = tableId, ColumnName = "email" }]
         });
-        Classifications = new TestInMemoryClassificationStore(TenantA.Value);
+        Classifications = new TestInMemoryClassificationStore();
         Classifications.ColumnTables[ColumnId.ToString()] = Orders;
         // A column whose table has no metadata (the same 404 as an unknown column).
         Classifications.ColumnTables[UnknownColumnId.ToString()] = new TableIdentifier("crm", "public", "missing");
@@ -165,44 +162,38 @@ internal sealed class ColumnClassificationFixture
     public InMemoryAuditWriter Audits => (InMemoryAuditWriter)Audit;
 
     public static ColumnClassificationFixture Create(
-        string? tableOwnerTenant = "tenant-a",
         IAuditWriter? audit = null,
         ProtectionClass tableClass = ProtectionClass.Confidential,
         ProtectionClass? columnOverride = null) =>
-        new(tableOwnerTenant, audit ?? new InMemoryAuditWriter(), tableClass, columnOverride);
+        new(audit ?? new InMemoryAuditWriter(), tableClass, columnOverride);
 
-    public static SecurityPrincipalContext Principal(string sid, string tenant, string role, bool inOwnerGroup = false, bool degraded = false)
+    public static SecurityPrincipalContext Principal(string sid, string role, bool inOwnerGroup = false, bool degraded = false)
     {
         var claims = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new(ClaimTypes.PrimarySid, sid),
-            new("tenant_id", tenant),
             new(ClaimTypes.Role, role)
         ], "Bearer"));
-        return SecurityPrincipalContext.FromPrincipal(claims, overrideTenant: new TenantId(tenant)) with
+        return SecurityPrincipalContext.FromPrincipal(claims) with
         {
             GroupSids = inOwnerGroup ? new HashSet<Sid> { OwnerGroupSid } : new HashSet<Sid>(),
             GroupResolutionStatus = degraded ? GroupResolutionStatus.Degraded : GroupResolutionStatus.Complete
         };
     }
 
-    public static SecurityPrincipalContext GovernanceAdmin(string tenant = "tenant-a") => Principal("S-1-GOV", tenant, "GovernanceAdmin");
+    public static SecurityPrincipalContext GovernanceAdmin() => Principal("S-1-GOV", "GovernanceAdmin");
 
-    public static SecurityPrincipalContext Owner() => Principal("S-1-OWNER", "tenant-a", "Consumer", inOwnerGroup: true);
+    public static SecurityPrincipalContext Owner() => Principal("S-1-OWNER", "Consumer", inOwnerGroup: true);
 
-    public static SecurityPrincipalContext Stranger() => Principal("S-1-STRANGER", "tenant-a", "Consumer");
+    public static SecurityPrincipalContext Stranger() => Principal("S-1-STRANGER", "Consumer");
 
-    public static SecurityPrincipalContext ClusterAdmin() =>
-        GovernanceAdmin() with { ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ClusterAdmin" } };
+    public static SecurityPrincipalContext GatewayAdmin() =>
+        GovernanceAdmin() with { Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GovernanceAdmin", "GatewayAdmin" } };
 
     public static HttpContext Http(SecurityPrincipalContext principal, string? query = null, string? body = null)
     {
         var context = new DefaultHttpContext { User = principal.Principal! };
         context.Items[SecurityPrincipalContext.ItemKey] = principal;
-        if (principal.ResolvedTenant is { } tenant)
-        {
-            context.Items[SecurityPrincipalContext.TenantIdItemKey] = tenant;
-        }
 
         if (query is not null)
         {

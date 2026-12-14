@@ -43,7 +43,7 @@ public sealed class ProductLogConfidentialityTests
         var logger = new CapturingLogger();
         var loader = new ProductLoadService(h.Store, runner, new RecordingCacheStore(), new TableCacheCatalog(), cluster,
             h.Audit, new FakeTimeProvider(), logger);
-        var admin = new ProductCaller(ProductHarness.Admin, ProductHarness.Tenant, true, false, true);
+        var admin = new ProductCaller(ProductHarness.Admin, true, false, true);
         var product = await h.Service.PutAsync(new ProductPutRequest(admin, "sales", "orders_view", DataProductKind.View, "SELECT id FROM crm.public.orders", ProductHarness.Bob,
             new LoadSettings(LoadMode.Live)));
 

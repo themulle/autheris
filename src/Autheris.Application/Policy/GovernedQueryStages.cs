@@ -35,8 +35,8 @@ public enum AuditTier
 /// the shared pipeline stages of every governed read adapter (REST datasets, GraphQL flat and tree reads,
 /// OData, MCP, connectors, procedures): the authorization stage and the audit shape.
 /// <para>
-/// Authorization: one place evaluates the unified decision point and applies the non-canonical ClusterAdmin fail-closed check
-/// (<see cref="EnsureCanonicalClusterAdminClaim"/>), so that no adapter can forget it.
+/// Authorization: one place evaluates the unified decision point and applies the non-canonical gateway administrator fail-closed check
+/// (<see cref="EnsureCanonicalGatewayAdminClaim"/>), so that no adapter can forget it.
 /// </para>
 /// <para>
 /// Audit: one place builds the <see cref="AuditLogEntry"/> (event name, trace id, JSON details) and writes it through the
@@ -48,30 +48,29 @@ public static class GovernedQueryStages
     // ---------------------------------------------------------------- authorization
 
     /// <summary>
-    /// WP-X0n / the unified decision point drops a ClusterAdmin role claim of a non-canonical principal while the
+    /// WP-X0n / the unified decision point drops a GatewayAdmin role claim of a non-canonical principal while the
     /// governed compiler keeps every role claim. That one input difference fails closed here, before any read.
     /// </summary>
-    /// <exception cref="UnauthorizedAccessException">The principal carries a ClusterAdmin role claim without being a canonical cluster admin.</exception>
-    public static void EnsureCanonicalClusterAdminClaim(ClaimsPrincipal user, TableIdentifier table)
+    /// <exception cref="UnauthorizedAccessException">The principal carries a GatewayAdmin role claim without being a canonical gateway administrator.</exception>
+    public static void EnsureCanonicalGatewayAdminClaim(ClaimsPrincipal user, TableIdentifier table)
     {
         ArgumentNullException.ThrowIfNull(user);
-        if (user.GetUserRoles().Any(ClusterAdminPolicy.IsClusterAdminRole) && !ClusterAdminPolicy.IsCanonicalClusterAdmin(user))
+        if (user.GetUserRoles().Any(GatewayAdminPolicy.IsGatewayAdminRole) && !GatewayAdminPolicy.IsGatewayAdmin(user))
         {
             throw new UnauthorizedAccessException(
-                $"Access to table '{table.ToQualifiedName()}' is forbidden: the cluster administrator role claim is not canonical.");
+                $"Access to table '{table.ToQualifiedName()}' is forbidden: the gateway administrator role claim is not canonical.");
         }
     }
 
     /// <summary>
     /// Evaluates the access decision point for one table and fails closed: a denied decision and a non-canonical
-    /// ClusterAdmin claim both throw <see cref="UnauthorizedAccessException"/>. Returns the allowed decision.
+    /// GatewayAdmin claim both throw <see cref="UnauthorizedAccessException"/>. Returns the allowed decision.
     /// </summary>
     public static async Task<TableAccessDecision> AuthorizeTableAsync(
         Autheris.Application.Policy.Pdp.IAccessDecisionPoint pdp,
         TableIdentifier table,
         TableMetadata metadata,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? clientIp,
         IReadOnlyList<string>? requestedColumns,
         CancellationToken ct,
@@ -82,7 +81,7 @@ public static class GovernedQueryStages
         ArgumentNullException.ThrowIfNull(user);
 
         var ip = !string.IsNullOrWhiteSpace(clientIp) && IPAddress.TryParse(clientIp, out var parsed) ? parsed : null;
-        var securityContext = SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: ip);
+        var securityContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: ip);
 
         var decision = await Autheris.Application.Policy.Pdp.ReadAccessDecisions.DecideReadAsync(
             pdp, metadata, securityContext, Autheris.Application.Policy.Pdp.AccessTransport.Rest, requestedColumns, logger, ct).ConfigureAwait(false);
@@ -92,7 +91,7 @@ public static class GovernedQueryStages
             throw new UnauthorizedAccessException($"Access to table '{table.ToQualifiedName()}' is forbidden: {reasons}");
         }
 
-        EnsureCanonicalClusterAdminClaim(user, table);
+        EnsureCanonicalGatewayAdminClaim(user, table);
         return decision;
     }
 
@@ -144,7 +143,6 @@ public static class GovernedQueryStages
     /// <summary>The one shape of an audit entry of a governed read (trace id defaults to the current W3C trace).</summary>
     public static AuditLogEntry BuildEntry(
         string eventType,
-        TenantId tenant,
         Sid actor,
         string target,
         bool allowed,
@@ -152,7 +150,6 @@ public static class GovernedQueryStages
         string? traceId = null) =>
         new()
         {
-            TenantId = tenant,
             EventType = eventType,
             ActorSid = actor,
             TargetTable = target,
@@ -203,7 +200,6 @@ public static class GovernedQueryStages
     /// <summary>Builds and writes a <c>TABLE_QUERY</c>-family entry.</summary>
     public static Task RecordTableReadAsync(
         IAuditLogRepository audit,
-        TenantId tenant,
         Sid actor,
         TableIdentifier table,
         bool allowed,
@@ -217,15 +213,14 @@ public static class GovernedQueryStages
         IReadOnlyList<DecisionGrantRef>? grants = null)
     {
         var effectiveGrants = allowed ? grants : null;
-        RecordUsageFact(usageRecorder, tenant, actor, table, allowed, dataSource, effectiveGrants);
+        RecordUsageFact(usageRecorder, actor, table, allowed, dataSource, effectiveGrants);
         var enrichedDetails = WithGrantsDetails(details, allowed, effectiveGrants);
-        return WriteAsync(audit, BuildEntry(eventType, tenant, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
+        return WriteAsync(audit, BuildEntry(eventType, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
     }
 
     /// <summary>Builds and writes a <c>TABLE_QUERY</c>-family entry through the unified audit contract.</summary>
     public static Task RecordTableReadAsync(
         IAuditWriter audit,
-        TenantId tenant,
         Sid actor,
         TableIdentifier table,
         bool allowed,
@@ -239,9 +234,9 @@ public static class GovernedQueryStages
         IReadOnlyList<DecisionGrantRef>? grants = null)
     {
         var effectiveGrants = allowed ? grants : null;
-        RecordUsageFact(usageRecorder, tenant, actor, table, allowed, dataSource, effectiveGrants);
+        RecordUsageFact(usageRecorder, actor, table, allowed, dataSource, effectiveGrants);
         var enrichedDetails = WithGrantsDetails(details, allowed, effectiveGrants);
-        return WriteAsync(audit, BuildEntry(eventType, tenant, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
+        return WriteAsync(audit, BuildEntry(eventType, actor, table.ToString(), allowed, enrichedDetails, traceId), tier, ct);
     }
 
     /// <summary>Maps all contributing PDP decision grants of an allowed decision into usage <see cref="Autheris.Application.Usage.GrantRef"/> values.</summary>
@@ -327,7 +322,6 @@ public static class GovernedQueryStages
 
     private static void RecordUsageFact(
         Autheris.Application.Usage.IUsageRecorder? usageRecorder,
-        TenantId tenant,
         Sid actor,
         TableIdentifier table,
         bool allowed,
@@ -348,6 +342,6 @@ public static class GovernedQueryStages
             AnalysisCost: 0,
             Grants: allowed ? ToGrantRefs(grants) : Array.Empty<Autheris.Application.Usage.GrantRef>(),
             Source: default);
-        usageRecorder.Record(fact, tenant, actor);
+        usageRecorder.Record(fact, actor);
     }
 }

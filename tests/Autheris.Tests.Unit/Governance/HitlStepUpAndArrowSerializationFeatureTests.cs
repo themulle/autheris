@@ -38,18 +38,18 @@ public sealed class HitlStepUpAndArrowSerializationFeatureTests
         var table = new TableIdentifier("finance", "public", "wire_transfers");
 
         // Request in background
-        var requestTask = service.RequestStepUpApprovalAsync("transfer_funds", "tenant-a", "requester-bob", table);
+        var requestTask = service.RequestStepUpApprovalAsync("transfer_funds", "requester-bob", table);
 
         // Allow ticket registration
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets("tenant-a").Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
 
-        var pendingTickets = service.GetPendingTickets("tenant-a");
+        var pendingTickets = service.GetPendingTickets();
         var ticket = Assert.Single(pendingTickets);
         Assert.Equal("requester-bob", ticket.RequesterSid);
         Assert.Equal(HitLApprovalStatus.Pending, ticket.Status);
 
         // Approve by a different user (Data Steward Alice)
-        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-alice", ["steward-alice"], "tenant-a"));
+        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-alice", ["steward-alice"]));
         Assert.True(approveResult.IsApproved);
         Assert.Equal(HitLApprovalStatus.Approved, approveResult.Ticket.Status);
         Assert.Equal("steward-alice", approveResult.Ticket.ApproverSid);
@@ -71,11 +71,11 @@ public sealed class HitlStepUpAndArrowSerializationFeatureTests
         var service = new HitLStepUpApprovalService(options, NullLogger<HitLStepUpApprovalService>.Instance);
         var table = new TableIdentifier("finance", "public", "payroll");
 
-        var requestTask = service.RequestStepUpApprovalAsync("view_payroll", "tenant-a", "requester-bob", table);
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets("tenant-a").Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
+        var requestTask = service.RequestStepUpApprovalAsync("view_payroll", "requester-bob", table);
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
 
-        var ticket = Assert.Single(service.GetPendingTickets("tenant-a"));
-        var rejectResult = await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-alice", ["steward-alice"], "tenant-a"), "Unauthorized access to payroll.");
+        var ticket = Assert.Single(service.GetPendingTickets());
+        var rejectResult = await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-alice", ["steward-alice"]), "Unauthorized access to payroll.");
 
         Assert.False(rejectResult.IsApproved);
         Assert.Equal(HitLApprovalStatus.Rejected, rejectResult.Ticket.Status);
@@ -97,20 +97,20 @@ public sealed class HitlStepUpAndArrowSerializationFeatureTests
         var service = new HitLStepUpApprovalService(options, NullLogger<HitLStepUpApprovalService>.Instance);
         var table = new TableIdentifier("hr", "public", "salaries");
 
-        var requestTask = service.RequestStepUpApprovalAsync("query_salaries", "tenant-a", "user-attacker", table);
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets("tenant-a").Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
+        var requestTask = service.RequestStepUpApprovalAsync("query_salaries", "user-attacker", table);
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
 
-        var ticket = Assert.Single(service.GetPendingTickets("tenant-a"));
+        var ticket = Assert.Single(service.GetPendingTickets());
 
         // Attacker attempts to approve their own request!
-        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("user-attacker", ["user-attacker"], "tenant-a"));
+        var approveResult = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("user-attacker", ["user-attacker"]));
 
         Assert.False(approveResult.IsApproved);
         Assert.Contains("Self-approval is strictly prohibited", approveResult.Message);
         Assert.Equal(HitLApprovalStatus.Pending, ticket.Status); // Ticket remains pending
 
         // Clean up by rejecting
-        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("admin", ["admin"], "tenant-a"), "Cleanup");
+        await service.RejectStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("admin", ["admin"]), "Cleanup");
         await requestTask;
     }
 
@@ -125,17 +125,17 @@ public sealed class HitlStepUpAndArrowSerializationFeatureTests
         var service = new HitLStepUpApprovalService(options, NullLogger<HitLStepUpApprovalService>.Instance);
         var table = new TableIdentifier("vault", "public", "keys");
 
-        var requestTask = service.RequestStepUpApprovalAsync("read_keys", "tenant-a", "requester-bob", table);
-        await WaitHelper.WaitUntil(() => service.GetPendingTickets("tenant-a").Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
+        var requestTask = service.RequestStepUpApprovalAsync("read_keys", "requester-bob", table);
+        await WaitHelper.WaitUntil(() => service.GetPendingTickets().Count > 0, WaitHelper.HangGuard, "the step-up ticket was never registered");
 
-        var ticket = Assert.Single(service.GetPendingTickets("tenant-a"));
+        var ticket = Assert.Single(service.GetPendingTickets());
 
         // First approval succeeds
-        var firstApproval = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-1", ["steward-1"], "tenant-a"));
+        var firstApproval = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-1", ["steward-1"]));
         Assert.True(firstApproval.IsApproved);
 
         // Second approval attempt (Replay / Race) MUST fail
-        var secondApproval = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-2", ["steward-2"], "tenant-a"));
+        var secondApproval = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, new HitLApproverContext("steward-2", ["steward-2"]));
         Assert.False(secondApproval.IsApproved);
         Assert.Contains("already in status", secondApproval.Message);
 
@@ -154,7 +154,7 @@ public sealed class HitlStepUpAndArrowSerializationFeatureTests
         var table = new TableIdentifier("security", "public", "credentials");
 
         // Wait with 1s timeout without approving
-        var result = await service.RequestStepUpApprovalAsync("export_creds", "tenant-a", "requester-bob", table);
+        var result = await service.RequestStepUpApprovalAsync("export_creds", "requester-bob", table);
 
         Assert.False(result.IsApproved);
         Assert.Equal(HitLApprovalStatus.Expired, result.Ticket.Status);
@@ -204,14 +204,14 @@ public sealed class HitlStepUpAndArrowSerializationFeatureTests
             tableMetadataRepository: metaRepo,
             stepUpApprovalService: hitlService, auditLogRepository: global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AllowAll());
 
-        var sessionContext = new McpSessionContext("sess-1", "sp-agent", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "agent-bob");
+        var sessionContext = new McpSessionContext("sess-1", "sp-agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "agent-bob");
         var request = new McpToolCallRequest("query_secret_data", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, sessionContext);
 
         Assert.True(result.IsSuccess);
         Assert.Contains("secret_data_revealed", result.ContentJson);
-        Assert.Empty(hitlService.GetPendingTickets("tenant-1"));
+        Assert.Empty(hitlService.GetPendingTickets());
     }
 
     // =========================================================================

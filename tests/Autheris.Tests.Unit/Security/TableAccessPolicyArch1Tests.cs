@@ -40,12 +40,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class TableAccessPolicyArch1Tests
 {
-    private const string Tenant = "tenant_a";
     private static readonly TableIdentifier Table = new("sales", "public", "orders");
 
     private static ClaimsPrincipal User(params Claim[] extra)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new("tenant_id", Tenant) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-USER") };
         claims.AddRange(extra);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
         return extra.Any(c => c.Type is Autheris.Domain.Identity.GroupResolutionClaims.StatusClaimType or Autheris.Domain.Identity.GroupResolutionClaims.MarkerClaimType)
@@ -70,7 +69,7 @@ public sealed class TableAccessPolicyArch1Tests
     private static IConsentRepository NoConsents()
     {
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         return repo;
     }
@@ -86,7 +85,7 @@ public sealed class TableAccessPolicyArch1Tests
     private static IConsentCacheService CacheWith(TableAccessDecision? cached)
     {
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(cached);
         return cache;
     }
@@ -108,7 +107,7 @@ public sealed class TableAccessPolicyArch1Tests
             CacheWith(AllowAll()));
         var resolver = new DefaultCrossDomainAccessResolver(pdp);
 
-        var decision = await resolver.ResolveAccessAsync(User(), Table, Meta(), new TenantId(Tenant));
+        var decision = await resolver.ResolveAccessAsync(User(), Table, Meta());
 
         decision.IsAllowed.ShouldBeTrue();
     }
@@ -133,7 +132,7 @@ public sealed class TableAccessPolicyArch1Tests
 
         // The resolver is the single decision; the endpoint must not add its own check.
         var resolver = Substitute.For<ICrossDomainAccessResolver>();
-        resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        resolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(AllowAll());
 
         var engine = Substitute.For<IDuckDbOlapEngine>();
@@ -168,7 +167,7 @@ public sealed class TableAccessPolicyArch1Tests
             consentRepository: NoConsents(),
             consentCache: CacheWith(AllowAll()));
 
-        var sql = await service.RewriteSqlAsync("SELECT id FROM orders", User(), new TenantId(Tenant));
+        var sql = await service.RewriteSqlAsync("SELECT id FROM orders", User());
 
         sql.ShouldContain("orders");
     }
@@ -185,13 +184,13 @@ public sealed class TableAccessPolicyArch1Tests
             Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance);
 
     private static TableAccessQuery Query(params Claim[] claims) =>
-        TableAccessQuery.ForPrincipal(User(claims), new Sid("S-1-5-21-USER"), new TenantId(Tenant), Meta());
+        TableAccessQuery.ForPrincipal(User(claims), new Sid("S-1-5-21-USER"), Meta());
 
     [Fact]
     public async Task Policy_InactiveTable_IsDeniedDirectly()
     {
         var meta = Meta(isActive: false);
-        var query = TableAccessQuery.ForPrincipal(User(), new Sid("S-1-5-21-USER"), new TenantId(Tenant), meta);
+        var query = TableAccessQuery.ForPrincipal(User(), new Sid("S-1-5-21-USER"), meta);
         var decision = await Policy(ResolvesTo(true)).DecideAsync(query, default);
 
         decision.IsAllowed.ShouldBeFalse();

@@ -42,7 +42,7 @@ public sealed class McpToolAnnotationsTests
     ];
 
     private static McpSessionContext Session(bool readOnly, params string[] roles) =>
-        new("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, IsReadOnly: readOnly);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER", Roles: roles, IsReadOnly: readOnly);
 
     [Fact]
     [Trait("Category", "Security")]

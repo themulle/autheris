@@ -58,7 +58,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
                     options.Realms["adfs-test"] = new Autheris.Domain.Options.Security.IdentityRealmConfigOptions
                     {
                         Kind = Autheris.Domain.Identity.IdentityRealmKind.Adfs,
-                        FixedTenantId = "tenant_sdk",
                         Provisioning = Autheris.Domain.Identity.RealmProvisioningMode.None
                     }));
             });
@@ -77,7 +76,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-MCP-SDK-USER");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sdk");
         return client;
     }
 
@@ -484,7 +482,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
                 {
                     TableId = meta!.Table.Id,
                     TableIdentifier = table,
-                    TenantId = new Autheris.Domain.Common.TenantId("tenant_sdk"),
                     Effect = Autheris.Domain.Model.ConsentEffect.Allow,
                     GranteeType = Autheris.Domain.Model.GranteeType.User,
                     GranteeSid = new Autheris.Domain.Common.Sid("S-1-5-MCP-ALICE"),
@@ -508,7 +505,6 @@ public sealed class McpSdkTransportTests : IClassFixture<McpSdkTransportTests.Fi
                 var c = principalFactory.CreateClient();
                 c.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
                 c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-                c.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sdk");
                 return c;
             }
 

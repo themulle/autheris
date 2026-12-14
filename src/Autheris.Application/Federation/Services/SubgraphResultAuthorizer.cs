@@ -97,10 +97,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                 var rule = access.Metadata.ColumnMaskingRules.TryGetValue(column.ColumnName, out var configured) && configured != null
                     ? configured
                     : RedactRule;
-                if (rule.IsHmac && !string.IsNullOrWhiteSpace(access.Tenant))
-                {
-                    rule = MaskingRule.CreateTenantScopedHmacRule(rule, access.Tenant, _options.Value.DataMasking?.HmacKeyId);
-                }
+                rule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(rule, _options.Value.DataMasking?.HmacKeyId);
 
                 return new SubgraphLeafResult(SubgraphLeafOutcome.Masked, _masker.ApplyMask(responseName, value, rule));
             default:
@@ -151,8 +148,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                 return TypeAccess.Denied;
             }
 
-            var tenant = principal.GetTenantId();
-            var subject = SecurityPrincipalContext.FromPrincipal(principal, tenant);
+            var subject = SecurityPrincipalContext.FromPrincipal(principal);
             var decision = await _decisionPoint.DecideAsync(
                 new AccessRequest(subject, metadata, AccessOperation.Read, AccessTransport.Federation),
                 ct).ConfigureAwait(false);
@@ -166,7 +162,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                 return TypeAccess.Denied;
             }
 
-            return new TypeAccess(true, decision, metadata, tenant.Value);
+            return new TypeAccess(true, decision, metadata);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -192,8 +188,8 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
         return parts.Length == 3 && TableIdentifier.TryCreate(parts[0], parts[1], parts[2], out table);
     }
 
-    private sealed record TypeAccess(bool Allowed, TableAccessDecision? Decision, TableMetadata? Metadata, string? Tenant)
+    private sealed record TypeAccess(bool Allowed, TableAccessDecision? Decision, TableMetadata? Metadata)
     {
-        public static readonly TypeAccess Denied = new(false, null, null, null);
+        public static readonly TypeAccess Denied = new(false, null, null);
     }
 }

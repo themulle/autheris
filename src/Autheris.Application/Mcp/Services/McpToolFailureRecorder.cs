@@ -33,10 +33,8 @@ public static class McpToolFailureRecorder
             }
 
             var actor = !string.IsNullOrWhiteSpace(session.UserSid) ? new Sid(session.UserSid) : new Sid(session.ServicePrincipalId);
-            var tenant = TenantId.TryParse(session.TenantId, out var tid) ? tid : TenantId.Platform;
             await auditWriter.RecordBestEffortAsync(new AuditLogEntry
             {
-                TenantId = tenant,
                 EventType = "MCP_TOOL_EXECUTION",
                 ActorSid = actor,
                 TargetTable = toolName,
@@ -45,7 +43,6 @@ public static class McpToolFailureRecorder
                 DetailsJson = JsonSerializer.Serialize(new
                 {
                     sessionId = session.SessionId,
-                    tenantId = session.TenantId,
                     tool = toolName,
                     decision = "DENY",
                     details = FixedDetails,

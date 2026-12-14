@@ -101,8 +101,7 @@ public sealed class ConnectionCursorCallerBindingTests
         var ctx = ContextWithUser(
             new Claim(ClaimTypes.PrimarySid, canonicalSid),
             new Claim(ClaimTypes.NameIdentifier, "legacy-name-id"),
-            new Claim(ClaimTypes.Name, "alice"),
-            new Claim("tenant_id", "T1"));
+            new Claim(ClaimTypes.Name, "alice"));
         var executor = await CreateExecutorAsync(ctx);
 
         var firstResult = await executor.ExecuteAsync(
@@ -120,7 +119,6 @@ public sealed class ConnectionCursorCallerBindingTests
         // Replaying under a principal whose PrimarySid matches succeeds.
         var encoder = new KeysetCursorEncoder(SigningKey);
         var expectedContext = KeysetCursorContextFactory.ForGraphQl(
-            tenantId: "T1",
             metadata: CreateTableMetadata(),
             keyColumns: ["id"],
             callerSid: canonicalSid,
@@ -133,8 +131,7 @@ public sealed class ConnectionCursorCallerBindingTests
         // Replaying when only NameIdentifier matches legacy-name-id (not PrimarySid) fails closed.
         var otherCtx = ContextWithUser(
             new Claim(ClaimTypes.NameIdentifier, "legacy-name-id"),
-            new Claim(ClaimTypes.Name, "alice"),
-            new Claim("tenant_id", "T1"));
+            new Claim(ClaimTypes.Name, "alice"));
         var otherExecutor = await CreateExecutorAsync(otherCtx);
         var replay = await otherExecutor.ExecuteAsync(
             $"query {{ sales_dbo_customersConnection(first: 1, after: \"{cursor}\") {{ edges {{ node {{ id }} }} }} }}");
@@ -146,8 +143,7 @@ public sealed class ConnectionCursorCallerBindingTests
     {
         var alice1 = ContextWithUser(
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-alice-1"),
-            new Claim(ClaimTypes.Name, "Alice Smith"),
-            new Claim("tenant_id", "T1"));
+            new Claim(ClaimTypes.Name, "Alice Smith"));
         var exec1 = await CreateExecutorAsync(alice1);
 
         var first = await exec1.ExecuteAsync(
@@ -161,8 +157,7 @@ public sealed class ConnectionCursorCallerBindingTests
 
         var alice2 = ContextWithUser(
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-alice-2"),
-            new Claim(ClaimTypes.Name, "Alice Smith"),
-            new Claim("tenant_id", "T1"));
+            new Claim(ClaimTypes.Name, "Alice Smith"));
         var exec2 = await CreateExecutorAsync(alice2);
 
         var replay = await exec2.ExecuteAsync(
@@ -176,8 +171,7 @@ public sealed class ConnectionCursorCallerBindingTests
     public async Task Principal_without_sid_is_denied()
     {
         var noSid = ContextWithUser(
-            new Claim(ClaimTypes.Name, "alice-display-only"),
-            new Claim("tenant_id", "T1"));
+            new Claim(ClaimTypes.Name, "alice-display-only"));
         var executor = await CreateExecutorAsync(noSid);
 
         var result = await executor.ExecuteAsync(
@@ -192,8 +186,7 @@ public sealed class ConnectionCursorCallerBindingTests
     {
         var emptySid = ContextWithUser(
             new Claim(ClaimTypes.PrimarySid, "   "),
-            new Claim(ClaimTypes.Name, "alice"),
-            new Claim("tenant_id", "T1"));
+            new Claim(ClaimTypes.Name, "alice"));
         var executor = await CreateExecutorAsync(emptySid);
 
         var result = await executor.ExecuteAsync(
@@ -201,41 +194,5 @@ public sealed class ConnectionCursorCallerBindingTests
         var json = result.ToJson();
         json.ShouldContain("\"errors\":");
         json.ShouldContain("UNAUTHORIZED");
-    }
-
-    [Fact]
-    public async Task Context_data_tenant_is_ignored()
-    {
-        var noTenantCtx = ContextWithUser(
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-user-1"),
-            new Claim(ClaimTypes.Name, "alice"));
-        var executor = await CreateExecutorAsync(noTenantCtx);
-
-        var request = OperationRequestBuilder.New()
-            .SetDocument("query { sales_dbo_customersConnection(first: 1) { edges { node { id } } } }")
-            .AddGlobalState("TenantId", "T1")
-            .Build();
-
-        var result = await executor.ExecuteAsync(request);
-        var json = result.ToJson();
-        json.ShouldContain("\"errors\":");
-        json.ShouldNotContain("\"sales_dbo_customersConnection\":{\"edges\"");
-    }
-
-    [Fact]
-    public async Task Tenant_claim_mismatch_with_request_tenant_denied()
-    {
-        var mismatchedCtx = ContextWithUser(
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-user-1"),
-            new Claim(ClaimTypes.Name, "alice"),
-            new Claim("tenant_id", "T1"));
-        mismatchedCtx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("T2");
-        var executor = await CreateExecutorAsync(mismatchedCtx);
-
-        var result = await executor.ExecuteAsync(
-            "query { sales_dbo_customersConnection(first: 1) { edges { node { id } } } }");
-        var json = result.ToJson();
-        json.ShouldContain("\"errors\":");
-        json.ShouldContain("FORBIDDEN");
     }
 }

@@ -16,13 +16,11 @@ using Xunit;
 
 /// <summary>
 /// The reminder and timeout sweeps page through all candidates (keyset, bounded per sweep, resumed on the next sweep), so rows
-/// that are not due yet never starve due rows of the same or another tenant.
+/// that are not due yet never starve due rows behind them.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class GrantExpirySweepPagingTests
 {
-    private static readonly TenantId TenantA = new("tenant-long");
-    private static readonly TenantId TenantB = new("tenant-short");
     private static readonly TableIdentifier TableA = new("warehouse", "dbo", "orders");
     private static readonly TableIdentifier TableB = new("warehouse", "dbo", "customers");
     private static readonly DateTimeOffset Now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
@@ -35,16 +33,16 @@ public sealed class GrantExpirySweepPagingTests
         // 501 grants that already received their final reminder and expire sooner than the due grant fill the first page.
         for (var i = 0; i < 501; i++)
         {
-            store.Grants.Add(Grant(TenantA, Now.AddDays(1).AddMinutes(i), stage: 2));
+            store.Grants.Add(Grant(Now.AddDays(1).AddMinutes(i), stage: 2));
         }
 
         // 501 grants far from expiry at stage 0 (not due yet).
         for (var i = 0; i < 501; i++)
         {
-            store.Grants.Add(Grant(TenantA, Now.AddDays(100).AddMinutes(i), stage: 0));
+            store.Grants.Add(Grant(Now.AddDays(100).AddMinutes(i), stage: 0));
         }
 
-        var due = Grant(TenantB, Now.AddDays(6), stage: 1);
+        var due = Grant(Now.AddDays(6), stage: 1);
         store.Grants.Add(due);
 
         var summary = await Service(store).RunSweepAsync();
@@ -61,10 +59,10 @@ public sealed class GrantExpirySweepPagingTests
         var notDue = GrantExpiryHostedService.MaxPagesPerSweep * GrantExpiryHostedService.SweepPageSize;
         for (var i = 0; i < notDue; i++)
         {
-            store.Grants.Add(Grant(TenantA, Now.AddDays(1).AddSeconds(i), stage: 2));
+            store.Grants.Add(Grant(Now.AddDays(1).AddSeconds(i), stage: 2));
         }
 
-        var due = Grant(TenantB, Now.AddDays(6), stage: 1);
+        var due = Grant(Now.AddDays(6), stage: 1);
         store.Grants.Add(due);
         var service = Service(store);
 
@@ -87,15 +85,15 @@ public sealed class GrantExpirySweepPagingTests
     public async Task Timeout_sweep_reaches_a_due_request_behind_a_full_page_of_long_timeout_requests()
     {
         var store = new PagingStore();
-        // Tenant A: 600 old requests on a 365-day route, none due.
+        // Table A: 600 old requests on a 365-day route, none due.
         for (var i = 0; i < 600; i++)
         {
-            store.Requests.Add(Request(TenantA, TableA, Now.AddDays(-100).AddMinutes(i)));
+            store.Requests.Add(Request(TableA, Now.AddDays(-100).AddMinutes(i)));
         }
 
-        // Tenant B: one newer request on a 30-day route, due.
-        var due = Request(TenantB, TableB, Now.AddDays(-31));
-        var fresh = Request(TenantB, TableB, Now.AddDays(-29));
+        // Table B: one newer request on a 30-day route, due.
+        var due = Request(TableB, Now.AddDays(-31));
+        var fresh = Request(TableB, Now.AddDays(-29));
         store.Requests.Add(due);
         store.Requests.Add(fresh);
 
@@ -118,13 +116,12 @@ public sealed class GrantExpirySweepPagingTests
     }
 
     private static GrantExpiryHostedService Service(PagingStore store) =>
-        new(store, new PerTenantRouter(), NullLogger<GrantExpiryHostedService>.Instance, timeProvider: new FakeTimeProvider(Now));
+        new(store, new PerTableRouter(), NullLogger<GrantExpiryHostedService>.Instance, timeProvider: new FakeTimeProvider(Now));
 
-    private static Consent Grant(TenantId tenant, DateTimeOffset validTo, int stage) => new()
+    private static Consent Grant(DateTimeOffset validTo, int stage) => new()
     {
         Id = Guid.NewGuid(),
-        TableIdentifier = tenant == TenantA ? TableA : TableB,
-        TenantId = tenant,
+        TableIdentifier = TableA,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-1001"),
         ValidFrom = validTo.AddDays(-365),
@@ -132,11 +129,10 @@ public sealed class GrantExpirySweepPagingTests
         ExpiryNoticeStage = stage
     };
 
-    private static ConsentRequest Request(TenantId tenant, TableIdentifier table, DateTimeOffset requestedAt) => new()
+    private static ConsentRequest Request(TableIdentifier table, DateTimeOffset requestedAt) => new()
     {
         Id = Guid.NewGuid(),
         TableIdentifier = table,
-        TenantId = tenant,
         RequesterSid = new Sid("S-1-5-21-1001"),
         RequestedGranteeType = GranteeType.User,
         RequestedGranteeRef = "S-1-5-21-1001",
@@ -146,14 +142,14 @@ public sealed class GrantExpirySweepPagingTests
         RequestedValidTo = Now.AddDays(30)
     };
 
-    private sealed class PerTenantRouter : IConsentWorkflowRouter
+    private sealed class PerTableRouter : IConsentWorkflowRouter
     {
-        public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TenantId tenantId, TableIdentifier table, CancellationToken ct = default) =>
+        public Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(TableIdentifier table, CancellationToken ct = default) =>
             Task.FromResult(new ConsentWorkflowRouteResolution(
-                ConsentWorkflowMode.Internal, null, 60, tenantId == TenantA ? 365 : 30, true, WorkflowRouteScopeKind.Tenant));
+                ConsentWorkflowMode.Internal, null, 60, table == TableA ? 365 : 30, true, WorkflowRouteScopeKind.Global));
 
-        public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(TenantId tenantId, IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
-            ResolveForTableAsync(tenantId, tables[0], ct);
+        public Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct = default) =>
+            ResolveForTableAsync(tables[0], ct);
     }
 
     /// <summary>In-memory store with the keyset contract of the SQL implementation: order by (timestamp, id), rows after the cursor.</summary>

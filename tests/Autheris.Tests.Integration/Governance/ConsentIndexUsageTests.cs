@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Autheris.Tests.Integration.Governance;
 
-/// <summary>WP-SC-01 / SEC-SC-02: the supporting indexes of the consent query exist in the PostgreSQL baseline.</summary>
+/// <summary>WP-SC-01 / SEC-SC-02: the supporting indexes of the consent query exist in the PostgreSQL schema.</summary>
 [Trait("Category", "Security")]
 public sealed class ConsentIndexUsageTests : IDisposable
 {
@@ -17,8 +17,8 @@ public sealed class ConsentIndexUsageTests : IDisposable
     public void Dispose() => _repo.Dispose();
 
     [Theory]
-    [InlineData("CONSENTS", "ix_consents_tenant_table", "tenant_id,table_id,is_revoked")]
-    [InlineData("CONSENTS", "ix_consents_tenant_grantee", "tenant_id,grantee_sid_norm,is_revoked")]
+    [InlineData("CONSENTS", "ix_consents_table", "table_id,is_revoked")]
+    [InlineData("CONSENTS", "ix_consents_grantee", "grantee_sid_norm,is_revoked")]
     [InlineData("CONSENT_COLUMN_RULES", "ix_consent_column_rules_consent", "consent_id")]
     [InlineData("CONSENT_ROW_FILTERS", "ix_consent_row_filters_consent", "consent_id")]
     [InlineData("TABLES", "ux_tables_natural_ci", "source_name,schema_name,table_name")]
@@ -37,38 +37,5 @@ public sealed class ConsentIndexUsageTests : IDisposable
             at.ShouldBeGreaterThanOrEqualTo(0, $"index {index} on {table} must cover {column} in order: {definition}");
             position = at + column.Length;
         }
-    }
-
-    [Fact]
-    public async Task SubjectConsentQuery_WithTenant_NeverReturnsAnotherTenantsConsents()
-    {
-        // WP-SC-01 / SEC-SC-02: behavioural replacement of the former SQLite tenant-predicate check.
-        var table = new Autheris.Domain.Common.TableIdentifier("sales", "dbo", "tenant_iso");
-        var meta = await _repo.UpsertTableMetadataAsync(new Autheris.Domain.Model.TableMetadata
-        {
-            Identifier = table,
-            Table = new Autheris.Domain.Model.Table { SourceType = "sql", SourceName = "sales", SchemaName = "dbo", TableName = "tenant_iso", DisplayName = "tenant_iso" },
-            Columns = [new Autheris.Domain.Model.TableColumn { ColumnName = "a", DataType = "integer" }]
-        });
-        var subject = new Autheris.Domain.Common.Sid("S-1-5-21-TENANT-ISO");
-        var now = TimeProvider.System.GetUtcNow();
-        foreach (var tenant in new[] { "tenant-a", "tenant-b" })
-        {
-            await _repo.CreateConsentAsync(new Autheris.Domain.Model.Consent
-            {
-                TenantId = new Autheris.Domain.Common.TenantId(tenant),
-                TableId = meta.Table.Id,
-                TableIdentifier = table,
-                Effect = Autheris.Domain.Model.ConsentEffect.Allow,
-                GranteeType = Autheris.Domain.Model.GranteeType.User,
-                GranteeSid = subject,
-                ValidFrom = now.AddMinutes(-5),
-                ValidTo = now.AddDays(1)
-            });
-        }
-
-        var forA = await _repo.GetActiveConsentsForSubjectsAsync([subject], table, now, new Autheris.Domain.Common.TenantId("tenant-a"));
-
-        forA.ShouldHaveSingleItem().TenantId.Value.ShouldBe("tenant-a");
     }
 }

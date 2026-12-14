@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.GraphQL;
 
-/// <summary>#302 GAP-011 / SEC-PG-07: a zero page compiles on every dialect without FETCH NEXT 0 ROWS and keeps the tenant predicate.</summary>
+/// <summary>#302 GAP-011 / SEC-PG-07: a zero page compiles on every dialect without FETCH NEXT 0 ROWS and keeps the row policy.</summary>
 public sealed class TreeSqlCompilerZeroLimitTests
 {
     private static readonly TableIdentifier Logs = new("analytics", "main", "audit_logs");
@@ -24,17 +24,18 @@ public sealed class TreeSqlCompilerZeroLimitTests
                 Columns =
                 [
                     new TableColumn { ColumnName = "id", DataType = "integer" },
-                    new TableColumn { ColumnName = "tenant_id", DataType = "text" }
+                    new TableColumn { ColumnName = "region", DataType = "text" }
                 ]
             },
-            TableAccessDecision.Allowed(Logs, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
-            "tenant_id",
-            "tenant-1")
+            TypedTreeRowPolicy.Allowed(
+                Logs,
+                new Dictionary<string, ColumnAccessLevel>(),
+                TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "EU")))
     };
 
     [Fact]
     [Trait("Category", "Security")]
-    public void LimitZero_SqlServer_NoFetchZero_KeepsTenantPredicate()
+    public void LimitZero_SqlServer_NoFetchZero_KeepsRowPolicy()
     {
         var root = new TreeQueryNode(Logs, ["id"]) { Limit = 0 };
 
@@ -43,7 +44,7 @@ public sealed class TreeSqlCompilerZeroLimitTests
         compiled.Sql.ShouldNotContain("FETCH NEXT 0");
         compiled.Sql.ShouldContain("1 = 0");
         compiled.Sql.ShouldContain("FETCH NEXT 1 ROWS ONLY");
-        compiled.Parameters.Values.ShouldContain("tenant-1");
+        compiled.Parameters.Values.ShouldContain("EU");
     }
 
     [Theory]

@@ -52,7 +52,7 @@ public static class McpProtocolHandler
         !string.Equals(claimType, "appid", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The principal of an MCP caller as the catalog, resource and tool services expect it (SID, tenant, roles, groups, claims, read-only
+    /// The principal of an MCP caller as the catalog, resource and tool services expect it (SID, roles, groups, claims, read-only
     /// marker). The subject is the authenticated user of the session. A session without a user SID (app-only token) keeps the
     /// application identity, is marked with <see cref="IdentityKindClaimType"/> and carries no group SIDs, so no user-level consent applies.
     /// </summary>
@@ -71,10 +71,6 @@ public static class McpProtocolHandler
         {
             identity.AddClaim(new System.Security.Claims.Claim(IdentityKindClaimType, ApplicationIdentityKind));
             identity.AddClaim(new System.Security.Claims.Claim("idtyp", "app"));
-        }
-        if (!string.IsNullOrWhiteSpace(session.TenantId))
-        {
-            identity.AddClaim(new System.Security.Claims.Claim("tenant_id", session.TenantId));
         }
         var emitClientId = !string.IsNullOrWhiteSpace(session.ServicePrincipalId)
             && (isAppOnly || !string.Equals(session.ServicePrincipalId, sid, StringComparison.Ordinal));

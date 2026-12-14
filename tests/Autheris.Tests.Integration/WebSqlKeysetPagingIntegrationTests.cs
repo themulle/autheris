@@ -27,7 +27,6 @@ using Xunit;
 /// </summary>
 public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKeysetPagingIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant_ks";
     private const int PageSize = 10;
 
     private readonly HostFixture _factory;
@@ -41,30 +40,33 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
         public HostFixture()
         {
             _dbPath = PostgresDataSource.Create("ks", """
-                CREATE TABLE ks_items (id INTEGER PRIMARY KEY, name TEXT, tenant_id TEXT);
-                INSERT INTO ks_items SELECT g, 'n' || (100 - g), 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_items (id INTEGER PRIMARY KEY, name TEXT, label TEXT);
+                INSERT INTO ks_items SELECT g, 'n' || (100 - g), 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_comp (region TEXT, day DATE, tenant_id TEXT, PRIMARY KEY (region, day));
-                INSERT INTO ks_comp SELECT 'r' || r, DATE '2024-01-01' + d, 'tenant_ks'
+                CREATE TABLE ks_comp (region TEXT, day DATE, label TEXT, PRIMARY KEY (region, day));
+                INSERT INTO ks_comp SELECT 'r' || r, DATE '2024-01-01' + d, 'ks'
                   FROM generate_series(1, 4) r, generate_series(0, 19) d;
 
-                CREATE TABLE ks_uuid (id UUID PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_uuid SELECT ('00000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_uuid (id UUID PRIMARY KEY, label TEXT);
+                INSERT INTO ks_uuid SELECT ('00000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_ts (ts TIMESTAMP PRIMARY KEY, n INTEGER, tenant_id TEXT);
-                INSERT INTO ks_ts SELECT TIMESTAMP '2024-01-01 00:00:00' + (g * INTERVAL '1 second'), g, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_ts (ts TIMESTAMP PRIMARY KEY, n INTEGER, label TEXT);
+                INSERT INTO ks_ts SELECT TIMESTAMP '2024-01-01 00:00:00' + (g * INTERVAL '1 second'), g, 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_mixed (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_mixed SELECT g, CASE WHEN g % 3 = 0 THEN 'tenant_ks_other' ELSE 'tenant_ks' END FROM generate_series(1, 90) g;
+                CREATE TABLE ks_mixed (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO ks_mixed SELECT g, CASE WHEN g % 3 = 0 THEN 'ks_other' ELSE 'ks' END FROM generate_series(1, 90) g;
 
-                CREATE TABLE ks_masked (id TEXT PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_masked SELECT lpad(g::text, 3, '0'), 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_mixed_members (label TEXT, member TEXT);
+                INSERT INTO ks_mixed_members VALUES ('ks', 'S-1-5-21-KS-MIXED'), ('ks_other', 'someone-else');
 
-                CREATE TABLE ks_live (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_live SELECT g * 2, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_masked (id TEXT PRIMARY KEY, label TEXT);
+                INSERT INTO ks_masked SELECT lpad(g::text, 3, '0'), 'ks' FROM generate_series(1, 75) g;
 
-                CREATE TABLE ks_cache (id INTEGER PRIMARY KEY, tenant_id TEXT);
-                INSERT INTO ks_cache SELECT g, 'tenant_ks' FROM generate_series(1, 75) g;
+                CREATE TABLE ks_live (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO ks_live SELECT g * 2, 'ks' FROM generate_series(1, 75) g;
+
+                CREATE TABLE ks_cache (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO ks_cache SELECT g, 'ks' FROM generate_series(1, 75) g;
                 """, "public");
         }
 
@@ -168,17 +170,16 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
 
     /// <summary>Registers ks_items, the only table with a name column (the non-key ORDER BY test needs it).</summary>
     private Task RegisterItemsAsync() =>
-        RegisterAsync("ks_items", ["id"], [new("id", "integer"), new("name", "varchar"), new("tenant_id", "varchar")]);
+        RegisterAsync("ks_items", ["id"], [new("id", "integer"), new("name", "varchar"), new("label", "varchar")]);
 
-    /// <summary>Registers a table that has exactly the columns id and tenant_id; a registered column the table lacks is denied by the policy.</summary>
+    /// <summary>Registers a table that has exactly the columns id and label; a registered column the table lacks is denied by the policy.</summary>
     private Task RegisterIdTableAsync(string table) =>
-        RegisterAsync(table, ["id"], [new("id", "integer"), new("tenant_id", "varchar")]);
+        RegisterAsync(table, ["id"], [new("id", "integer"), new("label", "varchar")]);
 
-    private async Task<PageResult> PostAsync(string sid, string sql, string? next = null, string resultCache = "bypass", string tenant = Tenant)
+    private async Task<PageResult> PostAsync(string sid, string sql, string? next = null, string resultCache = "bypass")
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         object body = next is null
             ? new { sql, page = new { size = PageSize }, resultCache }
             : new { sql, next, resultCache };
@@ -227,7 +228,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     [Fact]
     public async Task CompositeKey_MixedDirections_TextAndDateKeys()
     {
-        await RegisterAsync("ks_comp", ["region", "day"], [new("region", "varchar"), new("day", "date"), new("tenant_id", "varchar")]);
+        await RegisterAsync("ks_comp", ["region", "day"], [new("region", "varchar"), new("day", "date"), new("label", "varchar")]);
 
         var pages = await ReadAllPagesAsync("S-1-5-21-KS-COMP", "SELECT region, day FROM ks_comp ORDER BY region DESC, day ASC");
 
@@ -259,8 +260,8 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     [Fact]
     public async Task UuidAndTimestampKeys_PostgreSql()
     {
-        await RegisterAsync("ks_uuid", ["id"], [new("id", "uuid"), new("tenant_id", "varchar")]);
-        await RegisterAsync("ks_ts", ["ts"], [new("ts", "timestamp"), new("n", "integer"), new("tenant_id", "varchar")]);
+        await RegisterAsync("ks_uuid", ["id"], [new("id", "uuid"), new("label", "varchar")]);
+        await RegisterAsync("ks_ts", ["ts"], [new("ts", "timestamp"), new("n", "integer"), new("label", "varchar")]);
 
         var uuidPages = await ReadAllPagesAsync("S-1-5-21-KS-UUID", "SELECT id FROM ks_uuid ORDER BY id");
         var uuids = uuidPages.SelectMany(p => p.FirstColumn()).ToList();
@@ -290,7 +291,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
                 inserted = true;
                 await using var conn = new NpgsqlConnection(_factory.ConnectionString);
                 await conn.OpenAsync();
-                await using var cmd = new NpgsqlCommand("INSERT INTO ks_live VALUES (1, 'tenant_ks'), (3, 'tenant_ks'), (5, 'tenant_ks')", conn);
+                await using var cmd = new NpgsqlCommand("INSERT INTO ks_live VALUES (1, 'ks'), (3, 'ks'), (5, 'ks')", conn);
                 await cmd.ExecuteNonQueryAsync();
             }
         });
@@ -306,6 +307,8 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     public async Task RowFilterAppliesOnEveryPage()
     {
         await RegisterIdTableAsync("ks_mixed");
+        await RegisterAsync("ks_mixed_members", ["label", "member"], [new("label", "varchar"), new("member", "varchar")]);
+        await SeedMixedRowPolicyAsync();
 
         var pages = await ReadAllPagesAsync("S-1-5-21-KS-MIXED", "SELECT id FROM ks_mixed ORDER BY id");
 
@@ -313,6 +316,38 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
         ids.Count.ShouldBe(60);
         ids.ShouldBe(Enumerable.Range(1, 90).Where(g => g % 3 != 0).ToList());
         pages.Count.ShouldBeGreaterThan(4, "the read crosses the offset limit");
+    }
+
+    /// <summary>
+    /// The row policy of the ks_mixed caller: a virtual filter yields the <c>label</c> values the caller is a member of (only <c>ks</c>),
+    /// and an access profile binds it to <c>ks_mixed.label</c>. Virtual filters apply with the consent bypass of this host as well.
+    /// </summary>
+    private async Task SeedMixedRowPolicyAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var admin = scope.ServiceProvider.GetRequiredService<Autheris.Application.VirtualFilters.VirtualFilterAdministrationService>();
+        var actor = new Autheris.Application.VirtualFilters.VirtualFilterActor(new Sid("S-1-5-21-KS-FILTER-ADMIN"), IsSync: false, IsDataGovernance: true);
+        await admin.SaveFilterAsync(new VirtualFilter
+        {
+            Name = "ks_mixed_members_of_caller",
+            Source = "default",
+            KeyColumns = ["m.label"],
+            Structured = new StructuredFilterDefinition
+            {
+                From = new TableIdentifier("default", "public", "ks_mixed_members"),
+                FromAlias = "m",
+                Where = [new FilterCondition("m.member", FilterConditionOperator.Eq, "S-1-5-21-KS-MIXED")]
+            }
+        }, actor);
+        await admin.SaveProfileAsync(new VirtualFilterAccessProfile
+        {
+            Name = "ks_mixed_caller",
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid("S-1-5-21-KS-MIXED"),
+            Scope = "default.public.ks_mixed",
+            Uncovered = UncoveredPolicy.Skip,
+            Bindings = [new FilterBinding { FilterName = "ks_mixed_members_of_caller", TargetPattern = "default.public.ks_mixed.label" }]
+        }, actor);
     }
 
     [Fact]
@@ -351,7 +386,7 @@ public sealed class WebSqlKeysetPagingIntegrationTests : IClassFixture<WebSqlKey
     [Trait("Category", "Security")]
     public async Task MaskedPkAtContinuation_TokenRejected()
     {
-        Column[] columns = [new("id", "varchar"), new("tenant_id", "varchar")];
+        Column[] columns = [new("id", "varchar"), new("label", "varchar")];
         await RegisterAsync("ks_masked", ["id"], columns);
         const string sql = "SELECT id FROM ks_masked ORDER BY id";
 

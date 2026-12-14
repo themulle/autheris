@@ -13,7 +13,6 @@ using Autheris.Application.Governance.Validation;
 using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
@@ -273,110 +272,36 @@ public sealed partial class DeclarativeConsentApplyService
         return RowFilterSqlBuilder.IsEvaluatedOperator(filter.Operator);
     }
 
-    private void AuthorizeCaller(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid, out TenantId tenantId)
+    private void AuthorizeCaller(ClaimsPrincipal caller, out Sid actorSid)
     {
         if (caller.Identity?.IsAuthenticated != true)
         {
             throw new ConsentApplyForbiddenException();
         }
 
-        var isCanonicalClusterAdmin = ClusterAdminPolicy.IsCanonicalClusterAdmin(caller);
-        try
-        {
-            tenantId = caller.GetTenantId();
-        }
-        catch (TenantUnresolvedException) when (isCanonicalClusterAdmin)
-        {
-            tenantId = TenantId.Platform;
-        }
-        catch (GatewaySecurityException)
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
         var hasApplyRole = _roleEvaluator is GatewayRoleEvaluator concreteEvaluator
-            ? concreteEvaluator.HasGovernanceAdminRole(caller, tenantId.Value)
-            : _roleEvaluator.HasAnyRole(caller, RequiredApplyRoles, tenantId.Value);
+            ? concreteEvaluator.HasGovernanceAdminRole(caller)
+            : _roleEvaluator.HasAnyRole(caller, RequiredApplyRoles);
         if (!hasApplyRole)
         {
             throw new ConsentApplyForbiddenException();
         }
-
-        RejectForeignManifestTenant(manifest, tenantId);
 
         actorSid = caller.GetUserSid()
             ?? throw new System.Security.SecurityException("Caller must carry a user SID to apply declarative consent manifests.");
     }
 
     /// <summary>
-    /// Amendment 6: IT administration (TenantAdmin, or ClusterAdmin through the role implication) or Data Governance may submit a manifest
-    /// proposal. A proposal is always bound to a real tenant: a reserved or unresolved tenant is refused.
+    /// Amendment 6: IT administration (GatewayAdmin) or Data Governance may submit a manifest proposal.
     /// </summary>
-    private void AuthorizeProposalSubmitter(ClaimsPrincipal caller, DeclarativeConsentManifest manifest, out Sid actorSid, out TenantId tenantId)
+    private void AuthorizeProposalSubmitter(ClaimsPrincipal caller, out Sid actorSid)
     {
-        if (caller.Identity?.IsAuthenticated != true)
+        if (caller.Identity?.IsAuthenticated != true || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles))
         {
             throw new ConsentApplyForbiddenException();
         }
-
-        try
-        {
-            tenantId = caller.GetTenantId();
-        }
-        catch (GatewaySecurityException)
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        if (!TenantId.TryParse(tenantId.Value, out _) || !_roleEvaluator.HasAnyRole(caller, ProposalSubmitRoles, tenantId.Value))
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        RejectForeignManifestTenant(manifest, tenantId);
 
         actorSid = caller.GetUserSid()
             ?? throw new System.Security.SecurityException("Caller must carry a user SID to submit declarative consent manifests.");
-    }
-
-    private static void RejectForeignManifestTenant(DeclarativeConsentManifest manifest, TenantId callerTenant)
-    {
-        if (!MatchesCallerTenant(manifest.TenantId, callerTenant))
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        if (manifest.Policies is not null)
-        {
-            foreach (var policy in manifest.Policies)
-            {
-                if (!MatchesCallerTenant(policy.TenantId, callerTenant))
-                {
-                    throw new ConsentApplyForbiddenException();
-                }
-            }
-        }
-
-        if (manifest.Datasets is not null)
-        {
-            foreach (var dataset in manifest.Datasets)
-            {
-                if (!MatchesCallerTenant(dataset.TenantId, callerTenant))
-                {
-                    throw new ConsentApplyForbiddenException();
-                }
-            }
-        }
-    }
-
-    private static bool MatchesCallerTenant(string? declaredTenant, TenantId callerTenant)
-    {
-        if (string.IsNullOrWhiteSpace(declaredTenant))
-        {
-            return true;
-        }
-
-        return TenantId.TryParse(declaredTenant.Trim(), out var parsedTenant)
-            && string.Equals(parsedTenant.Value, callerTenant.Value, StringComparison.OrdinalIgnoreCase);
     }
 }

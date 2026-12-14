@@ -20,20 +20,19 @@ public sealed partial class GovernedSqlExecutionService
         _functionReference is not null && _gatewayOptions.Value.WebSql?.Enabled == true && TrinoMetadataQueryHandler.IsShowFunctions(request.Sql);
 
     private Task<GovernedSqlResult> ShowFunctionsBufferedAsync(
-        GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct)
+        GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct)
     {
         var rowLimit = request.RowLimit is { } limit ? (int?)Math.Min(int.MaxValue, limit.Effective(null)) : null;
-        return _functionReference!.Value.ShowAsync(request.Sql, user, tenantId, rowLimit, ct);
+        return _functionReference!.Value.ShowAsync(request.Sql, user, rowLimit, ct);
     }
 
     private async Task StreamShowFunctionsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct)
     {
-        var result = await ShowFunctionsBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+        var result = await ShowFunctionsBufferedAsync(request, user, ct).ConfigureAwait(false);
         using var table = new DataTable();
         foreach (var column in result.Columns)
         {

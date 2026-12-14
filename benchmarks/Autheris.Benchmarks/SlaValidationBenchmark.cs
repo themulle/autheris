@@ -148,7 +148,6 @@ public static class SlaValidationBenchmark
         var consent = new Consent
         {
             Id = consentId,
-            TenantId = new TenantId("perf-tenant"),
             TableId = Guid.NewGuid(),
             TableIdentifier = new TableIdentifier("perf", "dbo", "root"),
             Effect = ConsentEffect.Allow,
@@ -170,14 +169,12 @@ public static class SlaValidationBenchmark
             new Sid("S-1-5-21-PERF-USER"),
             [],
             ["Analyst", "GovernanceAdmin"],
-            new TenantId("perf-tenant"),
-            IsGovernanceAdmin: true,
-            IsClusterAdmin: false);
+            IsGovernanceAdmin: true);
 
         // Warmup
         for (int i = 0; i < 20; i++)
         {
-            await service.CalculateConsentRevocationImpactAsync(new TenantId("perf-tenant"), consentId, callerContext);
+            await service.CalculateConsentRevocationImpactAsync(consentId, callerContext);
         }
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -190,7 +187,7 @@ public static class SlaValidationBenchmark
         for (int i = 0; i < iterations; i++)
         {
             sw.Restart();
-            var report = await service.CalculateConsentRevocationImpactAsync(new TenantId("perf-tenant"), consentId, callerContext);
+            var report = await service.CalculateConsentRevocationImpactAsync(consentId, callerContext);
             sw.Stop();
             latencies[i] = sw.Elapsed.TotalMicroseconds;
         }

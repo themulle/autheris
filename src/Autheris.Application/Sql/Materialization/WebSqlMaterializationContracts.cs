@@ -22,7 +22,7 @@ public static class WebSqlMaterializationExpiredReasons
 
 /// <summary>
 /// Raised when a materialized handle cannot be used (expired, evicted, invalidated by governance change,
-/// unknown, tampered, or bound to a different tenant/identity). Maps to HTTP 410 Gone with code
+/// unknown, tampered, or bound to a different identity). Maps to HTTP 410 Gone with code
 /// <c>MATERIALIZATION_EXPIRED</c> and a coarse <see cref="Reason"/>.
 /// </summary>
 public sealed class WebSqlMaterializationExpiredException : Exception
@@ -76,12 +76,11 @@ public interface IWebSqlMaterializationService
 {
     /// <summary>
     /// Executes a governed WebSQL statement once against the source and stores the governed result in a
-    /// node-local, identity- and tenant-bound DuckDB-ready copy with idle + absolute TTL and epoch tracking.
+    /// node-local, identity-bound DuckDB-ready copy with idle + absolute TTL and epoch tracking.
     /// </summary>
     Task<WebSqlMaterializationCreated> MaterializeAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -91,7 +90,6 @@ public interface IWebSqlMaterializationService
     Task<WebSqlMaterializationStatus> GetStatusAsync(
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default);
 
     /// <summary>
@@ -102,7 +100,6 @@ public interface IWebSqlMaterializationService
         string rewrittenDuckDbSql,
         string handle,
         ClaimsPrincipal user,
-        TenantId tenantId,
         int? limit = null,
         CancellationToken ct = default);
 }

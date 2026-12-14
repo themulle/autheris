@@ -10,7 +10,7 @@ namespace TrinoSqlEngine.Tests.Properties;
 [Trait("Category", "Security")]
 public class KnownDefectTests
 {
-    private static readonly CaseCtx Ctx = new(TargetSqlDialect.PostgreSql, true, "TNT1_acme", "POL1_eu");
+    private static readonly CaseCtx Ctx = new(TargetSqlDialect.PostgreSql, true, "POL1_eu");
 
     /// <summary>
     /// KD-1: a parenthesized query primary (<c>'(' queryNoWith ')'</c>) is valid Trino, but the AST has no node that keeps a

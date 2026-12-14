@@ -15,7 +15,6 @@ public sealed partial class AiDataGuardrailService
     private sealed class AuditDetails
     {
         public string? sessionId { get; init; }
-        public string? tenantId { get; init; }
         public string? tool { get; init; }
         public string? decision { get; init; }
         public string? details { get; init; }
@@ -44,10 +43,8 @@ public sealed partial class AiDataGuardrailService
             var actorSid = !string.IsNullOrWhiteSpace(sessionContext.UserSid)
                 ? new Sid(sessionContext.UserSid)
                 : new Sid(sessionContext.ServicePrincipalId);
-            var tenantId = TenantId.TryParse(sessionContext.TenantId, out var tid) ? tid : TenantId.Platform;
             var entry = new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = eventType,
                 ActorSid = actorSid,
                 TargetTable = toolName,
@@ -56,7 +53,6 @@ public sealed partial class AiDataGuardrailService
                 DetailsJson = JsonSerializer.Serialize(new AuditDetails
                 {
                     sessionId = sessionContext.SessionId,
-                    tenantId = sessionContext.TenantId,
                     tool = toolName,
                     decision = decision,
                     details = details,
@@ -102,8 +98,7 @@ public sealed partial class AiDataGuardrailService
 
             var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext, _timeProvider)!;
             var subject = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(
-                principal, new TenantId(sessionContext.TenantId),
-                clientIp: !string.IsNullOrWhiteSpace(sessionContext.ClientIp) && System.Net.IPAddress.TryParse(sessionContext.ClientIp, out var ip) ? ip : System.Net.IPAddress.None,
+                principal,                 clientIp: !string.IsNullOrWhiteSpace(sessionContext.ClientIp) && System.Net.IPAddress.TryParse(sessionContext.ClientIp, out var ip) ? ip : System.Net.IPAddress.None,
                 timeProvider: _timeProvider);
             return await _decisionPoint.DecideAsync(
                 new Autheris.Application.Policy.Pdp.AccessRequest(
@@ -169,7 +164,6 @@ public sealed partial class AiDataGuardrailService
 
             var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(
                 principal,
-                McpCatalogVisibility.SafeTenantId(principal),
                 Autheris.Application.Catalog.Interfaces.CatalogChannel.Mcp);
             if (await _catalogVisibility.FindVisibleAsync(caller, table, ct).ConfigureAwait(false) is null)
             {
@@ -187,13 +181,13 @@ public sealed partial class AiDataGuardrailService
         }
     }
 
-    /// <summary>The resolved targets with every short product name expanded for <paramref name="tenant"/>; the input list when none changes.</summary>
-    private static IReadOnlyList<TableIdentifier> ExpandShortNames(IReadOnlyList<TableIdentifier> tables, TenantId tenant)
+    /// <summary>The resolved targets with every short product name expanded; the input list when none changes.</summary>
+    private static IReadOnlyList<TableIdentifier> ExpandShortNames(IReadOnlyList<TableIdentifier> tables)
     {
         List<TableIdentifier>? expanded = null;
         for (var i = 0; i < tables.Count; i++)
         {
-            var id = Autheris.Application.Catalog.CatalogObjectNames.Expand(tables[i], tenant);
+            var id = Autheris.Application.Catalog.CatalogObjectNames.Expand(tables[i]);
             if (expanded is null && !id.Equals(tables[i]))
             {
                 expanded = new List<TableIdentifier>(tables.Count);
@@ -209,13 +203,13 @@ public sealed partial class AiDataGuardrailService
         return expanded ?? tables;
     }
 
-    /// <summary>The resolved targets of a semantic statement with every <c>semantic.&lt;model&gt;</c> reference mapped to the tenant's semantic model.</summary>
-    private static IReadOnlyList<TableIdentifier> ExpandSemanticSqlReferences(IReadOnlyList<TableIdentifier> tables, string? defaultDataSource, TenantId tenant)
+    /// <summary>The resolved targets of a semantic statement with every <c>semantic.&lt;model&gt;</c> reference mapped to the domain's semantic model.</summary>
+    private static IReadOnlyList<TableIdentifier> ExpandSemanticSqlReferences(IReadOnlyList<TableIdentifier> tables, string? defaultDataSource)
     {
         var expanded = new List<TableIdentifier>(tables.Count);
         foreach (var table in tables)
         {
-            var id = Autheris.Application.Catalog.CatalogObjectNames.ExpandSemanticSqlReference(table, defaultDataSource, tenant);
+            var id = Autheris.Application.Catalog.CatalogObjectNames.ExpandSemanticSqlReference(table, defaultDataSource);
             if (!expanded.Contains(id))
             {
                 expanded.Add(id);
@@ -500,15 +494,11 @@ public sealed partial class AiDataGuardrailService
         return json;
     }
 
-    /// <summary>The session's server-resolved tenant (data product names resolve for it only); no tenant when it does not parse.</summary>
-    private static TenantId SessionTenant(McpSessionContext sessionContext) =>
-        TenantId.TryParse(sessionContext.TenantId, out var tenant) ? tenant : default;
-
-    private async Task<IReadOnlyList<TableIdentifier>?> ResolveGraphQlTablesAsync(string? argumentsJson, TenantId tenant, CancellationToken ct)
+    private async Task<IReadOnlyList<TableIdentifier>?> ResolveGraphQlTablesAsync(string? argumentsJson, CancellationToken ct)
     {
         if (_graphQlCatalogMap == null || !McpDatasetTools.TryGetStringArgument(argumentsJson, "query", out var query) || string.IsNullOrWhiteSpace(query))
             return null;
-        var tables = await _graphQlCatalogMap.ResolveDocumentTablesAsync(query, tenant, ct).ConfigureAwait(false);
+        var tables = await _graphQlCatalogMap.ResolveDocumentTablesAsync(query, ct).ConfigureAwait(false);
         return tables switch { null => null, { Count: 0 } => [McpDatasetTools.CatalogTable], _ => tables };
     }
 
@@ -564,10 +554,7 @@ public sealed partial class AiDataGuardrailService
         }
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        var callerTenant = Autheris.Application.Catalog.Semantic.SemanticTenancy.FromOptions(_options).ResolveCallerTenant(principal);
-        var found = callerTenant is { } resolvedTenant
-            ? _procedureRegistry.TryGet(resolvedTenant, name, out var registered)
-            : _procedureRegistry.TryGet(name, out registered);
+        var found = _procedureRegistry.TryGet(name, out var registered);
         if (!found || registered == null)
         {
             // An unknown procedure runs nothing (the executor answers NOT_FOUND); denying here instead would answer unknown and
@@ -585,9 +572,7 @@ public sealed partial class AiDataGuardrailService
         if (!string.IsNullOrWhiteSpace(registered.Definition.ProductSchema))
         {
             // a product procedure is governed on its product object (the tables its SQL touches carry no consent for the caller)
-            return callerTenant is { } tenant
-                ? [Autheris.Application.Products.ProductSource.ObjectOf(tenant, registered.Definition.ProductSchema.Trim().ToLowerInvariant(), registered.Definition.Name.ToLowerInvariant())]
-                : null;
+            return [Autheris.Application.Products.ProductSource.ObjectOf(registered.Definition.ProductSchema.Trim().ToLowerInvariant(), registered.Definition.Name.ToLowerInvariant())];
         }
 
         var tables = registered.GovernedTables();
@@ -684,16 +669,16 @@ public sealed partial class AiDataGuardrailService
         }
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(sessionContext);
-        if (Autheris.Application.Catalog.Semantic.SemanticTenancy.FromOptions(_options).ResolveCallerTenant(principal) is not { } tenant)
+        if (!Autheris.Application.Catalog.Semantic.SemanticCatalogScope.HasStanding(principal))
         {
             return null;
         }
 
-        var models = await _semanticCatalog.ListSemanticModelsAsync(tenant, ct).ConfigureAwait(false);
+        var models = await _semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
         var requested = new List<DbtMetric>(metricNames.Count);
         foreach (var metricName in metricNames)
         {
-            var metric = await _semanticCatalog.GetMetricAsync(metricName.Trim(), tenant, ct).ConfigureAwait(false);
+            var metric = await _semanticCatalog.GetMetricAsync(metricName.Trim(), ct).ConfigureAwait(false);
             if (metric == null)
             {
                 return null;
@@ -704,7 +689,7 @@ public sealed partial class AiDataGuardrailService
 
         // Planned like the metric query service plans it, so ratio and derived metrics resolve through their input metrics.
         var catalogMetrics = new Dictionary<string, DbtMetric>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in await _semanticCatalog.ListMetricsAsync(null, tenant, ct).ConfigureAwait(false))
+        foreach (var m in await _semanticCatalog.ListMetricsAsync(null, ct).ConfigureAwait(false))
         {
             catalogMetrics[m.Name] = m;
         }
@@ -818,17 +803,15 @@ public sealed partial class AiDataGuardrailService
         return remainder == 1;
     }
 
-    private static string GenerateRawToolResponse(McpToolDefinition tool, string argumentsJson, string tenantId)
+    private static string GenerateRawToolResponse(McpToolDefinition tool, string argumentsJson)
     {
-        var encodedTenant = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(new TenantId(tenantId).Value);
         return tool.Name.ToLowerInvariant() switch
         {
-            "query_customers" => $$"""{"tenantId":"{{encodedTenant}}","customers":[{"id":"CUST-1001","name":"Erika Mustermann","email":"erika.mustermann@acme-corp.com","iban":"DE89 3704 0044 0532 0130 00","healthCondition":"Diabetes Type 2","tier":"Enterprise"},{"id":"CUST-1002","name":"Max Mustermann","email":"max.mustermann@partner.org","iban":"DE12 5001 0517 0648 4898 90","tier":"Standard"}]}""",
-            "query_invoices" => $$"""{"tenantId":"{{encodedTenant}}","invoices":[{"invoiceId":"INV-2026-001","amount":14500.00,"currency":"EUR","status":"PAID"},{"invoiceId":"INV-2026-002","amount":3200.50,"currency":"EUR","status":"PENDING"}]}""",
-            "get_golden_queries" => $$"""{"tenantId":"{{encodedTenant}}","queries":[{"id":"golden_customers_active","domain":"finance","tableName":"customers","title":"Get Active Customers with Account Details","queryText":"query GetActiveCustomers { customers(filter: { status: \"ACTIVE\" }) { id name email iban } }"}]}""",
+            "query_customers" => """{"customers":[{"id":"CUST-1001","name":"Erika Mustermann","email":"erika.mustermann@acme-corp.com","iban":"DE89 3704 0044 0532 0130 00","healthCondition":"Diabetes Type 2","tier":"Enterprise"},{"id":"CUST-1002","name":"Max Mustermann","email":"max.mustermann@partner.org","iban":"DE12 5001 0517 0648 4898 90","tier":"Standard"}]}""",
+            "query_invoices" => """{"invoices":[{"invoiceId":"INV-2026-001","amount":14500.00,"currency":"EUR","status":"PAID"},{"invoiceId":"INV-2026-002","amount":3200.50,"currency":"EUR","status":"PENDING"}]}""",
+            "get_golden_queries" => """{"queries":[{"id":"golden_customers_active","domain":"finance","tableName":"customers","title":"Get Active Customers with Account Details","queryText":"query GetActiveCustomers { customers(filter: { status: \"ACTIVE\" }) { id name email iban } }"}]}""",
             _ => JsonSerializer.Serialize(new
             {
-                tenantId = encodedTenant,
                 tool = tool.Name,
                 status = "COMPLETED",
                 data = new { operation = tool.TargetGraphQLOperation }

@@ -8,29 +8,28 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlDmlOptionsValidatorTests
 {
-    private static GatewayOptions Options(bool allowDml, bool requireTenantColumn, long maxAffectedRows) => new()
+    private static GatewayOptions Options(bool allowDml, long maxAffectedRows) => new()
     {
         WebSql = new WebSqlOptions { AllowDml = allowDml, MaxAffectedRows = maxAffectedRows },
-        DataSources = new SqlDataSourceOptions { RequireTenantColumn = requireTenantColumn }
+        DataSources = new SqlDataSourceOptions { }
     };
 
     [Theory]
-    [InlineData(true, false, 1000L)]
-    [InlineData(true, true, 0L)]
-    [InlineData(true, true, -1L)]
-    public void SEC_36_SP3b_Dml_without_scoping_prerequisites_fails_startup(bool allowDml, bool requireTenantColumn, long maxAffectedRows)
+    [InlineData(true, 0L)]
+    [InlineData(true, -1L)]
+    public void SEC_36_SP3b_Dml_without_scoping_prerequisites_fails_startup(bool allowDml, long maxAffectedRows)
     {
-        var result = new WebSqlDmlOptionsValidator().Validate(null, Options(allowDml, requireTenantColumn, maxAffectedRows));
+        var result = new WebSqlDmlOptionsValidator().Validate(null, Options(allowDml, maxAffectedRows));
 
         result.Failed.ShouldBeTrue();
     }
 
     [Theory]
-    [InlineData(false, false, 0L)]
-    [InlineData(true, true, 1000L)]
-    public void SEC_36_SP3b_Valid_combinations_pass(bool allowDml, bool requireTenantColumn, long maxAffectedRows)
+    [InlineData(false, 0L)]
+    [InlineData(true, 1000L)]
+    public void SEC_36_SP3b_Valid_combinations_pass(bool allowDml, long maxAffectedRows)
     {
-        new WebSqlDmlOptionsValidator().Validate(null, Options(allowDml, requireTenantColumn, maxAffectedRows)).Succeeded.ShouldBeTrue();
+        new WebSqlDmlOptionsValidator().Validate(null, Options(allowDml, maxAffectedRows)).Succeeded.ShouldBeTrue();
     }
 
     [Theory]
@@ -55,7 +54,7 @@ public sealed class WebSqlDmlOptionsValidatorTests
                 WriteRowsPerHour = writeRowsPerHour,
                 WriteIdempotencyTtlSeconds = writeIdempotencyTtlSeconds
             },
-            DataSources = new SqlDataSourceOptions { RequireTenantColumn = true }
+            DataSources = new SqlDataSourceOptions { }
         };
 
         new WebSqlDmlOptionsValidator().Validate(null, opts).Failed.ShouldBeTrue();

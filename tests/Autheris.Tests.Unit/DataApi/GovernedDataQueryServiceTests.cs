@@ -89,7 +89,6 @@ public sealed class GovernedDataQueryServiceTests
         _sqlExecutionService.ExecuteQueryBufferedAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("SELECT id, email, name FROM sales.dbo.customers", new[] { "id", "email", "name" }, rows, 1, 10));
 
@@ -114,7 +113,7 @@ public sealed class GovernedDataQueryServiceTests
             new Claim("sub", "user-123"),
             new Claim("tenant", "default")
         }, "TestAuth"));
-        var context = new RequestContext(user, new TenantId("default"));
+        var context = new RequestContext(user);
 
         // Act
         var result = await service.ExecuteQueryAsync(request, context);
@@ -155,7 +154,7 @@ public sealed class GovernedDataQueryServiceTests
 
         var request = new DatasetQueryRequest(_customerTable, Limit: 10);
         var user = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", "unauthorized-user") }, "TestAuth"));
-        var context = new RequestContext(user, new TenantId("default"));
+        var context = new RequestContext(user);
 
         // Act & Assert
         await Should.ThrowAsync<UnauthorizedAccessException>(async () =>
@@ -198,7 +197,7 @@ public sealed class GovernedDataQueryServiceTests
             Limit: 10);
 
         var user = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", "user-123") }, "TestAuth"));
-        var context = new RequestContext(user, new TenantId("default"));
+        var context = new RequestContext(user);
 
         // Act & Assert (Oracle inference rejection)
         var exception = await Should.ThrowAsync<ArgumentException>(async () =>
@@ -234,10 +233,10 @@ public sealed class GovernedDataQueryServiceTests
         var user = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", "user-123") }, "TestAuth"));
 
         var exception = await Should.ThrowAsync<ArgumentException>(() => service.ExecuteQueryAsync(
-            new DatasetQueryRequest(Table: _customerTable, FilterExpression: filter, Limit: 10), new RequestContext(user, new TenantId("default"))));
+            new DatasetQueryRequest(Table: _customerTable, FilterExpression: filter, Limit: 10), new RequestContext(user)));
 
         exception.Message.ShouldContain("email");
-        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     // ---- Pagination window (FR-07/FR-09/FR-10) ----
@@ -268,7 +267,7 @@ public sealed class GovernedDataQueryServiceTests
             analytics == null ? null : Options.Create(analytics));
 
     private static RequestContext Ctx() =>
-        new(new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", "user-123") }, "TestAuth")), new TenantId("default"));
+        new(new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", "user-123") }, "TestAuth")));
 
     private static GovernedSqlResult SqlResult(int rowCount, bool truncated = false) =>
         new("q", new[] { "id", "name" }, Rows(rowCount), rowCount, 1, truncated);
@@ -280,7 +279,7 @@ public sealed class GovernedDataQueryServiceTests
         GovernedSqlQueryRequest? captured = null;
         _sqlExecutionService.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(51));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -308,7 +307,7 @@ public sealed class GovernedDataQueryServiceTests
         GovernedSqlQueryRequest? captured = null;
         _sqlExecutionService.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(3));
 
         await CreateService().ExecuteQueryAsync(
@@ -329,7 +328,7 @@ public sealed class GovernedDataQueryServiceTests
         GovernedSqlQueryRequest? captured = null;
         _sqlExecutionService.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(3));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -351,7 +350,7 @@ public sealed class GovernedDataQueryServiceTests
     {
         // #1556 C4: the page maximum (1000) cut the requested 5000 rows while more exist; hasMore alone reads like normal paging.
         AllowAll(CreateCustomerTableMetadata());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(1001));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -368,7 +367,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_ClientPagingOrShortResult_IsNotTruncated(int limit, int available)
     {
         AllowAll(CreateCustomerTableMetadata());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(available));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -390,7 +389,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_WithOffset_LastPage_HasMoreFalse()
     {
         AllowAll(CreateCustomerTableMetadata());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(45));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -404,7 +403,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_OffsetBeyondData_ReturnsEmptyPage()
     {
         AllowAll(CreateCustomerTableMetadata());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(0));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -421,7 +420,7 @@ public sealed class GovernedDataQueryServiceTests
         GovernedSqlQueryRequest? captured = null;
         _sqlExecutionService.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(51));
         var service = CreateService(
             new GatewayOptions { WebSql = new WebSqlOptions { MaxAllowedRows = 1000 } },
@@ -444,7 +443,7 @@ public sealed class GovernedDataQueryServiceTests
 
         await Should.ThrowAsync<ArgumentException>(() => service.ExecuteQueryAsync(
             new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: 50, Offset: 1001), Ctx()));
-        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -455,14 +454,14 @@ public sealed class GovernedDataQueryServiceTests
 
         await Should.ThrowAsync<ArgumentException>(() => service.ExecuteQueryAsync(
             new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: 10, Offset: 10_001), Ctx()));
-        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task OffsetAtCap_Allowed()
     {
         AllowAll(CreateCustomerTableMetadata());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(0));
         var service = CreateService();
 
@@ -477,7 +476,7 @@ public sealed class GovernedDataQueryServiceTests
     {
         AllowAll(CreateCustomerTableMetadata(primaryKey: Array.Empty<string>()));
         GovernedSqlQueryRequest? captured = null;
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(5));
         var service = CreateService();
 
@@ -496,7 +495,7 @@ public sealed class GovernedDataQueryServiceTests
         GovernedSqlQueryRequest? captured = null;
         _federatedExecutionService.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(61));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -518,7 +517,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_WindowCapFollowsWebSqlMaxAllowedRows(int offset, int limit, bool allowed)
     {
         AllowAll(CreateCustomerTableMetadata(DataSourceType.HttpDeclarative));
-        _federatedExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _federatedExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(offset + limit + 1));
         var service = CreateService(new GatewayOptions { WebSql = new WebSqlOptions { MaxAllowedRows = 1000 } });
         var request = new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: limit, Offset: offset);
@@ -530,7 +529,7 @@ public sealed class GovernedDataQueryServiceTests
         else
         {
             await Should.ThrowAsync<ArgumentException>(() => service.ExecuteQueryAsync(request, Ctx()));
-            await _federatedExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+            await _federatedExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
         }
     }
 
@@ -540,7 +539,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_DefaultWindowCap_Is10000(int offset, int limit, bool allowed)
     {
         AllowAll(CreateCustomerTableMetadata(DataSourceType.HttpDeclarative));
-        _federatedExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _federatedExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(offset + limit + 1));
         var service = CreateService(new GatewayOptions { WebSql = new WebSqlOptions { MaxAllowedRows = 0 } });
         var request = new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: limit, Offset: offset);
@@ -560,7 +559,7 @@ public sealed class GovernedDataQueryServiceTests
     {
         var metadata = CreateCustomerTableMetadata(DataSourceType.HttpDeclarative);
         AllowAll(metadata);
-        _federatedExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _federatedExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(100));
         var service = CreateService(new GatewayOptions
         {
@@ -579,7 +578,7 @@ public sealed class GovernedDataQueryServiceTests
     {
         AllowAll(CreateCustomerTableMetadata());
         // The SQL layer cut the result (Truncated) before the requested page plus probe row was served.
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(10, truncated: true));
 
         await Should.ThrowAsync<ArgumentException>(() => CreateService().ExecuteQueryAsync(
@@ -613,7 +612,7 @@ public sealed class GovernedDataQueryServiceTests
             ElapsedMilliseconds: 1,
             InDbColumnMaskingExecuted: true);
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(sqlResult);
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -625,7 +624,7 @@ public sealed class GovernedDataQueryServiceTests
     }
 
     [Fact]
-    public async Task ExecuteQueryAsync_FallbackInMemoryMasking_ScopesHmacRuleToTenant()
+    public async Task ExecuteQueryAsync_FallbackInMemoryMasking_ScopesHmacRuleToConfiguredKeyId()
     {
         var baseMetadata = CreateCustomerTableMetadata();
         var metadata = new TableMetadata
@@ -661,7 +660,7 @@ public sealed class GovernedDataQueryServiceTests
             ElapsedMilliseconds: 1,
             InDbColumnMaskingExecuted: false);
 
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(sqlResult);
 
         MaskingRule? capturedRule = null;
@@ -674,7 +673,7 @@ public sealed class GovernedDataQueryServiceTests
         result.Data[0]["email"].ShouldBe("hmac-masked");
         capturedRule.ShouldNotBeNull();
         capturedRule.RuleType.ShouldBe("HMAC_SHA256");
-        capturedRule.HmacKeyId.ShouldBe("key-2026-q1|tenant:default");
+        capturedRule.HmacKeyId.ShouldBe("key-2026-q1");
     }
 
     private TableMetadata UnorderableUnkeyed(DataSourceType type = DataSourceType.Sql) =>
@@ -694,7 +693,7 @@ public sealed class GovernedDataQueryServiceTests
         GovernedSqlQueryRequest? captured = null;
         _federatedExecutionService.ExecuteQueryBufferedAsync(
                 Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
-                Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(61));
 
         await CreateService().ExecuteQueryAsync(
@@ -723,7 +722,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_NoOrderableColumnAndMoreRowsThanThePage_Rejects400()
     {
         AllowAll(UnorderableUnkeyed());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(6));
 
         var ex = await Should.ThrowAsync<ArgumentException>(() => CreateService().ExecuteQueryAsync(
@@ -736,7 +735,7 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_NoOrderableColumnAndFullPageWithoutMoreRows_Succeeds()
     {
         AllowAll(UnorderableUnkeyed());
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(5));
 
         var result = await CreateService().ExecuteQueryAsync(
@@ -755,7 +754,7 @@ public sealed class GovernedDataQueryServiceTests
         await Should.ThrowAsync<Autheris.Domain.Exceptions.TableNotFoundException>(() => CreateService().ExecuteQueryAsync(
             new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id" }, Limit: 5), Ctx()));
 
-        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -768,7 +767,7 @@ public sealed class GovernedDataQueryServiceTests
             new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id" }, Limit: 5), Ctx()));
 
         await _pdp.DidNotReceive().DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>());
-        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await _sqlExecutionService.DidNotReceive().ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -779,13 +778,13 @@ public sealed class GovernedDataQueryServiceTests
     public async Task ExecuteQueryAsync_RelationKinds_StillExecute(DiscoveryObjectKind kind)
     {
         AllowAll(CreateCustomerTableMetadata(objectKind: kind));
-        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        _sqlExecutionService.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
             .Returns(SqlResult(2));
 
         var result = await CreateService().ExecuteQueryAsync(
             new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: 5), Ctx());
 
         result.Count.ShouldBe(2);
-        await _sqlExecutionService.Received(1).ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>());
+        await _sqlExecutionService.Received(1).ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
 }

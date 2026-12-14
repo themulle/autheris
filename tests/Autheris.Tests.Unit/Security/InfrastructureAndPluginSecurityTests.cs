@@ -120,7 +120,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
 
         using var cache = CreateCache(epochService, multiplexer, SecretProvider("cluster-master-key"));
 
-        var decision = await cache.GetCachedDecisionAsync(Autheris.Tests.Common.TestTenants.Default, new Sid("S-1-5-21-ATTACKER"), table);
+        var decision = await cache.GetCachedDecisionAsync(new Sid("S-1-5-21-ATTACKER"), table);
 
         decision.ShouldBeNull("An unsigned/forged L2 entry must never be accepted as a consent decision.");
         _ = db.Received().KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>());
@@ -215,7 +215,6 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
 
     private static AuditLogEntry NewAuditEntry(int i) => new()
     {
-        TenantId = Autheris.Tests.Common.TestTenants.Default,
         EventType = $"EVENT_{i}",
         ActorSid = new Sid($"S-1-5-21-ACTOR-{i}"),
         TargetTable = "hr.dbo.salaries",
@@ -361,18 +360,12 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
             AccessDecision: TableAccessDecision.Allowed(id, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
             Arguments: arguments ?? new Dictionary<string, object?>(),
             RequestedFields: ["id"],
-            RequestHeaders: headers,
-            // MISC-13: the executor pushes down the gateway-resolved context tenant; these tests resolve it from the principal's tenant claim.
-            Tenant: principal.FindFirst("tenant_id")?.Value is { } tenantValue ? new TenantId(tenantValue) : default(TenantId?));
+            RequestHeaders: headers);
     }
 
-    private static ClaimsPrincipal User(string? tenant = "tenant-a")
+    private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-777") };
-        if (tenant != null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-        }
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }
 
@@ -438,57 +431,28 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     }
 
     [Fact]
-    public void M26_CallerCannotOverrideConfiguredTenantQueryParameter()
+    public void M26_CallerCannotSetReservedQueryParameters()
     {
         var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdQueryParam = "customerTenant"
+            PathTemplate = "/v1/customers"
         };
         var args = new Dictionary<string, object?>
         {
-            ["customerTenant"] = "victim-tenant",
-            ["customerTenant[]"] = "victim-tenant",
-            ["CUSTOMERTENANT"] = "victim-tenant",
+            ["tenant_id"] = "victim-tenant",
+            ["TENANTID"] = "victim-tenant",
+            ["tid"] = "victim-tenant",
+            ["roles"] = "victim-role",
             ["name"] = "Smith"
         };
 
-        var url = executor.BuildUrl(descriptor, args, new TenantId("tenant-a"));
+        var url = executor.BuildUrl(descriptor, args);
 
-        url.ShouldContain("customerTenant=tenant-a");
         url.ShouldContain("name=Smith");
         url.ShouldNotContain("victim-tenant");
-    }
-
-    [Fact]
-    public void M26_MissingTenantClaim_FailsClosed()
-    {
-        var (executor, _) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK));
-        var descriptor = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdQueryParam = "tenantId"
-        };
-
-        Should.Throw<SecurityException>(() => executor.BuildUrl(descriptor, new Dictionary<string, object?>(), null));
-    }
-
-    [Fact]
-    public async Task M26_TenantHeaderWithoutTenantClaim_FailsClosed()
-    {
-        var (executor, handler) = CreateHttpExecutor(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") });
-        var descriptor = new HttpEndpointDescriptor
-        {
-            BaseUrl = "https://api.example.com",
-            PathTemplate = "/v1/customers",
-            TenantIdHeaderName = "X-Tenant-Key"
-        };
-
-        await Should.ThrowAsync<SecurityException>(() => executor.ExecuteAsync(HttpContext(descriptor, User(tenant: null))));
-        handler.Requests.ShouldBeEmpty();
+        url.ShouldNotContain("victim-role");
     }
 
     [Fact]
@@ -498,16 +462,17 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         var descriptor = new HttpEndpointDescriptor
         {
             BaseUrl = "https://api.example.com",
-            PathTemplate = "/tenants/{tenantId}/customers",
-            TenantIdQueryParam = "tenantId"
+            PathTemplate = "/keys/{apikey}/customers",
+            ApiKeyHeaderName = "apikey"
         };
 
+        // A name the gateway sets itself (the API key header) can never be supplied through a path placeholder.
         Should.Throw<SecurityException>(() =>
-            executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["tenantId"] = "victim-tenant" }, new TenantId("tenant-a")));
+            executor.BuildUrl(descriptor, new Dictionary<string, object?> { ["apikey"] = "attacker-key" }));
     }
 
     // =========================================================================
-    // M-28: MCP resources for anonymous principals / other tenants
+    // M-28: MCP resources for anonymous principals
     // =========================================================================
 
     private static (SemanticMcpCompiler Compiler, IConsentRepository Consents, TableIdentifier Table) CreateMcpCompiler()
@@ -525,14 +490,12 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         }));
         repo.ServeCatalogReads();
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetTablesWithConsentsForTenantAsync(new TenantId("tenant-a"), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableIdentifier>>([table]));
         return (new SemanticMcpCompiler(repo, NullLogger<SemanticMcpCompiler>.Instance, null, consents), consents, table);
     }
 
-    private static ClaimsPrincipal McpPrincipal(string? sid, string tenant = "tenant-a", params string[] roles)
+    private static ClaimsPrincipal McpPrincipal(string? sid, params string[] roles)
     {
-        var claims = new List<Claim> { new("tenant_id", tenant) };
+        var claims = new List<Claim>();
         if (sid != null)
         {
             claims.Add(new Claim(ClaimTypes.PrimarySid, sid));
@@ -552,24 +515,10 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
     }
 
     [Fact]
-    public async Task M28_ConsentsOfOtherTenants_DoNotExposeResources()
-    {
-        var (compiler, consents, table) = CreateMcpCompiler();
-        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<Consent>>(new List<Consent>
-            {
-                new() { TableIdentifier = table, Effect = ConsentEffect.Allow, TenantId = new TenantId("tenant-b") }
-            }));
-
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER", "tenant-a"))).ShouldBeEmpty();
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-USER", "tenant-b"))).ShouldNotBeEmpty();
-    }
-
-    [Fact]
     public async Task M28_GovernanceAdmin_StillSeesCatalog()
     {
         var (compiler, _, _) = CreateMcpCompiler();
-        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-ADMIN", "tenant-a", "GovernanceAdmin"))).ShouldNotBeEmpty();
+        (await compiler.GetSemanticResourcesAsync(null, McpPrincipal("S-1-5-21-ADMIN", "GovernanceAdmin"))).ShouldNotBeEmpty();
     }
 
     // =========================================================================
@@ -626,7 +575,7 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
                 SchemaName = "api",
                 TableName = "payment",
                 DataSourceType = DataSourceType.HttpDeclarative,
-                HttpEndpoint = new HttpEndpointDescriptor { BaseUrl = "https://payments.internal.corp", PathTemplate = "/api/v1/payments", TenantIdHeaderName = "X-Tenant" }
+                HttpEndpoint = new HttpEndpointDescriptor { BaseUrl = "https://payments.internal.corp", PathTemplate = "/api/v1/payments"}
             },
             Columns = [new TableColumn { ColumnName = "pan", DataType = "string" }],
             ColumnMaskingRules = new Dictionary<string, MaskingRule> { ["pan"] = new MaskingRule { RuleType = "REDACT" } }
@@ -665,7 +614,6 @@ public sealed partial class InfrastructureAndPluginSecurityTests : IDisposable
         ClassificationMetadata.IsColumnSensitive(merged, "pan").ShouldBeTrue();
         merged.ColumnMaskingRules.ShouldContainKey("pan");
         merged.HttpEndpoint!.BaseUrl.ShouldBe("https://payments.internal.corp");
-        merged.HttpEndpoint!.TenantIdHeaderName.ShouldBe("X-Tenant");
         // SG-11: Bei bestehenden Tabellen keine neuen Phantomspalten zulassen
         merged.HasColumn("amount").ShouldBeFalse();
     }

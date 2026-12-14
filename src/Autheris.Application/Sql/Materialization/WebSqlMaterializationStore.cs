@@ -9,7 +9,6 @@ using Autheris.Domain.Model;
 public sealed class WebSqlMaterializedEntry
 {
     public required string MaterializationId { get; init; }
-    public required string TenantId { get; init; }
     public required string UserSid { get; init; }
     public required string PrincipalCacheKey { get; init; }
     public required string SourceStatementDigest { get; init; }
@@ -46,13 +45,13 @@ public sealed class WebSqlMaterializationStore
 {
     public const int DefaultMaxTombstones = 2048;
 
-    private readonly record struct TombstoneEntry((string Tenant, string Sid, string Id) Key, string Reason);
+    private readonly record struct TombstoneEntry((string Sid, string Id) Key, string Reason);
 
     private readonly object _gate = new();
     private readonly Dictionary<string, LinkedListNode<WebSqlMaterializedEntry>> _byId = new(StringComparer.Ordinal);
     private readonly LinkedList<WebSqlMaterializedEntry> _lru = new();
-    private readonly Dictionary<(string Tenant, string Sid), LinkedList<string>> _userOrders = new();
-    private readonly Dictionary<(string Tenant, string Sid, string Id), LinkedListNode<TombstoneEntry>> _tombstones = new();
+    private readonly Dictionary<string, LinkedList<string>> _userOrders = new();
+    private readonly Dictionary<(string Sid, string Id), LinkedListNode<TombstoneEntry>> _tombstones = new();
     private readonly LinkedList<TombstoneEntry> _tombstoneLru = new();
     private readonly int _maxTombstones;
     private readonly TimeProvider _time;
@@ -119,7 +118,7 @@ public sealed class WebSqlMaterializationStore
             var now = _time.GetUtcNow();
             PurgeExpiredLocked(now);
 
-            var userKey = (entry.TenantId, entry.UserSid);
+            var userKey = entry.UserSid;
             if (!_userOrders.TryGetValue(userKey, out var userList))
             {
                 userList = new LinkedList<string>();
@@ -157,7 +156,7 @@ public sealed class WebSqlMaterializationStore
             userList.AddFirst(entry.MaterializationId);
             _totalBytes += entry.EstimatedBytes;
 
-            var tombstoneKey = (entry.TenantId, entry.UserSid, entry.MaterializationId);
+            var tombstoneKey = (entry.UserSid, entry.MaterializationId);
             if (_tombstones.Remove(tombstoneKey, out var existingTombstone))
             {
                 _tombstoneLru.Remove(existingTombstone);
@@ -167,7 +166,6 @@ public sealed class WebSqlMaterializationStore
 
     public bool TryGet(
         string materializationId,
-        TenantId tenantId,
         string userSid,
         out WebSqlMaterializedEntry? entry,
         out string? expiredReason)
@@ -181,10 +179,9 @@ public sealed class WebSqlMaterializationStore
             if (_byId.TryGetValue(materializationId, out var node))
             {
                 var found = node.Value;
-                if (!string.Equals(found.TenantId, tenantId.Value, StringComparison.Ordinal) ||
-                    !string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
+                if (!string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
                 {
-                    // Foreign identity or tenant: never reveal entry existence or state.
+                    // Foreign identity: never reveal entry existence or state.
                     expiredReason = WebSqlMaterializationExpiredReasons.Unavailable;
                     return false;
                 }
@@ -199,13 +196,13 @@ public sealed class WebSqlMaterializationStore
                 found.LastAccessedAt = now;
                 _lru.Remove(node);
                 _lru.AddFirst(node);
-                TouchUserOrderLocked((found.TenantId, found.UserSid), found.MaterializationId);
+                TouchUserOrderLocked(found.UserSid, found.MaterializationId);
 
                 entry = found;
                 return true;
             }
 
-            if (_tombstones.TryGetValue((tenantId.Value, userSid, materializationId), out var tombstoneNode))
+            if (_tombstones.TryGetValue((userSid, materializationId), out var tombstoneNode))
             {
                 expiredReason = tombstoneNode.Value.Reason;
                 return false;
@@ -216,22 +213,21 @@ public sealed class WebSqlMaterializationStore
         }
     }
 
-    public void InvalidateForGovernance(string materializationId, TenantId tenantId, string userSid)
+    public void InvalidateForGovernance(string materializationId, string userSid)
     {
         lock (_gate)
         {
             if (_byId.TryGetValue(materializationId, out var node))
             {
                 var found = node.Value;
-                if (string.Equals(found.TenantId, tenantId.Value, StringComparison.Ordinal) &&
-                    string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
+                if (string.Equals(found.UserSid, userSid, StringComparison.Ordinal))
                 {
                     RemoveLocked(node, WebSqlMaterializationExpiredReasons.GovernanceChanged);
                 }
             }
             else
             {
-                RecordTombstoneLocked(tenantId.Value, userSid, materializationId, WebSqlMaterializationExpiredReasons.GovernanceChanged);
+                RecordTombstoneLocked(userSid, materializationId, WebSqlMaterializationExpiredReasons.GovernanceChanged);
             }
         }
     }
@@ -258,7 +254,7 @@ public sealed class WebSqlMaterializationStore
         _byId.Remove(item.MaterializationId);
         _totalBytes = Math.Max(0, _totalBytes - item.EstimatedBytes);
 
-        var userKey = (item.TenantId, item.UserSid);
+        var userKey = item.UserSid;
         if (_userOrders.TryGetValue(userKey, out var userList))
         {
             userList.Remove(item.MaterializationId);
@@ -270,11 +266,11 @@ public sealed class WebSqlMaterializationStore
 
         if (!string.IsNullOrEmpty(tombstoneReason))
         {
-            RecordTombstoneLocked(item.TenantId, item.UserSid, item.MaterializationId, tombstoneReason);
+            RecordTombstoneLocked(item.UserSid, item.MaterializationId, tombstoneReason);
         }
     }
 
-    private void TouchUserOrderLocked((string Tenant, string Sid) userKey, string materializationId)
+    private void TouchUserOrderLocked(string userKey, string materializationId)
     {
         if (_userOrders.TryGetValue(userKey, out var userList))
         {
@@ -283,9 +279,9 @@ public sealed class WebSqlMaterializationStore
         }
     }
 
-    private void RecordTombstoneLocked(string tenantId, string userSid, string materializationId, string reason)
+    private void RecordTombstoneLocked(string userSid, string materializationId, string reason)
     {
-        var key = (tenantId, userSid, materializationId);
+        var key = (userSid, materializationId);
         if (_tombstones.TryGetValue(key, out var existingNode))
         {
             _tombstoneLru.Remove(existingNode);

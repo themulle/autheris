@@ -16,15 +16,14 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Resolves configured employee/internal group SIDs for a tenant so privileged group audits can flag changes to employee-access groups.
+/// Resolves configured employee/internal group SIDs so privileged group audits can flag changes to employee-access groups.
 /// </summary>
 public interface IEmployeeGroupLookup
 {
-    IReadOnlyCollection<string> GetEmployeeGroupSids(TenantId tenantId);
+    IReadOnlyCollection<string> GetEmployeeGroupSids();
 
     ValueTask<IReadOnlyCollection<string>> GetEmployeeGroupSidsAsync(
-        TenantId tenantId,
-        CancellationToken ct = default) => ValueTask.FromResult(GetEmployeeGroupSids(tenantId));
+        CancellationToken ct = default) => ValueTask.FromResult(GetEmployeeGroupSids());
 }
 
 /// <summary>
@@ -34,7 +33,7 @@ public sealed class EmptyEmployeeGroupLookup : IEmployeeGroupLookup
 {
     public static readonly EmptyEmployeeGroupLookup Instance = new();
 
-    public IReadOnlyCollection<string> GetEmployeeGroupSids(TenantId tenantId) => [];
+    public IReadOnlyCollection<string> GetEmployeeGroupSids() => [];
 }
 
 public sealed record PrivilegedGroupClassification(
@@ -46,7 +45,7 @@ public sealed record PrivilegedGroupClassification(
 public sealed record ScimMembershipAuditItem(string MemberKey, string MemberType, string Operation);
 
 /// <summary>
-/// Classifies SCIM groups against tenant owner groups, configured employee groups, and role-mapped groups,
+/// Classifies SCIM groups against owner groups, configured employee groups, and role-mapped groups,
 /// enforcing fail-closed audit logging prior to mutation and dispatching notifications after commit.
 /// </summary>
 public sealed class PrivilegedGroupChangeAuditor
@@ -82,7 +81,6 @@ public sealed class PrivilegedGroupChangeAuditor
     }
 
     public async Task<PrivilegedGroupClassification> ClassifyGroupAsync(
-        TenantId tenantId,
         string realmId,
         string groupId,
         string? groupObjectSid = null,
@@ -102,7 +100,7 @@ public sealed class PrivilegedGroupChangeAuditor
         if (_domainRepository is not null)
         {
             foreach (var ownerSid in await PrivilegedGroupLookupHelper.FindMatchingDomainOwnerGroupSidsAsync(
-                tenantId, candidates, _domainRepository, stopOnFirst: false, ct).ConfigureAwait(false))
+candidates, _domainRepository, stopOnFirst: false, ct).ConfigureAwait(false))
             {
                 categories.Add("tenant_owner_group");
                 matchedIds.Add(ownerSid);
@@ -112,7 +110,7 @@ public sealed class PrivilegedGroupChangeAuditor
         if (_productRepository is not null)
         {
             foreach (var ownerSid in await PrivilegedGroupLookupHelper.FindMatchingProductOwnerGroupSidsAsync(
-                tenantId, candidates, _productRepository, stopOnFirst: false, ct).ConfigureAwait(false))
+candidates, _productRepository, stopOnFirst: false, ct).ConfigureAwait(false))
             {
                 categories.Add("data_product_owner_group");
                 matchedIds.Add(ownerSid);
@@ -120,7 +118,7 @@ public sealed class PrivilegedGroupChangeAuditor
         }
 
         foreach (var employeeSid in await PrivilegedGroupLookupHelper.FindMatchingEmployeeGroupSidsAsync(
-            tenantId, candidates, _employeeGroupLookup, _configuredEmployeeGroupSids, stopOnFirst: false, ct).ConfigureAwait(false))
+candidates, _employeeGroupLookup, _configuredEmployeeGroupSids, stopOnFirst: false, ct).ConfigureAwait(false))
         {
             categories.Add("employee_group");
             matchedIds.Add(employeeSid);
@@ -128,7 +126,7 @@ public sealed class PrivilegedGroupChangeAuditor
 
         if (_functionalRightRepository is not null)
         {
-            var mappings = await _functionalRightRepository.GetMappingsAsync(tenantId, realmId, ct).ConfigureAwait(false);
+            var mappings = await _functionalRightRepository.GetMappingsAsync(realmId, ct).ConfigureAwait(false);
             foreach (var mapping in mappings)
             {
                 if (candidates.Contains(mapping.GroupOrRole))
@@ -142,7 +140,7 @@ public sealed class PrivilegedGroupChangeAuditor
             if (mappings.Count == 0)
             {
                 var approved = await _functionalRightRepository.GetApprovedMappingsForGroupsAndRolesAsync(
-                    tenantId, realmId, candidates.ToArray(), ct).ConfigureAwait(false);
+realmId, candidates.ToArray(), ct).ConfigureAwait(false);
                 foreach (var mapping in approved)
                 {
                     if (candidates.Contains(mapping.GroupOrRole))
@@ -163,7 +161,6 @@ public sealed class PrivilegedGroupChangeAuditor
     }
 
     public async Task AuditBeforeMutationAsync(
-        TenantId tenantId,
         string realmId,
         string groupId,
         string? groupObjectSid,
@@ -180,7 +177,6 @@ public sealed class PrivilegedGroupChangeAuditor
 
         var entry = new AuditLogEntry
         {
-            TenantId = tenantId,
             OccurredAt = occurredAt,
             EventType = AuditEventTypes.PrivilegedGroupMembershipChanged,
             ActorSid = new Sid($"scim-client:{realmId}"),
@@ -208,7 +204,6 @@ public sealed class PrivilegedGroupChangeAuditor
     }
 
     public Task DispatchNotificationAsync(
-        TenantId tenantId,
         string realmId,
         string groupId,
         string operation,
@@ -224,7 +219,6 @@ public sealed class PrivilegedGroupChangeAuditor
         var summary = $"{string.Join(',', classification.Categories)}:{operation}";
         var message = new GovernanceNotificationMessage(
             AuditEventTypes.PrivilegedGroupMembershipChanged,
-            tenantId.Value,
             realmId,
             groupId,
             summary,

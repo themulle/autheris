@@ -58,7 +58,7 @@ public sealed record GrantRequest(
     ApproverCapacity? Capacity = null,
     bool SelfGrant = false,
     ProtectionClass ProtectionClass = ProtectionClass.Confidential,
-    TenantAccessPolicy? TenantPolicy = null);
+    AccessPolicy? TenantPolicy = null);
 
 /// <param name="ErrorCode">Stable machine code when <see cref="Allowed"/> is false (HTTP 400/422/403 mapping by the caller).</param>
 public sealed record GrantDecision(

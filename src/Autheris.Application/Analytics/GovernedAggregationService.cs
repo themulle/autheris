@@ -163,7 +163,6 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
 
         var userSid = principal.GetUserSid()
             ?? throw new GatewayUnauthorizedException("No valid user SID in the authentication token.");
-        var tenantId = principal.GetTenantId();
 
         AggregationCostCalculator.ValidateBounds(query, _analyticsOptions.Aggregation);
 
@@ -174,12 +173,12 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             throw new TableNotFoundException(query.Table);
         }
 
-        GovernedQueryStages.EnsureCanonicalClusterAdminClaim(principal, query.Table);
+        GovernedQueryStages.EnsureCanonicalGatewayAdminClaim(principal, query.Table);
 
-        var decision = await ResolveDecisionAsync(principal, userSid, tenantId, metadata, query, ct).ConfigureAwait(false);
+        var decision = await ResolveDecisionAsync(principal, userSid, metadata, query, ct).ConfigureAwait(false);
         if (!decision.IsAllowed)
         {
-            await RecordAuditAsync(tenantId, userSid, query.Table, allowed: false, new Dictionary<string, object?>
+            await RecordAuditAsync(userSid, query.Table, allowed: false, new Dictionary<string, object?>
             {
                 ["is_allowed"] = false,
                 ["reasons"] = decision.DeniedReasons
@@ -197,7 +196,6 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:analytics",
                     Principal: principal,
-                    TenantId: tenantId.Value,
                     RequesterSid: userSid.Value,
                     Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(query.Table, decision, metadata)],
                     CanonicalPayload: payload),
@@ -205,7 +203,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
         }
 
         var effectiveMinGroup = query.SemanticResolvedMinGroupSize
-            ?? await ResolveEffectiveMinGroupSizeAsync(tenantId, query, metadata, ct).ConfigureAwait(false);
+            ?? await ResolveEffectiveMinGroupSizeAsync(query, metadata, ct).ConfigureAwait(false);
         int effectiveMinGroupSize = effectiveMinGroup.Value;
         SmallGroupStrategy effectiveStrategy = ResolveEffectiveSmallGroupStrategy(query, metadata);
 
@@ -242,7 +240,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
         }
         catch (Exception ex)
         {
-            await RecordAuditAsync(tenantId, userSid, query.Table, allowed: false, BuildValidationDenyDetails(ex, query), ct).ConfigureAwait(false);
+            await RecordAuditAsync(userSid, query.Table, allowed: false, BuildValidationDenyDetails(ex, query), ct).ConfigureAwait(false);
             throw;
         }
 
@@ -253,7 +251,6 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
 
         var bucketRead = await ExecuteAndBuildBucketsAsync(
             principal,
-            tenantId,
             metadata,
             decision,
             query,
@@ -376,7 +373,7 @@ public sealed partial class GovernedAggregationService : IGovernedAggregationSer
             Truncated: truncated,
             MinimumGroupSizeSource: effectiveMinGroup.Source);
 
-        await RecordAuditAsync(tenantId, userSid, query.Table, allowed: true, new Dictionary<string, object?>
+        await RecordAuditAsync(userSid, query.Table, allowed: true, new Dictionary<string, object?>
         {
             ["is_allowed"] = true,
             ["group_by"] = groupByColumns,

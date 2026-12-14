@@ -43,10 +43,10 @@ internal static class GovernedTestSupport
             new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(options ?? Options.Create(new GatewayOptions()), secrets)));
 
     /// <summary>The compiled SQL text (markers only) of a statement, the successor of the former string-returning rewrite.</summary>
-    public static async Task<string> RewriteSqlAsync(this GovernedSqlExecutionService service, string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-        (await service.CompileAsync(rawSql, user, tenantId, ct).ConfigureAwait(false)).Sql;
+    public static async Task<string> RewriteSqlAsync(this GovernedSqlExecutionService service, string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
+        (await service.CompileAsync(rawSql, user, ct).ConfigureAwait(false)).Sql;
 
-    /// <summary>Test catalog: the governance columns with their governance data types, the governance tenant column.</summary>
+    /// <summary>Test catalog: the governance columns with their governance data types.</summary>
     private sealed class MetadataCatalogProvider(ITableMetadataRepository? repository) : IGovernedCatalogProvider
     {
         public async ValueTask<ITableCatalog> GetCatalogAsync(GovernedDataSource dataSource, IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct)
@@ -65,7 +65,6 @@ internal static class GovernedTestSupport
                     entries.Add(new TableCatalogEntry(
                         new TableIdentity(meta.Table.SchemaName, meta.Table.TableName),
                         meta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(),
-                        meta.TenantColumnName,
                         1));
                 }
             }
@@ -105,13 +104,6 @@ internal static class CompiledSqlTestExtensions
 
     public static int CountOfValue(this TrinoSqlEngine.Ast.Emit.CompiledSql compiled, TrinoSqlEngine.Ast.Emit.ParameterOrigin origin, object? value) =>
         compiled.Parameters.Count(p => p.Origin == origin && Equals(p.Value, value));
-
-    /// <summary>The tenant is bound (once, deduplicated) and never inlined.</summary>
-    public static void ShouldBindTenant(this TrinoSqlEngine.Ast.Emit.CompiledSql compiled, string tenant)
-    {
-        compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Tenant).ShouldContain(tenant);
-        compiled.Sql.ShouldNotContain($"'{tenant}'");
-    }
 }
 
 /// <summary>

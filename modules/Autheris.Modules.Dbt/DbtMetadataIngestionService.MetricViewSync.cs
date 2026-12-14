@@ -16,13 +16,13 @@ public sealed partial class DbtMetadataIngestionService
     private readonly ISemanticCatalogService? _semanticCatalog;
     private const int MaxMetricViewSyncWarnings = 100;
 
-    private sealed record CachedTenantSemanticState(
+    private sealed record CachedSemanticState(
         IReadOnlyList<DbtSemanticModel> AllModels,
         IReadOnlyList<(DbtSemanticModel Model, List<DbtMetric> Metrics, IReadOnlyList<string> DeclaredTargets)> ModelsWithMetrics);
 
     private sealed class MetricViewSyncContext
     {
-        public Dictionary<string, CachedTenantSemanticState> ByTenant { get; } = new(StringComparer.Ordinal);
+        public CachedSemanticState? State { get; set; }
         public int EmittedWarnings { get; set; }
         public int SuppressedWarnings { get; set; }
 
@@ -43,7 +43,6 @@ public sealed partial class DbtMetadataIngestionService
 
     private async Task CheckMetricViewSyncConsistencyAsync(
         TableMetadata mvTable,
-        TenantId tenant,
         List<string> warnings,
         MetricViewSyncContext syncContext,
         CancellationToken ct)
@@ -53,17 +52,17 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        var tenantKey = tenant.Value ?? string.Empty;
-        if (!syncContext.ByTenant.TryGetValue(tenantKey, out var tenantState))
+        var semanticState = syncContext.State;
+        if (semanticState is null)
         {
-            var allModels = await _semanticCatalog.ListSemanticModelsAsync(tenant, ct).ConfigureAwait(false);
+            var allModels = await _semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false);
             if (allModels.Count == 0)
             {
-                tenantState = new CachedTenantSemanticState([], []);
+                semanticState = new CachedSemanticState([], []);
             }
             else
             {
-                var allMetrics = await _semanticCatalog.ListMetricsAsync(null, tenant, ct).ConfigureAwait(false);
+                var allMetrics = await _semanticCatalog.ListMetricsAsync(null, ct).ConfigureAwait(false);
                 var precomputed = new List<(DbtSemanticModel Model, List<DbtMetric> Metrics, IReadOnlyList<string> DeclaredTargets)>(allModels.Count);
                 foreach (var model in allModels)
                 {
@@ -78,20 +77,20 @@ public sealed partial class DbtMetadataIngestionService
                     precomputed.Add((model, modelMetrics, declaredTargets));
                 }
 
-                tenantState = new CachedTenantSemanticState(allModels, precomputed);
+                semanticState = new CachedSemanticState(allModels, precomputed);
             }
 
-            syncContext.ByTenant[tenantKey] = tenantState;
+            syncContext.State = semanticState;
         }
 
-        if (tenantState.AllModels.Count == 0)
+        if (semanticState.AllModels.Count == 0)
         {
             return;
         }
 
         var reverseTargets = MetricViewConsistencyChecker.ReadViewTargetSemanticModels(mvTable);
 
-        foreach (var (model, modelMetrics, declaredTargets) in tenantState.ModelsWithMetrics)
+        foreach (var (model, modelMetrics, declaredTargets) in semanticState.ModelsWithMetrics)
         {
             bool matchesModel =
                 reverseTargets.Any(t => string.Equals(t, model.Name, StringComparison.OrdinalIgnoreCase)) ||
@@ -104,7 +103,7 @@ public sealed partial class DbtMetadataIngestionService
 
             if (!MetricViewConsistencyChecker.ValidateConsistency(
                     model,
-                    tenantState.AllModels,
+                    semanticState.AllModels,
                     modelMetrics,
                     mvTable,
                     out var diagnostics))

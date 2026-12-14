@@ -38,7 +38,7 @@ public sealed class CdcWebhookSubscriptionGuardTests
     }
 
     private static CloudEventWebhookSubscription Sub() =>
-        new("x", "t", "https://example.com/hook", "dbo.t", [], "secret");
+        new("x", "https://example.com/hook", "dbo.t", [], "secret");
 
     private static int? Status(IResult result) => result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!.StatusCode;
 
@@ -112,7 +112,7 @@ public sealed class CdcWebhookSubscriptionGuardTests
     public async Task Delete_WhenEnabled_AsAdmin_RemovesSubscription()
     {
         var store = Substitute.For<ICloudEventSubscriptionStore>();
-        store.RemoveSubscriptionAsync(Arg.Any<string>(), "id-1", Arg.Any<CancellationToken>()).Returns(true);
+        store.RemoveSubscriptionAsync("id-1", Arg.Any<CancellationToken>()).Returns(true);
         var ctx = Ctx(true, ["TenantAdmin"], store);
 
         var result = await StreamingCdcEndpoints.DeleteSubscriptionAsync("id-1", ctx);

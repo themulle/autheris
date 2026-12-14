@@ -10,7 +10,7 @@ namespace Autheris.Application.Sql.Tree;
 
 /// <summary>
 /// SQLA-06 follow-up: the SQL text the governed compiler emits for <c>SELECT &lt;all catalog columns&gt; FROM "schema"."table"</c> with the
-/// table's typed row policy applied by the engine (tenant wrapper, policy, coverage proof). The tree splices it as
+/// table's typed row policy applied by the engine (policy, coverage proof). The tree splices it as
 /// <c>FROM (&lt;secured SQL&gt;) AS autheris_target</c>. <see cref="Parameters"/> carry the engine markers and their values; the tree compiler
 /// maps every marker to a fresh <c>@gqN</c> name (never the engine's own names).
 /// </summary>

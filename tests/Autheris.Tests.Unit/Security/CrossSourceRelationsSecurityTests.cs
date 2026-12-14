@@ -30,16 +30,14 @@ public sealed class CrossSourceRelationsSecurityTests
 {
     private static readonly TableIdentifier OrdersTableId = new("sales", "public", "orders");
     private static readonly TableIdentifier CustomersTableId = new("crm", "public", "customers");
-    private static readonly TenantId DefaultTenant = new("tenant-gold");
 
-    private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-USER", string tenant = "tenant-gold")
+    private static ClaimsPrincipal CreatePrincipal(string sid = "S-1-5-21-USER")
     {
         var claims = new[]
         {
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.NameIdentifier, sid),
-            new Claim("sub", sid),
-            new Claim("tenant_id", tenant)
+            new Claim("sub", sid)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
@@ -117,12 +115,12 @@ public sealed class CrossSourceRelationsSecurityTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
             string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null,
-            int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+            int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -153,11 +151,10 @@ public sealed class CrossSourceRelationsSecurityTests
             Task.FromResult<IReadOnlyList<TableRelation>>(relations);
     }
 
-    private static ResolvedTableAccess AllowedAccess(TableMetadata meta, ClaimsPrincipal? user = null, TenantId? tenant = null, Sid? sid = null, Dictionary<string, ColumnAccessLevel>? columns = null) =>
+    private static ResolvedTableAccess AllowedAccess(TableMetadata meta, ClaimsPrincipal? user = null, Sid? sid = null, Dictionary<string, ColumnAccessLevel>? columns = null) =>
         new(
             meta,
             TableAccessDecision.Allowed(meta.Identifier, columns ?? new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: columns is null),
-            tenant ?? DefaultTenant,
             sid ?? new Sid("S-1-5-21-USER"),
             user ?? CreatePrincipal());
 
@@ -312,19 +309,18 @@ public sealed class CrossSourceRelationsSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task T_SEC_DATA75_04_TenancyAndPrincipalIsolation_PreservedAcrossBoundary()
+    public async Task T_SEC_DATA75_04_PrincipalIsolation_PreservedAcrossBoundary()
     {
-        // SEC-DATA75-04: Cross source child execution receives caller's tenant and principal without elevation
+        // SEC-DATA75-04: Cross source child execution receives the caller's principal without elevation
         var ordersMeta = CreateOrdersMetadata();
         var customersMeta = CreateCustomersMetadata();
 
-        var callerUser = CreatePrincipal(sid: "S-1-5-21-BOB", tenant: "tenant-isolated");
-        var callerTenant = new TenantId("tenant-isolated");
+        var callerUser = CreatePrincipal(sid: "S-1-5-21-BOB");
         var callerSid = new Sid("S-1-5-21-BOB");
 
         var accessResolver = new StubTableAccessResolver(
-            AllowedAccess(ordersMeta, callerUser, callerTenant, callerSid),
-            AllowedAccess(customersMeta, callerUser, callerTenant, callerSid));
+            AllowedAccess(ordersMeta, callerUser, callerSid),
+            AllowedAccess(customersMeta, callerUser, callerSid));
         var relation = CustomerRelation();
         var resolver = new StubCrossSourceRelationResolver(_ => new CrossSourceRelationResult(
             relation,
@@ -338,7 +334,6 @@ public sealed class CrossSourceRelationsSecurityTests
         using var doc = await service.ExecuteAsync(callerUser, RootNode(), null, "op-sec75-04");
 
         resolver.LastRequest.ShouldNotBeNull();
-        resolver.LastRequest!.TenantId.ShouldBe(callerTenant);
         resolver.LastRequest.User.ShouldBeSameAs(callerUser);
         resolver.LastRequest.ParentRows.Count.ShouldBe(2);
 

@@ -14,14 +14,13 @@ public sealed partial class GovernedSqlExecutor
     internal async Task ValidateAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(user);
 
         string? requestedDs = !string.IsNullOrWhiteSpace(request.DataSourceName)
-            ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId)
+            ? _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName)
             : null;
 
         GovernedSqlExecutionService.EnsureClientParameterNames(request.Parameters, request.PlannedTableRead);
@@ -37,7 +36,6 @@ public sealed partial class GovernedSqlExecutor
         await _rewriter.RewriteCoreAsync(
             sqlForRewrite,
             user,
-            tenantId,
             requestedDs,
             dmlContext: null,
             ct,

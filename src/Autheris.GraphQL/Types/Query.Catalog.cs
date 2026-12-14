@@ -247,20 +247,6 @@ public sealed partial class Query
 
         var userSid = userSidNullable.Value;
 
-        // SR-L-21: fail-closed on an invalid tenant claim (never echoes the claim value).
-        TenantId tenantId;
-        try
-        {
-            tenantId = principal.GetTenantId();
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
-                .Build());
-        }
-
         var (effectiveFirst, effectiveOffset) = ResolveBoundedCatalogPaging(first, offset, options?.Value?.GraphQL);
         if (effectiveFirst == 0)
         {
@@ -271,7 +257,6 @@ public sealed partial class Query
         {
             var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(
                 principal,
-                tenantId,
                 Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
             try
             {
@@ -295,9 +280,9 @@ public sealed partial class Query
         }
 
         var visible = await visibilityService
-            .GetVisibleAsync(new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), contractDef, ct)
+            .GetVisibleAsync(new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl), contractDef, ct)
             .ConfigureAwait(false);
-        var isAdmin = visible.Scope is CallerScope.Global or CallerScope.CatalogOwner or CallerScope.Tenant;
+        var isAdmin = visible.Scope is CallerScope.Global or CallerScope.CatalogOwner;
 
         var scopedTables = FilterCatalogMetadataByScope(visible.Tables, visible.IsAdminView, domain, tag);
         if (scopedTables.Count == 0)
@@ -319,12 +304,12 @@ public sealed partial class Query
         {
             var allSubjects = principal.GetGroupSids().Append(userSid).ToList();
             activeConsents = await consentRepository.GetAllActiveConsentsForSubjectsAsync(
-                allSubjects, principal.GetUserRoles(), DateTimeOffset.UtcNow, tenantId, ct);
+                allSubjects, principal.GetUserRoles(), DateTimeOffset.UtcNow, ct);
             if (approvalRepository != null)
             {
                 try
                 {
-                    pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid, tenantId, "PENDING", ct).ConfigureAwait(false);
+                    pendingRequests = await approvalRepository.GetRequestsByRequesterSidAsync(userSid, "PENDING", ct).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -390,19 +375,6 @@ public sealed partial class Query
                 .Build());
         }
 
-        TenantId tenantId;
-        try
-        {
-            tenantId = principal.GetTenantId();
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage("No valid tenant in the authentication token.")
-                .Build());
-        }
-
         if (discoveryService == null)
         {
             return null;
@@ -411,7 +383,7 @@ public sealed partial class Query
         var acceptLanguage = httpContext?.Request?.Headers.AcceptLanguage.ToString();
         var requestedLang = !string.IsNullOrWhiteSpace(language) ? language : (!string.IsNullOrWhiteSpace(acceptLanguage) ? acceptLanguage : null);
         var targetLang = languageNegotiator?.NegotiateLanguage(requestedLang, localizationOptions?.Value.SupportedLanguages, localizationOptions?.Value.DefaultLanguage);
-        var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
+        var caller = new Autheris.Application.Catalog.Interfaces.CatalogCaller(principal, Autheris.Application.Catalog.Interfaces.CatalogChannel.GraphQl);
 
         try
         {
@@ -717,8 +689,9 @@ public sealed partial class Query
             throw InvalidTableArgument();
         }
 
-        // GQL-6: Consent and Tenant Authorization Filter
-        bool isPrivilegedAdmin = callerContext.IsClusterAdmin || callerContext.IsGovernanceAdmin;
+        // GQL-6: Consent Authorization Filter
+        var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
+        bool isPrivilegedAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) || callerContext.IsGovernanceAdmin;
         if (!isPrivilegedAdmin)
         {
             bool isTableApprover = ownershipRepository != null &&
@@ -736,7 +709,7 @@ public sealed partial class Query
 
                 var allSubjects = callerContext.GroupSids.Append(callerContext.UserSid).ToList();
                 var activeConsents = await consentRepository.GetActiveConsentsForSubjectsAsync(
-                    allSubjects, tableId, DateTimeOffset.UtcNow, callerContext.Tenant, ct).ConfigureAwait(false);
+                    allSubjects, tableId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
 
                 bool hasActiveAllow = activeConsents.Any(c => c.Effect == ConsentEffect.Allow);
                 bool hasUnconditionalDeny = activeConsents.Any(c => c.Effect == ConsentEffect.Deny && c.RowFilters.Count == 0 && c.ColumnRules.Count == 0);

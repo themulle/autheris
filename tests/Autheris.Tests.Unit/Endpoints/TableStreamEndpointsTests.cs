@@ -175,7 +175,7 @@ public sealed class TableStreamEndpointsTests
         var planner = new GovernedTableReadPlanner();
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = async (_, _, _, writer, _) =>
+            OnStream = async (_, _, writer, _) =>
             {
                 using var dataReader = CreateDataTableReader(5);
                 await writer(dataReader, CancellationToken.None);
@@ -203,8 +203,8 @@ public sealed class TableStreamEndpointsTests
         firstDoc.RootElement.GetProperty("item").GetString().ShouldBe("Item 1");
     }
 
-    private static ClaimsPrincipal CreatePrincipal(string sub, string tenant) =>
-        new(new ClaimsIdentity([new Claim("sub", sub), new Claim("tenant", tenant)], "Bearer"));
+    private static ClaimsPrincipal CreatePrincipal(string sub) =>
+        new(new ClaimsIdentity([new Claim("sub", sub)], "Bearer"));
 
     private static void SetJsonBody(DefaultHttpContext context, string json)
     {
@@ -227,7 +227,7 @@ public sealed class TableStreamEndpointsTests
 
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = async (_, _, _, writer, _) =>
+            OnStream = async (_, _, writer, _) =>
             {
                 using var reader = CreateDataTableReader(5);
                 await writer(reader, CancellationToken.None);
@@ -237,7 +237,7 @@ public sealed class TableStreamEndpointsTests
         var masking = StubColumnMaskingProvider.Null;
 
         // Page 1: the endpoint issues nextCursor for the last emitted row (id = 2).
-        var first = CreateHttpContext(CreatePrincipal("alice", "tenant-a"));
+        var first = CreateHttpContext(CreatePrincipal("alice"));
         SetJsonBody(first, "{\"limit\":2,\"select\":[\"id\",\"item\"]}");
         await TableStreamEndpoints.HandleBulkStreamAsync(
             "sales", "dbo", "orders",
@@ -262,30 +262,26 @@ public sealed class TableStreamEndpointsTests
 
         var cursorJson = JsonSerializer.Serialize(nextCursor);
 
-        // Page 2: same tenant, caller, table, filter and projection -> the planner decodes the endpoint's cursor.
-        var second = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
+        // Page 2: same caller, table, filter and projection -> the planner decodes the endpoint's cursor.
+        var second = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         second.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         captured.Count.ShouldBe(2);
         captured[1].Parameters!["@cursor_0"].ShouldBe(2);
 
         // Other caller
-        var otherCaller = await ContinueAsync(CreatePrincipal("mallory", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
+        var otherCaller = await ContinueAsync(CreatePrincipal("mallory"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
         otherCaller.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
-        // Other tenant
-        var otherTenant = await ContinueAsync(CreatePrincipal("alice", "tenant-b"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}");
-        otherTenant.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-
         // Other filter
-        var otherFilter = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"filter\":{{\"field\":\"item\",\"op\":\"eq\",\"value\":\"x\"}},\"cursor\":{cursorJson}}}");
+        var otherFilter = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"filter\":{{\"field\":\"item\",\"op\":\"eq\",\"value\":\"x\"}},\"cursor\":{cursorJson}}}");
         otherFilter.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other projection
-        var otherSelect = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"price\"],\"cursor\":{cursorJson}}}");
+        var otherSelect = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"price\"],\"cursor\":{cursorJson}}}");
         otherSelect.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // Other table (same key shape)
-        var otherTable = await ContinueAsync(CreatePrincipal("alice", "tenant-a"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}", "invoices");
+        var otherTable = await ContinueAsync(CreatePrincipal("alice"), $"{{\"limit\":2,\"select\":[\"id\",\"item\"],\"cursor\":{cursorJson}}}", "invoices");
         otherTable.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
 
         // None of the rejected continuations reached the database.
@@ -316,7 +312,7 @@ public sealed class TableStreamEndpointsTests
         using var aborted = new CancellationTokenSource();
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = (_, _, _, _, _) =>
+            OnStream = (_, _, _, _) =>
             {
                 aborted.Cancel();
                 return Task.FromException(new IOException("client aborted"));
@@ -337,9 +333,9 @@ public sealed class TableStreamEndpointsTests
 
     private sealed class RecordingUsageRecorder : IUsageRecorder
     {
-        public List<(UsageFact Fact, TenantId Tenant, Sid Actor)> Recorded { get; } = [];
+        public List<(UsageFact Fact, Sid Actor)> Recorded { get; } = [];
 
-        public void Record(in UsageFact fact, TenantId tenant, Sid actor) => Recorded.Add((fact, tenant, actor));
+        public void Record(in UsageFact fact, Sid actor) => Recorded.Add((fact, actor));
     }
 
     private sealed record SliceRun(DefaultHttpContext Context, StubRateLimiterService Limiter, RecordingUsageRecorder Recorder, StubClientTierResolver Resolver, ClaimsPrincipal Principal, string Body, List<int> Reserved);
@@ -405,7 +401,7 @@ public sealed class TableStreamEndpointsTests
 
         var sqlExecution = new StubGovernedSqlExecutionService
         {
-            OnStream = async (req, _, _, writer, _) =>
+            OnStream = async (req, _, writer, _) =>
             {
                 capturedQueries?.Add(req);
                 using var reader = CreateDataTableReader(3);
@@ -628,9 +624,9 @@ public sealed class TableStreamEndpointsTests
     public void KeysetCursorContext_IsIndependentOfThePlannedLimit()
     {
         var metadata = CreateTableMetadata();
-        var a = KeysetCursorContextFactory.ForBulkStream("t", metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest { });
-        var b = KeysetCursorContextFactory.ForBulkStream("t", metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 90));
-        var c = KeysetCursorContextFactory.ForBulkStream("t", metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 9990));
+        var a = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest { });
+        var b = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 90));
+        var c = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "caller", new BulkTableStreamRequest(Limit: 9990));
 
         b.ShouldBe(a);
         c.ShouldBe(a);
@@ -679,6 +675,104 @@ public sealed class TableStreamEndpointsTests
         {
             Calls.Add(principal);
             return Task.FromResult(new ClientQuotaContext("subject-418", policy.Tier, policy, "secret-scope"));
+        }
+    }
+
+    [Fact]
+    public async Task HandleBulkStreamAsync_SequentialAccessReader_ReadsEachColumnOnce_InOrdinalOrder()
+    {
+        // The governed executor opens the source reader with CommandBehavior.SequentialAccess: a column cannot be read again after a
+        // later one. The stream must take the continuation key from the values it already read (the key column id is ordinal 0).
+        var context = CreateHttpContext();
+        var table = CreateTableMetadata();
+        var repo = new InMemoryTableMetadataRepository(table);
+        var pdp = AccessDecisionPointStubs.Returning(_ => TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), null, true));
+        var sqlExecution = new StubGovernedSqlExecutionService
+        {
+            OnStream = async (_, _, writer, _) =>
+            {
+                using var dataReader = new ForwardOnlyColumnReader(CreateDataTableReader(3));
+                await writer(dataReader, CancellationToken.None);
+            }
+        };
+        var encoder = new KeysetCursorEncoder("endpoint-planner-shared-signing-key-0123456789");
+
+        await TableStreamEndpoints.HandleBulkStreamAsync(
+            "sales", "dbo", "orders",
+            context, repo, pdp, new GovernedTableReadPlanner(), sqlExecution, encoder, StubColumnMaskingProvider.Null,
+            NullLoggerFactory.Instance, CancellationToken.None);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        context.Response.Headers["X-Rows-Streamed"].ToString().ShouldBe("3");
+    }
+
+    /// <summary>Delegates to a reader and fails like a sequential-access provider when a row's column is read after a later one.</summary>
+    private sealed class ForwardOnlyColumnReader(DbDataReader inner) : DbDataReader
+    {
+        private int _highest = -1;
+
+        private int Check(int ordinal)
+        {
+            if (ordinal < _highest)
+            {
+                throw new InvalidOperationException($"Invalid attempt to read from column ordinal '{ordinal}' after ordinal '{_highest}'.");
+            }
+
+            _highest = ordinal;
+            return ordinal;
+        }
+
+        public override bool Read()
+        {
+            _highest = -1;
+            return inner.Read();
+        }
+
+        public override Task<bool> ReadAsync(CancellationToken cancellationToken)
+        {
+            _highest = -1;
+            return inner.ReadAsync(cancellationToken);
+        }
+
+        public override bool IsDBNull(int ordinal) => inner.IsDBNull(Check(ordinal));
+        public override object GetValue(int ordinal) => inner.GetValue(Check(ordinal));
+        public override int FieldCount => inner.FieldCount;
+        public override bool HasRows => inner.HasRows;
+        public override bool IsClosed => inner.IsClosed;
+        public override int Depth => inner.Depth;
+        public override int RecordsAffected => inner.RecordsAffected;
+        public override object this[int ordinal] => GetValue(ordinal);
+        public override object this[string name] => GetValue(GetOrdinal(name));
+        public override string GetName(int ordinal) => inner.GetName(ordinal);
+        public override int GetOrdinal(string name) => inner.GetOrdinal(name);
+        public override string GetDataTypeName(int ordinal) => inner.GetDataTypeName(ordinal);
+        public override Type GetFieldType(int ordinal) => inner.GetFieldType(ordinal);
+        public override bool NextResult() => inner.NextResult();
+        public override bool GetBoolean(int ordinal) => inner.GetBoolean(Check(ordinal));
+        public override byte GetByte(int ordinal) => inner.GetByte(Check(ordinal));
+        public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) => inner.GetBytes(Check(ordinal), dataOffset, buffer, bufferOffset, length);
+        public override char GetChar(int ordinal) => inner.GetChar(Check(ordinal));
+        public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) => inner.GetChars(Check(ordinal), dataOffset, buffer, bufferOffset, length);
+        public override DateTime GetDateTime(int ordinal) => inner.GetDateTime(Check(ordinal));
+        public override decimal GetDecimal(int ordinal) => inner.GetDecimal(Check(ordinal));
+        public override double GetDouble(int ordinal) => inner.GetDouble(Check(ordinal));
+        public override float GetFloat(int ordinal) => inner.GetFloat(Check(ordinal));
+        public override Guid GetGuid(int ordinal) => inner.GetGuid(Check(ordinal));
+        public override short GetInt16(int ordinal) => inner.GetInt16(Check(ordinal));
+        public override int GetInt32(int ordinal) => inner.GetInt32(Check(ordinal));
+        public override long GetInt64(int ordinal) => inner.GetInt64(Check(ordinal));
+        public override string GetString(int ordinal) => inner.GetString(Check(ordinal));
+        public override int GetValues(object[] values) => inner.GetValues(values);
+        public override System.Collections.IEnumerator GetEnumerator() => inner.GetEnumerator();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

@@ -193,11 +193,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             targetPrincipal = null;
         }
 
-        if (targetPrincipal != null)
-        {
-            EnsureTargetInCallerTenant(callerPrincipal, targetPrincipal);
-        }
-
         var effectivePrincipal = targetPrincipal ?? callerPrincipal;
         var effectiveSid = ResolvePrincipalSid(effectivePrincipal) ?? callerSid.Value;
         ClaimsPrincipal compilePrincipal = effectivePrincipal;
@@ -220,8 +215,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             effectivePrincipal = scopedPrincipal;
             compilePrincipal = scopedPrincipal;
         }
-
-        var callerTenant = callerPrincipal.GetTenantId();
         var activeConsents = await LoadActiveConsentsAsync(effectivePrincipal, effectiveSid.Value, resolvedSimulatedGroups, ct).ConfigureAwait(false);
         var sunsetRules = await LoadSunsettingRulesAsync(ct).ConfigureAwait(false);
 
@@ -248,7 +241,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         // like a name that does not exist, also for unqualified names, so the answer never tells a hidden dataset from a missing one.
         var tableLookup = await ResolveReferencedTablesAsync(
             queries,
-            callerTenant,
             async table =>
             {
                 if (!table.Table.DiscoveryHidden || isAdmin)
@@ -657,7 +649,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         {
             await _auditLogRepository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = callerPrincipal.GetTenantId(),
                 OccurredAt = DateTimeOffset.UtcNow,
                 EventType = AuditEventTypes.QueryAnalysisEvaluated,
                 ActorSid = callerSid.Value,
@@ -788,12 +779,12 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     }
 
     /// <summary>
-    /// GovernanceAdmin or the canonical ClusterAdmin (same trust root as the catalog; ForwardAuth identities and tenant-prefixed
-    /// roles never qualify as ClusterAdmin). Roles are read through the role evaluator, so the realm role allowlist applies.
+    /// GovernanceAdmin or the GatewayAdmin (same trust root as the catalog; ForwardAuth identities and prefixed
+    /// roles never qualify as GatewayAdmin). Roles are read through the role evaluator, so the realm role allowlist applies.
     /// </summary>
     internal static bool IsAdminPrincipal(ClaimsPrincipal principal) =>
         SimulationRoleEvaluator.HasRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) ||
-        Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
+        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
 
     private static readonly Autheris.Application.Security.GatewayRoleEvaluator SimulationRoleEvaluator = new();
 
@@ -815,11 +806,11 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     /// <summary>
     /// Builds the identity of a simulated target from a subject id and client-supplied roles. The caller must hold the simulation
     /// privilege (<see cref="HasSimulatePrivilege"/>). Roles that grant administrator or simulation semantics (GovernanceAdmin,
-    /// ClusterAdmin, governance:admin, governance:simulate, admin, also tenant-prefixed) are dropped, so the identity never passes
-    /// <see cref="IsAdminPrincipal"/>, <see cref="Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin"/> or
+    /// GatewayAdmin, governance:admin, governance:simulate, admin, also prefixed) are dropped, so the identity never passes
+    /// <see cref="IsAdminPrincipal"/>, <see cref="Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin"/> or
     /// <see cref="HasSimulatePrivilege"/>; the service additionally never applies administrator semantics to a target.
     /// </summary>
-    public static ClaimsPrincipal CreateSimulatedTargetPrincipal(string subjectId, IEnumerable<string>? roles, string? callerTenant = null)
+    public static ClaimsPrincipal CreateSimulatedTargetPrincipal(string subjectId, IEnumerable<string>? roles)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subjectId);
 
@@ -829,13 +820,6 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             new(ClaimTypes.NameIdentifier, trimmedSubject),
             new(ClaimTypes.Name, trimmedSubject)
         };
-
-        // GOV-10: the target is evaluated inside the caller's tenant only; without this claim it would resolve to the legacy
-        // tenant and load that tenant's consents.
-        if (!string.IsNullOrWhiteSpace(callerTenant))
-        {
-            claims.Add(new Claim("tenant_id", callerTenant.Trim()));
-        }
 
         foreach (var role in roles ?? Array.Empty<string>())
         {
@@ -852,7 +836,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
 
     /// <summary>
     /// True for a role value that <see cref="IsAdminPrincipal"/> or <see cref="HasSimulatePrivilege"/> would honour, checked on the
-    /// whole value and on every part after a ':' (tenant prefixes), case-insensitively.
+    /// whole value and on every part after a ':' (prefixed values), case-insensitively.
     /// </summary>
     internal static bool IsAdminOrSimulationRole(string role)
     {
@@ -868,7 +852,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
             var name = part.Trim();
             if (string.Equals(name, "GovernanceAdmin", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(name, "admin", StringComparison.OrdinalIgnoreCase) ||
-                Autheris.Domain.Security.ClusterAdminPolicy.IsClusterAdminRole(name))
+                Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole(name))
             {
                 return true;
             }
@@ -884,14 +868,12 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         CancellationToken ct)
     {
         var roles = principal.GetUserRoles();
-        var tenantId = principal.GetTenantId();
         var groupSids = resolvedGroupSids ?? principal.GetGroupSids();
         var subjects = groupSids.Append(subjectSid).Distinct().ToList();
         return await _consentRepository.GetAllActiveConsentsForSubjectsAsync(
             subjects,
             roles,
             DateTimeOffset.UtcNow,
-            tenantId,
             ct).ConfigureAwait(false);
     }
 

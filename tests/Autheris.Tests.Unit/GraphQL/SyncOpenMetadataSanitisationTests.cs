@@ -20,19 +20,14 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// SR-L-23: syncOpenMetadata authorises via the canonical cluster admin definition or GovernanceAdmin, scopes
-/// non-cluster-admins to their tenant and never returns exception text or foreign table names.
+/// SR-L-23: syncOpenMetadata authorises via the gateway administrator definition or GovernanceAdmin and never returns
+/// exception text or table names.
 /// </summary>
 public sealed class SyncOpenMetadataSanitisationTests
 {
-    private static IHttpContextAccessor Accessor(string authType, string? tenant, params string[] roles)
+    private static IHttpContextAccessor Accessor(string authType, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, "S-1-5-21-SYNC") };
-        if (tenant is not null)
-        {
-            claims.Add(new("tenant_id", tenant));
-        }
-
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         var identity = string.IsNullOrEmpty(authType)
             ? new ClaimsIdentity()
@@ -72,16 +67,16 @@ public sealed class SyncOpenMetadataSanitisationTests
     public async Task SyncFailure_ReturnsNoExceptionText()
     {
         var sync = Substitute.For<IOpenMetadataSyncService>();
-        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
-            .Returns<Task<OpenMetadataSyncResult>>(_ => throw new InvalidOperationException("Server=db.internal;Password=hunter2 table other_tenant.secret"));
+        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns<Task<OpenMetadataSyncResult>>(_ => throw new InvalidOperationException("Server=db.internal;Password=hunter2 table other_schema.secret"));
         await using var sp = ProviderFor(sync: sync);
 
         var ex = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "GovernanceAdmin")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GovernanceAdmin")));
 
         ex.Errors[0].Code.ShouldBe("SYNC_FAILED");
         ex.Message.ShouldNotContain("hunter2");
-        ex.Message.ShouldNotContain("other_tenant");
+        ex.Message.ShouldNotContain("other_schema");
     }
 
     [Fact]
@@ -89,44 +84,44 @@ public sealed class SyncOpenMetadataSanitisationTests
     public async Task Warnings_AreReturnedAsCodesWithCounts()
     {
         var sync = Substitute.For<IOpenMetadataSyncService>();
-        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new OpenMetadataSyncResult(1, 0, 0, [], [
-                "Failed to map or upsert table tenant_b.db.dbo.secret: boom",
-                "Failed to map or upsert table tenant_b.db.dbo.other: boom"
+                "Failed to map or upsert table foreign.db.dbo.secret: boom",
+                "Failed to map or upsert table foreign.db.dbo.other: boom"
             ], true)));
         await using var sp = ProviderFor(sync: sync);
 
-        var payload = await new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "GovernanceAdmin"));
+        var payload = await new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GovernanceAdmin"));
 
         payload.Warnings.ShouldBe(["OM_TABLE_MAP_FAILED: 2"]);
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task NonClusterAdmin_OtherTenantTable_NotSynced()
+    public async Task GovernanceAdmin_SyncsPermissions()
     {
         var sync = Substitute.For<IOpenMetadataSyncService>();
-        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new OpenMetadataSyncResult(0, 0, 0, [], [], true)));
         await using var sp = ProviderFor(sync: sync);
 
-        await new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "GovernanceAdmin"));
+        await new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GovernanceAdmin"));
 
-        await sync.Received(1).SyncPermissionsAsync(false, new TenantId("tenant-a"), Arg.Any<CancellationToken>());
+        await sync.Received(1).SyncPermissionsAsync(false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task ClusterAdmin_SyncsWithoutTenantRestriction()
+    public async Task GatewayAdmin_SyncsPermissions()
     {
         var sync = Substitute.For<IOpenMetadataSyncService>();
-        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        sync.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new OpenMetadataSyncResult(0, 0, 0, [], [], true)));
         await using var sp = ProviderFor(sync: sync);
 
-        await new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "ClusterAdmin"));
+        await new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GatewayAdmin"));
 
-        await sync.Received(1).SyncPermissionsAsync(false, (TenantId?)null, Arg.Any<CancellationToken>());
+        await sync.Received(1).SyncPermissionsAsync(false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -136,12 +131,12 @@ public sealed class SyncOpenMetadataSanitisationTests
         var sync = Substitute.For<IOpenMetadataSyncService>();
         await using var sp = ProviderFor(sync: sync);
 
-        // A ForwardAuth identity asserting the ClusterAdmin role string is never a canonical cluster admin.
+        // A ForwardAuth identity asserting the ClusterAdmin role string is never a gateway administrator.
         var ex = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("ForwardAuth", "tenant-a", "ClusterAdmin")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("ForwardAuth", "ClusterAdmin")));
 
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
-        await sync.DidNotReceiveWithAnyArgs().SyncPermissionsAsync(default, default, default);
+        await sync.DidNotReceiveWithAnyArgs().SyncPermissionsAsync(default, default);
     }
 
     [Fact]
@@ -150,7 +145,7 @@ public sealed class SyncOpenMetadataSanitisationTests
         await using var sp = ProviderFor();
 
         var ex = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "GovernanceAdmin")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GovernanceAdmin")));
 
         ex.Errors[0].Code.ShouldBe("UNAVAILABLE");
         ex.Errors[0].Message.ShouldBe("OpenMetadata is not available.");
@@ -158,24 +153,20 @@ public sealed class SyncOpenMetadataSanitisationTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Availability_checked_after_role_and_tenant_check()
+    public async Task Availability_checked_after_role_check()
     {
         await using var sp = ProviderFor();
 
         var unauth = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("", null)));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("")));
         unauth.Errors[0].Code.ShouldBe("UNAUTHORIZED");
 
         var nonAdmin = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "Reader")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "Reader")));
         nonAdmin.Errors[0].Code.ShouldBe("FORBIDDEN");
 
-        var invalidTenant = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "bad tenant!", "GovernanceAdmin")));
-        invalidTenant.Errors[0].Code.ShouldBe("UNAUTHORIZED");
-
         var validAdmin = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "GovernanceAdmin")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GovernanceAdmin")));
         validAdmin.Errors[0].Code.ShouldBe("UNAVAILABLE");
     }
 
@@ -186,7 +177,7 @@ public sealed class SyncOpenMetadataSanitisationTests
         await using var sp = ProviderFor();
 
         var ex = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "DeveloperAdmin")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "DeveloperAdmin")));
 
         ex.Errors[0].Code.ShouldBe("FORBIDDEN");
     }
@@ -197,7 +188,7 @@ public sealed class SyncOpenMetadataSanitisationTests
         await using var sp = ProviderFor(catalogSync: new StubCatalogSyncService());
 
         var ex = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "tenant-a", "GovernanceAdmin")));
+            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "GovernanceAdmin")));
 
         ex.Errors[0].Code.ShouldBe("UNAVAILABLE");
         ex.Errors[0].Message.ShouldBe("The data catalog is not available.");
@@ -210,16 +201,12 @@ public sealed class SyncOpenMetadataSanitisationTests
         await using var sp = ProviderFor();
 
         var unauth = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("", null)));
+            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("")));
         unauth.Errors[0].Code.ShouldBe("UNAUTHORIZED");
 
         var nonAdmin = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "tenant-a", "Reader")));
+            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "Reader")));
         nonAdmin.Errors[0].Code.ShouldBe("FORBIDDEN");
-
-        var invalidTenant = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "bad tenant!", "GovernanceAdmin")));
-        invalidTenant.Errors[0].Code.ShouldBe("FORBIDDEN");
     }
 
     [Fact]
@@ -229,19 +216,19 @@ public sealed class SyncOpenMetadataSanitisationTests
         await using var sp = ProviderFor();
 
         var omEx = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "tenant-a", "ClusterAdmin")));
+            () => new Mutation().SyncOpenMetadataAsync(false, sp, Accessor("Bearer", "GatewayAdmin")));
         omEx.Errors[0].Code.ShouldBe("UNAVAILABLE");
         omEx.Errors[0].Message.ShouldBe("OpenMetadata is not available.");
 
         var catEx = await Should.ThrowAsync<GraphQLException>(
-            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "tenant-a", "ClusterAdmin")));
+            () => new Mutation().SyncDataCatalogAsync(false, sp, Accessor("Bearer", "GatewayAdmin")));
         catEx.Errors[0].Code.ShouldBe("UNAVAILABLE");
         catEx.Errors[0].Message.ShouldBe("The data catalog is not available.");
     }
 
     private sealed class StubCatalogSyncService : IDataCatalogSyncService
     {
-        public Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, TenantId? restrictToTenant = null, CancellationToken ct = default) =>
+        public Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, CancellationToken ct = default) =>
             Task.FromResult(new CatalogSyncResult(0, 0, 0, 0, [], [], true));
 
         public Task<TableMetadata?> EnrichOrReferenceTableAsync(TableIdentifier table, CancellationToken ct = default) =>

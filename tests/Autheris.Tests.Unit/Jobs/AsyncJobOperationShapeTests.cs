@@ -29,32 +29,30 @@ public sealed class AsyncJobOperationShapeTests
         public Task<AsyncJobDescriptor> SubmitJobAsync(
             AsyncQueryJobRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress = Autheris.Domain.Options.DataSources.DataSourceTransportFlags.None,
             CancellationToken ct = default) => Task.FromResult(Job);
 
-        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<AsyncJobDescriptor?> GetJobAsync(string jobId, string userSid, CancellationToken ct = default) =>
             Task.FromResult<AsyncJobDescriptor?>(jobId == Job.JobId ? Job : null);
 
         public Task<Stream?> GetJobResultStreamAsync(
             string jobId,
-            TenantId tenantId,
             ClaimsPrincipal user,
             IAccessDecisionPoint decisionPoint,
             ITableMetadataRepository metadataRepository,
             TrinoSqlEngine.ISqlEngine? sqlEngine = null,
             CancellationToken ct = default) => Task.FromResult<Stream?>(null);
 
-        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AsyncJobDescriptor>>([Job]);
 
-        public Task<bool> CancelJobAsync(string jobId, TenantId tenantId, string userSid, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> CancelJobAsync(string jobId, string userSid, CancellationToken ct = default) => Task.FromResult(false);
 
         public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static AsyncJobDescriptor Job(AsyncJobState state) => new(
-        "11111111-2222-3333-4444-555555555555", "tenant-a", "S-1-USER", "SELECT 1", "json", state, DateTimeOffset.Parse("2026-12-01T10:00:00Z"),
+        "11111111-2222-3333-4444-555555555555", "S-1-USER", "SELECT 1", "json", state, DateTimeOffset.Parse("2026-12-01T10:00:00Z"),
         ErrorCode: "STEP_UP_REQUIRED", StepUpTicketId: "ticket-1");
 
     private static DefaultHttpContext NewContext()

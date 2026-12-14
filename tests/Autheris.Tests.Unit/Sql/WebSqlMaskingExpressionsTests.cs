@@ -90,7 +90,6 @@ public sealed class WebSqlMaskingExpressionsTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
@@ -123,7 +122,7 @@ public sealed class WebSqlMaskingExpressionsTests
         var service = CreateService();
         var user = CreateUser();
 
-        var compiled = await service.CompileAsync("SELECT email FROM sales.dbo.customers", user, new TenantId("tenant-1"));
+        var compiled = await service.CompileAsync("SELECT email FROM sales.dbo.customers", user);
 
         // X0f/X1: MASK_EMAIL is the typed constant "***@***" (a bound Mask value), not the generic "***" redaction and never text.
         compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ShouldContain("***@***");
@@ -136,7 +135,7 @@ public sealed class WebSqlMaskingExpressionsTests
         var service = CreateService();
         var user = CreateUser();
 
-        var compiled = await service.CompileAsync("SELECT iban FROM sales.dbo.customers", user, new TenantId("tenant-1"));
+        var compiled = await service.CompileAsync("SELECT iban FROM sales.dbo.customers", user);
 
         // X0f/X1: MASK_IBAN is the typed constant "****" (neither characters nor length are revealed), not the generic "***" redaction.
         compiled.ValuesOf(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ShouldContain("****");

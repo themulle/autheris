@@ -41,15 +41,14 @@ public sealed class SetConsentDescriptionTests : IDisposable
         _repository.Dispose();
     }
 
-    private async Task<Consent> NewConsentAsync(string? description = "before", TableIdentifier? table = null, int validDays = 30, TenantId? tenant = null)
+    private async Task<Consent> NewConsentAsync(string? description = "before", TableIdentifier? table = null, int validDays = 30)
     {
         var tableId = table ?? Table;
         var meta = await _repository.GetTableMetadataAsync(tableId);
         meta.ShouldNotBeNull();
         return await _repository.CreateConsentAsync(new Consent
         {
-            TableId = meta.Table.Id, TableIdentifier = tableId, TenantId = tenant ?? Autheris.Tests.Common.TestTenants.Default,
-            GranteeType = GranteeType.User, GranteeSid = Alice, Description = description,
+            TableId = meta.Table.Id, TableIdentifier = tableId, GranteeType = GranteeType.User, GranteeSid = Alice, Description = description,
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(validDays), CreatedBySid = Alice
         });
     }
@@ -128,17 +127,15 @@ public sealed class SetConsentDescriptionTests : IDisposable
 
     [Trait("Category", "Security")]
     [Fact]
-    public async Task SetDescription_OtherUser_UnknownId_OtherTenant_Revoked_SameNotFound()
+    public async Task SetDescription_OtherUser_UnknownId_Revoked_Expired_SameNotFound()
     {
-        // T-GOV158I1-05: one message for unknown, foreign tenant, revoked, expired and not permitted; no audit row.
+        // T-GOV158I1-05: one message for unknown, revoked, expired and not permitted; no audit row.
         var consent = await NewConsentAsync();
-        var foreign = await NewConsentAsync(tenant: new TenantId("tenant-foreign"));
         var revoked = await NewConsentAsync();
         var aliceAuth = Autheris.Domain.Security.ConsentRevocationAuthority.FromPrincipal(new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity(
             [
-                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Alice.Value),
-                new System.Security.Claims.Claim("tenant_id", revoked.TenantId.Value)
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.PrimarySid, Alice.Value)
             ], "test")));
         await _repository.RevokeConsentAsync(revoked.Id, Alice, "gone", aliceAuth);
         var expired = await NewConsentAsync(validDays: 1);
@@ -155,7 +152,6 @@ public sealed class SetConsentDescriptionTests : IDisposable
 
         await ShouldBeNotFoundAsync(() => SetAsync(consent.Id, "x", Person("S-1-5-21-STRANGER")));
         await ShouldBeNotFoundAsync(() => SetAsync(Guid.NewGuid(), "x", Admin()));
-        await ShouldBeNotFoundAsync(() => SetAsync(foreign.Id, "x", Admin()));
         await ShouldBeNotFoundAsync(() => SetAsync(revoked.Id, "x", Admin()));
         await ShouldBeNotFoundAsync(() => SetAsync(expired.Id, "x", Admin()));
 
@@ -223,7 +219,7 @@ public sealed class SetConsentDescriptionTests : IDisposable
         }
 
         await repo.DidNotReceiveWithAnyArgs().GetConsentByIdAsync(default, default);
-        await descRepo.DidNotReceiveWithAnyArgs().UpdateConsentDescriptionWithAuditAsync(default, default, default, default!, default);
+        await descRepo.DidNotReceiveWithAnyArgs().UpdateConsentDescriptionWithAuditAsync(default, default, default!, default);
     }
 
     [Trait("Category", "Security")]

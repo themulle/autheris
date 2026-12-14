@@ -13,32 +13,29 @@ public sealed partial class GovernedTreeQueryService
         {
             return [];
         }
-
-        var tenant = principal.GetTenantId().Value;
         var userSid = principal.GetUserSid()?.Value;
         if (string.IsNullOrWhiteSpace(userSid))
         {
             userSid = "anonymous";
         }
 
-        if (!_memos.TryGetValue($"{operationId}|{tenant}|{userSid}", out var memo))
+        if (!_memos.TryGetValue($"{operationId}|{userSid}", out var memo))
         {
             return [];
         }
 
         var facts = new List<DatasetAccessFacts>();
-        return TryCollectFacts(root, [], memo, tenant, userSid, facts) ? facts : [];
+        return TryCollectFacts(root, [], memo, userSid, facts) ? facts : [];
     }
 
     private static bool TryCollectFacts(
         TreeQueryNode node,
         IReadOnlyList<string> path,
         OperationMemo memo,
-        string tenant,
         string userSid,
         List<DatasetAccessFacts> facts)
     {
-        if (!memo.AccessByTable.TryGetValue((node.Table, tenant, userSid), out var access) || !access.Decision.IsAllowed)
+        if (!memo.AccessByTable.TryGetValue((node.Table, userSid), out var access) || !access.Decision.IsAllowed)
         {
             return false;
         }
@@ -46,7 +43,7 @@ public sealed partial class GovernedTreeQueryService
         facts.Add(DatasetAccessFacts.From(node.Table, path, access.Decision));
         foreach (var relation in node.Relations)
         {
-            if (!TryCollectFacts(relation.Child, [.. path, relation.ResponseKey], memo, tenant, userSid, facts))
+            if (!TryCollectFacts(relation.Child, [.. path, relation.ResponseKey], memo, userSid, facts))
             {
                 return false;
             }

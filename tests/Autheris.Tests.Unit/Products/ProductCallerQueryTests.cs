@@ -34,7 +34,7 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed class ProductCallerQueryTests : IDisposable
 {
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "orders_view");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "orders_view");
     private static readonly FederationBudget Budget = new(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4);
 
     private readonly ProductHarness _h = new();
@@ -95,7 +95,6 @@ public sealed class ProductCallerQueryTests : IDisposable
     private static Consent Grant(TableIdentifier table, params ConsentRowFilter[] filters) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = ProductHarness.Tenant,
         TableIdentifier = table,
         GranteeType = GranteeType.User,
         GranteeSid = ProductHarness.Carol,
@@ -126,11 +125,9 @@ public sealed class ProductCallerQueryTests : IDisposable
         {
             IsAuthenticated = true,
             UserSid = ProductHarness.Carol,
-            ResolvedTenant = ProductHarness.Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         return await pdp.DecideAsync(new AccessRequest(subject, table, AccessOperation.Read, AccessTransport.Rest));
@@ -161,7 +158,7 @@ public sealed class ProductCallerQueryTests : IDisposable
         var (service, gate) = Staging(loader);
         var callsAfterLoad = _runner.Calls;
 
-        var staged = await service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget);
+        var staged = await service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), Budget);
 
         var rows = staged.Single().GovernedRows;
         rows.Count.ShouldBe(3);
@@ -180,7 +177,7 @@ public sealed class ProductCallerQueryTests : IDisposable
         var decision = await DecideAsync(table, Grant(ProductObject, Gold()));
         var (service, _) = Staging(loader);
 
-        var staged = await service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget);
+        var staged = await service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), Budget);
 
         staged.Single().GovernedRows.Select(r => r["id"]).ShouldBe([1L, 3L], "only the gold rows of the cached result");
     }
@@ -196,7 +193,7 @@ public sealed class ProductCallerQueryTests : IDisposable
 
         decision.IsAllowed.ShouldBeFalse();
         var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-            service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget));
+            service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), Budget));
         ex.Message.ShouldNotContain("customers");
     }
 
@@ -206,7 +203,7 @@ public sealed class ProductCallerQueryTests : IDisposable
     {
         var (product, loader) = await LoadedProductAsync();
         var existing = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
-        var nonexistent = existing with { Identifier = ProductSource.ObjectOf(ProductHarness.Tenant, "sales", "ghost_product") };
+        var nonexistent = existing with { Identifier = ProductSource.ObjectOf("sales", "ghost_product") };
         var (service, _) = Staging(loader);
         var answers = new List<(string Type, string Message)>();
 
@@ -217,7 +214,7 @@ public sealed class ProductCallerQueryTests : IDisposable
             decision.IsAllowed.ShouldBeFalse();
             var callsBefore = _runner.Calls;
             var ex = await Should.ThrowAsync<GatewaySecurityException>(() =>
-                service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), ProductHarness.Tenant, Budget));
+                service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), Budget));
             _runner.Calls.ShouldBe(callsBefore, "a denied caller never triggers a product load");
             // the denial may name the table the caller itself asked for; nothing else may differ
             answers.Add((ex.GetType().Name, ex.Message.Replace(table.Identifier.ToString(), "<table>", StringComparison.Ordinal)
@@ -238,19 +235,7 @@ public sealed class ProductCallerQueryTests : IDisposable
     }
 
     [Fact]
-    public async Task A_product_of_another_tenant_is_never_staged()
-    {
-        var (product, loader) = await LoadedProductAsync();
-        var table = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
-        var decision = TableAccessDecision.Allowed(ProductObject, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }, hasUnconstrainedColumnAllow: true);
-        var (service, _) = Staging(loader);
-
-        await Should.ThrowAsync<ProductLoadException>(() =>
-            service.StageAsync([Request(table, decision)], new System.Security.Claims.ClaimsPrincipal(), new TenantId("tenant-b"), Budget));
-    }
-
-    [Fact]
-    public async Task Router_stages_a_single_product_table_and_denies_a_foreign_one()
+    public async Task Router_stages_a_single_product_table_and_denies_dml()
     {
         var (product, _) = await LoadedProductAsync();
         var table = ProductCatalogProjector.Project(product, _time.GetUtcNow(), _time.GetUtcNow());
@@ -261,20 +246,19 @@ public sealed class ProductCallerQueryTests : IDisposable
         var target = new TableAccessTarget(table.Identifier.Domain, table.Identifier.Schema, table.Identifier.TableName, null, table.Identifier.ToString());
         var query = new SqlQueryMetadata(SqlStatementType.Select, [target], ["id"], 0, 0, false, null);
 
-        var decision = await router.RouteAsync(query, null, ProductHarness.Tenant, isDml: false);
+        var decision = await router.RouteAsync(query, null, isDml: false);
 
         decision.SourceClass.ShouldBe(QuerySourceClass.CrossSource);
         decision.Tables.Single().EffectiveDataSource.ShouldBe(ProductSource.Name);
-        await Should.ThrowAsync<WebSqlTableDeniedException>(() => router.RouteAsync(query, null, new TenantId("tenant-b"), isDml: false));
-        await Should.ThrowAsync<WebSqlPolicyException>(() => router.RouteAsync(query, null, ProductHarness.Tenant, isDml: true));
+        await Should.ThrowAsync<WebSqlPolicyException>(() => router.RouteAsync(query, null, isDml: true));
     }
 
     [Fact]
     public void Guard_and_gate_accept_the_product_source_only_for_the_catalog_path()
     {
         var web = new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["crm"] } };
-        DataSourceAllowlistGuard.IsAllowed(web, ProductHarness.Tenant, ProductSource.Name).ShouldBeTrue();
-        DataSourceAllowlistGuard.IsAllowed(web, ProductHarness.Tenant, "erp").ShouldBeFalse();
+        DataSourceAllowlistGuard.IsAllowed(web, ProductSource.Name).ShouldBeTrue();
+        DataSourceAllowlistGuard.IsAllowed(web, "erp").ShouldBeFalse();
 
         var resolver = Substitute.For<IDataSourceOptionsResolver>();
         DataSourceTransportGate.Decide(resolver, ProductSource.Name, DataSourceTransportFlags.Rest, catalogKnown: true).IsAllowed.ShouldBeTrue();

@@ -158,9 +158,9 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
         await engine.DecideAsync(Approve(awaiting.Id, 1, Dg("S-1-5-21-100-200-300-6001")));
         var pending = await CreateRequestAsync((await Store.TableMetadata.GetTableMetadataAsync(awaiting.TableIdentifier))!);
 
-        var page = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(
-            new ConsentRequestPageQuery(Store.TenantA, "PENDING", Limit: 200, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval));
-        var onlyPending = await Store.ConsentApprovals.QueryTenantConsentRequestsAsync(new ConsentRequestPageQuery(Store.TenantA, "PENDING", Limit: 200));
+        var page = await Store.ConsentApprovals.QueryConsentRequestsAsync(
+            new ConsentRequestPageQuery("PENDING", Limit: 200, AdditionalStatus: SecretFourEyesRule.PendingSecondApproval));
+        var onlyPending = await Store.ConsentApprovals.QueryConsentRequestsAsync(new ConsentRequestPageQuery("PENDING", Limit: 200));
 
         page.Items.Select(r => r.Id).ShouldContain(awaiting.Id);
         page.Items.Select(r => r.Id).ShouldContain(pending.Id);
@@ -184,17 +184,14 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
 
     private SecurityPrincipalContext Dg(string sid, params Claim[] extra)
     {
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", Store.TenantA.Value), new(ClaimTypes.Role, "GovernanceAdmin") };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.Role, "GovernanceAdmin") };
         claims.AddRange(extra);
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = Store.TenantA,
-            ResolvedTenant = Store.TenantA,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(["GovernanceAdmin"], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -206,7 +203,6 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
         var meta = await Store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = Store.TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = table.Domain, SchemaName = table.Schema, TableName = table.TableName, IsActive = true },
             Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "id", DataType = "int" }]
         });
@@ -248,14 +244,13 @@ public abstract class SecretFourEyesStoreTestsBase : IAsyncLifetime
             Status = "PENDING",
             RequestedAt = Now.AddMinutes(-5),
             RequestedValidFrom = Now,
-            RequestedValidTo = Now.AddDays(30),
-            TenantId = Store.TenantA
+            RequestedValidTo = Now.AddDays(30)
         });
 }
 
 internal sealed class FixedProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
 {
-    public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) => ValueTask.FromResult(protection);
+    public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) => ValueTask.FromResult(protection);
 }
 
 [Collection(GovernancePostgresCollection.Name)]

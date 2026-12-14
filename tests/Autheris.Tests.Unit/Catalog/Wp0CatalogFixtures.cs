@@ -22,26 +22,14 @@ using NSubstitute;
 /// <summary>Shared fixtures of the WP-0 catalog disclosure tests (consent-based visibility, no tiers).</summary>
 internal static class Wp0
 {
-    public static readonly TenantId TenantA = new("tenant-a");
-    public static readonly TenantId TenantB = new("tenant-b");
-
-    /// <summary>The tenant claim of a Single-mode caller (DT-A-3: the claims transformation stamps it; the catalog services read claims only).</summary>
-    public const string SingleTenantClaim = "default-tenant";
-
-    public static GatewayOptions Options(TenancyShape? mode = null, params string[] sharedTables) => new()
+    public static GatewayOptions Options() => new()
     {
-        Tenancy = (mode ?? TenancyShape.Multi).Options(),
-        Catalog = new DataCatalogOptions { SharedTables = sharedTables }
+        Catalog = new DataCatalogOptions()
     };
 
-    public static ClaimsPrincipal User(string sid, string? tenant, string[]? roles = null, string authType = "Bearer", params Claim[] extra)
+    public static ClaimsPrincipal User(string sid, string[]? roles = null, string authType = "Bearer", params Claim[] extra)
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.NameIdentifier, sid) };
-        if (tenant != null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-        }
-
         claims.AddRange((roles ?? []).Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange(extra);
         if (!extra.Any(c => c.Type is Autheris.Domain.Identity.GroupResolutionClaims.StatusClaimType or Autheris.Domain.Identity.GroupResolutionClaims.MarkerClaimType))
@@ -54,7 +42,7 @@ internal static class Wp0
     }
 
     public static RequestContext Context(ClaimsPrincipal user)
-        => new(user, user.FindFirst("tenant_id") is { } c ? new TenantId(c.Value) : Autheris.Tests.Common.TestTenants.Default);
+        => new(user);
 
     public static TableMetadata Table(
         string domain,
@@ -81,10 +69,9 @@ internal static class Wp0
             ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
         };
 
-    public static Consent Allow(TableIdentifier table, string sid, TenantId tenant, params string[] columns) => new()
+    public static Consent Allow(TableIdentifier table, string sid, params string[] columns) => new()
     {
         TableIdentifier = table,
-        TenantId = tenant,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
@@ -142,17 +129,13 @@ internal static class Wp0
     {
         var repo = Substitute.For<IConsentRepository>();
         repo.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
                 var subjects = ci.ArgAt<IEnumerable<Sid>>(0).ToHashSet();
-                var tenant = ci.ArgAt<TenantId?>(3);
                 return Task.FromResult<IReadOnlyList<Consent>>(
-                    consents.Where(c => c.GranteeSid is { } g && subjects.Contains(g) && (tenant == null || c.TenantId == tenant)).ToList());
+                    consents.Where(c => c.GranteeSid is { } g && subjects.Contains(g)).ToList());
             });
-        repo.GetTablesWithConsentsForTenantAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
-            .Returns(ci => Task.FromResult<IReadOnlyList<TableIdentifier>>(
-                consents.Where(c => c.TenantId == ci.Arg<TenantId>()).Select(c => c.TableIdentifier).Distinct().ToList()));
         return repo;
     }
 
@@ -165,8 +148,8 @@ internal static class Wp0
         => new(
             tables,
             global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(Substitute.For<IAuditLogRepository>()),
-            Microsoft.Extensions.Options.Options.Create(options ?? Options(TenancyShape.Multi)),
-            Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consents, options ?? Options(TenancyShape.Multi)),
+            Microsoft.Extensions.Options.Options.Create(options ?? Options()),
+            Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(tables, consents, options ?? Options()),
             Substitute.For<IKeyVaultSecretProvider>(),
             Substitute.For<IOpenApiIngestionService>(),
             searchEngine,

@@ -23,27 +23,25 @@ public sealed class PolicyKeyQueryCompilerTests
     private static readonly TableIdentity Crane = new("md", "crane");
     private static readonly TableIdentity Engine = new("md", "engine");
 
-    private static readonly TenantBinding Tenant = new("__autheris_tenant", "acme", SqlParameterType.String);
-
     private static TableCatalogEntry Entry(TableIdentity id, params CatalogColumn[] columns) =>
-        new(id, columns.ToImmutableArray(), "tenant_id", 1);
+        new(id, columns.ToImmutableArray(), 1);
 
     private static TableCatalogEntry Air1Entry(string fkType = "int", string? fkCollation = null) => Entry(Air1,
         new CatalogColumn("id", "int"), new CatalogColumn("client_id", fkType, fkCollation), new CatalogColumn("crane_id", "int"),
-        new CatalogColumn("tenant_id", "nvarchar(64)"), new CatalogColumn("valid_from", "datetime2"));
+        new CatalogColumn("valid_from", "datetime2"));
 
     private static InMemoryTableCatalog Catalog(string pkType = "int", string fkType = "int", string? pkCollation = null, string? fkCollation = null) => new(
     [
         Entry(Air1,
             new CatalogColumn("id", "int"), new CatalogColumn("client_id", fkType, fkCollation), new CatalogColumn("crane_id", "int"),
-            new CatalogColumn("tenant_id", "nvarchar(64)"), new CatalogColumn("valid_from", "datetime2")),
+            new CatalogColumn("valid_from", "datetime2")),
         Entry(Client,
-            new CatalogColumn("id", pkType, pkCollation), new CatalogColumn("tenant_id", "nvarchar(64)"), new CatalogColumn("country", "nvarchar(20)"),
+            new CatalogColumn("id", pkType, pkCollation), new CatalogColumn("country", "nvarchar(20)"),
             new CatalogColumn("tier", "nvarchar(20)")),
         Entry(Crane,
-            new CatalogColumn("id", "int"), new CatalogColumn("client_id", "int"), new CatalogColumn("tenant_id", "nvarchar(64)"),
+            new CatalogColumn("id", "int"), new CatalogColumn("client_id", "int"),
             new CatalogColumn("kind", "nvarchar(20)")),
-        Entry(Engine, new CatalogColumn("id", "int"), new CatalogColumn("crane_id", "int"), new CatalogColumn("tenant_id", "nvarchar(64)"))
+        Entry(Engine, new CatalogColumn("id", "int"), new CatalogColumn("crane_id", "int"))
     ], "dbo");
 
     private static SqlIdentifier Q(string s) => new(s, true);
@@ -85,11 +83,11 @@ public sealed class PolicyKeyQueryCompilerTests
     };
 
     private static TableCatalogEntry EngineEntry() =>
-        Entry(Engine, new CatalogColumn("id", "int"), new CatalogColumn("crane_id", "int"), new CatalogColumn("tenant_id", "nvarchar(64)"));
+        Entry(Engine, new CatalogColumn("id", "int"), new CatalogColumn("crane_id", "int"));
 
     private static PolicyKeyQueryRequest Request(ExistsExpression exists, TargetSqlDialect dialect = TargetSqlDialect.SqlServer,
         ITableCatalog? catalog = null, TableCatalogEntry? target = null, IReadOnlyDictionary<string, PolicyValue>? parameters = null, int rowLimit = 2001) =>
-        new(exists, parameters ?? KindValue, catalog ?? Catalog(), target ?? Air1Entry(), Tenant, dialect, rowLimit);
+        new(exists, parameters ?? KindValue, catalog ?? Catalog(), target ?? Air1Entry(), dialect, rowLimit);
 
     private static CompiledKeyQuery Compile(PolicyKeyQueryRequest request) => new PolicyKeyQueryCompiler().CompileKeyQuery(request, CancellationToken.None);
 
@@ -101,37 +99,37 @@ public sealed class PolicyKeyQueryCompilerTests
     [Fact]
     public void Example1_SqlServer_Golden() =>
         Assert.Equal(
-            "SELECT DISTINCT [c].[id] FROM (SELECT [id] AS [id], [tenant_id] AS [tenant_id], [country] AS [country], [tier] AS [tier] FROM [conf].[client] WHERE ([tenant_id] = @p0 AND CAST(CAST([tenant_id] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([tenant_id] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))) AS [c] INNER JOIN (SELECT [id] AS [id], [client_id] AS [client_id], [tenant_id] AS [tenant_id], [kind] AS [kind] FROM [md].[crane] WHERE ([tenant_id] = @p0 AND CAST(CAST([tenant_id] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([tenant_id] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))) AS [cr] ON [c].[id] = [cr].[client_id] WHERE [c].[id] IS NOT NULL AND [cr].[kind] = @p1 ORDER BY [c].[id] ASC OFFSET 0 ROWS FETCH NEXT 2001 ROWS ONLY",
+            "SELECT DISTINCT [c].[id] FROM (SELECT [id] AS [id], [country] AS [country], [tier] AS [tier] FROM [conf].[client]) AS [c] INNER JOIN (SELECT [id] AS [id], [client_id] AS [client_id], [kind] AS [kind] FROM [md].[crane]) AS [cr] ON [c].[id] = [cr].[client_id] WHERE [c].[id] IS NOT NULL AND [cr].[kind] = @p0 ORDER BY [c].[id] ASC OFFSET 0 ROWS FETCH NEXT 2001 ROWS ONLY",
             Compile(Request(Example1(), TargetSqlDialect.SqlServer)).Sql);
 
     [Fact]
     public void Example1_PostgreSql_Golden() =>
         Assert.Equal(
-            "SELECT DISTINCT \"c\".\"id\" FROM (SELECT \"id\" AS \"id\", \"tenant_id\" AS \"tenant_id\", \"country\" AS \"country\", \"tier\" AS \"tier\" FROM \"conf\".\"client\" WHERE (\"tenant_id\" = $1 AND TEXTSEND(CAST(\"tenant_id\" AS text)) = TEXTSEND(CAST($1 AS text)))) AS \"c\" INNER JOIN (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"tenant_id\" AS \"tenant_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\" WHERE (\"tenant_id\" = $1 AND TEXTSEND(CAST(\"tenant_id\" AS text)) = TEXTSEND(CAST($1 AS text)))) AS \"cr\" ON \"c\".\"id\" = \"cr\".\"client_id\" WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $2 ORDER BY \"c\".\"id\" ASC LIMIT 2001",
+            "SELECT DISTINCT \"c\".\"id\" FROM (SELECT \"id\" AS \"id\", \"country\" AS \"country\", \"tier\" AS \"tier\" FROM \"conf\".\"client\") AS \"c\" INNER JOIN (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\") AS \"cr\" ON \"c\".\"id\" = \"cr\".\"client_id\" WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $1 ORDER BY \"c\".\"id\" ASC LIMIT 2001",
             Compile(Request(Example1(), TargetSqlDialect.PostgreSql)).Sql);
 
     [Fact]
     public void Example1_Oracle_Golden() =>
         Assert.Equal(
-            "SELECT DISTINCT \"c\".\"id\" FROM (SELECT \"id\" AS \"id\", \"tenant_id\" AS \"tenant_id\", \"country\" AS \"country\", \"tier\" AS \"tier\" FROM \"conf\".\"client\" WHERE (\"tenant_id\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"tenant_id\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))) \"c\" INNER JOIN (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"tenant_id\" AS \"tenant_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\" WHERE (\"tenant_id\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"tenant_id\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))) \"cr\" ON \"c\".\"id\" = \"cr\".\"client_id\" WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = :p2 ORDER BY \"c\".\"id\" ASC FETCH FIRST 2001 ROWS ONLY",
+            "SELECT DISTINCT \"c\".\"id\" FROM (SELECT \"id\" AS \"id\", \"country\" AS \"country\", \"tier\" AS \"tier\" FROM \"conf\".\"client\") \"c\" INNER JOIN (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\") \"cr\" ON \"c\".\"id\" = \"cr\".\"client_id\" WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = :p1 ORDER BY \"c\".\"id\" ASC FETCH FIRST 2001 ROWS ONLY",
             Compile(Request(Example1(), TargetSqlDialect.Oracle)).Sql);
 
     [Fact]
     public void Example2_SqlServer_Golden() =>
         Assert.Equal(
-            "SELECT DISTINCT [cr].[id] FROM (SELECT [id] AS [id], [client_id] AS [client_id], [tenant_id] AS [tenant_id], [kind] AS [kind] FROM [md].[crane] WHERE ([tenant_id] = @p0 AND CAST(CAST([tenant_id] AS nvarchar(max)) AS varbinary(max)) = CAST(CAST(@p0 AS nvarchar(max)) AS varbinary(max)) AND DATALENGTH(CAST([tenant_id] AS nvarchar(max))) = DATALENGTH(CAST(@p0 AS nvarchar(max))))) AS [cr] WHERE [cr].[id] IS NOT NULL AND [cr].[kind] = @p1 ORDER BY [cr].[id] ASC OFFSET 0 ROWS FETCH NEXT 2001 ROWS ONLY",
+            "SELECT DISTINCT [cr].[id] FROM (SELECT [id] AS [id], [client_id] AS [client_id], [kind] AS [kind] FROM [md].[crane]) AS [cr] WHERE [cr].[id] IS NOT NULL AND [cr].[kind] = @p0 ORDER BY [cr].[id] ASC OFFSET 0 ROWS FETCH NEXT 2001 ROWS ONLY",
             Compile(Request(Example2(), TargetSqlDialect.SqlServer, target: EngineEntry())).Sql);
 
     [Fact]
     public void Example2_PostgreSql_Golden() =>
         Assert.Equal(
-            "SELECT DISTINCT \"cr\".\"id\" FROM (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"tenant_id\" AS \"tenant_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\" WHERE (\"tenant_id\" = $1 AND TEXTSEND(CAST(\"tenant_id\" AS text)) = TEXTSEND(CAST($1 AS text)))) AS \"cr\" WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $2 ORDER BY \"cr\".\"id\" ASC LIMIT 2001",
+            "SELECT DISTINCT \"cr\".\"id\" FROM (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\") AS \"cr\" WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $1 ORDER BY \"cr\".\"id\" ASC LIMIT 2001",
             Compile(Request(Example2(), TargetSqlDialect.PostgreSql, target: EngineEntry())).Sql);
 
     [Fact]
     public void Example2_Oracle_Golden() =>
         Assert.Equal(
-            "SELECT DISTINCT \"cr\".\"id\" FROM (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"tenant_id\" AS \"tenant_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\" WHERE (\"tenant_id\" = :p1 AND \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(\"tenant_id\" AS VARCHAR2(4000))) = \"SYS\".\"UTL_RAW\".\"CAST_TO_RAW\"(CAST(:p1 AS VARCHAR2(4000))))) \"cr\" WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = :p2 ORDER BY \"cr\".\"id\" ASC FETCH FIRST 2001 ROWS ONLY",
+            "SELECT DISTINCT \"cr\".\"id\" FROM (SELECT \"id\" AS \"id\", \"client_id\" AS \"client_id\", \"kind\" AS \"kind\" FROM \"md\".\"crane\") \"cr\" WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = :p1 ORDER BY \"cr\".\"id\" ASC FETCH FIRST 2001 ROWS ONLY",
             Compile(Request(Example2(), TargetSqlDialect.Oracle, target: EngineEntry())).Sql);
 
     // ---- result shape ----
@@ -148,9 +146,9 @@ public sealed class PolicyKeyQueryCompilerTests
     }
 
     [Theory]
-    [InlineData(TargetSqlDialect.SqlServer, "WHERE [c].[id] IS NOT NULL AND [cr].[kind] = @p1 ORDER BY")]
-    [InlineData(TargetSqlDialect.PostgreSql, "WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $2 ORDER BY")]
-    [InlineData(TargetSqlDialect.Oracle, "WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = :p2 ORDER BY")]
+    [InlineData(TargetSqlDialect.SqlServer, "WHERE [c].[id] IS NOT NULL AND [cr].[kind] = @p0 ORDER BY")]
+    [InlineData(TargetSqlDialect.PostgreSql, "WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $1 ORDER BY")]
+    [InlineData(TargetSqlDialect.Oracle, "WHERE \"c\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = :p1 ORDER BY")]
     public void KeyQuery_AlwaysCarriesTheIsNotNullConjunct_SEC_RF107_06d(TargetSqlDialect dialect, string fragment) =>
         Assert.Contains(fragment, Compile(Request(Example1(), dialect)).Sql);
 
@@ -163,7 +161,6 @@ public sealed class PolicyKeyQueryCompilerTests
         Assert.Equal("int", key.ForeignKeyColumnType);
         Assert.Equal("client_id", key.ForeignKeyColumn);
         Assert.Contains(PolicyKeyQueryCompiler.KeyQueryVersion, key.CompilerVersion);
-        Assert.Contains(key.Parameters, p => p.Origin == ParameterOrigin.Tenant && Equals(p.Value, "acme"));
         Assert.Contains(key.Parameters, p => p.Origin == ParameterOrigin.Policy && Equals(p.Value, "crane") && p.SourceName == "__gql_rls_0");
     }
 
@@ -195,16 +192,13 @@ public sealed class PolicyKeyQueryCompilerTests
     }
 
     [Fact]
-    public void EveryPhysicalTable_IsWrappedWithTheTenantPredicate_IncludingTheHop()
+    public void EveryPhysicalTable_IsWrappedAsADerivedTable_IncludingTheHop()
     {
         var sql = Compile(Request(Example1(), TargetSqlDialect.PostgreSql)).Sql;
 
-        Assert.Equal(2, Count(sql, "WHERE (\"tenant_id\" = $1"));
-        Assert.Contains("FROM \"conf\".\"client\" WHERE", sql);
-        Assert.Contains("FROM \"md\".\"crane\" WHERE", sql);
+        Assert.Contains("FROM \"conf\".\"client\") AS \"c\"", sql);
+        Assert.Contains("FROM \"md\".\"crane\") AS \"cr\"", sql);
     }
-
-    private static int Count(string text, string fragment) => (text.Length - text.Replace(fragment, string.Empty, StringComparison.Ordinal).Length) / fragment.Length;
 
     [Fact]
     public void FastSqlEngine_ImplementsTheContractByDelegating()
@@ -223,7 +217,6 @@ public sealed class PolicyKeyQueryCompilerTests
 
         Assert.DoesNotContain("secret-kind-4711", request.ToString());
         Assert.DoesNotContain("secret-kind-4711", key.ToString());
-        Assert.DoesNotContain("acme", key.ToString());
         Assert.Contains(key.Parameters, p => Equals(p.Value, "secret-kind-4711"));
     }
 
@@ -328,7 +321,7 @@ public sealed class PolicyKeyQueryCompilerTests
 
         var sql = Compile(Request(exists, TargetSqlDialect.PostgreSql, target: EngineEntry())).Sql;
 
-        Assert.Contains("WHERE \"cr\".\"id\" IS NOT NULL AND (\"cr\".\"kind\" = $2 OR \"cr\".\"client_id\" = \"cr\".\"id\")", sql);
+        Assert.Contains("WHERE \"cr\".\"id\" IS NOT NULL AND (\"cr\".\"kind\" = $1 OR \"cr\".\"client_id\" = \"cr\".\"id\")", sql);
     }
 
     [Fact]
@@ -339,7 +332,7 @@ public sealed class PolicyKeyQueryCompilerTests
 
         var sql = Compile(Request(exists, TargetSqlDialect.PostgreSql, target: EngineEntry())).Sql;
 
-        Assert.EndsWith("WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $2 ORDER BY \"cr\".\"id\" ASC LIMIT 2001", sql);
+        Assert.EndsWith("WHERE \"cr\".\"id\" IS NOT NULL AND \"cr\".\"kind\" = $1 ORDER BY \"cr\".\"id\" ASC LIMIT 2001", sql);
     }
 
     [Fact]
@@ -367,7 +360,6 @@ public sealed class PolicyKeyQueryCompilerTests
     // ---- SEC-RF107-01 (a): only policy parameters of the filter definition ----
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Mask)]
     [InlineData(ParameterOrigin.ClientNamed)]
     [InlineData(ParameterOrigin.QueryLiteral)]
@@ -469,7 +461,7 @@ public sealed class PolicyKeyQueryCompilerTests
     [Fact]
     public void ForeignKeyColumnMissingFromTheTargetCatalog_IsTypeNotBindable()
     {
-        var ex = NotDerivable(Request(Example1(), target: Entry(Air1, new CatalogColumn("id", "int"), new CatalogColumn("tenant_id", "nvarchar(64)"))));
+        var ex = NotDerivable(Request(Example1(), target: Entry(Air1, new CatalogColumn("id", "int"), new CatalogColumn("valid_from", "datetime2"))));
 
         Assert.Equal(KeyQueryNotDerivableReasons.TypeNotBindable, ex.ReasonCode);
     }
@@ -525,15 +517,6 @@ public sealed class PolicyKeyQueryCompilerTests
     }
 
     [Fact]
-    public void ConflictingTenantParameter_IsAPolicyConflict_NotAFallback()
-    {
-        var values = new Dictionary<string, PolicyValue> { ["__gql_rls_0"] = new("crane", SqlParameterType.String), [Tenant.ParameterName] = new("other", SqlParameterType.String) };
-        var exists = Exists(Table("md", "crane", "cr"), And(CraneCorrelation(), Eq(Col("cr.kind"), P(Tenant.ParameterName))));
-
-        Assert.Throws<PolicyConflictException>(() => Compile(Request(exists, target: EngineEntry(), parameters: values)));
-    }
-
-    [Fact]
     public void CompileLimit_IsASqlLimitException_NotAFallback_SEC_RF107_08()
     {
         // The emitted-text limit is a typed limit error of the engine; it must stay what it is.
@@ -558,43 +541,10 @@ public sealed class PolicyKeyQueryCompilerTests
 
     // ---- SEC-RF107-11 mutation tests: each control is switched off through the hooks and the compile must fail ----
 
-    private static SqlStatement DropTenantWrapper(SqlStatement statement) => (SqlStatement)new TenantWrapperDropper().Visit(statement);
-
-    private sealed class TenantWrapperDropper : TrinoSqlEngine.Ast.Visitors.SqlAstRewriter
-    {
-        public override SqlNode VisitQuerySpecification(QuerySpecification node) =>
-            node.Where is SecurityPredicateExpression ? (QuerySpecification)base.VisitQuerySpecification(node with { Where = null }) : base.VisitQuerySpecification(node);
-    }
-
     private static SelectStatement WithBody(SqlStatement statement, Func<QuerySpecification, QuerySpecification> change)
     {
         var select = (SelectStatement)statement;
         return select with { Body = change((QuerySpecification)select.Body) };
-    }
-
-    [Fact]
-    public void MutationDropsTenantWrapper_IsDetected()
-    {
-        using var _ = CompilerHooks.Use(new MutantHooks { FaultyInjector = DropTenantWrapper });
-
-        var ex = Assert.ThrowsAny<SecurityException>(() => Compile(Request(Example1())));
-
-        Assert.IsType<TrinoSqlEngine.Ast.Security.SecurityCoverageException>(ex);
-    }
-
-    [Fact]
-    public void MutationDropsTenantWrapper_PassesOnlyWhenTheVerifierIsOff_SoTheVerifierIsTheControl()
-    {
-        using var _ = CompilerHooks.Use(new MutantHooks
-        {
-            FaultyInjector = DropTenantWrapper,
-            DisabledControls = new HashSet<SecurityControl> { SecurityControl.CoverageVerifier }
-        });
-
-        var key = Compile(Request(Example1()));
-
-        Assert.DoesNotContain("WHERE ([tenant_id]", key.Sql);   // the mutant really removed the wrapper
-        Assert.DoesNotContain(key.Parameters, p => p.Origin == ParameterOrigin.Tenant);
     }
 
     [Fact]

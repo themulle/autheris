@@ -35,7 +35,7 @@ public sealed class IdentityPipelineSubjectRoleTests
     private static IdentityPipeline Pipeline(IdentityRealm realm, IRoleResolver resolver, IAuditWriter? audit, FakeIdentityRealmRegistry? registry = null)
     {
         return new IdentityPipeline(
-            registry ?? new FakeIdentityRealmRegistry(realm), new FakeGroupResolver(), resolver, null, null,
+            registry ?? new FakeIdentityRealmRegistry(realm), new FakeGroupResolver(), resolver, null,
             Options.Create(new GatewayOptions()), null, null, audit);
     }
 
@@ -47,15 +47,15 @@ public sealed class IdentityPipelineSubjectRoleTests
     private static RecordingAuditWriter Audit(List<AuditLogEntry>? sink = null) => new(sink);
 
     [Fact]
-    public async Task Mapped_ClusterAdmin_IsCanonicalClusterAdmin()
+    public async Task Mapped_GatewayAdmin_IsGatewayAdmin()
     {
         var realm = SubjectRoleMappingTests.Realm();
 
         var principal = await Run(Pipeline(realm, Resolver(), Audit()), SubjectRoleMappingTests.Token());
 
         principal.Identity!.IsAuthenticated.ShouldBeTrue();
-        Roles(principal).ShouldContain("ClusterAdmin");
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeTrue();
+        Roles(principal).ShouldContain("GatewayAdmin");
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeTrue();
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), Audit()), SubjectRoleMappingTests.Token("system:serviceaccount:data:other"));
 
         Roles(principal).ShouldBeEmpty();
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeFalse();
     }
 
     [Fact]
@@ -82,30 +82,15 @@ public sealed class IdentityPipelineSubjectRoleTests
     [Fact]
     public async Task Mapped_Roles_AreUnionWithProviderAndTokenRoles()
     {
-        var realm = SubjectRoleMappingTests.Realm(roles: [GatewayRole.TenantAdmin]);
+        var realm = SubjectRoleMappingTests.Realm(roles: [GatewayRole.GatewayAdmin]);
         var token = SubjectRoleMappingTests.Token(extra: new Claim(ClaimTypes.Role, "TokenRole"));
 
         var principal = await Run(Pipeline(realm, Resolver(Resolution("ProviderRole")), Audit()), token);
 
         var roles = Roles(principal);
         roles.ShouldContain("ProviderRole");
-        roles.ShouldContain("TenantAdmin");
+        roles.ShouldContain("GatewayAdmin");
         roles.ShouldContain("TokenRole");
-    }
-
-    [Fact]
-    public async Task Mapped_Identity_UsesRealmFixedTenant_IgnoresTokenTenantClaim()
-    {
-        var realm = SubjectRoleMappingTests.Realm();
-        var token = SubjectRoleMappingTests.Token(extra: new Claim("tenant_id", "tenant-b"));
-
-        var principal = await Run(Pipeline(realm, Resolver(), Audit()), token);
-
-        principal.FindAll("tenant_id").Select(c => c.Value).ShouldNotContain("tenant-b");
-        if (principal.Identity!.IsAuthenticated)
-        {
-            principal.FindAll("tenant_id").Select(c => c.Value).ShouldAllBe(v => v == "tenant-a");
-        }
     }
 
     [Fact]
@@ -142,7 +127,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(Resolution("ProviderRole")), audit), SubjectRoleMappingTests.Token());
 
         Roles(principal).ShouldBe(["ProviderRole"]);
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeFalse();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeFalse();
     }
 
     [Fact]
@@ -166,7 +151,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         entry.ActorSid.Value.ShouldNotBeNullOrWhiteSpace();
         entry.DetailsJson.ShouldContain("workload");
         entry.DetailsJson.ShouldContain(SubjectRoleMappingTests.Subject);
-        entry.DetailsJson.ShouldContain("ClusterAdmin");
+        entry.DetailsJson.ShouldContain("GatewayAdmin");
         entry.DetailsJson.ShouldNotContain("jti-secret-value");
         entry.DetailsJson.ShouldNotContain("token-secret-value");
         AuditPolicyTable.For(AuditEventTypes.WorkloadRoleMappingApplied).ShouldBe(AuditFailurePolicy.FailClosed);
@@ -192,7 +177,7 @@ public sealed class IdentityPipelineSubjectRoleTests
 
         var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), Audit()), token);
 
-        ClusterAdminPolicy.IsCanonicalClusterAdmin(principal).ShouldBeTrue();
+        GatewayAdminPolicy.IsGatewayAdmin(principal).ShouldBeTrue();
         principal.IsReadOnly().ShouldBeTrue();
         var nextCalled = false;
         var middleware = new Autheris.Api.Middleware.ReadOnlyTokenMiddleware(_ => { nextCalled = true; return Task.CompletedTask; }, "/graphql", "/mcp");
@@ -214,7 +199,7 @@ public sealed class IdentityPipelineSubjectRoleTests
         SubjectRoleStartupLog.Write(logger, [SubjectRoleMappingTests.Realm()]);
 
         logger.Entries.ShouldContain(e => e.Level == LogLevel.Information && e.Message.Contains("1 workload subjects"));
-        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("ClusterAdmin"));
+        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Message.Contains("GatewayAdmin"));
         logger.Entries.ShouldNotContain(e => e.Message.Contains(SubjectRoleMappingTests.Subject) || e.Message.Contains(SubjectRoleMappingTests.Issuer));
     }
 
@@ -227,7 +212,7 @@ public sealed class IdentityPipelineSubjectRoleTests
 
     private sealed class FakeGroupResolver : IGroupSidResolver
     {
-        public ValueTask<GroupResolution> ResolveAsync(ClaimsPrincipal normalized, IdentityRealm realm, TenantId tenant, string scheme, CancellationToken ct) =>
+        public ValueTask<GroupResolution> ResolveAsync(ClaimsPrincipal normalized, IdentityRealm realm, string scheme, CancellationToken ct) =>
             ValueTask.FromResult(new GroupResolution(new HashSet<Sid>(), GroupResolutionStatus.Complete, "test", DateTimeOffset.UtcNow.AddMinutes(1)));
     }
 

@@ -37,14 +37,12 @@ public sealed class OlapScopeAndCostTests : IDisposable
     private static SecurityPrincipalContext Caller() => new()
     {
         UserSid = new Sid("S-1-5-21-USER"),
-        TenantId = new TenantId("tenant-1"),
         GroupSids = new HashSet<Sid>(),
-        TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = "Bearer"
     };
 
-    private static ClaimsPrincipal User() => new(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("user_sid", "S-1-5-21-USER")], "Bearer"));
+    private static ClaimsPrincipal User() => new(new ClaimsIdentity([new Claim("user_sid", "S-1-5-21-USER")], "Bearer"));
 
     private OlapStagingService Create(IScopeQueryExecutionGuard? guard = null)
     {

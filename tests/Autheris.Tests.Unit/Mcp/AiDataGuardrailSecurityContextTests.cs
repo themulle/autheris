@@ -39,7 +39,6 @@ public class AiDataGuardrailSecurityContextTests
         var session = new McpSessionContext(
             SessionId: "sess-ip-test",
             ServicePrincipalId: "agent-remote",
-            TenantId: "tenant-ip",
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             ClientIp: "198.51.100.42");
@@ -82,7 +81,7 @@ public class AiDataGuardrailSecurityContextTests
             NullLogger<AiDataGuardrailService>.Instance,
             global::Autheris.Tests.Unit.TestDoubles.NullAuditLogRepository.Instance, decisionPoint: policyService, tableMetadataRepository: Autheris.Tests.Unit.TestSupport.PdpTestDoubles.AnyTable());
 
-        var session = new McpSessionContext("sess-deals", "agent-deals", "tenant-sales", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var session = new McpSessionContext("sess-deals", "agent-deals", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var request = new McpToolCallRequest("query_deals", "{}");
 
         var result = await guardrail.ExecuteToolWithGuardrailAsync(request, session);

@@ -6,7 +6,7 @@ using System.Text;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// Keyset cursor over the requests of a tenant in the order of the request page query: newest first by
+/// Keyset cursor over the requests in the order of the request page query: newest first by
 /// <c>COALESCE(updated_at, requested_at)</c>, then by id descending. The cursor only encodes a position and carries no authority.
 /// </summary>
 public static class ConsentRequestCursor

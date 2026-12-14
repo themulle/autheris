@@ -26,13 +26,11 @@ public sealed partial class WebSqlPagingTokenTests
         public byte[] GetSecretBytes(string secretRef) => secret;
     }
 
-    private static ClaimsPrincipal CreateUser(string sid = "user-1", string tenant = "tenant-1") =>
+    private static ClaimsPrincipal CreateUser(string sid = "user-1") =>
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, sid),
-                new Claim("sub", sid),
-                new Claim("tenant_id", tenant)
-            ],
+                new Claim("sub", sid)            ],
             "TestAuth"));
 
     private static (WebSqlPageTokenCodec Codec, CompiledSqlAuditDigester Digester, GatewayOptions Options) CreateCodec(byte[]? auditKey = null)
@@ -65,15 +63,14 @@ public sealed partial class WebSqlPagingTokenTests
     {
         var (codec, _, _) = CreateCodec();
         var user = CreateUser();
-        var tenant = new TenantId("tenant-1");
         const string sql = "SELECT id FROM crm.customers WHERE (@region IS NULL OR region = @region) ORDER BY id";
         var withNull = new Dictionary<string, object?> { ["region"] = null };
         var withValue = new Dictionary<string, object?> { ["region"] = "EU" };
 
-        string token = codec.EncodeToken(sql, withNull, user, tenant, "crm", "WebSql", 100, 100, 2, TimeSpan.FromMinutes(15));
+        string token = codec.EncodeToken(sql, withNull, user, "crm", "WebSql", 100, 100, 2, TimeSpan.FromMinutes(15));
 
-        codec.DecodeToken(token, sql, withNull, user, tenant, "crm", "WebSql", 10_000).Offset.ShouldBe(100);
-        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(token, sql, withValue, user, tenant, "crm", "WebSql", 10_000));
+        codec.DecodeToken(token, sql, withNull, user, "crm", "WebSql", 10_000).Offset.ShouldBe(100);
+        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(token, sql, withValue, user, "crm", "WebSql", 10_000));
     }
 
     [Fact]
@@ -81,15 +78,13 @@ public sealed partial class WebSqlPagingTokenTests
     public void OtherPrincipal_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user1 = CreateUser("user-1", "tenant-1");
-        var user2 = CreateUser("user-2", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user1 = CreateUser("user-1");
+        var user2 = CreateUser("user-2");
 
         string token = codec.EncodeToken(
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user1,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -102,39 +97,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user2,
-            tenant,
-            "crm",
-            "WebSql",
-            10_000));
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void OtherTenant_Rejected()
-    {
-        var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant1 = new TenantId("tenant-1");
-        var tenant2 = new TenantId("tenant-2");
-
-        string token = codec.EncodeToken(
-            "SELECT id FROM crm.customers ORDER BY id",
-            null,
-            user,
-            tenant1,
-            "crm",
-            "WebSql",
-            100,
-            100,
-            2,
-            TimeSpan.FromMinutes(15));
-
-        Should.Throw<SqlPagingTokenInvalidException>(() => codec.DecodeToken(
-            token,
-            "SELECT id FROM crm.customers ORDER BY id",
-            null,
-            user,
-            tenant2,
             "crm",
             "WebSql",
             10_000));
@@ -145,14 +107,12 @@ public sealed partial class WebSqlPagingTokenTests
     public void OtherStatement_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         string token = codec.EncodeToken(
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -166,7 +126,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id  FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             10_000));
@@ -177,8 +136,7 @@ public sealed partial class WebSqlPagingTokenTests
     public void OtherParameters_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
         var p1 = new Dictionary<string, object?> { ["status"] = "active" };
         var p2 = new Dictionary<string, object?> { ["status"] = "inactive" };
 
@@ -186,7 +144,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers WHERE status = :status ORDER BY id",
             p1,
             user,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -199,7 +156,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers WHERE status = :status ORDER BY id",
             p2,
             user,
-            tenant,
             "crm",
             "WebSql",
             10_000));
@@ -210,14 +166,12 @@ public sealed partial class WebSqlPagingTokenTests
     public void OtherDataSource_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         string token = codec.EncodeToken(
             "SELECT id FROM customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm_primary",
             "WebSql",
             100,
@@ -230,7 +184,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm_secondary",
             "WebSql",
             10_000));
@@ -241,15 +194,13 @@ public sealed partial class WebSqlPagingTokenTests
     public void Expired_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         // Lifetime negative so it is already expired
         string token = codec.EncodeToken(
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -262,7 +213,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             10_000));
@@ -273,14 +223,12 @@ public sealed partial class WebSqlPagingTokenTests
     public void TamperedOffset_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         string token = codec.EncodeToken(
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -300,7 +248,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             10_000));
@@ -311,14 +258,12 @@ public sealed partial class WebSqlPagingTokenTests
     public void TamperedPageNumber_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         string token = codec.EncodeToken(
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -338,7 +283,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             10_000));
@@ -349,8 +293,7 @@ public sealed partial class WebSqlPagingTokenTests
     public void InconsistentOffsetAndPage_Rejected()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         var payload = new WebSqlPageTokenPayload(1, 150, 100, 2, DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeSeconds());
         byte[] payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
@@ -358,7 +301,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             100,
@@ -374,7 +316,6 @@ public sealed partial class WebSqlPagingTokenTests
             "SELECT id FROM crm.customers ORDER BY id",
             null,
             user,
-            tenant,
             "crm",
             "WebSql",
             10_000));
@@ -385,15 +326,13 @@ public sealed partial class WebSqlPagingTokenTests
     public void Payload_RevealsNoStatementOrCaller()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("alice@company.com", "tenant-corp");
-        var tenant = new TenantId("tenant-corp");
+        var user = CreateUser("alice@company.com");
         string sql = "SELECT sensitive_column FROM confidential_table WHERE secret = 123";
 
         string token = codec.EncodeToken(
             sql,
             null,
             user,
-            tenant,
             "secret_db",
             "WebSql",
             50,
@@ -417,16 +356,15 @@ public sealed partial class WebSqlPagingTokenTests
     public void AllFailures_SameCodeAndMessage()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
         string invalidToken = "not.a.valid.token";
         var ex1 = Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec.DecodeToken(invalidToken, "SELECT 1", null, user, tenant, "db", "WebSql", 10_000));
+            codec.DecodeToken(invalidToken, "SELECT 1", null, user, "db", "WebSql", 10_000));
 
-        string expiredToken = codec.EncodeToken("SELECT 1", null, user, tenant, "db", "WebSql", 10, 10, 2, TimeSpan.FromSeconds(-10));
+        string expiredToken = codec.EncodeToken("SELECT 1", null, user, "db", "WebSql", 10, 10, 2, TimeSpan.FromSeconds(-10));
         var ex2 = Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec.DecodeToken(expiredToken, "SELECT 1", null, user, tenant, "db", "WebSql", 10_000));
+            codec.DecodeToken(expiredToken, "SELECT 1", null, user, "db", "WebSql", 10_000));
 
         ex1.Message.ShouldBe(ex2.Message);
         GovernedSqlErrorCodes.FixedMessage(GovernedSqlErrorCodes.PagingTokenInvalid).ShouldBe(ex1.Message);
@@ -446,13 +384,11 @@ public sealed partial class WebSqlPagingTokenTests
     {
         var (codec, _, _) = CreateCodec();
         var userWithoutSid = new ClaimsPrincipal(new ClaimsIdentity([new Claim("name", "alice")], "TestAuth"));
-        var tenant = new TenantId("tenant-1");
 
         Should.Throw<InvalidOperationException>(() => codec.EncodeToken(
             "SELECT 1",
             null,
             userWithoutSid,
-            tenant,
             "db",
             "WebSql",
             10,
@@ -484,11 +420,10 @@ public sealed partial class WebSqlPagingTokenTests
     public void MacFraming_IsLengthPrefixed()
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
-        string tok1 = codec.EncodeToken("SELECT 1", null, user, tenant, "db", "WebSql", 10, 10, 2, TimeSpan.FromMinutes(15));
-        string tok2 = codec.EncodeToken("SELECT 12", null, user, tenant, "db", "WebSql", 10, 10, 2, TimeSpan.FromMinutes(15));
+        string tok1 = codec.EncodeToken("SELECT 1", null, user, "db", "WebSql", 10, 10, 2, TimeSpan.FromMinutes(15));
+        string tok2 = codec.EncodeToken("SELECT 12", null, user, "db", "WebSql", 10, 10, 2, TimeSpan.FromMinutes(15));
 
         var mac1 = tok1.Split('.')[1];
         var mac2 = tok2.Split('.')[1];
@@ -504,13 +439,12 @@ public sealed partial class WebSqlPagingTokenTests
         var key2 = Encoding.UTF8.GetBytes("key-generation-2-0123456789abcde");
         var (codec1, _, _) = CreateCodec(key1);
         var (codec2, _, _) = CreateCodec(key2);
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
 
-        string token1 = codec1.EncodeToken("SELECT 1", null, user, tenant, "db", "WebSql", 10, 10, 2, TimeSpan.FromMinutes(15));
+        string token1 = codec1.EncodeToken("SELECT 1", null, user, "db", "WebSql", 10, 10, 2, TimeSpan.FromMinutes(15));
 
         Should.Throw<SqlPagingTokenInvalidException>(() =>
-            codec2.DecodeToken(token1, "SELECT 1", null, user, tenant, "db", "WebSql", 10_000));
+            codec2.DecodeToken(token1, "SELECT 1", null, user, "db", "WebSql", 10_000));
     }
 
     [Fact]
@@ -538,11 +472,10 @@ public sealed partial class WebSqlPagingTokenTests
     private static WebSqlDecodedPageToken RoundTrip(long offset, int size, int number, long maxOffset = 10_000)
     {
         var (codec, _, _) = CreateCodec();
-        var user = CreateUser("user-1", "tenant-1");
-        var tenant = new TenantId("tenant-1");
+        var user = CreateUser("user-1");
         const string Sql = "SELECT id FROM crm.customers ORDER BY id";
-        string token = codec.EncodeToken(Sql, null, user, tenant, "crm", "WebSql", offset, size, number, TimeSpan.FromMinutes(15));
-        return codec.DecodeToken(token, Sql, null, user, tenant, "crm", "WebSql", maxOffset);
+        string token = codec.EncodeToken(Sql, null, user, "crm", "WebSql", offset, size, number, TimeSpan.FromMinutes(15));
+        return codec.DecodeToken(token, Sql, null, user, "crm", "WebSql", maxOffset);
     }
 
     [Fact]

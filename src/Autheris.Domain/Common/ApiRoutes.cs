@@ -15,11 +15,8 @@ public static class ApiRoutes
     /// <summary>System metrics, health and resource-group routes of the governance area.</summary>
     public const string GovernanceSystem = Governance + "/system";
 
-    /// <summary>Cluster administration routes (token revocation, tenant registry, trusted documents).</summary>
+    /// <summary>Cluster administration routes (token revocation, trusted documents).</summary>
     public const string Admin = V1 + "/admin";
-
-    /// <summary>Tenant registry administration routes.</summary>
-    public const string AdminTenantRegistry = Admin + "/tenant-registry";
 
     /// <summary>Login, logout and other credential exchange routes.</summary>
     public const string Auth = V1 + "/auth";

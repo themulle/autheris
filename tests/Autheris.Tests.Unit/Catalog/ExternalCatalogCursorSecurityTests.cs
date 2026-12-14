@@ -22,10 +22,10 @@ public sealed class ExternalCatalogCursorSecurityTests
 {
     private const string PersistentSigningKey = "01234567890123456789012345678901-external-cursor";
 
-    private static ClaimsPrincipal User(string sid = "S-1-5-21-SEC-USER", string tenant = "tenant-a", string? role = null)
+    private static ClaimsPrincipal User(string sid = "S-1-5-21-SEC-USER", string? role = null)
     {
         var roles = role is null ? Array.Empty<string>() : [role];
-        return ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(tenant, sid, scopes: ExternalApiPermissions.CatalogRead, roles: roles);
+        return ExternalCatalogTestHarness.BuildDelegatedUserPrincipal(sid, scopes: ExternalApiPermissions.CatalogRead, roles: roles);
     }
 
     private static string ReplaceSegment(string cursor, int index, string newValue)
@@ -76,24 +76,6 @@ public sealed class ExternalCatalogCursorSecurityTests
     }
 
     [Fact]
-    public async Task Cursor_OtherTenant_Is400()
-    {
-        await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
-        harness.AddTable("pg", "t1", ownerTenantId: "tenant-a");
-        harness.AddTable("pg", "t2", ownerTenantId: "tenant-a");
-
-        var userA = User(tenant: "tenant-a");
-        var userB = User(tenant: "tenant-b");
-
-        var p1 = (await harness.ListObjectsAsync(userA, pageSize: 1)).ReadJson();
-        var cursor = p1.GetProperty("nextCursor").GetString()!;
-
-        var replay = await harness.ListObjectsAsync(userB, pageSize: 1, cursor: cursor);
-        replay.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        replay.Body.ShouldContain("INVALID_CURSOR");
-    }
-
-    [Fact]
     public async Task Cursor_OtherCaller_Is400()
     {
         await using var harness = ExternalCatalogTestHarness.Create(cursorSigningKey: PersistentSigningKey);
@@ -131,7 +113,7 @@ public sealed class ExternalCatalogCursorSecurityTests
             AccessStatus: "granted",
             Q: "orders");
 
-        var baseBinding = ExternalCatalogCursor.ComputeBinding(baseQuery, "table", DiscoveryAccessState.Granted, "orders", new TenantId("tenant-a"), user);
+        var baseBinding = ExternalCatalogCursor.ComputeBinding(baseQuery, "table", DiscoveryAccessState.Granted, "orders", user);
         var cursor = ExternalCatalogCursor.Encode("sales.dbo.orders", 10, baseBinding, key);
 
         var mutations = new (string Name, ExternalCatalogListQuery Query)[]
@@ -150,7 +132,7 @@ public sealed class ExternalCatalogCursorSecurityTests
 
         foreach (var (name, mutated) in mutations)
         {
-            var resp = await harness.GetReader().ListObjectsAsync(user, new TenantId("tenant-a"), mutated with { Cursor = cursor });
+            var resp = await harness.GetReader().ListObjectsAsync(user, mutated with { Cursor = cursor });
             resp.IsSuccess.ShouldBeFalse(name);
             resp.Error!.StatusCode.ShouldBe(400, name);
             resp.Error.Code.ShouldBe("INVALID_CURSOR", name);
@@ -186,7 +168,7 @@ public sealed class ExternalCatalogCursorSecurityTests
 
         var key = ExternalCatalogCursor.ResolvePersistentKey(
             new GatewayOptions { RestApi = new RestApiOptions { BulkStream = new BulkStreamOptions { SigningKey = PersistentSigningKey } } })!;
-        var binding = ExternalCatalogCursor.ComputeBinding(new ExternalCatalogListQuery(), null, null, null, new TenantId("tenant-a"), user);
+        var binding = ExternalCatalogCursor.ComputeBinding(new ExternalCatalogListQuery(), null, null, null, user);
 
         // Even with a valid MAC over a negative/non-numeric/overflow count, decode rejects it.
         var negCountCursor = ExternalCatalogCursor.Encode("pg.dbo.t1", -5, binding, key);
@@ -238,16 +220,15 @@ public sealed class ExternalCatalogCursorSecurityTests
     public void Cursor_BindingFieldsAreLengthPrefixed()
     {
         var user = User();
-        var tenant = new TenantId("tenant-a");
         var q1 = new ExternalCatalogListQuery(Domain: "a|b", Schema: "c");
         var q2 = new ExternalCatalogListQuery(Domain: "a", Schema: "b|c");
 
-        var m1 = ExternalCatalogCursor.FormatBindingMaterial(q1, null, null, null, tenant, "scope");
-        var m2 = ExternalCatalogCursor.FormatBindingMaterial(q2, null, null, null, tenant, "scope");
+        var m1 = ExternalCatalogCursor.FormatBindingMaterial(q1, null, null, null, "scope");
+        var m2 = ExternalCatalogCursor.FormatBindingMaterial(q2, null, null, null, "scope");
         m1.ShouldNotBe(m2);
 
-        var b1 = ExternalCatalogCursor.ComputeBinding(q1, null, null, null, tenant, user);
-        var b2 = ExternalCatalogCursor.ComputeBinding(q2, null, null, null, tenant, user);
+        var b1 = ExternalCatalogCursor.ComputeBinding(q1, null, null, null, user);
+        var b2 = ExternalCatalogCursor.ComputeBinding(q2, null, null, null, user);
         b1.ShouldNotBe(b2);
     }
 
@@ -358,7 +339,6 @@ public sealed class ExternalCatalogCursorSecurityTests
                 Id = Guid.NewGuid(),
                 TableId = table.Table.Id,
                 TableIdentifier = table.Identifier,
-                TenantId = new TenantId("tenant-a"),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(userSid),
@@ -431,7 +411,6 @@ public sealed class ExternalCatalogCursorSecurityTests
                 Id = Guid.NewGuid(),
                 TableId = table.Table.Id,
                 TableIdentifier = table.Identifier,
-                TenantId = new TenantId("tenant-a"),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(ownerSid),

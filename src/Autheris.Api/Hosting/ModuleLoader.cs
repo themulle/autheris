@@ -83,7 +83,7 @@ public sealed class ModuleLoadResult
 public sealed class ModuleLoader
 {
     public const string DefaultModulesPath = "/app/modules";
-    public const string DefaultAbstractionsVersion = "1.0.0";
+    public const string DefaultAbstractionsVersion = "2.0.0";
     public const string EmbeddedPublicKeyResourceName = "Autheris.Api.Hosting.Keys.module-release-pub.pem";
     public const string EmbeddedKeyResourcePrefix = "Autheris.Api.Hosting.Keys.module-release-";
 

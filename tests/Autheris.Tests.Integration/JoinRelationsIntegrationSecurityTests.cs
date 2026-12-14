@@ -21,13 +21,11 @@ using Xunit;
 
 /// <summary>
 /// The <c>join_relations</c> of <c>search_catalog</c> (<c>includeJoins: true</c>) come from the stored table relations and are filtered by the caller's own view:
-/// a table of another tenant and a column the caller is denied never show up, over the real pipeline.
+/// a table the caller holds no grant on and a column the caller is denied never show up, over the real pipeline.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRelationsIntegrationSecurityTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private const string SharedSource = "shared_src";
     private static readonly TableIdentifier OrdersA = new("dom_a", "main", "orders_a");
     private static readonly TableIdentifier CustomersA = new("dom_a", "main", "customers_a");
@@ -55,7 +53,6 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
                 b.UseSetting("Gateway:DataSources:Allowlist:1", "dom_b");
                 b.UseSetting("Gateway:Mcp:Enabled", "true");
                 b.UseSetting("Gateway:Mcp:EndpointPath", "/mcp");
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 
@@ -99,12 +96,11 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
             Columns = columns.Select(c => new TableColumn { ColumnName = c, DataType = "integer" }).ToList()
         });
 
-    private static Task ConsentAsync(IGovernanceRepository repo, TableMetadata table, string sid, string tenant, params ConsentColumnRule[] rules) =>
+    private static Task ConsentAsync(IGovernanceRepository repo, TableMetadata table, string sid, params ConsentColumnRule[] rules) =>
         repo.CreateConsentAsync(new Consent
         {
             TableId = table.Table.Id,
             TableIdentifier = table.Identifier,
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
@@ -119,21 +115,20 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
     {
         using var scope = factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-        var orders = await RegisterAsync(repo, OrdersA, "Orders of tenant A", "id", "customer_id", "invoice_ref");
-        var customers = await RegisterAsync(repo, CustomersA, "Customers of tenant A", "id", "segment");
-        var invoices = await RegisterAsync(repo, InvoicesB, "Invoices of tenant B", "id", "order_ref");
+        var orders = await RegisterAsync(repo, OrdersA, "Orders", "id", "customer_id", "invoice_ref");
+        var customers = await RegisterAsync(repo, CustomersA, "Customers", "id", "segment");
+        var invoices = await RegisterAsync(repo, InvoicesB, "Invoices", "id", "order_ref");
 
-        await ConsentAsync(repo, orders, "S-A-USER", TenantA, Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
-        await ConsentAsync(repo, customers, "S-A-USER", TenantA, Clear("id"), Clear("segment"));
-        await ConsentAsync(repo, invoices, "S-B-USER", TenantB, Clear("id"), Clear("order_ref"));
+        await ConsentAsync(repo, orders, "S-A-USER", Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
+        await ConsentAsync(repo, customers, "S-A-USER", Clear("id"), Clear("segment"));
+        await ConsentAsync(repo, invoices, "S-B-USER", Clear("id"), Clear("order_ref"));
 
-        // A second tenant-A caller for whom the join column of the customers table is denied under the Agent.Read scope.
-        await ConsentAsync(repo, orders, "S-A-SCOPED", TenantA, Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
+        // A second caller for whom the join column of the customers table is denied under the Agent.Read scope.
+        await ConsentAsync(repo, orders, "S-A-SCOPED", Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
         await ConsentAsync(
             repo,
             customers,
             "S-A-SCOPED",
-            TenantA,
             Clear("id"),
             Clear("segment"),
             new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Deny, ApplicableScopes = ["Agent.Read"] });
@@ -163,13 +158,12 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
         });
     }
 
-    private async Task<HttpClient> ClientAsync(string sid, string tenant, string? scope = null)
+    private async Task<HttpClient> ClientAsync(string sid, string? scope = null)
     {
         await _fixture.EnsureSeededAsync();
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         if (scope != null)
         {
@@ -192,9 +186,9 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
         hit.GetProperty("join_relations").EnumerateArray().Select(static r => r.GetProperty("target_table").GetString()!);
 
     [Fact]
-    public async Task SearchCatalog_StoredRelation_ListedWithDirection_ForTheOwningTenant()
+    public async Task SearchCatalog_StoredRelation_ListedWithDirection_ForAGrantedCaller()
     {
-        var (_, hits) = await SearchAsync(await ClientAsync("S-A-USER", TenantA), "orders_a");
+        var (_, hits) = await SearchAsync(await ClientAsync("S-A-USER"), "orders_a");
 
         var relation = hits.Single(h => h.GetProperty("table").GetString() == "dom_a.main.orders_a").GetProperty("join_relations").EnumerateArray()
             .Single(r => r.GetProperty("target_table").GetString() == "dom_a.main.customers_a");
@@ -203,16 +197,16 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
     }
 
     [Fact]
-    public async Task SearchCatalog_TenantB_CannotSeeTenantAStoredRelationTarget()
+    public async Task SearchCatalog_UngrantedStoredRelationTarget_NeverShowsUp()
     {
-        var (rawA, hitsA) = await SearchAsync(await ClientAsync("S-A-USER", TenantA), "orders_a");
-        var (rawB, hitsB) = await SearchAsync(await ClientAsync("S-B-USER", TenantB), "invoices");
+        var (rawA, hitsA) = await SearchAsync(await ClientAsync("S-A-USER"), "orders_a");
+        var (rawB, hitsB) = await SearchAsync(await ClientAsync("S-B-USER"), "invoices");
 
-        // Tenant A never learns of the tenant-B table that a stored relation points to.
+        // The caller never learns of the ungranted table that a stored relation points to.
         rawA.ShouldNotContain("invoices_b");
         hitsA.SelectMany(Targets).ShouldNotContain("dom_b.main.invoices_b");
 
-        // Tenant B sees its own table, but nothing of the tenant-A table on the other end of the stored relation.
+        // The other caller sees its own granted table, but nothing of the ungranted table on the other end of the stored relation.
         hitsB.Select(static h => h.GetProperty("table").GetString()).ShouldContain("dom_b.main.invoices_b");
         rawB.ShouldNotContain("orders_a");
         rawB.ShouldNotContain("invoice_ref");
@@ -222,10 +216,10 @@ public sealed class JoinRelationsIntegrationSecurityTests : IClassFixture<JoinRe
     public async Task SearchCatalog_ColumnDenyConsent_JoinColumnAbsent()
     {
         // Reference: without the scope the join column is visible, so its absence below is caused by the Deny rule.
-        var (_, plain) = await SearchAsync(await ClientAsync("S-A-SCOPED", TenantA), "orders_a");
+        var (_, plain) = await SearchAsync(await ClientAsync("S-A-SCOPED"), "orders_a");
         plain.SelectMany(Targets).ShouldContain("dom_a.main.customers_a");
 
-        var (raw, scoped) = await SearchAsync(await ClientAsync("S-A-SCOPED", TenantA, "Agent.Read"), "orders_a");
+        var (raw, scoped) = await SearchAsync(await ClientAsync("S-A-SCOPED", "Agent.Read"), "orders_a");
 
         scoped.SelectMany(Targets).ShouldNotContain("dom_a.main.customers_a");
         scoped.SelectMany(static h => h.GetProperty("join_relations").EnumerateArray())

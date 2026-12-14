@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
@@ -115,7 +114,6 @@ public sealed class AccessAuditMiddlewareTests
         recorded.ShouldNotBeNull();
         recorded.Decision.ShouldBe("ALLOW");
         recorded.ActorSid.Value.ShouldBe("S-1-5-21-USER1");
-        recorded.TenantId.Value.ShouldBe("tenant-alpha");
         recorded.TraceId.ShouldNotBeNullOrEmpty();
         recorded.DetailsJson.ShouldContain("10.0.0.42");
     }
@@ -381,7 +379,7 @@ public sealed class AccessAuditMiddlewareTests
         var middleware = CreateMiddleware(c => { c.Response.StatusCode = 401; return Task.CompletedTask; }, aggregator);
         await middleware.InvokeAsync(context, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_auditRepo), auditContext);
 
-        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
@@ -430,8 +428,6 @@ public sealed class AccessAuditMiddlewareTests
         await _auditRepo.DidNotReceive().RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
     }
 
-    private const string MalformedTenant = "evil<script>tenant";
-
     private async Task<AuditLogEntry> RunWithClaimsAsync(int status, Action<DefaultHttpContext>? configure, params Claim[] claims)
     {
         AuditLogEntry? recorded = null;
@@ -451,51 +447,18 @@ public sealed class AccessAuditMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeAsync_ValidTenantIdWithConflictingMalformedTid_IsFlaggedInvalid_NeverAttributedToEither()
-    {
-        var entry = await RunWithClaimsAsync(200, null,
-            new Claim("sid", "S-1-5-21-USER1"),
-            new Claim("tenant_id", "tenant-a"),
-            new Claim("tid", MalformedTenant));
-
-        // DT-SC-02: distinct tenant values on one principal are invalid (never first-wins); the entry is flagged and attributed to neither.
-        entry.TenantId.Value.ShouldNotBe("tenant-a");
-        entry.DetailsJson.ShouldContain("INVALID");
-        entry.DetailsJson.ShouldNotContain("evil");
-    }
-
-    [Fact]
     public async Task InvokeAsync_UsesTenantFromResolvedSecurityPrincipalContext()
     {
         var entry = await RunWithClaimsAsync(200,
             c => c.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
             {
                 UserSid = new Sid("S-1-5-21-USER1"),
-                TenantId = new TenantId("tenant-ctx"),
                 GroupSids = new HashSet<Sid>(),
-                TenantRoles = new HashSet<string>(),
-                ClusterRoles = new HashSet<string>(),
+                Roles = new HashSet<string>(),
                 AuthenticationScheme = "TestAuth"
             },
             new Claim("sid", "S-1-5-21-USER1"),
             new Claim("tid", "tenant-claim"));
-
-        entry.TenantId.Value.ShouldBe("tenant-ctx");
-    }
-
-    [Fact]
-    public async Task InvokeAsync_MalformedTenantClaim_And403_RecordsDenyWithoutRawValue()
-    {
-        var entry = await RunWithClaimsAsync(403, null,
-            new Claim("sid", "S-1-5-21-USER1"),
-            new Claim("tid", MalformedTenant));
-
-        entry.Decision.ShouldBe("DENY");
-        entry.EventType.ShouldBe(AuditEventTypes.AuthzEndpointDenied);
-        entry.DetailsJson.ShouldContain("\"tenantClaim\":\"INVALID\"");
-        entry.DetailsJson.ShouldNotContain("evil");
-        entry.DetailsJson.ShouldNotContain("script");
-        entry.TenantId.Value.ShouldNotContain("evil");
     }
 
     [Theory]
@@ -561,7 +524,7 @@ public sealed class AccessAuditMiddlewareTests
         var middleware = CreateMiddleware(c => { c.Response.StatusCode = 401; return Task.CompletedTask; }, aggregator);
         await middleware.InvokeAsync(context, global::Autheris.Tests.Unit.TestDoubles.AuditWriterTestServices.Over(_auditRepo), auditContext);
 
-        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+        await aggregator.Received(1).RecordFailureAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
         await _auditRepo.DidNotReceive().RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
     }
 
@@ -593,29 +556,11 @@ public sealed class AccessAuditMiddlewareTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ROOT"),
-            ResolvedTenant = new TenantId(overridden ? "tenant-b" : "tenant-a"),
-            HomeTenant = new TenantId("tenant-a"),
-            TenantSelectedByHeader = overridden,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string> { "ClusterAdmin" },
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         return (context, auditContext);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public void TenantOverride_AddsOverrideDetailsWithoutSecrets()
-    {
-        // SEC-1625-09
-        var (context, auditContext) = ContextWithPrincipal(overridden: true);
-        AccessAuditMiddleware.ResolveSecurityContext(context, auditContext);
-
-        auditContext.TenantId.Value.ShouldBe("tenant-b");
-        auditContext.AdditionalDetails["tenantOverride"].ShouldBe(true);
-        auditContext.AdditionalDetails["homeTenant"].ShouldBe("tenant-a");
-        auditContext.AdditionalDetails.Keys.Where(k => k.Contains("header", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
     }
 
     [Fact]

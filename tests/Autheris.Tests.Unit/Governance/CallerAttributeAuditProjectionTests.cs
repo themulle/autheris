@@ -27,15 +27,14 @@ public sealed class CallerAttributeAuditProjectionTests
     {
         var entry = new AuditLogEntry
         {
-            ChainSequence = 5, TenantId = new TenantId("t1"), EventType = "TABLE_QUERY", ActorSid = new Sid("S-1-5-21-X"), TargetTable = "default.sales.orders",
+            ChainSequence = 5, EventType = "TABLE_QUERY", ActorSid = new Sid("S-1-5-21-X"), TargetTable = "default.sales.orders",
             Decision = "ALLOW", TraceId = "t",
             DetailsJson = "{\"caller_attributes\":{\"orders\":[{\"id\":\"a\",\"outcome\":\"Resolved\"}]},\"caller_attribute_binds\":3}"
         };
         var repo = Substitute.For<IAuditLogRepository>();
         repo.QueryAuditLogPageAsync(Arg.Any<AuditLogPageQuery>(), Arg.Any<CancellationToken>()).Returns(new AuditLogPage([entry], null));
         var ctx = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME"), new Claim("tenant_id", "t1")], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("t1");
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
 
         var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, repo, null, null, null, null);
         var render = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };

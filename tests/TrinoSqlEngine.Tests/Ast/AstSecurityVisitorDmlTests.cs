@@ -11,7 +11,7 @@ using Xunit;
 /// <summary>
 /// DML guardrails of the governed compile path (typed policy), ported from the string-path visitor tests. Covered elsewhere and
 /// therefore not repeated here: consent-filtered INSERT (<c>AstSecurityRegressionTests.SQ07_*</c>), the WITH CHECK OPTION for INSERT
-/// and UPDATE (<c>DmlCompileTests.InsertValues_*</c>, <c>Update_TenantColumnAssignment_IsRejected</c>), subqueries in UPDATE/DELETE
+/// and UPDATE (<c>DmlCompileTests.Insert_IntoATableWithARowPolicy_*</c>, <c>Update_PolicyReferencedColumnAssignment_IsRejected_SecAdg06</c>), subqueries in UPDATE/DELETE
 /// (<c>Update_SubqueriesInWhereAndSet_AreSecuredOnEverySource</c>, <c>Delete_SubqueryInWhere_IsSecured</c>).
 /// </summary>
 [Trait("Category", "SqlGate")]
@@ -71,17 +71,18 @@ public sealed class AstSecurityVisitorDmlTests
 
     [Theory]
     [MemberData(nameof(Dialects))]
-    public void Dml_LegitimateColumnFilter_Compiles_AndCarriesTheTenant(TargetSqlDialect dialect)
+    public void Dml_LegitimateColumnFilter_Compiles_AndCarriesThePolicy(TargetSqlDialect dialect)
     {
         var env = Env(dialect);
+        env.RegionPolicy();
 
         var delete = env.Compile("DELETE FROM orders WHERE id = 1");
         Assert.Equal(SqlStatementClass.Delete, delete.StatementClass);
-        Assert.Single(delete.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(delete.Parameters, p => p.Origin == ParameterOrigin.Policy);
 
         var update = env.Compile("UPDATE orders SET status = 'x' WHERE amount > 100");
         Assert.Equal(SqlStatementClass.Update, update.StatementClass);
-        Assert.Single(update.Parameters, p => p.Origin == ParameterOrigin.Tenant);
+        Assert.Single(update.Parameters, p => p.Origin == ParameterOrigin.Policy);
     }
 
     [Theory]
@@ -140,9 +141,8 @@ public sealed class AstSecurityVisitorDmlTests
 
         foreach (var compiled in new[] { delete, update })
         {
-            // the user OR can never absorb the injected tenant and policy predicates
+            // the user OR can never absorb the injected policy predicate
             Assert.Contains(") AND (", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-            Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Tenant);
             Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
         }
     }

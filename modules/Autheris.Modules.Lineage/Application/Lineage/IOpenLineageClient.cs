@@ -24,6 +24,6 @@ public sealed record OpenLineageRunEvent(
 
 public interface IOpenLineageClient
 {
-    Task<bool> PushLineageGraphAsync(TenantId tenant, CancellationToken ct = default);
+    Task<bool> PushLineageGraphAsync(CancellationToken ct = default);
     Task<bool> PushLineageEventAsync(OpenLineageRunEvent runEvent, CancellationToken ct = default);
 }

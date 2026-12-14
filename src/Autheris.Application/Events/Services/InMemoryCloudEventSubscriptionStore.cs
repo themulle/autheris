@@ -11,12 +11,11 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// F-EVT-01: In-memory thread-safe store for tenant-scoped outbound webhook subscriptions.
+/// F-EVT-01: In-memory thread-safe store for outbound webhook subscriptions.
 /// </summary>
 public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptionStore
 {
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, CloudEventWebhookSubscription>> _subscriptions =
-        new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CloudEventWebhookSubscription> _subscriptions = new(StringComparer.Ordinal);
 
     public ValueTask RegisterSubscriptionAsync(CloudEventWebhookSubscription subscription, CancellationToken ct = default) =>
         RegisterSubscriptionAsync(subscription, ICloudEventSubscriptionStore.DefaultMaxSubscriptionsPerTenant, ct);
@@ -24,101 +23,109 @@ public sealed class InMemoryCloudEventSubscriptionStore : ICloudEventSubscriptio
     public ValueTask RegisterSubscriptionAsync(CloudEventWebhookSubscription subscription, int maxSubscriptionsPerTenant, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subscription);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscription.TenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscription.Id);
 
-        var tenantStore = _subscriptions.GetOrAdd(subscription.TenantId, _ => new ConcurrentDictionary<string, CloudEventWebhookSubscription>(StringComparer.Ordinal));
-
-        lock (tenantStore)
+        lock (_subscriptions)
         {
             // SEC M-5: Unbounded in-memory subscription store DoS defense
-            if (tenantStore.Count >= maxSubscriptionsPerTenant && !tenantStore.ContainsKey(subscription.Id))
+            if (_subscriptions.Count >= maxSubscriptionsPerTenant && !_subscriptions.ContainsKey(subscription.Id))
             {
-                throw new InvalidOperationException($"Maximum webhook subscriptions ({maxSubscriptionsPerTenant}) reached for tenant '{subscription.TenantId}'.");
+                throw new InvalidOperationException($"Maximum webhook subscriptions ({maxSubscriptionsPerTenant}) reached.");
             }
 
-            tenantStore[subscription.Id] = subscription;
+            _subscriptions[subscription.Id] = subscription;
         }
 
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask<bool> RemoveSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public ValueTask<bool> RemoveSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
-
-        if (_subscriptions.TryGetValue(tenantId, out var tenantStore))
-        {
-            var removed = tenantStore.TryRemove(subscriptionId, out _);
-            return ValueTask.FromResult(removed);
-        }
-
-        return ValueTask.FromResult(false);
+        return ValueTask.FromResult(_subscriptions.TryRemove(subscriptionId, out _));
     }
 
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(
-        string tenantId,
         string tableName,
         CdcOperation operation,
         CancellationToken ct = default)
     {
         if (TableIdentifier.TryParse(tableName, out var tid))
         {
-            return GetSubscriptionsAsync(tenantId, tid, operation, ct);
+            return GetSubscriptionsAsync(tid, operation, ct);
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
-        {
-            return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
-        }
-
-        var matched = tenantStore.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, tableName, operation)).ToList();
-
+        var matched = _subscriptions.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, tableName, operation)).ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(matched);
     }
 
     public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> GetSubscriptionsAsync(
-        string tenantId,
         TableIdentifier table,
         CdcOperation operation,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
-        {
-            return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
-        }
-
-        var matched = tenantStore.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, table, operation)).ToList();
-
+        var matched = _subscriptions.Values.Where(s => CloudEventSubscriptionMatcher.Matches(s, table, operation)).ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(matched);
     }
 
-    public ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string tenantId, string subscriptionId, CancellationToken ct = default)
+    public ValueTask<CloudEventWebhookSubscription?> GetSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
-        // Tenant isolation: the lookup is always scoped to the owning tenant's dictionary.
-        return _subscriptions.TryGetValue(tenantId, out var tenantStore) && tenantStore.TryGetValue(subscriptionId, out var subscription)
+        return _subscriptions.TryGetValue(subscriptionId, out var subscription)
             ? ValueTask.FromResult<CloudEventWebhookSubscription?>(subscription)
             : ValueTask.FromResult<CloudEventWebhookSubscription?>(null);
     }
 
-    public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(string tenantId, CancellationToken ct = default)
+    public ValueTask<IReadOnlyList<CloudEventWebhookSubscription>> ListSubscriptionsAsync(CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-
-        if (!_subscriptions.TryGetValue(tenantId, out var tenantStore))
-        {
-            return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(Array.Empty<CloudEventWebhookSubscription>());
-        }
-
-        var list = tenantStore.Values.ToList();
+        var list = _subscriptions.Values.ToList();
         return ValueTask.FromResult<IReadOnlyList<CloudEventWebhookSubscription>>(list);
+    }
+
+    public ValueTask<bool> ReplaceProtectedSecretAsync(string subscriptionId, string expected, string replacement, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        return ValueTask.FromResult(Replace(
+            subscriptionId,
+            current => string.Equals(current.HmacSecret, expected, StringComparison.Ordinal),
+            current => current with { HmacSecret = replacement }));
+    }
+
+    public ValueTask<bool> ReplaceProtectedHeadersAsync(
+        string subscriptionId,
+        IReadOnlyDictionary<string, string> expected,
+        IReadOnlyDictionary<string, string> replacement,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        return ValueTask.FromResult(Replace(
+            subscriptionId,
+            current => current.CustomHeaders is { } headers
+                       && headers.Count == expected.Count
+                       && expected.All(e => headers.TryGetValue(e.Key, out var value) && string.Equals(value, e.Value, StringComparison.Ordinal)),
+            current => current with { CustomHeaders = new Dictionary<string, string>(replacement, StringComparer.Ordinal) }));
+    }
+
+    private bool Replace(
+        string subscriptionId,
+        Func<CloudEventWebhookSubscription, bool> isExpected,
+        Func<CloudEventWebhookSubscription, CloudEventWebhookSubscription> update)
+    {
+        lock (_subscriptions)
+        {
+            if (!_subscriptions.TryGetValue(subscriptionId, out var current) || !isExpected(current))
+            {
+                return false;
+            }
+
+            _subscriptions[subscriptionId] = update(current);
+            return true;
+        }
     }
 }

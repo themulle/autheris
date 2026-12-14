@@ -13,9 +13,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Api.Middleware;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Runtime.ResourceGroups;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
 using Autheris.Application.Sql.Services;
@@ -34,310 +32,10 @@ using StackExchange.Redis;
 using Xunit;
 
 /// <summary>
-/// Round 3 / GAP-C: per-tenant resource group fairness (H-07), Redis/Garnet TLS (H-01) and the
-/// per-tenant data source allowlist for WebSQL and SQL endpoints (C-03).
+/// Round 3 / GAP-C: Redis/Garnet TLS (H-01) and the runtime data source allowlist of the governed SQL pipeline (C-03).
 /// </summary>
 public sealed class IntegrationGapCTests
 {
-    // =========================================================================
-    // H-07: resource group fairness per tenant
-    // =========================================================================
-
-    private static ResourceGroupManager CreateManager(
-        int maxConcurrency,
-        int maxQueueDepth,
-        int timeoutSeconds,
-        int perTenantPercent = 50,
-        int perTenantAbsolute = 0)
-    {
-        var options = Options.Create(new GatewayOptions
-        {
-            ResourceGroups = new ResourceGroupsOptions
-            {
-                Interactive = new ResourceGroupTierConfigOptions(maxConcurrency, maxQueueDepth, timeoutSeconds),
-                MaxConcurrentPerTenantPercent = perTenantPercent,
-                MaxConcurrentPerTenant = perTenantAbsolute
-            }
-        });
-        return new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
-    }
-
-    private static ResourceGroupTierMetrics InteractiveMetrics(ResourceGroupManager manager) =>
-        manager.GetMetrics().Tiers.Single(t => t.Tier == ResourceGroupTier.Interactive);
-
-    [Fact]
-    public async Task H07_SingleTenantCannotOccupyWholeTier_OtherTenantStillGetsSlots()
-    {
-        using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 0, timeoutSeconds: 1);
-        manager.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(2);
-
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        a1.Success.ShouldBeTrue();
-        a2.Success.ShouldBeTrue();
-
-        // Tier still has 2 free slots, but tenant A has used up its share
-        var a3 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        a3.Success.ShouldBeFalse();
-        a3.RejectionReason.ShouldBe("QueueFull");
-
-        var b1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-b");
-        var b2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-b");
-        b1.Success.ShouldBeTrue();
-        b2.Success.ShouldBeTrue();
-
-        InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(4);
-
-        await a1.Lease!.DisposeAsync();
-        await a2.Lease!.DisposeAsync();
-        await b1.Lease!.DisposeAsync();
-        await b2.Lease!.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task H07_TenantShareExhausted_TimesOutOnlyForThatTenant()
-    {
-        using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 10, timeoutSeconds: 1);
-
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-
-        var waitingA = manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a").AsTask();
-        await WaitHelper.WaitUntil(() => InteractiveMetrics(manager).QueuedRequests == 1, WaitHelper.HangGuard, "tenant A's request never queued");
-
-        // Tenant B is not blocked by tenant A's waiting request
-        var b1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-b");
-        b1.Success.ShouldBeTrue();
-
-        var a3 = await waitingA;
-        a3.Success.ShouldBeFalse();
-        a3.RejectionReason.ShouldBe("Timeout");
-        InteractiveMetrics(manager).TotalRejectedTimeout.ShouldBeGreaterThanOrEqualTo(1L);
-
-        await a1.Lease!.DisposeAsync();
-        await a2.Lease!.DisposeAsync();
-        await b1.Lease!.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task H07_QueuedTenantRequest_AcquiresAfterOwnLeaseIsReleased()
-    {
-        using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 10, timeoutSeconds: 5);
-
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-
-        var waitingA = manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a").AsTask();
-        await WaitHelper.WaitUntil(() => InteractiveMetrics(manager).QueuedRequests == 1, WaitHelper.HangGuard, "tenant A's request never queued");
-        waitingA.IsCompleted.ShouldBeFalse();
-        InteractiveMetrics(manager).QueuedRequests.ShouldBe(1);
-
-        await a1.Lease!.DisposeAsync();
-
-        var a3 = await waitingA;
-        a3.Success.ShouldBeTrue();
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(2);
-
-        await a2.Lease!.DisposeAsync();
-        await a3.Lease!.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task H07_LeaseRelease_FreesTenantAndGlobalSlot_AndRemovesEmptyTenantEntry()
-    {
-        using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 0, timeoutSeconds: 1);
-
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(2);
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(1);
-
-        await a1.Lease!.DisposeAsync();
-        await a1.Lease!.DisposeAsync(); // idempotent: must not release twice
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(1);
-        InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(1);
-
-        await a2.Lease!.DisposeAsync();
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(0);
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
-        InteractiveMetrics(manager).ActiveConcurrency.ShouldBe(0);
-
-        // Rejected requests must not leave tenant entries behind either
-        var x1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-x");
-        var x2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-x");
-        var x3 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-x");
-        x3.Success.ShouldBeFalse();
-        await x1.Lease!.DisposeAsync();
-        await x2.Lease!.DisposeAsync();
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
-
-        // Full share available again
-        var again1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var again2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        again1.Success.ShouldBeTrue();
-        again2.Success.ShouldBeTrue();
-        await again1.Lease!.DisposeAsync();
-        await again2.Lease!.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task H07_CancelledWhileWaitingForTenantShare_ReleasesEverything()
-    {
-        using var manager = CreateManager(maxConcurrency: 4, maxQueueDepth: 10, timeoutSeconds: 10);
-
-        var a1 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        var a2 = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        var cancelled = false;
-        try
-        {
-            await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a", cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            cancelled = true;
-        }
-
-        cancelled.ShouldBeTrue();
-        InteractiveMetrics(manager).QueuedRequests.ShouldBe(0);
-        manager.GetTenantActiveCount(ResourceGroupTier.Interactive, "tenant-a").ShouldBe(2);
-
-        await a1.Lease!.DisposeAsync();
-        await a2.Lease!.DisposeAsync();
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task H07_Concurrency_NeverExceedsTenantOrTierLimits()
-    {
-        using var manager = CreateManager(maxConcurrency: 6, maxQueueDepth: 100, timeoutSeconds: 30);
-        manager.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(3);
-
-        string[] tenants = ["tenant-a", "tenant-b", "tenant-c"];
-        var current = new int[tenants.Length];
-        var maxObserved = new int[tenants.Length];
-        int globalCurrent = 0;
-        int globalMax = 0;
-        int failures = 0;
-
-        static void UpdateMax(ref int target, int value)
-        {
-            int snapshot;
-            while (value > (snapshot = Volatile.Read(ref target)))
-            {
-                if (Interlocked.CompareExchange(ref target, value, snapshot) == snapshot)
-                {
-                    break;
-                }
-            }
-        }
-
-        var tasks = new List<Task>();
-        for (int t = 0; t < tenants.Length; t++)
-        {
-            int tenantIndex = t;
-            for (int i = 0; i < 20; i++)
-            {
-                tasks.Add(Task.Run(async () =>
-                {
-                    var lease = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, tenants[tenantIndex]);
-                    if (!lease.Success)
-                    {
-                        Interlocked.Increment(ref failures);
-                        return;
-                    }
-
-                    UpdateMax(ref maxObserved[tenantIndex], Interlocked.Increment(ref current[tenantIndex]));
-                    UpdateMax(ref globalMax, Interlocked.Increment(ref globalCurrent));
-                    await Task.Delay(5);
-                    Interlocked.Decrement(ref current[tenantIndex]);
-                    Interlocked.Decrement(ref globalCurrent);
-                    await lease.Lease!.DisposeAsync();
-                }));
-            }
-        }
-
-        await Task.WhenAll(tasks);
-
-        failures.ShouldBe(0);
-        globalMax.ShouldBeLessThanOrEqualTo(6);
-        foreach (var observed in maxObserved)
-        {
-            observed.ShouldBeLessThanOrEqualTo(3);
-        }
-
-        var metrics = InteractiveMetrics(manager);
-        metrics.ActiveConcurrency.ShouldBe(0);
-        metrics.QueuedRequests.ShouldBe(0);
-        metrics.TotalAcquired.ShouldBe(60L);
-        manager.GetTrackedTenantCount(ResourceGroupTier.Interactive).ShouldBe(0);
-    }
-
-    [Fact]
-    public void H07_PerTenantLimit_AbsoluteOverridesPercent_AndIsBounded()
-    {
-        using (var absolute = CreateManager(maxConcurrency: 5, maxQueueDepth: 0, timeoutSeconds: 1, perTenantAbsolute: 1))
-        {
-            absolute.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(1);
-        }
-
-        using (var capped = CreateManager(maxConcurrency: 5, maxQueueDepth: 0, timeoutSeconds: 1, perTenantAbsolute: 100))
-        {
-            capped.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(5);
-        }
-
-        using (var minimumOne = CreateManager(maxConcurrency: 1, maxQueueDepth: 0, timeoutSeconds: 1))
-        {
-            minimumOne.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(1);
-        }
-
-        using (var fullTier = CreateManager(maxConcurrency: 8, maxQueueDepth: 0, timeoutSeconds: 1, perTenantPercent: 100))
-        {
-            fullTier.GetMaxConcurrencyPerTenant(ResourceGroupTier.Interactive).ShouldBe(8);
-        }
-    }
-
-    [Fact]
-    public async Task H07_Middleware_TenantShareExhausted_Returns429_OtherTenantPasses()
-    {
-        var options = Options.Create(new GatewayOptions
-        {
-            ResourceGroups = new ResourceGroupsOptions
-            {
-                Interactive = new ResourceGroupTierConfigOptions(MaxConcurrency: 2, MaxQueueDepth: 0, TimeoutSeconds: 1)
-            }
-        });
-        using var manager = new ResourceGroupManager(options, NullLogger<ResourceGroupManager>.Instance);
-        var held = await manager.TryAcquireLeaseAsync(ResourceGroupTier.Interactive, "tenant-a");
-        held.Success.ShouldBeTrue();
-
-        var nextCalls = 0;
-        var middleware = new ResourceGroupMiddleware(
-            _ => { nextCalls++; return Task.CompletedTask; },
-            manager,
-            options,
-            NullLogger<ResourceGroupMiddleware>.Instance);
-
-        var contextA = new DefaultHttpContext();
-        contextA.Request.Path = "/graphql";
-        contextA.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-a");
-        contextA.Response.Body = new MemoryStream();
-        await middleware.InvokeAsync(contextA);
-        contextA.Response.StatusCode.ShouldBe(StatusCodes.Status429TooManyRequests);
-        nextCalls.ShouldBe(0);
-
-        var contextB = new DefaultHttpContext();
-        contextB.Request.Path = "/graphql";
-        contextB.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId("tenant-b");
-        contextB.Response.Body = new MemoryStream();
-        await middleware.InvokeAsync(contextB);
-        contextB.Response.StatusCode.ShouldNotBe(StatusCodes.Status429TooManyRequests);
-        nextCalls.ShouldBe(1);
-
-        await held.Lease!.DisposeAsync();
-    }
-
     // =========================================================================
     // H-01: Redis / Garnet TLS
     // =========================================================================
@@ -457,18 +155,11 @@ public sealed class IntegrationGapCTests
             RedisConnectionSecurity.NormalizeThumbprints([pinnedCert.GetCertHashString()], "test"));
     }
 
-    // =========================================================================
-    // C-03: per-tenant data source allowlist (WebSQL + SQL endpoints)
-    // =========================================================================
-
-    private const string Tenant = "tenant_a";
-
     private static ClaimsPrincipal CreateUser() =>
         global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new(new ClaimsIdentity(
                 [
-                    new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GAPC-USER"),
-                    new Claim("tenant_id", Tenant)
+                    new Claim(ClaimTypes.PrimarySid, "S-1-5-21-GAPC-USER")
                 ],
                 "Test")));
 
@@ -481,8 +172,7 @@ public sealed class IntegrationGapCTests
             Columns =
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
-                new TableColumn { ColumnName = "name", DataType = "varchar" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "name", DataType = "varchar" }
             ]
         };
 
@@ -494,7 +184,6 @@ public sealed class IntegrationGapCTests
 
     private static GovernedSqlExecutionService CreateSqlService(
         List<string> allowedDataSources,
-        Dictionary<string, List<string>> tenantAllowlist,
         Autheris.Application.DataSources.IDataSourceOptionsResolver? liveEnablement = null)
     {
         var options = new GatewayOptions
@@ -503,7 +192,6 @@ public sealed class IntegrationGapCTests
             WebSql = new WebSqlOptions
             {
                 Enabled = true,
-                TenantDataSourceAllowlist = tenantAllowlist,
                 DefaultMaxRows = 100,
                 MaxAllowedRows = 500
             }
@@ -514,7 +202,6 @@ public sealed class IntegrationGapCTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
@@ -553,21 +240,7 @@ public sealed class IntegrationGapCTests
         service.ExecuteGovernedQueryAsync(
             new GovernedSqlQueryRequest("SELECT id FROM employees", DataSourceName: dataSource),
             CreateUser(),
-            new TenantId(Tenant),
             (_, _) => Task.CompletedTask);
-
-    [Fact]
-    public async Task C03_TenantAllowlist_RestrictsTenantToListedDataSources()
-    {
-        var service = CreateSqlService(
-            ["analytics", "hr_prod"],
-            new Dictionary<string, List<string>> { [Tenant] = ["analytics"] });
-
-        var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
-        ex.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
-
-        await Should.NotThrowAsync(() => ExecuteAsync(service, "analytics"));
-    }
 
     [Fact]
     [Trait("Category", "Security")]
@@ -580,7 +253,6 @@ public sealed class IntegrationGapCTests
             new Autheris.Tests.Unit.DataSources.DataSourceTransportGateTests.FixedMonitor<GatewayOptions>(live));
         var service = CreateSqlService(
             ["analytics", "hr_prod"],
-            new Dictionary<string, List<string>> { [Tenant] = ["analytics", "hr_prod"] },
             enablement);
 
         var removed = await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
@@ -589,81 +261,5 @@ public sealed class IntegrationGapCTests
         removed.Message.ShouldBe(unknown.Message);
         removed.Message.ShouldBe(SqlDataSourceResolver.DataSourceNotEnabledMessage);
         await Should.NotThrowAsync(() => ExecuteAsync(service, "analytics"));
-    }
-
-    [Fact]
-    public async Task C03_TenantAllowlist_CannotExtendGlobalAllowlist()
-    {
-        var service = CreateSqlService(
-            [],
-            new Dictionary<string, List<string>> { [Tenant] = ["finance", "default"] });
-
-        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "finance"));
-        await Should.NotThrowAsync(() => ExecuteAsync(service, "default"));
-    }
-
-    [Fact]
-    public async Task C03_TenantAllowlist_WithoutDefault_RejectsDefaultDataSource()
-    {
-        var service = CreateSqlService(
-            ["analytics"],
-            new Dictionary<string, List<string>> { [Tenant] = ["analytics"] });
-
-        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, null));
-        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "default"));
-    }
-
-    [Fact]
-    public async Task C03_TenantWithoutEntry_DeniedByDefault()
-    {
-        var service = CreateSqlService(
-            ["analytics"],
-            new Dictionary<string, List<string>> { ["tenant_b"] = ["default"] });
-
-        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "analytics"));
-        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, null));
-        await Should.ThrowAsync<WebSqlPolicyException>(() => ExecuteAsync(service, "hr_prod"));
-    }
-
-    [Fact]
-    public async Task C03_TenantAllowlist_IsEnforcedForSqlEndpointBufferedPath()
-    {
-        var service = CreateSqlService(
-            ["analytics"],
-            new Dictionary<string, List<string>> { [Tenant] = ["default"] });
-
-        // SqlEndpointExecutionService runs endpoints via ExecuteQueryBufferedAsync
-        await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM employees", DataSourceName: "analytics"),
-            CreateUser(),
-            new TenantId(Tenant)));
-    }
-
-    [Fact]
-    public void C03_TenantAllowlist_KeyMatchingAndEmptyList()
-    {
-        var options = new WebSqlOptions
-        {
-            TenantDataSourceAllowlist = new Dictionary<string, List<string>>
-            {
-                ["TENANT_A"] = ["Analytics"],
-                ["tenant_empty"] = []
-            }
-        };
-
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_a"), "analytics").ShouldBeTrue();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_a"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_empty"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, new TenantId("tenant_other"), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(options, default(TenantId), "default").ShouldBeFalse();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(new WebSqlOptions(), new TenantId("tenant_a"), "default").ShouldBeTrue();
-
-        var optIn = new WebSqlOptions
-        {
-            TenantDataSourceAllowlistMode = TenantDataSourceAllowlistMode.AllowGlobalForUnlisted,
-            TenantDataSourceAllowlist = options.TenantDataSourceAllowlist
-        };
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, new TenantId("tenant_other"), "default").ShouldBeTrue();
-        GovernedSqlExecutionService.IsDataSourceAllowedForTenant(optIn, default(TenantId), "default").ShouldBeTrue();
     }
 }

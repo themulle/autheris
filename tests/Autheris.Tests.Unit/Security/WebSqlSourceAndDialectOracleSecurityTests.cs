@@ -31,14 +31,11 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlSourceAndDialectOracleSecurityTests
 {
-    private static readonly TenantId Tenant = new("tenant_test");
 
     private static ClaimsPrincipal Caller() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ORACLE"),
-            new Claim("tenant_id", Tenant.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ORACLE")        ], "TestAuth")));
 
     private static TableMetadata MakeTable(string domain, string table, DataSourceType dsType, string sourceType) => new()
     {
@@ -155,7 +152,7 @@ public sealed class WebSqlSourceAndDialectOracleSecurityTests
         foreach (var sql in queries)
         {
             var ex = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
-                service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), user, Tenant));
+                service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, Transport: SqlTransports.WebSql), user));
             SqlCompilerErrorMapper.TryMap(ex, out var mapped).ShouldBeTrue(sql);
             mappings.Add(mapped);
         }
@@ -177,13 +174,13 @@ public sealed class WebSqlSourceAndDialectOracleSecurityTests
 
         var exMissing = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             federated.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest("SELECT id FROM sales.public.does_not_exist", Transport: SqlTransports.WebSql), user, Tenant));
+                new GovernedSqlQueryRequest("SELECT id FROM sales.public.does_not_exist", Transport: SqlTransports.WebSql), user));
         var exPlugin = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             federated.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest("SELECT id FROM sales.public.http_plugin", Transport: SqlTransports.WebSql), user, Tenant));
+                new GovernedSqlQueryRequest("SELECT id FROM sales.public.http_plugin", Transport: SqlTransports.WebSql), user));
         var exLake = await Should.ThrowAsync<WebSqlTableDeniedException>(() =>
             federated.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest("SELECT id FROM sales.public.lake_iceberg", Transport: SqlTransports.WebSql), user, Tenant));
+                new GovernedSqlQueryRequest("SELECT id FROM sales.public.lake_iceberg", Transport: SqlTransports.WebSql), user));
 
         SqlCompilerErrorMapper.TryMap(exMissing, out var m0).ShouldBeTrue();
         SqlCompilerErrorMapper.TryMap(exPlugin, out var m1).ShouldBeTrue();
@@ -201,19 +198,19 @@ public sealed class WebSqlSourceAndDialectOracleSecurityTests
 
         var httpEx = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             pushdownOnly.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest("SELECT id FROM sales.public.http_declarative", Transport: SqlTransports.WebSql), user, Tenant));
+                new GovernedSqlQueryRequest("SELECT id FROM sales.public.http_declarative", Transport: SqlTransports.WebSql), user));
         httpEx.ShouldNotBeOfType<WebSqlTableDeniedException>();
         httpEx.Message.ShouldContain("HttpDeclarative");
 
         var dialectEx = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             pushdownOnly.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest("SELECT id FROM sales.public.duckdb_tbl", Transport: SqlTransports.WebSql), user, Tenant));
+                new GovernedSqlQueryRequest("SELECT id FROM sales.public.duckdb_tbl", Transport: SqlTransports.WebSql), user));
         dialectEx.ShouldNotBeOfType<WebSqlTableDeniedException>();
         dialectEx.Message.ShouldBe(SqlDialectMapper.UnsupportedDialectMessage);
 
         var fedPluginEx = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             federated.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest("SELECT id FROM sales.public.http_plugin", Transport: SqlTransports.WebSql), user, Tenant));
+                new GovernedSqlQueryRequest("SELECT id FROM sales.public.http_plugin", Transport: SqlTransports.WebSql), user));
         fedPluginEx.ShouldNotBeOfType<WebSqlTableDeniedException>();
         fedPluginEx.Message.ShouldContain("HttpPlugin");
     }

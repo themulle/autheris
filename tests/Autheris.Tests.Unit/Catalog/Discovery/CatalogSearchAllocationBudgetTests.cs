@@ -27,8 +27,6 @@ public sealed class CatalogSearchAllocationBudgetTests
     // before, mostly the per-hit work of the search engine for 4,000+ hits). Joining and tokenizing the candidates' text per request
     // allocated 750-1,300 MiB on the same shape (#1795).
     private const long MaxBytesPerSearch = 32L * 1024 * 1024;
-
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Lazy<Task<CatalogSearchScale4500Tests.ScaleHarness>> Harness = new(
         () => CatalogSearchScale4500Tests.ScaleHarness.CreateAsync(tableCount: 5000, sharedSourceCount: 4040, directMatchCount: 6, describedColumns: 38));
 
@@ -42,11 +40,11 @@ public sealed class CatalogSearchAllocationBudgetTests
     {
         var harness = await Harness.Value;
         var query = new ExternalCatalogListQuery(Q: q, PageSize: 50, Sort: sort);
-        var warmup = await harness.Reader.ListObjectsAsync(Caller(), Tenant, query);
+        var warmup = await harness.Reader.ListObjectsAsync(Caller(), query);
         warmup.IsSuccess.ShouldBeTrue();
 
         var before = GC.GetTotalAllocatedBytes(precise: true);
-        var result = await harness.Reader.ListObjectsAsync(Caller(), Tenant, query);
+        var result = await harness.Reader.ListObjectsAsync(Caller(), query);
         var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
         result.IsSuccess.ShouldBeTrue();

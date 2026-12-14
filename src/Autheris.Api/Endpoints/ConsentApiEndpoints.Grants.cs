@@ -3,7 +3,6 @@ namespace Autheris.Api.Endpoints;
 using Autheris.Application.Governance.Ownership;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints.Paging;
@@ -80,10 +79,10 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, userSid, _, isServicePrincipal, isClusterAdmin, isPrivReader) = ResolveCaller(context);
+        var (userSid, _, isServicePrincipal, isPrivReader) = ResolveCaller(context);
         var callerGroupSids = context.User.GetGroupSids();
         var consent = await consentRepo.GetConsentByIdAsync(id, ct).ConfigureAwait(false);
-        if (consent is null || !CanReadGrant(consent, tenantId, userSid, isServicePrincipal, isClusterAdmin, isPrivReader, callerGroupSids))
+        if (consent is null || !CanReadGrant(consent, userSid, isServicePrincipal, isPrivReader, callerGroupSids))
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
         }
@@ -115,11 +114,11 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, userSid, clientId, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, clientId, isServicePrincipal, _) = ResolveCaller(context);
         ExternalWorkflowSystem? callerSystem = null;
         if (isServicePrincipal)
         {
-            callerSystem = await ResolveAuthorizedExternalSystemAsync(tenantId, clientId, workflowConfigRepo, ct).ConfigureAwait(false);
+            callerSystem = await ResolveAuthorizedExternalSystemAsync(clientId, workflowConfigRepo, ct).ConfigureAwait(false);
             if (callerSystem is null)
             {
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
@@ -130,7 +129,7 @@ public static partial class ConsentApiEndpoints
             {
                 if (denialRecorder is not null)
                 {
-                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.Observer, tenantId, ct).ConfigureAwait(false);
+                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.Observer, ct).ConfigureAwait(false);
                 }
 
                 return ObserverNotPermitted(context);
@@ -150,7 +149,7 @@ public static partial class ConsentApiEndpoints
 
         var bodyHash = IdempotentResponses.ComputeBodyHash(new { reason });
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
-        var scopedKey = BuildScopedIdempotencyKey("revoke", tenantId, callerScope, id, idempotencyKey);
+        var scopedKey = BuildScopedIdempotencyKey("revoke", callerScope, id, idempotencyKey);
 
         var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
@@ -158,10 +157,8 @@ public static partial class ConsentApiEndpoints
             return replayResult!;
         }
 
-        // A grant is revoked within the caller's resolved tenant only (ClusterAdmin included): a grant of another tenant is
-        // indistinguishable from a missing one and is never loaded into the revoke authority check.
         var consent = await consentRepo.GetConsentByIdAsync(id, ct).ConfigureAwait(false);
-        if (consent is null || consent.TenantId != tenantId)
+        if (consent is null)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
         }
@@ -173,8 +170,8 @@ public static partial class ConsentApiEndpoints
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
             }
 
-            var originReq = await approvalRepo.GetConsentRequestAsync(tenantId, consent.ConsentRequestId.Value, ct).ConfigureAwait(false);
-            if (originReq is null || originReq.TenantId != consent.TenantId || originReq.ExternalSystemId != callerSystem!.Id)
+            var originReq = await approvalRepo.GetConsentRequestAsync(consent.ConsentRequestId.Value, ct).ConfigureAwait(false);
+            if (originReq is null || originReq.ExternalSystemId != callerSystem!.Id)
             {
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Consent grant '{id}' was not found.", context);
             }
@@ -255,11 +252,11 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, userSid, clientId, isServicePrincipal, _, _) = ResolveCaller(context);
+        var (userSid, clientId, isServicePrincipal, _) = ResolveCaller(context);
         ExternalWorkflowSystem? callerSystem = null;
         if (isServicePrincipal)
         {
-            callerSystem = await ResolveAuthorizedExternalSystemAsync(tenantId, clientId, workflowConfigRepo, ct).ConfigureAwait(false);
+            callerSystem = await ResolveAuthorizedExternalSystemAsync(clientId, workflowConfigRepo, ct).ConfigureAwait(false);
             if (callerSystem is null)
             {
                 return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Profile assignment '{id}' was not found.", context);
@@ -270,7 +267,7 @@ public static partial class ConsentApiEndpoints
             {
                 if (denialRecorder is not null)
                 {
-                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.Observer, tenantId, ct).ConfigureAwait(false);
+                    await denialRecorder.RecordAsync(context.User, ConsentDecisionDenialReasons.Observer, ct).ConfigureAwait(false);
                 }
 
                 return ObserverNotPermitted(context);
@@ -290,7 +287,7 @@ public static partial class ConsentApiEndpoints
 
         var bodyHash = IdempotentResponses.ComputeBodyHash(new { reason });
         var callerScope = isServicePrincipal ? (callerSystem?.Id.ToString("D") ?? clientId ?? "app") : (userSid?.Value ?? "user");
-        var scopedKey = BuildScopedIdempotencyKey("revoke-profile-assignment", tenantId, callerScope, id, idempotencyKey);
+        var scopedKey = BuildScopedIdempotencyKey("revoke-profile-assignment", callerScope, id, idempotencyKey);
 
         var (hit, replayResult) = await IdempotentResponses.TryReplayAsync(context, idempotencyStore, scopedKey, bodyHash, ct).ConfigureAwait(false);
         if (hit)
@@ -298,20 +295,14 @@ public static partial class ConsentApiEndpoints
             return replayResult!;
         }
 
-        var req = await approvalRepo.GetConsentRequestAsync(tenantId, id, ct).ConfigureAwait(false);
-        if (req is not null && req.TenantId != tenantId)
-        {
-            return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Profile assignment '{id}' was not found.", context);
-        }
-
-        var effectiveTenant = req?.TenantId ?? tenantId;
+        var req = await approvalRepo.GetConsentRequestAsync(id, ct).ConfigureAwait(false);
         if (isServicePrincipal && (req is null || req.ExternalSystemId != callerSystem!.Id))
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Profile assignment '{id}' was not found.", context);
         }
 
-        var grants = await assignmentStore.GetConsentsByProfileAssignmentAsync(null, effectiveTenant, id, ct).ConfigureAwait(false);
-        if ((req is null && grants.Count == 0) || grants.Any(g => g.TenantId != effectiveTenant))
+        var grants = await assignmentStore.GetConsentsByProfileAssignmentAsync(null, id, ct).ConfigureAwait(false);
+        if (req is null && grants.Count == 0)
         {
             return ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Profile assignment '{id}' was not found.", context);
         }
@@ -332,7 +323,7 @@ public static partial class ConsentApiEndpoints
             var callerContext = context.GetSecurityContext() ?? SecurityPrincipalContext.FromPrincipal(context.User);
             var capacity = revokeAuthority is null
                 ? null
-                : await revokeAuthority.EvaluateProfileAssignmentAsync(callerContext, effectiveTenant, req, grants, ct).ConfigureAwait(false);
+                : await revokeAuthority.EvaluateProfileAssignmentAsync(callerContext, req, grants, ct).ConfigureAwait(false);
             if (capacity is null)
             {
                 return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Caller is not authorized to revoke this profile assignment.", context);
@@ -340,7 +331,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        var revokedCount = await profileAssignmentService.RevokeAssignmentAsync(effectiveTenant, id, actorSid, reason, ct).ConfigureAwait(false);
+        var revokedCount = await profileAssignmentService.RevokeAssignmentAsync(id, actorSid, reason, ct).ConfigureAwait(false);
         if (revokedCount == 0)
         {
             return ApiProblems.Conflict(ApiErrorCodes.GrantAlreadyEnded, $"Profile assignment '{id}' has no active grants left to revoke.", context);
@@ -361,7 +352,6 @@ public static partial class ConsentApiEndpoints
         await auditWriter.RecordBestEffortAsync(
             new AuditLogEntry
             {
-                TenantId = consent.TenantId,
                 EventType = AuditEventTypes.ConsentDenied,
                 ActorSid = actor,
                 TargetTable = consent.TableIdentifier.ToString(),
@@ -399,8 +389,7 @@ public static partial class ConsentApiEndpoints
             }
         }
 
-        var (tenantId, _, _, _, _, _) = ResolveCaller(context);
-        var proof = await exportService.EvaluateProofAsync(tenantId, granteeRefId, objectId, scopeHash, at, ct).ConfigureAwait(false);
+        var proof = await exportService.EvaluateProofAsync(granteeRefId, objectId, scopeHash, at, ct).ConfigureAwait(false);
         return Results.Ok(proof);
     }
 
@@ -417,8 +406,7 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, _, _, _, _, _) = ResolveCaller(context);
-        var record = await exportService.GetRecordBySeqAsync(tenantId, seq, ct).ConfigureAwait(false);
+        var record = await exportService.GetRecordBySeqAsync(seq, ct).ConfigureAwait(false);
         return record is null
             ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, $"Grant record sequence {seq} was not found.", context)
             : Results.Ok(record);
@@ -437,9 +425,7 @@ public static partial class ConsentApiEndpoints
             return limited;
         }
 
-        var (tenantId, _, _, _, _, _) = ResolveCaller(context);
-
-        var result = await exportService.VerifyAsync(tenantId, body ?? new GrantRecordVerifyRequest(), ct).ConfigureAwait(false);
+        var result = await exportService.VerifyAsync(body ?? new GrantRecordVerifyRequest(), ct).ConfigureAwait(false);
         return result is null
             ? ApiProblems.NotFound(ConsentDecisionErrorCodes.GrantNotFound, "No matching grant records found to verify.", context)
             : Results.Ok(result);

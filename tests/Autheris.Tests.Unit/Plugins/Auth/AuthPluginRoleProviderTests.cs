@@ -65,13 +65,12 @@ public sealed class AuthPluginRoleProviderTests
         return (host, options, timeProvider);
     }
 
-    private static PluginSecurityContext CreateTestContext(string tenant = "tenant-alpha", string user = "user-1") =>
+    private static PluginSecurityContext CreateTestContext(string user = "user-1") =>
         new()
         {
-            TenantId = new TenantId(tenant),
             UserSid = new Sid(user),
             GroupSids = new HashSet<Sid> { new("group-base") },
-            ExistingTenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Analyst" },
+            ExistingRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Analyst" },
             Claims = [new Claim("sub", user)],
             AuthenticationScheme = "Bearer"
         };
@@ -246,8 +245,8 @@ public sealed class AuthPluginRoleProviderTests
         nextCalled.ShouldBeTrue();
         resolvedContext.ShouldNotBeNull();
         // Enrichment is control-plane input only: it never joins the data-plane roles or groups.
-        resolvedContext.TenantRoles.ShouldContain("BaseRole");
-        resolvedContext.TenantRoles.ShouldNotContain("CustomEnrichedRole");
+        resolvedContext.Roles.ShouldContain("BaseRole");
+        resolvedContext.Roles.ShouldNotContain("CustomEnrichedRole");
         resolvedContext.GroupSids.ShouldNotContain(new Sid("S-1-5-21-999-999-999-1"));
         resolvedContext.ControlPlaneEnrichment.ShouldNotBeNull();
         resolvedContext.ControlPlaneEnrichment.Roles.ShouldContain("CustomEnrichedRole");

@@ -12,7 +12,7 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>IProcedureDefinitionRepository</c> across PostgreSQL and SQL Server engines (issue #1364):
-/// tenant isolation, idempotent upsert, deactivation visibility, ordering, and schema step 0055 persistence round-trip.
+/// key isolation, idempotent upsert, deactivation visibility, ordering, and schema step 0055 persistence round-trip.
 /// </summary>
 public abstract class ProcedureDefinitionRepositoryContract : GovernanceContractBase
 {
@@ -21,12 +21,10 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
     private IProcedureDefinitionRepository Repo => Store.ProcedureDefinitions;
 
     private static SyncedProcedureDefinition NewDefinition(
-        TenantId tenant,
         string name,
         string yamlHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         string commitSha = "abcdef1",
         string state = SyncedProcedureStates.Active) => new(
-        TenantId: tenant,
         Name: name,
         YamlContent: $"name: {name}\nprocedure: api.usp_{name}\n",
         YamlHash: yamlHash,
@@ -42,42 +40,43 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         UpdatedAt: Now);
 
     [RequiresContainerRuntimeFact]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: a read returns only the declaration of its name.
         if (!Store.IsAvailable) return;
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
-        await Repo.UpsertAsync(NewDefinition(Store.TenantA, name));
+        await Repo.UpsertAsync(NewDefinition(name));
 
-        (await Repo.GetAsync(Store.TenantA, name)).ShouldNotBeNull();
-        (await Repo.GetAsync(Store.TenantB, name)).ShouldBeNull();
+        (await Repo.GetAsync(name)).ShouldNotBeNull();
+        (await Repo.GetAsync(name + "_other")).ShouldBeNull();
     }
 
     [RequiresContainerRuntimeFact]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: deactivating another product leaves the stored declaration untouched.
         if (!Store.IsAvailable) return;
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
-        await Repo.UpsertAsync(NewDefinition(Store.TenantA, name, commitSha: "aaaa111"));
+        await Repo.UpsertAsync(NewDefinition(name, commitSha: "aaaa111"));
 
-        await Repo.DeactivateByProductAsync(Store.TenantB, "sales", name, "bbbb222", Now.AddMinutes(1));
+        await Repo.DeactivateByProductAsync("sales", name + "_other", "bbbb222", Now.AddMinutes(1));
 
-        var intact = await Repo.GetAsync(Store.TenantA, name);
+        var intact = await Repo.GetAsync(name);
         intact.ShouldNotBeNull();
         intact!.State.ShouldBe(SyncedProcedureStates.Active);
         intact.CommitSha.ShouldBe("aaaa111");
     }
 
     [RequiresContainerRuntimeFact]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; a missing declaration or a blank name is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(default, "orders_proc"));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(NewDefinition(default, "orders_proc")));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.DeactivateByProductAsync(default, "sales", "orders_proc", "abcdef1", Now));
-        Should.Throw<ArgumentException>(() => new TenantId("invalid tenant!"));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.UpsertAsync(null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync("   "));
     }
 
     [RequiresContainerRuntimeFact]
@@ -86,7 +85,7 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
-        var initial = NewDefinition(Store.TenantA, name, yamlHash: "1111111111111111111111111111111111111111111111111111111111111111", commitSha: "1111111");
+        var initial = NewDefinition(name, yamlHash: "1111111111111111111111111111111111111111111111111111111111111111", commitSha: "1111111");
         await Repo.UpsertAsync(initial);
         await Repo.UpsertAsync(initial with
         {
@@ -95,7 +94,7 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
             UpdatedAt = Now.AddMinutes(5)
         });
 
-        var stored = await Repo.GetAsync(Store.TenantA, name);
+        var stored = await Repo.GetAsync(name);
         stored.ShouldNotBeNull();
         stored!.YamlHash.ShouldBe("2222222222222222222222222222222222222222222222222222222222222222");
         stored.CommitSha.ShouldBe("2222222");
@@ -107,13 +106,12 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
     {
         if (!Store.IsAvailable) return;
 
-        // Primary key (tenant_id, name) is per tenant: two tenants may store independent declarations for the same endpoint name.
+        // The primary key is the name: a second upsert of the same name updates the stored declaration instead of raising a key violation.
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
-        await Repo.UpsertAsync(NewDefinition(Store.TenantA, name, commitSha: "aaaa111"));
-        await Repo.UpsertAsync(NewDefinition(Store.TenantB, name, commitSha: "bbbb222"));
+        await Repo.UpsertAsync(NewDefinition(name, commitSha: "aaaa111"));
+        await Repo.UpsertAsync(NewDefinition(name, commitSha: "bbbb222"));
 
-        (await Repo.GetAsync(Store.TenantA, name))!.CommitSha.ShouldBe("aaaa111");
-        (await Repo.GetAsync(Store.TenantB, name))!.CommitSha.ShouldBe("bbbb222");
+        (await Repo.GetAsync(name))!.CommitSha.ShouldBe("bbbb222");
     }
 
     [RequiresContainerRuntimeFact]
@@ -124,11 +122,11 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         var prefix = "ord_" + Guid.NewGuid().ToString("N")[..6];
         var a = prefix + "_a";
         var b = prefix + "_b";
-        await Repo.UpsertAsync(NewDefinition(Store.TenantA, b));
-        await Repo.UpsertAsync(NewDefinition(Store.TenantA, a));
+        await Repo.UpsertAsync(NewDefinition(b));
+        await Repo.UpsertAsync(NewDefinition(a));
 
         var listed = (await Repo.ListActiveAsync())
-            .Where(d => d.TenantId == Store.TenantA && (d.Name == a || d.Name == b))
+            .Where(d => d.Name == a || d.Name == b)
             .Select(d => d.Name)
             .ToArray();
         listed.ShouldBe([a, b]);
@@ -140,7 +138,7 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         // Blank identifiers are rejected fail-closed.
-        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync(Store.TenantA, "   "));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.GetAsync("   "));
     }
 
     [RequiresContainerRuntimeFact]
@@ -149,13 +147,13 @@ public abstract class ProcedureDefinitionRepositoryContract : GovernanceContract
         if (!Store.IsAvailable) return;
 
         var name = "proc_" + Guid.NewGuid().ToString("N")[..8];
-        await Repo.UpsertAsync(NewDefinition(Store.TenantA, name));
-        (await Repo.ListActiveAsync()).ShouldContain(d => d.TenantId == Store.TenantA && d.Name == name);
+        await Repo.UpsertAsync(NewDefinition(name));
+        (await Repo.ListActiveAsync()).ShouldContain(d => d.Name == name);
 
-        await Repo.DeactivateByProductAsync(Store.TenantA, "sales", name, "deadbee", Now.AddMinutes(2));
+        await Repo.DeactivateByProductAsync("sales", name, "deadbee", Now.AddMinutes(2));
 
-        (await Repo.ListActiveAsync()).ShouldNotContain(d => d.TenantId == Store.TenantA && d.Name == name);
-        var retired = await Repo.GetAsync(Store.TenantA, name);
+        (await Repo.ListActiveAsync()).ShouldNotContain(d => d.Name == name);
+        var retired = await Repo.GetAsync(name);
         retired.ShouldNotBeNull();
         retired!.State.ShouldBe(SyncedProcedureStates.Retired);
         retired.CommitSha.ShouldBe("deadbee");

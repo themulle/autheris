@@ -44,7 +44,7 @@ public readonly record struct AdaptedBind(SqlParameterType Type, object? Value, 
 
 /// <summary>
 /// Maps the catalog data type of the column a gateway-bound value is compared with to a provider bind type (CR-ADG-09). Applies to
-/// tenant and policy binds and, since WP-X0q, to user literals compared with a catalog column (annotated by
+/// policy binds and, since WP-X0q, to user literals compared with a catalog column (annotated by
 /// <c>LiteralColumnTypeAnnotator</c>; a numeric literal against a text column is rejected by the generator before it gets here).
 /// </summary>
 public static class ColumnBindAdapter
@@ -115,7 +115,7 @@ public static class ColumnBindAdapter
                 return unchanged;
 
             case ColumnBindStyle.PostgreSql:
-                // The caller applies this style to user literals only: a tenant or policy value keeps its text bind (a citext column must
+                // The caller applies this style to user literals only: a policy value keeps its text bind (a citext column must
                 // be compared as text, an inferred citext bind would be case-insensitive).
                 return type == SqlParameterType.String && cls is ColumnTypeClass.Numeric or ColumnTypeClass.Other
                     ? unchanged with { ServerInferredType = true }

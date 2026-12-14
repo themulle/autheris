@@ -271,17 +271,16 @@ public sealed class WebSqlResultJsonTests
     private sealed class TableService(DataTable table, ImmutableArray<bool> masks) : IGovernedSqlExecutionService
     {
         public async Task ExecuteGovernedQueryAsync(
-            GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId,
-            Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
+            GovernedSqlQueryRequest request, ClaimsPrincipal user,             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter, CancellationToken ct = default)
         {
             using var reader = table.CreateDataReader();
             await rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), masks), ct);
         }
 
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 }

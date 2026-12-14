@@ -19,11 +19,10 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
 
     private ICatalogVisibilityGrantRepository Repo => Store.CatalogVisibilityGrants;
 
-    private static CatalogVisibilityGrant NewGrant(TenantId tenant, Guid containerId, Sid grantee, DateTimeOffset? validTo = null) =>
+    private static CatalogVisibilityGrant NewGrant(Guid containerId, Sid grantee, DateTimeOffset? validTo = null) =>
         new()
         {
             Id = Guid.NewGuid(),
-            TenantId = tenant,
             ContainerKind = ContainerKind.Domain,
             ContainerId = containerId,
             GranteeType = GranteeType.User,
@@ -37,42 +36,49 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: reads return only the grants their subject, container or id addresses.
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
-        var created = await Repo.CreateAsync(NewGrant(Store.TenantA, containerId, Alice));
+        var created = await Repo.CreateAsync(NewGrant(containerId, Alice));
 
-        (await Repo.GetByIdAsync(Store.TenantA, created.Id)).ShouldNotBeNull();
-        (await Repo.GetByIdAsync(Store.TenantB, created.Id)).ShouldBeNull();
-        (await Repo.ListActiveForSubjectsAsync(Store.TenantB, [Alice], Now)).ShouldBeEmpty();
-        (await Repo.ListByContainerAsync(Store.TenantB, ContainerKind.Domain, containerId)).ShouldBeEmpty();
+        (await Repo.GetByIdAsync(created.Id)).ShouldNotBeNull();
+        (await Repo.GetByIdAsync(Guid.NewGuid())).ShouldBeNull();
+        (await Repo.ListActiveForSubjectsAsync([Bob], Now)).ShouldBeEmpty();
+        (await Repo.ListByContainerAsync(ContainerKind.Domain, Guid.NewGuid())).ShouldBeEmpty();
+        (await Repo.ListActiveForSubjectsAsync([Alice], Now)).ShouldHaveSingleItem().Id.ShouldBe(created.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: a revoke addressing another grant or subject leaves the stored grant active.
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
-        var grantA = await Repo.CreateAsync(NewGrant(Store.TenantA, containerId, Alice));
+        var grantA = await Repo.CreateAsync(NewGrant(containerId, Alice));
 
-        (await Repo.RevokeAsync(Store.TenantB, grantA.Id, Admin, "Cross-tenant revoke must fail", Now)).ShouldBeFalse();
-        (await Repo.RevokeAllForSubjectAsync(Store.TenantB, [Alice], Admin, "Cross-tenant revoke", Now)).ShouldBe(0);
-        (await Repo.GetByIdAsync(Store.TenantA, grantA.Id))!.IsRevoked.ShouldBeFalse();
+        (await Repo.RevokeAsync(Guid.NewGuid(), Admin, "Unknown grant", Now)).ShouldBeFalse();
+        (await Repo.RevokeAllForSubjectAsync([Bob], Admin, "Other subject", Now)).ShouldBe(0);
+        (await Repo.GetByIdAsync(grantA.Id))!.IsRevoked.ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; a missing grant, subject list or reason is refused instead.
         if (!Store.IsAvailable) return;
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewGrant(default, Guid.NewGuid(), Alice)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(NewGrant(TenantId.Platform, Guid.NewGuid(), Alice)));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ListActiveForSubjectsAsync(default, [Alice], Now));
+        var grant = await Repo.CreateAsync(NewGrant(Guid.NewGuid(), Alice));
+
+        await Should.ThrowAsync<ArgumentException>(() => Repo.CreateAsync(null!));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.ListActiveForSubjectsAsync(null!, Now));
+        await Should.ThrowAsync<ArgumentException>(() => Repo.RevokeAsync(grant.Id, Admin, " ", Now));
+        (await Repo.GetByIdAsync(grant.Id))!.IsRevoked.ShouldBeFalse();
     }
 
     [RequiresContainerRuntimeFact]
@@ -82,13 +88,13 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
-        var grant = await Repo.CreateAsync(NewGrant(Store.TenantA, containerId, Alice));
-        var active = await Repo.ListActiveForSubjectsAsync(Store.TenantA, [Alice], Now);
+        var grant = await Repo.CreateAsync(NewGrant(containerId, Alice));
+        var active = await Repo.ListActiveForSubjectsAsync([Alice], Now);
         active.ShouldHaveSingleItem().Id.ShouldBe(grant.Id);
 
-        (await Repo.RevokeAsync(Store.TenantA, grant.Id, Admin, "User moved teams", Now)).ShouldBeTrue();
-        (await Repo.RevokeAsync(Store.TenantA, grant.Id, Admin, "Duplicate revoke", Now)).ShouldBeFalse();
-        (await Repo.ListActiveForSubjectsAsync(Store.TenantA, [Alice], Now)).ShouldBeEmpty();
+        (await Repo.RevokeAsync(grant.Id, Admin, "User moved teams", Now)).ShouldBeTrue();
+        (await Repo.RevokeAsync(grant.Id, Admin, "Duplicate revoke", Now)).ShouldBeFalse();
+        (await Repo.ListActiveForSubjectsAsync([Alice], Now)).ShouldBeEmpty();
     }
 
     [RequiresContainerRuntimeFact]
@@ -97,7 +103,7 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var g1 = NewGrant(Store.TenantA, Guid.NewGuid(), Alice);
+        var g1 = NewGrant(Guid.NewGuid(), Alice);
         await Repo.CreateAsync(g1);
         await Should.ThrowAsync<Exception>(() => Repo.CreateAsync(g1));
     }
@@ -108,10 +114,10 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
-        await Repo.CreateAsync(NewGrant(Store.TenantA, containerId, Alice));
-        await Repo.CreateAsync(NewGrant(Store.TenantA, containerId, Bob));
+        await Repo.CreateAsync(NewGrant(containerId, Alice));
+        await Repo.CreateAsync(NewGrant(containerId, Bob));
 
-        var items = await Repo.ListByContainerAsync(Store.TenantA, ContainerKind.Domain, containerId);
+        var items = await Repo.ListByContainerAsync(ContainerKind.Domain, containerId);
         items.Count.ShouldBe(2);
     }
 
@@ -120,7 +126,7 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var items = await Repo.ListActiveForSubjectsAsync(Store.TenantA, Array.Empty<Sid>(), Now);
+        var items = await Repo.ListActiveForSubjectsAsync(Array.Empty<Sid>(), Now);
         items.ShouldBeEmpty();
     }
 
@@ -130,10 +136,10 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var containerId = Guid.NewGuid();
-        var grant = await Repo.CreateAsync(NewGrant(Store.TenantA, containerId, Alice));
-        (await Repo.RevokeAllForSubjectAsync(Store.TenantA, [Alice], Admin, "Deprovisioned", Now)).ShouldBe(1);
-        (await Repo.ListByContainerAsync(Store.TenantA, ContainerKind.Domain, containerId, includeInactive: false)).ShouldBeEmpty();
-        (await Repo.ListByContainerAsync(Store.TenantA, ContainerKind.Domain, containerId, includeInactive: true)).ShouldHaveSingleItem().IsRevoked.ShouldBeTrue();
+        var grant = await Repo.CreateAsync(NewGrant(containerId, Alice));
+        (await Repo.RevokeAllForSubjectAsync([Alice], Admin, "Deprovisioned", Now)).ShouldBe(1);
+        (await Repo.ListByContainerAsync(ContainerKind.Domain, containerId, includeInactive: false)).ShouldBeEmpty();
+        (await Repo.ListByContainerAsync(ContainerKind.Domain, containerId, includeInactive: true)).ShouldHaveSingleItem().IsRevoked.ShouldBeTrue();
     }
 
     [RequiresContainerRuntimeFact]
@@ -146,12 +152,11 @@ public abstract class CatalogVisibilityGrantContract : GovernanceContractBase
         await Store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
             Identifier = table,
-            OwnerTenantId = Store.TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = table.Domain, SchemaName = table.Schema, TableName = table.TableName, IsActive = true }
         });
 
-        await Repo.CreateAsync(NewGrant(Store.TenantA, Guid.NewGuid(), Alice));
-        var dataConsents = await Store.Consents.GetActiveConsentsForSubjectsAsync([Alice], table, Now, Store.TenantA);
+        await Repo.CreateAsync(NewGrant(Guid.NewGuid(), Alice));
+        var dataConsents = await Store.Consents.GetActiveConsentsForSubjectsAsync([Alice], table, Now);
         dataConsents.ShouldBeEmpty();
     }
 }

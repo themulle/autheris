@@ -87,7 +87,7 @@ public sealed class DocIngestionBundleLimitTests
             MaxBundleBytes = 10 * 1024 * 1024,
             MaxDocumentBytes = 4 * 1024 * 1024,
             MaxBundleUncompressedBytes = 20 * 1024 * 1024,
-            Quota = new DocsQuotaOptions { MaxDocumentsPerTenant = 100, MaxBytesPerTenant = 20 * 1024 * 1024 }
+            Quota = new DocsQuotaOptions { }
         });
         await using var _ = sp;
 
@@ -98,7 +98,7 @@ public sealed class DocIngestionBundleLimitTests
         var (status, body) = await InvokeBundleAsync(sp, routes, new MemoryStream(zipBytes), zipBytes.Length);
 
         status.ShouldBe(StatusCodes.Status200OK, $"Unexpected response: {body}");
-        (await store.ReadDocumentAsync(DocAccessScope.ForTenant("tenant-a"), "payments", DocCategory.Runbook, "large-guide")).ShouldNotBeNull();
+        (await store.ReadDocumentAsync(DocAccessScope.ForUser(), "payments", DocCategory.Runbook, "large-guide")).ShouldNotBeNull();
     }
 
     [Theory]

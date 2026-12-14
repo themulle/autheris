@@ -53,13 +53,11 @@ public sealed class InternalAudienceTokenTests : IClassFixture<InternalAudienceT
             {
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = GovernanceTestDatabase.Create("InternalAudienceTokenTests"),
-                ["Gateway:Tenancy:DefaultTenantId"] = "t1",
                 ["Gateway:Governance:AccessPolicy:Internal:TrustedIssuerTenantIds:0"] = EntraTenantId,
                 ["Gateway:Governance:AccessPolicy:Internal:RequireMemberIndicator"] = "true",
                 ["Authentication:Realms:Realms:entra-workforce:Kind"] = "EntraWorkforce",
                 ["Authentication:Realms:Realms:entra-workforce:Issuers:0"] = Issuer,
                 ["Authentication:Realms:Realms:entra-workforce:Audiences:0"] = ClientAudience,
-                ["Authentication:Realms:Realms:entra-workforce:FixedTenantId"] = "t1",
                 ["Authentication:Realms:Realms:entra-workforce:GroupSource"] = "Token",
                 ["Authentication:Realms:Realms:entra-workforce:Provisioning"] = "None"
             });
@@ -103,7 +101,6 @@ public sealed class InternalAudienceTokenTests : IClassFixture<InternalAudienceT
             await metaRepo.UpsertTableMetadataAsync(new TableMetadata
             {
                 Identifier = id,
-                OwnerTenantId = "t1",
                 Table = new Table
                 {
                     Id = tableId,
@@ -114,7 +111,7 @@ public sealed class InternalAudienceTokenTests : IClassFixture<InternalAudienceT
                 },
                 Columns = [new TableColumn { TableId = tableId, ColumnName = "id", DataType = "int" }]
             });
-            await domainRepo.SetTableProtectionAsync(new TenantId("t1"), tableId, new ObjectProtection(ProtectionClass.Internal, null), clearColumns: null, new Sid("S-1-5-21-ADM-1"));
+            await domainRepo.SetTableProtectionAsync(tableId, new ObjectProtection(ProtectionClass.Internal, null), clearColumns: null, new Sid("S-1-5-21-ADM-1"));
         }
 
         var guestToken = MintJwt(

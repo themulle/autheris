@@ -134,12 +134,10 @@ public sealed class WebSqlKeysetUniqueIndexAndCaseTests
                 rowFilterSql: null,
                 hasUnconstrainedColumnAllow: true));
         var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u1")], "Test"));
-        var tenant = new TenantId("tenant_a");
         (await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
             new InMemoryTableMetadataRepository(missingMeta),
             pdp,
             user,
-            tenant,
             Autheris.Application.Policy.Pdp.AccessTransport.WebSql,
             "crm",
             ["crm", "customers"])).ShouldBeNull();
@@ -369,10 +367,9 @@ public sealed class WebSqlKeysetUniqueIndexAndCaseTests
                 rowFilterSql: null,
                 hasUnconstrainedColumnAllow: true));
         var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u1")], "Test"));
-        var tenant = new TenantId("tenant_a");
 
         var resolved = await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
-            repo, pdp, user, tenant, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, "crm", ["crm", "customers"]);
+            repo, pdp, user, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, "crm", ["crm", "customers"]);
         resolved.ShouldNotBeNull();
         resolved!.ToArray().ShouldBe(["id"]);
 
@@ -389,7 +386,7 @@ public sealed class WebSqlKeysetUniqueIndexAndCaseTests
             ]);
         var nullableRepo = new InMemoryTableMetadataRepository(nullableUnique);
         (await WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
-            nullableRepo, pdp, user, tenant, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, "crm", ["crm", "customers"])).ShouldBeNull();
+            nullableRepo, pdp, user, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, "crm", ["crm", "customers"])).ShouldBeNull();
     }
 
     [Fact]
@@ -484,7 +481,6 @@ public sealed class WebSqlKeysetUniqueIndexAndCaseTests
         var rewrite = await rewriter.RewriteCoreAsync(
             sqlForRewrite,
             GovernedResultCachePipeline.User(),
-            GovernedResultCachePipeline.Tenant,
             "crm",
             dmlContext: null,
             System.Threading.CancellationToken.None,

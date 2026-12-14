@@ -29,7 +29,6 @@ using Xunit;
 /// </summary>
 public sealed class UnknownColumnNamingTests
 {
-    private const string Tenant = "tenant_a";
 
     private sealed class UnknownColumnDbException(string message) : DbException(message)
     {
@@ -40,13 +39,15 @@ public sealed class UnknownColumnNamingTests
     {
         Identifier = new TableIdentifier("default", "public", name),
         Table = new Table { TableName = name, SchemaName = "public", SourceType = "PostgreSQL", SourceName = "default" },
-        Columns = columns.Select(c => new TableColumn { ColumnName = c, DataType = c == "id" ? "int" : "varchar" }).Append(new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }).ToList()
+        Columns = columns.Select(c => new TableColumn { ColumnName = c, DataType = c == "id" ? "int" : "varchar" }).Append(new TableColumn { ColumnName = "region", DataType = "varchar" }).ToList()
     };
 
     /// <param name="levels">per table name: column levels other than Clear; a table in <paramref name="deniedTables"/> has no allow decision.</param>
+    /// <param name="regionRowPolicy">every allowed table carries a row policy on its region column.</param>
     internal static GovernedSqlRewriter Rewriter(
         IReadOnlyDictionary<string, Dictionary<string, ColumnAccessLevel>>? levels = null,
-        ISet<string>? deniedTables = null)
+        ISet<string>? deniedTables = null,
+        bool regionRowPolicy = false)
     {
         var tables = new[]
         {
@@ -64,7 +65,10 @@ public sealed class UnknownColumnNamingTests
             var access = levels is not null && levels.TryGetValue(table.TableName, out var l)
                 ? new Dictionary<string, ColumnAccessLevel>(l, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase);
-            return TableAccessDecision.Allowed(table, access, null, hasUnconstrainedColumnAllow: true);
+            var allowed = TableAccessDecision.Allowed(table, access, null, hasUnconstrainedColumnAllow: true);
+            return regionRowPolicy
+                ? allowed.WithAdditionalRowPolicy(Autheris.Tests.Unit.GraphQL.TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "EU"))
+                : allowed;
         });
         var consents = new Autheris.Tests.Common.Fakes.InMemoryConsentRepository();
         var options = Options.Create(new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "default" } });
@@ -74,14 +78,14 @@ public sealed class UnknownColumnNamingTests
     }
 
     internal static Task<GovernedRewrite> RewriteAsync(GovernedSqlRewriter rewriter, string sql) =>
-        rewriter.RewriteCoreAsync(sql, GovernedSqlExecutorX1Tests.Writer(), new TenantId(Tenant), dataSourceName: null, dmlContext: null, CancellationToken.None);
+        rewriter.RewriteCoreAsync(sql, GovernedSqlExecutorX1Tests.Writer(), dataSourceName: null, dmlContext: null, CancellationToken.None);
 
     /// <summary>Executes the rewrite against a provider that rejects the column and returns the sanitized failure and the audit of the attempt.</summary>
     private static async Task<(GovernedSqlException Error, GovernedSqlExecutorX1Tests.Harness Harness)> FailAsync(GovernedRewrite rewrite, string requestSql = "SELECT 1", string driverMessage = "column does not exist")
     {
         var h = GovernedSqlExecutorX1Tests.CreateHarness("PostgreSql", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw new UnknownColumnDbException(driverMessage) });
         var ex = await Should.ThrowAsync<GovernedSqlException>(() => h.Executor.ExecuteRewrittenAsync(
-            new GovernedSqlQueryRequest(requestSql), GovernedSqlExecutorX1Tests.Writer(), new TenantId(Tenant), rewrite, new DmlAuditContext(),
+            new GovernedSqlQueryRequest(requestSql), GovernedSqlExecutorX1Tests.Writer(), rewrite, new DmlAuditContext(),
             new Dictionary<string, object?>(), (_, _) => Task.CompletedTask, CancellationToken.None));
         return (ex, h);
     }
@@ -330,7 +334,7 @@ public sealed class UnknownColumnNamingTests
     [Trait("Category", "Security")]
     public async Task UndeclaredPhysicalColumn_AndColumnThatExistsNowhere_AnswerIdentically()
     {
-        // The catalog declares id, amount, secret (and tenant_id); "internal_note" is not declared. Whether the provider knows it physically
+        // The catalog declares id, amount, secret (and region); "internal_note" is not declared. Whether the provider knows it physically
         // is invisible to the caller: the name comes from the client text, the provider text is never read.
         var rewrite = await RewriteAsync(Rewriter(), "SELECT internal_note FROM orders");
         var (physical, _) = await FailAsync(rewrite, driverMessage: "Invalid column name 'internal_note'. The column exists on the base table but is not declared.");

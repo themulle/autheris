@@ -22,13 +22,12 @@ using Xunit;
 
 /// <summary>
 /// Grant revoke authority over HTTP with the real stores (W3-11): owner group members of the grant's container, Data
-/// Governance and the grantee revoke; IT only where it may decide; a grant of another tenant is never revoked (ClusterAdmin
-/// included); catalog grants are revocable by owner members, governance and IT (SEC-1009-36); the capacity is audited.
+/// Governance and the grantee revoke; IT only where it may decide; catalog grants are revocable by owner members, governance and IT
+/// (SEC-1009-36); the capacity is audited.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<GrantRevokeAuthorityApiIntegrationTests.HostFixture>
 {
-    private const string Tenant = "tenant-default";
     // Group SIDs must be canonical (numeric sub-authorities): GetGroupSids drops any other value.
     private const string OwnerGroup = "S-1-5-21-9101-5001";
     private const string Grantee = "S-1-5-21-9101-ALICE";
@@ -62,7 +61,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
     {
         using var scope = _factory.Services.CreateScope();
         var sp = scope.ServiceProvider;
-        var tenant = new TenantId(Tenant);
         var now = DateTimeOffset.UtcNow;
         var actor = new Sid("S-1-5-21-SEED");
         var id = new TableIdentifier("default", "sales", "orders_" + Guid.NewGuid().ToString("N")[..8]);
@@ -76,16 +74,15 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
 
         var domains = sp.GetRequiredService<IGovernanceDomainRepository>();
         var domain = await domains.UpsertAsync(
-            new GovernanceDomain(Guid.NewGuid(), tenant, "revoke-" + Guid.NewGuid().ToString("N")[..8], null, null, new Sid(OwnerGroup), ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 0, now, now),
+            new GovernanceDomain(Guid.NewGuid(), "revoke-" + Guid.NewGuid().ToString("N")[..8], null, null, new Sid(OwnerGroup), ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 0, now, now),
             expectedVersion: 0,
             actor);
-        await domains.AssignTablesAsync(tenant, domain.Domain!.Id, [stored.Table.Id], actor);
+        await domains.AssignTablesAsync(domain.Domain!.Id, [stored.Table.Id], actor);
 
         var grant = await sp.GetRequiredService<IConsentRepository>().CreateConsentAsync(new Consent
         {
             TableId = stored.Table.Id,
             TableIdentifier = id,
-            TenantId = tenant,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(Grantee),
             Effect = ConsentEffect.Allow,
@@ -96,7 +93,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
 
         var catalogGrant = await sp.GetRequiredService<ICatalogVisibilityGrantRepository>().CreateAsync(new CatalogVisibilityGrant
         {
-            TenantId = tenant,
             ContainerKind = ContainerKind.Domain,
             ContainerId = domain.Domain.Id,
             GranteeType = GranteeType.User,
@@ -111,11 +107,10 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         return new Seeded(domain.Domain.Id, grant, catalogGrant);
     }
 
-    private HttpClient Client(string sid, string? groups = null, string? roles = null, string tenant = Tenant)
+    private HttpClient Client(string sid, string? groups = null, string? roles = null)
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         if (groups is not null)
         {
             client.DefaultRequestHeaders.Add("X-Test-Group-Sids", groups);
@@ -158,7 +153,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
 
         using var scope = _factory.Services.CreateScope();
         var entries = await scope.ServiceProvider.GetRequiredService<IAuditLogRepository>()
-            .QueryAuditLogsAsync(targetTable: seeded.Grant.TableIdentifier.ToString(), tenantId: new TenantId(Tenant));
+            .QueryAuditLogsAsync(targetTable: seeded.Grant.TableIdentifier.ToString());
         var revoked = entries.Where(e => e.EventType == AuditEventTypes.ConsentRevoked && (e.DetailsJson ?? string.Empty).Contains(seeded.Grant.Id.ToString("D"), StringComparison.OrdinalIgnoreCase)).ToList();
         revoked.ShouldNotBeEmpty();
         revoked.ShouldContain(e => e.DetailsJson!.Contains("\"Capacity\":\"ContainerOwner\"", StringComparison.Ordinal));
@@ -169,7 +164,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
     {
         var seeded = await SeedAsync();
         using var stranger = Client("S-1-5-21-9101-MALLORY", "S-1-5-21-9101-5999");
-        using var it = Client("S-1-5-21-9101-IT", roles: "TenantAdmin");
+        using var it = Client("S-1-5-21-9101-IT", roles: "GatewayAdmin");
 
         (await RevokeAsync(stranger, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await RevokeAsync(it, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -186,18 +181,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
 
         (await RevokeAsync(grantee, $"/api/v1/consents/grants/{first.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await RevokeAsync(governance, $"/api/v1/consents/grants/{second.Grant.Id:D}/revoke")).StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task Cluster_admin_cannot_revoke_a_grant_of_another_tenant()
-    {
-        var seeded = await SeedAsync();
-        using var root = Client("S-1-5-21-9101-ROOT", roles: "ClusterAdmin", tenant: "tenant-other");
-
-        // The handler answers 404 (DecisionEndpointTests); a tenant gate in front of it may refuse earlier. Never 200.
-        (await RevokeAsync(root, $"/api/v1/consents/grants/{seeded.Grant.Id:D}/revoke")).StatusCode
-            .ShouldBeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
-        (await ReloadAsync(seeded.Grant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeFalse();
     }
 
     [Fact]
@@ -232,7 +215,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         // PostgreSQL rejects a NUL character in text: the audit insert fails inside the revoke transaction.
         var broken = RevokedEntry(target, seeded.CatalogGrant.Id, traceId: "trace\0broken");
         await Should.ThrowAsync<Exception>(() => writer.RevokeWithAuditAsync(
-            new TenantId(Tenant), seeded.CatalogGrant.Id, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, broken));
+            seeded.CatalogGrant.Id, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, broken));
 
         (await ReloadCatalogGrantAsync(seeded.CatalogGrant.Id)).ShouldNotBeNull().IsRevoked.ShouldBeFalse();
         (await AuditOfAsync(target)).ShouldBeEmpty();
@@ -247,7 +230,7 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
         var missing = Guid.NewGuid();
 
         var revoked = await writer.RevokeWithAuditAsync(
-            new TenantId(Tenant), missing, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, RevokedEntry(target, missing));
+            missing, new Sid("S-1-5-21-9101-OWNER-MEMBER"), "access no longer needed", DateTimeOffset.UtcNow, RevokedEntry(target, missing));
 
         revoked.ShouldBeFalse();
         (await AuditOfAsync(target)).ShouldBeEmpty();
@@ -257,7 +240,6 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
 
     private static AuditLogEntry RevokedEntry(string target, Guid grantId, string? traceId = null) => new()
     {
-        TenantId = new TenantId(Tenant),
         EventType = AuditEventTypes.ConsentRevoked,
         ActorSid = new Sid("S-1-5-21-9101-OWNER-MEMBER"),
         TargetTable = target,
@@ -269,14 +251,14 @@ public sealed class GrantRevokeAuthorityApiIntegrationTests : IClassFixture<Gran
     private async Task<CatalogVisibilityGrant?> ReloadCatalogGrantAsync(Guid id)
     {
         using var scope = _factory.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>().GetByIdAsync(new TenantId(Tenant), id);
+        return await scope.ServiceProvider.GetRequiredService<ICatalogVisibilityGrantRepository>().GetByIdAsync(id);
     }
 
     private async Task<IReadOnlyList<AuditLogEntry>> AuditOfAsync(string target)
     {
         using var scope = _factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IAuditLogRepository>()
-            .QueryAuditLogsAsync(targetTable: target, tenantId: new TenantId(Tenant));
+            .QueryAuditLogsAsync(targetTable: target);
     }
 
     [Fact]

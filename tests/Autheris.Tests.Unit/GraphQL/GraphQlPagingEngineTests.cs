@@ -68,7 +68,6 @@ public sealed class GraphQlPagingEngineTests
                     return new ResolvedTableAccess(
                         meta,
                         TableAccessDecision.Denied(Secrets, ["Access denied."]),
-                        new TenantId("T1"),
                         new Sid("S-1-5-21-ALICE"),
                         principal);
                 }
@@ -76,7 +75,6 @@ public sealed class GraphQlPagingEngineTests
                 return new ResolvedTableAccess(
                     meta,
                     TableAccessDecision.Allowed(tableId, new Dictionary<string, ColumnAccessLevel>(_customerColumnAccess, StringComparer.OrdinalIgnoreCase), null, hasUnconstrainedColumnAllow: true),
-                    new TenantId("T1"),
                     new Sid("S-1-5-21-ALICE"),
                     principal);
             });
@@ -527,21 +525,22 @@ public sealed class GraphQlPagingEngineTests
             [
                 new TableColumn { ColumnName = "id", DataType = "integer" },
                 new TableColumn { ColumnName = "name", DataType = "text" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "text" }
+                new TableColumn { ColumnName = "region", DataType = "text" }
             ]
         };
         var access = new Dictionary<TableIdentifier, TreeTableAccess>
         {
             [Customers] = new(
                 meta,
-                TableAccessDecision.Allowed(Customers, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
-                "tenant_id",
-                "tenant-1")
+                TypedTreeRowPolicy.Allowed(
+                    Customers,
+                    new Dictionary<string, ColumnAccessLevel>(),
+                    TypedTreeRowPolicy.Text("region", TrinoSqlEngine.Ast.Nodes.BinaryOperator.Equal, "EU")))
         };
 
         var compiled = TreeSqlCompiler.Compile(node, access, Autheris.Domain.Common.DatabaseDialect.PostgreSql);
 
-        compiled.Sql.ShouldContain("\"tenant_id\" = ");
-        compiled.Parameters.Values.ShouldContain("tenant-1");
+        compiled.Sql.ShouldContain("\"region\" = ");
+        compiled.Parameters.Values.ShouldContain("EU");
     }
 }

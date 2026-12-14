@@ -58,7 +58,7 @@ public sealed class AuthSchemeSelectionTests
     {
         var forward = new ForwardAuthOptions { UserHeader = "X-Custom-User", UserSidHeader = "X-Custom-Sid" };
         var context = new DefaultHttpContext();
-        foreach (var name in new[] { "X-Custom-User", "X-Custom-Sid", "X-Forwarded-Email", "X-Forwarded-Groups", "X-Forwarded-Roles", "X-Forwarded-Tenant", "X-Forwarded-Secret" })
+        foreach (var name in new[] { "X-Custom-User", "X-Custom-Sid", "X-Forwarded-Email", "X-Forwarded-Groups", "X-Forwarded-Roles", "X-Forwarded-Secret" })
         {
             context.Request.Headers[name] = "v";
         }
@@ -164,10 +164,10 @@ public sealed class AuthSchemeSelectionTests
     [Trait("SecurityCondition", "SEC-AUTH-02a")]
     public void Header_names_come_only_from_options()
     {
-        var forward = new ForwardAuthOptions { Enabled = true, UserHeader = "X-U", EmailHeader = "X-E", GroupsHeader = "X-G", RolesHeader = "X-R", TenantHeader = "X-T", UserSidHeader = "X-S" };
+        var forward = new ForwardAuthOptions { Enabled = true, UserHeader = "X-U", EmailHeader = "X-E", GroupsHeader = "X-G", RolesHeader = "X-R", UserSidHeader = "X-S" };
 
-        forward.IdentityHeaderNames.ShouldBe(["X-U", "X-E", "X-G", "X-R", "X-T", "X-S"]);
-        new ForwardAuthOptions { UserSidHeader = null, EmailHeader = " " }.IdentityHeaderNames.ShouldBe(["X-Forwarded-User", "X-Forwarded-Groups", "X-Forwarded-Roles", "X-Forwarded-Tenant"]);
+        forward.IdentityHeaderNames.ShouldBe(["X-U", "X-E", "X-G", "X-R", "X-S"]);
+        new ForwardAuthOptions { UserSidHeader = null, EmailHeader = " " }.IdentityHeaderNames.ShouldBe(["X-Forwarded-User", "X-Forwarded-Groups", "X-Forwarded-Roles"]);
     }
 
     [Theory]

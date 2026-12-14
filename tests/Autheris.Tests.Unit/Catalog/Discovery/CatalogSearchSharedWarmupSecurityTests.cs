@@ -32,8 +32,6 @@ public sealed class CatalogSearchSharedWarmupSecurityTests
     private const string WithheldMarker = "hiddenmaskmarker";
     private const string VisibleTerm = "pineapplezone";
     private const string DeniedColumn = "diagnosis_code";
-
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid FullSid = new("S-1-5-21-1803-FULL");
     private static readonly Sid RestrictedSid = new("S-1-5-21-1803-RESTRICTED");
 
@@ -112,7 +110,7 @@ public sealed class CatalogSearchSharedWarmupSecurityTests
     // visible columns, and the total.
     private static async Task<List<string>> SearchAsync(Harness harness, Sid sid, string q, bool relevance)
     {
-        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid.Value, Tenant.Value), Tenant);
+        var caller = DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User(sid.Value));
         var page = await harness.NewDiscovery().ListKeysetAsync(
             new DiscoveryKeysetQuery(Search: q, First: 50, CountTotal: true, OrderByRelevance: relevance), caller);
         var hits = await harness.NewDiscovery().SearchAsync(
@@ -172,7 +170,7 @@ public sealed class CatalogSearchSharedWarmupSecurityTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeDiscoveryArtifactStore(),
             new FakeAuditWriter(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions()),
             searchEngine: _engine);
 
@@ -207,7 +205,6 @@ public sealed class CatalogSearchSharedWarmupSecurityTests
         private static TableMetadata Table(string name, string regionDescription, string description = "Directory of records") => new()
         {
             Identifier = new TableIdentifier("crm", "dbo", name),
-            OwnerTenantId = Tenant.Value,
             Table = new Table
             {
                 Id = Guid.NewGuid(),

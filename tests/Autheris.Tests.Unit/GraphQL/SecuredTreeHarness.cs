@@ -79,8 +79,7 @@ internal sealed class SecuredTreeHarness
             "items" => ImmutableArray.Create(new CatalogColumn("id", "INTEGER"), new CatalogColumn("order_id", "INTEGER"), new CatalogColumn("label", "TEXT"), new CatalogColumn("tenant_id", "TEXT")),
             _ => ImmutableArray.Create(new CatalogColumn("id", "INTEGER"), new CatalogColumn("item_id", "INTEGER"), new CatalogColumn("tenant_id", "TEXT"))
         },
-        "tenant_id",
-        1);
+        Version: 1);
 
     public static TableMetadata DependentMetadata(TableIdentifier id, bool withTenant = true, bool active = true) => new()
     {
@@ -190,22 +189,22 @@ internal sealed class SecuredTreeHarness
             : decision;
     }
 
-    public static ResolvedTableAccess Resolved(TableMetadata metadata, TableAccessDecision decision, string tenant) =>
-        new(metadata, decision, new TenantId(tenant), new Sid("user"), new ClaimsPrincipal());
+    public static ResolvedTableAccess Resolved(TableMetadata metadata, TableAccessDecision decision) =>
+        new(metadata, decision, new Sid("user"), new ClaimsPrincipal());
 
     // ---- the two paths ---------------------------------------------------------------------------------------------------
 
     public async Task<TreeTableAccess> TreeAccessAsync(
-        TableIdentifier table, IRowPolicy? policy, string tenant, bool maskEmail = false, IReadOnlyDictionary<string, ColumnAccessLevel>? extraAccess = null)
+        TableIdentifier table, IRowPolicy? policy, bool maskEmail = false, IReadOnlyDictionary<string, ColumnAccessLevel>? extraAccess = null)
     {
         var meta = Meta(table, maskEmail);
         var decision = Decision(table, policy, maskEmail, extraAccess);
         TreeSecuredSource? source = null;
         if (TreeSqlCompiler.RowPolicyRequiresEnginePipeline(decision))
         {
-            source = await Builder.BuildAsync(Resolved(meta, decision, tenant), DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
+            source = await Builder.BuildAsync(Resolved(meta, decision), DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
         }
 
-        return new TreeTableAccess(meta, decision, "tenant_id", tenant, source);
+        return new TreeTableAccess(meta, decision, SecuredSource: source);
     }
 }

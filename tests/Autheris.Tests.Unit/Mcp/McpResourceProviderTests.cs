@@ -19,7 +19,7 @@ public sealed class McpResourceProviderTests
     private readonly McpResourceProvider _provider;
 
     private static readonly McpSessionContext Session = new(
-        "s-1", "sp-1", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+        "s-1", "sp-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
         UserSid: "S-1-5-21-1", Roles: ["Analyst", "GovernanceAdmin"], GroupSids: ["S-1-5-32-1"], IsReadOnly: true);
 
     public McpResourceProviderTests()
@@ -53,7 +53,6 @@ public sealed class McpResourceProviderTests
             "|---|---|---|---|---|---|---|\n" +
             "| `sales.public.orders` | sales | public | orders | Sql | Internal | - |\n");
         seen.ShouldNotBeNull();
-        seen!.TenantId.ShouldBe(new TenantId("tenant-1"));
     }
 
     [Fact]
@@ -119,7 +118,6 @@ public sealed class McpResourceProviderTests
         Normalize(result.Text).ShouldBe(
             "# Autheris Governance - Current Session Access Profile\n\n" +
             "- **Principal:** `S-1-5-21-1`\n" +
-            "- **Tenant:** `tenant-1`\n" +
             "- **Roles:** Analyst, GovernanceAdmin\n" +
             "- **Groups:** S-1-5-32-1\n" +
             "- **Read-Only:** True\n");

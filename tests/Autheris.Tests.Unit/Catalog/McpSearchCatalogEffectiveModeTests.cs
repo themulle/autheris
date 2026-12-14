@@ -19,7 +19,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
@@ -29,7 +28,6 @@ public sealed class McpSearchCatalogEffectiveModeTests
     private static readonly McpSessionContext Session = new(
         "s1",
         "agent",
-        "tenant-a",
         DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow,
         UserSid: "S-1-USER",
@@ -157,9 +155,9 @@ public sealed class McpSearchCatalogEffectiveModeTests
 
     private sealed class UnusedSqlExecutionService : IGovernedSqlExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

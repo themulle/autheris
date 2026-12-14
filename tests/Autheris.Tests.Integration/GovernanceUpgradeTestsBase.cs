@@ -25,7 +25,7 @@ using Xunit;
 /// The dialect subclasses supply the SQL; the assertions are identical so that both engines are held to the same contract.
 /// </summary>
 [Trait("Category", "Security")]
-public abstract class GovernanceUpgradeTestsBase
+public abstract partial class GovernanceUpgradeTestsBase
 {
     protected const string ProbeColumn = "probe_388";
     private const string StepName = "test_add_probe_column";
@@ -39,11 +39,11 @@ public abstract class GovernanceUpgradeTestsBase
     protected abstract string ProbeColumnCountSql { get; }
     protected abstract string TriggerCountSql { get; }
 
-    /// <summary>Number of column defaults on <c>tenant_id</c> of the given table (0 = no default).</summary>
-    protected abstract string TenantDefaultCountSql(string table);
-
-    /// <summary>1 when <c>CONSENT_REQUESTS.tenant_id</c> is nullable, 0 when it is NOT NULL.</summary>
-    protected abstract string RequestTenantNullableSql { get; }
+    /// <summary>
+    /// Number of columns of the governance schema named like a column of the retired tenant dimension (<c>tenant_id</c>, <c>owner_tenant_id</c>,
+    /// <c>tenant_key</c>, <c>doc_tenant_id</c>, <c>tenant_scope</c>, <c>prior_tenant_id</c>, <c>event_tenant_id</c>).
+    /// </summary>
+    protected abstract string TenantColumnCountSql { get; }
     protected abstract string AuditHashesSql { get; }
     protected abstract string FingerprintSql { get; }
     protected abstract string DropSomeBaselineTableSql { get; }
@@ -151,7 +151,6 @@ public abstract class GovernanceUpgradeTestsBase
         {
             TableId = tableId,
             TableIdentifier = identifier,
-            TenantId = "tenant-388",
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("S-1-388-READERS"),
@@ -163,7 +162,6 @@ public abstract class GovernanceUpgradeTestsBase
         {
             await repository.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = "tenant-388",
                 EventType = "UPGRADE_388",
                 ActorSid = new Sid("S-1-388-" + i),
                 TargetTable = "dbo.t",
@@ -587,16 +585,19 @@ public abstract class GovernanceUpgradeTestsBase
         (await CountAsync(cs, NonHistoryTableCountSql)).ShouldBeGreaterThan(0);
     });
 
+    /// <summary>
+    /// Issue #1851: the shipped catalogue ends with a single governance domain. No governance table keeps a tenant column, and the one
+    /// <c>governance_domain</c> row of a fresh database names the default domain.
+    /// </summary>
     [Fact]
-    public Task NewBase_TenantColumns_HaveNoDefault_AndRequestTenantIsRequired() => WithDbAsync(async db =>
+    public Task NewDatabase_HasNoTenantColumns_AndOneDefaultGovernanceDomain() => WithDbAsync(async db =>
     {
         var cs = db.ConnectionString;
         await MigrateBaselineAsync(db);
 
-        (await CountAsync(cs, TenantDefaultCountSql("consents"))).ShouldBe(0);
-        (await CountAsync(cs, TenantDefaultCountSql("consent_requests"))).ShouldBe(0);
-        (await CountAsync(cs, TenantDefaultCountSql("audit_log_entries"))).ShouldBe(0);
-        (await CountAsync(cs, RequestTenantNullableSql)).ShouldBe(0);
+        (await CountAsync(cs, TenantColumnCountSql)).ShouldBe(0);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM governance_domain")).ShouldBe(1);
+        (await QueryAsync(cs, "SELECT legacy_tenant_id FROM governance_domain WHERE id = 1")).ShouldBe("default");
     });
 
     /// <summary>
@@ -639,9 +640,13 @@ public abstract class GovernanceUpgradeTestsBase
         (await QueryAsync(cs, "SELECT mode FROM table_write_policies WHERE table_id = 't1791'")).ShouldBe("BOUNDED_SINGLE_TABLE");
         (await QueryAsync(cs, "SELECT allowed_operations_json FROM table_write_policies WHERE table_id = 't1791'")).ShouldBe("[\"INSERT\",\"UPDATE\"]");
 
+        // Step 0004 converted the single tenant of the database into the governance domain and dropped the tenant columns.
+        (await QueryAsync(cs, "SELECT legacy_tenant_id FROM governance_domain WHERE id = 1")).ShouldBe("tenant-a");
+        (await CountAsync(cs, TenantColumnCountSql)).ShouldBe(0);
+
         // The defaults use the new spelling.
-        await ExecAsync(cs, "INSERT INTO VIRTUAL_FILTERS (id, tenant_id, name, source, definition_json, definition_hash, updated_at) " +
-            $"VALUES ('v1791b', 'tenant-a', 'g', 'api', '{{}}', 'h', {From})");
+        await ExecAsync(cs, "INSERT INTO VIRTUAL_FILTERS (id, name, source, definition_json, definition_hash, updated_at) " +
+            $"VALUES ('v1791b', 'g', 'api', '{{}}', 'h', {From})");
         (await QueryAsync(cs, "SELECT evaluation_mode FROM VIRTUAL_FILTERS WHERE id = 'v1791b'")).ShouldBe("LIVE");
         (await QueryAsync(cs, "SELECT status FROM VIRTUAL_FILTERS WHERE id = 'v1791b'")).ShouldBe("ACTIVE");
 
@@ -692,13 +697,14 @@ public abstract class GovernanceUpgradeTestsBase
         const string Request = "11111111-1111-1111-1111-111111111111";
         const string From = "'2026-01-01T00:00:00+00:00'";
         const string To = "'2099-01-01T00:00:00+00:00'";
-        static string Consent(string id, string? requestId) =>
-            "INSERT INTO CONSENTS (id, consent_request_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, tenant_id, object_pattern, data_source) " +
-            $"VALUES ('{id}', {(requestId is null ? "NULL" : $"'{requestId}'")}, 'ALLOW', 'USER', 'u-{id}', {From}, {To}, 0, 'tenant-a', 'sch.*', 'src')";
+        // Rows written before the upgrade carry the tenant column of the step 0002 schema; step 0004 removes it.
+        static string Consent(string id, string? requestId, bool legacy = false) =>
+            $"INSERT INTO CONSENTS (id, consent_request_id, effect, grantee_type, grantee_sid, valid_from, valid_to, is_revoked, {(legacy ? "tenant_id, " : string.Empty)}object_pattern, data_source) " +
+            $"VALUES ('{id}', {(requestId is null ? "NULL" : $"'{requestId}'")}, 'ALLOW', 'USER', 'u-{id}', {From}, {To}, 0, {(legacy ? "'tenant-a', " : string.Empty)}'sch.*', 'src')";
         // Two sync consents share the marker (the old indexes exclude it), one consent belongs to a real request.
-        await ExecAsync(cs, Consent("c1814a", Marker));
-        await ExecAsync(cs, Consent("c1814b", Marker));
-        await ExecAsync(cs, Consent("c1814r", Request));
+        await ExecAsync(cs, Consent("c1814a", Marker, legacy: true));
+        await ExecAsync(cs, Consent("c1814b", Marker, legacy: true));
+        await ExecAsync(cs, Consent("c1814r", Request, legacy: true));
         await ExecAsync(cs, "INSERT INTO ACCESS_PROFILES (profile_id, tenant_id, name, created_by) VALUES ('p1818', 'tenant-a', 'profile', 'admin')");
         await ExecAsync(cs, "INSERT INTO ACCESS_PROFILE_ASSIGNMENT_DECISIONS (decision_id, tenant_id, assignment_id, profile_id, subject_type, subject_norm, decision, decided_by, decided_at) " +
             $"VALUES ('22222222-2222-2222-2222-222222222222', 'tenant-a', '33333333-3333-3333-3333-333333333333', 'p1818', 'USER', 'U-1', 'APPROVED', 'admin', {From})");
@@ -719,7 +725,7 @@ public abstract class GovernanceUpgradeTestsBase
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE CONSENTS SET grant_source = 'OpenMetadataSync' WHERE id = 'c1814c'"));
 
         // The decision history survives the deletion of its profile and is append-only.
-        await ExecAsync(cs, "DELETE FROM ACCESS_PROFILES WHERE tenant_id = 'tenant-a' AND profile_id = 'p1818'");
+        await ExecAsync(cs, "DELETE FROM ACCESS_PROFILES WHERE profile_id = 'p1818'");
         (await CountAsync(cs, "SELECT COUNT(*) FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = 'p1818'")).ShouldBe(1);
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "UPDATE ACCESS_PROFILE_ASSIGNMENT_DECISIONS SET decision = 'REJECTED' WHERE profile_id = 'p1818'"));
         await Should.ThrowAsync<DbException>(() => ExecAsync(cs, "DELETE FROM ACCESS_PROFILE_ASSIGNMENT_DECISIONS WHERE profile_id = 'p1818'"));
@@ -731,18 +737,61 @@ public abstract class GovernanceUpgradeTestsBase
         (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(ProbeVersion - 1);
     });
 
-    protected sealed class CaptureLogger<T>(List<string> sink) : ILogger<T>
+    /// <summary>
+    /// Issue #1851: step 0004 converts a step 0003 database of one tenant into the single governance domain. It refuses (nothing executed,
+    /// no history row) while the data holds a second tenant or while a key rebuilt without the tenant column would collide with a row of
+    /// the reserved platform bucket; once the data fits one domain the very same database upgrades.
+    /// </summary>
+    [Fact]
+    public Task Step0004_MultiTenantOrCollidingData_FailsClosed_ThenUpgradesTheSingleTenant() => WithDbAsync(async db =>
     {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        var cs = db.ConnectionString;
+        await RunAsync(cs, GovernanceMigrationMode.Apply, stepCap: 3);
+        await ExecAsync(cs, "INSERT INTO ACCESS_PROFILES (profile_id, tenant_id, name, created_by) VALUES ('p1851a', 'tenant-a', 'a', 'admin')");
+        await ExecAsync(cs, "INSERT INTO ACCESS_PROFILES (profile_id, tenant_id, name, created_by) VALUES ('p1851b', 'tenant-b', 'b', 'admin')");
+        var before = await QueryAsync(cs, FingerprintSql);
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        var twoTenants = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply));
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lock (sink)
-            {
-                sink.Add(formatter(state, exception));
-            }
-        }
-    }
+        twoTenants.Code.ShouldBe(TenantRemovalPrecondition.ErrorCode);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(3, "no history row for the refused step");
+        (await QueryAsync(cs, FingerprintSql)).ShouldBe(before, "nothing was executed");
+
+        await ExecAsync(cs, "DELETE FROM ACCESS_PROFILES WHERE profile_id = 'p1851b'");
+        await ExecAsync(cs, "INSERT INTO ACCESS_PROFILES (profile_id, tenant_id, name, created_by) VALUES ('p1851a', '_platform', 'platform', 'admin')");
+
+        var collision = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply));
+
+        collision.Code.ShouldBe(TenantRemovalPrecondition.ErrorCode);
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(3);
+
+        await ExecAsync(cs, "DELETE FROM ACCESS_PROFILES WHERE tenant_id = '_platform'");
+        await RunAsync(cs, GovernanceMigrationMode.Apply);
+
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(ProbeVersion - 1);
+        (await QueryAsync(cs, "SELECT legacy_tenant_id FROM governance_domain WHERE id = 1")).ShouldBe("tenant-a");
+        (await QueryAsync(cs, "SELECT name FROM ACCESS_PROFILES WHERE profile_id = 'p1851a'")).ShouldBe("a");
+        (await CountAsync(cs, TenantColumnCountSql)).ShouldBe(0);
+    });
+
+    /// <summary>
+    /// Issue #1851: step 0004 drops the tenant column the stored audit hashes were computed over, so it verifies the legacy audit chain
+    /// first. A chain that does not verify refuses the step with <c>AUDIT_LEGACY_CHAIN_INVALID</c> before any statement.
+    /// </summary>
+    [Fact]
+    public Task Step0004_ForgedLegacyAuditRow_FailsClosedWithLegacyChainInvalid() => WithDbAsync(async db =>
+    {
+        var cs = db.ConnectionString;
+        await RunAsync(cs, GovernanceMigrationMode.Apply, stepCap: 3);
+        await ExecAsync(cs, "INSERT INTO AUDIT_LOG_ENTRIES (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, tenant_id, seq) " +
+            "VALUES ('a1851', '2026-01-01T00:00:00.0000000+00:00', 'FORGED', 'S-1-1851', 'dbo.t', NULL, 'ALLOW', 'trace-1851', '{}', 'forged-prev', 'forged-hash', 'tenant-a', 1)");
+        var before = await QueryAsync(cs, FingerprintSql);
+
+        var ex = await Should.ThrowAsync<GovernanceSchemaDriftException>(() => RunAsync(cs, GovernanceMigrationMode.Apply));
+
+        ex.Code.ShouldBe(LegacyChainPrecondition.ErrorCode);
+        ex.Message.ShouldNotContain("forged-hash");
+        (await CountAsync(cs, "SELECT COUNT(*) FROM autheris_schema_migrations")).ShouldBe(3, "no history row for the refused step");
+        (await QueryAsync(cs, FingerprintSql)).ShouldBe(before, "nothing was executed");
+    });
 }

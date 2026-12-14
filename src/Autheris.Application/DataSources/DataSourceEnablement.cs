@@ -7,7 +7,7 @@ using Autheris.Domain.Options;
 /// <summary>
 /// The one decision whether a logical data source is enabled for every channel. A source is enabled if and only if it is the
 /// configured default data source or it is listed in <c>DataSources:Allowlist</c> (exact, case-insensitive match; no wildcards).
-/// A mapping, a catalog entry, a transport profile, a tenant list or a procedure list never enables a source. Every reader of the
+/// A mapping, a catalog entry, a transport profile or a procedure list never enables a source. Every reader of the
 /// allowlist must go through this class. Any missing or invalid input means "not enabled".
 /// </summary>
 public static class DataSourceEnablement

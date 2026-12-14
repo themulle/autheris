@@ -14,8 +14,8 @@ using TrinoSqlEngine.Governance;
 using Xunit;
 
 /// <summary>
-/// Executes the governed compiler's DuckDB output in process: tenant isolation under a case-insensitive column collation,
-/// consent filters, policy subqueries, masks and hostile values. DuckDB staging for federation keeps using the legacy
+/// Executes the governed compiler's DuckDB output in process: row policies and consent filters, policy subqueries, plan cache
+/// rebinding, masks and hostile values. DuckDB staging for federation keeps using the legacy
 /// string generator; these tests only cover the governed Compile path.
 /// </summary>
 public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
@@ -65,11 +65,9 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("Region", "VARCHAR"),
-            new CatalogColumn("Status", "VARCHAR"), new CatalogColumn("Amount", "DECIMAL(18,2)"), new CatalogColumn("Email", "VARCHAR")),
-            "TenantId", 1),
+            new CatalogColumn("Status", "VARCHAR"), new CatalogColumn("Amount", "DECIMAL(18,2)"), new CatalogColumn("Email", "VARCHAR")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("OrderId", "INTEGER")),
-            "TenantId", 1)
+            new CatalogColumn("Id", "INTEGER"), new CatalogColumn("TenantId", "VARCHAR"), new CatalogColumn("OrderId", "INTEGER")), 1)
     }, "main");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
@@ -89,7 +87,7 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
         new BinaryExpression(Col("Region"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
         new Dictionary<string, PolicyValue> { ["__pol_region"] = new(region, SqlParameterType.String) });
 
-    private CompileRequest Request(string tenant) => new()
+    private CompileRequest Request() => new()
     {
         TargetDialect = TargetSqlDialect.DuckDb,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -97,14 +95,13 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
+            Catalog = Catalog()
         }
     };
 
-    private List<object?[]> Run(string sql, string tenant, IReadOnlyDictionary<string, object?>? client = null)
+    private List<object?[]> Run(string sql, IReadOnlyDictionary<string, object?>? client = null)
     {
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant), CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request(), CancellationToken.None);
         using var cmd = _conn.CreateCommand();
         _binder.Bind(cmd, compiled, client ?? new Dictionary<string, object?>());
         var rows = new List<object?[]>();
@@ -122,42 +119,21 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     private static List<int> Ids(List<object?[]> rows) => rows.Select(r => Convert.ToInt32(r[0])).OrderBy(x => x).ToList();
 
     [Fact]
-    public void Tenant_SeesOnlyItsOwnRows()
-    {
-        Ids(Run("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(Run("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-    }
-
-    [Fact]
-    public void TenantCaseCollision_IsIsolated_UnderANocaseColumnCollation()
-    {
-        // Sanity: the column really is case-insensitive, so a plain equality would leak the ACME rows.
-        using (var probe = _conn.CreateCommand())
-        {
-            probe.CommandText = "SELECT count(*) FROM \"Orders\" WHERE \"TenantId\" = 'acme'";
-            Convert.ToInt32(probe.ExecuteScalar()).ShouldBe(5);
-        }
-
-        Ids(Run("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(Run("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
-    }
-
-    [Fact]
-    public void ConsentFilter_IsAppliedOnTopOfTheTenant()
+    public void ConsentFilter_IsApplied()
     {
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(Run("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Fact]
     public void DenyAll_ReturnsNoRows_EvenWithATautologyInTheUserQuery()
     {
         _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
-        Run("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'", "acme").ShouldBeEmpty();
+        Run("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'").ShouldBeEmpty();
     }
 
     [Fact]
-    public void PolicySubquery_ForeignTenantRowsNeverDecideVisibility()
+    public void PolicySubquery_CorrelatedEntitlements_DecideVisibility()
     {
         var correlated = new ExistsExpression(new SelectStatement(null,
             new QuerySpecification(false,
@@ -167,20 +143,22 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
 
-        Ids(Run("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        // Orders 4 and 5 have no entitlement row.
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 6 });
     }
 
     [Fact]
     public void CteNamedLikeTheTable_UnionJoinSubquery_AreSecured()
     {
         // CR-ADG-32: a CTE that references its own name without WITH RECURSIVE is rejected (fail-closed).
-        Should.Throw<System.Security.SecurityException>(() => Run("WITH orders AS (SELECT id FROM orders) SELECT id FROM orders", "other"));
+        Should.Throw<System.Security.SecurityException>(() => Run("WITH orders AS (SELECT id FROM orders) SELECT id FROM orders"));
         // A CTE named like the table is still secured when it does not reference itself.
-        Ids(Run("WITH orders AS (SELECT id FROM entitlements) SELECT id FROM orders", "other")).ShouldNotBeNull();
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        Ids(Run("WITH orders AS (SELECT id FROM entitlements) SELECT id FROM orders")).ShouldNotBeNull();
         var rows = Run(
             "WITH o AS (SELECT id, status FROM orders) SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
-            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)", "acme");
-        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
+            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
+        rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 2 || id == 4);
     }
 
     [Theory]
@@ -204,21 +182,24 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     [InlineData("SELECT extract(year FROM date '2024-05-06') AS y, extract(dow FROM date '2024-05-06') AS w FROM orders")]
     public void UserQueryShapes_CompileAndExecute(string sql)
     {
-        Run(sql, "acme").ShouldNotBeNull();
+        Run(sql).ShouldNotBeNull();
     }
 
     [Fact]
     public void ClientNamedParameter_IsBoundByName()
     {
-        Ids(Run("SELECT id FROM orders WHERE status = __param_st", "acme", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 6 });
+        Ids(Run("SELECT id FROM orders WHERE status = __param_st", new Dictionary<string, object?> { ["st"] = "closed" })).ShouldBe(new List<int> { 4, 6 });
     }
 
     [Fact]
-    public void PlanCache_RebindsTheTenant_NeverServesTheOtherTenantsRows()
+    public void PlanCache_RebindsThePolicyValue_NeverServesTheOtherValuesRows()
     {
-        Ids(Run("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(Run("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-        Ids(Run("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
+        _policies.Predicates[Orders] = RegionPolicy("US");
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 2, 4 });
+        _policies.Predicates[Orders] = RegionPolicy("eu");
+        Run("SELECT id FROM orders").ShouldBeEmpty();
         _engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 
@@ -227,19 +208,22 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     [InlineData("acme' OR '1'='1")]
     [InlineData("acme\"; DROP TABLE \"Orders\"; --")]
     [InlineData("$$acme$$")]
-    public void HostileTenantValue_IsJustAValue_NoRows_TableIntact(string hostile)
+    public void HostileRowPolicyValue_IsJustAValue_NoRows_TableIntact(string hostile)
     {
-        Run("SELECT id FROM orders", hostile).ShouldBeEmpty();
-        Ids(Run("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        _policies.Predicates[Orders] = RegionPolicy(hostile);
+        Run("SELECT id FROM orders").ShouldBeEmpty();
+        _policies.Predicates[Orders] = RegionPolicy("EU");
+        Ids(Run("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Fact]
     public void EmbeddedNul_IsRejectedByTheBinder_NotSilentlyTruncated()
     {
-        // DuckDB.NET binds strings as C strings: 'acme' + NUL would become 'acme'. The binder fails closed.
-        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders", "acme\u0000"));
+        // DuckDB.NET binds strings as C strings: 'EU' + NUL would become 'EU'. The binder fails closed for policy and user values.
         Should.Throw<System.Security.SecurityException>(() =>
-            Run("SELECT id FROM orders WHERE status = __param_s", "acme", new Dictionary<string, object?> { ["s"] = "x\u0000y" }));
+            Run("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = "x\u0000y" }));
+        _policies.Predicates[Orders] = RegionPolicy("EU\u0000");
+        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders"));
     }
 
     [Theory]
@@ -248,7 +232,7 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     [InlineData("%")]
     public void HostileUserLiteral_IsBound(string hostile)
     {
-        Run("SELECT id FROM orders WHERE status = __param_s", "acme", new Dictionary<string, object?> { ["s"] = hostile }).ShouldBeEmpty();
+        Run("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = hostile }).ShouldBeEmpty();
     }
 
     // ---- masks ----
@@ -262,8 +246,8 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
             new MaskArguments(Constant: MaskParam("__mask_email", SqlParameterType.String)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("[REDACTED]", SqlParameterType.String) }.ToFrozenDictionary());
 
-        Run("SELECT id, email FROM orders", "acme").Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
-        Run("SELECT * FROM orders", "acme").SelectMany(r => r).Select(v => v?.ToString()).ShouldNotContain(v => v != null && v.Contains("@acme.example"));
+        Run("SELECT id, email FROM orders").Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
+        Run("SELECT * FROM orders").SelectMany(r => r).Select(v => v?.ToString()).ShouldNotContain(v => v != null && v.Contains("@acme.example"));
     }
 
     [Fact]
@@ -277,7 +261,7 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
                 ["m_p"] = new(2, SqlParameterType.Int32), ["m_s"] = new(4, SqlParameterType.Int32), ["m_c"] = new("*", SqlParameterType.String)
             }.ToFrozenDictionary());
 
-        var masked = (string)Run("SELECT id, email FROM orders WHERE id = 1", "acme").Single()[1]!;
+        var masked = (string)Run("SELECT id, email FROM orders WHERE id = 1").Single()[1]!;
         masked.ShouldStartWith("al");
         masked.ShouldEndWith("mple");
         masked.ShouldContain("*");
@@ -294,9 +278,9 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
                 ["k_i"] = new(new byte[] { 1, 2, 3 }, SqlParameterType.Binary), ["k_o"] = new(new byte[] { 4, 5, 6 }, SqlParameterType.Binary)
             }.ToFrozenDictionary());
 
-        var compiled = _engine.Compile("SELECT id, email FROM orders".AsMemory(), Request("acme"), CancellationToken.None);
+        var compiled = _engine.Compile("SELECT id, email FROM orders".AsMemory(), Request(), CancellationToken.None);
         compiled.Parameters.ShouldNotContain(p => p.SourceName == "k_i" || p.SourceName == "k_o");   // the key never reaches the statement
-        Run("SELECT id, email FROM orders", "acme").Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
+        Run("SELECT id, email FROM orders").Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
     }
 
     [Fact]
@@ -305,7 +289,7 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
         _policies.Masks[(Orders, "amount")] = new MaskSpec(MaskKind.GeoJitter, new MaskArguments(Decimals: 0), FrozenDictionary<string, PolicyValue>.Empty);
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
 
-        var row = Run("SELECT id, amount, email FROM orders WHERE id = 1", "acme").Single();
+        var row = Run("SELECT id, amount, email FROM orders WHERE id = 1").Single();
         Convert.ToDecimal(row[1]).ShouldBe(11m);
         row[2].ShouldBeNull();
     }
@@ -314,8 +298,8 @@ public sealed class AstCompilerDuckDbExecutionIntegrationTests : IDisposable
     public void MaskedColumn_InWhereOrOrderBy_IsRejected()
     {
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
-        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders WHERE email = 'x'", "acme"));
-        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders ORDER BY email", "acme"));
+        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders WHERE email = 'x'"));
+        Should.Throw<System.Security.SecurityException>(() => Run("SELECT id FROM orders ORDER BY email"));
     }
 
     // ---- limits ----

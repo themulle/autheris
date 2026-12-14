@@ -10,7 +10,6 @@ internal static class DecisionTraceSummaries
     internal const string ColumnMasking = "Some columns are masked for you.";
     internal const string VirtualFilter = "A virtual filter further limits the rows.";
     internal const string AuthorizationHook = "An authorization hook narrowed this access.";
-    internal const string TenantColumn = "Rows are limited to your tenant.";
     internal const string HitLStepUp = "A human approval step is required before this data is returned.";
     internal const string MinimumGroupSize = "Groups below the minimum group size are suppressed.";
     internal const string RequiredFilterColumns = "Queries must filter on the required columns.";

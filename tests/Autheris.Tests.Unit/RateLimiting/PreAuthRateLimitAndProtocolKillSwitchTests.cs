@@ -232,7 +232,6 @@ public sealed class PreAuthRateLimitAndProtocolKillSwitchTests
         var caller = new Autheris.Domain.Security.CallerContext("ReportingWorker", "1.0.0", "DailySync");
         var entry = new AuditLogEntry
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             EventType = "TABLE_QUERY",
             Decision = "ALLOW",
             DetailsJson = JsonSerializer.Serialize(new { row_count = 100 }),

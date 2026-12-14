@@ -17,9 +17,8 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
-/// <summary>What an administrator asks the simulation: a subject of the administrator's tenant and the attributes to resolve (BC-129-13).</summary>
+/// <summary>What an administrator asks the simulation: a subject and the attributes to resolve (BC-129-13).</summary>
 public sealed record CallerAttributeSimulationRequest(
-    TenantId Tenant,
     SubjectKeyKind? KeyKind,
     string? KeyValue,
     string? Issuer,
@@ -45,9 +44,9 @@ public sealed class CallerAttributeSimulationException : Exception
 
 /// <summary>
 /// The admin simulation of the attribute resolution for a chosen subject (129 A-11, BC-129-13). It resolves through the same resolver
-/// as the data path. Default output: names, outcome, counts and the first 8 hex characters of an HMAC with a per-tenant pepper; clear values need
-/// the <c>CallerAttributeInspector</c> role, a reason and are audited; every simulation is audited and rate limited per administrator; the subject
-/// must belong to the administrator's tenant. Claims attributes cannot be simulated (there is no token): they resolve as missing.
+/// as the data path. Default output: names, outcome, counts and the first 8 hex characters of an HMAC with a pepper; clear values need
+/// the <c>CallerAttributeInspector</c> role, a reason and are audited; every simulation is audited and rate limited per administrator.
+/// Claims attributes cannot be simulated (there is no token): they resolve as missing.
 /// </summary>
 public sealed class CallerAttributeSimulationService
 {
@@ -69,20 +68,14 @@ public sealed class CallerAttributeSimulationService
         _pepper = string.IsNullOrEmpty(_options.SimulationHashPepper) ? ProcessPepper : Encoding.UTF8.GetBytes(_options.SimulationHashPepper);
     }
 
-    /// <param name="adminTenant">The administrator's tenant; <paramref name="request"/>.Tenant must equal it unless <paramref name="crossTenantAllowed"/>.</param>
     public async Task<IReadOnlyList<CallerAttributeSimulationItem>> SimulateAsync(
-        CallerAttributeSimulationRequest request, string adminSubjectKey, TenantId adminTenant, bool holdsInspectorRole, bool crossTenantAllowed, CancellationToken ct = default)
+        CallerAttributeSimulationRequest request, string adminSubjectKey, bool holdsInspectorRole, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSubjectKey);
         if (!_options.Enabled)
         {
             throw new CallerAttributeSimulationException("Disabled", "Caller attributes are disabled.");
-        }
-
-        if (request.Tenant != adminTenant && !crossTenantAllowed)
-        {
-            throw new CallerAttributeSimulationException("TenantMismatch", "The subject must belong to the administrator's tenant.");
         }
 
         if (request.Reveal)
@@ -120,13 +113,12 @@ public sealed class CallerAttributeSimulationService
             var values = Enumerable.Range(0, result.Value.Count).Select(i => Convert.ToString(result.Value[i], CultureInfo.InvariantCulture) ?? string.Empty).ToList();
             items.Add(new CallerAttributeSimulationItem(
                 name, result.Outcome, null, values.Count,
-                values.Select(v => Hash(request.Tenant, v)).ToList(),
+                values.Select(v => Hash(v)).ToList(),
                 request.Reveal ? values : null));
         }
 
         await _audit.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = adminTenant,
             EventType = AuditEventTypes.CallerAttributeSimulationRead,
             ActorSid = new Sid(adminSubjectKey),
             TargetTable = "caller_attribute_simulation",
@@ -136,9 +128,7 @@ public sealed class CallerAttributeSimulationService
             {
                 attributes = items.Select(i => new { name = i.Attribute, outcome = i.Outcome.ToString(), reason = i.ReasonCode, count = i.Count }),
                 reveal = request.Reveal,
-                reason = request.Reveal ? request.Reason : null,
-                subject_tenant = request.Tenant.Value
-            })
+                reason = request.Reveal ? request.Reason : null            })
         }, ct).ConfigureAwait(false);
         return items;
     }
@@ -147,7 +137,7 @@ public sealed class CallerAttributeSimulationService
     {
         if (!string.IsNullOrWhiteSpace(request.ApplicationId))
         {
-            return new CallerSubject(request.Tenant, CallerSubjectKind.Application, CallerAttributeNameRules.CanonicalApplicationId(request.ApplicationId), [], request.Issuer, null);
+            return new CallerSubject(CallerSubjectKind.Application, CallerAttributeNameRules.CanonicalApplicationId(request.ApplicationId), [], request.Issuer, null);
         }
 
         if (request.KeyKind is not { } kind || string.IsNullOrWhiteSpace(request.KeyValue))
@@ -156,15 +146,13 @@ public sealed class CallerAttributeSimulationService
         }
 
         return new CallerSubject(
-            request.Tenant, CallerSubjectKind.User, null, [], request.Issuer, null,
+CallerSubjectKind.User, null, [], request.Issuer, null,
             new Dictionary<SubjectKeyKind, string> { [kind] = request.KeyValue.Trim() }.ToFrozenDictionary());
     }
 
-    private string Hash(TenantId tenant, string value)
+    private string Hash(string value)
     {
-        using var tenantKey = new HMACSHA256(_pepper);
-        var perTenant = tenantKey.ComputeHash(Encoding.UTF8.GetBytes(tenant.Value));
-        using var mac = new HMACSHA256(perTenant);
+        using var mac = new HMACSHA256(_pepper);
         return Convert.ToHexStringLower(mac.ComputeHash(Encoding.UTF8.GetBytes(value)))[..8];
     }
 

@@ -188,7 +188,6 @@ public sealed class OpenMetadataSyncServiceAddingModule : IAutherisModule
     {
         public Task<Autheris.Application.Catalog.OpenMetadata.OpenMetadataSyncResult> SyncPermissionsAsync(
             bool dryRun = false,
-            Autheris.Domain.Common.TenantId? restrictToTenant = null,
             CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.Catalog.OpenMetadata.OpenMetadataSyncResult(0, 0, 0, [], [], true));
     }
@@ -550,7 +549,7 @@ internal static class ModulePackageBuilder
         IReadOnlyList<ModuleManifestFile>? files = null,
         string version = "1.2.0",
         string? hostVersion = null,
-        string abstractionsVersion = "1.0.0",
+        string abstractionsVersion = ModuleLoader.DefaultAbstractionsVersion,
         string? keyIdOverride = null,
         string? signatureOverride = null)
     {

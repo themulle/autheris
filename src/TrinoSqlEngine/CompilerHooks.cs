@@ -121,11 +121,11 @@ internal enum SecurityControl
     /// <summary>The emitted-text invariant checker is not called.</summary>
     EmittedTextChecker,
 
-    /// <summary>The tenant comparison is a plain equality (no binary-exact conjunct).</summary>
-    TenantByteExactCompare,
+    /// <summary>The exact string comparison is a plain equality (no binary-exact conjunct).</summary>
+    ByteExactCompare,
 
-    /// <summary>The SQL Server tenant template loses its DATALENGTH conjunct (trailing NUL padding).</summary>
-    TenantBinaryLengthConjunct,
+    /// <summary>The SQL Server exact-equality template loses its DATALENGTH conjunct (trailing NUL padding).</summary>
+    BinaryLengthConjunct,
 
     /// <summary>Plain <c>Bind</c> no longer refuses a statement that needs the checked executor.</summary>
     BinderRefusal,
@@ -160,7 +160,7 @@ internal enum SecurityControl
     /// <summary>A string literal is emitted inline instead of bound.</summary>
     UnboundStringLiteral,
 
-    /// <summary>The expression allowlist for statements with a row policy or tenant predicate is not applied.</summary>
+    /// <summary>The expression allowlist for statements with a row policy is not applied.</summary>
     RowPolicyExpressionAllowlist,
 
     /// <summary>The CTE scope is case-insensitive (a quoted physical name resolves to a CTE).</summary>
@@ -175,7 +175,7 @@ internal enum SecurityControl
     /// <summary><c>CompiledSqlBinders.For</c> hands out a binder that does not refuse a statement that needs the checked executor (X0k).</summary>
     BinderFactoryRefusal,
 
-    /// <summary>The Databricks tenant comparison is relaxed to a plain equality for a catalog collation of UTF8_BINARY (removed by X0j).</summary>
+    /// <summary>The Databricks exact comparison is relaxed to a plain equality for a catalog collation of UTF8_BINARY (removed by X0j).</summary>
     DatabricksUtf8BinaryRelaxation,
 
     /// <summary><c>SessionPinning.EnsurePinned</c> accepts an unverified or failed session pin (X0b).</summary>
@@ -184,8 +184,6 @@ internal enum SecurityControl
     /// <summary>The error mapper returns <c>Exception.Message</c> as the title of the mapped error (X0a).</summary>
     ErrorMapperFixedMessage,
 
-    /// <summary>The tenant registry gate returns <c>Registered</c> when the store is unavailable (X0p).</summary>
-    TenantRegistryFailClosed,
 
     /// <summary>A catalog load failure yields an empty catalog entry instead of a denied table (X0c).</summary>
     CatalogLoadFailureDenies,

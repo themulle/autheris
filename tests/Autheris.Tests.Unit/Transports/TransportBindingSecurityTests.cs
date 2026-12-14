@@ -31,11 +31,10 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class TransportBindingSecurityTests
 {
-    private static readonly TenantId Tenant = new("tenant-1");
     private static readonly Sid Owner = new("user-abc");
 
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, "user-abc"), new Claim(ClaimTypes.Name, "Alice"), DefaultTenantCaller.Claim], "TestAuth"));
+        [new Claim(ClaimTypes.PrimarySid, "user-abc"), new Claim(ClaimTypes.Name, "Alice")], "TestAuth"));
 
     private sealed class Harness
     {
@@ -63,7 +62,7 @@ public sealed class TransportBindingSecurityTests
             provider.GetService(typeof(ITransportDenialRecorder)).Returns(Recorder);
             provider.GetService(typeof(IGovernedSqlExecutionService)).Returns(Sql);
             Gate.CheckedSources.Returns(["src_s"]);
-            Sql.ExecuteQueryBufferedAsync(default!, default!, default, default).ReturnsForAnyArgs(
+            Sql.ExecuteQueryBufferedAsync(default!, default!, default).ReturnsForAnyArgs(
                 Task.FromResult(new GovernedSqlResult("SELECT 1", ["c"], [new Dictionary<string, object?> { ["c"] = 1 }], 1, 1)));
         }
     }
@@ -74,10 +73,10 @@ public sealed class TransportBindingSecurityTests
         var h = new Harness();
         using var manager = new WebSqlStatementManager(h.ScopeFactory, NullLogger<WebSqlStatementManager>.Instance, retentionPeriod: TimeSpan.FromMinutes(5));
         var submitted = await manager.SubmitOrWaitAsync(
-            new GovernedSqlQueryRequest("SELECT 1"), User, Owner, Tenant, TimeSpan.FromSeconds(2), DataSourceTransportFlags.WebSql);
+            new GovernedSqlQueryRequest("SELECT 1"), User, Owner, TimeSpan.FromSeconds(2), DataSourceTransportFlags.WebSql);
         submitted.State.ShouldBe("FINISHED");
 
-        var fetched = await manager.GetStatusOrWaitAsync(submitted.StatementId, User, Owner, Tenant, TimeSpan.Zero, DataSourceTransportFlags.Trino);
+        var fetched = await manager.GetStatusOrWaitAsync(submitted.StatementId, User, Owner, TimeSpan.Zero, DataSourceTransportFlags.Trino);
 
         fetched.State.ShouldBe("FAILED");
         fetched.ErrorCode.ShouldBe("TRANSPORT_NOT_ALLOWED");
@@ -93,13 +92,13 @@ public sealed class TransportBindingSecurityTests
         var h = new Harness();
         using var manager = new WebSqlStatementManager(h.ScopeFactory, NullLogger<WebSqlStatementManager>.Instance, retentionPeriod: TimeSpan.FromMinutes(5));
         var submitted = await manager.SubmitOrWaitAsync(
-            new GovernedSqlQueryRequest("SELECT 1"), User, Owner, Tenant, TimeSpan.FromSeconds(2), DataSourceTransportFlags.Trino);
+            new GovernedSqlQueryRequest("SELECT 1"), User, Owner, TimeSpan.FromSeconds(2), DataSourceTransportFlags.Trino);
 
         // the reload removed Trino from the source: the live gate refuses the sources the statement used, under the stored ingress
         h.Gate.EnsureCatalogSourcesAsync(Arg.Any<IEnumerable<string?>>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException(new TransportNotAllowedException("src_s", DataSourceTransportFlags.Trino)));
 
-        var page = await manager.GetStatusOrWaitAsync(submitted.StatementId, User, Owner, Tenant, TimeSpan.Zero, DataSourceTransportFlags.Trino);
+        var page = await manager.GetStatusOrWaitAsync(submitted.StatementId, User, Owner, TimeSpan.Zero, DataSourceTransportFlags.Trino);
 
         page.State.ShouldBe("FAILED");
         page.ErrorCode.ShouldBe("TRANSPORT_NOT_ALLOWED");
@@ -114,11 +113,11 @@ public sealed class TransportBindingSecurityTests
         var h = new Harness();
         using var manager = new WebSqlStatementManager(h.ScopeFactory, NullLogger<WebSqlStatementManager>.Instance, retentionPeriod: TimeSpan.FromMinutes(5));
 
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), User, Owner, Tenant, TimeSpan.FromSeconds(2), DataSourceTransportFlags.Trino);
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 1"), User, Owner, TimeSpan.FromSeconds(2), DataSourceTransportFlags.Trino);
         h.Stamped.ShouldBe([DataSourceTransportFlags.Trino]);
 
         h.Stamped.Clear();
-        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), User, Owner, Tenant, TimeSpan.FromSeconds(2));
+        await manager.SubmitOrWaitAsync(new GovernedSqlQueryRequest("SELECT 2"), User, Owner, TimeSpan.FromSeconds(2));
         h.Stamped.ShouldBeEmpty(); // None is never stamped: the gate denies the unset scope
     }
 }

@@ -10,7 +10,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// One uniform "not found" for an object the caller cannot see: unknown, owned by another tenant, hidden by the catalog visibility rule,
+/// One uniform "not found" for an object the caller cannot see: unknown, hidden by the catalog visibility rule,
 /// or unresolvable (a lookup error). A caller learns nothing beyond "not found" (no existence oracle).
 /// </summary>
 internal static class VisibleObjectResolver
@@ -19,7 +19,6 @@ internal static class VisibleObjectResolver
         ITableMetadataRepository tables,
         ICatalogVisibilityService visibility,
         SecurityPrincipalContext caller,
-        TenantId tenant,
         TableIdentifier id,
         CancellationToken ct)
     {
@@ -29,19 +28,13 @@ internal static class VisibleObjectResolver
 
         try
         {
-            if (tenant.Value is null)
-            {
-                return (false, null, null);
-            }
-
             var metadata = await tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-            if (metadata is null
-                || (metadata.OwnerTenantId is { } ownerTenant && !string.Equals(ownerTenant, tenant.Value, StringComparison.Ordinal)))
+            if (metadata is null)
             {
                 return (false, null, null);
             }
 
-            var visible = await visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, tenant, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
+            var visible = await visibility.FindVisibleAsync(new CatalogCaller(caller.Principal, CatalogChannel.Rest), id, ct).ConfigureAwait(false);
             return visible is { Table: { } visibleTable }
                 ? (true, visibleTable, metadata)
                 : (false, null, null);

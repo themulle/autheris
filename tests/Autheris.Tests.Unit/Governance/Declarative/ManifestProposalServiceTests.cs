@@ -37,7 +37,7 @@ public sealed class ManifestProposalServiceTests
     private bool _sensitive;
 
     private static ClaimsPrincipal Caller(string sid, string role, params Claim[] extra) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, role), .. extra], "test"));
+        [new Claim(ClaimTypes.PrimarySid, sid), new Claim(ClaimTypes.Role, role), .. extra], "test"));
 
     private static ClaimsPrincipal It(params Claim[] extra) => Caller(ItSid, "TenantAdmin", extra);
 
@@ -391,19 +391,6 @@ public sealed class ManifestProposalServiceTests
     }
 
     [Fact]
-    public async Task Foreign_tenant_cannot_read_or_decide()
-    {
-        var sut = Sut();
-        var proposal = await sut.SubmitAsync(It(), Manifest(Policy()));
-        var foreign = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", "other-tenant"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-DG-FOREIGN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
-
-        await Should.ThrowAsync<ManifestProposalNotFoundException>(() => sut.GetAsync(foreign, proposal.Id));
-        await Should.ThrowAsync<ManifestProposalNotFoundException>(() => sut.ConfirmAsync(foreign, proposal.Id));
-        _consents.ReplaceCalls.ShouldBe(0);
-    }
-
-    [Fact]
     public async Task ListDecidable_ExcludesOwnSubmissions_RequiresGovernanceAdmin()
     {
         // SEC-1621-10
@@ -420,18 +407,6 @@ public sealed class ManifestProposalServiceTests
         (await sut.ListDecidableAsync(new ClaimsPrincipal(new ClaimsIdentity()), 50)).Items.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ListDecidable_ForeignTenantNeverReturned()
-    {
-        // SEC-1621-10: the tenant is the caller's own; a decider of another tenant sees nothing.
-        var sut = Sut();
-        await sut.SubmitAsync(It(), Manifest(Policy()));
-        var foreignDg = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("tenant_id", "other-tenant"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-FOREIGN-DG"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
-
-        (await sut.ListDecidableAsync(foreignDg, 50)).Items.ShouldBeEmpty();
-    }
-
     private Task SeedPendingAsync(string submitter, int count, string prefix, int firstAgeMinutes)
     {
         var tasks = new List<Task>(count);
@@ -440,7 +415,6 @@ public sealed class ManifestProposalServiceTests
             tasks.Add(_proposals.CreateAsync(new ManifestProposal
             {
                 Id = Guid.NewGuid(),
-                TenantId = Autheris.Tests.Common.TestTenants.Default,
                 ScopeName = $"{prefix}-{i}",
                 SubmittedBy = new Sid(submitter),
                 SubmittedAt = _time.GetUtcNow().AddMinutes(-(firstAgeMinutes + i)),
@@ -514,7 +488,7 @@ public sealed class ManifestProposalServiceTests
         var sut = new ManifestProposalService(Planner(), withItem, _audit, timeProvider: _time);
         await withItem.CreateAsync(new ManifestProposal
         {
-            Id = Guid.NewGuid(), TenantId = Autheris.Tests.Common.TestTenants.Default, ScopeName = "foreign", SubmittedBy = new Sid(ItSid),
+            Id = Guid.NewGuid(), ScopeName = "foreign", SubmittedBy = new Sid(ItSid),
             SubmittedAt = _time.GetUtcNow(), ManifestJson = "{}", DiffJson = "[]", StateHash = new string('a', 64),
             Status = ManifestProposalStatus.Pending, ExpiresAt = _time.GetUtcNow().AddDays(30)
         });
@@ -522,7 +496,7 @@ public sealed class ManifestProposalServiceTests
         {
             await withItem.CreateAsync(new ManifestProposal
             {
-                Id = Guid.NewGuid(), TenantId = Autheris.Tests.Common.TestTenants.Default, ScopeName = $"own-{i}", SubmittedBy = new Sid(DgSid),
+                Id = Guid.NewGuid(), ScopeName = $"own-{i}", SubmittedBy = new Sid(DgSid),
                 SubmittedAt = _time.GetUtcNow().AddMinutes(-(i + 1)), ManifestJson = "{}", DiffJson = "[]", StateHash = new string('a', 64),
                 Status = ManifestProposalStatus.Pending, ExpiresAt = _time.GetUtcNow().AddDays(30)
             });
@@ -566,7 +540,7 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     public Task<IReadOnlyList<Guid>> CreateAsync(ManifestProposal proposal, CancellationToken ct = default)
     {
         var superseded = _rows.Values
-            .Where(p => p.TenantId == proposal.TenantId && p.ScopeName == proposal.ScopeName && p.Status == ManifestProposalStatus.Pending)
+            .Where(p => p.ScopeName == proposal.ScopeName && p.Status == ManifestProposalStatus.Pending)
             .ToList();
         foreach (var p in superseded)
         {
@@ -578,16 +552,16 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
         return Task.FromResult<IReadOnlyList<Guid>>(superseded.Select(p => p.Id).ToList());
     }
 
-    public Task<ManifestProposal?> GetAsync(TenantId tenantId, Guid id, CancellationToken ct = default) =>
-        Task.FromResult(_rows.TryGetValue(id, out var p) && p.TenantId == tenantId ? Copy(p) : null);
+    public Task<ManifestProposal?> GetAsync(Guid id, CancellationToken ct = default) =>
+        Task.FromResult(_rows.TryGetValue(id, out var p) ? Copy(p) : null);
 
     public Task<bool> TryTransitionAsync(
-        TenantId tenantId, Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy, DateTimeOffset? decidedAt, string? rejectReason, CancellationToken ct = default)
+Guid id, ManifestProposalStatus from, ManifestProposalStatus to, Sid? decidedBy, DateTimeOffset? decidedAt, string? rejectReason, CancellationToken ct = default)
     {
         var hook = BeforeTransition;
         BeforeTransition = null;
         hook?.Invoke();
-        if (!_rows.TryGetValue(id, out var p) || p.TenantId != tenantId || p.Status != from)
+        if (!_rows.TryGetValue(id, out var p) || p.Status != from)
         {
             return Task.FromResult(false);
         }
@@ -599,9 +573,9 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
         return Task.FromResult(true);
     }
 
-    public Task<bool> UpdateDiffAsync(TenantId tenantId, Guid id, string diffJson, string stateHash, CancellationToken ct = default)
+    public Task<bool> UpdateDiffAsync(Guid id, string diffJson, string stateHash, CancellationToken ct = default)
     {
-        if (!_rows.TryGetValue(id, out var p) || p.TenantId != tenantId || p.Status != ManifestProposalStatus.Pending)
+        if (!_rows.TryGetValue(id, out var p) || p.Status != ManifestProposalStatus.Pending)
         {
             return Task.FromResult(false);
         }
@@ -622,11 +596,11 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     public int ListPendingCalls { get; private set; }
 
     public Task<IReadOnlyList<ManifestProposalSummary>> ListPendingAsync(
-        TenantId tenantId, DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
+DateTimeOffset now, int max, (DateTimeOffset SubmittedAt, Guid Id)? after = null, CancellationToken ct = default)
     {
         ListPendingCalls++;
         return Task.FromResult<IReadOnlyList<ManifestProposalSummary>>(_rows.Values
-            .Where(p => p.TenantId == tenantId && p.Status == ManifestProposalStatus.Pending && p.ExpiresAt > now)
+            .Where(p => p.Status == ManifestProposalStatus.Pending && p.ExpiresAt > now)
             .Where(p => after is not { } k || p.SubmittedAt < k.SubmittedAt || (p.SubmittedAt == k.SubmittedAt && p.Id.CompareTo(k.Id) > 0))
             .OrderByDescending(p => p.SubmittedAt)
             .ThenBy(p => p.Id)
@@ -638,7 +612,6 @@ internal sealed class InMemoryManifestProposalRepository : IManifestProposalRepo
     private static ManifestProposal Copy(ManifestProposal p) => new()
     {
         Id = p.Id,
-        TenantId = p.TenantId,
         ScopeName = p.ScopeName,
         SubmittedBy = p.SubmittedBy,
         SubmittedAt = p.SubmittedAt,

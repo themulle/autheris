@@ -44,11 +44,9 @@ internal static class TraceFixtures
     internal static SecurityPrincipalContext Caller(string sid = "S-1-5-21-1", params string[] tenantRoles) => new()
     {
         UserSid = new Sid(sid),
-        TenantId = new TenantId("tenant-a"),
         GroupSids = new HashSet<Sid>(),
         GroupResolutionStatus = GroupResolutionStatus.Complete,
-        TenantRoles = new HashSet<string>(tenantRoles),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(tenantRoles),
         AuthenticationScheme = "test"
     };
 

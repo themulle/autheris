@@ -16,7 +16,6 @@ using Autheris.Application.Governance.Services;
 using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
@@ -48,7 +47,7 @@ public sealed class ManifestProposalService(
     internal const int ListDecidableScanCap = 2000;
 
     private static readonly GatewayRole[] DecideRoles = [GatewayRole.GovernanceAdmin];
-    private static readonly GatewayRole[] ReadRoles = [GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin];
+    private static readonly GatewayRole[] ReadRoles = [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin];
     private static readonly char[] PatternCharacters = ['*', '?', '%', '[', ']'];
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -79,7 +78,6 @@ public sealed class ManifestProposalService(
         var proposal = new ManifestProposal
         {
             Id = Guid.NewGuid(),
-            TenantId = plan.TenantId,
             ScopeName = scope,
             SubmittedBy = plan.ActorSid,
             SubmittedAt = now,
@@ -96,14 +94,13 @@ public sealed class ManifestProposalService(
             foreach (var oldId in superseded)
             {
                 await _audit.RecordRequiredAsync(
-                    Entry(AuditEventTypes.ManifestProposalExpired, plan.TenantId, plan.ActorSid, "SUPERSEDED", new { ProposalId = oldId, SupersededBy = proposal.Id, Scope = scope }, now),
+                    Entry(AuditEventTypes.ManifestProposalExpired, plan.ActorSid, "SUPERSEDED", new { ProposalId = oldId, SupersededBy = proposal.Id, Scope = scope }, now),
                     ct).ConfigureAwait(false);
             }
 
             await _audit.RecordRequiredAsync(
                 Entry(
                     AuditEventTypes.ManifestProposalSubmitted,
-                    plan.TenantId,
                     plan.ActorSid,
                     "SUBMITTED",
                     new
@@ -124,7 +121,7 @@ public sealed class ManifestProposalService(
         catch
         {
             // An unaudited proposal is closed at once so it can never be confirmed (fail closed).
-            await _repository.TryTransitionAsync(plan.TenantId, proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Expired, null, now, null, CancellationToken.None)
+            await _repository.TryTransitionAsync(proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Expired, null, now, null, CancellationToken.None)
                 .ConfigureAwait(false);
             throw;
         }
@@ -134,7 +131,6 @@ public sealed class ManifestProposalService(
             await notifications.DispatchAsync(
                 new GovernanceNotificationMessage(
                     AuditEventTypes.ManifestProposalSubmitted,
-                    plan.TenantId.Value,
                     string.Empty,
                     plan.ActorSid.Value,
                     $"Manifest proposal {proposal.Id:D} for scope '{scope}' awaits a Data Governance decision ({plan.Diff.Count(d => d.Action is not (DeclarativeDiffAction.Unchanged or DeclarativeDiffAction.Skipped))} change(s)). Review: {ApiRoutes.ConsentManifests}/proposals/{proposal.Id:D}",
@@ -162,12 +158,12 @@ public sealed class ManifestProposalService(
         return await _planner.ValidateProposalAsync(submitter, manifest, callerContext, pruneMode, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Returns a proposal of the caller's tenant (IT administration or Data Governance).</summary>
+    /// <summary>Returns a proposal (IT administration or Data Governance).</summary>
     public async Task<ManifestProposalView> GetAsync(ClaimsPrincipal caller, Guid id, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        var tenant = AuthorizeTenantRole(caller, ReadRoles, out _);
-        var proposal = await _repository.GetAsync(tenant, id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
+        AuthorizeRole(caller, ReadRoles, out _);
+        var proposal = await _repository.GetAsync(id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
 
         // A read has no side effect: a pending proposal past its lifetime is shown as expired; the transition is written by a decision or the sweep.
         if (proposal.Status == ManifestProposalStatus.Pending && _time.GetUtcNow() >= proposal.ExpiresAt)
@@ -190,8 +186,8 @@ public sealed class ManifestProposalService(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(confirmer);
-        var tenant = AuthorizeTenantRole(confirmer, DecideRoles, out var confirmerSid);
-        var proposal = await LoadPendingAsync(tenant, id, ct).ConfigureAwait(false);
+        AuthorizeRole(confirmer, DecideRoles, out var confirmerSid);
+        var proposal = await LoadPendingAsync(id, ct).ConfigureAwait(false);
 
         // The submitter never confirms their own proposal, in any identifier form, even when they also hold Data Governance.
         var confirmerIdentifiers = ActorIdentifiers.Collect(confirmer, confirmerSid, callerContext);
@@ -217,9 +213,9 @@ public sealed class ManifestProposalService(
         }
 
         var now = _time.GetUtcNow().ToUniversalTime();
-        if (!await _repository.TryTransitionAsync(tenant, id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, confirmerSid, now, null, ct).ConfigureAwait(false))
+        if (!await _repository.TryTransitionAsync(id, ManifestProposalStatus.Pending, ManifestProposalStatus.Confirmed, confirmerSid, now, null, ct).ConfigureAwait(false))
         {
-            throw await ClosedAsync(tenant, id, ct).ConfigureAwait(false);
+            throw await ClosedAsync(id, ct).ConfigureAwait(false);
         }
 
         DeclarativeApplyResult result;
@@ -229,20 +225,19 @@ public sealed class ManifestProposalService(
         }
         catch (DeclarativePlanStaleException)
         {
-            await ReopenAsync(tenant, id).ConfigureAwait(false);
+            await ReopenAsync(id).ConfigureAwait(false);
             var fresh = await _planner.ValidateAndDiffAsync(confirmer, envelope.Manifest, callerContext, envelope.PruneMode, ct).ConfigureAwait(false);
             throw await MarkStaleAsync(proposal, fresh, confirmerSid, ct).ConfigureAwait(false);
         }
         catch
         {
-            await ReopenAsync(tenant, id).ConfigureAwait(false);
+            await ReopenAsync(id).ConfigureAwait(false);
             throw;
         }
 
         await _audit.RecordRequiredAsync(
             Entry(
                 AuditEventTypes.ManifestProposalConfirmed,
-                tenant,
                 confirmerSid,
                 "CONFIRMED",
                 new { ProposalId = id, Scope = proposal.ScopeName, SubmittedBy = proposal.SubmittedBy.Value, result.Applied, result.Updated, result.Revoked, result.PrunedCount },
@@ -252,17 +247,17 @@ public sealed class ManifestProposalService(
     }
 
     /// <summary>
-    /// Runs the role and tenant check shared by <see cref="ConfirmAsync"/> and <see cref="RejectAsync"/> without touching any proposal, so a
+    /// Runs the role check shared by <see cref="ConfirmAsync"/> and <see cref="RejectAsync"/> without touching any proposal, so a
     /// caller can refuse an unauthorized decider before reading the request body.
     /// </summary>
     public void EnsureMayDecide(ClaimsPrincipal decider)
     {
         ArgumentNullException.ThrowIfNull(decider);
-        AuthorizeTenantRole(decider, DecideRoles, out _);
+        AuthorizeRole(decider, DecideRoles, out _);
     }
 
     /// <summary>
-    /// Pending proposals the caller may confirm: the decider role in the caller's own tenant, complete group resolution, and not the caller's own
+    /// Pending proposals the caller may confirm: the decider role, complete group resolution, and not the caller's own
     /// submissions (the same predicate as <see cref="ConfirmAsync"/>). An unauthorized caller gets an empty result. At most <paramref name="max"/>
     /// (clamped to 1..500) items are returned. The store is read page by page (newest first) until the page is full of decidable rows or
     /// <see cref="ListDecidableScanCap"/> candidates were examined, so the caller's own submissions never crowd decidable rows out.
@@ -276,11 +271,10 @@ public sealed class ManifestProposalService(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        TenantId tenant;
         Sid callerSid;
         try
         {
-            tenant = AuthorizeTenantRole(caller, DecideRoles, out callerSid);
+            AuthorizeRole(caller, DecideRoles, out callerSid);
         }
         catch (ConsentApplyForbiddenException)
         {
@@ -300,7 +294,7 @@ public sealed class ManifestProposalService(
         (DateTimeOffset SubmittedAt, Guid Id)? after = null;
         while (true)
         {
-            var page = await _repository.ListPendingAsync(tenant, now, MaxListDecidable, after, ct).ConfigureAwait(false);
+            var page = await _repository.ListPendingAsync(now, MaxListDecidable, after, ct).ConfigureAwait(false);
             foreach (var proposal in page)
             {
                 if (scanned >= ListDecidableScanCap)
@@ -338,7 +332,7 @@ public sealed class ManifestProposalService(
     public async Task<ManifestProposalView> RejectAsync(ClaimsPrincipal decider, Guid id, string? reason, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(decider);
-        var tenant = AuthorizeTenantRole(decider, DecideRoles, out var deciderSid);
+        AuthorizeRole(decider, DecideRoles, out var deciderSid);
         string? normalizedReason = null;
         if (!string.IsNullOrWhiteSpace(reason))
         {
@@ -351,22 +345,22 @@ public sealed class ManifestProposalService(
             normalizedReason = check.Value;
         }
 
-        var proposal = await LoadPendingAsync(tenant, id, ct).ConfigureAwait(false);
+        var proposal = await LoadPendingAsync(id, ct).ConfigureAwait(false);
         var now = _time.GetUtcNow().ToUniversalTime();
-        if (!await _repository.TryTransitionAsync(tenant, id, ManifestProposalStatus.Pending, ManifestProposalStatus.Rejected, deciderSid, now, normalizedReason, ct).ConfigureAwait(false))
+        if (!await _repository.TryTransitionAsync(id, ManifestProposalStatus.Pending, ManifestProposalStatus.Rejected, deciderSid, now, normalizedReason, ct).ConfigureAwait(false))
         {
-            throw await ClosedAsync(tenant, id, ct).ConfigureAwait(false);
+            throw await ClosedAsync(id, ct).ConfigureAwait(false);
         }
 
         try
         {
             await _audit.RecordRequiredAsync(
-                Entry(AuditEventTypes.ManifestProposalRejected, tenant, deciderSid, "REJECTED", new { ProposalId = id, Scope = proposal.ScopeName, SubmittedBy = proposal.SubmittedBy.Value, ReasonGiven = normalizedReason is not null }, now),
+                Entry(AuditEventTypes.ManifestProposalRejected, deciderSid, "REJECTED", new { ProposalId = id, Scope = proposal.ScopeName, SubmittedBy = proposal.SubmittedBy.Value, ReasonGiven = normalizedReason is not null }, now),
                 ct).ConfigureAwait(false);
         }
         catch
         {
-            await _repository.TryTransitionAsync(tenant, id, ManifestProposalStatus.Rejected, ManifestProposalStatus.Pending, null, null, null, CancellationToken.None).ConfigureAwait(false);
+            await _repository.TryTransitionAsync(id, ManifestProposalStatus.Rejected, ManifestProposalStatus.Pending, null, null, null, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
@@ -394,9 +388,9 @@ public sealed class ManifestProposalService(
         return expired;
     }
 
-    private async Task<ManifestProposal> LoadPendingAsync(TenantId tenant, Guid id, CancellationToken ct)
+    private async Task<ManifestProposal> LoadPendingAsync(Guid id, CancellationToken ct)
     {
-        var proposal = await _repository.GetAsync(tenant, id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
+        var proposal = await _repository.GetAsync(id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
         proposal = await ExpireIfDueAsync(proposal, ct).ConfigureAwait(false);
         if (proposal.Status != ManifestProposalStatus.Pending)
         {
@@ -421,29 +415,28 @@ public sealed class ManifestProposalService(
             return proposal;
         }
 
-        return await _repository.GetAsync(proposal.TenantId, proposal.Id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
+        return await _repository.GetAsync(proposal.Id, ct).ConfigureAwait(false) ?? throw new ManifestProposalNotFoundException();
     }
 
     private async Task<bool> ExpireCoreAsync(ManifestProposal proposal, DateTimeOffset now, CancellationToken ct)
     {
-        if (!await _repository.TryTransitionAsync(proposal.TenantId, proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Expired, null, now, null, ct).ConfigureAwait(false))
+        if (!await _repository.TryTransitionAsync(proposal.Id, ManifestProposalStatus.Pending, ManifestProposalStatus.Expired, null, now, null, ct).ConfigureAwait(false))
         {
             return false;
         }
 
         await _audit.RecordRequiredAsync(
-            Entry(AuditEventTypes.ManifestProposalExpired, proposal.TenantId, proposal.SubmittedBy, "EXPIRED", new { ProposalId = proposal.Id, Scope = proposal.ScopeName, proposal.ExpiresAt }, now),
+            Entry(AuditEventTypes.ManifestProposalExpired, proposal.SubmittedBy, "EXPIRED", new { ProposalId = proposal.Id, Scope = proposal.ScopeName, proposal.ExpiresAt }, now),
             ct).ConfigureAwait(false);
         return true;
     }
 
     private async Task<ManifestProposalStaleException> MarkStaleAsync(ManifestProposal proposal, DeclarativeManifestPlan fresh, Sid actor, CancellationToken ct)
     {
-        await _repository.UpdateDiffAsync(proposal.TenantId, proposal.Id, SerializeDiff(fresh.Diff), fresh.StateHash, ct).ConfigureAwait(false);
+        await _repository.UpdateDiffAsync(proposal.Id, SerializeDiff(fresh.Diff), fresh.StateHash, ct).ConfigureAwait(false);
         await _audit.RecordRequiredAsync(
             Entry(
                 AuditEventTypes.ManifestProposalStale,
-                proposal.TenantId,
                 actor,
                 "STALE",
                 new { ProposalId = proposal.Id, Scope = proposal.ScopeName, PreviousStateHash = proposal.StateHash, fresh.StateHash },
@@ -452,39 +445,23 @@ public sealed class ManifestProposalService(
         return new ManifestProposalStaleException(proposal.Id, fresh.Diff);
     }
 
-    private async Task<ManifestProposalClosedException> ClosedAsync(TenantId tenant, Guid id, CancellationToken ct)
+    private async Task<ManifestProposalClosedException> ClosedAsync(Guid id, CancellationToken ct)
     {
-        var current = await _repository.GetAsync(tenant, id, ct).ConfigureAwait(false);
+        var current = await _repository.GetAsync(id, ct).ConfigureAwait(false);
         return new ManifestProposalClosedException(current?.Status ?? ManifestProposalStatus.Expired);
     }
 
-    private Task ReopenAsync(TenantId tenant, Guid id) =>
-        _repository.TryTransitionAsync(tenant, id, ManifestProposalStatus.Confirmed, ManifestProposalStatus.Pending, null, null, null, CancellationToken.None);
+    private Task ReopenAsync(Guid id) =>
+        _repository.TryTransitionAsync(id, ManifestProposalStatus.Confirmed, ManifestProposalStatus.Pending, null, null, null, CancellationToken.None);
 
-    private TenantId AuthorizeTenantRole(ClaimsPrincipal caller, GatewayRole[] roles, out Sid actorSid)
+    private void AuthorizeRole(ClaimsPrincipal caller, GatewayRole[] roles, out Sid actorSid)
     {
-        if (caller.Identity?.IsAuthenticated != true)
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        TenantId tenant;
-        try
-        {
-            tenant = caller.GetTenantId();
-        }
-        catch (GatewaySecurityException)
-        {
-            throw new ConsentApplyForbiddenException();
-        }
-
-        if (!TenantId.TryParse(tenant.Value, out _) || !_roles.HasAnyRole(caller, roles, tenant.Value))
+        if (caller.Identity?.IsAuthenticated != true || !_roles.HasAnyRole(caller, roles))
         {
             throw new ConsentApplyForbiddenException();
         }
 
         actorSid = caller.GetUserSid() ?? throw new ConsentApplyForbiddenException();
-        return tenant;
     }
 
     private static bool IsGroupResolutionDegraded(ClaimsPrincipal caller, SecurityPrincipalContext? callerContext) =>
@@ -547,7 +524,7 @@ public sealed class ManifestProposalService(
         pruneMode.ToString(),
         diff);
 
-    private static AuditLogEntry Entry(string eventType, TenantId tenant, Sid actor, string decision, object details, DateTimeOffset now) => new()
+    private static AuditLogEntry Entry(string eventType, Sid actor, string decision, object details, DateTimeOffset now) => new()
     {
         Id = Guid.NewGuid(),
         OccurredAt = now,
@@ -555,8 +532,7 @@ public sealed class ManifestProposalService(
         ActorSid = actor,
         TargetTable = string.Empty,
         Decision = decision,
-        DetailsJson = JsonSerializer.Serialize(details, JsonOptions),
-        TenantId = tenant
+        DetailsJson = JsonSerializer.Serialize(details, JsonOptions)
     };
 
     private sealed record ManifestEnvelope(DeclarativePruneMode PruneMode, DeclarativeConsentManifest Manifest);
@@ -585,7 +561,7 @@ public sealed record ManifestProposalView(
 /// <summary>The manifest name (the proposal scope) is not valid untrusted text of at most 128 characters (maps to 400).</summary>
 public sealed class DeclarativeManifestNameException() : ArgumentException("The manifest name is invalid.");
 
-/// <summary>No proposal with this id exists in the caller's tenant (maps to 404).</summary>
+/// <summary>No proposal with this id exists (maps to 404).</summary>
 public sealed class ManifestProposalNotFoundException() : Exception("The manifest proposal was not found.");
 
 /// <summary>The proposal is no longer pending: decided, expired or superseded (maps to 409).</summary>

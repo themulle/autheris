@@ -85,8 +85,8 @@ public sealed partial class AdvisoryRegressionTests
 
         var budgetStore = new Autheris.Infrastructure.RateLimiting.DistributedCacheWriteBudgetStore(mux, clock);
         var limit = new Autheris.Application.Policy.WriteGrants.WriteBudgetLimit(5, 100, 10, 50);
-        (await budgetStore.TryAcquireStatementAsync(TenantA, "S-1-5-21-1", limit)).Allowed.ShouldBeTrue();
-        (await budgetStore.TryRecordAffectedRowsAsync(TenantA, "S-1-5-21-1", 4, 100)).ShouldBeTrue();
+        (await budgetStore.TryAcquireStatementAsync("S-1-5-21-1", limit)).Allowed.ShouldBeTrue();
+        (await budgetStore.TryRecordAffectedRowsAsync("S-1-5-21-1", 4, 100)).ShouldBeTrue();
 
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         var distCache = Substitute.For<Microsoft.Extensions.Caching.Distributed.IDistributedCache>();
@@ -97,7 +97,7 @@ public sealed partial class AdvisoryRegressionTests
         Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, mux);
         using var sp = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
         var resolvedBudget = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Autheris.Application.Policy.WriteGrants.IWriteBudgetStore>(sp);
-        (await resolvedBudget.TryAcquireStatementAsync(TenantA, "S-1-5-21-2", limit)).Allowed.ShouldBeTrue();
+        (await resolvedBudget.TryAcquireStatementAsync("S-1-5-21-2", limit)).Allowed.ShouldBeTrue();
         _ = distCache.DidNotReceiveWithAnyArgs().GetAsync(default!, default);
     }
 }

@@ -15,12 +15,11 @@ using Xunit;
 /// </summary>
 public sealed class RestOffsetDialectContractTests
 {
-    private const string Tenant = "tenant_a";
     private const string RestStatement = "SELECT id, dept FROM orders ORDER BY id OFFSET 10 ROWS LIMIT 51";
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST")], "Test")));
 
     [Theory]
     [InlineData("PostgreSQL", "LIMIT", "OFFSET")]
@@ -28,7 +27,7 @@ public sealed class RestOffsetDialectContractTests
     public async Task RestStatement_CompilesToNativePagination(string sourceType, params string[] expectedKeywords)
     {
         var compiled = await AstCompilerWebSqlTests.CreateService(sourceType)
-            .CompileAsync(RestStatement, User(), new TenantId(Tenant));
+            .CompileAsync(RestStatement, User());
 
         foreach (var keyword in expectedKeywords)
         {

@@ -44,7 +44,7 @@ public sealed class GovernanceExecutorLoggingTests
         var dialect = Substitute.For<IGovernanceSqlDialect>();
         var repo = new GovernanceRepository(dialect, logger: logger);
 
-        var secretTenantValue = "tenant-super-secret-12345";
+        var secretGranteeValue = "grantee-super-secret-12345";
         var secretReason = "secret-hr-reason-confidential";
 
         var command = Substitute.For<DbCommand>();
@@ -52,14 +52,14 @@ public sealed class GovernanceExecutorLoggingTests
         command.Parameters.Returns(parameters);
 
         var param1 = Substitute.For<DbParameter>();
-        param1.ParameterName = "@tenant";
-        param1.Value = secretTenantValue;
+        param1.ParameterName = "@grantee";
+        param1.Value = secretGranteeValue;
 
         var param2 = Substitute.For<DbParameter>();
         param2.ParameterName = "@reason";
         param2.Value = secretReason;
 
-        command.CommandText = "SELECT COUNT(*) FROM CONSENTS WHERE tenant_id = @tenant AND reason = @reason";
+        command.CommandText = "SELECT COUNT(*) FROM CONSENTS WHERE grantee_sid_norm = @grantee AND reason = @reason";
         command.ExecuteScalarAsync(Arg.Any<System.Threading.CancellationToken>()).Returns(Task.FromResult<object?>(1L));
         command.ExecuteNonQueryAsync(Arg.Any<System.Threading.CancellationToken>()).Returns(Task.FromResult(1));
 
@@ -75,7 +75,7 @@ public sealed class GovernanceExecutorLoggingTests
             msg.ShouldContain("ms");
 
             // SEC-SIMPL-25: NEVER leak parameter values or full SQL queries in the executor log
-            msg.ShouldNotContain(secretTenantValue);
+            msg.ShouldNotContain(secretGranteeValue);
             msg.ShouldNotContain(secretReason);
             msg.ShouldNotContain("SELECT COUNT(*)");
         }
@@ -112,7 +112,7 @@ public sealed class GovernanceExecutorLoggingTests
         var logger = new CaptureLogger<GovernanceRepository>();
         var repo = new GovernanceRepository(Substitute.For<IGovernanceSqlDialect>(), logger: logger);
         const string secret = "secret-value-in-exception-4711";
-        var pg = new Npgsql.PostgresException("msg " + secret, "ERROR", "ERROR", "23505", detail: "Key (tenant)=(" + secret + ") already exists.");
+        var pg = new Npgsql.PostgresException("msg " + secret, "ERROR", "ERROR", "23505", detail: "Key (grantee)=(" + secret + ") already exists.");
 
         var command = Substitute.For<DbCommand>();
         command.ExecuteScalarAsync(Arg.Any<System.Threading.CancellationToken>()).Returns(Task.FromException<object?>(pg));

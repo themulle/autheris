@@ -30,7 +30,6 @@ using Xunit;
 public sealed class Issue1383FourHouseClassesTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 12, 2, 20, 0, 0, TimeSpan.Zero);
-    private static readonly TenantId TenantA = new("tenant-a");
 
     [Theory]
     [InlineData("public", ProtectionClass.Public)]
@@ -88,7 +87,7 @@ public sealed class Issue1383FourHouseClassesTests
     public void SEC_1383_03_House_classes_do_not_create_masking_classifications_and_secret_never_maps_to_credentials()
     {
         var activeCodes = new HashSet<string>(
-            ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys,
+            ClassificationAccessResolver.BuiltInCatalog().Definitions.Keys,
             StringComparer.OrdinalIgnoreCase);
 
         foreach (var houseClass in new[] { "public", "internal", "confidential", "secret" })
@@ -106,7 +105,7 @@ public sealed class Issue1383FourHouseClassesTests
     public void Orthogonal_two_axis_mapping_separates_protection_class_from_data_categories()
     {
         var activeCodes = new HashSet<string>(
-            ClassificationAccessResolver.BuiltInCatalog(ClassificationScopes.Global).Definitions.Keys,
+            ClassificationAccessResolver.BuiltInCatalog().Definitions.Keys,
             StringComparer.OrdinalIgnoreCase);
 
         var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -136,7 +135,6 @@ public sealed class Issue1383FourHouseClassesTests
         var storedTable = new TableMetadata
         {
             Identifier = new TableIdentifier("hr", "core", "employees"),
-            OwnerTenantId = TenantA.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -155,7 +153,7 @@ public sealed class Issue1383FourHouseClassesTests
 
         var domainRepo = new InMemoryProtectionDomainRepository();
         var cacheInvalidator = new RecordingCacheInvalidator();
-        var classRepo = new TestInMemoryClassificationStore(TenantA.Value);
+        var classRepo = new TestInMemoryClassificationStore();
         var options = Options.Create(new GatewayOptions { Dbt = new DbtOptions { ActivateNewTables = false } });
 
         var columnService = new InMemoryColumnClassificationService(
@@ -223,7 +221,7 @@ public sealed class Issue1383FourHouseClassesTests
         domainRepo.TableProtection?.Class.ShouldBe(ProtectionClass.Confidential);
         domainRepo.ColumnProtections["salary"].Class.ShouldBe(ProtectionClass.Secret);
         domainRepo.ColumnProtections["department"].Class.ShouldBe(ProtectionClass.Confidential);
-        cacheInvalidator.InvalidatedTenants.ShouldContain(TenantA.Value);
+        cacheInvalidator.InvalidateAllCalls.ShouldBeGreaterThan(0);
 
         // Axis 2: salary gets FINANCIAL only (never CREDENTIALS), department gets nothing (no masking)
         classRepo.ColumnClassifications.Where(c => c.TableColumnId == salaryColId.ToString())
@@ -277,7 +275,6 @@ public sealed class Issue1383FourHouseClassesTests
         metaRepo.Seed(new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "metrics" },
             Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "amount", DataType = "decimal" }]
         });
@@ -304,7 +301,6 @@ public sealed class Issue1383FourHouseClassesTests
         metaRepo.Seed(new TableMetadata
         {
             Identifier = tableId,
-            OwnerTenantId = TenantA.Value,
             Table = new Table { Id = Guid.NewGuid(), SourceName = "fin", SchemaName = "dw", TableName = "orders" },
             Columns = [new TableColumn { Id = Guid.NewGuid(), ColumnName = "order_id", DataType = "varchar" }],
             ColumnClassifications = new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase)
@@ -323,11 +319,11 @@ public sealed class Issue1383FourHouseClassesTests
         public Dictionary<string, ObjectProtection> ColumnProtections { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(
-            TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+Guid tableId, CancellationToken ct = default) =>
             Task.FromResult((TableProtection, (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>(ColumnProtections, StringComparer.OrdinalIgnoreCase)));
 
         public Task SetTableProtectionAsync(
-            TenantId tenant, Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
+Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default)
         {
             TableProtection = protection;
             if (clearColumns is { Count: > 0 })
@@ -342,38 +338,37 @@ public sealed class Issue1383FourHouseClassesTests
         }
 
         public Task SetProtectionAsync(
-            TenantId tenant, Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
+Guid tableId, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default)
         {
             ColumnProtections[column] = protection;
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(TenantId tenant, int limit = 100, int offset = 0, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain?> GetAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain domain, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<bool> DeleteAsync(TenantId tenant, Guid domainId, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteAsync(Guid domainId, int expectedVersion, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<GovernanceDomain> EnsureUnassignedAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task AssignTablesAsync(TenantId tenant, Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
+        public Task AssignTablesAsync(Guid domainId, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<ContainerDefaults> GetContainerForTableAsync(TenantId tenant, Guid tableId, CancellationToken ct = default) =>
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid tableId, CancellationToken ct = default) =>
             Task.FromResult(new ContainerDefaults(new ContainerRef(ContainerKind.Domain, Guid.Empty), null, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, IsValid: true));
     }
 
     private sealed class RecordingCacheInvalidator : IGovernanceCacheInvalidator
     {
-        public List<string> InvalidatedTenants { get; } = [];
-        public void InvalidateTenant(string tenantId) => InvalidatedTenants.Add(tenantId);
-        public void InvalidateAll() { }
+        public int InvalidateAllCalls { get; private set; }
+        public void InvalidateAll() => InvalidateAllCalls++;
     }
 
     private sealed class FixedProtectionProvider(EffectiveProtection protection) : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(protection);
     }
 }

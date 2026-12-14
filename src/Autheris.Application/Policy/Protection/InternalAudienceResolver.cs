@@ -13,7 +13,7 @@ using Autheris.Domain.Security;
 namespace Autheris.Application.Policy.Protection;
 
 /// <summary>
-/// Determines whether an authenticated caller satisfies the tenant's internal-audience definition
+/// Determines whether an authenticated caller satisfies the internal-audience definition
 /// through verified Entra workforce tenant binding or membership in an employee group.
 /// </summary>
 public static class InternalAudienceResolver

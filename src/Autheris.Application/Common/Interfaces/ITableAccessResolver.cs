@@ -9,7 +9,6 @@ namespace Autheris.Application.Common.Interfaces;
 public sealed record ResolvedTableAccess(
     TableMetadata Metadata,
     TableAccessDecision Decision,
-    TenantId Tenant,
     Sid UserSid,
     ClaimsPrincipal Principal);
 

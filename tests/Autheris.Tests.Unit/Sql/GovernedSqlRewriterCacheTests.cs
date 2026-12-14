@@ -68,7 +68,7 @@ public sealed class GovernedSqlRewriterCacheTests
 
         for (var i = 0; i < 2; i++)
         {
-            await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync(oversizedSql, User(), new TenantId("t1")));
+            await Should.ThrowAsync<WebSqlPolicyException>(() => rewriter.ValidateAsync(oversizedSql, User()));
         }
 
         Volatile.Read(ref engine.AnalyzeCalls).ShouldBe(2);

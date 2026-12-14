@@ -31,8 +31,8 @@ public sealed partial class ExternalCatalogSemanticCubeTests
 
     private static async Task IngestAsync(CatalogRig rig)
     {
-        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), TenantA, IsDataProductAdmin: false, ViaSyncPath: true);
-        await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), TenantA, syncCaller);
+        var syncCaller = new Autheris.Application.Products.ProductCaller(new Sid("ci"), IsDataProductAdmin: false, ViaSyncPath: true);
+        await rig.Ingestion.ParseAndIngestAsync(BuildDbtManifestJson(), syncCaller);
     }
 
     [Fact]
@@ -62,15 +62,15 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         var user = MakeUserCaller();
         var caller = DiscoveryTestBuilder.Caller(user);
 
-        var orders = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor(TenantA, "orders"), caller);
+        var orders = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor("orders"), caller);
         orders!.Access.ShouldBe(DiscoveryAccessState.Granted);
-        var customers = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor(TenantA, "customers"), caller);
+        var customers = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor("customers"), caller);
         customers!.Access.ShouldBe(DiscoveryAccessState.None);
 
         var granted = await rig.Discovery.ListAsync(new DiscoveryQuery(Domain: SemanticVirtualTables.Domain, First: 50, Access: DiscoveryAccessState.Granted), DiscoveryTestBuilder.Caller(user));
         granted.Items.Where(static i => i.Kind == DiscoveryObjectKind.SemanticModel).Select(static i => i.Name).ShouldBe(["orders"]);
 
-        var described = await rig.McpCatalog.DescribeDatasetAsync(user, SemanticVirtualTables.IdentifierFor(TenantA, "orders").ToString());
+        var described = await rig.McpCatalog.DescribeDatasetAsync(user, SemanticVirtualTables.IdentifierFor("orders").ToString());
         described.AccessStatus.ShouldBe("GRANTED");
     }
 
@@ -83,7 +83,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         await IngestAsync(rig);
         var user = MakeUserCaller();
 
-        var orders = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor(TenantA, "orders"), DiscoveryTestBuilder.Caller(user));
+        var orders = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor("orders"), DiscoveryTestBuilder.Caller(user));
         orders!.Access.ShouldNotBe(DiscoveryAccessState.Granted);
 
         var granted = await rig.Discovery.ListAsync(new DiscoveryQuery(Domain: SemanticVirtualTables.Domain, First: 50, Access: DiscoveryAccessState.Granted), DiscoveryTestBuilder.Caller(user));
@@ -99,8 +99,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         await rig.Consents.CreateConsentAsync(new Consent
         {
             Id = Guid.NewGuid(),
-            TableIdentifier = SemanticVirtualTables.IdentifierFor(TenantA, "orders"),
-            TenantId = TenantA,
+            TableIdentifier = SemanticVirtualTables.IdentifierFor("orders"),
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = CallerSid,
@@ -108,7 +107,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
             ValidTo = FixedNow.AddDays(30)
         });
 
-        var orders = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor(TenantA, "orders"), DiscoveryTestBuilder.Caller(MakeUserCaller()));
+        var orders = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor("orders"), DiscoveryTestBuilder.Caller(MakeUserCaller()));
 
         orders!.Access.ShouldNotBe(DiscoveryAccessState.Granted);
     }
@@ -120,7 +119,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         var decider = new SemanticModelAccessDecider(FakeAccessDecisionPoint.AllowAll(), consentRepository: null);
         var model = new DbtSemanticModel("orders", "Orders", "analytics.public.orders", [], [], []);
 
-        var decision = await decider.DecideModelReadAsync(MakeUserCaller(), TenantA, model, new InMemoryTableMetadataRepository(), default);
+        var decision = await decider.DecideModelReadAsync(MakeUserCaller(), model, new InMemoryTableMetadataRepository(), default);
 
         decision.ShouldBeNull();
     }
@@ -134,7 +133,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     {
         using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
         await IngestAsync(rig);
-        var hash = SemanticVirtualTables.TenantSchema(TenantA);
+        var hash = SemanticVirtualTables.DomainSchema();
 
         var described = await rig.McpCatalog.DescribeDatasetAsync(MakeUserCaller(), name);
 
@@ -145,29 +144,12 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     }
 
     [Fact]
-    [Trait("Category", "Security")]
-    public async Task Issue1762_Foreign_tenant_short_name_answers_like_unknown_model()
-    {
-        using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
-        await IngestAsync(rig);
-        var tenantB = DiscoveryTestBuilder.User(CallerSid.Value, "tenant-b", ["Analyst"]);
-
-        var foreignShort = await Should.ThrowAsync<TableNotFoundException>(() => rig.McpCatalog.DescribeDatasetAsync(tenantB, "orders"));
-        var foreignFull = await Should.ThrowAsync<TableNotFoundException>(() =>
-            rig.McpCatalog.DescribeDatasetAsync(tenantB, SemanticVirtualTables.IdentifierFor(TenantA, "orders").ToString()));
-        var unknown = await Should.ThrowAsync<TableNotFoundException>(() => rig.McpCatalog.DescribeDatasetAsync(tenantB, "no_such_model"));
-
-        foreignShort.GetType().ShouldBe(unknown.GetType());
-        foreignFull.GetType().ShouldBe(unknown.GetType());
-    }
-
-    [Fact]
     public async Task Describe_names_the_semantic_query_path_instead_of_row_access()
     {
         using var rig = BuildRig(AllowOnly(id => id == OrdersBase), webSql: true);
         await IngestAsync(rig);
 
-        var described = await rig.McpCatalog.DescribeDatasetAsync(MakeUserCaller(), SemanticVirtualTables.IdentifierFor(TenantA, "orders").ToString());
+        var described = await rig.McpCatalog.DescribeDatasetAsync(MakeUserCaller(), SemanticVirtualTables.IdentifierFor("orders").ToString());
 
         var otherAccess = described.OtherAccess.ShouldNotBeNull();
         var webSql = otherAccess.ShouldHaveSingleItem();
@@ -186,7 +168,7 @@ public sealed partial class ExternalCatalogSemanticCubeTests
     {
         using var rig = BuildRig();
         await IngestAsync(rig);
-        var obj = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor(TenantA, "orders"), DiscoveryTestBuilder.Caller(MakeUserCaller()));
+        var obj = await rig.Discovery.GetAsync(SemanticVirtualTables.IdentifierFor("orders"), DiscoveryTestBuilder.Caller(MakeUserCaller()));
         obj.ShouldNotBeNull();
 
         McpDatasetCatalog.SemanticExampleMembers(obj).Dimension.ShouldBe("fiscal_year");
@@ -209,12 +191,12 @@ public sealed partial class ExternalCatalogSemanticCubeTests
         using var rig = BuildRig();
         await IngestAsync(rig);
 
-        var facets = await rig.ExternalReader.GetFacetsAsync(MakeUserCaller(), TenantA);
+        var facets = await rig.ExternalReader.GetFacetsAsync(MakeUserCaller());
 
         facets.IsSuccess.ShouldBeTrue();
         var semantic = facets.Value!.Domains.Single(d => d.Domain == SemanticVirtualTables.Domain);
         semantic.Count.ShouldBe(3);
-        semantic.Schemas.ShouldHaveSingleItem().Schema.ShouldBe(SemanticVirtualTables.TenantSchema(TenantA));
+        semantic.Schemas.ShouldHaveSingleItem().Schema.ShouldBe(SemanticVirtualTables.DomainSchema());
         facets.Value.Domains.Single(d => d.Domain == "analytics").Schemas.Single(s => s.Schema == "public").Count.ShouldBe(6);
     }
 }

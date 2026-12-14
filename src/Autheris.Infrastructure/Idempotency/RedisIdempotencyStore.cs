@@ -48,7 +48,7 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         try
         {
             var db = _multiplexer.GetDatabase();
-            var redisKey = (RedisKey)$"{_prefix}idempotency:{key}";
+            var redisKey = (RedisKey)$"{_prefix}idempotency:v2:{key}";
             var val = await db.StringGetAsync(redisKey).ConfigureAwait(false);
             if (!val.IsNullOrEmpty)
             {
@@ -68,7 +68,7 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         try
         {
             var db = _multiplexer.GetDatabase();
-            var redisKey = (RedisKey)$"{_prefix}idempotency:{key}";
+            var redisKey = (RedisKey)$"{_prefix}idempotency:v2:{key}";
             var json = JsonSerializer.Serialize(value, _jsonOptions);
             return await db.StringSetAsync(redisKey, json, ttl, When.NotExists).ConfigureAwait(false);
         }
@@ -85,7 +85,7 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         try
         {
             var db = _multiplexer.GetDatabase();
-            var redisKey = (RedisKey)$"{_prefix}idempotency:{key}";
+            var redisKey = (RedisKey)$"{_prefix}idempotency:v2:{key}";
             var json = JsonSerializer.Serialize(value, _jsonOptions);
             await db.StringSetAsync(redisKey, json, ttl).ConfigureAwait(false);
         }
@@ -102,7 +102,7 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
         try
         {
             var db = _multiplexer.GetDatabase();
-            var redisKey = (RedisKey)$"{_prefix}idempotency:{key}";
+            var redisKey = (RedisKey)$"{_prefix}idempotency:v2:{key}";
             await db.KeyDeleteAsync(redisKey).ConfigureAwait(false);
         }
         catch (Exception ex)

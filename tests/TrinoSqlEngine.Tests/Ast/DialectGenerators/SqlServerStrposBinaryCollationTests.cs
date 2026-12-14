@@ -24,7 +24,6 @@ public sealed class SqlServerStrposBinaryCollationTests
                 new CatalogColumn("TenantId", "nvarchar(64)"),
                 new CatalogColumn("Email", "nvarchar(200)"),
                 new CatalogColumn("Region", "nvarchar(40)")),
-            "TenantId",
             1)
     }, "dbo");
 
@@ -39,9 +38,7 @@ public sealed class SqlServerStrposBinaryCollationTests
                 {
                     RowFilters = new DictPolicyProvider(),
                     Masks = new DictMaskProvider(),
-                    Catalog = Catalog,
-                    Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-                }
+                    Catalog = Catalog                }
             },
             CancellationToken.None);
 

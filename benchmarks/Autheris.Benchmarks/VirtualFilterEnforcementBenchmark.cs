@@ -38,10 +38,8 @@ public class VirtualFilterEnforcementBenchmark
     [GlobalSetup]
     public void Setup()
     {
-        var tenant = new TenantId("tenant_vf");
         var filter = new VirtualFilter
         {
-            TenantId = tenant,
             Name = "vf_bench",
             Source = "erp",
             KeyColumns = ["client.client_id"],

@@ -27,7 +27,7 @@ public interface ICheckedDmlExecutor
 
     /// <summary>
     /// X0k (G-3): runs <paramref name="compiled"/> inside the caller's session transaction (no nested transaction: PostgreSQL pins the
-    /// tenant with a transaction-local setting) with the command timeout of <paramref name="limits"/>. Binds, executes, enforces the
+    /// session context with transaction-local settings) with the command timeout of <paramref name="limits"/>. Binds, executes, enforces the
     /// check option and then <see cref="CheckedDmlLimits.MaxAffectedRows"/>. This method is the single owner of the completion of
     /// <paramref name="transaction"/>it commits on success and rolls back on any failure, including a timeout and a
     /// cancellation (the rollback ignores the token). The caller must neither commit nor roll it back again, and disposes it.

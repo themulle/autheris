@@ -32,7 +32,6 @@ public sealed class ProtectionFailClosedIntegrationTests(GovernancePostgresFixtu
         var metadata = new TableMetadata
         {
             Identifier = identifier,
-            OwnerTenantId = store.TenantA.Value,
             Table = new Table
             {
                 Id = tableId,
@@ -49,13 +48,12 @@ public sealed class ProtectionFailClosedIntegrationTests(GovernancePostgresFixtu
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, callerSid.Value),
-            new("tenant_id", store.TenantA.Value),
             new("tid", "11111111-1111-1111-1111-111111111111"),
             new("acct", "0"),
             new("autheris:realm_kind", nameof(IdentityRealmKind.EntraWorkforce))
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
-        var subject = SecurityPrincipalContext.FromPrincipal(principal, store.TenantA) with
+        var subject = SecurityPrincipalContext.FromPrincipal(principal) with
         {
             GroupResolutionStatus = GroupResolutionStatus.Complete,
             RealmKind = IdentityRealmKind.EntraWorkforce

@@ -36,8 +36,6 @@ using NSubstitute;
 internal sealed class TraceChannelFixture
 {
     private static readonly IGatewayExecutionService Gateway = Substitute.For<IGatewayExecutionService>();
-
-    internal const string Tenant = "tenant-a";
     internal const string Sid = "S-1-USER";
     internal static readonly TableIdentifier Orders = new("default", "public", "orders");
 
@@ -49,9 +47,9 @@ internal sealed class TraceChannelFixture
         Tables.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Meta());
         Tables.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([Meta()]));
         Consents = Substitute.For<IConsentRepository>();
-        Consents.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        Consents.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
-        Consents.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        Consents.GetAllActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([]));
     }
 
@@ -80,15 +78,15 @@ internal sealed class TraceChannelFixture
         [
             new TableColumn { ColumnName = "id", DataType = "int" },
             new TableColumn { ColumnName = "region", DataType = "varchar" },
-            new TableColumn { ColumnName = "tenant_id", DataType = "varchar" },
+            new TableColumn { ColumnName = "country", DataType = "varchar" },
             new TableColumn { ColumnName = "ssn", DataType = "varchar" }
         ]
     };
 
     internal static ClaimsPrincipal User() =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, Sid), new Claim("tenant_id", Tenant)], "test"));
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, Sid)], "test"));
 
-    internal SecurityPrincipalContext Caller() => SecurityPrincipalContext.FromPrincipal(User(), new TenantId(Tenant));
+    internal SecurityPrincipalContext Caller() => SecurityPrincipalContext.FromPrincipal(User());
 
     private static TableAccessDecision BuildDecision(bool withVirtualFilter)
     {
@@ -98,7 +96,7 @@ internal sealed class TraceChannelFixture
             {
                 ["id"] = ColumnAccessLevel.Clear,
                 ["region"] = ColumnAccessLevel.Clear,
-                ["tenant_id"] = ColumnAccessLevel.Clear,
+                ["country"] = ColumnAccessLevel.Clear,
                 ["ssn"] = ColumnAccessLevel.Mask
             },
             rowFilterSql: "region = 'EU'",
@@ -108,7 +106,7 @@ internal sealed class TraceChannelFixture
             Reasons = [new DecisionReason(DecisionStep.Narrowing, TraceReasonCodes.RowFilter, "RowFilter", "rf-1", "region")]
         };
         return withVirtualFilter
-            ? decision with { MandatoryRowPredicateSql = "tenant_id = 'tenant-a'", RowFilterSqlBeforeVirtualFilters = "region = 'EU'" }
+            ? decision with { MandatoryRowPredicateSql = "country = 'DE'", RowFilterSqlBeforeVirtualFilters = "region = 'EU'" }
             : decision;
     }
 
@@ -119,7 +117,6 @@ internal sealed class TraceChannelFixture
             Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), Arg.Any<IReadOnlySet<Sid>?>(), Arg.Any<IReadOnlySet<string>?>()).Returns(Decision);
         return new EffectiveAccessExplanationService(
             Tables, Consents, resolution, Owners,
-            Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } }),
             traceBuilder: builder,
             audienceResolver: withResolver ? Resolver : null);
     }
@@ -165,7 +162,7 @@ internal sealed class TraceChannelFixture
         datasetCatalog: Catalog(explanation));
 
     internal static McpSessionContext Session() =>
-        new("s1", "agent", Tenant, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: Sid);
+        new("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: Sid);
 
     internal static IHttpContextAccessor GraphQlAccessor()
     {

@@ -16,14 +16,12 @@ public enum TableWriteMode
 /// <summary>Supported server-side column stamp tokens enforced by the gateway on INSERT and locked on UPDATE.</summary>
 public static class TableWriteServerStampKinds
 {
-    public const string TenantId = "tenant_id";
     public const string CallerSid = "caller_sid";
     public const string PrimaryGroupSid = "primary_group_sid";
     public const string UtcNow = "utc_now";
 
     public static bool IsSupported(string? token) =>
-        string.Equals(token, TenantId, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(token, CallerSid, StringComparison.OrdinalIgnoreCase)
+        string.Equals(token, CallerSid, StringComparison.OrdinalIgnoreCase)
         || string.Equals(token, PrimaryGroupSid, StringComparison.OrdinalIgnoreCase)
         || string.Equals(token, UtcNow, StringComparison.OrdinalIgnoreCase);
 
@@ -31,10 +29,9 @@ public static class TableWriteServerStampKinds
 }
 
 /// <summary>
-/// Explicit, tenant-scoped table write policy declaring whether and how a catalog table may accept governed DML.
+/// Explicit table write policy declaring whether and how a catalog table may accept governed DML.
 /// </summary>
 public sealed record TableWritePolicy(
-    TenantId Tenant,
     Guid TableId,
     TableWriteMode Mode,
     IReadOnlyList<WriteOperation> AllowedOperations,
@@ -58,10 +55,6 @@ public sealed record TableWritePolicy(
 
     public void Validate()
     {
-        if (string.IsNullOrWhiteSpace(Tenant.Value) || TenantId.IsReserved(Tenant))
-        {
-            throw new InvalidOperationException("Table write policy requires a valid non-reserved tenant.");
-        }
 
         if (TableId == Guid.Empty)
         {

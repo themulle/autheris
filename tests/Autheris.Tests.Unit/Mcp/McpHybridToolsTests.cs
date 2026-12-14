@@ -37,11 +37,10 @@ public sealed class McpHybridToolsTests
     private readonly ILineageGraphStore _lineageGraphStore = Substitute.For<ILineageGraphStore>();
     private readonly ITableMetadataRepository _metadataRepo = new InMemoryTableMetadataRepository();
 
-    private McpSessionContext CreateSessionContext(string userSid = "user-1", string tenant = "tenant-a") =>
+    private McpSessionContext CreateSessionContext(string userSid = "user-1") =>
         new(
             SessionId: "session-123",
             ServicePrincipalId: userSid,
-            TenantId: tenant,
             CreatedAt: DateTimeOffset.UtcNow,
             LastActiveAt: DateTimeOffset.UtcNow,
             UserSid: userSid,
@@ -63,13 +62,12 @@ public sealed class McpHybridToolsTests
             _metadataRepo);
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.QuerySql);
-        var session = CreateSessionContext("user:alice", "tenant-1");
+        var session = CreateSessionContext("user:alice");
         var query = "SELECT id, email FROM sales.public.customers";
 
         _sqlExecutionService.ExecuteQueryBufferedAsync(
             Arg.Is<GovernedSqlQueryRequest>(r => r.Sql == query),
             Arg.Is<ClaimsPrincipal>(p => p.Claims.Any(c => c.Value == "user:alice")),
-            Arg.Is<TenantId>(t => t.Value == "tenant-1"),
             Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult(
                 OriginalSql: query,
@@ -94,7 +92,6 @@ public sealed class McpHybridToolsTests
         _sqlExecutionService.ExecuteQueryBufferedAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Do<ClaimsPrincipal>(p => captured = p),
-            Arg.Any<TenantId>(),
             Arg.Any<CancellationToken>())
             .Returns(new GovernedSqlResult("q", [], [], 0, 1));
 
@@ -108,7 +105,7 @@ public sealed class McpHybridToolsTests
     public async Task SR_M_08_QuerySql_PrincipalIsTheUser_NotTheOAuthClient()
     {
         var session = new McpSessionContext(
-            "s1", "client-app-id", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "client-app-id", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: "S-1-5-21-ALICE",
             Roles: ["DataAnalyst"],
             GroupSids: ["S-1-5-21-1-2-3-5001"],
@@ -137,7 +134,7 @@ public sealed class McpHybridToolsTests
     public async Task SR_M_08_QuerySql_AppOnlySession_IsMarkedAsApplication_WithoutGroups()
     {
         var session = new McpSessionContext(
-            "s1", "client-app-id", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "client-app-id", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: null,
             Roles: ["Reader"],
             GroupSids: ["S-1-5-21-1-2-3-5001"]);
@@ -153,7 +150,7 @@ public sealed class McpHybridToolsTests
     public async Task SR_M_08_RawRoleAndGroupClaims_InAdditionalClaims_DoNotReachThePrincipal()
     {
         var session = new McpSessionContext(
-            "s1", "client-app-id", "tenant-1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            "s1", "client-app-id", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             UserSid: null,
             Roles: ["Reader"],
             GroupSids: [],
@@ -205,7 +202,7 @@ public sealed class McpHybridToolsTests
             _metadataRepo);
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.QueryDataset);
-        var session = CreateSessionContext("user:bob", "tenant-1");
+        var session = CreateSessionContext("user:bob");
 
         var envelope = new DatasetQueryEnvelope(
             Dataset: "sales.public.orders",
@@ -251,7 +248,7 @@ public sealed class McpHybridToolsTests
             _metadataRepo);
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.SearchCatalog);
-        var session = CreateSessionContext("user:carol", "tenant-1");
+        var session = CreateSessionContext("user:carol");
 
         var ordersTableId = new TableIdentifier("sales", "public", "orders");
         var customersTableId = new TableIdentifier("sales", "public", "customers");
@@ -311,7 +308,7 @@ public sealed class McpHybridToolsTests
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.ListDatasources);
         // Data sources are administrator-only (endpoint URLs, authentication state).
-        var session = CreateSessionContext("user:eve", "tenant-1") with { Roles = ["ClusterAdmin"] };
+        var session = CreateSessionContext("user:eve") with { Roles = ["ClusterAdmin"] };
 
         _catalogDiscoveryService.ListDatasourcesAsync(Arg.Any<RequestContext>(), Arg.Any<CancellationToken>())
             .Returns([new CatalogDatasourceSummary("ds-1", "Warehouse", "sales", "PostgreSql", null, true, "active", DateTimeOffset.UtcNow)]);
@@ -337,7 +334,7 @@ public sealed class McpHybridToolsTests
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.ListDatasources);
 
-        var resultJson = await handler.ExecuteToolAsync(tool, "{}", CreateSessionContext("user:eve", "tenant-1"));
+        var resultJson = await handler.ExecuteToolAsync(tool, "{}", CreateSessionContext("user:eve"));
 
         resultJson.ShouldContain("Forbidden");
         await _catalogDiscoveryService.DidNotReceive().ListDatasourcesAsync(Arg.Any<RequestContext>(), Arg.Any<CancellationToken>());
@@ -355,9 +352,9 @@ public sealed class McpHybridToolsTests
             _metadataRepo);
 
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
-        var session = CreateSessionContext("user:frank", "tenant-1");
+        var session = CreateSessionContext("user:frank");
 
-        _lineageGraphStore.GetNode("sales.public.orders", Arg.Any<string?>())
+        _lineageGraphStore.GetNode("sales.public.orders")
             .Returns(new LineageNode("sales.public.orders", "Orders Dataset", LineageNodeType.Table, ["analytics.sales_mrr"], "OrderTeam", "team@orders.com"));
         StubVisibleDataset(new TableIdentifier("sales", "public", "orders"));
         StubVisibleDataset(new TableIdentifier("default", "analytics", "sales_mrr"));
@@ -381,20 +378,18 @@ public sealed class McpHybridToolsTests
                 Sensitivity: "Internal",
                 IsActive: true));
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("tenant-1")]
-    public async Task ToolExecution_GetDataLineage_DatasetHiddenFromTheCaller_IsNotFound(string? nodeTenant)
+    [Fact]
+    public async Task ToolExecution_GetDataLineage_DatasetHiddenFromTheCaller_IsNotFound()
     {
         var handler = new McpToolExecutionHandler(
             _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, _lineageGraphStore, _metadataRepo);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
 
-        // Tenant-less or same-tenant node, but the catalog does not show the dataset to the caller (GetDatasetDetailAsync is null).
-        _lineageGraphStore.GetNode("hr.public.salaries", Arg.Any<string?>())
-            .Returns(new LineageNode("hr.public.salaries", "PayrollNodeName", LineageNodeType.Table, ["hr.public.bonus"], "HR", TenantId: nodeTenant));
+        // The node exists, but the catalog does not show the dataset to the caller (GetDatasetDetailAsync is null).
+        _lineageGraphStore.GetNode("hr.public.salaries")
+            .Returns(new LineageNode("hr.public.salaries", "PayrollNodeName", LineageNodeType.Table, ["hr.public.bonus"], "HR"));
 
-        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "hr.public.salaries" }), CreateSessionContext("user:frank", "tenant-1"));
+        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "hr.public.salaries" }), CreateSessionContext("user:frank"));
 
         resultJson.ShouldContain("\"hasLineage\":false");
         resultJson.ShouldContain("No lineage graph found");
@@ -409,12 +404,12 @@ public sealed class McpHybridToolsTests
             _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, _lineageGraphStore, _metadataRepo);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
 
-        _lineageGraphStore.GetNode("sales.public.orders", Arg.Any<string?>())
+        _lineageGraphStore.GetNode("sales.public.orders")
             .Returns(new LineageNode("sales.public.orders", "Orders", LineageNodeType.Table, ["sales.public.revenue", "hr.public.commissions", "dashboard-42"]));
         StubVisibleDataset(new TableIdentifier("sales", "public", "orders"));
         StubVisibleDataset(new TableIdentifier("sales", "public", "revenue"));
 
-        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.public.orders" }), CreateSessionContext("user:frank", "tenant-1"));
+        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.public.orders" }), CreateSessionContext("user:frank"));
 
         resultJson.ShouldContain("\"hasLineage\":true");
         resultJson.ShouldContain("sales.public.revenue");
@@ -427,16 +422,16 @@ public sealed class McpHybridToolsTests
     {
         var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
         graph.UpdateGraph([
-            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.stg.orders"], TenantId: "tenant-1"),
-            new LineageNode("sales.stg.orders", "stg", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-1"),
-            new LineageNode("sales.mart.revenue", "Revenue", LineageNodeType.Table, [], TenantId: "tenant-1")]);
+            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.stg.orders"]),
+            new LineageNode("sales.stg.orders", "stg", LineageNodeType.Table, ["sales.mart.revenue"]),
+            new LineageNode("sales.mart.revenue", "Revenue", LineageNodeType.Table, [])]);
         StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
         StubVisibleDataset(new TableIdentifier("sales", "stg", "orders"));
         StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
         var handler = new McpToolExecutionHandler(
             _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
-        var session = CreateSessionContext("user:frank", "tenant-1");
+        var session = CreateSessionContext("user:frank");
 
         using var direct = JsonDocument.Parse(await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue" }), session));
         using var deep = JsonDocument.Parse(await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 3 }), session));
@@ -454,42 +449,21 @@ public sealed class McpHybridToolsTests
     {
         var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
         graph.UpdateGraph([
-            new LineageNode("hr.raw.salaries", "SalaryFeed", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-1"),
-            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-1"),
-            new LineageNode("sales.mart.revenue", "Revenue", LineageNodeType.Table, [], TenantId: "tenant-1")]);
+            new LineageNode("hr.raw.salaries", "SalaryFeed", LineageNodeType.Table, ["sales.mart.revenue"]),
+            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.mart.revenue"]),
+            new LineageNode("sales.mart.revenue", "Revenue", LineageNodeType.Table, [])]);
         StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
         StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
         var handler = new McpToolExecutionHandler(
             _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
         var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
 
-        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 5 }), CreateSessionContext("user:frank", "tenant-1"));
+        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 5 }), CreateSessionContext("user:frank"));
 
         resultJson.ShouldContain("sales.raw.orders");
         resultJson.ShouldNotContain("hr.raw.salaries");
         resultJson.ShouldNotContain("SalaryFeed");
         resultJson.ShouldContain("\"truncated\":false");
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task ToolExecution_GetDataLineage_OtherTenantNeverSeesTheLineage()
-    {
-        var graph = new Autheris.Infrastructure.Lineage.LineageGraphStore();
-        graph.UpdateGraph([
-            new LineageNode("sales.raw.orders", "raw", LineageNodeType.Table, ["sales.mart.revenue"], TenantId: "tenant-a"),
-            new LineageNode("sales.mart.revenue", "RevenueOfA", LineageNodeType.Table, [], TenantId: "tenant-a")]);
-        StubVisibleDataset(new TableIdentifier("sales", "raw", "orders"));
-        StubVisibleDataset(new TableIdentifier("sales", "mart", "revenue"));
-        var handler = new McpToolExecutionHandler(
-            _sqlExecutionService, _dataQueryService, _catalogDiscoveryService, _apiDispatcherService, graph, _metadataRepo);
-        var tool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.GetDataLineage);
-
-        var resultJson = await handler.ExecuteToolAsync(tool, JsonSerializer.Serialize(new { dataset = "sales.mart.revenue", depth = 3 }), CreateSessionContext("user:frank", "tenant-b"));
-
-        resultJson.ShouldContain("\"hasLineage\":false");
-        resultJson.ShouldNotContain("RevenueOfA");
-        resultJson.ShouldNotContain("sales.raw.orders");
     }
 
     [Fact]
@@ -505,7 +479,7 @@ public sealed class McpHybridToolsTests
 
         var descTool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.DescribeApi);
         var invokeTool = McpDatasetTools.Definitions().First(t => t.Name == McpDatasetTools.InvokeApi);
-        var session = CreateSessionContext("user:grace", "tenant-1");
+        var session = CreateSessionContext("user:grace");
 
         _apiDispatcherService.DescribeApiAsync("/api/v1/data/{domain}/{table}", "GET", Arg.Any<CancellationToken>())
             .Returns("{\"endpoint\": \"/api/v1/data/{domain}/{table}\", \"method\": \"GET\"}");
@@ -555,7 +529,7 @@ public sealed class McpHybridToolsTests
         services.AddSingleton(httpContextAccessor);
 
         var provider = new McpResourceProvider(_catalogDiscoveryService, _apiDispatcherService);
-        var session = new McpSessionContext("s-1", "user-mcp", "tenant-test", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "user-mcp");
+        var session = new McpSessionContext("s-1", "user-mcp", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "user-mcp");
 
         // 1. autheris://catalog/summary
         var summaryResult = await GatewayMcpServer.ReadNativeResourceAsync("autheris://catalog/summary", provider, session, CancellationToken.None);

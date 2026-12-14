@@ -16,7 +16,7 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Autheris.Api.Endpoints;
 
-/// <summary>Tenant access-policy settings endpoints (<c>/api/v1/governance/policy</c>).</summary>
+/// <summary>Access-policy settings endpoints (<c>/api/v1/governance/policy</c>).</summary>
 public static class AccessPolicyEndpoints
 {
     public const string PolicyRoute = "/api/v1/governance/policy";
@@ -45,30 +45,30 @@ public static class AccessPolicyEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return Results.Unauthorized();
         }
 
-        if (!capabilities.CanEditPolicy(sec.Principal, sec.TenantId))
+        if (!capabilities.CanEditPolicy(sec.Principal))
         {
-            return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can read tenant access policy settings.", http);
+            return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can read access policy settings.", http);
         }
 
-        var policy = await provider.GetEffectiveAsync(sec.TenantId, ct).ConfigureAwait(false);
+        var policy = await provider.GetEffectiveAsync(ct).ConfigureAwait(false);
         http.Response.Headers.ETag = FormatETag(policy.Version);
         return Results.Ok(ToResponse(policy));
     }
 
     internal static async Task<IResult> UpdatePolicyAsync(
         HttpContext http,
-        [FromBody] TenantAccessPolicyUpdateRequest? request,
+        [FromBody] AccessPolicyUpdateRequest? request,
         [FromServices] IGovernanceCapabilities capabilities,
         [FromServices] IAccessPolicySettingsProvider provider,
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return Results.Unauthorized();
         }
@@ -78,9 +78,9 @@ public static class AccessPolicyEndpoints
             return dryRunError!;
         }
 
-        if (!capabilities.CanEditPolicy(sec.Principal, sec.TenantId))
+        if (!capabilities.CanEditPolicy(sec.Principal))
         {
-            return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can update tenant access policy settings.", http);
+            return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Only Data Governance administrators can update access policy settings.", http);
         }
 
         if (!TryParseIfMatchVersion(http, allowZero: true, out var expectedVersion, out var ifMatchError))
@@ -90,28 +90,28 @@ public static class AccessPolicyEndpoints
 
         if (request is null)
         {
-            return ApiProblems.Unprocessable("INVALID_ACCESS_POLICY", "Tenant access policy request is required.", http);
+            return ApiProblems.Unprocessable("INVALID_ACCESS_POLICY", "Access policy request is required.", http);
         }
 
         if (!TryMapUpdate(request, out var mapped, out var parseError))
         {
-            return ApiProblems.Unprocessable("INVALID_ACCESS_POLICY", parseError ?? "Invalid tenant access policy request.", http);
+            return ApiProblems.Unprocessable("INVALID_ACCESS_POLICY", parseError ?? "Invalid access policy request.", http);
         }
 
         DryRunQuery.MarkAudit(http, dryRun);
-        var result = await provider.UpdateAsync(sec.TenantId, mapped, expectedVersion, sec.UserSid, dryRun, ct).ConfigureAwait(false);
+        var result = await provider.UpdateAsync(mapped, expectedVersion, sec.UserSid, dryRun, ct).ConfigureAwait(false);
         return result.Status switch
         {
             AccessPolicyUpdateStatus.Updated when result.Policy is not null => OkWithETag(http, result.Policy),
             AccessPolicyUpdateStatus.Conflict => ApiProblems.Problem(
                 StatusCodes.Status412PreconditionFailed,
                 ApiErrorCodes.PreconditionFailed,
-                result.ErrorMessage ?? "Tenant access policy version does not match If-Match.",
+                result.ErrorMessage ?? "Access policy version does not match If-Match.",
                 http,
                 title: "Precondition Failed"),
             _ => ApiProblems.Unprocessable(
                 result.ErrorCode ?? "INVALID_ACCESS_POLICY",
-                result.ErrorMessage ?? "Tenant access policy validation failed.",
+                result.ErrorMessage ?? "Access policy validation failed.",
                 http)
         };
     }
@@ -173,7 +173,7 @@ public static class AccessPolicyEndpoints
         return false;
     }
 
-    private static IResult OkWithETag(HttpContext http, TenantAccessPolicy policy)
+    private static IResult OkWithETag(HttpContext http, AccessPolicy policy)
     {
         http.Response.Headers.ETag = FormatETag(policy.Version);
         return Results.Ok(ToResponse(policy));
@@ -181,7 +181,7 @@ public static class AccessPolicyEndpoints
 
     private static string FormatETag(int version) => string.Create(CultureInfo.InvariantCulture, $"\"{Math.Max(0, version)}\"");
 
-    private static bool TryMapUpdate(TenantAccessPolicyUpdateRequest req, out TenantAccessPolicyUpdate update, out string? error)
+    private static bool TryMapUpdate(AccessPolicyUpdateRequest req, out AccessPolicyUpdate update, out string? error)
     {
         ProtectionClass? selfGrantCeiling = null;
         if (!string.IsNullOrWhiteSpace(req.SelfGrantCeiling))
@@ -209,7 +209,7 @@ public static class AccessPolicyEndpoints
             visibility = parsedVisibility;
         }
 
-        update = new TenantAccessPolicyUpdate(
+        update = new AccessPolicyUpdate(
             MaxDataOwnerDays: req.MaxDataOwnerDays,
             MaxGovernanceDays: req.MaxGovernanceDays,
             MaxItAdminDays: req.MaxItAdminDays,
@@ -255,9 +255,8 @@ public static class AccessPolicyEndpoints
         return false;
     }
 
-    private static object ToResponse(TenantAccessPolicy p) => new
+    private static object ToResponse(AccessPolicy p) => new
     {
-        tenantId = p.Tenant.Value,
         maxDataOwnerDays = p.MaxDataOwnerDays,
         maxGovernanceDays = p.MaxGovernanceDays,
         maxItAdminDays = p.MaxItAdminDays,
@@ -291,7 +290,7 @@ public static class AccessPolicyEndpoints
         bool? RequireMemberIndicator = null,
         IReadOnlyList<string>? TrustedServicePrincipalClientIds = null);
 
-    public sealed record TenantAccessPolicyUpdateRequest(
+    public sealed record AccessPolicyUpdateRequest(
         int? MaxDataOwnerDays = null,
         int? MaxGovernanceDays = null,
         int? MaxItAdminDays = null,

@@ -38,6 +38,12 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         "X-Rewrite-URL", "X-Real-IP", "X-Gateway-Identity"
     };
 
+    // Tenant headers (X-Tenant, X-Tenant-*, X-Forwarded-Tenant) are never forwarded downstream.
+    private static bool IsTenantHeader(string? header) =>
+        header is not null
+        && (header.StartsWith("X-Tenant", StringComparison.OrdinalIgnoreCase)
+            || header.StartsWith("X-Forwarded-Tenant", StringComparison.OrdinalIgnoreCase));
+
     public const string HttpClientName = "DeclarativeHttp";
     public DataSourceType SupportedType => DataSourceType.HttpDeclarative;
 
@@ -167,7 +173,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                         SetGatewayArg(cursorParam, currentCursor);
                     }
                 }
-                url = BuildUrl(descriptor, pageArgs, ResolveContextTenant(context, descriptor), gatewayArgs);
+                url = BuildUrl(descriptor, pageArgs, gatewayArgs);
             }
 
             await ValidateDestinationUrl(url, ct);
@@ -410,7 +416,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
         var effectiveCt = timeoutCts?.Token ?? ct;
 
-        var url = BuildUrl(descriptor, arguments, ResolveContextTenant(context, descriptor));
+        var url = BuildUrl(descriptor, arguments);
         await ValidateDestinationUrl(url, effectiveCt);
         var method = new HttpMethod(descriptor.Method ?? "GET");
 
@@ -446,7 +452,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         }
         var effectiveCt = timeoutCts?.Token ?? ct;
 
-        var url = BuildUrl(descriptor, context.Arguments, ResolveContextTenant(context, descriptor));
+        var url = BuildUrl(descriptor, context.Arguments);
         await ValidateDestinationUrl(url, effectiveCt);
         var jsonBody = JsonSerializer.Serialize(keys);
 
@@ -531,7 +537,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
 
                 var targetUrl = targetUri.ToString();
 
-                // SEC M-25: credentials (forwarded bearer token, API key, client credential, identity/tenant headers)
+                // SEC M-25: credentials (forwarded bearer token, API key, client credential, identity headers)
                 // must never reach another origin. Cross-origin redirects are refused instead of being followed.
                 if (!IsSameOrigin(new Uri(currentUrl), targetUri))
                 {
@@ -607,35 +613,11 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         return allRows.ToList();
     }
 
-    /// <summary>
-    /// MISC-13: the tenant to push down is <see cref="DataSourceExecutionContext.Tenant"/>, never a raw token claim. Returns null when the
-    /// descriptor pushes no tenant; throws (fail closed) when it does and the context has none. A conflicting raw claim is audited.
-    /// </summary>
-    private TenantId? ResolveContextTenant(DataSourceExecutionContext context, HttpEndpointDescriptor descriptor)
-    {
-        if (string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam) && string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
-        {
-            return context.Tenant;
-        }
-
-        var tenant = TenantPushdown.Require(context.Tenant, descriptor.TenantIdQueryParam ?? descriptor.TenantIdHeaderName ?? "tenant");
-        if (TenantPushdown.HasConflictingRawClaim(context.Principal, tenant))
-        {
-            _logger.LogWarning(
-                "Security audit (MISC-13): the token carries a tenant claim that differs from the resolved tenant; the resolved tenant '{Tenant}' is pushed to data source '{Source}'.",
-                tenant,
-                context.SourceName);
-        }
-
-        return context.Tenant;
-    }
-
     internal string BuildUrl(
         HttpEndpointDescriptor descriptor,
         IReadOnlyDictionary<string, object?> arguments,
-        TenantId? tenant,
         IReadOnlySet<string>? gatewayQueryArguments = null) =>
-        BuildValidatedUrl(descriptor, arguments, tenant, gatewayQueryArguments);
+        BuildValidatedUrl(descriptor, arguments, gatewayQueryArguments);
 
     /// <summary>Parameter names the gateway sets itself; shared with the Virtual Filter pushdown capability so the two cannot drift.</summary>
     internal static readonly string[] StaticReservedParameterNames = ["tenant_id", "tid", "tenant", "tenantid", "isAdmin", "role", "roles"];
@@ -655,14 +637,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             {
                 reserved.Add("offset");
             }
-        }
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdQueryParam))
-        {
-            reserved.Add(NormalizeParameterName(descriptor.TenantIdQueryParam));
-        }
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
-        {
-            reserved.Add(NormalizeParameterName(descriptor.TenantIdHeaderName));
         }
         if (!string.IsNullOrWhiteSpace(descriptor.ApiKeyHeaderName))
         {
@@ -737,8 +711,8 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             foreach (var (targetHeader, sourceHeader) in descriptor.ForwardHeaders)
             {
                 if (DisallowedForwardHeaders.Contains(targetHeader) || DisallowedForwardHeaders.Contains(sourceHeader) ||
-                    // SEC M-26: gateway-set headers (tenant, API key) can never be supplied via forwarding
-                    string.Equals(targetHeader, descriptor.TenantIdHeaderName, StringComparison.OrdinalIgnoreCase) ||
+                    IsTenantHeader(targetHeader) || IsTenantHeader(sourceHeader) ||
+                    // SEC M-26: gateway-set headers (API key) can never be supplied via forwarding
                     string.Equals(targetHeader, descriptor.ApiKeyHeaderName, StringComparison.OrdinalIgnoreCase))
                 {
                     _logger.LogWarning("Security: Blocked forwarding of sensitive header '{Header}' downstream.", targetHeader);
@@ -750,15 +724,6 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     request.Headers.TryAddWithoutValidation(targetHeader, vals);
                 }
             }
-        }
-
-        // 2. Tenant ID Header Pushdown - strip any forwarded value first
-        if (!string.IsNullOrWhiteSpace(descriptor.TenantIdHeaderName))
-        {
-            request.Headers.Remove(descriptor.TenantIdHeaderName);
-            // SEC M-26: fail-closed - never call a tenant-scoped API without the caller's tenant.
-            var resolvedTenant = TenantPushdown.Require(ResolveContextTenant(context, descriptor), descriptor.TenantIdHeaderName);
-            request.Headers.TryAddWithoutValidation(descriptor.TenantIdHeaderName, resolvedTenant);
         }
 
         // 3. User Identity Header Pushdown (X-User-Sid) - strip any forwarded value first
@@ -822,9 +787,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 {
                     throw new InvalidOperationException("OAuth2 token provider is not configured for declarative HTTP data sources.");
                 }
-
-                var tenantForCache = ResolveContextTenant(context, descriptor);
-                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, tenantForCache, forceRefresh, requiredDomain, ct);
+                var accessToken = await _oauth2TokenProvider.GetAccessTokenAsync(descriptor, forceRefresh, requiredDomain, ct);
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 break;
 

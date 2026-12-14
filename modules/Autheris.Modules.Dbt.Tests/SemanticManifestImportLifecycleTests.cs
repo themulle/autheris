@@ -19,10 +19,8 @@ using Xunit;
 /// </summary>
 public sealed class SemanticManifestImportLifecycleTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private const string ProductOwnerSid = "S-1-5-21-9001-100";
-    private static readonly ProductCaller Admin = new(new Sid("S-1-5-21-9001-1"), TenantA, IsDataProductAdmin: true);
+    private static readonly ProductCaller Admin = new(new Sid("S-1-5-21-9001-1"), IsDataProductAdmin: true);
 
     private static string Model(string name, string relation, bool withOwner = true) => $$"""
         {
@@ -49,8 +47,8 @@ public sealed class SemanticManifestImportLifecycleTests
     private static async Task<List<TableMetadata>> AllTablesAsync(DbtSemanticModelProductAndMetadataTests.IngestionHarness harness) =>
         [.. (await harness.Tables.QueryTablesAsync(new CatalogTableQuery(IncludeInactive: true, Limit: CatalogTableQuery.MaxLimit))).Items];
 
-    private static async Task<TableMetadata?> VirtualTableAsync(DbtSemanticModelProductAndMetadataTests.IngestionHarness harness, TenantId tenant, string model) =>
-        await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(tenant, model));
+    private static async Task<TableMetadata?> VirtualTableAsync(DbtSemanticModelProductAndMetadataTests.IngestionHarness harness, string model) =>
+        await harness.Tables.GetTableMetadataAsync(SemanticVirtualTables.IdentifierFor(model));
 
     [Fact]
     [Trait("Category", "Security")]
@@ -58,13 +56,13 @@ public sealed class SemanticManifestImportLifecycleTests
     {
         var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
         harness.AddBaseTable("analytics", "public", "orders");
-        await harness.Service.ImportAsync(TwoModels, TenantA, Admin, dryRun: false);
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
         var tablesBefore = await AllTablesAsync(harness);
-        var productBefore = await harness.Products.GetProductAsync(TenantA, "semantic", "values_by_day");
+        var productBefore = await harness.Products.GetProductAsync("semantic", "values_by_day");
         var eventsBefore = harness.Outbox.Events.Count;
 
         var dryRun = Manifest(Model("orders_kpis", "analytics.public.orders"), Model("no_owner", "analytics.public.orders", withOwner: false));
-        var outcome = await harness.Service.ImportAsync(dryRun, TenantA, Admin, dryRun: true);
+        var outcome = await harness.Service.ImportAsync(dryRun, Admin, dryRun: true);
 
         outcome.DryRun.ShouldBeTrue();
         outcome.Manifest.SemanticModels.Count.ShouldBe(2);
@@ -81,11 +79,11 @@ public sealed class SemanticManifestImportLifecycleTests
             tablesAfter.Single(t => t.Identifier == before.Identifier).ShouldBe(before);
         }
 
-        (await VirtualTableAsync(harness, TenantA, "no_owner")).ShouldBeNull();
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "values_by_day")).ShouldBe(productBefore);
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "no_owner")).ShouldBeNull();
+        (await VirtualTableAsync(harness, "no_owner")).ShouldBeNull();
+        (await harness.Products.GetProductAsync("semantic", "values_by_day")).ShouldBe(productBefore);
+        (await harness.Products.GetProductAsync("semantic", "no_owner")).ShouldBeNull();
         harness.Outbox.Events.Count.ShouldBe(eventsBefore);
-        (await harness.Catalog.ListSemanticModelsAsync(TenantA)).Select(m => m.Name).ShouldBe(["orders_kpis", "values_by_day"], ignoreOrder: true);
+        (await harness.Catalog.ListSemanticModelsAsync()).Select(m => m.Name).ShouldBe(["orders_kpis", "values_by_day"], ignoreOrder: true);
     }
 
     [Fact]
@@ -94,46 +92,18 @@ public sealed class SemanticManifestImportLifecycleTests
     {
         var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
         harness.AddBaseTable("analytics", "public", "orders");
-        await harness.Service.ImportAsync(TwoModels, TenantA, Admin, dryRun: false);
-        (await VirtualTableAsync(harness, TenantA, "values_by_day"))!.Table.IsActive.ShouldBeTrue();
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+        (await VirtualTableAsync(harness, "values_by_day"))!.Table.IsActive.ShouldBeTrue();
 
-        var outcome = await harness.Service.ImportAsync(OneModel, TenantA, Admin, dryRun: false);
+        var outcome = await harness.Service.ImportAsync(OneModel, Admin, dryRun: false);
 
         outcome.DryRun.ShouldBeFalse();
         outcome.RemovedModels.ShouldBe(["values_by_day"]);
-        (await VirtualTableAsync(harness, TenantA, "values_by_day"))!.Table.IsActive.ShouldBeFalse();
-        (await VirtualTableAsync(harness, TenantA, "orders_kpis"))!.Table.IsActive.ShouldBeTrue();
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "values_by_day"))!.Status.ShouldBe(DataProductStatus.Invalid);
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "orders_kpis"))!.Status.ShouldBe(DataProductStatus.Active);
-        (await harness.Catalog.GetSemanticModelAsync("values_by_day", TenantA)).ShouldBeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task RemovedModel_ScanNeverTouchesAnotherTenantsVirtualTables()
-    {
-        var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
-        harness.AddBaseTable("analytics", "public", "orders");
-        var foreign = new TableMetadata
-        {
-            Identifier = SemanticVirtualTables.IdentifierFor(TenantB, "foreign_model"),
-            OwnerTenantId = TenantB.Value,
-            Table = new Table
-            {
-                Id = Guid.NewGuid(),
-                SchemaName = SemanticVirtualTables.SchemaFor(TenantB),
-                TableName = "foreign_model",
-                DocumentationSource = SemanticVirtualTables.SourceMarker,
-                IsActive = true,
-                ObjectKind = DiscoveryObjectKind.SemanticModel
-            }
-        };
-        await harness.Tables.UpsertTableMetadataAsync(foreign);
-
-        var outcome = await harness.Service.ImportAsync(OneModel, TenantA, Admin, dryRun: false);
-
-        outcome.RemovedModels.ShouldBeEmpty();
-        (await harness.Tables.GetTableMetadataAsync(foreign.Identifier))!.ShouldBe(foreign);
+        (await VirtualTableAsync(harness, "values_by_day"))!.Table.IsActive.ShouldBeFalse();
+        (await VirtualTableAsync(harness, "orders_kpis"))!.Table.IsActive.ShouldBeTrue();
+        (await harness.Products.GetProductAsync("semantic", "values_by_day"))!.Status.ShouldBe(DataProductStatus.Invalid);
+        (await harness.Products.GetProductAsync("semantic", "orders_kpis"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await harness.Catalog.GetSemanticModelAsync("values_by_day")).ShouldBeNull();
     }
 
     [Fact]
@@ -141,16 +111,16 @@ public sealed class SemanticManifestImportLifecycleTests
     {
         var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
         harness.AddBaseTable("analytics", "public", "orders");
-        await harness.Service.ImportAsync(TwoModels, TenantA, Admin, dryRun: false);
-        await harness.Service.ImportAsync(OneModel, TenantA, Admin, dryRun: false);
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+        await harness.Service.ImportAsync(OneModel, Admin, dryRun: false);
 
-        var outcome = await harness.Service.ImportAsync(TwoModels, TenantA, Admin, dryRun: false);
+        var outcome = await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
 
         outcome.RemovedModels.ShouldBeEmpty();
-        var table = await VirtualTableAsync(harness, TenantA, "values_by_day");
+        var table = await VirtualTableAsync(harness, "values_by_day");
         table!.Table.IsActive.ShouldBeTrue();
         table.Table.DiscoveryHidden.ShouldBeFalse();
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "values_by_day"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await harness.Products.GetProductAsync("semantic", "values_by_day"))!.Status.ShouldBe(DataProductStatus.Active);
     }
 
     [Fact]
@@ -159,15 +129,15 @@ public sealed class SemanticManifestImportLifecycleTests
     {
         var harness = new DbtSemanticModelProductAndMetadataTests.IngestionHarness();
         harness.AddBaseTable("analytics", "public", "orders");
-        await harness.Service.ImportAsync(TwoModels, TenantA, Admin, dryRun: false);
-        var table = await VirtualTableAsync(harness, TenantA, "values_by_day");
+        await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
+        var table = await VirtualTableAsync(harness, "values_by_day");
         await harness.Tables.UpsertTableMetadataAsync(table! with { Table = table.Table with { IsActive = false } });
 
-        var outcome = await harness.Service.ImportAsync(TwoModels, TenantA, Admin, dryRun: false);
+        var outcome = await harness.Service.ImportAsync(TwoModels, Admin, dryRun: false);
 
         outcome.RemovedModels.ShouldBeEmpty();
-        (await VirtualTableAsync(harness, TenantA, "values_by_day"))!.Table.IsActive.ShouldBeFalse();
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "values_by_day"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await VirtualTableAsync(harness, "values_by_day"))!.Table.IsActive.ShouldBeFalse();
+        (await harness.Products.GetProductAsync("semantic", "values_by_day"))!.Status.ShouldBe(DataProductStatus.Active);
     }
 
     [Fact]
@@ -181,15 +151,15 @@ public sealed class SemanticManifestImportLifecycleTests
         harness.AddBaseTable("default", "public", "orders_cube");
 
         var outcome = await harness.Service.ImportAsync(
-            Manifest(Model("orders_cube", "analytics.marts.orders")), TenantA, Admin, dryRun: false);
+            Manifest(Model("orders_cube", "analytics.marts.orders")), Admin, dryRun: false);
 
         (outcome.Manifest.ImportDiagnostics ?? []).ShouldContain(d => d.Code == "BASE_TABLE_UNRESOLVED" && d.ModelName == "orders_cube");
         var diagnostic = outcome.Manifest.ImportDiagnostics!.Single(d => d.Code == "BASE_TABLE_UNRESOLVED");
         diagnostic.Message.ShouldNotContain("crm");
         diagnostic.Message.ShouldNotContain("hr.");
         outcome.BaseTables.ShouldBe([new SemanticModelBaseTable("orders_cube", null)]);
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "orders_cube")).ShouldBeNull();
-        (await VirtualTableAsync(harness, TenantA, "orders_cube"))!.Table.DiscoveryHidden.ShouldBeTrue();
+        (await harness.Products.GetProductAsync("semantic", "orders_cube")).ShouldBeNull();
+        (await VirtualTableAsync(harness, "orders_cube"))!.Table.DiscoveryHidden.ShouldBeTrue();
     }
 
     [Fact]
@@ -201,11 +171,11 @@ public sealed class SemanticManifestImportLifecycleTests
         harness.AddBaseTable("pg_other", "public", "orders");
 
         var outcome = await harness.Service.ImportAsync(
-            Manifest(Model("orders_cube", "analytics.public.orders")), TenantA, Admin, dryRun: false);
+            Manifest(Model("orders_cube", "analytics.public.orders")), Admin, dryRun: false);
 
         outcome.BaseTables.Single().Table.ShouldBeNull();
         (outcome.Manifest.ImportDiagnostics ?? []).ShouldContain(d => d.Code == "BASE_TABLE_UNRESOLVED");
-        (await harness.Products.GetProductAsync(TenantA, "semantic", "orders_cube")).ShouldBeNull();
+        (await harness.Products.GetProductAsync("semantic", "orders_cube")).ShouldBeNull();
     }
 
     [Fact]
@@ -218,15 +188,15 @@ public sealed class SemanticManifestImportLifecycleTests
         harness.AddBaseTable("pg_other", "public", "orders");
 
         var outcome = await harness.Service.ImportAsync(
-            Manifest(Model("orders_cube", "\"ANALYTICS\".\"public\".\"orders\"")), TenantA, Admin, dryRun: false);
+            Manifest(Model("orders_cube", "\"ANALYTICS\".\"public\".\"orders\"")), Admin, dryRun: false);
 
         outcome.BaseTables.ShouldBe([new SemanticModelBaseTable("orders_cube", "pg_main.public.orders")]);
         (outcome.Manifest.ImportDiagnostics ?? []).ShouldNotContain(d => d.Code == "BASE_TABLE_UNRESOLVED");
-        var product = await harness.Products.GetProductAsync(TenantA, "semantic", "orders_cube");
+        var product = await harness.Products.GetProductAsync("semantic", "orders_cube");
         product!.BaseObjects.ShouldBe([new TableIdentifier("pg_main", "public", "orders")]);
 
         // The stored model names the resolved table, so the query paths (resolver without mappings) bind the same table.
-        var stored = await harness.Catalog.GetSemanticModelAsync("orders_cube", TenantA);
+        var stored = await harness.Catalog.GetSemanticModelAsync("orders_cube");
         stored!.NodeRelation.ShouldBe("pg_main.public.orders");
         var resolved = await new SemanticBaseTableResolver(harness.Tables).TryResolveAsync(stored);
         resolved!.Identifier.ShouldBe(new TableIdentifier("pg_main", "public", "orders"));

@@ -83,7 +83,6 @@ public sealed partial class RowScopeCompiler
     }
 
     public ValueTask<RowScopeCompileOutcome> CompileHardPoliciesOnlyAsync(
-        TenantId tenant,
         Sid userSid,
         IReadOnlySet<Sid> groupSids,
         TableMetadata metadata,
@@ -94,7 +93,6 @@ public sealed partial class RowScopeCompiler
         CancellationToken ct = default)
     {
         var request = new RowScopeCompileRequest(
-            tenant,
             userSid,
             groupSids,
             metadata,
@@ -138,21 +136,6 @@ public sealed partial class RowScopeCompiler
             }
         }
 
-        VirtualFilterTenantContext? tenantContext = null;
-        if (snapshot != null && _catalog != null)
-        {
-            try
-            {
-                tenantContext = await LoadTenantContextAsync(snapshot, request.Tenant, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                return RowScopeCompileOutcome.Deny(
-                    VirtualFilterErrorCodes.BindingMisconfigured,
-                    $"Tenant columns of row-policy source tables could not be resolved ({ex.GetType().Name}).");
-            }
-        }
-
         var dialect = request.TargetDialect ?? PolicyParameterNamer.ToTargetDialect(request.Metadata.Dialect);
         var predicatesToAnd = new List<PolicyPredicate>();
         bool isUnfilteredGrantUnion = true;
@@ -163,7 +146,6 @@ public sealed partial class RowScopeCompiler
             var (grantOutcome, grantPredicate, unfilteredUnion) = await CompileGrantUnionAsync(
                 request,
                 snapshot,
-                tenantContext,
                 dialect,
                 () => paramSeq++,
                 ct).ConfigureAwait(false);
@@ -197,7 +179,6 @@ public sealed partial class RowScopeCompiler
             var (hardOutcome, hardPredicate, hardNames, hardBindings) = await CompileHardPoliciesInternalAsync(
                 request,
                 snapshot,
-                tenantContext,
                 dialect,
                 () => paramSeq++,
                 ct).ConfigureAwait(false);
@@ -258,7 +239,6 @@ public sealed partial class RowScopeCompiler
     private async ValueTask<(RowScopeCompileOutcome? Denial, PolicyPredicate? Predicate, bool UnfilteredUnion)> CompileGrantUnionAsync(
         RowScopeCompileRequest request,
         VirtualFilterSnapshot? snapshot,
-        VirtualFilterTenantContext? tenantContext,
         TargetSqlDialect dialect,
         Func<int> nextSeq,
         CancellationToken ct)
@@ -269,7 +249,6 @@ public sealed partial class RowScopeCompiler
         }
 
         var filtersByName = snapshot?.Filters
-            .Where(f => f.TenantId == request.Tenant)
             .ToDictionary(f => f.Name, StringComparer.Ordinal)
             ?? new Dictionary<string, VirtualFilter>(StringComparer.Ordinal);
 
@@ -319,9 +298,7 @@ public sealed partial class RowScopeCompiler
                     entry.Entry.ColumnMap,
                     entry.Entry.Parameters,
                     request.Metadata,
-                    request.Tenant,
                     dialect,
-                    tenantContext,
                     $"__gql_rs_{nextSeq().ToString(CultureInfo.InvariantCulture)}_",
                     ct).ConfigureAwait(false);
                 grantBranches.Add(pred);
@@ -349,9 +326,7 @@ public sealed partial class RowScopeCompiler
                         entry.Entry.ColumnMap,
                         entry.Entry.Parameters,
                         request.Metadata,
-                        request.Tenant,
                         dialect,
-                        tenantContext,
                         $"__gql_rs_{nextSeq().ToString(CultureInfo.InvariantCulture)}_",
                         ct).ConfigureAwait(false);
                     parts.Add(pred);
@@ -640,15 +615,13 @@ public sealed partial class RowScopeCompiler
         IReadOnlyDictionary<string, string>? columnMap,
         IReadOnlyDictionary<string, JsonElement>? parameterValues,
         TableMetadata target,
-        TenantId tenant,
         TargetSqlDialect dialect,
-        VirtualFilterTenantContext? tenantContext,
         string parameterPrefix,
         CancellationToken ct)
     {
         if (filter.EvaluationMode == RowPolicyEvaluationMode.KeySet)
         {
-            return await CompileKeySetFilterAsync(filter, columnMap, target, tenant, dialect, parameterPrefix, ct).ConfigureAwait(false);
+            return await CompileKeySetFilterAsync(filter, columnMap, target, dialect, parameterPrefix, ct).ConfigureAwait(false);
         }
 
         var binding = new FilterBinding
@@ -656,14 +629,13 @@ public sealed partial class RowScopeCompiler
             FilterName = filter.Name,
             ColumnMap = columnMap
         };
-        return BuildLiveTypedPredicate(filter, binding, target, tenantContext, parameterPrefix, parameterValues);
+        return BuildLiveTypedPredicate(filter, binding, target, parameterPrefix, parameterValues);
     }
 
     private PolicyPredicate BuildLiveTypedPredicate(
         VirtualFilter filter,
         FilterBinding binding,
         TableMetadata target,
-        VirtualFilterTenantContext? tenantContext,
         string parameterPrefix,
         IReadOnlyDictionary<string, JsonElement>? parameterValues)
     {
@@ -675,7 +647,6 @@ public sealed partial class RowScopeCompiler
                     target,
                     target.Dialect,
                     parameterPrefix,
-                    tenantContext,
                     parameterValues)
                 ?? throw new InvalidOperationException($"Policy '{filter.Name}' produced no typed predicate.");
         }
@@ -685,9 +656,7 @@ public sealed partial class RowScopeCompiler
             throw new InvalidOperationException($"Predicate builder '{_predicates.GetType().Name}' does not support parameterized policies.");
         }
 
-        return (tenantContext == null
-            ? _predicates.BuildTyped(filter, binding, target, target.Dialect, parameterPrefix)
-            : _predicates.BuildTyped(filter, binding, target, target.Dialect, parameterPrefix, tenantContext))
+        return _predicates.BuildTyped(filter, binding, target, target.Dialect, parameterPrefix)
             ?? throw new InvalidOperationException($"Policy '{filter.Name}' produced no typed predicate.");
     }
 
@@ -717,80 +686,6 @@ public sealed partial class RowScopeCompiler
 
         var tableIdentity = new TableIdentity(metadata.Identifier.Schema, metadata.Identifier.TableName);
         return new TypedRowFilterBuilder().BuildCombined([], denyFilters, tableIdentity, dialect);
-    }
-
-    private async ValueTask<VirtualFilterTenantContext?> LoadTenantContextAsync(
-        VirtualFilterSnapshot snapshot,
-        TenantId tenant,
-        CancellationToken ct)
-    {
-        if (_catalog == null)
-        {
-            return null;
-        }
-
-        var tables = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
-        foreach (var filter in snapshot.Filters.Where(f => f.TenantId == tenant))
-        {
-            IEnumerable<TableIdentifier> sources;
-            if (filter.Structured != null)
-            {
-                sources = filter.Structured.Joins.Select(j => j.Table).Prepend(filter.Structured.From);
-            }
-            else if (filter.Sql != null)
-            {
-                try
-                {
-                    sources = SqlFilterCompiler.ReferencedTables(filter);
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
-                {
-                    continue;
-                }
-            }
-            else
-            {
-                continue;
-            }
-
-            foreach (var source in sources)
-            {
-                tables[source.ToString()] = source;
-            }
-        }
-
-        var columns = new Dictionary<string, (string? Column, string? Error)>(StringComparer.OrdinalIgnoreCase);
-        var requested = tables.Values.ToList();
-        var resolved = await _catalog.GetTableMetadataBatchAsync(requested, ct).ConfigureAwait(false);
-        var tableIndex = 0;
-        foreach (var (name, identifier) in tables)
-        {
-            var meta = resolved[tableIndex++];
-            if (meta == null)
-            {
-                columns[name] = (null, $"the source table '{name}' is unknown in the catalog");
-                continue;
-            }
-
-            try
-            {
-                columns[name] = (VirtualFilterTenantColumns.Resolve(meta, _dataSources?.RequireTenantColumn == true, _dataSources?.TenantColumnExemptTables), null);
-            }
-            catch (InvalidOperationException ex)
-            {
-                columns[name] = (null, ex.Message);
-            }
-        }
-
-        return new VirtualFilterTenantContext(tenant.Value, identifier =>
-        {
-            if (!columns.TryGetValue(identifier.ToString(), out var entry))
-            {
-                throw new InvalidOperationException($"The source table '{identifier}' is unknown in the catalog.");
-            }
-
-            return entry.Error != null ? throw new InvalidOperationException(entry.Error) : entry.Column;
-        });
     }
 
     private sealed record ResolvedEntry(

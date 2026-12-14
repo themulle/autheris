@@ -40,7 +40,6 @@ public sealed class CallerAttributeChannelParityTests : IClassFixture<CallerAttr
         private static readonly TableIdentifier Air1Id = new("default", "main", "air1");
         private static readonly TableIdentifier ClientId = new("default", "main", "client");
         private static readonly TableIdentifier BrokenId = new("default", "main", "air_broken");
-        private static readonly TenantId TenantValue = new(Tenant);
 
         protected override void ConfigureHost(IWebHostBuilder builder)
         {
@@ -54,8 +53,8 @@ public sealed class CallerAttributeChannelParityTests : IClassFixture<CallerAttr
         {
             using var cmd = connection.CreateCommand();
             cmd.CommandText = $@"
-CREATE TABLE person_attributes (person_sid TEXT, client_id INTEGER, tenant_id TEXT);
-INSERT INTO person_attributes VALUES ('{PersonA}', 1, '{Tenant}'), ('{PersonA}', 3, '{Tenant}'), ('{PersonA}', 2, 'another_tenant'), ('{PersonB}', 5, '{Tenant}');
+CREATE TABLE person_attributes (person_sid TEXT, client_id INTEGER);
+INSERT INTO person_attributes VALUES ('{PersonA}', 1), ('{PersonA}', 3), ('{PersonB}', 5);
 CREATE TABLE air_broken (id INTEGER PRIMARY KEY, client_id INTEGER, value REAL);
 INSERT INTO air_broken SELECT * FROM air1;";
             cmd.ExecuteNonQuery();
@@ -73,7 +72,7 @@ INSERT INTO air_broken SELECT * FROM air1;";
             ConsentRowFilter Attribute(string name) => new() { ColumnName = "client_id", Operator = "IN", ValueJson = "[]", ValueSource = "USER_ATTRIBUTE", UserAttribute = name };
             Consent ReaderConsent(TableMetadata meta, TableIdentifier id, params ConsentRowFilter[] filters) => new()
             {
-                TableId = meta.Table.Id, TableIdentifier = id, TenantId = TenantValue, Effect = ConsentEffect.Allow,
+                TableId = meta.Table.Id, TableIdentifier = id, Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.Group, GranteeSid = new Sid(RowFilterChannelParityTests.Fixture.ReadersGroupSid),
                 ValidFrom = DateTimeOffset.UtcNow.AddDays(-1), ValidTo = DateTimeOffset.UtcNow.AddDays(1),
                 ColumnRules = meta.Columns.Select(c => new ConsentColumnRule { ColumnName = c.ColumnName, AccessLevel = ColumnAccessLevel.Clear }).ToList(),
@@ -88,7 +87,7 @@ INSERT INTO air_broken SELECT * FROM air1;";
             async Task Activate(string name, IReadOnlyDictionary<string, string> config)
             {
                 var definition = new CallerAttributeDefinition(
-                    Guid.NewGuid(), TenantValue, name, CallerAttributeType.Whole, CallerAttributeCardinality.List, 50, 60,
+                    Guid.NewGuid(), name, CallerAttributeType.Whole, CallerAttributeCardinality.List, 50, 60,
                     new CallerAttributeProviderBinding("attribute-table", config), null, FilterApprovalStatus.Active);
                 (await store.SaveDefinitionAsync(definition, "seed-approver", DateTimeOffset.UtcNow)).ShouldBe(CallerAttributeChangeResult.Applied);
             }
@@ -96,13 +95,13 @@ INSERT INTO air_broken SELECT * FROM air1;";
             Dictionary<string, string> Table(string table) => new()
             {
                 ["dataSource"] = "default", ["table"] = table, ["subjectKeyKind"] = "WindowsSid", ["subjectKeyColumn"] = "person_sid",
-                ["valueColumn"] = "client_id", ["tenantColumn"] = "tenant_id"
+                ["valueColumn"] = "client_id"
             };
 
             await Activate("client_ids", Table("person_attributes"));
             await Activate("broken_ids", Table("no_such_table"));
 
-            (await store.SaveServiceSetAsync(TenantValue, AppId, "client_ids", ["2"], "seed-approver", DateTimeOffset.UtcNow)).ShouldBe(CallerAttributeChangeResult.Applied);
+            (await store.SaveServiceSetAsync(AppId, "client_ids", ["2"], "seed-approver", DateTimeOffset.UtcNow)).ShouldBe(CallerAttributeChangeResult.Applied);
         }
     }
 

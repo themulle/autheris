@@ -61,9 +61,4 @@ public sealed partial class Mutation
 
         return userSid.Value;
     }
-
-    private static TenantId GetContextTenantId(
-        IHttpContextAccessor? httpContextAccessor,
-        HotChocolate.Resolvers.IResolverContext? resolverContext = null) =>
-        Autheris.GraphQL.Security.GraphQlCallerPrincipal.ResolveContextTenantId(resolverContext, httpContextAccessor);
 }

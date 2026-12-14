@@ -55,12 +55,6 @@ internal sealed record AstSecurityVisitorOptions
     /// <summary>Rejects UPDATE/DELETE statements without a WHERE clause.</summary>
     public bool RejectUnfilteredDml { get; init; } = true;
 
-    /// <summary>Requires INSERT statements to explicitly supply the tenant isolation column.</summary>
-    public bool RequireTenantColumnInInsert { get; init; } = true;
-
-    /// <summary>Rejects UPDATE statements that attempt to modify the tenant isolation column.</summary>
-    public bool DisallowTenantColumnModificationInUpdate { get; init; } = true;
-
     /// <summary>Rejects DML statements that attempt to assign policy-managed columns.</summary>
     public bool RejectPolicyColumnAssignment { get; init; } = true;
 

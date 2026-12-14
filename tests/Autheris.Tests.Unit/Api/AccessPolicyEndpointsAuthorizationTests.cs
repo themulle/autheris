@@ -25,14 +25,12 @@ namespace Autheris.Tests.Unit.Api;
 [Trait("Category", "Security")]
 public sealed class AccessPolicyEndpointsAuthorizationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
 
     private static HttpContext HttpFor(ClaimsPrincipal principal, string? ifMatch = null)
     {
         var context = new DefaultHttpContext { User = principal };
-        var sec = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: TenantA);
+        var sec = SecurityPrincipalContext.FromPrincipal(principal);
         context.Items[SecurityPrincipalContext.ItemKey] = sec;
-        context.Items[SecurityPrincipalContext.TenantIdItemKey] = TenantA;
         if (ifMatch is not null)
         {
             context.Request.Headers.IfMatch = ifMatch;
@@ -45,8 +43,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.PrimarySid, "S-1-5-21-TEST"),
-            new("tenant_id", TenantA.Value)
+            new(ClaimTypes.PrimarySid, "S-1-5-21-TEST")
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
@@ -57,8 +54,8 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     {
         var capabilities = new GovernanceCapabilities();
         var provider = new StubPolicyProvider();
-        var itPrincipal = MakePrincipal("TenantAdmin");
-        var clusterPrincipal = MakePrincipal("ClusterAdmin");
+        var itPrincipal = MakePrincipal("GatewayAdmin");
+        var aliasPrincipal = MakePrincipal("ClusterAdmin");
 
         var getIt = await AccessPolicyEndpoints.GetPolicyAsync(
             HttpFor(itPrincipal),
@@ -69,19 +66,19 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
         var putIt = await AccessPolicyEndpoints.UpdatePolicyAsync(
             HttpFor(itPrincipal, "\"0\""),
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
         (putIt as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
-        var putCluster = await AccessPolicyEndpoints.UpdatePolicyAsync(
-            HttpFor(clusterPrincipal, "\"0\""),
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+        var putAlias = await AccessPolicyEndpoints.UpdatePolicyAsync(
+            HttpFor(aliasPrincipal, "\"0\""),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
-        (putCluster as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        (putAlias as IStatusCodeHttpResult)?.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
 
         provider.UpdateCalls.ShouldBe(0);
     }
@@ -108,7 +105,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
         var missingIfMatch = await AccessPolicyEndpoints.UpdatePolicyAsync(
             HttpFor(govPrincipal),
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
@@ -117,7 +114,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         var putHttp = HttpFor(govPrincipal, "\"0\"");
         var putResult = await AccessPolicyEndpoints.UpdatePolicyAsync(
             putHttp,
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(MaxSelfGrantDays: 30),
             capabilities,
             provider,
             CancellationToken.None);
@@ -168,7 +165,7 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
         var putHttp = HttpFor(govPrincipal, "\"0\"");
         var putResult = await AccessPolicyEndpoints.UpdatePolicyAsync(
             putHttp,
-            new AccessPolicyEndpoints.TenantAccessPolicyUpdateRequest(NotificationWebhookUrl: secretUrl),
+            new AccessPolicyEndpoints.AccessPolicyUpdateRequest(NotificationWebhookUrl: secretUrl),
             capabilities,
             provider,
             CancellationToken.None);
@@ -184,9 +181,9 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
     private sealed class StubPolicyProvider : IAccessPolicySettingsProvider
     {
         public int UpdateCalls { get; private set; }
-        public Task<TenantAccessPolicy> GetEffectiveAsync(TenantId tenant, CancellationToken ct = default) =>
+        public Task<AccessPolicy> GetEffectiveAsync(CancellationToken ct = default) =>
             throw new NotSupportedException();
-        public Task<AccessPolicyUpdateResult> UpdateAsync(TenantId tenant, TenantAccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
+        public Task<AccessPolicyUpdateResult> UpdateAsync(AccessPolicyUpdate update, int expectedVersion, Sid actor, bool dryRun = false, CancellationToken ct = default)
         {
             UpdateCalls++;
             return Task.FromResult(new AccessPolicyUpdateResult(AccessPolicyUpdateStatus.Updated));
@@ -195,12 +192,12 @@ public sealed class AccessPolicyEndpointsAuthorizationTests
 
     private sealed class StubPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) =>
-            Task.FromResult<StoredTenantAccessPolicy?>(null);
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
+            Task.FromResult<StoredAccessPolicy?>(null);
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             Task.FromResult(new AccessPolicyWriteResult(AccessPolicyWriteStatus.Created,
-                new StoredTenantAccessPolicy(tenant, settings, 1, actor.Value, DateTimeOffset.UtcNow)));
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) =>
+                new StoredAccessPolicy(settings, 1, actor.Value, DateTimeOffset.UtcNow)));
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             Task.FromResult(false);
     }
 }

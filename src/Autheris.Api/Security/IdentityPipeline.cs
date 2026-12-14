@@ -12,14 +12,12 @@ using System.Text.Json;
 using Autheris.Application.Audit;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Identity;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Autheris.Domain.Tenancy;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -34,7 +32,7 @@ public interface IIdentityPipeline
 }
 
 /// <summary>
-/// Fixed order: strip inbound identity-controlled claims, normalize, reject privileged subjects, decide realm and tenant, resolve groups,
+/// Fixed order: strip inbound identity-controlled claims, normalize, reject privileged subjects, decide realm and admission, resolve groups,
 /// resolve roles and functional rights. The only caller of <see cref="ClaimsNormalizer.Normalize"/>.
 /// </summary>
 public sealed class IdentityPipeline : IIdentityPipeline
@@ -44,6 +42,10 @@ public sealed class IdentityPipeline : IIdentityPipeline
     private static readonly Counter<long> PrivilegedRejected = Meter.CreateCounter<long>(
         "autheris_identity_privileged_subject_rejected_total",
         description: "Authentications rejected because the subject is a privileged built-in identity.");
+
+    private static readonly Counter<long> AdmissionRejected = Meter.CreateCounter<long>(
+        "autheris_identity_realm_admission_rejected_total",
+        description: "Authentications rejected by the admission filter of the realm.");
 
     // Inbound claims that only the pipeline may produce; stripped on every identity of the principal before anything is emitted.
     private static readonly HashSet<string> StrippedClaimTypes = new(
@@ -73,14 +75,10 @@ public sealed class IdentityPipeline : IIdentityPipeline
         ],
         StringComparer.OrdinalIgnoreCase);
 
-    // A principal without a registered realm or tenant default gets no default tenant (unit tests and tooling).
-    private static readonly TenancyOptions NoDefaultTenancy = new();
-
     private readonly IIdentityRealmRegistry? _realmRegistry;
     private readonly IGroupSidResolver _groupResolver;
     private readonly IRoleResolver? _roleResolver;
     private readonly IFunctionalRightMapper? _functionalRightMapper;
-    private readonly ITenantResolver _tenantResolver;
     private readonly IOptions<GatewayOptions>? _options;
     private readonly ILogger<IdentityPipeline> _logger;
     private readonly TimeProvider _time;
@@ -91,7 +89,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
         IGroupSidResolver groupResolver,
         IRoleResolver? roleResolver = null,
         IFunctionalRightMapper? functionalRightMapper = null,
-        ITenantResolver? tenantResolver = null,
         IOptions<GatewayOptions>? options = null,
         ILogger<IdentityPipeline>? logger = null,
         TimeProvider? timeProvider = null,
@@ -105,7 +102,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
         _functionalRightMapper = functionalRightMapper;
         _logger = logger ?? NullLogger<IdentityPipeline>.Instance;
         _options = options;
-        _tenantResolver = tenantResolver ?? new TenantResolver(static () => NoDefaultTenancy, realmRegistry, NullLogger<TenantResolver>.Instance);
     }
 
     public async ValueTask<ClaimsPrincipal> ProcessAsync(ClaimsPrincipal raw, string scheme, X509Certificate2? clientCert, CancellationToken ct)
@@ -177,11 +173,11 @@ public sealed class IdentityPipeline : IIdentityPipeline
             ?? _realmRegistry?.GetDefaultRealm();
         var realmId = realm?.RealmId ?? "workforce-entra";
 
-        // Test host only (compile-gated): a TestAuth principal is not an identity-provider token, so its tenant and SID claims stand.
+        // Test host only (compile-gated): a TestAuth principal is not an identity-provider token, so its SID and role claims stand.
 #if AUTHERIS_TEST_AUTH
-        var tenantByClaims = string.Equals(rawAuthType, TestAuthHandler.SchemeName, StringComparison.Ordinal);
+        var testAuthPrincipal = string.Equals(rawAuthType, TestAuthHandler.SchemeName, StringComparison.Ordinal);
 #else
-        const bool tenantByClaims = false;
+        const bool testAuthPrincipal = false;
 #endif
 
         if (IsPrivilegedSubject(raw))
@@ -192,9 +188,9 @@ public sealed class IdentityPipeline : IIdentityPipeline
         }
 
         // Non-AD/external/OIDC realms and app-only service principals must never accept inbound Windows SID claims from tokens.
-        var isServicePrincipal = !tenantByClaims && !IsScimScheme(scheme) && clientCert is null
+        var isServicePrincipal = !testAuthPrincipal && !IsScimScheme(scheme) && clientCert is null
             && Autheris.Application.Catalog.External.AppOnlyPrincipal.Is(raw);
-        var stripUntrustedWindowsSids = !tenantByClaims && !IsScimScheme(scheme)
+        var stripUntrustedWindowsSids = !testAuthPrincipal && !IsScimScheme(scheme)
             && ((realm != null && IsNonWindowsRealm(realm)) || isServicePrincipal);
         var normalizationInput = stripUntrustedWindowsSids ? StripInboundWindowsSidClaims(raw) : raw;
 
@@ -210,9 +206,9 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
         var identity = Collapse(normalized);
 
-        if (realm != null && !tenantByClaims)
+        if (realm != null && !testAuthPrincipal)
         {
-            // An unregistered fallback id is not stamped: the tenant resolver treats a non-blank realm claim as an authoritative realm.
+            // An unregistered fallback id is not stamped: a non-blank realm claim is authoritative for the realm.
             identity.AddClaim(new Claim("autheris:realm", realmId));
             identity.AddClaim(new Claim("autheris:realm_kind", realm.Kind.ToString(), ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
         }
@@ -224,9 +220,15 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
         var degradedReason = ClientAllowlistFailure(realm, identity);
 
-        // DT-A-3 / DT-SC-05 / CRIT-01: the one tenant decision of the ingress.
-        var resolution = TenantStamping.Apply(identity, _tenantResolver, realm != null && !tenantByClaims);
-        if (realm == null && !tenantByClaims)
+        // Realm admission filter: a configured admission claim must carry exactly one listed value (fail closed, value never logged).
+        if (realm?.Admission is { } admission && !testAuthPrincipal && !admission.Admits(normalized))
+        {
+            AdmissionRejected.Add(1, new KeyValuePair<string, object?>("scheme", FixedScheme(scheme)));
+            _logger.LogWarning("Authentication rejected: the realm admission filter of realm {RealmId} denied the principal.", realmId);
+            return Unauthenticated();
+        }
+
+        if (realm == null && !testAuthPrincipal)
         {
             identity.AddClaim(new Claim("autheris:realm", realmId));
         }
@@ -237,12 +239,12 @@ public sealed class IdentityPipeline : IIdentityPipeline
         if (degradedReason is null)
         {
 #if AUTHERIS_TEST_AUTH
-            // Test host only (compile-gated): the test handler states the groups itself, like the tenant.
-            var outcome = tenantByClaims
+            // Test host only (compile-gated): the test handler states the groups itself.
+            var outcome = testAuthPrincipal
                 ? TestAuthGroups(normalized)
-                : await ResolveGroupsAsync(normalized, realm, resolution.Tenant, scheme, ct).ConfigureAwait(false);
+                : await ResolveGroupsAsync(normalized, realm, scheme, ct).ConfigureAwait(false);
 #else
-            var outcome = await ResolveGroupsAsync(normalized, realm, resolution.Tenant, scheme, ct).ConfigureAwait(false);
+            var outcome = await ResolveGroupsAsync(normalized, realm, scheme, ct).ConfigureAwait(false);
 #endif
             source = outcome.Source;
             expiresAt = outcome.ExpiresAt;
@@ -256,22 +258,22 @@ public sealed class IdentityPipeline : IIdentityPipeline
             }
         }
 
-        var isForwardAuth = string.Equals(scheme, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase)
+        var isForwardAuth = string.Equals(scheme, GatewayAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase)
             || normalized.Identities.Any(i =>
                 i.IsAuthenticated &&
-                string.Equals(i.AuthenticationType, ClusterAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
+                string.Equals(i.AuthenticationType, GatewayAdminPolicy.ForwardAuthScheme, StringComparison.OrdinalIgnoreCase));
 
         if (degradedReason is null && realm is { GroupSource: RealmGroupSource.Resolver } && !IsScimScheme(scheme))
         {
-            degradedReason = await AddRolesAndRightsAsync(identity, normalized, realm, realmId, resolution.Tenant, groups, isForwardAuth, ct).ConfigureAwait(false);
+            degradedReason = await AddRolesAndRightsAsync(identity, normalized, realm, realmId, groups, isForwardAuth, ct).ConfigureAwait(false);
         }
 
-        if (!tenantByClaims && !IsScimScheme(scheme))
+        if (!testAuthPrincipal && !IsScimScheme(scheme))
         {
             ApplyRealmRoleOrigin(identity, realm, isForwardAuth);
         }
 
-        if (!tenantByClaims && !IsScimScheme(scheme) && clientCert is null && !BindRealmSubjectSid(identity, realm, realmId, isServicePrincipal))
+        if (!testAuthPrincipal && !IsScimScheme(scheme) && clientCert is null && !BindRealmSubjectSid(identity, realm, realmId, isServicePrincipal))
         {
             _logger.LogWarning("Authentication rejected: missing required user key claim for realm {RealmId}.", realmId);
             return Unauthenticated();
@@ -378,7 +380,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 #endif
 
     private async ValueTask<GroupResolution> ResolveGroupsAsync(
-        ClaimsPrincipal normalized, IdentityRealm? realm, TenantId? tenant, string scheme, CancellationToken ct)
+        ClaimsPrincipal normalized, IdentityRealm? realm, string scheme, CancellationToken ct)
     {
         var fallbackExpiry = _time.GetUtcNow().AddMinutes(1);
         if (string.Equals(scheme, GatewayAuthSchemes.Scim, StringComparison.Ordinal))
@@ -401,21 +403,16 @@ public sealed class IdentityPipeline : IIdentityPipeline
             realm = realm with { GroupSource = source };
         }
 
-        if (realm.GroupSource == RealmGroupSource.Resolver && tenant is not { Value: not null })
-        {
-            return new GroupResolution(new HashSet<Sid>(), GroupResolutionStatus.Degraded, "no-tenant", fallbackExpiry);
-        }
-
-        return await _groupResolver.ResolveAsync(normalized, realm, tenant ?? default, scheme, ct).ConfigureAwait(false);
+        return await _groupResolver.ResolveAsync(normalized, realm, scheme, ct).ConfigureAwait(false);
     }
 
     private async ValueTask<string?> AddRolesAndRightsAsync(
-        ClaimsIdentity identity, ClaimsPrincipal normalized, IdentityRealm realm, string realmId, TenantId? tenant, HashSet<Sid> groups, bool isForwardAuth, CancellationToken ct)
+        ClaimsIdentity identity, ClaimsPrincipal normalized, IdentityRealm realm, string realmId, HashSet<Sid> groups, bool isForwardAuth, CancellationToken ct)
     {
         // Roles come from the realm's own provider chain (Resolver realms only); the ForwardAuth GroupSource override above applies to groups, never to roles.
-        if (_roleResolver is null || tenant is not { Value: not null } tenantId)
+        if (_roleResolver is null)
         {
-            return _roleResolver is null ? null : "tenant unresolved";
+            return null;
         }
 
         // GOV-08: without a user key there is nothing to resolve; an empty key would share one cache entry between all such callers.
@@ -430,7 +427,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
             identity.FindFirst("upn")?.Value ?? identity.FindFirst(ClaimTypes.Upn)?.Value,
             identity.FindFirst("name")?.Value ?? identity.FindFirst(ClaimTypes.Name)?.Value,
             identity.FindFirst("email")?.Value ?? identity.FindFirst(ClaimTypes.Email)?.Value,
-            tenantId,
             realmId,
             [.. normalized.Claims]);
 
@@ -443,11 +439,11 @@ public sealed class IdentityPipeline : IIdentityPipeline
         var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var role in rolesResolution.Roles)
         {
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(role, out _, out var parsedRole))
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(role, out var parsedRole))
             {
-                if (isForwardAuth && parsedRole == GatewayRole.ClusterAdmin)
+                if (isForwardAuth && parsedRole == GatewayRole.GatewayAdmin)
                 {
-                    _logger.LogWarning("ForwardAuth identity dropped resolved ClusterAdmin role from realm role resolver for realm {RealmId}.", realmId);
+                    _logger.LogWarning("ForwardAuth identity dropped resolved GatewayAdmin role from realm role resolver for realm {RealmId}.", realmId);
                     continue;
                 }
 
@@ -465,11 +461,11 @@ public sealed class IdentityPipeline : IIdentityPipeline
         }
 
         // Workload subject mapping: additive only, audited on every authentication (role cache hits included) before any mapped role is applied.
-        foreach (var mappedRole in await ResolveMappedRolesAsync(identity, realm, realmId, tenantId, ct).ConfigureAwait(false))
+        foreach (var mappedRole in await ResolveMappedRolesAsync(identity, realm, realmId, ct).ConfigureAwait(false))
         {
-            if (isForwardAuth && ClusterAdminPolicy.IsClusterAdminRole(mappedRole))
+            if (isForwardAuth && GatewayAdminPolicy.IsGatewayAdminRole(mappedRole))
             {
-                _logger.LogWarning("ForwardAuth identity dropped mapped ClusterAdmin role for realm {RealmId}.", realmId);
+                _logger.LogWarning("ForwardAuth identity dropped mapped GatewayAdmin role for realm {RealmId}.", realmId);
                 continue;
             }
 
@@ -492,7 +488,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
             groupsAndRoles.UnionWith(roles);
             try
             {
-                var rights = await _functionalRightMapper.GetRightsForGroupsAndRolesAsync(tenantId, realmId, groupsAndRoles, ct).ConfigureAwait(false);
+                var rights = await _functionalRightMapper.GetRightsForGroupsAndRolesAsync(realmId, groupsAndRoles, ct).ConfigureAwait(false);
                 foreach (var right in rights)
                 {
                     identity.AddClaim(new Claim(RequireFunctionalRightHandler.FunctionalRightClaimType, right.Name));
@@ -509,7 +505,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
     // The mapped role names of the identity (canonical GatewayRole names), or none. Without a required audit record nothing is applied.
     private async ValueTask<IReadOnlyList<string>> ResolveMappedRolesAsync(
-        ClaimsIdentity identity, IdentityRealm realm, string realmId, TenantId tenantId, CancellationToken ct)
+        ClaimsIdentity identity, IdentityRealm realm, string realmId, CancellationToken ct)
     {
         var mapped = SubjectRoleMapper.Resolve(realm, identity);
         if (mapped.Count == 0)
@@ -534,7 +530,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
         {
             await _auditWriter.RecordRequiredAsync(new AuditLogEntry
             {
-                TenantId = tenantId,
                 EventType = AuditEventTypes.WorkloadRoleMappingApplied,
                 ActorSid = new Sid("IDENTITY_PIPELINE"),
                 Decision = "ALLOW",
@@ -652,7 +647,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
 
         if (isForwardAuth)
         {
-            effectiveAllowed.Remove(GatewayRole.ClusterAdmin);
+            effectiveAllowed.Remove(GatewayRole.GatewayAdmin);
         }
 
         identity.AddClaim(RoleResolutionClaims.CreateAllowedGatewayRolesClaim(effectiveAllowed));
@@ -665,7 +660,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
                 continue;
             }
 
-            if (GatewayRoleExtensions.TryParseGatewayRoleValue(claim.Value, out _, out var parsedRole) &&
+            if (GatewayRoleExtensions.TryParseGatewayRoleValue(claim.Value, out var parsedRole) &&
                 !effectiveAllowed.Contains(parsedRole))
             {
                 toRemove.Add(claim);

@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Governance.Protection;
 [Trait("Category", "Security")]
 public sealed class TableProtectionPrecedenceServiceTests
 {
-    private static readonly TenantId TenantA = ColumnClassificationFixture.TenantA;
     private static readonly string Dataset = ColumnClassificationFixture.Orders.ToString();
 
     private static TableProtectionWriteResult Applied(string? previousSource = "PROPOSAL", string[]? cleared = null, string[]? kept = null) =>
@@ -35,7 +34,7 @@ public sealed class TableProtectionPrecedenceServiceTests
     {
         var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
 
-        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Confidential, null);
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Confidential, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Invalid);
         result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
@@ -54,7 +53,7 @@ public sealed class TableProtectionPrecedenceServiceTests
 
         foreach (var dryRun in new[] { false, true })
         {
-            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Confidential, null, dryRun: dryRun);
+            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Confidential, null, dryRun: dryRun);
 
             result.Status.ShouldBe(DomainServiceStatus.Invalid);
             result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
@@ -71,7 +70,7 @@ public sealed class TableProtectionPrecedenceServiceTests
 
         foreach (var dryRun in new[] { false, true })
         {
-            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Internal, null, dryRun);
+            var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Internal, null, dryRun);
 
             result.Status.ShouldBe(DomainServiceStatus.Invalid);
             result.ErrorCode.ShouldBe("PROTECTION_SECRET_LOWERING_FORBIDDEN");
@@ -86,7 +85,7 @@ public sealed class TableProtectionPrecedenceServiceTests
     {
         var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Confidential);
 
-        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Secret, null);
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Secret, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.TableWrites.ShouldHaveSingleItem().DeclaredClass.ShouldBe(ProtectionClass.Secret);
@@ -98,7 +97,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Secret);
 
         var result = await f.Domain.SetTableProtectionAsync(
-            TableCallers.Manual(ColumnClassificationFixture.Owner()), TenantA, Dataset, ProtectionClass.Confidential, null);
+            TableCallers.Manual(ColumnClassificationFixture.Owner()), Dataset, ProtectionClass.Confidential, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.TableWrites.ShouldHaveSingleItem().DeclaredClass.ShouldBe(ProtectionClass.Confidential);
@@ -110,7 +109,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create();
         f.Store.RespondTable = _ => new TableProtectionWriteResult(ColumnWriteOutcome.SkippedByPrecedence, new ObjectProtection(ProtectionClass.Confidential, null, "ADMIN"), "ADMIN", [], []);
 
-        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Internal, null);
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         result.Value!.Outcome.ShouldBe(ColumnWriteOutcome.SkippedByPrecedence);
@@ -125,7 +124,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create(tableClass: ProtectionClass.Confidential);
         f.Store.RespondTable = _ => new TableProtectionWriteResult(ColumnWriteOutcome.SkippedByPrecedence, null, null, [], []);
 
-        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Public, null);
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Public, null);
 
         result.Value!.Effective.TableClass.ShouldBe(ProtectionClass.Confidential, "a skipped write reports what is stored, not what was requested");
     }
@@ -136,7 +135,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create();
         f.Store.RespondTable = _ => Applied("PROPOSAL", cleared: ["email"], kept: ["ssn"]);
 
-        var result = await f.Domain.SetTableProtectionAsync(Admin(), TenantA, Dataset, ProtectionClass.Internal, null);
+        var result = await f.Domain.SetTableProtectionAsync(Admin(), Dataset, ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         var write = f.Store.TableWrites.ShouldHaveSingleItem();
@@ -162,7 +161,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         f.Store.RespondTable = _ => Applied("ADMIN");
 
         var result = await f.Domain.SetTableProtectionAsync(
-            TableCallers.Manual(ColumnClassificationFixture.Owner()), TenantA, Dataset, ProtectionClass.Confidential, null);
+            TableCallers.Manual(ColumnClassificationFixture.Owner()), Dataset, ProtectionClass.Confidential, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         var d = Details(f.Audits.Entries.Single(e => e.EventType == AuditEventTypes.ProtectionClassChanged));
@@ -177,7 +176,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         f.Store.RespondTable = _ => Applied("ADMIN", cleared: ["email"]);
 
         var result = await f.Domain.SetTableProtectionAsync(
-            TableCallers.Manual(ColumnClassificationFixture.GovernanceAdmin()), TenantA, Dataset, ProtectionClass.Confidential, null);
+            TableCallers.Manual(ColumnClassificationFixture.GovernanceAdmin()), Dataset, ProtectionClass.Confidential, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         var d = Details(f.Audits.Entries.Single(e => e.EventType == AuditEventTypes.ProtectionClassChanged));
@@ -189,7 +188,7 @@ public sealed class TableProtectionPrecedenceServiceTests
     {
         var f = ColumnClassificationFixture.Create();
 
-        var result = await f.Domain.SetTableProtectionAsync(Admin(), TenantA, Dataset, ProtectionClass.Internal, null, dryRun: true);
+        var result = await f.Domain.SetTableProtectionAsync(Admin(), Dataset, ProtectionClass.Internal, null, dryRun: true);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         f.Store.TableWrites.ShouldHaveSingleItem().DryRun.ShouldBeTrue();
@@ -204,7 +203,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create();
         f.Store.RespondTable = _ => Applied("INGESTION");
 
-        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Internal, null);
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Ok);
         var write = f.Store.TableWrites.ShouldHaveSingleItem();
@@ -219,7 +218,7 @@ public sealed class TableProtectionPrecedenceServiceTests
     {
         var f = ColumnClassificationFixture.Create();
 
-        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Manual(ColumnClassificationFixture.Stranger()), TenantA, Dataset, ProtectionClass.Internal, null);
+        var result = await f.Domain.SetTableProtectionAsync(TableCallers.Manual(ColumnClassificationFixture.Stranger()), Dataset, ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Forbidden);
         f.Store.TableWrites.ShouldBeEmpty();
@@ -232,10 +231,10 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create();
 
         await Should.ThrowAsync<ArgumentException>(() => f.Domain.SetTableProtectionAsync(
-            ColumnClassificationCaller.Product(TenantA, new Sid("system:product-sync")), TenantA, Dataset, ProtectionClass.Internal, null));
+            ColumnClassificationCaller.Product(new Sid("system:product-sync")), Dataset, ProtectionClass.Internal, null));
 
         f.Store.TableWrites.ShouldBeEmpty();
-        await f.Domains.DidNotReceiveWithAnyArgs().GetProtectionAsync(default, default, default);
+        await f.Domains.DidNotReceiveWithAnyArgs().GetProtectionAsync(default, default);
     }
 
     [Fact]
@@ -245,25 +244,25 @@ public sealed class TableProtectionPrecedenceServiceTests
         var service = new GovernanceDomainService(
             f.Domains, f.Tables, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Common.Interfaces.IConsentRepository>(), f.Audit, f.Capabilities, timeProvider: f.Time);
 
-        var result = await service.SetTableProtectionAsync(Admin(), TenantA, Dataset, ProtectionClass.Internal, null);
+        var result = await service.SetTableProtectionAsync(Admin(), Dataset, ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.Invalid);
         result.ErrorCode.ShouldBe("PROTECTION_WRITE_UNAVAILABLE");
         f.Audits.Entries.ShouldBeEmpty();
-        await f.Domains.DidNotReceiveWithAnyArgs().SetTableProtectionAsync(default, default, default!, default, default, default);
+        await f.Domains.DidNotReceiveWithAnyArgs().SetTableProtectionAsync(default, default!, default, default, default);
     }
 
     [Fact]
     public async Task NonManualWrite_NullMask_PreservesStoredMask()
     {
         var f = ColumnClassificationFixture.Create();
-        f.Domains.GetProtectionAsync(Arg.Any<TenantId>(), f.TableId, Arg.Any<CancellationToken>())
+        f.Domains.GetProtectionAsync(f.TableId, Arg.Any<CancellationToken>())
             .Returns(((ObjectProtection?)new ObjectProtection(ProtectionClass.Confidential, "PII", "ADMIN"), (IReadOnlyDictionary<string, ObjectProtection>)new Dictionary<string, ObjectProtection>()));
 
-        await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(TenantA), TenantA, Dataset, ProtectionClass.Secret, null);
+        await f.Domain.SetTableProtectionAsync(TableCallers.Dbt(), Dataset, ProtectionClass.Secret, null);
         await f.Domain.SetTableProtectionAsync(
-            ColumnClassificationCaller.ApprovedProposal(ColumnClassificationFixture.GovernanceAdmin()), TenantA, Dataset, ProtectionClass.Secret, null);
-        await f.Domain.SetTableProtectionAsync(Admin(), TenantA, Dataset, ProtectionClass.Secret, null);
+            ColumnClassificationCaller.ApprovedProposal(ColumnClassificationFixture.GovernanceAdmin()), Dataset, ProtectionClass.Secret, null);
+        await f.Domain.SetTableProtectionAsync(Admin(), Dataset, ProtectionClass.Secret, null);
 
         f.Store.TableWrites.Count.ShouldBe(3);
         f.Store.TableWrites[0].Protection.MaskCategory.ShouldBe("PII", "ingestion never lowers masking");
@@ -277,7 +276,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create(audit: new InMemoryAuditWriter(new AuditUnavailableException("worm audit down"), throwOnAllWrites: true));
         f.Store.RespondTable = _ => Applied();
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => f.Domain.SetTableProtectionAsync(Admin(), TenantA, Dataset, ProtectionClass.Internal, null));
+        await Should.ThrowAsync<AuditUnavailableException>(() => f.Domain.SetTableProtectionAsync(Admin(), Dataset, ProtectionClass.Internal, null));
 
         f.Commits.ShouldBe(0, "the store call and the audit share one atomic unit, so an audit failure rolls the write back");
         f.Invalidator.Calls.ShouldBeEmpty();
@@ -288,7 +287,7 @@ public sealed class TableProtectionPrecedenceServiceTests
     {
         var f = ColumnClassificationFixture.Create();
 
-        var result = await f.Domain.SetTableProtectionAsync(Admin(), TenantA, "crm.public.missing", ProtectionClass.Internal, null);
+        var result = await f.Domain.SetTableProtectionAsync(Admin(), "crm.public.missing", ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.NotFound);
         f.Store.TableWrites.ShouldBeEmpty();
@@ -300,7 +299,7 @@ public sealed class TableProtectionPrecedenceServiceTests
         var f = ColumnClassificationFixture.Create();
         f.Store.RespondTable = _ => TableProtectionWriteResult.NotFound;
 
-        var result = await f.Domain.SetTableProtectionAsync(Admin(), TenantA, Dataset, ProtectionClass.Internal, null);
+        var result = await f.Domain.SetTableProtectionAsync(Admin(), Dataset, ProtectionClass.Internal, null);
 
         result.Status.ShouldBe(DomainServiceStatus.NotFound);
         f.Audits.Entries.ShouldBeEmpty();

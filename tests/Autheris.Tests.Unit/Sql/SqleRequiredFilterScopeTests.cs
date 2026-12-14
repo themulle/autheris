@@ -19,11 +19,9 @@ public sealed class SqleRequiredFilterScopeTests
         var catalog = new InMemoryTableCatalog(new[]
         {
             new TableCatalogEntry(Orders,
-                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", "varchar"), new CatalogColumn("region", "varchar")),
-                "tenant_id", ImmutableArray.Create("region"), 1),
+                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenant_id", "varchar"), new CatalogColumn("region", "varchar")), ImmutableArray.Create("region"), 1),
             new TableCatalogEntry(Regions,
-                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("name", "varchar")),
-                null, ImmutableArray<string>.Empty, 1)
+                ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("name", "varchar")), ImmutableArray<string>.Empty, 1)
         }, "dbo");
 
         return new CompileRequest
@@ -35,9 +33,7 @@ public sealed class SqleRequiredFilterScopeTests
             {
                 RowFilters = new ScopeDictPolicyProvider(),
                 Masks = new ScopeDictMaskProvider(),
-                Catalog = catalog,
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = catalog            }
         };
     }
 

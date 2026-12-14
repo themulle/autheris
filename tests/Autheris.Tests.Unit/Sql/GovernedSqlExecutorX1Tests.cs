@@ -39,7 +39,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class GovernedSqlExecutorX1Tests
 {
-    private const string Tenant = "tenant_a";
     private const string DataSource = "default";
 
     private sealed class FakeDbException(string message) : DbException(message);
@@ -54,7 +53,7 @@ public sealed class GovernedSqlExecutorX1Tests
 
     internal static ClaimsPrincipal Writer() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-X1"), new Claim("tenant_id", Tenant), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-X1"), new Claim(ClaimTypes.Role, "Writer"), new Claim("scp", "Sql.Write")], "Test")));
 
     private static TableMetadata Orders(string sourceType)
     {
@@ -67,7 +66,7 @@ public sealed class GovernedSqlExecutorX1Tests
             [
                 new TableColumn { ColumnName = "id", DataType = "int" },
                 new TableColumn { ColumnName = "amount", DataType = "decimal" },
-                new TableColumn { ColumnName = "tenant_id", DataType = "varchar" }
+                new TableColumn { ColumnName = "region", DataType = "varchar" }
             ]
         };
     }
@@ -90,7 +89,7 @@ public sealed class GovernedSqlExecutorX1Tests
     internal static async Task<CompiledSql> CompileAsync(string sourceType, string sql, ClaimsPrincipal? user = null, bool allowRecursive = false)
     {
         var service = BuildService(sourceType, allowRecursive, withWritePermit: true, connectionFactory: null);
-        return await service.CompileAsync(sql, user ?? Writer(), new TenantId(Tenant));
+        return await service.CompileAsync(sql, user ?? Writer());
     }
 
     /// <summary>
@@ -111,7 +110,6 @@ public sealed class GovernedSqlExecutorX1Tests
             writeConsents.Add(new Consent
             {
                 TableIdentifier = table.Identifier,
-                TenantId = new TenantId(Tenant),
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid("S-1-5-21-X1"),
                 Effect = ConsentEffect.Allow,
@@ -126,7 +124,7 @@ public sealed class GovernedSqlExecutorX1Tests
             });
         }
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(writeConsents));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), callerScopes: Arg.Any<IReadOnlySet<string>?>())
@@ -182,7 +180,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var factory = Substitute.For<ISqlConnectionFactory>();
         factory.CreateOpenConnectionAsync(Arg.Any<DataSourceConnectionOptions>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<DbConnection>(connection));
         var session = Substitute.For<IDbSessionContextInitializer>();
-        session.InitializeSessionAsync(Arg.Any<DbConnection>(), Arg.Any<DatabaseDialect>(), Arg.Any<TenantId>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        session.InitializeSessionAsync(Arg.Any<DbConnection>(), Arg.Any<DatabaseDialect>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<DbTransaction?>(sessionTransaction ? ((FakeDbConnection)ci.Arg<DbConnection>()).BeginSessionTransaction() : null));
         var audit = new List<AuditLogEntry>();
         var auditRepo = Substitute.For<IAuditLogRepository>();
@@ -210,7 +208,7 @@ public sealed class GovernedSqlExecutorX1Tests
     internal static Task<string> ExecuteAsync(Harness h, CompiledSql compiled, GovernedSqlQueryRequest? request = null, DmlAuditContext? dml = null,
         IReadOnlyDictionary<string, object?>? clientValues = null, Func<DbDataReader, CancellationToken, Task>? rowWriter = null) =>
         h.Executor.ExecuteRewrittenAsync(
-            request ?? new GovernedSqlQueryRequest("SELECT 1"), Writer(), new TenantId(Tenant), Rewrite(compiled), dml ?? new DmlAuditContext(),
+            request ?? new GovernedSqlQueryRequest("SELECT 1"), Writer(), Rewrite(compiled), dml ?? new DmlAuditContext(),
             clientValues ?? new Dictionary<string, object?>(), rowWriter ?? ((_, _) => Task.CompletedTask), CancellationToken.None);
 
     // -------------------------------------------------------------------------------------------------------------------
@@ -223,7 +221,7 @@ public sealed class GovernedSqlExecutorX1Tests
     [InlineData("Oracle", "Oracle", false)]
     public async Task WebSqlDml_RunsThroughCheckedExecutor_InSessionTransaction(string provider, string sourceType, bool sessionGivesTransaction)
     {
-        var compiled = await CompileAsync(sourceType, "INSERT INTO orders (id, amount, tenant_id) VALUES (1, 10, 'tenant_a')");
+        var compiled = await CompileAsync(sourceType, "INSERT INTO orders (id, amount, region) VALUES (1, 10, 'west')");
         var h = CreateHarness(provider, () => sourceType == "Oracle" ? new FakeBindByNameCommand() : new FakeDbCommand(), sessionGivesTransaction);
 
         await ExecuteAsync(h, compiled, dml: Dml());
@@ -235,7 +233,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var command = h.Connection.Commands.ShouldHaveSingleItem();
         command.Transaction.ShouldBeSameAs(tx);
         command.CommandText.ShouldBe(compiled.Sql);                   // the compiled text is the only text that reaches the command
-        command.BoundValues.ShouldContain(Tenant);
+        command.BoundValues.ShouldContain("west");                    // the literal is bound, never inlined
         if (command is FakeBindByNameCommand oracle)
         {
             oracle.BindByName.ShouldBeTrue();
@@ -254,7 +252,7 @@ public sealed class GovernedSqlExecutorX1Tests
         bool written = false;
 
         await Should.ThrowAsync<Autheris.Application.Sql.WebSqlTableDeniedException>(() => service.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql), Writer(), new TenantId(Tenant),
+            new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1", Transport: SqlTransports.WebSql), Writer(),
             (_, _) => { written = true; return Task.CompletedTask; }));
 
         written.ShouldBeFalse();
@@ -291,7 +289,7 @@ public sealed class GovernedSqlExecutorX1Tests
         h.Connection.AfterCommit = cts.Cancel;
 
         await h.Executor.ExecuteRewrittenAsync(
-            new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1"), Writer(), new TenantId(Tenant), Rewrite(compiled), Dml(),
+            new GovernedSqlQueryRequest("UPDATE orders SET amount = 1 WHERE id = 1"), Writer(), Rewrite(compiled), Dml(),
             new Dictionary<string, object?>(), (_, _) => Task.CompletedTask, cts.Token);
 
         h.Connection.Transactions.ShouldHaveSingleItem().Commits.ShouldBe(1);
@@ -403,7 +401,7 @@ public sealed class GovernedSqlExecutorX1Tests
     public async Task ProviderError_Sanitized_OriginalLoggedOnly()
     {
         var compiled = await CompileAsync("SqlServer", "SELECT id FROM orders");
-        const string Secret = "duplicate key value (tenant-secret-42)";
+        const string Secret = "duplicate key value (row-secret-42)";
         var h = CreateHarness("SqlServer", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw new FakeDbException(Secret) });
 
         var ex = await Should.ThrowAsync<GovernedSqlException>(() => ExecuteAsync(h, compiled));
@@ -508,7 +506,7 @@ public sealed class GovernedSqlExecutorX1Tests
     public async Task ErrorAudit_HasCodeNotMessage()
     {
         var compiled = await CompileAsync("SqlServer", "SELECT id FROM orders");
-        const string Secret = "key (tenant-secret-42) already exists";
+        const string Secret = "key (row-secret-42) already exists";
         var h = CreateHarness("SqlServer", () => new FakeDbCommand { OnExecuteReader = (_, _) => throw new FakeDbException(Secret) });
 
         await Should.ThrowAsync<GovernedSqlException>(() => ExecuteAsync(h, compiled));
@@ -516,7 +514,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var error = h.Audit.Single(e => e.EventType == "QUERY_EXECUTION_ERROR");
         error.DetailsJson.ShouldContain("SQL_PROVIDER_ERROR");         // stable code
         error.DetailsJson.ShouldContain(nameof(FakeDbException));      // exception type
-        error.DetailsJson.ShouldNotContain("tenant-secret-42");        // never ex.Message
+        error.DetailsJson.ShouldNotContain("row-secret-42");        // never ex.Message
         error.DetailsJson.ShouldNotContain("\"error\"");
     }
 
@@ -587,7 +585,6 @@ public sealed class GovernedSqlExecutorX1Tests
         digest.ShouldBe(CompiledSqlDigest.Compute(CompiledSqlAuditDigester.DeriveKey(CompiledSqlAuditDigester.DeriveAuditKeyFromMaster(master)), compiled));
         digest.Length.ShouldBe(64);
         entry.DetailsJson.ShouldNotContain("7700123456");
-        entry.DetailsJson.ShouldNotContain(Tenant + "'");              // no value of the statement is part of the record
         root.TryGetProperty("compiledSql", out _).ShouldBeFalse();     // Audit:StoreCompiledSql defaults to false
         root.TryGetProperty("securedSql", out _).ShouldBeFalse();
     }
@@ -601,8 +598,7 @@ public sealed class GovernedSqlExecutorX1Tests
         await ExecuteAsync(h, compiled);
 
         using var json = System.Text.Json.JsonDocument.Parse(h.Audit.Single(e => e.EventType == "WEBSQL_QUERY").DetailsJson);
-        json.RootElement.GetProperty("compiledSql").GetString().ShouldBe(compiled.Sql);
-        json.RootElement.GetProperty("compiledSql").GetString()!.ShouldNotContain(Tenant);   // markers only: no values by construction
+        json.RootElement.GetProperty("compiledSql").GetString().ShouldBe(compiled.Sql);   // markers only: no values by construction
     }
 
     [Fact]
@@ -685,7 +681,7 @@ public sealed class GovernedSqlExecutorX1Tests
             .Returns(ci => Task.FromResult<TableMetadata?>(tables.FirstOrDefault(t => t.Identifier.Equals(ci.Arg<TableIdentifier>()))));
         repo.StubTables(tables);
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([]));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>(), callerScopes: Arg.Any<IReadOnlySet<string>?>())
@@ -706,20 +702,19 @@ public sealed class GovernedSqlExecutorX1Tests
         var user = Writer();
 
         // an allowed statement: the synthetic reader receives the compiled text (markers), never a bound value
-        var compiled = await service.CompileAsync("SELECT id FROM orders LIMIT 5", user, new TenantId(Tenant));
-        var allowed = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders LIMIT 5"), user, new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id FROM orders LIMIT 5", user);
+        var allowed = await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders LIMIT 5"), user);
         allowed.Rows.ShouldHaveSingleItem()["query"].ShouldBe(compiled.Sql);
-        allowed.Rows[0]["query"]!.ToString()!.ShouldNotContain(Tenant);
 
         // a denied statement never reaches the synthetic reader: the compile (and the governance before it) comes first
         bool written = false;
         await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM not_catalogued"), user, new TenantId(Tenant), (_, _) => { written = true; return Task.CompletedTask; }));
+            new GovernedSqlQueryRequest("SELECT id FROM not_catalogued"), user, (_, _) => { written = true; return Task.CompletedTask; }));
         written.ShouldBeFalse();
 
         // a statement the compiler rejects is rejected as well
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(() => service.ExecuteGovernedQueryAsync(
-            new GovernedSqlQueryRequest("SELECT load_extension('x') FROM orders"), user, new TenantId(Tenant), (_, _) => { written = true; return Task.CompletedTask; }));
+            new GovernedSqlQueryRequest("SELECT load_extension('x') FROM orders"), user, (_, _) => { written = true; return Task.CompletedTask; }));
         written.ShouldBeFalse();
     }
 
@@ -728,20 +723,19 @@ public sealed class GovernedSqlExecutorX1Tests
     public async Task FunctionNotPermitted_Alternative_OnlyWhenPermittedOnDialect()
     {
         var service = DevelopmentServiceWithoutDatabase("orders");
-        var tenant = new TenantId(Tenant);
 
         // Refused at the dialect allowlist of an admitted statement: the permitted form is named.
         var refused = await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(
-            () => service.CompileAsync("SELECT day_of_week(amount) AS d FROM orders", Writer(), tenant));
+            () => service.CompileAsync("SELECT day_of_week(amount) AS d FROM orders", Writer()));
         refused.Alternative.ShouldNotBeNull().ShouldStartWith("EXTRACT(DAY_OF_WEEK FROM x)");
 
         // Refused by the denylist before any table is decided: no alternative.
         var denylisted = await Should.ThrowAsync<TrinoSqlEngine.Ast.Security.FunctionNotPermittedException>(
-            () => service.CompileAsync("SELECT load_extension('x') FROM orders", Writer(), tenant));
+            () => service.CompileAsync("SELECT load_extension('x') FROM orders", Writer()));
         denylisted.Alternative.ShouldBeNull();
 
         // A statement without a table is refused from the parse alone, with the fixed way out.
-        await Should.ThrowAsync<WebSqlTablelessStatementException>(() => service.CompileAsync("SELECT MOD(17, 5)", Writer(), tenant));
+        await Should.ThrowAsync<WebSqlTablelessStatementException>(() => service.CompileAsync("SELECT MOD(17, 5)", Writer()));
     }
 
     // -------------------------------------------------------------------------------------------------------------------
@@ -754,7 +748,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var service = DevelopmentServiceWithoutDatabase(webSqlEnabled: false, "orders");
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM orders", Transport: SqlTransports.WebSql), Writer(), new TenantId(Tenant)));
+            new GovernedSqlQueryRequest("SELECT id FROM orders", Transport: SqlTransports.WebSql), Writer()));
         ex.Message.ShouldContain("disabled");
     }
 
@@ -764,7 +758,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var service = DevelopmentServiceWithoutDatabase(webSqlEnabled: false, "orders");
 
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM orders", PlannedTableRead: true), Writer(), new TenantId(Tenant));
+            new GovernedSqlQueryRequest("SELECT id FROM orders", PlannedTableRead: true), Writer());
 
         result.Rows.ShouldHaveSingleItem();
     }
@@ -776,7 +770,7 @@ public sealed class GovernedSqlExecutorX1Tests
 
         // the switch exemption does not bypass the catalog: a table outside it is still denied
         await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id FROM not_catalogued", PlannedTableRead: true), Writer(), new TenantId(Tenant)));
+            new GovernedSqlQueryRequest("SELECT id FROM not_catalogued", PlannedTableRead: true), Writer()));
     }
 
     [Fact]
@@ -787,7 +781,7 @@ public sealed class GovernedSqlExecutorX1Tests
         var service = DevelopmentServiceWithoutDatabase(webSqlEnabled: false, auditLog, "orders");
         using var activity = new System.Diagnostics.Activity("request").SetIdFormat(System.Diagnostics.ActivityIdFormat.W3C).Start();
 
-        await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders", PlannedTableRead: true), Writer(), new TenantId(Tenant));
+        await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest("SELECT id FROM orders", PlannedTableRead: true), Writer());
 
         await auditLog.Received().RecordAuditEventAsync(
             Arg.Is<AuditLogEntry>(e => e.EventType == AuditEventTypes.WebSqlQuery && e.TraceId == activity.TraceId.ToHexString()),

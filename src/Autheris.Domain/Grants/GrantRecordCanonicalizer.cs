@@ -25,6 +25,8 @@ public static class GrantRecordCanonicalizer
         using var writer = new Utf8JsonWriter(buffer, CompactWriterOptions);
 
         writer.WriteStartObject();
+        // Layout version 2: no tenant field (records written before the tenant removal are anchored by the chain rebase genesis entry).
+        writer.WriteString("canonical", "v2");
         WriteOptionalGuid(writer, "consent_id", record.ConsentId);
         writer.WriteString("decided_at", FormatUtcIso8601(record.DecidedAt));
         writer.WriteString("decision_json", NormalizeEmbeddedJson(record.DecisionJson));
@@ -41,7 +43,6 @@ public static class GrantRecordCanonicalizer
         writer.WriteString("requested_by", record.RequestedBy);
         writer.WriteString("scope_json", NormalizeEmbeddedJson(record.ScopeJson));
         writer.WriteNumber("seq", record.Seq);
-        writer.WriteString("tenant_id", record.TenantId);
         WriteOptionalTimestamp(writer, "valid_from", record.ValidFrom);
         WriteOptionalTimestamp(writer, "valid_until", record.ValidUntil);
         writer.WriteEndObject();

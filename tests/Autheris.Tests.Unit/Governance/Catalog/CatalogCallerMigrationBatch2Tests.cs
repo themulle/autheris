@@ -125,8 +125,8 @@ public sealed class CatalogCallerMigrationBatch2Tests
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult(consents);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult(consents);
         public Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.WorkflowMode == ConsentWorkflowMode.Internal && c.Effect == ConsentEffect.Allow).ToList());
         public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
@@ -148,7 +148,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
         public List<ConsentRequest> Created { get; } = [];
         public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) { Created.Add(request); return Task.FromResult(request); }
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult<ConsentRequest?>(null);
-        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
+        public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ConsentRequest>>([]);
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
@@ -187,10 +187,9 @@ public sealed class CatalogCallerMigrationBatch2Tests
         public HttpClient CreateClient(string name) => new(new StubHttpMessageHandler());
     }
 
-    private static TableMetadata MakeTable(string domain, string schema, string name, bool active = true, string? ownerTenantId = null, HttpEndpointDescriptor? endpoint = null) => new()
+    private static TableMetadata MakeTable(string domain, string schema, string name, bool active = true, HttpEndpointDescriptor? endpoint = null) => new()
     {
         Identifier = new TableIdentifier(domain, schema, name),
-        OwnerTenantId = ownerTenantId ?? TestTenants.Default.Value,
         Table = new Table
         {
             SourceName = domain,
@@ -205,9 +204,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
 
     private static ClaimsPrincipal UserWithSid(string sid = "S-1-5-21-TEST") => new(new ClaimsIdentity(
     [
-        new Claim(ClaimTypes.PrimarySid, sid),
-        new Claim("tenant_id", TestTenants.Default.Value)
-    ], "Bearer"));
+        new Claim(ClaimTypes.PrimarySid, sid)    ], "Bearer"));
 
     [Fact]
     public async Task GatewayHealthCheckService_Fallback_CallsQueryTablesLimit1_NeverGetAllTablesAsync()
@@ -307,7 +304,6 @@ public sealed class CatalogCallerMigrationBatch2Tests
         var consent = new Consent
         {
             TableIdentifier = active.Identifier,
-            TenantId = TestTenants.Default,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-TEST"),
             Effect = ConsentEffect.Allow,
@@ -317,11 +313,11 @@ public sealed class CatalogCallerMigrationBatch2Tests
         var consents = new StubConsentRepository([consent]);
         var visibility = TrinoMetadataVisibilityFakes.AllowAll(active, inactive, other);
 
-        var showTables = await TrinoMetadataQueryHandler.TryExecuteAsync("SHOW TABLES FROM sales.dbo", UserWithSid(), TestTenants.Default, repo, consents, null, null, visibility);
+        var showTables = await TrinoMetadataQueryHandler.TryExecuteAsync("SHOW TABLES FROM sales.dbo", UserWithSid(), repo, consents, null, null, visibility);
         showTables.ShouldNotBeNull();
         showTables!.Rows.Select(r => r["Table"]).ShouldBe(["orders"]);
 
-        var showSchemas = await TrinoMetadataQueryHandler.TryExecuteAsync("SHOW SCHEMAS FROM sales", UserWithSid(), TestTenants.Default, repo, consents, null, null, visibility);
+        var showSchemas = await TrinoMetadataQueryHandler.TryExecuteAsync("SHOW SCHEMAS FROM sales", UserWithSid(), repo, consents, null, null, visibility);
         showSchemas.ShouldNotBeNull();
 
         repo.GetAllCalls.ShouldBe(0);
@@ -344,7 +340,6 @@ public sealed class CatalogCallerMigrationBatch2Tests
             ObjectPattern = "pg.hr.*",
             WorkflowMode = ConsentWorkflowMode.Internal,
             Effect = ConsentEffect.Allow,
-            TenantId = TestTenants.Default,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-TEST"),
             ApprovingOwners = ["S-1-5-21-ADMIN"],
@@ -394,30 +389,26 @@ public sealed class CatalogCallerMigrationBatch2Tests
     {
         var orders = MakeTable("alpha", "dbo", "orders");
         var extra = Enumerable.Range(0, 105).Select(i => MakeTable($"zsrc{i:D3}", "dbo", $"t_{i:D3}")).ToList();
-        var foreignTenant = MakeTable("foreign", "dbo", "secrets", ownerTenantId: "other-tenant");
-        var repo = new RecordingCatalogRepository([orders, foreignTenant, .. extra]);
+        var secrets = MakeTable("other", "dbo", "secrets");
+        var repo = new RecordingCatalogRepository([orders, secrets, .. extra]);
 
         var endpoint = new HttpEndpointDescriptor { Name = "alpha-ep", BaseUrl = "https://example.invalid", PathTemplate = "/ping", AuthMode = HttpAuthMode.None };
         var httpOrders = MakeTable("alpha", "dbo", "orders", endpoint: endpoint);
-        var dsRepo = new RecordingCatalogRepository([httpOrders, foreignTenant, .. extra]);
+        var dsRepo = new RecordingCatalogRepository([httpOrders, secrets, .. extra]);
         var dsTesting = new DatasourceTestingService(
             dsRepo,
             new StubHttpClientFactory(),
             AuditWriterTestServices.Over(NullAuditLogRepository.Instance),
             logger: NullLogger<DatasourceTestingService>.Instance);
 
-        var ok = await dsTesting.TestDatasourceAsync("alpha", new DatasourceTestRequest(), UserWithSid(), restrictToTenant: TestTenants.Default);
+        var ok = await dsTesting.TestDatasourceAsync("alpha", new DatasourceTestRequest(), UserWithSid());
         ok.ShouldNotBeNull();
         dsRepo.GetAllCalls.ShouldBe(0);
         dsRepo.QueryCalls.Count.ShouldBe(1);
 
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            dsTesting.TestDatasourceAsync("foreign", new DatasourceTestRequest(), UserWithSid(), restrictToTenant: TestTenants.Default));
-
         var consent = new Consent
         {
             TableIdentifier = orders.Identifier,
-            TenantId = TestTenants.Default,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("S-1-5-21-TEST"),
             Effect = ConsentEffect.Allow,
@@ -426,8 +417,8 @@ public sealed class CatalogCallerMigrationBatch2Tests
         };
         var consents = new StubConsentRepository([consent]);
 
-        var visibility = new CatalogVisibilityService(repo, consents, Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
-        var visible = await visibility.GetVisibleAsync(new CatalogCaller(UserWithSid(), TestTenants.Default, CatalogChannel.Rest));
+        var visibility = new CatalogVisibilityService(repo, consents, Options.Create(new GatewayOptions { }));
+        var visible = await visibility.GetVisibleAsync(new CatalogCaller(UserWithSid(), CatalogChannel.Rest));
         visible.Tables.Select(t => t.Identifier).ShouldBe([orders.Identifier]);
 
         var registry = new McpToolRegistry();
@@ -443,7 +434,7 @@ public sealed class CatalogCallerMigrationBatch2Tests
             goldenQueryService: golden,
             consentRepository: consents,
             decisionPoint: PdpTestDoubles.AllowAll());
-        var session = new McpSessionContext("s1", "sp1", TestTenants.Default.Value, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "S-1-5-21-TEST", [], []);
+        var session = new McpSessionContext("s1", "sp1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "S-1-5-21-TEST", [], []);
         var gqRes = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}", session.SessionId), session, CancellationToken.None);
         gqRes.IsSuccess.ShouldBeTrue();
         gqRes.ContentJson.ShouldContain("gq-1");

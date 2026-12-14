@@ -66,7 +66,6 @@ public sealed class UcProvisioningEligibilityTests
         { UcReasonCodes.RowFilters, c => With(c, x => x.RowFilters = [new ConsentRowFilter { ColumnName = "region", ValueJson = "[\"EU\"]" }]) },
         { UcReasonCodes.RowScope, c => With(c, x => x.RowScope = [new GrantRowScopeEntry("region", new Dictionary<string, System.Text.Json.JsonElement>())]) },
         { UcReasonCodes.WriteRules, c => With(c, x => x.WriteRules = [new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id"], WriteRowScope.AllRows)]) },
-        { UcReasonCodes.TenantNotProvisioned, c => Copy(c, tenant: new TenantId("other")) },
     };
 
     [Theory]
@@ -85,7 +84,6 @@ public sealed class UcProvisioningEligibilityTests
         { UcReasonCodes.TableRowPolicy, t => t with { Table = t.Table with { RlsExpression = "region = 'EU'" } } },
         { UcReasonCodes.TableRowPolicy, t => t with { Table = t.Table with { RequiredFilterColumns = ["region"] } } },
         { UcReasonCodes.TableRowPolicy, t => t with { Table = t.Table with { RequiredFilterColumnGroups = [["region"]] } } },
-        { UcReasonCodes.TableRowPolicy, t => t with { Columns = [.. t.Columns, Column("tenant_id")] } },
         { UcReasonCodes.AggregationPolicy, t => t with { MinGroupSize = 5 } },
         { UcReasonCodes.AggregationPolicy, t => t with { Table = t.Table with { SmallGroupStrategy = SmallGroupStrategy.Suppress } } },
         { UcReasonCodes.HiddenColumns, t => t with { Columns = [.. t.Columns, new TableColumn { ColumnName = "secret_note", DiscoveryHidden = true }] } },
@@ -119,7 +117,7 @@ public sealed class UcProvisioningEligibilityTests
     [InlineData(true, true, true, UcReasonCodes.DenyPresent)]
     public void Restrictions_outside_the_consent_make_it_unsupported(bool deny, bool virtualFilter, bool classified, string reason)
     {
-        // A deny wins in the gateway; a virtual filter narrows rows; tenant-scoped classifications mask columns. UC can express none.
+        // A deny wins in the gateway; a virtual filter narrows rows; classifications mask columns. UC can express none.
         Evaluate(Consent(), Table(), restrictions: new UcTableRestrictions(deny, virtualFilter, classified)).ReasonCode.ShouldBe(reason);
     }
 
@@ -127,13 +125,6 @@ public sealed class UcProvisioningEligibilityTests
     public void Unresolved_restrictions_are_unsupported()
     {
         Evaluate(Consent(), Table(), restrictions: UcTableRestrictions.Unknown).IsProvisionable.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Table_owned_by_another_tenant_is_unsupported()
-    {
-        Evaluate(Consent(), Table() with { OwnerTenantId = "beta" }).ReasonCode.ShouldBe(UcReasonCodes.TableOwnedByOtherTenant);
-        Evaluate(Consent(), Table() with { OwnerTenantId = "ACME" }).IsProvisionable.ShouldBeTrue();
     }
 
     [Fact]
@@ -210,13 +201,6 @@ public sealed class UcProvisioningEligibilityTests
             .ReasonCode.ShouldBe(UcReasonCodes.DataSourceNotProvisioned);
     }
 
-    [Fact]
-    public void Tenant_comparison_ignores_case_but_no_other_tenant_is_provisioned()
-    {
-        Evaluate(Consent(c => Copy(c, tenant: new TenantId("ACME"))), Table()).IsProvisionable.ShouldBeTrue();
-        Evaluate(Consent(c => Copy(c, tenant: new TenantId("acme-2"))), Table()).ReasonCode.ShouldBe(UcReasonCodes.TenantNotProvisioned);
-    }
-
     // ---- builders ----
 
     private static UcEligibility Evaluate(
@@ -235,7 +219,6 @@ public sealed class UcProvisioningEligibilityTests
         Provisioning = new DatabricksProvisioningOptions
         {
             Mode = DatabricksProvisioningMode.Enforce,
-            Tenant = "acme",
             AllowedSchemas = ["main.sales"]
         }
     };
@@ -278,7 +261,6 @@ public sealed class UcProvisioningEligibilityTests
             DataSource = Source,
             ColumnSetMode = ColumnSetMode.AllNonHidden,
             Effect = ConsentEffect.Allow,
-            TenantId = new TenantId("acme"),
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid("8b0c4b5e-6f0e-4a63-9a5e-1b2a4f9d7c11"),
             GrantKind = PermissionGrantKind.Data,
@@ -303,7 +285,6 @@ public sealed class UcProvisioningEligibilityTests
         string? objectPattern = null,
         ColumnSetMode? columnSetMode = null,
         IReadOnlyList<string>? targetColumns = null,
-        TenantId? tenant = null,
         TableIdentifier? table = null,
         Guid? tableId = null,
         string? dataSource = null) => new()
@@ -315,7 +296,6 @@ public sealed class UcProvisioningEligibilityTests
             DataSource = dataSource ?? c.DataSource,
             ColumnSetMode = columnSetMode ?? c.ColumnSetMode,
             Effect = effect ?? c.Effect,
-            TenantId = tenant ?? c.TenantId,
             GranteeType = granteeType ?? c.GranteeType,
             GranteeSid = granteeSid.HasValue ? granteeSid.Value : c.GranteeSid,
             GrantKind = grantKind ?? c.GrantKind,

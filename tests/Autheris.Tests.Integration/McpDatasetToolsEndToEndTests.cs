@@ -30,7 +30,6 @@ using Autheris.Tests.Integration.Governance;
 public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetToolsEndToEndTests.HostFixture>
 {
     private const string UserSid = "S-1-5-MCP-E2E-USER";
-    private const string Tenant = "tenant_mcp";
     private const string RestrictedSid = "S-1-5-MCP-E2E-RESTRICTED";
     private static readonly TableIdentifier Cranes = new("default", "main", "mcp_cranes");
     private static readonly TableIdentifier Ledger = new("default", "main", "mcp_ledger");
@@ -122,7 +121,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         {
             TableId = meta!.Table.Id,
             TableIdentifier = Cranes,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -159,7 +157,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         {
             TableId = meta!.Table.Id,
             TableIdentifier = Vault,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -196,7 +193,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         {
             TableId = meta!.Table.Id,
             TableIdentifier = PagedLedger,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -272,7 +268,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", UserSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         return client;
     }
 
@@ -500,7 +495,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(UserSid),
@@ -536,7 +530,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         {
             TableId = meta!.Table.Id,
             TableIdentifier = id,
-            TenantId = new TenantId(Tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
@@ -551,7 +544,6 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", Tenant);
         return client;
     }
 

@@ -37,14 +37,11 @@ using Xunit;
 
 public sealed class WebSqlHttpOperationArgumentPushdownTests
 {
-    private const string Tenant = "tenant-a";
 
     private static ClaimsPrincipal Caller() =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
-            new Claim("tenant_id", Tenant)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")        ], "TestAuth")));
 
     private static TableMetadata CreateTasksTable(bool includeJobIdColumn, bool completeResponse = true)
     {
@@ -63,7 +60,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         return new TableMetadata
         {
             Identifier = new TableIdentifier("jobs", "api", "tasks"),
-            OwnerTenantId = Tenant,
             Table = new Table
             {
                 SourceName = "jobs",
@@ -115,7 +111,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         var options = new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions { Allowlist = ["jobs"] },
-            Tenancy = TenancyShape.Multi.Options(),
             WebSql = new WebSqlOptions { Enabled = true, CrossSource = new CrossSourceOptions { Enabled = true } }
         };
 
@@ -165,7 +160,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
             decisions,
             new CrossSourceOptions { Enabled = true },
             Caller(),
-            new TenantId(Tenant),
             statement: ast,
             parameters: paramContract);
 
@@ -199,7 +193,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         var staged = await staging.StageAsync(
             plan.StagingRequests,
             Caller(),
-            new TenantId(Tenant),
             new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2));
 
         requests.ShouldHaveSingleItem().RequestUri!.ToString().ShouldBe("https://jobs.example.com/jobs/j-42/tasks?status=open");
@@ -221,7 +214,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
         var staged = await staging.StageAsync(
             plan.StagingRequests,
             Caller(),
-            new TenantId(Tenant),
             new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2));
 
         requests.ShouldHaveSingleItem().RequestUri!.ToString().ShouldBe("https://jobs.example.com/jobs/j-bound/tasks");
@@ -245,7 +237,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
             staging.StageAsync(
                 plan.StagingRequests,
                 Caller(),
-                new TenantId(Tenant),
                 new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2)));
 
         ex.ErrorCode.ShouldBe(HttpEndpointErrorCodes.RequiredArgumentMissing);
@@ -273,7 +264,6 @@ public sealed class WebSqlHttpOperationArgumentPushdownTests
             staging.StageAsync(
                 traversalPlan.StagingRequests,
                 Caller(),
-                new TenantId(Tenant),
                 new FederationBudget(5, 1000, 1000, 1024 * 1024, 1024 * 1024, 30, 2)));
         requests.ShouldBeEmpty();
 

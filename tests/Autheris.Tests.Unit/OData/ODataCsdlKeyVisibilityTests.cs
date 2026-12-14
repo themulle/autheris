@@ -39,7 +39,7 @@ public sealed class ODataCsdlKeyVisibilityTests
                 hasUnconstrainedColumnAllow: true)));
         var handler = Autheris.Tests.Common.Fakes.ODataHandlerTestFactory.Create(
             repo, exec, NullLogger<ODataHandler>.Instance, policyEnforcer: policyEnforcer);
-        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "corp")], "TestAuth"));
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-94")], "TestAuth"));
 
         var csdl = await handler.GetMetadataCsdlAsync(user);
         var ns = XNamespace.Get("http://docs.oasis-open.org/odata/ns/edm");

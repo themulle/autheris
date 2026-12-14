@@ -50,7 +50,7 @@ public sealed partial class GovernedSqlExecutor
         clientValues.Values.Any(v => v is ClientListValue) ||
         compiled.Parameters.Any(p => p.Origin == ParameterOrigin.Policy && p.SourceName != null && Autheris.Application.Identity.Attributes.CallerAttributeParameterName.IsReserved(p.SourceName));
 
-    /// <summary>Every value bound to the statement (client scalars, client list elements, compiled policy and tenant values), for log redaction.</summary>
+    /// <summary>Every value bound to the statement (client scalars, client list elements, compiled policy values), for log redaction.</summary>
     internal static IEnumerable<object?> BoundValuesOf(CompiledSql compiled, IReadOnlyDictionary<string, object?> clientValues)
     {
         foreach (var value in clientValues.Values)
@@ -174,12 +174,12 @@ public sealed partial class GovernedSqlExecutor
     /// The data source a page token binds to. It is derived from the request (the named source, else the configured default), never from
     /// the rewrite's resolved source, so the request that continues a page verifies against the same value the issuing request bound.
     /// </summary>
-    private string PageTokenSourceBinding(GovernedSqlQueryRequest request, TenantId tenantId) =>
+    private string PageTokenSourceBinding(GovernedSqlQueryRequest request) =>
         string.IsNullOrWhiteSpace(request.DataSourceName)
             ? _options.Value.WebSql.DefaultDataSourceName
-            : _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName, tenantId);
+            : _dataSourceResolver.ResolveAllowedDataSource(request.DataSourceName);
 
-    private void NotifyPageOutcome(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, GovernedRewrite? rewrite, bool isTruncated, KeysetCaptureReader? keysetCapture = null)
+    private void NotifyPageOutcome(GovernedSqlQueryRequest request, ClaimsPrincipal user, GovernedRewrite? rewrite, bool isTruncated, KeysetCaptureReader? keysetCapture = null)
     {
         if (request.Page == null || request.OnPageOutcome == null)
         {
@@ -193,7 +193,7 @@ public sealed partial class GovernedSqlExecutor
         {
             long nextOffset = checked(request.Page.Offset + request.Page.Size);
             long maxOffset = _options.Value.WebSql.Paging?.MaxOffset ?? 10_000;
-            if (TryEncodeKeysetNextToken(request, user, tenantId, keysetCapture, nextOffset, maxOffset) is { } keysetToken)
+            if (TryEncodeKeysetNextToken(request, user, keysetCapture, nextOffset, maxOffset) is { } keysetToken)
             {
                 nextToken = keysetToken;
             }
@@ -207,7 +207,7 @@ public sealed partial class GovernedSqlExecutor
             }
             else
             {
-                nextToken = EncodePageToken(request, user, tenantId, nextOffset);
+                nextToken = EncodePageToken(request, user, nextOffset);
             }
         }
         Func<int, string?>? resumeAfter = null;
@@ -228,8 +228,8 @@ public sealed partial class GovernedSqlExecutor
                     // Past the offset window, or on a keyset page, only a keyset token can resume; it is minted from the key values of the
                     // last row that was kept, never from the last row read.
                     return request.Keyset is not null || request.Page.Offset + rowsKept > maxResumeOffset
-                        ? TryEncodeKeysetResumeToken(request, user, tenantId, keysetCapture, rowsKept)
-                        : EncodePageToken(request, user, tenantId, request.Page.Offset + rowsKept);
+                        ? TryEncodeKeysetResumeToken(request, user, keysetCapture, rowsKept)
+                        : EncodePageToken(request, user, request.Page.Offset + rowsKept);
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OverflowException)
                 {
@@ -242,13 +242,12 @@ public sealed partial class GovernedSqlExecutor
     }
 
     /// <summary>Signs a continuation token for <paramref name="offset"/> with the binding every page token of this request carries.</summary>
-    private string EncodePageToken(GovernedSqlQueryRequest request, ClaimsPrincipal user, TenantId tenantId, long offset) =>
+    private string EncodePageToken(GovernedSqlQueryRequest request, ClaimsPrincipal user, long offset) =>
         _pageTokenCodec.EncodeToken(
             request.Sql,
             request.TokenBoundParameters,
             user,
-            tenantId,
-            PageTokenSourceBinding(request, tenantId),
+            PageTokenSourceBinding(request),
             request.Transport ?? "WebSql",
             offset,
             request.Page!.Size,

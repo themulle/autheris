@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Microsoft.Data.SqlClient;
@@ -19,9 +18,9 @@ internal sealed partial class IdentityStore
         await using var cmd = scope.Connection.CreateCommand();
         if (dialect == IdentityStoreDialect.PostgreSql)
         {
-            cmd.CommandText = @"INSERT INTO IDENTITY_LOCKS (tenant_id, realm_id, user_key, reason, source, locked_at)
-VALUES (@tenantId, @realmId, @userKey, @reason, @source, @lockedAt)
-ON CONFLICT (tenant_id, realm_id, user_key) DO UPDATE SET
+            cmd.CommandText = @"INSERT INTO IDENTITY_LOCKS (realm_id, user_key, reason, source, locked_at)
+VALUES (@realmId, @userKey, @reason, @source, @lockedAt)
+ON CONFLICT (realm_id, user_key) DO UPDATE SET
   reason = EXCLUDED.reason,
   source = EXCLUDED.source,
   locked_at = EXCLUDED.locked_at";
@@ -29,18 +28,17 @@ ON CONFLICT (tenant_id, realm_id, user_key) DO UPDATE SET
         else
         {
             cmd.CommandText = @"MERGE INTO dbo.IDENTITY_LOCKS WITH (HOLDLOCK) AS target
-USING (VALUES (@tenantId, @realmId, @userKey, @reason, @source, @lockedAt))
-  AS source (tenant_id, realm_id, user_key, reason, source, locked_at)
-ON target.tenant_id = source.tenant_id AND target.realm_id = source.realm_id AND target.user_key = source.user_key
+USING (VALUES (@realmId, @userKey, @reason, @source, @lockedAt))
+  AS source (realm_id, user_key, reason, source, locked_at)
+ON target.realm_id = source.realm_id AND target.user_key = source.user_key
 WHEN MATCHED THEN UPDATE SET
   target.reason = source.reason,
   target.source = source.source,
   target.locked_at = source.locked_at
-WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, locked_at)
-  VALUES (source.tenant_id, source.realm_id, source.user_key, source.reason, source.source, source.locked_at);";
+WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
+  VALUES (source.realm_id, source.user_key, source.reason, source.source, source.locked_at);";
         }
 
-        AddParam(cmd, "@tenantId", lockEntry.TenantId.Value);
         AddParam(cmd, "@realmId", lockEntry.RealmId);
         AddParam(cmd, "@userKey", lockEntry.UserKey);
         AddParam(cmd, "@reason", lockEntry.Reason);
@@ -50,12 +48,11 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> IsSubjectLockedAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task<bool> IsSubjectLockedAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "SELECT 1 FROM IDENTITY_LOCKS WHERE tenant_id = @tenantId AND realm_id = @realmId AND user_key = @userKey";
-        AddParam(cmd, "@tenantId", tenantId.Value);
+        cmd.CommandText = "SELECT 1 FROM IDENTITY_LOCKS WHERE realm_id = @realmId AND user_key = @userKey";
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
 
@@ -63,12 +60,11 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return result != null;
     }
 
-    public async Task<IReadOnlyList<ScimLock>> GetLocksAsync(TenantId tenantId, string realmId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ScimLock>> GetLocksAsync(string realmId, CancellationToken ct = default)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "SELECT tenant_id, realm_id, user_key, reason, source, locked_at FROM IDENTITY_LOCKS WHERE tenant_id = @tenantId AND realm_id = @realmId";
-        AddParam(cmd, "@tenantId", tenantId.Value);
+        cmd.CommandText = "SELECT realm_id, user_key, reason, source, locked_at FROM IDENTITY_LOCKS WHERE realm_id = @realmId";
         AddParam(cmd, "@realmId", realmId);
 
         var list = new List<ScimLock>();
@@ -76,19 +72,17 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(new ScimLock(
-                new TenantId(reader.GetString(0)),
+                reader.GetString(0),
                 reader.GetString(1),
                 reader.GetString(2),
                 reader.GetString(3),
-                reader.GetString(4),
-                DialectValueCodec.ReadRequiredTs(Sql, reader, 5)
+                DialectValueCodec.ReadRequiredTs(Sql, reader, 4)
             ));
         }
         return list;
     }
 
     public async Task<ScimLockWindow> CountLocksSinceAsync(
-        TenantId tenantId,
         string realmId,
         IReadOnlyList<string> sources,
         DateTimeOffset sinceUtc,
@@ -107,7 +101,7 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
             names[i] = "@source" + i;
         }
 
-        var where = "tenant_id = @tenantId AND realm_id = @realmId AND source IN (" + string.Join(", ", names) + ") AND locked_at >= @since";
+        var where = "realm_id = @realmId AND source IN (" + string.Join(", ", names) + ") AND locked_at >= @since";
         var sqlServer = dialect == IdentityStoreDialect.SqlServer;
         var table = sqlServer ? "dbo.IDENTITY_LOCKS" : "IDENTITY_LOCKS";
 
@@ -122,7 +116,6 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
 
         void Bind(DbCommand cmd, bool withCap)
         {
-            AddParam(cmd, "@tenantId", tenantId.Value);
             AddParam(cmd, "@realmId", realmId);
             for (var i = 0; i < names.Length; i++)
             {
@@ -160,24 +153,22 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return new ScimLockWindow(count, oldest);
     }
 
-    public async Task RemoveLockAsync(TenantId tenantId, string realmId, string userKey, CancellationToken ct = default)
+    public async Task RemoveLockAsync(string realmId, string userKey, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM IDENTITY_LOCKS WHERE tenant_id = @tenantId AND realm_id = @realmId AND user_key = @userKey";
-        AddParam(cmd, "@tenantId", tenantId.Value);
+        cmd.CommandText = "DELETE FROM IDENTITY_LOCKS WHERE realm_id = @realmId AND user_key = @userKey";
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
 
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<ScimUser?> QuerySingleUserAsync(string sql, TenantId tenantId, string realmId, string paramName, string paramValue, CancellationToken ct)
+    private async Task<ScimUser?> QuerySingleUserAsync(string sql, string realmId, string paramName, string paramValue, CancellationToken ct)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
         cmd.CommandText = sql;
-        AddParam(cmd, "@tenantId", tenantId.Value);
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, paramName, paramValue);
 
@@ -185,12 +176,11 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadUser(reader) : null;
     }
 
-    private async Task<IReadOnlyList<ScimUser>> QueryUsersAsync(string sql, TenantId tenantId, string realmId, string paramName, string paramValue, CancellationToken ct)
+    private async Task<IReadOnlyList<ScimUser>> QueryUsersAsync(string sql, string realmId, string paramName, string paramValue, CancellationToken ct)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
         cmd.CommandText = sql;
-        AddParam(cmd, "@tenantId", tenantId.Value);
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, paramName, paramValue);
 
@@ -204,12 +194,11 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         return users;
     }
 
-    private async Task<ScimGroup?> QuerySingleGroupAsync(string sql, TenantId tenantId, string realmId, string paramName, string paramValue, CancellationToken ct)
+    private async Task<ScimGroup?> QuerySingleGroupAsync(string sql, string realmId, string paramName, string paramValue, CancellationToken ct)
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
         cmd.CommandText = sql;
-        AddParam(cmd, "@tenantId", tenantId.Value);
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, paramName, paramValue);
 
@@ -236,52 +225,51 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
             ObjectSid = group.ResolvedObjectSid
         };
 
-    private async Task EnsureUserCorrelationUniqueAsync(DbConnection conn, TenantId tenantId, string realmId, string userKey, ScimUser user, CancellationToken ct)
+    private async Task EnsureUserCorrelationUniqueAsync(DbConnection conn, string realmId, string userKey, ScimUser user, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(user.ObjectSid))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.ObjectSid, "objectSid", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE realm_id = @realmId AND object_sid = @val AND user_key <> @userKey", realmId, userKey, user.ObjectSid, "objectSid", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.OnPremisesImmutableId))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND immutable_id = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.OnPremisesImmutableId, "onPremisesImmutableId", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE realm_id = @realmId AND immutable_id = @val AND user_key <> @userKey", realmId, userKey, user.OnPremisesImmutableId, "onPremisesImmutableId", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.EntraObjectId))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND entra_object_id = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.EntraObjectId, "entraObjectId", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE realm_id = @realmId AND entra_object_id = @val AND user_key <> @userKey", realmId, userKey, user.EntraObjectId, "entraObjectId", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.UserPrincipalName))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND upn = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.UserPrincipalName, "userPrincipalName", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE realm_id = @realmId AND upn = @val AND user_key <> @userKey", realmId, userKey, user.UserPrincipalName, "userPrincipalName", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(user.ExternalId))
         {
-            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @val AND user_key <> @userKey", tenantId, realmId, userKey, user.ExternalId, "externalId", ct).ConfigureAwait(false);
+            await CheckUserUniqueColumnAsync(conn, "SELECT user_key FROM IDENTITY_USERS WHERE realm_id = @realmId AND external_id = @val AND user_key <> @userKey", realmId, userKey, user.ExternalId, "externalId", ct).ConfigureAwait(false);
         }
     }
 
-    private async Task EnsureGroupCorrelationUniqueAsync(DbConnection conn, TenantId tenantId, string realmId, string groupId, ScimGroup group, CancellationToken ct)
+    private async Task EnsureGroupCorrelationUniqueAsync(DbConnection conn, string realmId, string groupId, ScimGroup group, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(group.ObjectSid))
         {
-            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND object_sid = @val AND group_id <> @groupId", tenantId, realmId, groupId, group.ObjectSid, "objectSid", ct).ConfigureAwait(false);
+            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE realm_id = @realmId AND object_sid = @val AND group_id <> @groupId", realmId, groupId, group.ObjectSid, "objectSid", ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrEmpty(group.ExternalId))
         {
-            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE tenant_id = @tenantId AND realm_id = @realmId AND external_id = @val AND group_id <> @groupId", tenantId, realmId, groupId, group.ExternalId, "externalId", ct).ConfigureAwait(false);
+            await CheckGroupUniqueColumnAsync(conn, "SELECT group_id FROM IDENTITY_GROUPS WHERE realm_id = @realmId AND external_id = @val AND group_id <> @groupId", realmId, groupId, group.ExternalId, "externalId", ct).ConfigureAwait(false);
         }
     }
 
-    private async Task CheckUserUniqueColumnAsync(DbConnection conn, string sql, TenantId tenantId, string realmId, string userKey, string value, string attributeName, CancellationToken ct)
+    private async Task CheckUserUniqueColumnAsync(DbConnection conn, string sql, string realmId, string userKey, string value, string attributeName, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        AddParam(cmd, "@tenantId", tenantId.Value);
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
         AddParam(cmd, "@val", value);
@@ -292,11 +280,10 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
         }
     }
 
-    private async Task CheckGroupUniqueColumnAsync(DbConnection conn, string sql, TenantId tenantId, string realmId, string groupId, string value, string attributeName, CancellationToken ct)
+    private async Task CheckGroupUniqueColumnAsync(DbConnection conn, string sql, string realmId, string groupId, string value, string attributeName, CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        AddParam(cmd, "@tenantId", tenantId.Value);
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@groupId", groupId);
         AddParam(cmd, "@val", value);
@@ -359,7 +346,6 @@ WHEN NOT MATCHED THEN INSERT (tenant_id, realm_id, user_key, reason, source, loc
 
     private static void AddParam(DbCommand cmd, string name, object? value)
     {
-        SqlCoreBinding.GuardTenantParameter(name, value);
         var p = cmd.CreateParameter();
         p.ParameterName = name;
         p.Value = value ?? DBNull.Value;

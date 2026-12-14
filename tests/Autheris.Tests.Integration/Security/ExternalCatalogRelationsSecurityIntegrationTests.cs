@@ -22,15 +22,13 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// The relations of <c>GET /api/v1/catalog/objects/{objectId}</c> and <c>/relations</c> are filtered by the caller's own view: a table of
-/// another tenant and a column the caller is denied never show up, and an unknown or hidden id answers like the object detail,
+/// The relations of <c>GET /api/v1/catalog/objects/{objectId}</c> and <c>/relations</c> are filtered by the caller's own view: a table the
+/// caller holds no grant on and a column the caller is denied never show up, and an unknown or hidden id answers like the object detail,
 /// over the real pipeline.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFixture<ExternalCatalogRelationsSecurityIntegrationTests.HostFixture>
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
     private const string SharedSource = "shared_src";
     private static readonly TableIdentifier OrdersA = new("dom_a", "main", "orders_a");
     private static readonly TableIdentifier CustomersA = new("dom_a", "main", "customers_a");
@@ -58,7 +56,6 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
                 b.UseSetting("Gateway:RateLimiting:PreAuthIpRateLimit:PermitLimit", "1000");
                 b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
                 b.UseSetting("Gateway:GovernanceDb:ConnectionString", GovernanceTestDatabase.Create("CatalogRelationsSecurity"));
-                b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:Tenancy:DefaultTenantId"] = null }));
             });
         }
 
@@ -113,12 +110,11 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
             Columns = columns.Select(c => new TableColumn { ColumnName = c, DataType = "integer" }).ToList()
         });
 
-    private static Task ConsentAsync(IGovernanceRepository repo, TableMetadata table, string sid, string tenant, params ConsentColumnRule[] rules) =>
+    private static Task ConsentAsync(IGovernanceRepository repo, TableMetadata table, string sid, params ConsentColumnRule[] rules) =>
         repo.CreateConsentAsync(new Consent
         {
             TableId = table.Table.Id,
             TableIdentifier = table.Identifier,
-            TenantId = new TenantId(tenant),
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(sid),
@@ -135,21 +131,21 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
     {
         using var scope = factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-        var orders = await RegisterAsync(repo, OrdersA, "Orders of tenant A", hidden: false, "id", "customer_id", "invoice_ref");
-        var customers = await RegisterAsync(repo, CustomersA, "Customers of tenant A", hidden: false, "id", "segment");
-        var invoices = await RegisterAsync(repo, InvoicesB, "Invoices of tenant B", hidden: false, "id", "order_ref");
-        var secret = await RegisterAsync(repo, SecretA, "Hidden table of tenant A", hidden: true, "id");
+        var orders = await RegisterAsync(repo, OrdersA, "Orders", hidden: false, "id", "customer_id", "invoice_ref");
+        var customers = await RegisterAsync(repo, CustomersA, "Customers", hidden: false, "id", "segment");
+        var invoices = await RegisterAsync(repo, InvoicesB, "Invoices", hidden: false, "id", "order_ref");
+        var secret = await RegisterAsync(repo, SecretA, "Hidden table", hidden: true, "id");
         // The discovery flag lives in the catalog settings overlay and replaces the structural value on every read, so it must be set there.
         (await repo.SetDatasetDiscoveryAsync(SecretA, true, null, null, new Sid("S-A-SEED"))).ShouldNotBeNull();
 
-        await ConsentAsync(repo, orders, "S-A-USER", TenantA, Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
-        await ConsentAsync(repo, customers, "S-A-USER", TenantA, Clear("id"), Clear("segment"));
-        await ConsentAsync(repo, secret, "S-A-USER", TenantA, Clear("id"));
-        await ConsentAsync(repo, invoices, "S-B-USER", TenantB, Clear("id"), Clear("order_ref"));
+        await ConsentAsync(repo, orders, "S-A-USER", Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
+        await ConsentAsync(repo, customers, "S-A-USER", Clear("id"), Clear("segment"));
+        await ConsentAsync(repo, secret, "S-A-USER", Clear("id"));
+        await ConsentAsync(repo, invoices, "S-B-USER", Clear("id"), Clear("order_ref"));
 
-        // A second tenant-A caller for whom the join column of the customers table is denied.
-        await ConsentAsync(repo, orders, "S-A-DENIED", TenantA, Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
-        await ConsentAsync(repo, customers, "S-A-DENIED", TenantA, Clear("segment"), Deny("id"));
+        // A second caller for whom the join column of the customers table is denied.
+        await ConsentAsync(repo, orders, "S-A-DENIED", Clear("id"), Clear("customer_id"), Clear("invoice_ref"));
+        await ConsentAsync(repo, customers, "S-A-DENIED", Clear("segment"), Deny("id"));
 
         var relations = scope.ServiceProvider.GetRequiredService<ITableRelationRepository>();
         await relations.CreateRelationAsync(new TableRelation
@@ -176,13 +172,12 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
         });
     }
 
-    private async Task<HttpClient> ClientAsync(string sid, string tenant)
+    private async Task<HttpClient> ClientAsync(string sid)
     {
         await _fixture.EnsureSeededAsync();
         var client = _fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", tenant);
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }
@@ -203,14 +198,14 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
         Regex.Replace(body, "\"(correlationId|traceId|instance)\":\"[^\"]*\"", "\"$1\":\"\"");
 
     [Fact]
-    public async Task Relations_TenantB_CannotSeeTenantATarget_CountsZero()
+    public async Task Relations_UngrantedTarget_NeverShowsUp_CountsZero()
     {
-        var (rawA, detailA) = await GetOkAsync(await ClientAsync("S-A-USER", TenantA), $"/api/v1/catalog/objects/{OrdersA}");
-        var (rawPageA, pageA) = await GetOkAsync(await ClientAsync("S-A-USER", TenantA), $"/api/v1/catalog/objects/{OrdersA}/relations");
-        var (rawB, detailB) = await GetOkAsync(await ClientAsync("S-B-USER", TenantB), $"/api/v1/catalog/objects/{InvoicesB}");
-        var (rawPageB, pageB) = await GetOkAsync(await ClientAsync("S-B-USER", TenantB), $"/api/v1/catalog/objects/{InvoicesB}/relations?direction=incoming");
+        var (rawA, detailA) = await GetOkAsync(await ClientAsync("S-A-USER"), $"/api/v1/catalog/objects/{OrdersA}");
+        var (rawPageA, pageA) = await GetOkAsync(await ClientAsync("S-A-USER"), $"/api/v1/catalog/objects/{OrdersA}/relations");
+        var (rawB, detailB) = await GetOkAsync(await ClientAsync("S-B-USER"), $"/api/v1/catalog/objects/{InvoicesB}");
+        var (rawPageB, pageB) = await GetOkAsync(await ClientAsync("S-B-USER"), $"/api/v1/catalog/objects/{InvoicesB}/relations?direction=incoming");
 
-        // Tenant A sees its own customers table on the other end and never learns of the tenant-B table.
+        // The caller sees its granted customers table on the other end and never learns of the ungranted invoices table.
         Targets(detailA.GetProperty("relations").GetProperty("outgoing")).ShouldBe([CustomersA.ToString()]);
         detailA.GetProperty("relations").GetProperty("outgoingCount").GetInt32().ShouldBe(1);
         Targets(pageA.GetProperty("items")).ShouldBe([CustomersA.ToString()]);
@@ -218,7 +213,7 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
         rawA.ShouldNotContain("invoices_b");
         rawPageA.ShouldNotContain("invoices_b");
 
-        // Tenant B sees its own table, but nothing of the tenant-A table that references it.
+        // The other caller sees its own granted table, but nothing of the ungranted table that references it.
         detailB.GetProperty("objectId").GetString().ShouldBe(InvoicesB.ToString());
         detailB.GetProperty("relations").GetProperty("incomingCount").GetInt32().ShouldBe(0);
         pageB.GetProperty("totalCount").GetInt32().ShouldBe(0);
@@ -232,10 +227,10 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
     public async Task Relations_ColumnDenyConsent_RelationAbsent()
     {
         // Reference: with the join column visible the relation is listed, so its absence below is caused by the Deny rule.
-        var (_, plain) = await GetOkAsync(await ClientAsync("S-A-USER", TenantA), $"/api/v1/catalog/objects/{OrdersA}/relations");
+        var (_, plain) = await GetOkAsync(await ClientAsync("S-A-USER"), $"/api/v1/catalog/objects/{OrdersA}/relations");
         Targets(plain.GetProperty("items")).ShouldContain(CustomersA.ToString());
 
-        var denied = await ClientAsync("S-A-DENIED", TenantA);
+        var denied = await ClientAsync("S-A-DENIED");
         var (rawDetail, detail) = await GetOkAsync(denied, $"/api/v1/catalog/objects/{OrdersA}");
         var (rawPage, page) = await GetOkAsync(denied, $"/api/v1/catalog/objects/{OrdersA}/relations");
 
@@ -252,8 +247,7 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
     public async Task Relations_UnknownAndHiddenId_SameAsObjectDetail()
     {
         await _fixture.EnsureSeededAsync();
-        using var reader = await ClientAsync("S-A-USER", TenantA);
-        using var foreignTenant = await ClientAsync("S-A-USER", TenantA);
+        using var reader = await ClientAsync("S-A-USER");
 
         // The hidden table is real: the consented user reads its detail only through the catalog owner, so a plain reader gets 404.
         var ids = new[]
@@ -276,7 +270,7 @@ public sealed class ExternalCatalogRelationsSecurityIntegrationTests : IClassFix
         // A missing table answers 404, so the equality above is not between two empty successes.
         using var missing = await reader.GetAsync($"/api/v1/catalog/objects/{ids[0]}/relations");
         missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        using var foreign = await foreignTenant.GetAsync($"/api/v1/catalog/objects/{InvoicesB}/relations");
+        using var foreign = await reader.GetAsync($"/api/v1/catalog/objects/{InvoicesB}/relations");
         foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 }

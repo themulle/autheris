@@ -36,7 +36,7 @@ public sealed record DatasetRowWriteResponse(
 /// <summary>
 /// REST row writes on the governed data API: <c>POST /api/v1/data/{domain}/{schema}/{table}</c> (insert, <c>?upsert=true</c> for upsert),
 /// <c>PATCH</c> and <c>DELETE /api/v1/data/{domain}/{schema}/{table}/{key}</c> (single-column primary key). The routes only parse the
-/// request; every decision (write policy, write grants, columns, row policy, tenant, transport allowlist, budgets, idempotency, audit)
+/// request; every decision (write policy, write grants, columns, row policy, transport allowlist, budgets, idempotency, audit)
 /// is made by <see cref="IBoundedRowWriteService"/>, the path of the GraphQL row mutations, with <see cref="AccessTransport.Rest"/>.
 /// Mapped only when <c>WebSql:AllowDml</c> and the REST data family are enabled.
 /// </summary>
@@ -60,7 +60,6 @@ public static class DatasetRowWriteEndpoints
         [BoundedRowWriteErrorCodes.Unauthorized] = (StatusCodes.Status401Unauthorized, "Authentication is required."),
         [BoundedRowWriteErrorCodes.ReadOnlyToken] = (StatusCodes.Status403Forbidden, "Read-only tokens cannot execute writes."),
         [BoundedRowWriteErrorCodes.AccessDenied] = (StatusCodes.Status403Forbidden, GenericDeniedMessage),
-        [BoundedRowWriteErrorCodes.InvalidTenant] = (StatusCodes.Status403Forbidden, "A valid tenant is required."),
         [BoundedRowWriteErrorCodes.TargetNotFound] = (StatusCodes.Status404NotFound, "The requested target was not found."),
         [BoundedRowWriteErrorCodes.TargetNotWritable] = (StatusCodes.Status403Forbidden, "The target table does not allow the requested write operation."),
         [BoundedRowWriteErrorCodes.WritePolicyInvalid] = (StatusCodes.Status400BadRequest, "The table write policy configuration is invalid."),
@@ -141,9 +140,9 @@ public static class DatasetRowWriteEndpoints
             domain,
             schema,
             table,
-            (principal, tenant, tableId, token) => upsert
-                ? rowWrites.UpsertRowAsync(principal, tenant, tableId, row!, idempotencyKey, AccessTransport.Rest, token)
-                : rowWrites.InsertRowAsync(principal, tenant, tableId, row!, idempotencyKey, AccessTransport.Rest, token),
+            (principal, tableId, token) => upsert
+                ? rowWrites.UpsertRowAsync(principal, tableId, row!, idempotencyKey, AccessTransport.Rest, token)
+                : rowWrites.InsertRowAsync(principal, tableId, row!, idempotencyKey, AccessTransport.Rest, token),
             ct).ConfigureAwait(false);
     }
 
@@ -179,10 +178,10 @@ public static class DatasetRowWriteEndpoints
             domain,
             schema,
             table,
-            async (principal, tenant, tableId, token) =>
+            async (principal, tableId, token) =>
             {
-                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, tenant, key, token).ConfigureAwait(false);
-                return await rowWrites.UpdateRowByPkAsync(principal, tenant, tableId, keyMap, patch!, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
+                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, key, token).ConfigureAwait(false);
+                return await rowWrites.UpdateRowByPkAsync(principal, tableId, keyMap, patch!, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -213,10 +212,10 @@ public static class DatasetRowWriteEndpoints
             domain,
             schema,
             table,
-            async (principal, tenant, tableId, token) =>
+            async (principal, tableId, token) =>
             {
-                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, tenant, key, token).ConfigureAwait(false);
-                return await rowWrites.DeleteRowByPkAsync(principal, tenant, tableId, keyMap, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
+                var keyMap = await ResolvePathKeyAsync(metadataRepository, tableId, key, token).ConfigureAwait(false);
+                return await rowWrites.DeleteRowByPkAsync(principal, tableId, keyMap, idempotencyKey, AccessTransport.Rest, token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -228,7 +227,7 @@ public static class DatasetRowWriteEndpoints
         string domain,
         string schema,
         string table,
-        Func<System.Security.Claims.ClaimsPrincipal, TenantId, TableIdentifier, CancellationToken, Task<BoundedRowWriteResult>> write,
+        Func<System.Security.Claims.ClaimsPrincipal, TableIdentifier, CancellationToken, Task<BoundedRowWriteResult>> write,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(domain) || string.IsNullOrWhiteSpace(schema) || string.IsNullOrWhiteSpace(table))
@@ -238,9 +237,8 @@ public static class DatasetRowWriteEndpoints
 
         try
         {
-            var tenant = EndpointSecurity.GetRequestTenant(httpContext);
             var tableId = new TableIdentifier(domain, schema, table);
-            var result = await write(httpContext.User, tenant, tableId, ct).ConfigureAwait(false);
+            var result = await write(httpContext.User, tableId, ct).ConfigureAwait(false);
             return Results.Ok(new DatasetRowWriteResponse(
                 result.DatasetId,
                 result.Operation,
@@ -412,13 +410,12 @@ public static class DatasetRowWriteEndpoints
     internal static async Task<IReadOnlyDictionary<string, object?>> ResolvePathKeyAsync(
         ITableMetadataRepository metadataRepository,
         TableIdentifier table,
-        TenantId tenant,
         string rawKey,
         CancellationToken ct)
     {
         var keyMap = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         var metadata = await metadataRepository.GetTableMetadataAsync(table, ct).ConfigureAwait(false);
-        if (!CatalogTenantOwnership.IsEligibleTargetInTenant(metadata, tenant) || string.IsNullOrEmpty(rawKey))
+        if (!CatalogTargetEligibility.IsEligibleTarget(metadata) || string.IsNullOrEmpty(rawKey))
         {
             return keyMap;
         }

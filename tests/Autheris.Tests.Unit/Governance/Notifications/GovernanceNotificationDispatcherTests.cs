@@ -41,7 +41,7 @@ public sealed class GovernanceNotificationDispatcherTests
             audit);
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
-            "SELF_GRANT", "tenant-a", "entra", "user:it", "IT admin self-grant.", Now));
+            "SELF_GRANT", "entra", "user:it", "IT admin self-grant.", Now));
         ok.ShouldBeTrue();
         calls.ShouldBe(0);
         audit.Entries.ShouldBeEmpty();
@@ -67,7 +67,7 @@ public sealed class GovernanceNotificationDispatcherTests
 
         await dispatcher.AuditStartupChannelStateAsync();
         await dispatcher.DispatchAsync(new GovernanceNotificationMessage(
-            "SELF_GRANT", "tenant-a", "entra", "user:it", "Self-grant executed.", Now));
+            "SELF_GRANT", "entra", "user:it", "Self-grant executed.", Now));
 
         string.Join("\n", logs).ShouldNotContain("SUPER_SECRET_TOKEN_XYZ");
         string.Join("\n", logs).ShouldNotContain("hooks.slack.com");
@@ -94,8 +94,7 @@ public sealed class GovernanceNotificationDispatcherTests
             protector);
 
         var res = await provider.UpdateAsync(
-            new TenantId("tenant-a"),
-            new TenantAccessPolicyUpdate(NotificationWebhookUrl: webhookUrl),
+            new AccessPolicyUpdate(NotificationWebhookUrl: webhookUrl),
             0,
             new Sid("user:dg"));
 
@@ -118,15 +117,15 @@ public sealed class GovernanceNotificationDispatcherTests
 
     private sealed class InMemoryPolicyRepo : IAccessPolicySettingsRepository
     {
-        public Task<StoredTenantAccessPolicy?> GetAsync(TenantId tenant, CancellationToken ct = default) =>
-            Task.FromResult<StoredTenantAccessPolicy?>(null);
+        public Task<StoredAccessPolicy?> GetAsync(CancellationToken ct = default) =>
+            Task.FromResult<StoredAccessPolicy?>(null);
 
-        public Task<AccessPolicyWriteResult> UpsertAsync(TenantId tenant, TenantAccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
+        public Task<AccessPolicyWriteResult> UpsertAsync(AccessPolicyUpdate settings, int expectedVersion, Sid actor, CancellationToken ct = default) =>
             Task.FromResult(new AccessPolicyWriteResult(
                 AccessPolicyWriteStatus.Created,
-                new StoredTenantAccessPolicy(tenant, settings, 1, actor.Value, Now)));
+                new StoredAccessPolicy(settings, 1, actor.Value, Now)));
 
-        public Task<bool> DeleteIfVersionAsync(TenantId tenant, int expectedVersion, CancellationToken ct = default) =>
+        public Task<bool> DeleteIfVersionAsync(int expectedVersion, CancellationToken ct = default) =>
             Task.FromResult(false);
     }
 

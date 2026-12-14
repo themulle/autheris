@@ -32,7 +32,6 @@ public sealed class PdpPreconditionAndExplainTests
     private static readonly TableIdentifier TableId = new("default", "dbo", "orders");
     private static readonly Sid UserSid = new("S-1-5-21-1-2-3-1001");
     private static readonly Sid GroupSid = new("S-1-5-21-1-2-3-2001");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static TableMetadata ActiveTable(bool isActive = true) => new()
     { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor("email", "secret_note"),
@@ -60,19 +59,15 @@ public sealed class PdpPreconditionAndExplainTests
     private static SecurityPrincipalContext Subject(
         bool isAuthenticated = true,
         string userSid = "S-1-5-21-1-2-3-1001",
-        TenantId? tenant = null,
         bool tenantClaimInvalid = false,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete,
         ClaimsPrincipal? principal = null) => new()
     {
         IsAuthenticated = isAuthenticated,
         UserSid = new Sid(userSid),
-        ResolvedTenant = tenant,
-        TenantClaimInvalid = tenantClaimInvalid,
         GroupSids = groupStatus == GroupResolutionStatus.Complete ? new HashSet<Sid>([GroupSid]) : new HashSet<Sid>(),
         GroupResolutionStatus = groupStatus,
-        TenantRoles = new HashSet<string>(),
-        ClusterRoles = new HashSet<string>(),
+        Roles = new HashSet<string>(),
         AuthenticationScheme = isAuthenticated ? "Bearer" : "Anonymous",
         Principal = principal
     };
@@ -83,7 +78,6 @@ public sealed class PdpPreconditionAndExplainTests
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", UserSid.Value),
-            new Claim("tenant_id", Tenant.Value),
             new Claim("groups", GroupSid.Value)
         ], "Bearer"));
 
@@ -105,7 +99,7 @@ public sealed class PdpPreconditionAndExplainTests
     [Fact]
     public async Task Principal_less_degraded_subject_denied_with_GROUPS_DEGRADED()
     {
-        var subject = Subject(tenant: Tenant, groupStatus: GroupResolutionStatus.Degraded, principal: null);
+        var subject = Subject(groupStatus: GroupResolutionStatus.Degraded, principal: null);
         var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()));
 
         var decision = await pdp.DecideAsync(new AccessRequest(subject, ActiveTable(), AccessOperation.Read, AccessTransport.Rest));
@@ -115,29 +109,21 @@ public sealed class PdpPreconditionAndExplainTests
     }
 
     [Fact]
-    public async Task Preconditions_evaluated_identity_tenant_groups_before_table_state()
+    public async Task Preconditions_evaluated_identity_groups_before_table_state()
     {
         var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()));
         var inactive = ActiveTable(isActive: false);
 
         var anon = await pdp.DecideAsync(new AccessRequest(
-            Subject(isAuthenticated: false, userSid: "", tenant: null, groupStatus: GroupResolutionStatus.Complete),
+            Subject(isAuthenticated: false, userSid: "", groupStatus: GroupResolutionStatus.Complete),
             inactive,
             AccessOperation.Insert,
             AccessTransport.Rest));
         anon.IsAllowed.ShouldBeFalse();
         anon.Reasons.Select(r => r.Code).ShouldBe(["IDENTITY_INCOMPLETE"]);
 
-        var noTenant = await pdp.DecideAsync(new AccessRequest(
-            Subject(isAuthenticated: true, tenant: null, groupStatus: GroupResolutionStatus.Degraded),
-            inactive,
-            AccessOperation.Insert,
-            AccessTransport.Rest));
-        noTenant.IsAllowed.ShouldBeFalse();
-        noTenant.Reasons.Select(r => r.Code).ShouldBe(["TENANT_UNRESOLVED"]);
-
         var degraded = await pdp.DecideAsync(new AccessRequest(
-            Subject(isAuthenticated: true, tenant: Tenant, groupStatus: GroupResolutionStatus.Degraded),
+            Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Degraded),
             inactive,
             AccessOperation.Insert,
             AccessTransport.Rest));
@@ -145,7 +131,7 @@ public sealed class PdpPreconditionAndExplainTests
         degraded.Reasons.Select(r => r.Code).ShouldBe(["GROUPS_DEGRADED"]);
 
         var tableInactive = await pdp.DecideAsync(new AccessRequest(
-            Subject(isAuthenticated: true, tenant: Tenant, groupStatus: GroupResolutionStatus.Complete),
+            Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Complete),
             inactive,
             AccessOperation.Insert,
             AccessTransport.Rest));
@@ -156,7 +142,7 @@ public sealed class PdpPreconditionAndExplainTests
         tableInactive.Reasons[0].SourceId.ShouldBeNull();
 
         var writeUnwired = await pdp.DecideAsync(new AccessRequest(
-            Subject(isAuthenticated: true, tenant: Tenant, groupStatus: GroupResolutionStatus.Complete),
+            Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Complete),
             ActiveTable(isActive: true),
             AccessOperation.Insert,
             AccessTransport.OData));
@@ -172,12 +158,12 @@ public sealed class PdpPreconditionAndExplainTests
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true }
         }));
 
-        var degraded = Subject(isAuthenticated: true, tenant: Tenant, groupStatus: GroupResolutionStatus.Degraded);
+        var degraded = Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Degraded);
         var denied = await pdp.DecideAsync(new AccessRequest(degraded, ActiveTable(), AccessOperation.Read, AccessTransport.Rest));
         denied.IsAllowed.ShouldBeFalse();
         denied.Reasons.ShouldContain(r => r.Step == DecisionStep.Precondition && r.Code == "GROUPS_DEGRADED");
 
-        var complete = Subject(isAuthenticated: true, tenant: Tenant, groupStatus: GroupResolutionStatus.Complete);
+        var complete = Subject(isAuthenticated: true, groupStatus: GroupResolutionStatus.Complete);
         var allowed = await pdp.DecideAsync(new AccessRequest(complete, ActiveTable(), AccessOperation.Read, AccessTransport.Rest));
         allowed.IsAllowed.ShouldBeTrue();
     }
@@ -203,7 +189,6 @@ public sealed class PdpPreconditionAndExplainTests
             Id = Guid.NewGuid(),
             TableId = fullMeta.Table.Id,
             TableIdentifier = TableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -218,7 +203,7 @@ public sealed class PdpPreconditionAndExplainTests
         };
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([consent]));
 
         var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()), new ConsentResolutionService(), consentRepo);
@@ -231,7 +216,7 @@ public sealed class PdpPreconditionAndExplainTests
         var audit = Substitute.For<IAuditWriter>();
 
         var service = new AccessExplanationService(pdp, tableRepo, visibility, owners, new DegradedExplainSubjectResolver(), audit, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
-        var caller = Subject(tenant: Tenant, groupStatus: GroupResolutionStatus.Complete);
+        var caller = Subject(groupStatus: GroupResolutionStatus.Complete);
 
         var result = await service.ExplainAsync(caller, new ExplainRequest(new ExplainSubjectRef(UserSid.Value, null), TableId.ToString(), AccessOperation.Read));
 
@@ -257,7 +242,6 @@ public sealed class PdpPreconditionAndExplainTests
             Id = grantId,
             TableId = fullMeta.Table.Id,
             TableIdentifier = TableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -279,7 +263,6 @@ public sealed class PdpPreconditionAndExplainTests
             Id = denyId,
             TableId = fullMeta.Table.Id,
             TableIdentifier = TableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -292,7 +275,7 @@ public sealed class PdpPreconditionAndExplainTests
         };
 
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>([allowConsent, denyConsent]));
 
         var pdp = new AccessDecisionPoint(Options.Create(new GatewayOptions()), new ConsentResolutionService(), consentRepo);
@@ -305,7 +288,7 @@ public sealed class PdpPreconditionAndExplainTests
         var audit = Substitute.For<IAuditWriter>();
 
         var service = new AccessExplanationService(pdp, tableRepo, visibility, owners, new DegradedExplainSubjectResolver(), audit, traceBuilder: new Autheris.Application.Policy.Explain.DecisionTraceBuilder());
-        var caller = Subject(tenant: Tenant, groupStatus: GroupResolutionStatus.Complete);
+        var caller = Subject(groupStatus: GroupResolutionStatus.Complete);
 
         var result = await service.ExplainAsync(caller, new ExplainRequest(new ExplainSubjectRef(UserSid.Value, null), TableId.ToString(), AccessOperation.Read));
 
@@ -344,7 +327,6 @@ public sealed class PdpPreconditionAndExplainTests
         {
             Id = Guid.Parse("22222222-2222-2222-2222-222222222222"),
             TableIdentifier = TableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,
@@ -366,7 +348,6 @@ public sealed class PdpPreconditionAndExplainTests
             Id = Guid.Parse("11111111-1111-1111-1111-111111111111"),
             ConsentRequestId = Guid.NewGuid(),
             TableIdentifier = TableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = GroupSid,
@@ -405,7 +386,6 @@ public sealed class PdpPreconditionAndExplainTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = TableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = UserSid,

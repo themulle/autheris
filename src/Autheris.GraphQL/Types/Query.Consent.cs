@@ -84,10 +84,9 @@ public sealed partial class Query
                 .Build());
         }
 
-        var (caller, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
+        var (_, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
         var limit = ResolveFirst(first, gatewayOptions?.Value?.GraphQL);
         var binding = new ListCursorBinding(
-            caller.Tenant.Value,
             callerId,
             MyAccessRequestsRouteId,
             ListCursorBinding.ComputeFilterHash([new KeyValuePair<string, string?>("status", status)]));
@@ -98,8 +97,8 @@ public sealed partial class Query
         }
 
         // Store-side bounded page: the requester filter is the verified caller, never an argument.
-        var page = await approvalRepository.QueryTenantConsentRequestsAsync(
-            new ConsentRequestPageQuery(caller.Tenant, status, Cursor: position, Limit: limit, RequesterSid: callerId),
+        var page = await approvalRepository.QueryConsentRequestsAsync(
+            new ConsentRequestPageQuery(status, Cursor: position, Limit: limit, RequesterSid: callerId),
             ct).ConfigureAwait(false);
 
         return new ConsentRequestsPage(
@@ -136,7 +135,7 @@ public sealed partial class Query
 
         var (caller, callerId) = BuildGrantListCaller(principal, httpContextAccessor, resolverContext);
         var limit = ResolveFirst(first, gatewayOptions?.Value?.GraphQL);
-        var binding = new ListCursorBinding(caller.Tenant.Value, callerId, PendingApprovalsRouteId, ListCursorBinding.ComputeFilterHash([]));
+        var binding = new ListCursorBinding(callerId, PendingApprovalsRouteId, ListCursorBinding.ComputeFilterHash([]));
         var position = DecodePageCursor(cursorCodec, after, binding);
         if (limit == 0)
         {
@@ -147,7 +146,7 @@ public sealed partial class Query
         Autheris.Application.Governance.Requests.PermissionInboxPage inboxPage;
         try
         {
-            inboxPage = await inbox.GetInboxAsync(caller.Context, caller.Tenant, position, limit, ct).ConfigureAwait(false);
+            inboxPage = await inbox.GetInboxAsync(caller.Context, position, limit, ct).ConfigureAwait(false);
         }
         catch (ArgumentException)
         {
@@ -240,33 +239,17 @@ public sealed partial class Query
         try
         {
             return await lineageService.CalculateConsentRevocationImpactAsync(
-                callerContext.Tenant,
                 consentId,
                 callerContext,
                 ct);
         }
         catch (Exception ex) when (ex is System.Collections.Generic.KeyNotFoundException or Autheris.Domain.Exceptions.GatewayForbiddenException)
         {
-            // #341: an unknown consent, a foreign tenant's consent and a missing owner/admin role answer the same fixed NOT_FOUND
+            // #341: an unknown consent and a missing owner/admin role answer the same fixed NOT_FOUND
             // (the contract of the consent mutations); the service message names the consent id and stays in the server log.
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("NOT_FOUND")
                 .SetMessage("The consent was not found.")
-                .Build());
-        }
-    }
-
-    private static TenantId RequireCallerTenant(ClaimsPrincipal principal, string message)
-    {
-        try
-        {
-            return principal.GetTenantId();
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or Autheris.Domain.Exceptions.GatewaySecurityException)
-        {
-            throw new GraphQLException(ErrorBuilder.New()
-                .SetCode("UNAUTHORIZED")
-                .SetMessage(message)
                 .Build());
         }
     }

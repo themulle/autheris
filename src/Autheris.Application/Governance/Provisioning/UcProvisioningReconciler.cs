@@ -85,7 +85,7 @@ public sealed class UcProvisioningService(
 
 /// <summary>
 /// One reconcile cycle over every provisioning-managed Databricks data source. Per source the desired privileges are derived from
-/// the active consents of the provisioning tenant and compared with the ledger: revokes run first, then grants, then the
+/// the active consents and compared with the ledger: revokes run first, then grants, then the
 /// per-consent feedback is updated. A failure while planning ends that source's cycle without any change; Unity Catalog failures
 /// are recorded per privilege and retried with backoff. Gateway enforcement never depends on any of this.
 /// </summary>
@@ -205,7 +205,7 @@ public sealed partial class UcProvisioningReconciler(
             var fresh = rows.Where(row => !_state.ReportedOrphans.ContainsKey(source + "|" + row.Key)).ToList();
             if (fresh.Count > 0)
             {
-                var audit = fresh.Select(row => Audit(TenantId.Platform, AuditEventTypes.GrantProvisioningFailed, "ORPHANED", source, row.Key, [], row.LastErrorCode)).ToList();
+                var audit = fresh.Select(row => Audit(AuditEventTypes.GrantProvisioningFailed, "ORPHANED", source, row.Key, [], row.LastErrorCode)).ToList();
                 try
                 {
                     await store.SaveLedgerAsync(source, _fencingToken, [], audit, ct).ConfigureAwait(false);
@@ -231,19 +231,17 @@ public sealed partial class UcProvisioningReconciler(
         await ClaimFenceOrFailAsync(name, ct).ConfigureAwait(false);
 
         var now = _time.GetUtcNow();
-        var tenant = UcProvisioningPlanner.ProvisioningTenant(provisioning)
-            ?? throw new UcProvisioningException(UcErrorCodes.Configuration);
         var ledger = await store.ListLedgerAsync(name, ct).ConfigureAwait(false);
 
         var desired = provisioning.Mode == DatabricksProvisioningMode.Off
-            ? await PlanOffAsync(name, tenant, now, ct).ConfigureAwait(false)
-            : await PlanAsync(name, db, tenant, now, ct).ConfigureAwait(false);
+            ? await PlanOffAsync(name, now, ct).ConfigureAwait(false)
+            : await PlanAsync(name, db, now, ct).ConfigureAwait(false);
 
         // Revocation wins in every mode, a dry run included. A revoke needs a stable consent set: when a second read differs (a
         // renewal or revocation committed meanwhile), revokes wait for the next cycle so a consent missed by a read is never revoked.
         var unwanted = ledger.Count(row => IsUnwanted(row, desired));
         var deferRevokes = provisioning.Mode != DatabricksProvisioningMode.Off && unwanted > 0 &&
-                           !await ConsentSetIsStableAsync(name, tenant, desired, now, "revoke", ct).ConfigureAwait(false);
+                           !await ConsentSetIsStableAsync(name, desired, now, "revoke", ct).ConfigureAwait(false);
         long overdue;
         if (deferRevokes)
         {
@@ -252,12 +250,12 @@ public sealed partial class UcProvisioningReconciler(
         }
         else
         {
-            overdue = await RevokeAsync(name, tenant, desired, ledger, now, ct).ConfigureAwait(false);
+            overdue = await RevokeAsync(name, desired, ledger, now, ct).ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<UcPrivilegeKey, (UcKeyStatus Status, string? ErrorCode)> keys = provisioning.Mode switch
         {
-            DatabricksProvisioningMode.Enforce => await GrantAsync(name, tenant, desired, ledger.ToDictionary(row => row.Key), now, ct).ConfigureAwait(false),
+            DatabricksProvisioningMode.Enforce => await GrantAsync(name, desired, ledger.ToDictionary(row => row.Key), now, ct).ConfigureAwait(false),
             DatabricksProvisioningMode.DryRun => BuildDryRunPlannedKeys(desired, ledger),
             _ => new Dictionary<UcPrivilegeKey, (UcKeyStatus, string?)>()
         };
@@ -269,7 +267,7 @@ public sealed partial class UcProvisioningReconciler(
         // Drift is read back only against a stable desired state; re-applied privileges report their own status.
         if (provisioning.Mode == DatabricksProvisioningMode.Enforce && !deferRevokes)
         {
-            var repaired = await CheckDriftAsync(name, db, tenant, desired, now, ct).ConfigureAwait(false);
+            var repaired = await CheckDriftAsync(name, db, desired, now, ct).ConfigureAwait(false);
             if (repaired.Count > 0)
             {
                 var merged = keys.ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -285,15 +283,14 @@ public sealed partial class UcProvisioningReconciler(
         var outstanding = deferRevokes || (unwanted > 0 && (await store.ListLedgerAsync(name, ct).ConfigureAwait(false)).Any(row => IsUnwanted(row, desired)));
         var outcome = new UcApplyOutcome(keys, overdue, outstanding);
 
-        await UpdateFeedbackAsync(name, provisioning.Mode, tenant, desired, outcome, now, ct).ConfigureAwait(false);
-        await RetireFormerTenantsAsync(name, tenant, desired, now, ct).ConfigureAwait(false);
+        await UpdateFeedbackAsync(name, provisioning.Mode, desired, outcome, now, ct).ConfigureAwait(false);
         return outcome.OverdueRevokes;
     }
 
-    private async Task<bool> ConsentSetIsStableAsync(string name, TenantId tenant, UcDesiredState desired, DateTimeOffset now, string operation, CancellationToken ct)
+    private async Task<bool> ConsentSetIsStableAsync(string name, UcDesiredState desired, DateTimeOffset now, string operation, CancellationToken ct)
     {
-        var again = (await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
+        var again = (await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false))
+            .Where(c => c.IsActive(now, _grantLimits))
             .Select(c => c.Id)
             .ToHashSet();
         var stable = again.SetEquals(desired.Consents.Select(p => p.Consent.Id));
@@ -306,29 +303,29 @@ public sealed partial class UcProvisioningReconciler(
     }
 
     /// <summary>Provisioning off: nothing is wanted; every active consent is reported as not provisioned.</summary>
-    private async Task<UcDesiredState> PlanOffAsync(string name, TenantId tenant, DateTimeOffset now, CancellationToken ct)
+    private async Task<UcDesiredState> PlanOffAsync(string name, DateTimeOffset now, CancellationToken ct)
     {
-        var consents = await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false);
-        var plans = consents.Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
+        var consents = await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false);
+        var plans = consents.Where(c => c.IsActive(now, _grantLimits))
             .Select(c => new UcConsentPlan(c, [], ProvisioningOffReason, null, null))
             .ToList();
         return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), plans);
     }
 
-    /// <summary>Evaluates every active consent of the tenant on the source and resolves the principals of the provisionable ones.</summary>
-    private async Task<UcDesiredState> PlanAsync(string name, DatabricksDataSourceOptions db, TenantId tenant, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Evaluates every active consent on the source and resolves the principals of the provisionable ones.</summary>
+    private async Task<UcDesiredState> PlanAsync(string name, DatabricksDataSourceOptions db, DateTimeOffset now, CancellationToken ct)
     {
-        var consents = (await store.ListTableConsentsAsync(tenant, name, now, ct).ConfigureAwait(false))
-            .Where(c => c.TenantId == tenant && c.IsActive(now, _grantLimits))
+        var consents = (await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false))
+            .Where(c => c.IsActive(now, _grantLimits))
             .ToList();
         if (consents.Count == 0)
         {
             return new UcDesiredState(new Dictionary<UcPrivilegeKey, UcDesiredPrivilege>(), []);
         }
 
-        var patterns = (await context.GetActivePatternConsentsAsync(tenant, now, ct).ConfigureAwait(false)).Where(c => c.IsActive(now, _grantLimits)).ToList();
+        var patterns = (await context.GetActivePatternConsentsAsync(now, ct).ConfigureAwait(false)).Where(c => c.IsActive(now, _grantLimits)).ToList();
         var nonAllowConsents = consents.Where(c => c.Effect != ConsentEffect.Allow).ToList();
-        var virtualFilters = await context.HasMandatoryRowFiltersAsync(tenant, ct).ConfigureAwait(false);
+        var virtualFilters = await context.HasMandatoryRowFiltersAsync(ct).ConfigureAwait(false);
         var facts = new Dictionary<TableIdentifier, UcTableFacts?>();
         var uncertain = new Dictionary<Guid, string>();
         var evaluated = new List<(Consent, UcEligibility)>(consents.Count);
@@ -338,7 +335,7 @@ public sealed partial class UcProvisioningReconciler(
             {
                 try
                 {
-                    table = await context.GetTableAsync(tenant, consent.TableIdentifier, ct).ConfigureAwait(false);
+                    table = await context.GetTableAsync(consent.TableIdentifier, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -399,9 +396,8 @@ public sealed partial class UcProvisioningReconciler(
         return UcProvisioningPlanner.BuildDesired(evaluated, resolutions, uncertain);
     }
 
-    private AuditLogEntry Audit(TenantId tenant, string eventType, string decision, string dataSource, UcPrivilegeKey key, IEnumerable<Guid> consentIds, string? errorCode = null, int? attempts = null) => new()
+    private AuditLogEntry Audit(string eventType, string decision, string dataSource, UcPrivilegeKey key, IEnumerable<Guid> consentIds, string? errorCode = null, int? attempts = null) => new()
     {
-        TenantId = tenant,
         OccurredAt = _time.GetUtcNow(),
         EventType = eventType,
         ActorSid = Actor,

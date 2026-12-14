@@ -58,10 +58,6 @@ public sealed class HttpEndpointDescriptor
     public IReadOnlyDictionary<string, string> ForwardHeaders { get; init; } = new Dictionary<string, string>();
 
     // Pushdown Rules
-    public string? TenantIdQueryParam { get; init; } // e.g. "tenantId"
-    public string? TenantIdHeaderName { get; init; } // e.g. "X-Tenant-Id"
-
-    // Batching Configuration
     public HttpBatchType BatchType { get; init; } = HttpBatchType.ParallelSingleRequests;
     public string? BatchParamName { get; init; } // e.g. "ids"
     public int MaxConcurrentRequests { get; init; } = 10;

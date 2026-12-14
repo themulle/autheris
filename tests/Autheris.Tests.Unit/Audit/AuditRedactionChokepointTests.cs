@@ -34,7 +34,6 @@ public sealed class AuditRedactionChokepointTests
 
         var directEntry = new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -49,7 +48,6 @@ public sealed class AuditRedactionChokepointTests
         await using var sink = new AuditGroupCommitSink(sinkRepo, new AuditGroupCommitOptions { MaxBatchSize = 1, MaxBatchDelayMs = 0 });
         await sink.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -80,7 +78,6 @@ public sealed class AuditRedactionChokepointTests
 
         await repo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -92,7 +89,6 @@ public sealed class AuditRedactionChokepointTests
         string oversized = JsonSerializer.Serialize(new { note = new string('X', AuditDetailsBuilder.MaxDetailsBytes + 1024), secret = "OVERSIZE_SECRET_XYZ" });
         await repo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -120,7 +116,6 @@ public sealed class AuditRedactionChokepointTests
 
         await repo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -154,7 +149,6 @@ public sealed class AuditRedactionChokepointTests
         var items = Enumerable.Range(0, 100).Select(i => i == 99 ? "item-99-secret" : $"item-{i}").ToArray();
         await repo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -184,7 +178,6 @@ public sealed class AuditRedactionChokepointTests
 
         await repo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -212,7 +205,6 @@ public sealed class AuditRedactionChokepointTests
 
         await repo.RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = TestTenants.Default,
             EventType = "CONSENT_GRANTED",
             ActorSid = new Sid("admin"),
             TargetTable = "orders",
@@ -222,7 +214,7 @@ public sealed class AuditRedactionChokepointTests
             {
                 keyset = "page-1",
                 primarykey = "id",
-                key_columns = new[] { "tenant_id", "id" },
+                key_columns = new[] { "region", "id" },
                 idempotency_key_hash = "sha256:abc",
                 idempotency_key = "raw-idem-secret",
                 keyset_extra = "extra-key-secret"
@@ -234,7 +226,7 @@ public sealed class AuditRedactionChokepointTests
         var root = doc.RootElement;
         root.GetProperty("keyset").GetString().ShouldBe("page-1");
         root.GetProperty("primarykey").GetString().ShouldBe("id");
-        root.GetProperty("key_columns")[0].GetString().ShouldBe("tenant_id");
+        root.GetProperty("key_columns")[0].GetString().ShouldBe("region");
         root.GetProperty("idempotency_key_hash").GetString().ShouldBe("sha256:abc");
         root.GetProperty("idempotency_key").GetString().ShouldBe("[REDACTED]");
         root.GetProperty("keyset_extra").GetString().ShouldBe("[REDACTED]");
@@ -265,16 +257,16 @@ public sealed class AuditRedactionChokepointTests
             Entries.AddRange(entries);
             return Task.CompletedTask;
         }
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
-        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private sealed record PersistedAuditRow(
         long Seq, string Id, string OccurredAt, string? EventType, string? ActorSid, string? TargetTable,
-        string? TargetColumn, string? Decision, string? TraceId, string? DetailsJson, string PrevHash, string EntryHash, string TenantId);
+        string? TargetColumn, string? Decision, string? TraceId, string? DetailsJson, string PrevHash, string EntryHash);
 
     private sealed class FakeAuditStore
     {
@@ -346,7 +338,7 @@ public sealed class AuditRedactionChokepointTests
                         Convert.ToInt64(dict[$"@seq{k}"]), Convert.ToString(dict[$"@id{k}"])!, Convert.ToString(dict[$"@occ{k}"])!,
                         Str(dict[$"@event{k}"]), Str(dict[$"@actor{k}"]), Str(dict[$"@target{k}"]), Str(dict[$"@col{k}"]),
                         Str(dict[$"@dec{k}"]), Str(dict[$"@trace{k}"]), Str(dict[$"@det{k}"]),
-                        Convert.ToString(dict[$"@prev{k}"])!, Convert.ToString(dict[$"@hash{k}"])!, Convert.ToString(dict[$"@tenantId{k}"])!));
+                        Convert.ToString(dict[$"@prev{k}"])!, Convert.ToString(dict[$"@hash{k}"])!));
                 }
                 if (DbTransaction is FakeDbTransaction tx) tx.Staged.AddRange(rows);
                 else store.Commit(rows);
@@ -369,10 +361,10 @@ public sealed class AuditRedactionChokepointTests
                 var rows = store.Snapshot().Select(r => new object?[]
                 {
                     r.Id, r.OccurredAt, r.EventType, r.ActorSid, r.TargetTable, r.TargetColumn,
-                    r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq, r.TenantId
+                    r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq
                 }).ToArray();
                 return new FakeReader(
-                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq", "tenant_id"],
+                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq"],
                     rows);
             }
             return new FakeReader([], []);

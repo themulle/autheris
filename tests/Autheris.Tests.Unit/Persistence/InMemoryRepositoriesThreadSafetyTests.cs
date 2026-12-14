@@ -52,7 +52,6 @@ public sealed class InMemoryRepositoriesThreadSafetyTests
     public async Task CloudEventSubscriptionStore_ConcurrentRegistrations_EnforcesQuotaUnderConcurrency()
     {
         var store = new InMemoryCloudEventSubscriptionStore();
-        const string tenantId = "tenant_concurrency";
         const int totalAttempts = 150; // Quota is 100
 
         var successfulRegistrations = 0;
@@ -62,7 +61,6 @@ public sealed class InMemoryRepositoriesThreadSafetyTests
         {
             var sub = new CloudEventWebhookSubscription(
                 Id: $"sub_{i}",
-                TenantId: tenantId,
                 TargetUrl: "https://example.com/webhook",
                 FilterTable: "orders",
                 FilterOperations: [CdcOperation.Insert],
@@ -83,7 +81,7 @@ public sealed class InMemoryRepositoriesThreadSafetyTests
         successfulRegistrations.ShouldBe(100);
         rejectedRegistrations.ShouldBe(50);
 
-        var list = await store.ListSubscriptionsAsync(tenantId);
+        var list = await store.ListSubscriptionsAsync();
         list.Count.ShouldBe(100);
     }
 
@@ -91,7 +89,6 @@ public sealed class InMemoryRepositoriesThreadSafetyTests
     public async Task AccessProfileRepository_ConcurrentUpsertAndRead_IsThreadSafe()
     {
         var repo = new InMemoryAccessProfileRepository();
-        var tenant = new TenantId("tenant-x");
         const int iterations = 100;
 
         await Parallel.ForEachAsync(Enumerable.Range(0, iterations), async (i, ct) =>
@@ -100,7 +97,6 @@ public sealed class InMemoryRepositoriesThreadSafetyTests
             {
                 ProfileId = $"profile_{i}",
                 Name = $"Profile {i}",
-                TenantId = tenant,
                 ValidTo = DateTimeOffset.UtcNow.AddHours(1),
                 Assignments = TestAssign.Users($"user_{i}"),
                 TargetTables = ["*.*"]
@@ -108,12 +104,12 @@ public sealed class InMemoryRepositoriesThreadSafetyTests
 
             await repo.UpsertProfileAsync(profile, ct);
 
-            var retrieved = await repo.GetProfileAsync(tenant, $"profile_{i}", ct);
+            var retrieved = await repo.GetProfileAsync($"profile_{i}", ct);
             retrieved.ShouldNotBeNull();
             retrieved.ProfileId.ShouldBe($"profile_{i}");
         });
 
-        var all = await repo.GetAllProfilesAsync(tenant);
+        var all = await repo.GetAllProfilesAsync();
         all.Count.ShouldBe(iterations);
     }
 }

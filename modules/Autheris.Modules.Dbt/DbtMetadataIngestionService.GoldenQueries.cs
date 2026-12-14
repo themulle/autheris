@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Mcp.Interfaces;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
@@ -29,7 +28,7 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        var existingByTenant = new Dictionary<string, ILookup<string, GoldenQueryStoreRecord>>(StringComparer.Ordinal);
+        ILookup<string, GoldenQueryStoreRecord>? existing = null;
         foreach (var (metadata, meta) in pending)
         {
             if (meta.Invalid)
@@ -39,27 +38,13 @@ public sealed partial class DbtMetadataIngestionService
 
             var dataset = metadata.Identifier.ToString();
             var tableId = metadata.Table.Id.ToString();
-            var tenant = ResolveGoldenQueryTenant(metadata);
-            if (tenant is not { } resolved)
-            {
-                if (!meta.HasDeclaration)
-                {
-                    continue;
-                }
-
-                warnings.Add($"Table '{dataset}': golden queries skipped (TENANT_UNRESOLVED).");
-                _logger.LogWarning("GOLDEN_QUERIES_SKIPPED: dataset {DatasetId} reason {ReasonCode}", dataset, "TENANT_UNRESOLVED");
-                continue;
-            }
-
             try
             {
                 var entries = BuildGoldenQueryEntries(metadata, tableId, meta, dataset, warnings);
-                if (!existingByTenant.TryGetValue(resolved.Value, out var existing))
+                if (existing is null)
                 {
-                    var rows = await _goldenQueryRepository.GetForTenantAsync(resolved, ct).ConfigureAwait(false);
+                    var rows = await _goldenQueryRepository.GetAllEntriesAsync(ct).ConfigureAwait(false);
                     existing = rows.Where(r => r.Source == GoldenQuerySource.Dbt).ToLookup(r => r.TableId, StringComparer.Ordinal);
-                    existingByTenant[resolved.Value] = existing;
                 }
 
                 if (IsUnchanged(existing[tableId], entries))
@@ -67,7 +52,7 @@ public sealed partial class DbtMetadataIngestionService
                     continue;
                 }
 
-                await _goldenQueryRepository.ReplaceForTableAsync(resolved, tableId, GoldenQuerySource.Dbt, entries, ct).ConfigureAwait(false);
+                await _goldenQueryRepository.ReplaceForTableAsync(tableId, GoldenQuerySource.Dbt, entries, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
@@ -114,9 +99,4 @@ public sealed partial class DbtMetadataIngestionService
         return current.Count == desired.Count
             && desired.All(d => current.TryGetValue(d.SourceKey, out var hash) && string.Equals(hash, d.ComputeContentHash(), StringComparison.Ordinal));
     }
-
-    private TenantId? ResolveGoldenQueryTenant(TableMetadata metadata) =>
-        !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) && TenantId.TryParse(metadata.OwnerTenantId, out var owner)
-            ? owner
-            : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy);
 }

@@ -16,7 +16,6 @@ using Autheris.Api.Extensions;
 using Autheris.Api.Security;
 using Autheris.Application.Common;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Domain.Common;
 using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -34,7 +33,7 @@ internal sealed class IdempotencyKeyMetadata
 }
 
 /// <summary>
-/// Optional <c>Idempotency-Key</c> for a creating or applying POST. Keys are scoped per method, route, tenant and caller; a duplicate that is
+/// Optional <c>Idempotency-Key</c> for a creating or applying POST. Keys are scoped per method, route and caller; a duplicate that is
 /// still running answers 409, a finished duplicate replays the stored 2xx response, and any other outcome releases the key so a retry can run.
 /// The key is stored through <see cref="IIdempotencyStore"/>; the Redis implementation relies on its TTL for expiry, the in-memory one is bounded.
 /// </summary>
@@ -68,9 +67,9 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             return keyError;
         }
 
-        if (!TryResolveScope(context, out var tenant, out var callerScope))
+        if (!TryResolveScope(context, out var callerScope))
         {
-            return ApiProblems.Forbidden(detail: "A resolved tenant and caller are required for an Idempotency-Key.", httpContext: context);
+            return ApiProblems.Forbidden(detail: "A resolved caller is required for an Idempotency-Key.", httpContext: context);
         }
 
         var store = context.RequestServices.GetService<IIdempotencyStore>();
@@ -89,7 +88,7 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             return ApiProblems.PayloadTooLarge("The request body is too large.", context);
         }
 
-        var storeKey = BuildStoreKey(context.Request.Method, context.Request.Path.Value, tenant, callerScope, key!);
+        var storeKey = BuildStoreKey(context.Request.Method, context.Request.Path.Value, callerScope, key!);
         var inFlight = new StoredIdempotentApiResponse(requestHash, 0, string.Empty, string.Empty, null);
         bool reserved;
         try
@@ -164,15 +163,14 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
         return next(context);
     }
 
-    internal static string BuildStoreKey(string method, string? path, TenantId tenant, string callerScope, string key)
+    internal static string BuildStoreKey(string method, string? path, string callerScope, string key)
     {
-        var material = string.Concat(method, "\n", (path ?? string.Empty).ToLowerInvariant(), "\n", tenant.Value, "\n", callerScope, "\n", key);
+        var material = string.Concat(method, "\n", (path ?? string.Empty).ToLowerInvariant(), "\n", callerScope, "\n", key);
         return "idem:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
     }
 
-    private static bool TryResolveScope(HttpContext context, out TenantId tenant, out string callerScope)
+    private static bool TryResolveScope(HttpContext context, out string callerScope)
     {
-        tenant = default;
         callerScope = string.Empty;
         SecurityPrincipalContext security;
         try
@@ -180,11 +178,6 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
             security = context.GetSecurityContext();
         }
         catch (Exception ex) when (ex is SecurityException or InvalidOperationException or ArgumentException)
-        {
-            return false;
-        }
-
-        if (security.ResolvedTenant is not { } resolved || string.IsNullOrWhiteSpace(resolved.Value))
         {
             return false;
         }
@@ -201,8 +194,6 @@ internal sealed class IdempotencyKeyEndpointFilter : IEndpointFilter
         {
             return false;
         }
-
-        tenant = resolved;
         return true;
     }
 

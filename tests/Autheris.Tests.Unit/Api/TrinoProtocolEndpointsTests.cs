@@ -27,7 +27,6 @@ using Xunit;
 
 public sealed class TrinoProtocolEndpointsTests
 {
-    private static readonly TenantId TestTenant = new("tenant-trino");
     private static readonly ClaimsPrincipal TestUser = new(new ClaimsIdentity([
         new Claim(ClaimTypes.PrimarySid, "user-trino"),
         new Claim("tenant_id", "tenant-trino"),
@@ -64,7 +63,6 @@ public sealed class TrinoProtocolEndpointsTests
         context.Request.Path = "/v1/statement";
         context.Request.ContentType = "text/plain";
         context.Request.Headers["X-Trino-User"] = "TrinoUser";
-        context.Request.Headers["X-Tenant-Id"] = TestTenant.Value;
         context.Response.Body = new MemoryStream();
 
         return (context, statementManager, sqlService);
@@ -98,7 +96,6 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -111,7 +108,6 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Is<Sid>(s => s.Value == "user-trino"),
-            TestTenant,
             Arg.Any<TimeSpan>(),
             DataSourceTransportFlags.Trino,
             Arg.Any<CancellationToken>());
@@ -128,7 +124,6 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -149,7 +144,6 @@ public sealed class TrinoProtocolEndpointsTests
                 r.RowLimit == new SqlRowLimit(100, 500000)),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             DataSourceTransportFlags.Trino,
             Arg.Any<CancellationToken>());
@@ -165,7 +159,6 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -196,7 +189,6 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -227,7 +219,6 @@ public sealed class TrinoProtocolEndpointsTests
             Arg.Any<string>(),
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -249,7 +240,6 @@ public sealed class TrinoProtocolEndpointsTests
             "stmt-seq",
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -272,7 +262,6 @@ public sealed class TrinoProtocolEndpointsTests
             "stmt-wait",
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<DataSourceTransportFlags>(),
             Arg.Any<CancellationToken>())
@@ -284,7 +273,6 @@ public sealed class TrinoProtocolEndpointsTests
             "stmt-wait",
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             TimeSpan.FromSeconds(300),
             DataSourceTransportFlags.Trino,
             Arg.Any<CancellationToken>());
@@ -301,18 +289,16 @@ public sealed class TrinoProtocolEndpointsTests
     {
         // Same guards as the real manager: an unknown id is not found, a blank id throws.
         statementManager.GetStatusOrWaitAsync(
-            Arg.Is<string>(id => string.IsNullOrWhiteSpace(id)), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(),
-            Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
+            Arg.Is<string>(id => string.IsNullOrWhiteSpace(id)), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(),             Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new ArgumentException("The statement id is blank."));
         statementManager.GetStatusOrWaitAsync(
-            "stmt-unknown", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(),
-            Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
+            "stmt-unknown", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(),             Arg.Any<TimeSpan>(), Arg.Any<DataSourceTransportFlags>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new System.Collections.Generic.KeyNotFoundException());
         statementManager.CancelStatementAsync(
-            Arg.Is<string>(id => string.IsNullOrWhiteSpace(id)), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            Arg.Is<string>(id => string.IsNullOrWhiteSpace(id)), Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new ArgumentException("The statement id is blank."));
         statementManager.CancelStatementAsync(
-            "stmt-unknown", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+            "stmt-unknown", Arg.Any<ClaimsPrincipal>(), Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(false));
     }
 
@@ -361,7 +347,6 @@ public sealed class TrinoProtocolEndpointsTests
             "stmt-1",
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
 
@@ -380,7 +365,6 @@ public sealed class TrinoProtocolEndpointsTests
             "stmt-foreign",
             Arg.Any<ClaimsPrincipal>(),
             Arg.Any<Sid>(),
-            Arg.Any<TenantId>(),
             Arg.Any<CancellationToken>())
             .ThrowsAsync(new SecurityException("Cross-tenant access forbidden."));
 
@@ -405,7 +389,7 @@ public sealed class TrinoProtocolEndpointsTests
 
         // Nothing must be executed
         await statementManager.DidNotReceiveWithAnyArgs().SubmitOrWaitAsync(
-            default!, default!, default!, default!, default, default, default);
+            default!, default!, default!, default, default, default);
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         context.Response.Body.Seek(0, SeekOrigin.Begin);
@@ -434,6 +418,6 @@ public sealed class TrinoProtocolEndpointsTests
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
         await statementManager.DidNotReceiveWithAnyArgs().SubmitOrWaitAsync(
-            default!, default!, default!, default!, default, default, default);
+            default!, default!, default!, default, default, default);
     }
 }

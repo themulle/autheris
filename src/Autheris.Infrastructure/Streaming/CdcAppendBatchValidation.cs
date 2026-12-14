@@ -52,11 +52,6 @@ internal static class CdcAppendBatchValidation
                 throw new ArgumentException("Only stored event kinds can be appended (Gap is synthesised, never stored).", nameof(batch));
             }
 
-            if (!Enum.IsDefined(e.TenantScope))
-            {
-                throw new ArgumentException("An event has an invalid tenant scope.", nameof(batch));
-            }
-
             ValidateBlob(e.Payload);
         }
 
@@ -65,11 +60,6 @@ internal static class CdcAppendBatchValidation
             if (image.KeyFingerprint is not { Length: FingerprintLength })
             {
                 throw new ArgumentException("A row image fingerprint must be exactly 32 bytes.", nameof(batch));
-            }
-
-            if (!Enum.IsDefined(image.TenantScope))
-            {
-                throw new ArgumentException("A row image has an invalid tenant scope.", nameof(batch));
             }
 
             if (image.Offset <= batch.ExpectedHeadOffset || image.Offset > newHead)

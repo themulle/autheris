@@ -26,8 +26,6 @@ public static class GovernanceDomainEndpoints
     public const string DomainTablesRoute = "/api/v1/governance/domains/{id:guid}/tables";
     public const string ImportSamplesRoute = "/api/v1/governance/objects/{datasetId}/import-samples";
 
-    private const string DecidedInService = "The service decides the governance authority; the domain and its tables belong to the request tenant.";
-
     public static IEndpointRouteBuilder MapGovernanceDomainEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(DomainsRoute, ListDomainsAsync)
@@ -38,7 +36,6 @@ public static class GovernanceDomainEndpoints
 
         app.MapPost(DomainsRoute, CreateDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(DecidedInService)
             .WithIdempotencyKey()
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -52,21 +49,18 @@ public static class GovernanceDomainEndpoints
 
         app.MapPut(DomainByIdRoute, UpdateDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
         app.MapDelete(DomainByIdRoute, DeleteDomainAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
         app.MapPut(DomainOwnerGroupRoute, AssignOwnerGroupAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(DecidedInService)
             .WithIfMatch()
             .WithAudit(AuditLevel.Full, AuditEventTypes.OwnerGroupAssigned)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
@@ -74,14 +68,12 @@ public static class GovernanceDomainEndpoints
 
         app.MapPut(DomainTablesRoute, AssignTablesAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.GovernanceDomainChanged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
 
         app.MapDelete(ImportSamplesRoute, PurgeImportSamplesAsync)
             .RequireAuthorization(GatewayPolicies.AuthenticatedCaller)
-            .WithSingleTenantScope(DecidedInService)
             .WithAudit(AuditLevel.Full, AuditEventTypes.ImportSamplesPurged)
             .WithIngressTransport(DataSourceTransportFlags.Rest)
             .WithTags("Governance");
@@ -100,7 +92,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -133,7 +125,7 @@ public static class GovernanceDomainEndpoints
         var rows = new List<GovernanceDomain>(wanted);
         while (rows.Count < wanted)
         {
-            var result = await service.ListDomainsAsync(sec, sec.TenantId, wanted - rows.Count, offset + rows.Count, ct).ConfigureAwait(false);
+            var result = await service.ListDomainsAsync(sec, wanted - rows.Count, offset + rows.Count, ct).ConfigureAwait(false);
             if (result.Status != DomainServiceStatus.Ok || result.Value is null)
             {
                 return ToResult(result, http, _ => Results.Ok());
@@ -171,18 +163,18 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
 
-        var result = await service.GetDomainAsync(sec, sec.TenantId, id, ct).ConfigureAwait(false);
+        var result = await service.GetDomainAsync(sec, id, ct).ConfigureAwait(false);
         if (result.Status is not (DomainServiceStatus.Ok or DomainServiceStatus.Created or DomainServiceStatus.Deleted) || result.Value is null)
         {
             return ToResult(result, http, _ => Results.Ok());
         }
 
-        var tablesResult = await service.ListDomainTablesAsync(sec, sec.TenantId, id, ct: ct).ConfigureAwait(false);
+        var tablesResult = await service.ListDomainTablesAsync(sec, id, ct: ct).ConfigureAwait(false);
         var (tables, truncated) = tablesResult.Status == DomainServiceStatus.Ok
             ? tablesResult.Value
             : ((IReadOnlyList<string>)Array.Empty<string>(), false);
@@ -199,7 +191,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -217,7 +209,6 @@ public static class GovernanceDomainEndpoints
 
         var result = await service.CreateDomainAsync(
             sec,
-            sec.TenantId,
             new CreateGovernanceDomainInput(request.Name, request.Description, request.Contact, request.OwnerGroupSid, defaultClass, visibility),
             ct).ConfigureAwait(false);
 
@@ -236,7 +227,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -266,7 +257,6 @@ public static class GovernanceDomainEndpoints
 
         var result = await service.UpdateDomainAsync(
             sec,
-            sec.TenantId,
             id,
             expectedVersion,
             new UpdateGovernanceDomainInput(request.Name, request.Description, request.Contact, defaultClass, visibility),
@@ -287,7 +277,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -297,7 +287,7 @@ public static class GovernanceDomainEndpoints
             return ifMatchErr!;
         }
 
-        var result = await service.DeleteDomainAsync(sec, sec.TenantId, id, expectedVersion, ct).ConfigureAwait(false);
+        var result = await service.DeleteDomainAsync(sec, id, expectedVersion, ct).ConfigureAwait(false);
         return ToResult(result, http, _ => Results.NoContent());
     }
 
@@ -309,7 +299,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -334,7 +324,7 @@ public static class GovernanceDomainEndpoints
             expectedVersion = parsedVersion;
         }
 
-        var result = await service.AssignOwnerGroupAsync(sec, sec.TenantId, id, request?.OwnerGroupSid, expectedVersion, dryRun, ct).ConfigureAwait(false);
+        var result = await service.AssignOwnerGroupAsync(sec, id, request?.OwnerGroupSid, expectedVersion, dryRun, ct).ConfigureAwait(false);
         if (result.Status == DomainServiceStatus.VersionMismatch && !IfMatchPrecondition.HasPrecondition(http))
         {
             return IfMatchPrecondition.Required(http);
@@ -355,7 +345,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -373,7 +363,7 @@ public static class GovernanceDomainEndpoints
         }
 
         // The service applies the per-request cap, the governance authorization and then the strict parse of every entry.
-        var result = await service.AssignTablesAsync(sec, sec.TenantId, id, tableIds: null, datasetIds, dryRun, ct).ConfigureAwait(false);
+        var result = await service.AssignTablesAsync(sec, id, tableIds: null, datasetIds, dryRun, ct).ConfigureAwait(false);
         if (result is { Status: DomainServiceStatus.Invalid, ErrorCode: ApiErrorCodes.InvalidTable })
         {
             return ApiProblems.BadRequest(ApiErrorCodes.InvalidTable, result.ErrorMessage ?? "Dataset identifiers must use 'domain.schema.table' format.", http);
@@ -390,7 +380,7 @@ public static class GovernanceDomainEndpoints
         CancellationToken ct)
     {
         var sec = http.GetSecurityContext();
-        if (!sec.IsAuthenticated || sec.TenantClaimInvalid)
+        if (!sec.IsAuthenticated)
         {
             return ApiProblems.Unauthorized(httpContext: http);
         }
@@ -401,7 +391,7 @@ public static class GovernanceDomainEndpoints
         }
 
         var canonicalDataset = DatasetId.Format(parsedDataset);
-        var result = await service.PurgeImportSamplesAsync(sec, sec.TenantId, canonicalDataset, artifactStore, ct).ConfigureAwait(false);
+        var result = await service.PurgeImportSamplesAsync(sec, canonicalDataset, artifactStore, ct).ConfigureAwait(false);
         return ToResult(result, http, _ => Results.NoContent());
     }
 
@@ -472,7 +462,6 @@ public static class GovernanceDomainEndpoints
     private static object ToDomainDto(GovernanceDomain d) => new
     {
         id = d.Id,
-        tenantId = d.Tenant.Value,
         name = d.Name,
         description = d.Description,
         contact = d.Contact,
@@ -488,7 +477,6 @@ public static class GovernanceDomainEndpoints
     private static object ToDomainDetailDto(GovernanceDomain d, IReadOnlyList<string> tables, bool tablesTruncated) => new
     {
         id = d.Id,
-        tenantId = d.Tenant.Value,
         name = d.Name,
         description = d.Description,
         contact = d.Contact,

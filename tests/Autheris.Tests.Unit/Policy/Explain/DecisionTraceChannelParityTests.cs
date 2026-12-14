@@ -43,7 +43,6 @@ public sealed class DecisionTraceChannelParityTests
         rest.Select(e => e.Mechanism).ShouldBeSubsetOf(Enum.GetValues<DecisionTraceMechanism>());
         rest.Select(e => e.Mechanism).ShouldContain(DecisionTraceMechanism.RowFilter);
         rest.Select(e => e.Mechanism).ShouldContain(DecisionTraceMechanism.ColumnMasking);
-        rest.Select(e => e.Mechanism).ShouldContain(DecisionTraceMechanism.TenantColumn);
         rest.Select(e => e.Mechanism).ShouldContain(DecisionTraceMechanism.RequiredFilterColumns);
         rest.Count.ShouldBeGreaterThanOrEqualTo(3);
         Json(graphQl).ShouldBe(Json(rest));

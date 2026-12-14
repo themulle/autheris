@@ -7,20 +7,17 @@ using Autheris.Application.Docs.Interfaces;
 /// Execution context of a caller invoking document deposit or query operations.
 /// </summary>
 public sealed record DocCaller(
-    bool IsCanonicalClusterAdmin,
+    bool IsGatewayAdmin,
     bool IsGovernanceAdmin,
-    string? TenantId,
     string? AuthorSid,
     bool HasSession,
     bool IsReadOnlySession);
 
 /// <summary>
-/// Resolved target writer context for a documentation deposit.
+/// Resolved target writer context for a documentation deposit: an official-documentation writer (GatewayAdmin) or a writer of
+/// user-authored documents (GovernanceAdmin), which are quota-accounted and never trusted as instructions.
 /// </summary>
-public sealed record DocWriter(string? TenantId, string? AuthorSid)
-{
-    public bool IsOfficial => TenantId is null;
-}
+public sealed record DocWriter(bool IsOfficial, string? AuthorSid);
 
 /// <summary>
 /// Denial reason and machine code when deposit authorization fails.
@@ -46,46 +43,39 @@ public static class DocAccessPolicy
             return null;
         }
 
-        if (caller.IsCanonicalClusterAdmin)
+        if (caller.IsGatewayAdmin)
         {
             denial = null!;
-            return new DocWriter(TenantId: null, AuthorSid: caller.AuthorSid);
+            return new DocWriter(IsOfficial: true, AuthorSid: caller.AuthorSid);
         }
 
         if (DocumentRules.IsReservedAppId(appId))
         {
-            denial = new DocDenial("Forbidden: Depositing documentation for global application requires ClusterAdmin role.", "FORBIDDEN");
+            denial = new DocDenial("Forbidden: Depositing documentation for global application requires the GatewayAdmin role.", "FORBIDDEN");
             return null;
         }
 
         if (caller.IsGovernanceAdmin)
         {
-            if (string.IsNullOrWhiteSpace(caller.TenantId))
-            {
-                denial = new DocDenial("Forbidden: Depositing documentation requires a tenant-bound session.", "FORBIDDEN");
-                return null;
-            }
-
             denial = null!;
-            return new DocWriter(TenantId: caller.TenantId.Trim(), AuthorSid: caller.AuthorSid);
+            return new DocWriter(IsOfficial: false, AuthorSid: caller.AuthorSid);
         }
 
-        denial = new DocDenial("Forbidden: Depositing documentation requires GovernanceAdmin or ClusterAdmin role.", "FORBIDDEN");
+        denial = new DocDenial("Forbidden: Depositing documentation requires the GovernanceAdmin or GatewayAdmin role.", "FORBIDDEN");
         return null;
     }
 
     /// <summary>
-    /// Official documents and the caller tenant's documents; a document that is hidden from discovery stays visible
-    /// only to its writer (canonical ClusterAdmin for official documents, GovernanceAdmin for the tenant's own).
+    /// Official documents, plus the user-authored documents for a caller with a session; a document that is hidden from discovery stays visible
+    /// only to its writer (GatewayAdmin for official documents, GovernanceAdmin for user-authored ones).
     /// </summary>
     public static DocAccessScope ResolveReader(DocCaller caller) =>
-        caller is null
+        caller is null || !caller.HasSession
             ? DocAccessScope.OfficialOnly
-            : DocAccessScope.ForTenant(
-                caller.TenantId,
-                hiddenOfficialVisible: caller.HasSession && !caller.IsReadOnlySession && caller.IsCanonicalClusterAdmin,
-                hiddenTenantVisible: caller.HasSession && !caller.IsReadOnlySession && caller.IsGovernanceAdmin);
+            : DocAccessScope.ForUser(
+                hiddenOfficialVisible: !caller.IsReadOnlySession && caller.IsGatewayAdmin,
+                hiddenTenantVisible: !caller.IsReadOnlySession && caller.IsGovernanceAdmin);
 
     /// <summary>The scope of a caller that must never see documents hidden from discovery (discovery output, linked documents).</summary>
-    public static DocAccessScope ResolveDiscoveryReader(string? tenantId) => DocAccessScope.ForTenant(tenantId);
+    public static DocAccessScope ResolveDiscoveryReader() => DocAccessScope.ForUser();
 }

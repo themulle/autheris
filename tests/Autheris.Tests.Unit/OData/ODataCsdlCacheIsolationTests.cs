@@ -60,12 +60,10 @@ public class ODataCsdlCacheIsolationTests
         return (handler, cache);
     }
 
-    private static ClaimsPrincipal CreateUser(string name, string tenant = "corp") =>
+    private static ClaimsPrincipal CreateUser(string name) =>
         new(new ClaimsIdentity([
             new Claim(ClaimTypes.Name, name),
-            new Claim(ClaimTypes.NameIdentifier, name),
-            new Claim("tenant_id", tenant)
-        ], "TestAuth"));
+            new Claim(ClaimTypes.NameIdentifier, name)        ], "TestAuth"));
 
     [Fact]
     public async Task Csdl_UserWithDeniedColumn_DoesNotReceiveCachedFullSchema()

@@ -33,6 +33,7 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
     private int _state;
     private int _lastRunFailed;
     private long _lastCheckedUtcTicks;
+    private long _legacyVerifiedThroughSeq;
 
     public AuditChainIntegrityMonitor(
         IAuditLogRepository auditRepository,
@@ -47,6 +48,12 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
     }
+
+    /// <summary>
+    /// The last sequence of the legacy entries written before the audit chain rebase of the single-domain conversion, as reported by the last
+    /// intact run. They were verified by the conversion and are not reverified (no failure); 0 when there are none.
+    /// </summary>
+    public long LegacyVerifiedThroughSequence => Interlocked.Read(ref _legacyVerifiedThroughSeq);
 
     /// <summary>True once a verification found the chain broken. Stays true until a later run finds it intact.</summary>
     public bool IsViolated => Volatile.Read(ref _state) == 2;
@@ -78,7 +85,17 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
 
             if (intact)
             {
-                _logger.LogInformation("Audit hash chain verification succeeded.");
+                var legacyThroughSeq = _auditRepository.LegacyVerifiedThroughSequence;
+                Interlocked.Exchange(ref _legacyVerifiedThroughSeq, legacyThroughSeq);
+                if (legacyThroughSeq > 0)
+                {
+                    _logger.LogInformation(
+                        "Audit hash chain verification succeeded; entries up to sequence {Sequence} are legacy, verified at migration.", legacyThroughSeq);
+                }
+                else
+                {
+                    _logger.LogInformation("Audit hash chain verification succeeded.");
+                }
             }
             else
             {
@@ -125,7 +142,6 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
             await _notifications.DispatchAsync(
                 new GovernanceNotificationMessage(
                     eventType,
-                    TenantId.Platform.Value,
                     RealmId: string.Empty,
                     SubjectOrGroupId: "audit-log",
                     summary,

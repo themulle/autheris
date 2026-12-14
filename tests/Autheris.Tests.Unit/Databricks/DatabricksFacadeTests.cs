@@ -100,7 +100,7 @@ public sealed class DatabricksFacadeTests
         await using var command = connection.CreateCommand();
         var compiled = Compiled(
             "SELECT id, name FROM t WHERE a = :p1 AND b = :p2 AND c = :p3 AND d = :p4",
-            Bound(1, evil, SqlParameterType.String, ParameterOrigin.Tenant),
+            Bound(1, evil, SqlParameterType.String),
             Bound(2, 7, SqlParameterType.Int32),
             Bound(3, 9_000_000_000L, SqlParameterType.Int64),
             Bound(4, null, SqlParameterType.Null));

@@ -13,7 +13,6 @@ public interface ILineageImpactAnalyzerService
     /// Masks ownerEmail on insufficient permissions. SLA: 10,000 nodes at p99 <= 15 ms.
     /// </summary>
     Task<ConsentRevocationImpactReport> CalculateConsentRevocationImpactAsync(
-        TenantId tenant,
         Guid consentId,
         CallerSecurityContext callerContext,
         CancellationToken ct = default);

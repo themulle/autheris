@@ -19,7 +19,7 @@ public sealed partial class ParityProductHostFixture
     private static readonly Sid SyncIdentity = new("S-1-5-21-9002");
     private static readonly LoadSettings ScheduleHourly = new(LoadMode.Schedule, Interval: TimeSpan.FromHours(1));
 
-    private ProductCaller AdminCaller => new(Admin, Tenant, IsDataProductAdmin: true);
+    private ProductCaller AdminCaller => new(Admin, IsDataProductAdmin: true);
 
     private DataProductService ProductService => Services.GetRequiredService<DataProductService>();
 
@@ -215,7 +215,7 @@ public sealed partial class ParityProductHostFixture
         const string writeName = "p11_touch_sale";
         var readFile = new ProductSyncFile($"{ProductSchema}/{readName}.proc.yaml", ReadProcedureYaml(readName));
         var writeFile = new ProductSyncFile($"{ProductSchema}/{writeName}.proc.yaml", WriteProcedureYaml(writeName));
-        var caller = new ProductCaller(SyncIdentity, Tenant, IsDataProductAdmin: false, ViaSyncPath: true);
+        var caller = new ProductCaller(SyncIdentity, IsDataProductAdmin: false, ViaSyncPath: true);
         var sync = Services.GetRequiredService<ProductSyncService>();
         _products["p10"] = Describe(readName);
         _products["p11"] = Describe(writeName);
@@ -334,7 +334,6 @@ public sealed partial class ParityProductHostFixture
             Id = consentId,
             TableId = meta.Table.Id,
             TableIdentifier = target,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(ReaderSid),
@@ -370,7 +369,6 @@ public sealed partial class ParityProductHostFixture
                 Id = Guid.NewGuid(),
                 TableId = meta.Table.Id,
                 TableIdentifier = target,
-                TenantId = Tenant,
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(ReaderSid),
@@ -393,7 +391,6 @@ public sealed partial class ParityProductHostFixture
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = table,
-            TenantId = Tenant,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(ReaderSid),

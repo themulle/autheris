@@ -40,8 +40,6 @@ public static class StreamingCdcEndpoints
             ILoggerFactory loggerFactory) =>
         {
             var user = request.HttpContext.User;
-
-            var isClusterAdmin = IsCdcClusterAdmin(user);
             if (!IsAuthorizedCdcIngestion(user))
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -63,31 +61,9 @@ public static class StreamingCdcEndpoints
                 return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "Empty CDC payload.", request.HttpContext);
             }
 
-            // A-1: caller tenant comes from the resolved request context (same source as the rest of the pipeline).
-            var callerTenant = requestContext.GetRequestTenant(request.HttpContext).Value;
-
             try
             {
-                // SR-L-20: the row tenant is read from the registered tenant column of the target table.
                 var cdcEvent = DebeziumCdcParser.Parse(body);
-                var services = request.HttpContext.RequestServices;
-                var metadataRepository = services.GetService<ITableMetadataRepository>();
-                var metadata = metadataRepository == null
-                    ? null
-                    : await metadataRepository.GetTableMetadataAsync(cdcEvent.Table, request.HttpContext.RequestAborted);
-                var tenantColumn = metadata?.TenantColumnName;
-                if (tenantColumn != null)
-                {
-                    cdcEvent = DebeziumCdcParser.Parse(body, null, tenantColumn);
-                }
-
-                var requireTenantColumn = services.GetService<IOptions<GatewayOptions>>()?.Value.DataSources.RequireTenantColumn == true;
-                var rejection = ApplyIngestTenantPolicy(requestContext, request.HttpContext, cdcEvent, isClusterAdmin, callerTenant, tenantColumn != null, requireTenantColumn, out cdcEvent);
-                if (rejection != null)
-                {
-                    return rejection;
-                }
-
                 await ingestionService.PublishEventAsync(cdcEvent, request.HttpContext.RequestAborted);
                 return Results.Accepted(value: new { status = "Ingested", eventId = cdcEvent.EventId });
             }
@@ -102,7 +78,6 @@ public static class StreamingCdcEndpoints
                 return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "Invalid CDC event format.", request.HttpContext);
             }
         }).RequireAuthorization()
-          .WithModuleClusterWideScope("A canonical ClusterAdmin names the tenant in every event; other callers are confined to their tenant by the handler.")
           .WithModuleRequestBodyLimit(10 * 1024 * 1024) // SEC M-01: explicit large-body exception to the global Kestrel limit
           .WithModuleAudit(AuditLevel.Full, AuditEventTypes.StreamSubscribe);
 
@@ -116,61 +91,6 @@ public static class StreamingCdcEndpoints
 
         app.MapDelete("/subscriptions/{id}", DeleteSubscriptionAsync)
             .RequireAuthorization().WithModuleAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-    }
-
-    /// <summary>
-    /// A-1 / SR-L-20: fail-closed tenant policy for ingested CDC events. Returns a rejection result or<c>null</c>;
-    /// <paramref name="resolved"/> is the (possibly tenant-stamped) event.
-    /// </summary>
-    internal static IResult? ApplyIngestTenantPolicy(
-        IModuleRequestContext requestContext,
-        HttpContext context,
-        CdcEvent cdcEvent,
-        bool isClusterAdmin,
-        string? callerTenant,
-        bool tableHasTenantColumn,
-        bool requireTenantColumn,
-        out CdcEvent resolved)
-    {
-        resolved = cdcEvent;
-
-        // A-1: even canonical cluster admins must name the target tenant explicitly (no implicit/null tenant).
-        if (isClusterAdmin && string.IsNullOrWhiteSpace(cdcEvent.TenantId))
-        {
-            return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC event must carry an explicit tenant.", context);
-        }
-
-        if (isClusterAdmin)
-        {
-            return null;
-        }
-
-        // Enforce strict fail-closed tenant isolation on ingested CDC events
-        if (string.IsNullOrWhiteSpace(callerTenant))
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        if (!string.IsNullOrWhiteSpace(cdcEvent.TenantId))
-        {
-            return string.Equals(cdcEvent.TenantId, callerTenant, StringComparison.Ordinal)
-                ? null
-                : Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        // No tenant value on the row: never stamp the caller tenant onto a tenant-scoped table.
-        if (tableHasTenantColumn)
-        {
-            return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC row must carry a tenant value.", context);
-        }
-
-        if (requireTenantColumn)
-        {
-            return requestContext.BadRequest(ModuleErrorCodes.BadRequest, "CDC target table has no tenant column.", context);
-        }
-
-        resolved = cdcEvent with { TenantId = callerTenant };
-        return null;
     }
 
     /// <summary>Returns a 501 problem result while the CDC webhook feature flag is off; otherwise <c>null</c>.</summary>
@@ -193,9 +113,6 @@ public static class StreamingCdcEndpoints
             statusCode: StatusCodes.Status501NotImplemented);
     }
 
-    // DT-A-9: the request tenant is the resolved tenant; an unresolved request has none (GetRequestTenant throws) and is never mapped to a literal.
-    private static string ResolveTenant(HttpContext context) => EventsProblems.RequestContext(context).GetRequestTenant(context).Value;
-
     internal static async Task<IResult> ListSubscriptionsAsync(HttpContext context)
     {
         var guard = GuardCdcWebhooksDisabled(context);
@@ -210,7 +127,7 @@ public static class StreamingCdcEndpoints
         }
 
         var store = context.RequestServices.GetRequiredService<ICloudEventSubscriptionStore>();
-        var subs = await store.ListSubscriptionsAsync(ResolveTenant(context), context.RequestAborted);
+        var subs = await store.ListSubscriptionsAsync(context.RequestAborted);
         // SEC M-5: never return HMAC secrets or the creator's group list in GET responses.
         return Results.Ok(subs.Select(CdcSubscriptionView.From));
     }
@@ -234,7 +151,6 @@ public static class StreamingCdcEndpoints
         var services = context.RequestServices;
         var store = services.GetRequiredService<ICloudEventSubscriptionStore>();
         var options = services.GetRequiredService<IOptions<CdcWebhooksOptions>>().Value;
-        var tenantId = ResolveTenant(context);
         // Fail closed: without a host environment the deployment is treated as production.
         var isDev = services.GetService<IHostEnvironment>()?.IsDevelopment() == true;
 
@@ -272,7 +188,7 @@ public static class StreamingCdcEndpoints
             return EventsProblems.BadRequest("CDC_CUSTOM_HEADER_NOT_ALLOWED", "A custom header is not allowed.", context);
         }
 
-        if (await BindsSingleStepUpTableAsync(services, subscription.FilterTable, tenantId, context.RequestAborted))
+        if (await BindsSingleStepUpTableAsync(services, subscription.FilterTable, context.RequestAborted))
         {
             return EventsProblems.Problem(
                 StatusCodes.Status403Forbidden, Autheris.Domain.Exceptions.HitLStepUpRequiredException.Code,
@@ -311,14 +227,14 @@ public static class StreamingCdcEndpoints
             {
                 if (secret.Length > 0)
                 {
-                    protectedSecret = protector.Protect(tenantId, serverId, secret);
+                    protectedSecret = protector.Protect(serverId, secret);
                 }
 
                 if (hasHeaders)
                 {
                     protectedHeaders = new Dictionary<string, string>
                     {
-                        [CdcCustomHeaders.ProtectedKey] = protector.Protect(tenantId, serverId, System.Text.Json.JsonSerializer.Serialize(subscription.CustomHeaders))
+                        [CdcCustomHeaders.ProtectedKey] = protector.Protect(serverId, System.Text.Json.JsonSerializer.Serialize(subscription.CustomHeaders))
                     };
                 }
             }
@@ -361,7 +277,6 @@ public static class StreamingCdcEndpoints
         var securedSub = subscription with
         {
             Id = serverId,
-            TenantId = tenantId,
             IsEnabled = true,
             HmacSecret = protectedSecret,
             CustomHeaders = protectedHeaders,
@@ -373,7 +288,7 @@ public static class StreamingCdcEndpoints
         };
         try
         {
-            await store.RegisterSubscriptionAsync(securedSub, options.MaxSubscriptionsPerTenant, context.RequestAborted);
+            await store.RegisterSubscriptionAsync(securedSub, options.MaxSubscriptions, context.RequestAborted);
         }
         catch (CloudEventSubscriptionStoreBusyException ex)
         {
@@ -395,7 +310,7 @@ public static class StreamingCdcEndpoints
     /// step-up tables per event. Without a registered enforcer the check is skipped (delivery fails closed); a failing
     /// classification refuses (fail closed).
     /// </summary>
-    private static async Task<bool> BindsSingleStepUpTableAsync(IServiceProvider services, string filterTable, string tenantId, System.Threading.CancellationToken ct)
+    private static async Task<bool> BindsSingleStepUpTableAsync(IServiceProvider services, string filterTable, System.Threading.CancellationToken ct)
     {
         if (!HitLStepUpStreamFilter.IsEnabled(services.GetService<IOptions<GatewayOptions>>()?.Value)
             || !TableIdentifier.TryParse(filterTable, out var table)
@@ -405,7 +320,7 @@ public static class StreamingCdcEndpoints
         }
 
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Autheris.Modules.Events");
-        return await HitLStepUpStreamFilter.IsBlockedAsync(enforcer, table, tenantId, logger, ct);
+        return await HitLStepUpStreamFilter.IsBlockedAsync(enforcer, table, logger, ct);
     }
 
     internal static async Task<IResult> DeleteSubscriptionAsync(string id, HttpContext context)
@@ -423,32 +338,27 @@ public static class StreamingCdcEndpoints
 
         var store = context.RequestServices.GetRequiredService<ICloudEventSubscriptionStore>();
         // A whitespace-only id names no subscription: it answers like an unknown one instead of reaching the store's guard.
-        var removed = !string.IsNullOrWhiteSpace(id) && await store.RemoveSubscriptionAsync(ResolveTenant(context), id, context.RequestAborted);
+        var removed = !string.IsNullOrWhiteSpace(id) && await store.RemoveSubscriptionAsync(id, context.RequestAborted);
         return removed ? Results.NoContent() : Results.NotFound();
     }
 
     private static readonly IGatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
     private static bool IsAuthorizedSubscriptionAdmin(ClaimsPrincipal user)
-        => RoleEvaluator.HasAnyRole(user, [GatewayRole.GovernanceAdmin, GatewayRole.TenantAdmin]);
+        => RoleEvaluator.HasAnyRole(user, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin]);
 
     /// <summary>
-    /// SEC H-04: Cross-tenant CDC ingestion is decided by roles only. The former substring check ("ADMIN" in SID or
-    /// user name) promoted accounts such as "CORP\badminton" to cluster admin and has been removed.
+    /// SEC H-04: CDC ingestion is decided by roles only. The former substring check ("ADMIN" in SID or user name) promoted
+    /// accounts such as "CORP\badminton" to an administrator and has been removed.
     /// </summary>
-    internal static bool IsCdcClusterAdmin(ClaimsPrincipal user)
-        => ClusterAdminPolicy.IsCanonicalClusterAdmin(user);
-
-    // A-1: PlatformAdmin is a tenant-scoped administrator: authorized to ingest, but only into its own tenant.
     internal static bool IsAuthorizedCdcIngestion(ClaimsPrincipal user)
-        => IsCdcClusterAdmin(user) ||
-           RoleEvaluator.HasAnyRole(user, [GatewayRole.CdcIngestionService, GatewayRole.TenantAdmin, GatewayRole.GovernanceAdmin]);
+        => GatewayAdminPolicy.IsGatewayAdmin(user) ||
+           RoleEvaluator.HasAnyRole(user, [GatewayRole.CdcIngestionService, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]);
 }
 
 /// <summary>Redacted subscription representation: no secret (not even the ciphertext) and no creator group list.</summary>
 internal sealed record CdcSubscriptionView(
     string Id,
-    string TenantId,
     string TargetUrl,
     string FilterTable,
     IReadOnlyList<CdcOperation> FilterOperations,
@@ -460,7 +370,7 @@ internal sealed record CdcSubscriptionView(
     DateTimeOffset? CreatedAt)
 {
     public static CdcSubscriptionView From(CloudEventWebhookSubscription s) => new(
-        s.Id, s.TenantId, s.TargetUrl, s.FilterTable, s.FilterOperations,
+        s.Id, s.TargetUrl, s.FilterTable, s.FilterOperations,
         string.IsNullOrEmpty(s.HmacSecret) ? string.Empty : "[REDACTED]",
         s.IsEnabled, s.CustomHeaders is { Count: > 0 }, s.CreatedBySid, s.CreatedByRoles?.Count ?? 0, s.CreatedAt);
 }

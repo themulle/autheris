@@ -103,7 +103,7 @@ public sealed class CallerLabelProvenanceTests
             Request("22222222-2222-2222-2222-222222222222", "azp", (SecurityContextFactory.CallerAppHeaderName, "spoofed-excel"))).Caller!;
 
         var aggregator = new UsageAggregator();
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-1-2-3-1001"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-1-2-3-1001"), new HashSet<Sid>());
 
         aggregator.Record(identity, DataSourceTransportFlags.Rest, callerA, durationMs: 10, bytes: 100, statusCode: 200, facts: []);
         aggregator.Record(identity, DataSourceTransportFlags.Rest, callerB, durationMs: 15, bytes: 200, statusCode: 200, facts: []);

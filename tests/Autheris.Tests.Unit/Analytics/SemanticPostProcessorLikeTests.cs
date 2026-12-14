@@ -22,7 +22,6 @@ using Xunit;
 
 public sealed class SemanticPostProcessorLikeTests
 {
-    private static readonly TenantId DefaultTenant = new("default");
 
     [Theory]
     [InlineData("", "", true)]
@@ -140,7 +139,7 @@ public sealed class SemanticPostProcessorLikeTests
             ],
             Version: "1.12");
 
-        await catalog.RegisterManifestAsync(manifest, DefaultTenant);
+        await catalog.RegisterManifestAsync(manifest);
 
         var longText = new string('a', 10_000);
         var metricService = new StubMetricQueryService(
@@ -170,8 +169,7 @@ public sealed class SemanticPostProcessorLikeTests
         var notLikeResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(
                 "SELECT * FROM (SELECT region, total_revenue FROM semantic.metrics GROUP BY region) q WHERE region NOT LIKE 'EU' AND region LIKE 'EU%'"),
-            user,
-            DefaultTenant);
+            user);
         notLikeResult.RowCount.ShouldBe(2);
         notLikeResult.Rows.Select(r => r["region"]).ShouldBe(["EU\nNorth", "EU\n"]);
 
@@ -180,8 +178,7 @@ public sealed class SemanticPostProcessorLikeTests
         var pathologicalResult = await webSql.ExecuteQueryBufferedAsync(
             new GovernedSqlQueryRequest(
                 "SELECT region, total_revenue FROM semantic.metrics GROUP BY region HAVING region LIKE '%a%a%a%a%a%a%a%a%b'"),
-            user,
-            DefaultTenant);
+            user);
         sw.Stop();
 
         pathologicalResult.RowCount.ShouldBe(0);

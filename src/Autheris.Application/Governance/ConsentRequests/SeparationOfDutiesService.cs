@@ -36,12 +36,12 @@ public readonly record struct SodDecision(
 public interface ISeparationOfDutiesService
 {
     Task<SodDecision> CheckConsentApprovalAsync(
-        TenantId tenantId, ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
+        ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
         IReadOnlyCollection<string>? additionalActorIdentifiers = null, bool checkPriorApprovers = true,
         IReadOnlyCollection<string>? groupLookupKeys = null, CancellationToken ct = default);
 
     Task<SodDecision> CheckGroupMembershipAsync(
-        TenantId tenantId, ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
+        ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
         IReadOnlyCollection<string>? lookupKeys, string? targetGroupRef, CancellationToken ct = default);
 
     SodDecision CheckPermissionDecision(
@@ -51,7 +51,6 @@ public interface ISeparationOfDutiesService
         SodDecision.Deny(SodViolationKind.SelfApproval, "Separation-of-duties service must implement CheckPermissionDecision.");
 
     Task<SodDecision> CheckPermissionDecisionAsync(
-        TenantId tenantId,
         SecurityPrincipalContext? decider,
         ConsentRequest request,
         CancellationToken ct = default) =>
@@ -171,7 +170,6 @@ public sealed class SeparationOfDutiesService(
     }
 
     public async Task<SodDecision> CheckPermissionDecisionAsync(
-        TenantId tenantId,
         SecurityPrincipalContext? decider,
         ConsentRequest request,
         CancellationToken ct = default)
@@ -192,11 +190,6 @@ public sealed class SeparationOfDutiesService(
         var members = new HashSet<Sid>(decider.GroupSids);
         if (request.RequestedGranteeType == GranteeType.Group && _groupStore is not null)
         {
-            if (string.IsNullOrWhiteSpace(tenantId.Value))
-            {
-                return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: tenant context is required for group membership verification; denied fail-closed.");
-            }
-
             var realmId = ResolveRealmId(decider.Principal, decider.UserSid, decider, _realmRegistry);
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             AddLookupKey(keys, decider.UserSid.Value);
@@ -207,7 +200,7 @@ public sealed class SeparationOfDutiesService(
 
             foreach (var key in keys)
             {
-                var effective = await _groupStore.GetEffectiveGroupSidsForUserAsync(tenantId, realmId, key, ct: ct).ConfigureAwait(false);
+                var effective = await _groupStore.GetEffectiveGroupSidsForUserAsync(realmId, key, ct: ct).ConfigureAwait(false);
                 if (effective is null || effective.MaxDepthExceeded || effective.HasNonCanonicalSid)
                 {
                     return SodDecision.Deny(SodViolationKind.SelfApproval, "Effective group membership depth exceeded or non-canonical SID encountered; denied (fail closed).");
@@ -221,7 +214,7 @@ public sealed class SeparationOfDutiesService(
                     }
                 }
 
-                var directGroups = await _groupStore.GetGroupMembershipsForUserAsync(tenantId, realmId, key, ct).ConfigureAwait(false);
+                var directGroups = await _groupStore.GetGroupMembershipsForUserAsync(realmId, key, ct).ConfigureAwait(false);
                 if (directGroups is not null)
                 {
                     foreach (var g in directGroups)
@@ -245,7 +238,7 @@ public sealed class SeparationOfDutiesService(
     }
 
     public async Task<SodDecision> CheckConsentApprovalAsync(
-        TenantId tenantId, ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
+        ConsentRequest request, ClaimsPrincipal? principal, Sid approverSid,
         IReadOnlyCollection<string>? additionalActorIdentifiers = null, bool checkPriorApprovers = true,
         IReadOnlyCollection<string>? groupLookupKeys = null, CancellationToken ct = default)
     {
@@ -266,7 +259,7 @@ public sealed class SeparationOfDutiesService(
         if (request.RequestedGranteeType == GranteeType.Group)
         {
             var groupCheck = await CheckGroupMembershipAsync(
-                tenantId, principal, approverSid, null, groupLookupKeys, request.RequestedGranteeRef, ct).ConfigureAwait(false);
+                principal, approverSid, null, groupLookupKeys, request.RequestedGranteeRef, ct).ConfigureAwait(false);
             if (!groupCheck.Allowed) return groupCheck;
         }
 
@@ -277,7 +270,7 @@ public sealed class SeparationOfDutiesService(
     }
 
     public async Task<SodDecision> CheckGroupMembershipAsync(
-        TenantId tenantId, ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
+        ClaimsPrincipal? principal, Sid actorSid, SecurityPrincipalContext? callerContext,
         IReadOnlyCollection<string>? lookupKeys, string? targetGroupRef, CancellationToken ct = default)
     {
         var targetForms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -299,8 +292,6 @@ public sealed class SeparationOfDutiesService(
             return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: a member of the requested target group cannot approve the request.");
 
         if (_groupStoreAccess is null) return SodDecision.Allow();
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-            return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: tenant context is required for group membership verification; denied fail-closed.");
 
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (lookupKeys is { Count: > 0 })
@@ -322,13 +313,13 @@ public sealed class SeparationOfDutiesService(
 
         foreach (var key in keys)
         {
-            var effective = await _groupStoreAccess.GetEffectiveGroupSidsForUserAsync(tenantId, realmId, key, ct: ct).ConfigureAwait(false);
+            var effective = await _groupStoreAccess.GetEffectiveGroupSidsForUserAsync(realmId, key, ct: ct).ConfigureAwait(false);
             if (effective is null || effective.MaxDepthExceeded || effective.HasNonCanonicalSid)
                 return SodDecision.Deny(SodViolationKind.SelfApproval, "Effective group membership depth exceeded or non-canonical SID encountered; denied (fail closed).");
             if (effective.GroupObjectSids.Any(g => AnyOverlap(targetForms, g)))
                 return SodDecision.Deny(SodViolationKind.SelfApproval, "Separation of duties violated: a member of the requested target group cannot approve the request.");
 
-            var directGroups = await _groupStoreAccess.GetGroupMembershipsForUserAsync(tenantId, realmId, key, ct).ConfigureAwait(false);
+            var directGroups = await _groupStoreAccess.GetGroupMembershipsForUserAsync(realmId, key, ct).ConfigureAwait(false);
             if (directGroups is not null && directGroups.Any(g =>
                     AnyOverlap(targetForms, g)
                     || (!SidFormat.IsGroupSid(g) && SidFormat.TryFormatRealmGroupKey(realmId, g, out var qualified) && AnyOverlap(targetForms, qualified))))
@@ -445,7 +436,7 @@ public sealed class SeparationOfDutiesService(
             }
 
             foreach (var g in callerContext.GroupSids) AddIdentifierForms(ids, g.Value, includeLocalAccountForms: true);
-            foreach (var r in callerContext.TenantRoles.Concat(callerContext.ClusterRoles)) AddIdentifierForms(ids, r, includeLocalAccountForms: true);
+            foreach (var r in callerContext.Roles) AddIdentifierForms(ids, r, includeLocalAccountForms: true);
         }
 
         return ids;

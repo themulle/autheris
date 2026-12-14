@@ -11,20 +11,18 @@ namespace Autheris.Tests.Common.Fakes;
 /// </summary>
 public sealed class InMemoryConsentCacheService : IConsentCacheService
 {
-    private readonly ConcurrentDictionary<(string Tenant, string User, TableIdentifier Table, string ContextHash), TableAccessDecision> _entries = new();
+    private readonly ConcurrentDictionary<(string User, TableIdentifier Table, string ContextHash), TableAccessDecision> _entries = new();
 
     public int Count => _entries.Count;
 
     public Task<TableAccessDecision?> GetCachedDecisionAsync(
-        TenantId tenant,
         Sid userSid,
         TableIdentifier table,
         string? contextHash = null,
         CancellationToken ct = default)
-        => Task.FromResult(_entries.TryGetValue(Key(tenant, userSid, table, contextHash), out var decision) ? decision : null);
+        => Task.FromResult(_entries.TryGetValue(Key(userSid, table, contextHash), out var decision) ? decision : null);
 
     public Task<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>> GetCachedDecisionsAsync(
-        TenantId tenant,
         Sid userSid,
         IReadOnlyList<TableIdentifier> tables,
         string? contextHash = null,
@@ -33,14 +31,13 @@ public sealed class InMemoryConsentCacheService : IConsentCacheService
         var result = new Dictionary<TableIdentifier, TableAccessDecision?>(tables.Count);
         foreach (var table in tables)
         {
-            result[table] = _entries.TryGetValue(Key(tenant, userSid, table, contextHash), out var decision) ? decision : null;
+            result[table] = _entries.TryGetValue(Key(userSid, table, contextHash), out var decision) ? decision : null;
         }
 
         return Task.FromResult<IReadOnlyDictionary<TableIdentifier, TableAccessDecision?>>(result);
     }
 
     public Task SetCachedDecisionAsync(
-        TenantId tenant,
         Sid userSid,
         TableIdentifier table,
         TableAccessDecision decision,
@@ -48,7 +45,7 @@ public sealed class InMemoryConsentCacheService : IConsentCacheService
         string? contextHash = null,
         CancellationToken ct = default)
     {
-        _entries[Key(tenant, userSid, table, contextHash)] = decision;
+        _entries[Key(userSid, table, contextHash)] = decision;
         return Task.CompletedTask;
     }
 
@@ -58,10 +55,9 @@ public sealed class InMemoryConsentCacheService : IConsentCacheService
         return Task.CompletedTask;
     }
 
-    private static (string Tenant, string User, TableIdentifier Table, string ContextHash) Key(
-        TenantId tenant,
+    private static (string User, TableIdentifier Table, string ContextHash) Key(
         Sid userSid,
         TableIdentifier table,
         string? contextHash)
-        => (tenant.Value, userSid.Value, table, contextHash ?? string.Empty);
+        => (userSid.Value, table, contextHash ?? string.Empty);
 }

@@ -129,19 +129,18 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
             _semanticWebSql?.Value is { } semantic)
         {
-            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await semantic.ValidateAsync(rawSql, user, ct).ConfigureAwait(false);
             return;
         }
 
         try
         {
-            await _rewriter.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await _rewriter.ValidateAsync(rawSql, user, ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)
         {
@@ -149,7 +148,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             await federatedService.ValidateAsync(
                 rawSql,
                 user,
-                tenantId,
                 dataSourceName: null,
                 parameters: null,
                 transport: SqlTransports.WebSql,
@@ -161,20 +159,19 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         CancellationToken ct = default)
     {
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
             _semanticWebSql?.Value is { } semantic)
         {
-            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await semantic.ValidateAsync(rawSql, user, ct).ConfigureAwait(false);
             return;
         }
 
         try
         {
-            await _rewriter.ValidateAsync(rawSql, user, tenantId, dataSourceName, SqlTransports.WebSql, ct).ConfigureAwait(false);
+            await _rewriter.ValidateAsync(rawSql, user, dataSourceName, SqlTransports.WebSql, ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)
         {
@@ -182,7 +179,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             await federatedService.ValidateAsync(
                 rawSql,
                 user,
-                tenantId,
                 dataSourceName,
                 parameters: null,
                 transport: SqlTransports.WebSql,
@@ -194,7 +190,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     public async Task ValidateAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         IReadOnlyDictionary<string, object?>? parameters,
         string? transport = SqlTransports.WebSql,
@@ -204,7 +199,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
             _semanticWebSql?.Value is { } semantic)
         {
-            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await semantic.ValidateAsync(rawSql, user, ct).ConfigureAwait(false);
             return;
         }
 
@@ -217,7 +212,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
 
         try
         {
-            await _executor.ValidateAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            await _executor.ValidateAsync(request, user, ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)
         {
@@ -225,7 +220,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             await federatedService.ValidateAsync(
                 rawSql,
                 user,
-                tenantId,
                 dataSourceName,
                 parameters,
                 transport,
@@ -237,7 +231,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     public async Task<IReadOnlyList<Autheris.Domain.Model.WebSqlIndexHint>> ValidateWithHintsAsync(
         string rawSql,
         ClaimsPrincipal user,
-        TenantId tenantId,
         string? dataSourceName,
         bool readOnlyRequired = false,
         CancellationToken ct = default)
@@ -245,7 +238,7 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(rawSql) &&
             _semanticWebSql?.Value is { } semantic)
         {
-            await semantic.ValidateAsync(rawSql, user, tenantId, ct).ConfigureAwait(false);
+            await semantic.ValidateAsync(rawSql, user, ct).ConfigureAwait(false);
             return Array.Empty<Autheris.Domain.Model.WebSqlIndexHint>();
         }
 
@@ -254,7 +247,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             return await _rewriter.ValidateWithHintsAsync(
                 rawSql,
                 user,
-                tenantId,
                 dataSourceName,
                 SqlTransports.WebSql,
                 readOnlyRequired,
@@ -266,7 +258,6 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
             await federatedService.ValidateAsync(
                 rawSql,
                 user,
-                tenantId,
                 dataSourceName,
                 parameters: null,
                 transport: SqlTransports.WebSql,
@@ -276,85 +267,81 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
         }
     }
 
-    internal Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
-        _rewriter.CompileAsync(rawSql, user, tenantId, ct);
+    internal Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
+        _rewriter.CompileAsync(rawSql, user, ct);
 
     public async Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
         if (IsShowFunctionsRequest(request))
         {
-            await StreamShowFunctionsAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+            await StreamShowFunctionsAsync(request, user, rowWriter, ct).ConfigureAwait(false);
             return;
         }
 
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(request.Sql) &&
             _semanticWebSql?.Value is { } semantic)
         {
-            await semantic.ExecuteGovernedQueryAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+            await semantic.ExecuteGovernedQueryAsync(request, user, rowWriter, ct).ConfigureAwait(false);
             return;
         }
 
         try
         {
-            await _executor.ExecuteGovernedQueryAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+            await _executor.ExecuteGovernedQueryAsync(request, user, rowWriter, ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)
         {
             var federatedService = ResolveFederatedService();
-            await federatedService.ExecuteGovernedQueryAsync(request, user, tenantId, rowWriter, ct).ConfigureAwait(false);
+            await federatedService.ExecuteGovernedQueryAsync(request, user, rowWriter, ct).ConfigureAwait(false);
         }
     }
 
     public Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default) =>
-        ExecuteGovernedQueryAsync(request, user, tenantId, (reader, _, token) => rowWriter(reader, token), ct);
+        ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
     public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         if (IsShowFunctionsRequest(request))
         {
-            return await ShowFunctionsBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            return await ShowFunctionsBufferedAsync(request, user, ct).ConfigureAwait(false);
         }
 
         if (Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.IsSemanticQuery(request.Sql) &&
             _semanticWebSql?.Value is { } semantic)
         {
-            return await semantic.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            return await semantic.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
         }
 
         try
         {
-            return await _executor.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            return await _executor.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
         }
         catch (CrossSourceRoutingException)
         {
             var federatedService = ResolveFederatedService();
-            return await federatedService.ExecuteQueryBufferedAsync(request, user, tenantId, ct).ConfigureAwait(false);
+            return await federatedService.ExecuteQueryBufferedAsync(request, user, ct).ConfigureAwait(false);
         }
     }
 
     public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
-        TenantId tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         return GovernedSqlExecutor.StreamRowsWithExecutorAsync(
-            (writer, token) => ExecuteGovernedQueryAsync(request, user, tenantId, writer, token),
+            (writer, token) => ExecuteGovernedQueryAsync(request, user, writer, token),
             ct);
     }
 
@@ -362,109 +349,13 @@ public sealed partial class GovernedSqlExecutionService : IGovernedSqlExecutionS
     // Backward-Compatible Static Helper Methods
     // -------------------------------------------------------------
 
-    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName) =>
-        IsDataSourceAllowedForTenant(webSqlOptions, tenantId, dataSourceName, logger: null);
-
-    internal static bool IsDataSourceAllowedForTenant(WebSqlOptions webSqlOptions, TenantId tenantId, string dataSourceName, ILogger? logger)
-    {
-        var tenantAllowlist = webSqlOptions.TenantDataSourceAllowlist;
-        if (tenantAllowlist == null || tenantAllowlist.Count == 0)
-        {
-            return true;
-        }
-
-        if (!Enum.IsDefined(webSqlOptions.TenantDataSourceAllowlistMode))
-        {
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantId.Value))
-        {
-            if (webSqlOptions.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
-            {
-                logger?.LogWarning(
-                    "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and the request tenant id is empty; allowing globally permitted data source {DataSource}.",
-                    tenantAllowlist.Count,
-                    dataSourceName);
-                return true;
-            }
-
-            return false;
-        }
-
-        bool matchedTenant = false;
-        bool hasWildcard = false;
-        List<string>? wildcardEntry = null;
-        foreach (var entry in tenantAllowlist)
-        {
-            if (string.Equals(entry.Key, "*", StringComparison.Ordinal))
-            {
-                hasWildcard = true;
-                wildcardEntry = entry.Value;
-                continue;
-            }
-
-            if (!string.Equals(entry.Key, tenantId.Value, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            matchedTenant = true;
-            if (!ContainsDataSourceName(entry.Value, dataSourceName))
-            {
-                return false;
-            }
-        }
-
-        if (matchedTenant)
-        {
-            return true;
-        }
-
-        if (hasWildcard)
-        {
-            return ContainsDataSourceName(wildcardEntry, dataSourceName);
-        }
-
-        if (webSqlOptions.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
-        {
-            logger?.LogWarning(
-                "WebSQL TenantDataSourceAllowlist is configured ({ConfiguredTenantCount} entries) with AllowGlobalForUnlisted, and tenant {TenantId} is unlisted; allowing globally permitted data source {DataSource}.",
-                tenantAllowlist.Count,
-                tenantId.Value,
-                dataSourceName);
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool ContainsDataSourceName(List<string>? candidates, string dataSourceName)
-    {
-        if (candidates == null)
-        {
-            return false;
-        }
-
-        foreach (var candidate in candidates)
-        {
-            if (string.Equals(candidate, dataSourceName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    internal static bool IsDataSourceQueryable(GatewayOptions options, TenantId tenantId, string dataSourceName)
+    internal static bool IsDataSourceQueryable(GatewayOptions options, string dataSourceName)
     {
         ArgumentNullException.ThrowIfNull(options);
         var webSqlOptions = options.WebSql;
         return webSqlOptions.Enabled &&
                !string.IsNullOrWhiteSpace(dataSourceName) &&
-               SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(options, dataSourceName, out var resolved) &&
-               IsDataSourceAllowedForTenant(webSqlOptions, tenantId, resolved);
+               SqlDataSourceResolver.TryResolveGloballyAllowedDataSource(options, dataSourceName, out _);
     }
 
     internal static bool TryMapProviderToDialect(string? provider, out DatabaseDialect dialect) =>

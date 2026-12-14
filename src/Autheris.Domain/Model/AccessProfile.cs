@@ -8,7 +8,6 @@ public sealed class AccessProfile
 {
     public required string ProfileId { get; init; }
     public required string Name { get; init; }
-    public required TenantId TenantId { get; init; }
     public MaskingPolicyMode MaskingMode { get; init; } = MaskingPolicyMode.Default;
     public List<string> TargetTables { get; init; } = []; // e.g. ["*.*"] or ["tem.gps_position", "md.*"]
     public IReadOnlyList<GrantRowScopeEntry> RowScope { get; init; } = [];

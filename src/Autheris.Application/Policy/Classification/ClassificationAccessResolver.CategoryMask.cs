@@ -21,8 +21,7 @@ public sealed partial class ClassificationAccessResolver
         string categoryCode,
         string columnName,
         string? dataType,
-        DatabaseDialect databaseDialect,
-        TenantId tenant)
+        DatabaseDialect databaseDialect)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         var dialect = PolicyParameterNamer.ToTargetDialect(databaseDialect);
@@ -38,7 +37,7 @@ public sealed partial class ClassificationAccessResolver
         }
 
         var resolution = _maskProvider.ResolveClassificationMask(
-            rule.MaskFunction, rule.ParamsJson, columnName, dataType, dialect, tenant, rule.KeyRef);
+            rule.MaskFunction, rule.ParamsJson, columnName, dataType, dialect, rule.KeyRef);
         return resolution.IsDenied ? null : resolution.Spec;
     }
 }

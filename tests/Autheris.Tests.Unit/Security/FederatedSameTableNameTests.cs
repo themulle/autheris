@@ -105,7 +105,7 @@ public sealed class FederatedSameTableNameTests
     private static CrossSourcePlan Plan(Setup s, string sql) =>
         new CrossSourcePlanner(Engine).Plan(
             sql, s.Metadata, s.Tables, s.Decisions, new CrossSourceOptions { Enabled = true },
-            PlannerTestIdentity.User, PlannerTestIdentity.Tenant);
+            PlannerTestIdentity.User);
 
     public static TheoryData<string> Predicates => new()
     {
@@ -242,7 +242,7 @@ public sealed class FederatedSameTableNameTests
 
         Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             new CrossSourcePlanner(Engine).Plan(sql, s.Metadata, tables, s.Decisions, new CrossSourceOptions { Enabled = true },
-                PlannerTestIdentity.User, PlannerTestIdentity.Tenant));
+                PlannerTestIdentity.User));
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed class FederatedSameTableNameTests
             Options.Create(new GatewayOptions { DataSources = new SqlDataSourceOptions { Allowlist = ["pg", "ms", "crm", "erp", "second", "other", "sales", "a", "b"] } }), NullLogger<FederatedStagingService>.Instance);
 
         var budget = new FederationBudget(5, 1000, 5000, 32 * 1024 * 1024, 128 * 1024 * 1024, 30, 4);
-        var staged = await service.StageAsync(plan.StagingRequests, PlannerTestIdentity.User, PlannerTestIdentity.Tenant, budget);
+        var staged = await service.StageAsync(plan.StagingRequests, PlannerTestIdentity.User, budget);
 
         staged.Count.ShouldBe(2);
         staged.Select(x => x.StagingTableName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(2);
@@ -462,7 +462,7 @@ public sealed class FederatedSameTableNameTests
         var tables = s.Tables.Select(t => t.Metadata.Identifier == requiring.Identifier ? t with { Metadata = requiring } : t).ToArray();
         Should.Throw<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             new CrossSourcePlanner(Engine).Plan(sql, s.Metadata, tables, s.Decisions, new CrossSourceOptions { Enabled = true },
-                PlannerTestIdentity.User, PlannerTestIdentity.Tenant));
+                PlannerTestIdentity.User));
     }
 
     private static void PlanWithRequiredRegion(string whereClause)
@@ -472,7 +472,7 @@ public sealed class FederatedSameTableNameTests
         var requiring = s.DefaultMeta with { Table = s.DefaultMeta.Table with { RequiredFilterColumns = ["region"] } };
         var tables = s.Tables.Select(t => t.Metadata.Identifier == requiring.Identifier ? t with { Metadata = requiring } : t).ToArray();
         new CrossSourcePlanner(Engine).Plan(sql, s.Metadata, tables, s.Decisions, new CrossSourceOptions { Enabled = true },
-            PlannerTestIdentity.User, PlannerTestIdentity.Tenant);
+            PlannerTestIdentity.User);
     }
 
     [Theory]
@@ -520,9 +520,9 @@ public sealed class FederatedSameTableNameTests
 
         // no filter, and a filter that only mentions the column (not constraining) -> rejected before any read
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
-            service.StageAsync([Req(null)], PlannerTestIdentity.User, PlannerTestIdentity.Tenant, budget));
+            service.StageAsync([Req(null)], PlannerTestIdentity.User, budget));
         await Should.ThrowAsync<TrinoSqlEngine.Ast.Emit.RequiredFilterColumnMissingException>(() =>
             service.StageAsync([Req(new TableFilterClause("region = region", new Dictionary<string, object?>(), ["region"]))],
-                PlannerTestIdentity.User, PlannerTestIdentity.Tenant, budget));
+                PlannerTestIdentity.User, budget));
     }
 }

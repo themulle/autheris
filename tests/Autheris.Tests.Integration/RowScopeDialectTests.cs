@@ -38,7 +38,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class RowScopeDialectTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-100-200");
     private static readonly TableIdentifier OrdersId = new("prod", "dbo", "orders");
     private static readonly TableIdentity OrdersIdentity = new("dbo", "orders");
@@ -88,7 +87,7 @@ public sealed class RowScopeDialectTests
             [new GrantRowScopeEntry("ks_composite", new Dictionary<string, JsonElement>())]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
+            UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -108,7 +107,7 @@ public sealed class RowScopeDialectTests
             [new GrantRowScopeEntry("live_composite", new Dictionary<string, JsonElement>())]);
 
         var outcome = await compiler.CompileAsync(new RowScopeCompileRequest(
-            Tenant, UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
+            UserSid, new HashSet<Sid>(), CompileTable(), [grant], TargetDialect: dialect));
 
         outcome.IsDenied.ShouldBeFalse();
         outcome.Predicate.ShouldNotBeNull();
@@ -154,7 +153,6 @@ public sealed class RowScopeDialectTests
 
     private static VirtualFilter CompositePolicy(string name, string source, RowPolicyEvaluationMode mode) => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = source,
         EvaluationMode = mode,
@@ -191,7 +189,6 @@ public sealed class RowScopeDialectTests
 
     private static VirtualFilter AclPolicy(string name) => new()
     {
-        TenantId = Tenant,
         Name = name,
         Source = "prod",
         EvaluationMode = RowPolicyEvaluationMode.Live,
@@ -250,7 +247,6 @@ public sealed class RowScopeDialectTests
     private static Consent Consent(string policyName, string tag, ColumnAccessLevel email, ColumnAccessLevel ssn) => new()
     {
         TableIdentifier = OrdersId,
-        TenantId = Tenant,
         GranteeType = GranteeType.User,
         GranteeSid = UserSid,
         Effect = ConsentEffect.Allow,
@@ -279,7 +275,7 @@ public sealed class RowScopeDialectTests
             rowPolicyFactory: new RowPolicyFactory(new PolicyPredicateRenderer()),
             maskPolicyFactory: new ColumnMaskPolicyFactory(new SqlDataMaskingProvider(Options.Create(options))),
             rowScopeCompiler: Compiler(snapshot));
-        var query = new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), metadata, Claims: []);
+        var query = new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), metadata, Claims: []);
         return await policy.DecideAsync(query, CancellationToken.None);
     }
 
@@ -289,8 +285,8 @@ public sealed class RowScopeDialectTests
         var aclMeta = AclMetadata(dialect is TargetSqlDialect.DuckDb or TargetSqlDialect.Ansi ? TargetSqlDialect.PostgreSql : dialect);
         var catalog = new InMemoryTableCatalog(
             [
-                new TableCatalogEntry(OrdersIdentity, metadata.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), metadata.TenantColumnName, 1L),
-                new TableCatalogEntry(AclIdentity, aclMeta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), aclMeta.TenantColumnName, 1L)
+                new TableCatalogEntry(OrdersIdentity, metadata.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), 1L),
+                new TableCatalogEntry(AclIdentity, aclMeta.Columns.Select(c => new CatalogColumn(c.ColumnName, c.DataType)).ToImmutableArray(), 1L)
             ],
             "dbo");
         var options = new GatewayOptions { DataMasking = new DataMaskingOptions() };
@@ -300,7 +296,6 @@ public sealed class RowScopeDialectTests
             Options.Create(options));
         var policy = await factory.CreateAsync(new GovernedPolicyInput(
             "prod",
-            Tenant,
             new Dictionary<TableIdentity, TableAccessDecision> { [OrdersIdentity] = decision },
             new HashSet<TableIdentity>(),
             GovernedSubqueryStrategy.Correlated)
@@ -329,7 +324,6 @@ public sealed class RowScopeDialectTests
         public ValueTask<VirtualFilterKeySet> GetAsync(
             VirtualFilter filter,
             IReadOnlyList<VirtualFilterKeyType> keyTypes,
-            TenantId tenant,
             CancellationToken ct = default) => ValueTask.FromResult(keySet);
     }
 

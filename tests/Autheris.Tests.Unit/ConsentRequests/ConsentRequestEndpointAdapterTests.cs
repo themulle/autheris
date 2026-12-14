@@ -15,7 +15,6 @@ using Xunit;
 /// <summary>The GraphQL, MCP and discovery entry points submit through this adapter, which only maps onto the engine.</summary>
 public sealed class ConsentRequestEndpointAdapterTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static ConsentRequestSubmission Command(
         ClaimsPrincipal? principal = null,
@@ -24,8 +23,7 @@ public sealed class ConsentRequestEndpointAdapterTests
         IReadOnlyList<string>? clear = null,
         DateTimeOffset? validTo = null) => new(
         "sales", "dbo", "orders", "Quarterly audit of order totals", 7, null, new Sid("S-1"),
-        principal ?? Wp0.User("S-1", "tenant-a"), Tenant,
-        RequestedWriteRules: writeRules, RequestWriteOnly: writeOnly, RequestedValidTo: validTo, RequestedUnmaskColumns: clear);
+        principal ?? Wp0.User("S-1"),         RequestedWriteRules: writeRules, RequestWriteOnly: writeOnly, RequestedValidTo: validTo, RequestedUnmaskColumns: clear);
 
     [Fact]
     public async Task Data_request_is_one_engine_submission_for_the_caller()
@@ -84,7 +82,7 @@ public sealed class ConsentRequestEndpointAdapterTests
     public async Task Machine_principal_is_refused_before_the_engine()
     {
         var engine = new RecordingPermissionRequestEngine();
-        var app = Wp0.User("S-APP", "tenant-a", extra: new Claim("idtyp", "app"));
+        var app = Wp0.User("S-APP", extra: new Claim("idtyp", "app"));
 
         var ex = await Should.ThrowAsync<ConsentRequestException>(() => new ConsentRequestEndpointAdapter(engine).SubmitAsync(Command(principal: app)));
 
@@ -105,7 +103,7 @@ public sealed class ConsentRequestEndpointAdapterTests
     public async Task Withdraw_is_delegated_to_the_engine()
     {
         var withdrawn = await new ConsentRequestEndpointAdapter(new RecordingPermissionRequestEngine())
-            .WithdrawAsync(Guid.NewGuid(), Wp0.User("S-1", "tenant-a"));
+            .WithdrawAsync(Guid.NewGuid(), Wp0.User("S-1"));
 
         withdrawn.ShouldBeTrue();
     }

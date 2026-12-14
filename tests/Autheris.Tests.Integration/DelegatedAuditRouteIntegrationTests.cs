@@ -54,7 +54,6 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", sid);
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
         }
         return client;
     }
@@ -120,7 +119,7 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         metadata.GetTableMetadataAsync(Arg.Any<Autheris.Domain.Common.TableIdentifier>(), Arg.Any<System.Threading.CancellationToken>())
             .Returns(new TableMetadata { Identifier = table, Columns = [new TableColumn { ColumnName = "id", DataType = "int" }] });
         var resolver = NSubstitute.Substitute.For<Autheris.Application.DataSources.Connectors.CrossDomain.ICrossDomainAccessResolver>();
-        resolver.ResolveAccessAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<Autheris.Domain.Common.TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<Autheris.Domain.Common.TenantId>(), Arg.Any<System.Threading.CancellationToken>())
+        resolver.ResolveAccessAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<Autheris.Domain.Common.TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<System.Threading.CancellationToken>())
             .Returns(Autheris.Domain.Interfaces.TableAccessDecision.Denied(table, "no grant"));
         using var factory = _factory.WithWebHostBuilder(builder =>
         {
@@ -136,13 +135,12 @@ public sealed class DelegatedAuditRouteIntegrationTests : IClassFixture<Delegate
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-21-PLAIN-USER");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "User");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant-default");
 
         var response = await client.PostAsJsonAsync("/api/v1/olap/query", new { sql = "SELECT 1", tableNames = new[] { "secret.main.payroll" } });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         // The denial must come from the access resolver, not from an earlier guard (allowlist, catalog).
-        await resolver.Received(1).ResolveAccessAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<Autheris.Domain.Common.TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<Autheris.Domain.Common.TenantId>(), Arg.Any<System.Threading.CancellationToken>());
+        await resolver.Received(1).ResolveAccessAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<Autheris.Domain.Common.TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<System.Threading.CancellationToken>());
         using var scope = factory.Services.CreateScope();
         var entries = (await scope.ServiceProvider.GetRequiredService<IAuditLogRepository>().GetAuditLogEntriesAsync(1000)).ToArray();
         entries.ShouldContain(e => e.EventType == AuditEventTypes.AuthzEndpointDenied && e.Decision == "DENY"

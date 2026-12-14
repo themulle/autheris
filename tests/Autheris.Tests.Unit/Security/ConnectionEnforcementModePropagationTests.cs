@@ -30,14 +30,12 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class ConnectionEnforcementModePropagationTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("S-1-5-21-503");
     private static readonly TableIdentifier OrdersId = new("sales", "dbo", "orders");
 
     private static TableMetadata BuildTable(EnforcementMode tableMode = EnforcementMode.AutherisEnforced) => new()
     {
         Identifier = OrdersId,
-        OwnerTenantId = Tenant.Value,
         Table = new Table
         {
             Id = Guid.NewGuid(),
@@ -58,7 +56,6 @@ public sealed class ConnectionEnforcementModePropagationTests
 
     private static GatewayOptions OptionsWithConnectionMode(EnforcementMode mode) => new()
     {
-        Tenancy = TenancyShape.Multi.Options(),
         DataSources = new SqlDataSourceOptions
         {
             Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
@@ -103,7 +100,6 @@ public sealed class ConnectionEnforcementModePropagationTests
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
-            TenantId = Tenant,
             TableIdentifier = OrdersId,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
@@ -121,7 +117,6 @@ public sealed class ConnectionEnforcementModePropagationTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<TableIdentifier>(),
                 Arg.Any<DateTimeOffset>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([consent]));
 
@@ -140,11 +135,9 @@ public sealed class ConnectionEnforcementModePropagationTests
         var subject = new SecurityPrincipalContext
         {
             UserSid = UserSid,
-            TenantId = Tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
 

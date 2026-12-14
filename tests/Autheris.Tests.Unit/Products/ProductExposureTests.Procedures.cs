@@ -16,8 +16,7 @@ namespace Autheris.Tests.Unit.Products;
 [Trait("Category", "Security")]
 public sealed partial class ProductExposureTests
 {
-    private static readonly TenantId Tenant = ProductHarness.Tenant;
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(Tenant, "sales", "get_orders");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "get_orders");
 
     private const string Yaml = """
         name: get_orders
@@ -46,7 +45,7 @@ public sealed partial class ProductExposureTests
     private readonly List<AuditLogEntry> _entries = [];
 
     private static ClaimsPrincipal Caller() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(
-        new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1003"), Autheris.Tests.Unit.TestSupport.DefaultTenantCaller.Claim], "test")));
+        new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1003")], "test")));
 
     private async Task<GovernedProcedureExecutionService> CreateAsync(
         Dictionary<string, ColumnAccessLevel>? grant,
@@ -59,7 +58,7 @@ public sealed partial class ProductExposureTests
         _registry.MarkActive(definition.Name, new ProcedureValidationResult(true, [], ["order_id", "email", "note", "extra"], ["sales.orders"], new Dictionary<string, string>()));
 
         var product = new DataProduct(
-            Guid.NewGuid(), Tenant, "sales", "get_orders", DataProductKind.Procedure, "api.api.usp_GetOrders", "hash",
+            Guid.NewGuid(), "sales", "get_orders", DataProductKind.Procedure, "api.api.usp_GetOrders", "hash",
             [new TableIdentifier("api", "api", "usp_GetOrders")], [], ProductHarness.Admin, ProductCreatorAuthority.DataProductAdmin,
             status, null, LoadSettings.Default, ProductLimits.Default, null, ProductHarness.Bob);
         await _store.CreateProductAsync(product, new DataProductVersion(product.Id, 1, "hash", product.Definition, ProductHarness.Admin, product.Authority, DateTimeOffset.UnixEpoch));
@@ -69,11 +68,10 @@ public sealed partial class ProductExposureTests
                 ? new TableMetadata
                 {
                     Identifier = ProductObject,
-                    OwnerTenantId = Tenant.Value,
                     Table = new Table { Id = product.Id, SourceName = ProductSource.Name, SchemaName = ProductObject.Schema, TableName = ProductObject.TableName, IsActive = true }
                 }
                 : null);
-        _consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        _consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new List<Consent>());
         _resolution.ResolveAccess(Arg.Any<Sid>(), Arg.Any<IReadOnlySet<Sid>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<TableIdentifier>(), Arg.Any<IReadOnlyList<Consent>>(), Arg.Any<DatabaseDialect>())
             .Returns(call => grant is null
@@ -113,7 +111,7 @@ public sealed partial class ProductExposureTests
     {
         var service = await CreateAsync(ClearGrant());
 
-        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         result.Columns.ShouldNotContain("extra");
         result.Rows.ShouldAllBe(r => !r.ContainsKey("extra"));
@@ -125,7 +123,7 @@ public sealed partial class ProductExposureTests
     {
         var service = await CreateAsync(ClearGrant());
 
-        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         // a clear rule on the grant never lifts a column the procedure did not declare clear-eligible
         result.Rows[0]["order_id"].ShouldBe("***");
@@ -144,7 +142,7 @@ public sealed partial class ProductExposureTests
         grant["note"] = ColumnAccessLevel.Deny;
         var service = await CreateAsync(grant);
 
-        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         result.HasMaskedValues.ShouldBeFalse();
     }
@@ -156,7 +154,7 @@ public sealed partial class ProductExposureTests
         grant["note"] = ColumnAccessLevel.Mask;
         var service = await CreateAsync(grant);
 
-        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         result.Rows[0]["note"].ShouldBe("***");
     }
@@ -168,7 +166,7 @@ public sealed partial class ProductExposureTests
         grant["email"] = ColumnAccessLevel.Deny;
         var service = await CreateAsync(grant);
 
-        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         result.Columns.ShouldNotContain("email");
     }
@@ -178,7 +176,7 @@ public sealed partial class ProductExposureTests
     {
         var service = await CreateAsync(ClearGrant(), rowFilter: "region = 'EU'");
 
-        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller()));
 
         ex.Message.ShouldBe(GovernedProcedureExecutionService.NotFoundMessage);
         await _invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
@@ -189,7 +187,7 @@ public sealed partial class ProductExposureTests
     {
         var service = await CreateAsync(grant: null);
 
-        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller()));
 
         ex.Message.ShouldBe(GovernedProcedureExecutionService.NotFoundMessage);
         await _invoker.DidNotReceiveWithAnyArgs().ExecuteReadAsync(default!, default!, default!, default, default);
@@ -202,7 +200,7 @@ public sealed partial class ProductExposureTests
         // the governed table set (sales.orders) has no grant at all; only the product object does
         var service = await CreateAsync(ClearGrant());
 
-        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var result = await service.ExecuteAsync("get_orders", Inputs(), Caller());
 
         result.RowCount.ShouldBe(2);
         _resolution.ReceivedCalls().Select(c => c.GetArguments()[3]).Cast<TableIdentifier>().ShouldAllBe(t => t == ProductObject);
@@ -213,7 +211,7 @@ public sealed partial class ProductExposureTests
     {
         var service = await CreateAsync(ClearGrant(), status: DataProductStatus.Retired);
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
+        await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller()));
     }
 
     [Fact]
@@ -223,25 +221,17 @@ public sealed partial class ProductExposureTests
         var withoutStore = new GovernedProcedureExecutionService(
             _registry, _invoker, Options.Create(new GatewayOptions()), _audit, _tables, _consents, _resolution, _masking, concurrencyGate: Gate());
 
-        await Should.ThrowAsync<KeyNotFoundException>(() => withoutStore.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
-        (await service.ExecuteAsync("get_orders", Inputs(), Caller(), Tenant)).RowCount.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task ProcedureProduct_OtherTenantsProduct_NotFound()
-    {
-        var service = await CreateAsync(ClearGrant());
-
-        await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_orders", Inputs(), Caller(), new TenantId("tenant-b")));
+        await Should.ThrowAsync<KeyNotFoundException>(() => withoutStore.ExecuteAsync("get_orders", Inputs(), Caller()));
+        (await service.ExecuteAsync("get_orders", Inputs(), Caller())).RowCount.ShouldBe(2);
     }
 
     [Fact]
     public async Task Procedure_product_clear_only_with_cleared_column_and_clear_rule()
     {
-        var withClear = await (await CreateAsync(ClearGrant())).ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var withClear = await (await CreateAsync(ClearGrant())).ExecuteAsync("get_orders", Inputs(), Caller());
         var mask = ClearGrant();
         mask["note"] = ColumnAccessLevel.Mask;
-        var withMask = await (await CreateAsync(mask)).ExecuteAsync("get_orders", Inputs(), Caller(), Tenant);
+        var withMask = await (await CreateAsync(mask)).ExecuteAsync("get_orders", Inputs(), Caller());
 
         withClear.Rows[0]["note"].ShouldBe("n1");
         withClear.Rows[0]["order_id"].ShouldBe("***", "a column not declared clear-eligible stays masked even with a clear rule");
@@ -252,24 +242,21 @@ public sealed partial class ProductExposureTests
     public async Task Procedure_product_row_policy_returns_uniform_404()
     {
         var blocked = await Should.ThrowAsync<KeyNotFoundException>(async () =>
-            await (await CreateAsync(ClearGrant(), rowFilter: "region = 'EU'")).ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
+            await (await CreateAsync(ClearGrant(), rowFilter: "region = 'EU'")).ExecuteAsync("get_orders", Inputs(), Caller()));
         var unknown = await Should.ThrowAsync<KeyNotFoundException>(async () =>
-            await (await CreateAsync(ClearGrant())).ExecuteAsync("no_such_procedure", Inputs(), Caller(), Tenant));
+            await (await CreateAsync(ClearGrant())).ExecuteAsync("no_such_procedure", Inputs(), Caller()));
 
         blocked.Message.ShouldBe(unknown.Message);
     }
 
     [Fact]
-    public async Task Unknown_foreign_hidden_product_same_404()
+    public async Task Unknown_and_hidden_product_same_404()
     {
         var hidden = await Should.ThrowAsync<KeyNotFoundException>(async () =>
-            await (await CreateAsync(grant: null)).ExecuteAsync("get_orders", Inputs(), Caller(), Tenant));
-        var foreign = await Should.ThrowAsync<KeyNotFoundException>(async () =>
-            await (await CreateAsync(ClearGrant())).ExecuteAsync("get_orders", Inputs(), Caller(), new TenantId("tenant-b")));
+            await (await CreateAsync(grant: null)).ExecuteAsync("get_orders", Inputs(), Caller()));
         var unknown = await Should.ThrowAsync<KeyNotFoundException>(async () =>
-            await (await CreateAsync(ClearGrant())).ExecuteAsync("no_such_procedure", Inputs(), Caller(), Tenant));
+            await (await CreateAsync(ClearGrant())).ExecuteAsync("no_such_procedure", Inputs(), Caller()));
 
         hidden.Message.ShouldBe(unknown.Message);
-        foreign.Message.ShouldBe(unknown.Message);
     }
 }

@@ -66,7 +66,7 @@ public sealed class CdcTableCacheConsumerTests : IDisposable
             PayloadOversize: false));
 
         var evt = new CdcStreamEventRecord(
-            streamId, 101, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "t1", null,
+            streamId, 101, 1, CdcStreamEventKind.Change, CdcOperation.Insert,
             new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
 
         crypto.UnprotectEventAsync(evt, Arg.Any<CancellationToken>()).Returns(plaintext);
@@ -113,7 +113,7 @@ public sealed class CdcTableCacheConsumerTests : IDisposable
             PayloadOversize: false));
 
         var evt = new CdcStreamEventRecord(
-            streamId, 51, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "t1", null,
+            streamId, 51, 1, CdcStreamEventKind.Change, CdcOperation.Insert,
             new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
 
         crypto.UnprotectEventAsync(evt, Arg.Any<CancellationToken>()).Returns(emptyPlaintext);
@@ -175,7 +175,7 @@ public sealed class CdcTableCacheConsumerTests : IDisposable
             PayloadOversize: false));
 
         var evt = new CdcStreamEventRecord(
-            streamId, 11, 1, CdcStreamEventKind.Change, CdcOperation.Insert, CdcTenantScope.Row, "t1", null,
+            streamId, 11, 1, CdcStreamEventKind.Change, CdcOperation.Insert,
             new CdcProtectedBlob("dek1", new byte[16]), DateTimeOffset.UtcNow);
 
         crypto.UnprotectEventAsync(evt, Arg.Any<CancellationToken>()).Returns(plaintext);

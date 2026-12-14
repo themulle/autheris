@@ -9,45 +9,43 @@ namespace Autheris.Infrastructure.Persistence;
 
 public partial class GovernanceRepository
 {
-    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        ReadAndHydratePatternConsentsAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits), ct);
+    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
+        ReadAndHydratePatternConsentsAsync(subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits), ct);
 
     public Task<IReadOnlyList<Consent>> GetActivePatternConsentsForSubjectsAsync(
-        IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subjects);
         var subjectSet = subjects as HashSet<Sid> ?? subjects.ToHashSet();
-        var scopedTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         return subjectSet.Count == 0
             ? Task.FromResult<IReadOnlyList<Consent>>([])
-            : ReadAndHydratePatternConsentsAsync(scopedTenant, subjectSet, atTime, c => !c.IsActive(atTime, _grantLimits), ct);
+            : ReadAndHydratePatternConsentsAsync(subjectSet, atTime, c => !c.IsActive(atTime, _grantLimits), ct);
     }
 
-    public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        ReadAndHydratePatternConsentsAsync(TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents)), subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
+    public Task<IReadOnlyList<Consent>> GetPatternConsentsWithPendingDeniesAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
+        ReadAndHydratePatternConsentsAsync(subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
 
     public Task<IReadOnlyList<Consent>> GetPatternConsentsForSubjectsWithPendingDeniesAsync(
-        IEnumerable<Sid> subjects, TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default)
+        IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(subjects);
         var subjectSet = subjects as HashSet<Sid> ?? subjects.ToHashSet();
-        var scopedTenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         return subjectSet.Count == 0
             ? Task.FromResult<IReadOnlyList<Consent>>([])
-            : ReadAndHydratePatternConsentsAsync(scopedTenant, subjectSet, atTime, c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
+            : ReadAndHydratePatternConsentsAsync(subjectSet, atTime, c => !c.IsActive(atTime, _grantLimits) && !(c.Effect == ConsentEffect.Deny && c.ValidFrom > atTime), ct);
     }
 
     public Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
-        ReadAndHydratePatternConsentsAsync(null, subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits) || c.Effect != ConsentEffect.Allow || c.WorkflowMode != ConsentWorkflowMode.Internal, ct);
+        ReadAndHydratePatternConsentsAsync(subjectSet: null, atTime, c => !c.IsActive(atTime, _grantLimits) || c.Effect != ConsentEffect.Allow || c.WorkflowMode != ConsentWorkflowMode.Internal, ct);
 
     private async Task<IReadOnlyList<Consent>> ReadAndHydratePatternConsentsAsync(
-        TenantId? tenantId, HashSet<Sid>? subjectSet, DateTimeOffset atTime, Predicate<Consent> exclude, CancellationToken ct)
+        HashSet<Sid>? subjectSet, DateTimeOffset atTime, Predicate<Consent> exclude, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         var seen = new HashSet<Guid>();
         var consents = new List<Consent>();
         await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(
-            conn, domain: null, tenantId, atTime, subjectSet, seen, consents, ct).ConfigureAwait(false);
+            conn, domain: null, atTime, subjectSet, seen, consents, ct).ConfigureAwait(false);
         consents.RemoveAll(exclude);
         await HydrateConsentsBatchAsync(conn, consents, ct).ConfigureAwait(false);
         return consents;
@@ -57,8 +55,8 @@ public partial class GovernanceRepository
     internal static class ConsentPatternSql
     {
         private const string InsertApprovingOwnerSql =
-            "INSERT INTO CONSENT_APPROVING_OWNERS (tenant_id, consent_id, owner_sid, owner_sid_norm) " +
-            "VALUES (@tenantId, @consentId, @ownerSid, @ownerSidNorm)";
+            "INSERT INTO CONSENT_APPROVING_OWNERS (consent_id, owner_sid, owner_sid_norm) " +
+            "VALUES (@consentId, @ownerSid, @ownerSidNorm)";
 
         private const string SelectApprovingOwnersSql =
             "SELECT owner_sid FROM CONSENT_APPROVING_OWNERS WHERE consent_id = @consentId";
@@ -66,7 +64,7 @@ public partial class GovernanceRepository
         private const string SelectPatternColumnsPrefix =
             "SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type, " +
             "c.grantee_sid, c.valid_from, c.valid_to, " +
-            "c.is_revoked, c.tenant_id, c.grant_source, c.grant_record_seq, " +
+            "c.is_revoked, c.grant_source, c.grant_record_seq, " +
             "c.profile_assignment_id, c.expiry_notice_stage, c.object_pattern, " +
             "c.data_source, c.column_set_mode, c.workflow_mode, c.profile_item_no, " +
             "c.renewal_count, c.revoked_by_sid, c.revoked_at, c.revoke_reason, " +
@@ -79,14 +77,8 @@ public partial class GovernanceRepository
         private const string SelectActivePatternsSql =
             SelectPatternColumnsPrefix + "c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.object_pattern IS NOT NULL";
 
-        private const string SelectActivePatternsByTenantSql =
-            SelectPatternColumnsPrefix + "c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.object_pattern IS NOT NULL AND c.tenant_id = @tenantId";
-
         private const string SelectActivePatternsByDomainSql =
             SelectPatternColumnsPrefix + "c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.object_pattern IS NOT NULL AND LOWER(c.data_source) = LOWER(@domain)";
-
-        private const string SelectActivePatternsByTenantDomainSql =
-            SelectPatternColumnsPrefix + "c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.object_pattern IS NOT NULL AND c.tenant_id = @tenantId AND LOWER(c.data_source) = LOWER(@domain)";
 
         public static void BindPatternParameters(DbCommand cmd, Consent consent)
         {
@@ -120,7 +112,6 @@ public partial class GovernanceRepository
 
             var conn = transaction.Connection
                 ?? throw new InvalidOperationException("Transaction is not associated with an open connection.");
-            var tenantIdStr = StoredTenant.RequireWritable(consent.TenantId);
             var consentIdStr = consent.Id.ToString();
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -141,7 +132,6 @@ public partial class GovernanceRepository
                 await using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = InsertApprovingOwnerSql;
-                cmd.AddBound("@tenantId", tenantIdStr);
                 cmd.AddBound("@consentId", consentIdStr);
                 cmd.AddBound("@ownerSid", ownerSid);
                 cmd.AddBound("@ownerSidNorm", ownerNorm);
@@ -170,7 +160,6 @@ public partial class GovernanceRepository
         public static async Task ReadActivePatternConsentsForDomainAsync(
             DbConnection conn,
             string? domain,
-            TenantId? tenantId,
             DateTimeOffset atTime,
             HashSet<Sid>? subjectSet,
             HashSet<Guid> seen,
@@ -180,17 +169,11 @@ public partial class GovernanceRepository
             Guid? afterId = null,
             bool allowOnly = false)
         {
-            var baseSql = (tenantId != null, !string.IsNullOrWhiteSpace(domain)) switch
-            {
-                (true, true) => SelectActivePatternsByTenantDomainSql,
-                (true, false) => SelectActivePatternsByTenantSql,
-                (false, true) => SelectActivePatternsByDomainSql,
-                (false, false) => SelectActivePatternsSql
-            };
+            var baseSql = string.IsNullOrWhiteSpace(domain) ? SelectActivePatternsSql : SelectActivePatternsByDomainSql;
 
             if (subjectSet == null)
             {
-                await ReadActivePatternConsentsChunkAsync(conn, baseSql, domain, tenantId, atTime, subjectSet: null, subjectChunk: null, seen, consents, includeFuture, afterId, allowOnly, ct).ConfigureAwait(false);
+                await ReadActivePatternConsentsChunkAsync(conn, baseSql, domain, atTime, subjectSet: null, subjectChunk: null, seen, consents, includeFuture, afterId, allowOnly, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -203,7 +186,7 @@ public partial class GovernanceRepository
             foreach (var chunk in ConsentSubjectFilter.Chunks(normalized))
             {
                 var sql = baseSql + ConsentSubjectFilter.InListPredicate(chunk.Count);
-                await ReadActivePatternConsentsChunkAsync(conn, sql, domain, tenantId, atTime, subjectSet, chunk, seen, consents, includeFuture, afterId, allowOnly, ct).ConfigureAwait(false);
+                await ReadActivePatternConsentsChunkAsync(conn, sql, domain, atTime, subjectSet, chunk, seen, consents, includeFuture, afterId, allowOnly, ct).ConfigureAwait(false);
             }
         }
 
@@ -211,7 +194,6 @@ public partial class GovernanceRepository
             DbConnection conn,
             string sql,
             string? domain,
-            TenantId? tenantId,
             DateTimeOffset atTime,
             HashSet<Sid>? subjectSet,
             ArraySegment<string>? subjectChunk,
@@ -224,11 +206,6 @@ public partial class GovernanceRepository
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = sql;
-
-            if (tenantId != null)
-            {
-                cmd.AddBound("@tenantId", tenantId.Value.Value);
-            }
 
             if (!string.IsNullOrWhiteSpace(domain))
             {
@@ -321,11 +298,11 @@ public partial class GovernanceRepository
         private static Consent MapPatternConsentRow(DbDataReader reader)
         {
             var granteeSidStr = reader.IsDBNull(5) ? null : reader.GetString(5);
-            var dataSource = ConsentWorkflowSql.ReadOptionalString(reader, 15);
-            var columnSetRaw = ConsentWorkflowSql.ReadOptionalString(reader, 16);
-            var profileItemNo = reader.IsDBNull(18)
+            var dataSource = ConsentWorkflowSql.ReadOptionalString(reader, 14);
+            var columnSetRaw = ConsentWorkflowSql.ReadOptionalString(reader, 15);
+            var profileItemNo = reader.IsDBNull(17)
                 ? (int?)null
-                : Convert.ToInt32(reader.GetValue(18), CultureInfo.InvariantCulture);
+                : Convert.ToInt32(reader.GetValue(17), CultureInfo.InvariantCulture);
 
             return new Consent
             {
@@ -339,24 +316,23 @@ public partial class GovernanceRepository
                 ValidFrom = UtcTimestamp.Read(reader, 6),
                 ValidTo = UtcTimestamp.Read(reader, 7),
                 IsRevoked = Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) == 1,
-                TenantId = StoredTenant.Parse(ConsentWorkflowSql.ReadOptionalString(reader, 9)),
-                GrantSource = ConsentWorkflowSql.ReadGrantSource(reader, 10),
-                GrantRecordSeq = ConsentWorkflowSql.ReadInt64OrZero(reader, 11),
-                ProfileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 12),
-                ExpiryNoticeStage = (int)ConsentWorkflowSql.ReadInt64OrZero(reader, 13),
-                ObjectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 14),
+                GrantSource = ConsentWorkflowSql.ReadGrantSource(reader, 9),
+                GrantRecordSeq = ConsentWorkflowSql.ReadInt64OrZero(reader, 10),
+                ProfileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 11),
+                ExpiryNoticeStage = (int)ConsentWorkflowSql.ReadInt64OrZero(reader, 12),
+                ObjectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 13),
                 DataSource = dataSource,
                 ColumnSetMode = ColumnSetModeExtensions.ParseColumnSetModeOrDefault(columnSetRaw),
-                WorkflowMode = ConsentWorkflowSql.ReadWorkflowMode(reader, 17),
+                WorkflowMode = ConsentWorkflowSql.ReadWorkflowMode(reader, 16),
                 ProfileItemNo = profileItemNo,
-                RenewalCount = reader.IsDBNull(19) ? 0 : Convert.ToInt32(reader.GetValue(19), CultureInfo.InvariantCulture),
-                RevokedBySid = reader.IsDBNull(20) ? (Sid?)null : new Sid(reader.GetString(20)),
-                RevokedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 21),
-                RevokeReason = ConsentWorkflowSql.ReadOptionalString(reader, 22),
-                GrantKind = ConsentWorkflowSql.ReadGrantKind(reader, 23),
-                ApproverCapacity = ConsentWorkflowSql.ReadApproverCapacity(reader, 24),
-                SelfGrant = ConsentWorkflowSql.ReadBooleanOrFalse(reader, 25),
-                TargetColumns = ConsentWorkflowSql.ReadTargetColumns(reader, 26)
+                RenewalCount = reader.IsDBNull(18) ? 0 : Convert.ToInt32(reader.GetValue(18), CultureInfo.InvariantCulture),
+                RevokedBySid = reader.IsDBNull(19) ? (Sid?)null : new Sid(reader.GetString(19)),
+                RevokedAt = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 20),
+                RevokeReason = ConsentWorkflowSql.ReadOptionalString(reader, 21),
+                GrantKind = ConsentWorkflowSql.ReadGrantKind(reader, 22),
+                ApproverCapacity = ConsentWorkflowSql.ReadApproverCapacity(reader, 23),
+                SelfGrant = ConsentWorkflowSql.ReadBooleanOrFalse(reader, 24),
+                TargetColumns = ConsentWorkflowSql.ReadTargetColumns(reader, 25)
             };
         }
     }

@@ -266,10 +266,7 @@ public static partial class WebSqlEndpoints
             return;
         }
 
-        // Resolve Tenant canonically
         var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
         // An optional structured view narrows and sorts the result of the fixed statement. It is compiled to a wrapper around the statement
         // (the statement still decides what can be read); a refused view never reaches the governed pipeline.
@@ -306,10 +303,10 @@ public static partial class WebSqlEndpoints
                     sql,
                     viewElement,
                     (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolveAsync(
-                        tableRepo, decisionPoint, user, tenantId, accessTransport, effectiveViewDataSource, parts, clientIp, token),
+                        tableRepo, decisionPoint, user, accessTransport, effectiveViewDataSource, parts, clientIp, token),
                     viewPagingRequested
                         ? (parts, token) => Autheris.Application.Sql.View.WebSqlViewCatalogColumnResolver.ResolvePrimaryKeyAsync(
-                            tableRepo, decisionPoint, user, tenantId, accessTransport, effectiveViewDataSource, parts, clientIp, token)
+                            tableRepo, decisionPoint, user, accessTransport, effectiveViewDataSource, parts, clientIp, token)
                         : null,
                     ct).ConfigureAwait(false);
             }
@@ -340,7 +337,7 @@ public static partial class WebSqlEndpoints
         var materializationService = httpContext.RequestServices?.GetService<Autheris.Application.Sql.Materialization.IWebSqlMaterializationService>();
         if (bodyDto?.Materialize == true)
         {
-            var materialized = await ExecuteMaterializeCoreAsync(httpContext, materializationService, sql, parameters, dataSource, transport, user, tenantId, logger, ct).ConfigureAwait(false);
+            var materialized = await ExecuteMaterializeCoreAsync(httpContext, materializationService, sql, parameters, dataSource, transport, user, logger, ct).ConfigureAwait(false);
             await materialized.ExecuteAsync(httpContext).ConfigureAwait(false);
             return;
         }
@@ -349,7 +346,7 @@ public static partial class WebSqlEndpoints
         {
             if (Autheris.Application.Sql.Materialization.WebSqlMaterializationSqlRewriter.TryExtractMaterializationReference(sql, out var matHandle, out var matRewrittenSql))
             {
-                await ExecuteMaterializedFollowUpAsync(httpContext, materializationService, matRewrittenSql, matHandle, bodyDto?.Page?.Size, formatArrays, user, tenantId, logger, ct).ConfigureAwait(false);
+                await ExecuteMaterializedFollowUpAsync(httpContext, materializationService, matRewrittenSql, matHandle, bodyDto?.Page?.Size, formatArrays, user, logger, ct).ConfigureAwait(false);
                 return;
             }
         }
@@ -372,7 +369,6 @@ public static partial class WebSqlEndpoints
             dataSource,
             parameters,
             gatewayOptions.Value.IsWebSqlDmlAllowed,
-            tenantId,
             webSqlOptions.WriteIdempotencyTtlSeconds,
             logger,
             ct);
@@ -496,7 +492,7 @@ public static partial class WebSqlEndpoints
             bool submitted = false;
             try
             {
-                var status = await statementManager.SubmitOrWaitAsync(governedRequest, user, owner, tenantId, waitTimeout.Value, ingress, ct);
+                var status = await statementManager.SubmitOrWaitAsync(governedRequest, user, owner, waitTimeout.Value, ingress, ct);
                 submitted = true;
                 if (idempotencyLease != null && string.Equals(status.State, "FINISHED", StringComparison.Ordinal))
                 {
@@ -530,7 +526,7 @@ public static partial class WebSqlEndpoints
             {
                 if (idempotencyLease != null && !submitted)
                 {
-                    await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, tenantId, dataSource, logger);
+                    await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, dataSource, logger);
                 }
 
                 await WriteWebSqlErrorAsync(httpContext, ex, logger, ct);
@@ -561,7 +557,7 @@ public static partial class WebSqlEndpoints
                 return;
             }
             await HandleParquetWebSqlRequestAsync(
-                httpContext, sqlService, gatewayOptions, logger, governedRequest, user, tenantId, idempotencyLease == null ? resultCacheOption : null, ct);
+                httpContext, sqlService, gatewayOptions, logger, governedRequest, user, idempotencyLease == null ? resultCacheOption : null, ct);
             return;
         }
 
@@ -603,7 +599,7 @@ public static partial class WebSqlEndpoints
             long? totalCount = null;
             if (viewPlan?.ApplyCount(governedRequest) is { } countRequest)
             {
-                var countResult = await sqlService.ExecuteQueryBufferedAsync(countRequest, user, tenantId, ct);
+                var countResult = await sqlService.ExecuteQueryBufferedAsync(countRequest, user, ct);
                 totalCount = countResult.Rows.Count == 1 && countResult.Rows[0].Count == 1
                     ? Convert.ToInt64(countResult.Rows[0].Values.First(), System.Globalization.CultureInfo.InvariantCulture)
                     : throw new InvalidOperationException("The total count statement returned no single value.");
@@ -616,7 +612,6 @@ public static partial class WebSqlEndpoints
             await sqlService.ExecuteGovernedQueryAsync(
                 governedRequest,
                 user,
-                tenantId,
                 async (reader, info, token) =>
                 {
                     httpContext.Response.StatusCode = StatusCodes.Status200OK;
@@ -708,7 +703,7 @@ public static partial class WebSqlEndpoints
             {
                 var tables = await Autheris.Application.Sql.Tree.SqlDatasetFacts.ResolveAsync(
                     httpContext.RequestServices?.GetService<Autheris.Application.Catalog.Interfaces.ICatalogVisibilityService>(),
-                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(user, tenantId, Autheris.Application.Catalog.Interfaces.CatalogChannel.Rest),
+                    new Autheris.Application.Catalog.Interfaces.CatalogCaller(user, Autheris.Application.Catalog.Interfaces.CatalogChannel.Rest),
                     accessFacts,
                     BuildDatasetFactsContext(httpContext.RequestServices),
                     ct);
@@ -746,7 +741,7 @@ public static partial class WebSqlEndpoints
             // a DML statement (only DML holds an idempotency lease) that failed without its own DML audit record gets one here
             if (idempotencyLease != null && !governedExecutionCompleted)
             {
-                await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, tenantId, dataSource, logger);
+                await DmlRequestGuard.AuditUnauditedRejectionAsync(httpContext, ex, dataSource, logger);
             }
 
             writer?.Reset(); // the unsent partial result must not follow the error body when the writer is disposed
@@ -808,7 +803,6 @@ public static partial class WebSqlEndpoints
         ILogger logger,
         GovernedSqlQueryRequest governedRequest,
         ClaimsPrincipal user,
-        TenantId tenantId,
         WebSqlResultCacheOption? resultCacheOption,
         CancellationToken ct)
     {
@@ -847,7 +841,6 @@ public static partial class WebSqlEndpoints
             await sqlService.ExecuteGovernedQueryAsync(
                 governedRequest,
                 user,
-                tenantId,
                 async (reader, _, token) =>
                 {
                     int fieldCount = reader.FieldCount;
@@ -897,7 +890,6 @@ public static partial class WebSqlEndpoints
         }
 
         var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
 
         var callerIdentity = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(callerIdentity))
@@ -906,9 +898,6 @@ public static partial class WebSqlEndpoints
             return;
         }
         var owner = new Sid(callerIdentity);
-
-        // DT-A-3: the tenant is read after the identity check (an anonymous caller is 401, never a tenant error); no tenant, no default.
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
 
         TimeSpan waitTimeout = TimeSpan.FromSeconds(5);
         if (httpContext.Request.Query.TryGetValue("wait_timeout", out var queryVal) && !string.IsNullOrWhiteSpace(queryVal))
@@ -926,7 +915,7 @@ public static partial class WebSqlEndpoints
         try
         {
             var status = await statementManager.GetStatusOrWaitAsync(
-                statementId, user, owner, tenantId, waitTimeout,
+                statementId, user, owner, waitTimeout,
                 ingress,
                 ct);
             await WriteWebSqlStatementResponseAsync(httpContext, status, ct);
@@ -965,7 +954,6 @@ public static partial class WebSqlEndpoints
         }
 
         var user = httpContext.User;
-        var securityContext = EndpointSecurity.GetSecurityContext(httpContext);
 
         var callerIdentity = EndpointSecurity.GetCallerIdentity(httpContext);
         if (string.IsNullOrWhiteSpace(callerIdentity))
@@ -975,14 +963,11 @@ public static partial class WebSqlEndpoints
         }
         var owner = new Sid(callerIdentity);
 
-        // DT-A-3: the tenant is read after the identity check (an anonymous caller is 401, never a tenant error); no tenant, no default.
-        var tenantId = securityContext?.TenantId ?? EndpointSecurity.GetRequestTenant(httpContext);
-
         try
         {
             // A whitespace-only id names no statement: it answers like an unknown one instead of reaching the manager's guard.
             bool canceled = !string.IsNullOrWhiteSpace(statementId)
-                && await statementManager.CancelStatementAsync(statementId, user, owner, tenantId, ct);
+                && await statementManager.CancelStatementAsync(statementId, user, owner, ct);
             if (!canceled)
             {
                 httpContext.Response.StatusCode = StatusCodes.Status404NotFound;

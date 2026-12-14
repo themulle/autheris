@@ -83,12 +83,12 @@ public sealed partial class DataProductService(
 
     public async Task<DataProduct> GetAsync(ProductCaller caller, string schema, string name, CancellationToken ct = default)
     {
-        var product = await _products.GetProductAsync(caller.Tenant, Normalize(schema), Normalize(name), ct).ConfigureAwait(false);
+        var product = await _products.GetProductAsync(Normalize(schema), Normalize(name), ct).ConfigureAwait(false);
         return product is not null && CanView(caller, product) ? product : throw new ProductException(ProductFailure.NotFound, ProductErrorCodes.NotFound);
     }
 
     /// <summary>
-    /// One page of the products the caller may view. The returned cursor is opaque, bound to the tenant and the caller, and marks the scan
+    /// One page of the products the caller may view. The returned cursor is opaque, bound to the caller, and marks the scan
     /// position; a page may hold fewer than <paramref name="limit"/> items, or none, while the cursor is set. The listing is complete once it is null.
     /// </summary>
     /// <exception cref="InvalidCursorException"><paramref name="afterCursor"/> is not a cursor issued to this caller.</exception>
@@ -119,7 +119,7 @@ public sealed partial class DataProductService(
             throw Invalid();
         }
 
-        var existing = await _products.GetProductAsync(caller.Tenant, schema, name, ct).ConfigureAwait(false);
+        var existing = await _products.GetProductAsync(schema, name, ct).ConfigureAwait(false);
         if (existing is not null)
         {
             if (existing.Status == DataProductStatus.Retired)
@@ -138,7 +138,7 @@ public sealed partial class DataProductService(
             }
         }
 
-        var analysis = await AnalyzeAsync(caller.Tenant, command.Kind, command.Definition, ct).ConfigureAwait(false);
+        var analysis = await AnalyzeAsync(command.Kind, command.Definition, ct).ConfigureAwait(false);
         var authorityObjects = existing is null ? analysis.BaseObjects : analysis.BaseObjects.Concat(existing.BaseObjects).Distinct().ToList();
         var decision = await _authority.AuthorizeCreationAsync(
             caller, command.Kind, authorityObjects, existing?.OwnerGroupSid ?? command.OwnerGroupSid, ct).ConfigureAwait(false);
@@ -155,13 +155,13 @@ public sealed partial class DataProductService(
         var hash = ProductDefinitions.Hash(command.Definition);
         // A declassification belongs to one definition: any change of the definition falls back to the lineage default.
         var columns = ProductColumnClassifier.Classify(analysis.Columns, analysis.IsPii, existing is not null && existing.DefinitionHash == hash ? existing.Columns : null);
-        var visibility = command.Visibility ?? existing?.Visibility ?? await ResolveDefaultVisibilityAsync(caller.Tenant, ct).ConfigureAwait(false);
+        var visibility = command.Visibility ?? existing?.Visibility ?? await ResolveDefaultVisibilityAsync(ct).ConfigureAwait(false);
         var defaultClass = command.DefaultClass ?? existing?.DefaultClass;
         var sourceMeta = caller.ViaSyncPath && command.SourceMeta is not null
             ? MergeProductSourceMeta(existing?.SourceMeta, command.SourceMeta)
             : existing?.SourceMeta;
         var product = new DataProduct(
-            existing?.Id ?? Guid.NewGuid(), caller.Tenant, schema, name, command.Kind, command.Definition.Trim(), hash, analysis.BaseObjects, columns,
+            existing?.Id ?? Guid.NewGuid(), schema, name, command.Kind, command.Definition.Trim(), hash, analysis.BaseObjects, columns,
             existing?.CreatedBy ?? caller.Sid, existing?.Authority ?? decision.Authority!.Value, DataProductStatus.Active,
             existing?.ManagedBy ?? (caller.ViaSyncPath ? "Git" : null), load, limits, command.Description ?? existing?.Description,
             existing?.OwnerGroupSid ?? decision.OwnerGroupSid, defaultClass, visibility,
@@ -198,7 +198,7 @@ public sealed partial class DataProductService(
             catalogPersisted = true;
             if (existing is null && _ownerGrants is not null && stored.OwnerGroupSid is { } initialOwner)
             {
-                await _ownerGrants.SyncProductOwnerChangeAsync(caller.Tenant, stored, previousOwner: null, newOwner: initialOwner, caller.Sid, ct: ct).ConfigureAwait(false);
+                await _ownerGrants.SyncProductOwnerChangeAsync(stored, previousOwner: null, newOwner: initialOwner, caller.Sid, ct: ct).ConfigureAwait(false);
             }
         }
         catch
@@ -207,7 +207,7 @@ public sealed partial class DataProductService(
             throw;
         }
 
-        await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         var notified = definitionChanged
             ? await NotifyBaseOwnersAsync(stored, existing is null ? ProductEventTypes.Created : ProductEventTypes.Changed, now, ct).ConfigureAwait(false)
             : 0;
@@ -263,7 +263,7 @@ public sealed partial class DataProductService(
             {
                 grantSyncAttempted = true;
                 await _ownerGrants.SyncProductOwnerChangeAsync(
-                    caller.Tenant, retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
+                    retired, previousOwner: retiredOwner, newOwner: null, caller.Sid, OwnerGrantSynchronizer.ProductRetiredReason, ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -272,7 +272,7 @@ public sealed partial class DataProductService(
             throw;
         }
 
-        await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         var notified = await NotifyBaseOwnersAsync(retired, ProductEventTypes.Retired, now, ct).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.ProductRetired, caller, retired, new { baseOwnersNotified = notified }, now, ct).ConfigureAwait(false);
         return retired;
@@ -314,12 +314,12 @@ public sealed partial class DataProductService(
             {
                 grantSyncAttempted = true;
                 await _ownerGrants.SyncProductOwnerChangeAsync(
-                    caller.Tenant, updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
+                    updated, previousOwner: product.OwnerGroupSid, newOwner: updated.OwnerGroupSid, caller.Sid, ct: ct).ConfigureAwait(false);
             }
             else if (_ownerGrants is not null)
             {
                 grantSyncAttempted = true;
-                await _ownerGrants.ReconcileProductOwnerGrantsAsync(caller.Tenant, updated, caller.Sid, ct: ct).ConfigureAwait(false);
+                await _ownerGrants.ReconcileProductOwnerGrantsAsync(updated, caller.Sid, ct: ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -328,7 +328,7 @@ public sealed partial class DataProductService(
             throw;
         }
 
-        await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         await AuditAsync(
             AuditEventTypes.OwnerGroupAssigned,
             caller,
@@ -422,7 +422,7 @@ public sealed partial class DataProductService(
         var now = _time.GetUtcNow();
         var updated = await ReplaceAsync(product with { Columns = columns, UpdatedAt = now, Version = product.Version + 1 }, product.Version, ct).ConfigureAwait(false);
         await PersistCatalogAsync(updated, ct).ConfigureAwait(false);
-        await _writeInvalidator.InvalidateWideAsync(caller.Tenant, ct: ct).ConfigureAwait(false);
+        await _writeInvalidator.InvalidateWideAsync(ct: ct).ConfigureAwait(false);
         await AuditAsync(
             AuditEventTypes.ProductColumnClassificationChanged, caller, updated,
             new { column = classifiedColumn.Name, from = existingColumn.Class.ToString(), to = target.ToString(), reason = classifiedColumn.DeclassificationReason }, now, ct).ConfigureAwait(false);
@@ -438,7 +438,7 @@ public sealed partial class DataProductService(
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(incoming);
         var updated = current with { SourceMeta = MergeProductSourceMeta(current.SourceMeta, incoming) };
-        if (!await _products.RevertReplacedProductAsync(current.Tenant, updated, current.Version, null, ct).ConfigureAwait(false))
+        if (!await _products.RevertReplacedProductAsync(updated, current.Version, null, ct).ConfigureAwait(false))
         {
             throw new ProductException(ProductFailure.Conflict, ProductErrorCodes.Conflict);
         }

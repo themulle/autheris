@@ -8,7 +8,7 @@ using TrinoSqlEngine.Ast.Nodes;
 /// <summary>Typed row-level-security input. Replaces the string policy provider on the compiler path.</summary>
 public interface IPolicyPredicateProvider
 {
-    /// <summary>Whether a policy predicate applies to <paramref name="table"/> (the tenant predicate applies regardless).</summary>
+    /// <summary>Whether a policy predicate applies to <paramref name="table"/>.</summary>
     bool ShouldApplyPolicy(TableIdentity table);
 
     /// <summary>The predicate. Deny-all is <see cref="PolicyPredicate.DenyAll"/>, never null.</summary>

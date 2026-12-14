@@ -7,11 +7,11 @@ using HotChocolate;
 using HotChocolate.Language;
 
 /// <summary>
-/// Rewrites a client document from the tenant-neutral data product names to the schema names of the caller's tenant
-/// (<see cref="ProductGraphQlTenantNames"/>). Root fields, fragment type conditions and variable types are rewritten; a rewritten root
+/// Rewrites a client document from the neutral data product names to the schema names of the governance domain's products
+/// (<see cref="ProductGraphQlDomainNames"/>). Root fields, fragment type conditions and variable types are rewritten; a rewritten root
 /// field keeps the neutral name as its response name. Fields below the root (columns, relations) are never touched.
 /// <para>
-/// A schema name of a data product (any tenant, the caller's included) in the client document is replaced with a per-request placeholder
+/// A schema name of a data product (exposed or not) in the client document is replaced with a per-request placeholder
 /// that exists nowhere in the schema, so it fails exactly like a name that never existed; <see cref="Result.Placeholders"/> maps each
 /// placeholder back to what the client sent. A neutral name that is also a schema name is never rewritten (the schema name wins).
 /// </para>
@@ -25,13 +25,13 @@ public static class ProductGraphQlDocumentTranslator
 
     private static readonly IReadOnlyDictionary<string, string> NoPlaceholders = new Dictionary<string, string>(StringComparer.Ordinal);
 
-    public static Result Translate(DocumentNode document, ProductGraphQlNames names, ProductGraphQlTenantNames tenant, ISchemaDefinition? schema)
+    public static Result Translate(DocumentNode document, ProductGraphQlNames names, ProductGraphQlDomainNames domainNames, ISchemaDefinition? schema)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(names);
-        ArgumentNullException.ThrowIfNull(tenant);
+        ArgumentNullException.ThrowIfNull(domainNames);
 
-        var state = new State(names, tenant, schema);
+        var state = new State(names, domainNames, schema);
         List<IDefinitionNode>? definitions = null;
         for (var i = 0; i < document.Definitions.Count; i++)
         {
@@ -55,7 +55,7 @@ public static class ProductGraphQlDocumentTranslator
             : new Result(document.WithDefinitions(definitions), true, state.Placeholders ?? NoPlaceholders);
     }
 
-    private sealed class State(ProductGraphQlNames names, ProductGraphQlTenantNames tenant, ISchemaDefinition? schema)
+    private sealed class State(ProductGraphQlNames names, ProductGraphQlDomainNames domainNames, ISchemaDefinition? schema)
     {
         private string? _prefix;
 
@@ -71,7 +71,7 @@ public static class ProductGraphQlDocumentTranslator
                 return Placeholder(name);
             }
 
-            return tenant.TryToInternal(name, out var internalName) && !IsRootFieldOfSchema(name) ? internalName : null;
+            return domainNames.TryToInternal(name, out var internalName) && !IsRootFieldOfSchema(name) ? internalName : null;
         }
 
         public string? MapType(string name)
@@ -81,7 +81,7 @@ public static class ProductGraphQlDocumentTranslator
                 return Placeholder(name);
             }
 
-            return tenant.TryToInternal(name, out var internalName) && !IsTypeOfSchema(name) ? internalName : null;
+            return domainNames.TryToInternal(name, out var internalName) && !IsTypeOfSchema(name) ? internalName : null;
         }
 
         private bool IsRootFieldOfSchema(string name) => schema is not null && schema.QueryType.Fields.TryGetField(name, out _);

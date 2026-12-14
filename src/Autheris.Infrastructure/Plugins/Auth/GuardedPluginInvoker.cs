@@ -42,8 +42,7 @@ public sealed class GuardedPluginInvoker : IDisposable
         TimeSpan timeout,
         Func<CancellationToken, ValueTask<TResult>> invocation,
         Func<string, string, TResult> failureFactory,
-        CancellationToken callerCt,
-        string? tenant = null)
+        CancellationToken callerCt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginName);
         ArgumentException.ThrowIfNullOrWhiteSpace(extensionPoint);
@@ -55,10 +54,6 @@ public sealed class GuardedPluginInvoker : IDisposable
         using var activity = AuthPluginDiagnostics.ActivitySource.StartActivity($"auth.plugin.{extensionPoint}");
         activity?.SetTag("plugin.name", pluginName);
         activity?.SetTag("plugin.extension_point", extensionPoint);
-        if (!string.IsNullOrEmpty(tenant))
-        {
-            activity?.SetTag("tenant", tenant);
-        }
 
         long startTimestamp = _timeProvider.GetTimestamp();
         string outcome = "success";
@@ -80,7 +75,7 @@ public sealed class GuardedPluginInvoker : IDisposable
             }
 
             var elapsed = _timeProvider.GetElapsedTime(startTimestamp);
-            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds, tenant);
+            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds);
             activity?.SetTag("auth.outcome", outcome);
             return failureFactory(
                 "AUTH_PLUGIN_FAILED",
@@ -124,7 +119,7 @@ public sealed class GuardedPluginInvoker : IDisposable
         finally
         {
             var elapsed = _timeProvider.GetElapsedTime(startTimestamp);
-            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds, tenant);
+            AuthPluginDiagnostics.RecordInvocation(pluginName, extensionPoint, outcome, elapsed.TotalSeconds);
             activity?.SetTag("auth.outcome", outcome);
         }
     }

@@ -11,7 +11,7 @@ namespace Autheris.Application.Catalog.Search;
 
 /// <summary>
 /// Cache key for visible table sets under multi-epoch governance invalidation.
-/// Includes tenant, groups, roles and scopes to prevent cross-principal cache collisions, and the governance grant epoch so a grant,
+/// Includes user, groups, roles and scopes to prevent cross-principal cache collisions, and the governance grant epoch so a grant,
 /// revoke or container visibility change never serves a stale visible set.
 /// </summary>
 public readonly record struct CatalogVisibilityCacheKey(
@@ -20,7 +20,6 @@ public readonly record struct CatalogVisibilityCacheKey(
     long StructureVersion,
     long ContentVersion,
     long PolicyEpoch,
-    string? TenantId = null,
     string? Groups = null,
     string? Roles = null,
     string? Scopes = null,
@@ -36,8 +35,6 @@ public readonly record struct CatalogVisibilityCacheKey(
     {
         ArgumentNullException.ThrowIfNull(principal);
         var sid = principal.GetUserSid()?.Value ?? principal.Identity?.Name ?? "anonymous";
-        string? tenant = null;
-        try { tenant = principal.GetTenantId().Value; } catch { }
         var groups = string.Join(',', principal.GetGroupSids().Select(g => g.Value).OrderBy(x => x, StringComparer.Ordinal));
         var roles = string.Join(',', principal.GetUserRoles().OrderBy(x => x, StringComparer.Ordinal));
         var scopes = string.Join(',', Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims).OrderBy(x => x, StringComparer.Ordinal));
@@ -47,7 +44,6 @@ public readonly record struct CatalogVisibilityCacheKey(
             structureVersion,
             contentVersion,
             policyEpoch,
-            tenant,
             groups,
             roles,
             scopes,
@@ -99,17 +95,7 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cache = new ConcurrentDictionary<CatalogVisibilityCacheKey, CachedVisibleSetEntry>();
-        _governanceSubscription = changeNotifier?.Subscribe(change =>
-        {
-            if (change.IsFullInvalidation)
-            {
-                InvalidateAll();
-            }
-            else
-            {
-                InvalidateTenant(change.TenantId);
-            }
-        });
+        _governanceSubscription = changeNotifier?.Subscribe(_ => InvalidateAll());
     }
 
     public bool TryGet(CatalogVisibilityCacheKey key, out CatalogVisibleBitSet? bitSet)
@@ -142,23 +128,6 @@ public sealed class CatalogVisibilityLruCache : ICatalogVisibilityCache, IGovern
 
         var entry = new CachedVisibleSetEntry(bitSet, _timeProvider.GetUtcNow());
         _cache[key] = entry;
-    }
-
-    public void InvalidateTenant(string tenantId)
-    {
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            InvalidateAll();
-            return;
-        }
-
-        foreach (var key in _cache.Keys)
-        {
-            if (key.TenantId is null || string.Equals(key.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
-            {
-                _cache.TryRemove(key, out _);
-            }
-        }
     }
 
     public void InvalidateAll()

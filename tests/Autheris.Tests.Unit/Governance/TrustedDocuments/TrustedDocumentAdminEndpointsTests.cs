@@ -175,7 +175,7 @@ public sealed class TrustedDocumentAdminEndpointsTests
         endpoints.Count.ShouldBe(4);
         foreach (var endpoint in endpoints)
         {
-            endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldContain(a => a.Policy == GatewayPolicies.ClusterAdmin);
+            endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().ShouldContain(a => a.Policy == GatewayPolicies.ItAdmin);
             endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
         }
     }

@@ -49,16 +49,16 @@ public sealed class GovernedDataQueryServiceRequiredFilterTests
 
     private sealed class StubGovernedSqlService : IGovernedSqlExecutionService
     {
-        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest req, ClaimsPrincipal user, TenantId tid, Func<System.Data.Common.DbDataReader, CancellationToken, Task> onResultAsync, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest req, ClaimsPrincipal user, TenantId tid, CancellationToken ct = default) =>
+        public Task ExecuteGovernedQueryAsync(GovernedSqlQueryRequest req, ClaimsPrincipal user, Func<System.Data.Common.DbDataReader, CancellationToken, Task> onResultAsync, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest req, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(new GovernedSqlResult("q", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1));
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tid, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class StubFederatedSqlService : IFederatedQueryExecutionService
     {
-        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest req, ClaimsPrincipal user, TenantId tid, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tid, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest req, ClaimsPrincipal user, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class NoopMaskingProvider : IColumnMaskingProvider
@@ -110,7 +110,7 @@ public sealed class GovernedDataQueryServiceRequiredFilterTests
     private static RequestContext CallerContext()
     {
         var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "u1"), new Claim("tenant", "default")], "t"));
-        return new RequestContext(user, new TenantId("default"));
+        return new RequestContext(user);
     }
 
     [Fact]
@@ -180,8 +180,7 @@ public sealed class GovernedDataQueryServiceRequiredFilterTests
             ["id"],
             null,
             10,
-            0,
-            new TenantId("default"));
+            0);
 
         var clause = SqlTableReadExecutor.BuildFilter(ctx);
         clause.ShouldNotBeNull();

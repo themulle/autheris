@@ -28,24 +28,22 @@ using Xunit;
 
 public sealed class LakehousePhysicalLocationIndexTests
 {
-    private static ClaimsPrincipal Caller(string tenant = "tenant-1") =>
+    private static ClaimsPrincipal Caller() =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-1001"),
             new Claim(ClaimTypes.Name, "analyst@corp.test"),
-            new Claim("tenant_id", tenant),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
             Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
         ], "Bearer"));
 
-    private static TableMetadata LakehouseTable(string tenant, string schema, string name, string location) =>
+    private static TableMetadata LakehouseTable(string catalog, string schema, string name, string location) =>
         new()
         {
-            Identifier = new TableIdentifier(tenant, schema, name),
-            OwnerTenantId = tenant,
+            Identifier = new TableIdentifier(catalog, schema, name),
             Table = new Table
             {
-                SourceName = tenant,
+                SourceName = catalog,
                 SchemaName = schema,
                 TableName = name,
                 DataSourceType = DataSourceType.LakehouseIceberg,
@@ -63,10 +61,10 @@ public sealed class LakehousePhysicalLocationIndexTests
         for (var i = 0; i < 210; i++)
         {
             tables.Add(LakehouseTable(
-                "tenant-1",
+                "lake-1",
                 "raw",
                 $"tbl_{i:D3}",
-                $"s3://lake/tenant-1/raw/tbl_{i:D3}"));
+                $"s3://lake/lake-1/raw/tbl_{i:D3}"));
         }
 
         var repo = new PagedDeltaTableRepo(tables, pageSize: 1);
@@ -74,11 +72,11 @@ public sealed class LakehousePhysicalLocationIndexTests
         var options = Options.Create(new GatewayOptions { Lakehouse = new LakehouseOptions { Enabled = true } });
 
         var metadata = new IcebergTableMetadata(
-            "uuid-1", 2, "s3://lake/tenant-1/raw/tbl_005", 1, 0, 1,
+            "uuid-1", 2, "s3://lake/lake-1/raw/tbl_005", 1, 0, 1,
             new IcebergSchema(0, [new IcebergField(1, "id", "string")]),
             new IcebergPartitionSpec(0, []),
             []);
-        var reader = new StaticIcebergReader("s3://lake/tenant-1/raw/tbl_005/metadata/v1.metadata.json", metadata);
+        var reader = new StaticIcebergReader("s3://lake/lake-1/raw/tbl_005/metadata/v1.metadata.json", metadata);
 
         var service1 = new IcebergRestCatalogFederationService(
             reader, repo, options, NullLogger<IcebergRestCatalogFederationService>.Instance,
@@ -86,7 +84,7 @@ public sealed class LakehousePhysicalLocationIndexTests
             locationIndex: locationIndex);
 
         // First call over 210-page catalog must NOT fail at the old 200-page ceiling.
-        var res1 = await service1.LoadTableAsync("tenant-1", "raw", "tbl_005", Caller());
+        var res1 = await service1.LoadTableAsync("lake-1", "raw", "tbl_005", Caller());
         res1.Metadata.ShouldNotBeNull();
         repo.QueryCalls.ShouldBe(210);
 
@@ -96,18 +94,18 @@ public sealed class LakehousePhysicalLocationIndexTests
             NullAuditLogRepository.Instance, new AllowingPdp(), transportGate: new AllowingTransportGate(),
             locationIndex: locationIndex);
 
-        await service2.LoadTableAsync("tenant-1", "raw", "tbl_005", Caller());
-        await service2.LoadTableAsync("tenant-1", "raw", "tbl_005", Caller());
+        await service2.LoadTableAsync("lake-1", "raw", "tbl_005", Caller());
+        await service2.LoadTableAsync("lake-1", "raw", "tbl_005", Caller());
 
         repo.QueryCalls.ShouldBe(210);
         repo.VersionCalls.ShouldBe(3);
 
         // When catalog version advances due to a newly added overlapping table, delta refresh detects it in O(delta).
-        var conflicting = LakehouseTable("tenant-2", "raw", "shadow_orders", "s3://lake/tenant-1/raw/tbl_005/sub");
+        var conflicting = LakehouseTable("lake-2", "raw", "shadow_orders", "s3://lake/lake-1/raw/tbl_005/sub");
         repo.UpsertWithDelta(conflicting);
 
         await Should.ThrowAsync<SecurityException>(() =>
-            service2.LoadTableAsync("tenant-1", "raw", "tbl_005", Caller()).AsTask());
+            service2.LoadTableAsync("lake-1", "raw", "tbl_005", Caller()).AsTask());
 
         repo.QueryCalls.ShouldBe(210); // updated via delta without rescanning all 210 pages
         repo.DeltaCalls.ShouldBe(1);
@@ -119,18 +117,18 @@ public sealed class LakehousePhysicalLocationIndexTests
     {
         var tables = new List<TableMetadata>
         {
-            LakehouseTable("tenant-1", "raw", "a_owner", "s3://lake/tenant-1/raw/a_owner"),
-            LakehouseTable("tenant-2", "raw", "b_shadow", "s3://lake/tenant-1/raw/a_owner/sub")
+            LakehouseTable("lake-1", "raw", "a_owner", "s3://lake/lake-1/raw/a_owner"),
+            LakehouseTable("lake-2", "raw", "b_shadow", "s3://lake/lake-1/raw/a_owner/sub")
         };
         var repo = new PagedDeltaTableRepo(tables, pageSize: 1) { ThrowOnQueryCall = 2 };
         using var locationIndex = new LakehousePhysicalLocationIndex();
         var options = Options.Create(new GatewayOptions { Lakehouse = new LakehouseOptions { Enabled = true } });
         var metadata = new IcebergTableMetadata(
-            "uuid-2", 2, "s3://lake/tenant-1/raw/a_owner", 1, 0, 1,
+            "uuid-2", 2, "s3://lake/lake-1/raw/a_owner", 1, 0, 1,
             new IcebergSchema(0, [new IcebergField(1, "id", "string")]),
             new IcebergPartitionSpec(0, []),
             []);
-        var reader = new StaticIcebergReader("s3://lake/tenant-1/raw/a_owner/metadata/v1.metadata.json", metadata);
+        var reader = new StaticIcebergReader("s3://lake/lake-1/raw/a_owner/metadata/v1.metadata.json", metadata);
         var service = new IcebergRestCatalogFederationService(
             reader, repo, options, NullLogger<IcebergRestCatalogFederationService>.Instance,
             NullAuditLogRepository.Instance, new AllowingPdp(), transportGate: new AllowingTransportGate(),
@@ -138,10 +136,10 @@ public sealed class LakehousePhysicalLocationIndexTests
 
         // The first rebuild dies after page one (partial index); the repository is healthy again for the retry.
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.LoadTableAsync("tenant-1", "raw", "a_owner", Caller()).AsTask());
+            service.LoadTableAsync("lake-1", "raw", "a_owner", Caller()).AsTask());
 
         await Should.ThrowAsync<SecurityException>(() =>
-            service.LoadTableAsync("tenant-1", "raw", "a_owner", Caller()).AsTask());
+            service.LoadTableAsync("lake-1", "raw", "a_owner", Caller()).AsTask());
     }
 
     private sealed class PagedDeltaTableRepo(IReadOnlyList<TableMetadata> seed, int pageSize) : ITableMetadataRepository

@@ -19,8 +19,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 internal static class DeputyTestSupport
 {
     public const string Realm = "corp";
-    public static readonly TenantId TenantA = new("tenant-a");
-    public static readonly TenantId TenantB = new("tenant-b");
     public static readonly Guid DomainId = Guid.Parse("7f2f7c1e-1a2b-4c3d-8e9f-001122334455");
     public static readonly Sid OwnerGroupSid = new("S-1-5-21-10-20-30-5000");
     public static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-25T10:00:00Z");
@@ -40,21 +38,18 @@ internal static class DeputyTestSupport
         Person person,
         string? role = null,
         Sid[]? groups = null,
-        TenantId? tenant = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete,
         bool withRealm = true) =>
-        ContextFor(person.ObjectSid, role, groups, tenant, groupStatus, withRealm);
+        ContextFor(person.ObjectSid, role, groups, groupStatus, withRealm);
 
     public static SecurityPrincipalContext ContextFor(
         string sid,
         string? role = null,
         Sid[]? groups = null,
-        TenantId? tenant = null,
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete,
         bool withRealm = true)
     {
-        var resolved = tenant ?? TenantA;
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", resolved.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (withRealm)
         {
             claims.Add(new Claim("autheris:realm", Realm));
@@ -68,11 +63,9 @@ internal static class DeputyTestSupport
         return new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = resolved,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = groupStatus,
-            TenantRoles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"))
         };
@@ -84,11 +77,9 @@ internal static class DeputyTestSupport
         DateTimeOffset from,
         DateTimeOffset to,
         string source = "hr",
-        string? externalId = null,
-        TenantId? tenant = null) => new()
+        string? externalId = null) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant ?? TenantA,
         Source = source,
         ExternalId = externalId ?? deputy.UserKey + "-for-" + principal.UserKey,
         PrincipalRef = principal.Reference,
@@ -125,13 +116,13 @@ internal static class DeputyTestSupport
         return NullFake.Create<IIdentityStoreRepository>((m, args) => m.Name switch
         {
             nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) => Task.FromResult(new EffectiveScimGroupsResult(
-                ownerMembers.Contains((string)args![2]!)
+                ownerMembers.Contains((string)args![1]!)
                     ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { group }
                     : new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 MaxDepthExceeded: false)),
-            nameof(IScimProvisioningStore.IsSubjectLockedAsync) => Task.FromResult(locked.Contains((string)args![2]!)),
-            nameof(IScimUserStore.GetUserAsync) => Task.FromResult(Find(p => p.UserKey == (string)args![2]!)),
-            nameof(IScimUserStore.GetUserByObjectSidAsync) => Task.FromResult(Find(p => p.ObjectSid == (string)args![2]!)),
+            nameof(IScimProvisioningStore.IsSubjectLockedAsync) => Task.FromResult(locked.Contains((string)args![1]!)),
+            nameof(IScimUserStore.GetUserAsync) => Task.FromResult(Find(p => p.UserKey == (string)args![1]!)),
+            nameof(IScimUserStore.GetUserByObjectSidAsync) => Task.FromResult(Find(p => p.ObjectSid == (string)args![1]!)),
             nameof(IScimUserStore.GetUserByEntraObjectIdAsync) => Task.FromResult<ScimUser?>(null),
             nameof(IScimUserStore.GetUserByUpnAsync) => Task.FromResult<ScimUser?>(null),
             _ => NullFake.UseDefault
@@ -140,9 +131,9 @@ internal static class DeputyTestSupport
 
     public static IGovernanceDomainRepository DomainRepository(Sid? ownerGroup = null) =>
         NullFake.Create<IGovernanceDomainRepository>((m, args) =>
-            m.Name == nameof(IGovernanceDomainRepository.GetAsync) && (TenantId)args![0]! == TenantA && (Guid)args[1]! == DomainId
+            m.Name == nameof(IGovernanceDomainRepository.GetAsync) && (Guid)args![0]! == DomainId
                 ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain(
-                    DomainId, TenantA, "Sales", null, null, ownerGroup ?? OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1,
+                    DomainId, "Sales", null, null, ownerGroup ?? OwnerGroupSid, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1,
                     DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : m.Name == nameof(IGovernanceDomainRepository.GetAsync)
                     ? Task.FromResult<GovernanceDomain?>(null)
@@ -160,13 +151,12 @@ internal sealed class InMemoryDeputyRelationRepository : IDeputyRelationReposito
 
     public int ApplyCalls { get; private set; }
 
-    public Task<IReadOnlyList<DeputyRelation>> ListAsync(TenantId tenant, DeputyRelationFilter filter, int max, CancellationToken ct = default)
+    public Task<IReadOnlyList<DeputyRelation>> ListAsync(DeputyRelationFilter filter, int max, CancellationToken ct = default)
     {
         static bool In(IReadOnlyCollection<string>? keys, params string?[] values) =>
             keys is null || values.Any(v => v is not null && keys.Contains(v));
 
         var rows = Rows
-            .Where(r => r.TenantId == tenant)
             .Where(r => filter.Source is null || r.Source == filter.Source)
             .Where(r => In(filter.DeputyKeys, r.DeputyKey, r.DeputyAltKey))
             .Where(r => In(filter.PrincipalKeys, r.PrincipalKey, r.PrincipalAltKey))
@@ -178,7 +168,7 @@ internal sealed class InMemoryDeputyRelationRepository : IDeputyRelationReposito
         return Task.FromResult<IReadOnlyList<DeputyRelation>>(rows);
     }
 
-    public Task<bool> ApplyAsync(TenantId tenant, DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default)
+    public Task<bool> ApplyAsync(DeputyRelationChanges changes, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct = default)
     {
         ApplyCalls++;
         if (FailApplyWith is { } failure)
@@ -208,7 +198,7 @@ internal sealed class InMemoryDeputyRelationRepository : IDeputyRelationReposito
 
         foreach (var insert in changes.Inserts)
         {
-            if (next.Any(r => r.TenantId == insert.TenantId && r.Source == insert.Source && r.ExternalId == insert.ExternalId))
+            if (next.Any(r => r.Source == insert.Source && r.ExternalId == insert.ExternalId))
             {
                 return Task.FromResult(false);
             }

@@ -34,7 +34,6 @@ using Xunit;
 
 public sealed class SemanticMetricViewDiscoveryPaginationTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string CallerSid = "S-1-5-21-MV-PAGE-1";
     private static readonly TableIdentifier OrdersId = new("sqlsrv", "dbo", "orders");
     private static readonly TableIdentifier OrdersMvId = new("zzdbx", "analytics", "orders_mv");
@@ -158,9 +157,7 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
         [
             new Claim(ClaimTypes.PrimarySid, CallerSid),
             new Claim(ClaimTypes.Name, CallerSid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static void AddDummyTables(InMemoryTableMetadataRepository repo, int count, string namePrefix)
     {
@@ -327,12 +324,11 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
     {
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv" }
         });
 
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(manifest, TenantA);
+        await catalog.RegisterManifestAsync(manifest);
 
         var consents = new[]
         {
@@ -383,7 +379,6 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = id,
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(CallerSid),
@@ -455,13 +450,11 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
         public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             var rewrite = await rewriter.RewriteCoreAsync(
                 request.Sql,
                 user,
-                tenantId,
                 request.DataSourceName,
                 dmlContext: null,
                 ct,
@@ -498,7 +491,7 @@ public sealed class SemanticMetricViewDiscoveryPaginationTests
             return new GovernedSqlResult(rewrite.Compiled.Sql, ["region", "total_revenue", "__autheris_group_count"], outRows, outRows.Count, 1);
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 }

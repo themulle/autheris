@@ -133,11 +133,10 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         var user = Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
             new Claim("sub", "S-1-USER-1"),
-            new Claim(ClaimTypes.PrimarySid, "S-1-USER-1"),
-            new Claim("tenant_id", "tenant-alpha")
+            new Claim(ClaimTypes.PrimarySid, "S-1-USER-1")
         }, "Bearer")));
 
-        var compiled = await service.CompileAsync("SELECT id, ssn FROM hr.employees", user, new TenantId("tenant-alpha"));
+        var compiled = await service.CompileAsync("SELECT id, ssn FROM hr.employees", user);
 
         // When PreventInDbHmacKeyExposure is enabled, a fail-closed redaction is emitted and NO HMAC key is bound
         compiled.Sql.ShouldNotContain("HASHBYTES");
@@ -145,23 +144,6 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         var maskBinds = compiled.Parameters.Where(p => p.Origin == TrinoSqlEngine.Ast.Emit.ParameterOrigin.Mask).ToList();
         maskBinds.ShouldNotBeEmpty();
         maskBinds.ShouldAllBe(p => p.Value is string);   // the redaction constant, never key bytes
-    }
-
-    [Fact]
-    public void RR_L6_03_GatewayExecutionService_CreateTenantScopedHmacRule_ScopesPerTenant()
-    {
-        var rule = new MaskingRule
-        {
-            Id = Guid.NewGuid(),
-            RuleType = "HMAC",
-            HmacKeyId = "customer-key"
-        };
-
-        var scoped = GatewayExecutionService.CreateTenantScopedHmacRule(rule, "tenant-t1", "default");
-
-        scoped.ShouldNotBeNull();
-        scoped.RuleType.ShouldBe("HMAC_SHA256");
-        scoped.HmacKeyId.ShouldBe("customer-key|tenant:tenant-t1");
     }
 
     // =========================================================================
@@ -213,10 +195,8 @@ public sealed class DynamicMaskingAndConnectorGuardTests
         var secContext = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-U1"),
-            TenantId = new TenantId("tenant-t1"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer"
         };
         context.Items["SecurityPrincipalContext"] = secContext;

@@ -17,8 +17,6 @@ public sealed class TelemetryOptions
 
     public string? Environment { get; init; }
 
-    public bool IncludeTenant { get; init; } = true;
-
     public OtlpOptions Otlp { get; init; } = new();
 
     public SamplingOptions Sampling { get; init; } = new();
@@ -76,7 +74,6 @@ public sealed class RedactionOptions
 
 public sealed class MetricsOptions
 {
-    public bool IncludeTenant { get; init; }
 }
 
 public sealed class IdentityOptions

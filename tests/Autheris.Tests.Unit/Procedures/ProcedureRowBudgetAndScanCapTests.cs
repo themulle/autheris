@@ -44,8 +44,6 @@ public class ProcedureRowBudgetAndScanCapTests
         result_table: md.crane
         """;
 
-    private static readonly TenantId Tenant = new("tenant-a");
-
     private sealed class Fixture
     {
         public InMemoryProcedureRegistry Registry { get; } = new();
@@ -96,7 +94,7 @@ public class ProcedureRowBudgetAndScanCapTests
         }
     }
 
-    private static ClaimsPrincipal User() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LWE-DAVID")], "test")));
+    private static ClaimsPrincipal User() => Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-LWE-DAVID")], "test")));
 
     private static Fixture Active(bool scoped, int total, int maxRows = 10, int? maxScanRows = null, ProcedureMode mode = ProcedureMode.Read, IReadOnlyList<ProcedureErrorCode>? errorCodes = null)
     {
@@ -121,7 +119,7 @@ public class ProcedureRowBudgetAndScanCapTests
         return f;
     }
 
-    private static Task<GovernedProcedureResult> Run(Fixture f) => f.Create().ExecuteAsync("get_cranes", null, User(), Tenant);
+    private static Task<GovernedProcedureResult> Run(Fixture f) => f.Create().ExecuteAsync("get_cranes", null, User());
 
     // ---------- service: budget, scan cap, cut after scope ----------
 
@@ -357,7 +355,7 @@ public class ProcedureRowBudgetAndScanCapTests
     }
 
     private static Task<RawProcedureResult> Invoke(InvokerHarness h, int budget) =>
-        h.Invoker.ExecuteReadAsync(h.Definition, new Dictionary<string, object?>(), new ProcedureSecurityContext("t-1", "s-1", null), budget, CancellationToken.None);
+        h.Invoker.ExecuteReadAsync(h.Definition, new Dictionary<string, object?>(), new ProcedureSecurityContext("s-1", null), budget, CancellationToken.None);
 
     [Theory]
     [InlineData(4, 5, 4, false)]   // budget - 1 raw rows
@@ -464,7 +462,7 @@ public class ProcedureRowBudgetAndScanCapTests
     private static JsonElement Json(string raw) => JsonDocument.Parse(raw).RootElement.Clone();
 
     private static Task<GovernedProcedureResult> RunWith(Fixture f, IReadOnlyDictionary<string, object?>? inputs)
-        => f.Create().ExecuteAsync("get_cranes", inputs, User(), Tenant);
+        => f.Create().ExecuteAsync("get_cranes", inputs, User());
 
     public static TheoryData<object?, int> ValidLimits() => new()
     {
@@ -676,7 +674,6 @@ public class ProcedureRowBudgetAndScanCapTests
     [InlineData("parameters:\n  - name: limit\n    type: int\n    required: false")]
     [InlineData("parameters:\n  - name: Limit\n    type: int")]
     [InlineData("parameters:\n  - name: LIMIT\n    type: nvarchar(10)\n    required: false")]
-    [InlineData("context:\n  tenant_id: limit")]
     [InlineData("context:\n  user_sid: Limit")]
     [InlineData("context:\n  purpose: LIMIT")]
     [Trait("Category", "Security")]
@@ -692,8 +689,8 @@ public class ProcedureRowBudgetAndScanCapTests
     [Theory]
     [InlineData("parameters:\n  - name: limit\n    type: int")]
     [InlineData("parameters:\n  - name: '@Limit'\n    type: int")]
-    [InlineData("parameters:\n  - name: LIMIT\n    context: tenant_id")]
-    [InlineData("context:\n  tenant_id: '@limit'")]
+    [InlineData("parameters:\n  - name: LIMIT\n    context: user_sid")]
+    [InlineData("context:\n  user_sid: '@limit'")]
     [Trait("Category", "Security")]
     public void T_PROC152I2_10_Parser_Yaml_ParameterNamedLimit_Rejected(string fragment)
     {
@@ -771,8 +768,8 @@ public class ProcedureRowBudgetAndScanCapTests
         var service = f.Create();
         var inputs = limit == null ? null : Inputs(limit);
 
-        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_cranes", inputs, User(), Tenant));
-        var unknown = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("nope", null, User(), Tenant));
+        var ex = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("get_cranes", inputs, User()));
+        var unknown = await Should.ThrowAsync<KeyNotFoundException>(() => service.ExecuteAsync("nope", null, User()));
 
         ex.Message.ShouldBe(unknown.Message);
         f.Budgets.ShouldBeEmpty();
@@ -1349,13 +1346,12 @@ public class ProcedureRowBudgetAndScanCapTests
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
             => OnExecuteThrow is not null
                 ? Task.FromException<GovernedProcedureResult>(OnExecuteThrow(name))
                 : Task.FromResult(new GovernedProcedureResult([], [], 0, false, 0));
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default)
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromResult(OnIsVisible?.Invoke(procedure) ?? false);
     }
 }

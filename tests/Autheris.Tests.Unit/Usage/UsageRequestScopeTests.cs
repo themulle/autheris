@@ -14,7 +14,7 @@ public sealed class UsageRequestScopeTests
     [Fact]
     public void Fact_added_to_active_scope()
     {
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-user1"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user1"), new HashSet<Sid>());
         var aggregator = new UsageAggregator();
         var recorder = new UsageRecorder(aggregator);
 
@@ -32,7 +32,7 @@ public sealed class UsageRequestScopeTests
                 Grants: [],
                 Source: default);
 
-            recorder.Record(fact, identity.Tenant, identity.UserSid);
+            recorder.Record(fact, identity.UserSid);
 
             scope.FactCount.ShouldBe(1);
             scope.Facts[0].Table.TableName.ShouldBe("tbl");
@@ -48,8 +48,6 @@ public sealed class UsageRequestScopeTests
         var recorder = new UsageRecorder(aggregator);
 
         UsageRequestScope.Current.ShouldBeNull();
-
-        var tenant = new TenantId("t-unscoped");
         var actor = new Sid("S-1-5-21-unscoped");
         var table = new TableIdentifier("db", "sch", "tbl_unscoped");
 
@@ -63,7 +61,7 @@ public sealed class UsageRequestScopeTests
             Grants: [],
             Source: default);
 
-        recorder.Record(fact, tenant, actor);
+        recorder.Record(fact, actor);
 
         var snap = aggregator.Swap();
         snap.Series.Count.ShouldBe(1);
@@ -78,7 +76,7 @@ public sealed class UsageRequestScopeTests
     [Fact]
     public void Fact_with_mismatching_actor_not_added_to_scope()
     {
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-user1"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user1"), new HashSet<Sid>());
         var aggregator = new UsageAggregator();
         var recorder = new UsageRecorder(aggregator);
 
@@ -95,7 +93,7 @@ public sealed class UsageRequestScopeTests
                 Source: default);
 
             // Record with different actor -> must NOT be added to active scope, goes to unscoped
-            recorder.Record(fact, identity.Tenant, new Sid("S-1-5-21-other-user"));
+            recorder.Record(fact, new Sid("S-1-5-21-other-user"));
 
             scope.FactCount.ShouldBe(0);
         }
@@ -107,7 +105,7 @@ public sealed class UsageRequestScopeTests
     [Fact]
     public void Complete_is_idempotent()
     {
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-user1"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user1"), new HashSet<Sid>());
         var aggregator = new UsageAggregator();
 
         using (var scope = UsageRequestScope.Begin(identity, DataSourceTransportFlags.Rest, null, aggregator))
@@ -145,7 +143,7 @@ public sealed class UsageRequestScopeTests
     [Fact]
     public void Fact_buffer_overflow_merges_into_same_table_or_last_fact()
     {
-        var identity = new UsageIdentity(new TenantId("t1"), new Sid("S-1-5-21-user1"), new HashSet<Sid>());
+        var identity = new UsageIdentity(new Sid("S-1-5-21-user1"), new HashSet<Sid>());
         var aggregator = new UsageAggregator();
 
         using (var scope = UsageRequestScope.Begin(identity, DataSourceTransportFlags.Rest, null, aggregator))

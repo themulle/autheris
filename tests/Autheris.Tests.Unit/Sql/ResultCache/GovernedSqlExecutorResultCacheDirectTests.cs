@@ -34,8 +34,6 @@ public sealed class GovernedSqlExecutorResultCacheDirectTests
     private const string RecursiveSql =
         "WITH RECURSIVE t(id) AS (SELECT id FROM orders WHERE id = 1 UNION ALL SELECT id FROM t WHERE id < 3) SELECT id FROM t";
 
-    private static readonly TenantId Tenant = new("tenant_a");
-
     private static readonly TableIdentifier OrdersTable = new("default", "public", "orders");
 
     [Fact]
@@ -219,7 +217,6 @@ public sealed class GovernedSqlExecutorResultCacheDirectTests
             return await Executor.PlanResultCacheAsync(
                 Request(outcomes),
                 GovernedSqlExecutorX1Tests.Writer(),
-                Tenant,
                 rewrite,
                 dml ?? new DmlAuditContext(),
                 values,
@@ -236,12 +233,11 @@ public sealed class GovernedSqlExecutorResultCacheDirectTests
             var request = Request(run.Outcomes);
             var values = new Dictionary<string, object?>();
             var plan = await Executor.PlanResultCacheAsync(
-                request, user, Tenant, rewrite, new DmlAuditContext(), values, OrdersSql, null,
+                request, user, rewrite, new DmlAuditContext(), values, OrdersSql, null,
                 ClientListParameters.Shapes(values, new HashSet<string>()), CancellationToken.None);
             await Executor.ExecuteRewrittenAsync(
                 request,
                 user,
-                Tenant,
                 rewrite,
                 new DmlAuditContext(),
                 values,

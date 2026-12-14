@@ -14,7 +14,7 @@ using Xunit;
 
 public sealed class ProductConnectorTests
 {
-    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf(new TenantId("tenant-1"), "sales", "orders_view");
+    private static readonly TableIdentifier ProductObject = ProductSource.ObjectOf("sales", "orders_view");
 
     private static TableMetadata Meta(TableIdentifier id) => new() { Identifier = id, Table = new Table { SourceName = id.Domain, TableName = id.TableName, IsActive = true } };
 
@@ -42,7 +42,7 @@ public sealed class ProductConnectorTests
 
     private sealed class NoRouter : IProductResultRouter
     {
-        public Task<TableCacheRoutingDecision> RouteAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<TableCacheRoutingDecision> RouteAsync(TableIdentifier table, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoStore : ITableCacheStore

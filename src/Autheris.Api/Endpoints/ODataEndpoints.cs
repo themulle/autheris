@@ -67,9 +67,9 @@ public static partial class ODataEndpoints
             {
                 return false;
             }
-            // G3: the generated spec lists the schema of ALL tenants and is not filtered per caller, so it is
-            // restricted to global administrators. Tenant-scoped roles (DataOwner, SchemaAdmin, CatalogReader)
-            // use the tenant-filtered $metadata / service document instead.
+            // G3: the generated spec lists the schema of ALL tables and is not filtered per caller, so it is
+            // restricted to administrators. Other roles (DataOwner, SchemaAdmin, CatalogReader)
+            // use the per-caller filtered $metadata / service document instead.
             return IsOpenApiAdmin(context.User);
         }
 

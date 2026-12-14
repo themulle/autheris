@@ -49,8 +49,8 @@ public sealed class VirtualFilterKeySetProviderWiringTests
         var keys = provider.GetRequiredService<IVirtualFilterKeySetProvider>();
         keys.ShouldBeOfType<SqlVirtualFilterKeySetProvider>();
 
-        var first = await keys.GetAsync(David(), [VirtualFilterKeyType.IntegerNumber], TenantA);
-        var second = await keys.GetAsync(David(), [VirtualFilterKeyType.IntegerNumber], TenantA);
+        var first = await keys.GetAsync(David(), [VirtualFilterKeyType.IntegerNumber]);
+        var second = await keys.GetAsync(David(), [VirtualFilterKeyType.IntegerNumber]);
 
         first.CacheHit.ShouldBeFalse();
         second.CacheHit.ShouldBeTrue();

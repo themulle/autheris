@@ -9,7 +9,6 @@ public sealed record ResolvedIdentity(
     string? Upn,
     string? DisplayName,
     string? Email,
-    TenantId TenantId,
     string RealmId,
     IReadOnlyList<Claim> RawClaims
 );

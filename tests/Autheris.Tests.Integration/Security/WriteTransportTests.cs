@@ -69,7 +69,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
             {
                 TableId = meta.Table.Id,
                 TableIdentifier = id,
-                TenantId = new TenantId("default"),
                 Effect = ConsentEffect.Allow,
                 GranteeType = GranteeType.User,
                 GranteeSid = new Sid(CallerSid),
@@ -99,7 +98,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
         var c = _fixture.Factory.CreateClient();
         c.DefaultRequestHeaders.Add("X-Test-User-Sid", CallerSid);
         c.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        c.DefaultRequestHeaders.Add("X-Test-Tenant", "default");
         c.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         c.DefaultRequestHeaders.Add("X-Trino-User", CallerSid);
         return c;
@@ -227,7 +225,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
             var connections = Connections;
             Factory = _root.WithWebHostBuilder(b =>
             {
-                b.UseSetting("Gateway:Tenancy:DefaultTenantId", "default");
                 b.UseSetting("Gateway:Authentication:EnableTestAuthHandler", "true");
                 b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:MaxTokensCapacity", "1000000");
                 b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:TokenRefillRatePerSecond", "100000");
@@ -241,7 +238,6 @@ public sealed class WriteTransportTests : IClassFixture<WriteTransportTests.Fixt
                 b.UseSetting("Gateway:DataSources:Connections:" + Source + ":WriteConnectionString", SourceConnection);
                 b.UseSetting("Gateway:WebSql:Enabled", "true");
                 b.UseSetting("Gateway:WebSql:AllowDml", "true");
-                b.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
                 b.UseSetting("Gateway:WebSql:DefaultDataSourceName", Source);
                 b.UseSetting("Gateway:DataSources:Allowlist:0", Source);
                 b.UseSetting("Gateway:OData:Enabled", "true");

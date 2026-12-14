@@ -11,7 +11,6 @@ using Autheris.Domain.Governance;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
-using Autheris.Domain.Tenancy;
 using Autheris.Tests.Unit.Security;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -41,28 +40,24 @@ public sealed class RealmBoundIdentifierTests
         var oidcA = new IdentityRealm(
             "oidc-partner-a",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(new TenantId("tenant-a")),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [OidcIssuerA]);
         var oidcB = new IdentityRealm(
             "oidc-partner-b",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(new TenantId("tenant-b")),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [OidcIssuerB]);
         var entraA = new IdentityRealm(
             "entra-corp-a",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(new TenantId("tenant-a")),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [EntraIssuerA]);
         var entraB = new IdentityRealm(
             "entra-corp-b",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(new TenantId("tenant-b")),
             groupSource: RealmGroupSource.None,
             provisioning: RealmProvisioningMode.None,
             issuers: [EntraIssuerB]);
@@ -129,11 +124,9 @@ public sealed class RealmBoundIdentifierTests
     [Fact]
     public async Task Scim_group_cannot_alias_foreign_realm_group()
     {
-        var tenant = new TenantId("tenant-a");
         var oidcRealmA = new IdentityRealm(
             "oidc-realm-a",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Resolver,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [OidcIssuerA],
@@ -142,7 +135,6 @@ public sealed class RealmBoundIdentifierTests
         var oidcRealmB = new IdentityRealm(
             "oidc-realm-b",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Resolver,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [OidcIssuerB],
@@ -155,12 +147,12 @@ public sealed class RealmBoundIdentifierTests
                 nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync) => Task.FromResult(
                     new EffectiveScimGroupsResult(new HashSet<string>([attemptedAliasedSid]), MaxDepthExceeded: false, HasNonCanonicalSid: false)),
                 nameof(IScimProvisioningStore.GetRealmSyncStateAsync) => Task.FromResult<ScimRealmSyncState?>(
-                    new ScimRealmSyncState(tenant, oidcRealmA.Id, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1)),
+                    new ScimRealmSyncState(oidcRealmA.Id, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1)),
                 _ => NullFake.UseDefault
             });
 
             var scimProvider = new ScimStoreRoleProvider(store);
-            var identity = new ResolvedIdentity("user-1", null, null, null, tenant, oidcRealmA.Id, []);
+            var identity = new ResolvedIdentity("user-1", null, null, null, oidcRealmA.Id, []);
             var providerResult = await scimProvider.GetRolesAsync(identity, oidcRealmA, CancellationToken.None);
             providerResult.Failed.ShouldBeTrue();
             providerResult.Groups.ShouldNotContain(attemptedAliasedSid);
@@ -174,7 +166,7 @@ public sealed class RealmBoundIdentifierTests
 
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim("iss", OidcIssuerA), new Claim("oid", "user-1")], "Bearer"));
-            var resolution = await groupResolver.ResolveAsync(principal, oidcRealmA, tenant, "Bearer", CancellationToken.None);
+            var resolution = await groupResolver.ResolveAsync(principal, oidcRealmA, "Bearer", CancellationToken.None);
 
             resolution.Status.ShouldBe(GroupResolutionStatus.Degraded);
             resolution.GroupSids.Select(s => s.Value).ShouldNotContain(attemptedAliasedSid);
@@ -186,7 +178,6 @@ public sealed class RealmBoundIdentifierTests
                 NullFake.Create<IIdentityDeprovisioningService>(),
                 realmRegistry: registry);
             await Should.ThrowAsync<ValidationException>(() => scimSvc.CreateGroupAsync(
-                tenant,
                 oidcRealmA.Id,
                 new ScimGroup("finance-owners", null, "Finance Owners", null, null, null, ObjectSid: attemptedAliasedSid)));
         }
@@ -196,7 +187,7 @@ public sealed class RealmBoundIdentifierTests
         {
             if (method.Name == nameof(IScimGroupStore.GetEffectiveGroupSidsForUserAsync))
             {
-                var rId = (string)args![1]!;
+                var rId = (string)args![0]!;
                 return Task.FromResult(new EffectiveScimGroupsResult(
                     new HashSet<string>([SidFormat.FormatRealmGroupKey(rId, "finance-owners")]),
                     MaxDepthExceeded: false,
@@ -206,9 +197,9 @@ public sealed class RealmBoundIdentifierTests
 
             if (method.Name == nameof(IScimProvisioningStore.GetRealmSyncStateAsync))
             {
-                var rId = (string)args![1]!;
+                var rId = (string)args![0]!;
                 return Task.FromResult<ScimRealmSyncState?>(
-                    new ScimRealmSyncState(tenant, rId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1));
+                    new ScimRealmSyncState(rId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1));
             }
 
             return NullFake.UseDefault;
@@ -220,9 +211,9 @@ public sealed class RealmBoundIdentifierTests
             NullFake.Create<IIdentityDeprovisioningService>(),
             realmRegistry: multiRegistry);
         var createdInA = await cleanScimSvc.CreateGroupAsync(
-            tenant, oidcRealmA.Id, new ScimGroup("finance-owners", null, "Finance Owners A", null, null, null));
+oidcRealmA.Id, new ScimGroup("finance-owners", null, "Finance Owners A", null, null, null));
         var createdInB = await cleanScimSvc.CreateGroupAsync(
-            tenant, oidcRealmB.Id, new ScimGroup("finance-owners", null, "Finance Owners B", null, null, null));
+oidcRealmB.Id, new ScimGroup("finance-owners", null, "Finance Owners B", null, null, null));
         createdInA.ObjectSid.ShouldBe("realm:oidc-realm-a:finance-owners");
         createdInB.ObjectSid.ShouldBe("realm:oidc-realm-b:finance-owners");
         createdInA.ObjectSid.ShouldNotBe(createdInB.ObjectSid);
@@ -255,7 +246,7 @@ public sealed class RealmBoundIdentifierTests
         SidFormat.IsRealmGroupKey("realm:oidc-realm-a:a%3ab").ShouldBeFalse();
         SidFormat.IsRealmGroupKey("realm:oidc-realm-a:" + new string('g', 170)).ShouldBeFalse();
         await Should.ThrowAsync<ValidationException>(() => cleanScimSvc.CreateGroupAsync(
-            tenant, oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null, null)));
+oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null, null)));
 
         // ScimService.UpdateGroupAsync passes both existing and updated ObjectSid into membership validation.
         const string oldSid = "S-1-5-21-100-200-300-5100";
@@ -265,18 +256,18 @@ public sealed class RealmBoundIdentifierTests
         {
             if (method.Name == nameof(IFunctionalRightRepository.GetApprovedMappingsForGroupsAndRolesAsync))
             {
-                var groupsAndRoles = (IReadOnlyCollection<string>)args![2]!;
+                var groupsAndRoles = (IReadOnlyCollection<string>)args![1]!;
                 seenValidationKeys.AddRange(groupsAndRoles);
                 var matches = groupsAndRoles.Contains(oldSid, StringComparer.OrdinalIgnoreCase);
                 return Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(matches
-                    ? [new FunctionalRightMapping(tenant, "entra-upd", oldSid, FunctionalRight.SecurityAdmin, "approver-alice", DateTimeOffset.UtcNow, "Privileged", "creator-bob", DateTimeOffset.UtcNow)]
+                    ? [new FunctionalRightMapping("entra-upd", oldSid, FunctionalRight.SecurityAdmin, "approver-alice", DateTimeOffset.UtcNow, "Privileged", "creator-bob", DateTimeOffset.UtcNow)]
                     : []);
             }
 
             return NullFake.UseDefault;
         });
 
-        var entraUpdRealm = new IdentityRealm("entra-upd", IdentityRealmKind.EntraWorkforce, TenantBindingSpecification.Fixed(tenant), issuers: [EntraIssuerA]);
+        var entraUpdRealm = new IdentityRealm("entra-upd", IdentityRealmKind.EntraWorkforce, issuers: [EntraIssuerA]);
         var updGroupStore = NullFake.Create<IIdentityStoreRepository>((method, _) => method.Name switch
         {
             nameof(IScimGroupStore.GetGroupAsync) => Task.FromResult<ScimGroup?>(new ScimGroup("g-upd", "g-upd", "Admins", null, null, null, oldSid)),
@@ -292,7 +283,6 @@ public sealed class RealmBoundIdentifierTests
             realmRegistry: new FakeIdentityRealmRegistry(entraUpdRealm));
 
         await Should.ThrowAsync<MassMembershipChangeQuarantineException>(() => updScimSvc.UpdateGroupAsync(
-            tenant,
             entraUpdRealm.Id,
             "g-upd",
             new ScimGroup("g-upd", "g-upd", "Admins", [], null, null, newSid)));
@@ -303,7 +293,6 @@ public sealed class RealmBoundIdentifierTests
     [Fact]
     public async Task Entra_cloud_sid_only_from_tenant_bound_entra_realms()
     {
-        var tenant = new TenantId("tenant-a");
         var options = Options.Create(new GatewayOptions
         {
             Authentication = new AuthOptions { MaxGroupSidsPerCaller = 1024 }
@@ -312,35 +301,30 @@ public sealed class RealmBoundIdentifierTests
         var tenantBoundEntra = new IdentityRealm(
             "entra-bound",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [EntraIssuerA]);
         var tenantBoundExternalId = new IdentityRealm(
             "entra-ext-bound",
             IdentityRealmKind.EntraExternalId,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.Scim,
             issuers: [$"https://ext.ciamlogin.com/{TenantBId}/v2.0"]);
         var genericOidc = new IdentityRealm(
             "oidc-token",
             IdentityRealmKind.GenericOidc,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.None,
             issuers: [OidcIssuerA]);
         var commonWildcardEntra = new IdentityRealm(
             "entra-common",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.None,
             issuers: ["https://login.microsoftonline.com/common/v2.0"]);
         var emptyIssuerEntra = new IdentityRealm(
             "entra-empty",
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(tenant),
             groupSource: RealmGroupSource.Token,
             provisioning: RealmProvisioningMode.None,
             issuers: []);
@@ -361,29 +345,26 @@ public sealed class RealmBoundIdentifierTests
 
         var okEntra = await resolver.ResolveAsync(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", EntraIssuerA), new Claim("tid", TenantAId), new Claim("oid", "user-1"), new Claim("groups", SharedOid)], "Bearer")),
-            tenantBoundEntra, tenant, "Bearer", CancellationToken.None);
+            tenantBoundEntra, "Bearer", CancellationToken.None);
         okEntra.Status.ShouldBe(GroupResolutionStatus.Complete);
         okEntra.GroupSids.Select(s => s.Value).ShouldBe([SharedCloudGroupSid]);
 
         var okExt = await resolver.ResolveAsync(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", $"https://ext.ciamlogin.com/{TenantBId}/v2.0"), new Claim("tid", TenantBId), new Claim("oid", "user-1"), new Claim("groups", SharedOid)], "Bearer")),
-            tenantBoundExternalId, tenant, "Bearer", CancellationToken.None);
+            tenantBoundExternalId, "Bearer", CancellationToken.None);
         okExt.Status.ShouldBe(GroupResolutionStatus.Complete);
         okExt.GroupSids.Select(s => s.Value).ShouldBe([SharedCloudGroupSid]);
 
         // Conflicting Entra tid claims fail closed, while valid tid alongside a business tenant_id succeeds
         var withBusinessTenant = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("iss", EntraIssuerA), new Claim("tenant_id", "corp"), new Claim("tid", TenantAId), new Claim("oid", "user-1"), new Claim("groups", SharedOid)], "Bearer"));
-        TenantClaimReader.ReadEntraDirectoryId(withBusinessTenant).ShouldBe(TenantAId);
-        var okWithBusinessTenant = await resolver.ResolveAsync(withBusinessTenant, tenantBoundEntra, tenant, "Bearer", CancellationToken.None);
+        var okWithBusinessTenant = await resolver.ResolveAsync(withBusinessTenant, tenantBoundEntra, "Bearer", CancellationToken.None);
         okWithBusinessTenant.Status.ShouldBe(GroupResolutionStatus.Complete);
         okWithBusinessTenant.GroupSids.Select(s => s.Value).ShouldBe([SharedCloudGroupSid]);
 
         var conflictingTid = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("iss", EntraIssuerA), new Claim("tid", TenantAId), new Claim("http://schemas.microsoft.com/identity/claims/tenantid", TenantBId), new Claim("oid", "user-1"), new Claim("groups", SharedOid)], "Bearer"));
-        TenantClaimReader.ReadEntraDirectoryId(conflictingTid).ShouldBeNull();
-        TenantClaimReader.TryReadEntraDirectoryId(conflictingTid, out _).ShouldBeFalse();
-        var degradedConflictingTid = await resolver.ResolveAsync(conflictingTid, tenantBoundEntra, tenant, "Bearer", CancellationToken.None);
+        var degradedConflictingTid = await resolver.ResolveAsync(conflictingTid, tenantBoundEntra, "Bearer", CancellationToken.None);
         degradedConflictingTid.Status.ShouldBe(GroupResolutionStatus.Degraded);
         degradedConflictingTid.GroupSids.ShouldBeEmpty();
 
@@ -400,7 +381,6 @@ public sealed class RealmBoundIdentifierTests
             var pathlessRealm = new IdentityRealm(
                 "entra-pathless",
                 IdentityRealmKind.EntraWorkforce,
-                TenantBindingSpecification.Fixed(tenant),
                 groupSource: RealmGroupSource.Token,
                 provisioning: RealmProvisioningMode.None,
                 issuers: [pathlessIssuer]);
@@ -410,11 +390,11 @@ public sealed class RealmBoundIdentifierTests
         // Non-Entra, empty-issuer, or wildcard /common Entra realms reject cloud SID & GUID-to-cloud-SID conversion
         foreach (var untrustedRealm in new[] { genericOidc, commonWildcardEntra, emptyIssuerEntra })
         {
-            var rGuid = await resolver.ResolveAsync(tokenWithGuid, untrustedRealm, tenant, "Bearer", CancellationToken.None);
+            var rGuid = await resolver.ResolveAsync(tokenWithGuid, untrustedRealm, "Bearer", CancellationToken.None);
             rGuid.Status.ShouldBe(GroupResolutionStatus.Degraded);
             rGuid.GroupSids.ShouldBeEmpty();
 
-            var rCloud = await resolver.ResolveAsync(tokenWithCloudSid, untrustedRealm, tenant, "Bearer", CancellationToken.None);
+            var rCloud = await resolver.ResolveAsync(tokenWithCloudSid, untrustedRealm, "Bearer", CancellationToken.None);
             rCloud.Status.ShouldBe(GroupResolutionStatus.Degraded);
             rCloud.GroupSids.ShouldBeEmpty();
 
@@ -423,7 +403,7 @@ public sealed class RealmBoundIdentifierTests
                 TransitiveMemberOf = _ => Task.FromResult<IReadOnlyList<string>>([SharedOid])
             });
             var graphResult = await graphProvider.GetRolesAsync(
-                new ResolvedIdentity("user-1", null, null, null, tenant, untrustedRealm.Id, []),
+                new ResolvedIdentity("user-1", null, null, null, untrustedRealm.Id, []),
                 untrustedRealm,
                 CancellationToken.None);
             graphResult.Failed.ShouldBeTrue();

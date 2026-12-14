@@ -13,7 +13,6 @@ public static class UsageSeriesHash
         using var ms = new MemoryStream(256);
         using (var writer = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
         {
-            writer.Write(key.Tenant.Value);
             writer.Write(key.UserKey);
             writer.Write(key.GroupSetId);
             writer.Write(key.BillingGroup);

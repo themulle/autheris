@@ -16,7 +16,6 @@ public partial class GovernanceRepository : IConsumerAggregationRepository
 
     public async Task RecordQueryNameAsync(
         TableIdentifier tableId,
-        TenantId tenantId,
         string day,
         string application,
         string queryName,
@@ -25,7 +24,7 @@ public partial class GovernanceRepository : IConsumerAggregationRepository
     {
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await ConsumerAggregationStore.RecordQueryNameAsync(
-            conn, ConsumerDialect, null, tableId, tenantId, day, application, queryName, calls, ct).ConfigureAwait(false);
+            conn, ConsumerDialect, null, tableId, day, application, queryName, calls, ct).ConfigureAwait(false);
     }
 
     // QueryConsumerAppDailyAsync and QueryDistinctActorCountsAsync moved to GovernanceRepository.Usage.cs (over USAGE_DAILY).

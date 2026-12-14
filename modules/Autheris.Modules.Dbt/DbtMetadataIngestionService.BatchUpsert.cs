@@ -10,7 +10,6 @@ using Autheris.Application.Catalog;
 using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Tenancy;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -34,7 +33,6 @@ public sealed partial class DbtMetadataIngestionService
 
     private async Task FlushPendingModelUpdatesAsync(
         IReadOnlyList<PendingModelUpdate> pendingModelUpdates,
-        TenantId fallbackTenant,
         List<string> warnings,
         List<DbtRemovedColumnClassification> removedColumnClassifications,
         List<DbtSuppressedRelaxation> suppressedRelaxations,
@@ -70,7 +68,6 @@ public sealed partial class DbtMetadataIngestionService
         {
             await SyncProtectionClassesAsync(
                 protectionBatch,
-                fallbackTenant,
                 warnings,
                 dryRun: false,
                 deprecationCollector,
@@ -86,7 +83,6 @@ public sealed partial class DbtMetadataIngestionService
         {
             await SyncColumnClassificationsAsync(
                 classificationBatch,
-                fallbackTenant,
                 warnings,
                 removedColumnClassifications,
                 suppressedRelaxations,
@@ -168,22 +164,9 @@ public sealed partial class DbtMetadataIngestionService
             return;
         }
 
-        var resolvedTenant = !string.IsNullOrWhiteSpace(metadata.OwnerTenantId) &&
-                             TenantId.TryParse(metadata.OwnerTenantId, out var parsedOwner)
-            ? parsedOwner
-            : TenantResolver.EffectiveDefaultOf(_gatewayOptions?.Value.Tenancy);
-        if (resolvedTenant is not { } parsedTenant)
-        {
-            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (TENANT_UNRESOLVED).", metadata.Identifier);
-            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (TENANT_UNRESOLVED).");
-            return;
-        }
-
-        var tenantId = parsedTenant.Value;
         var actor = new Sid(DbtIngestionActor);
         var updated = new DiscoveryArtifacts(
             TableId: metadata.Table.Id,
-            TenantId: tenantId,
             SamplesJson: validation.SamplesJson,
             StatisticsJson: null,
             ContentSha256: importSha,
@@ -194,8 +177,8 @@ public sealed partial class DbtMetadataIngestionService
 
         if (!await _artifactStore.UpsertAsync(updated, actor, ct).ConfigureAwait(false))
         {
-            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (ARTIFACT_OWNED_BY_OTHER_TENANT).", metadata.Identifier);
-            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (ARTIFACT_OWNED_BY_OTHER_TENANT).");
+            _logger.LogWarning("Table {Table}: dbt synthetic_samples skipped (ARTIFACT_NOT_WRITTEN).", metadata.Identifier);
+            warnings.Add($"Table '{metadata.Identifier}': dbt synthetic_samples skipped (ARTIFACT_NOT_WRITTEN).");
             return;
         }
 
@@ -209,7 +192,6 @@ public sealed partial class DbtMetadataIngestionService
         {
             var entry = new AuditLogEntry
             {
-                TenantId = parsedTenant,
                 OccurredAt = _timeProvider.GetUtcNow(),
                 ActorSid = actor,
                 EventType = AuditEventTypes.ImportSamplesChanged,
@@ -266,7 +248,6 @@ public sealed partial class DbtMetadataIngestionService
             {
                 var piiEntry = new AuditLogEntry
                 {
-                    TenantId = parsedTenant,
                     OccurredAt = _timeProvider.GetUtcNow(),
                     ActorSid = actor,
                     EventType = AuditEventTypes.ImportSamplesPiiSuspected,
@@ -294,7 +275,6 @@ public sealed partial class DbtMetadataIngestionService
                     await _notifications.DispatchAsync(
                         new Autheris.Application.Governance.Notifications.GovernanceNotificationMessage(
                             AuditEventTypes.ImportSamplesPiiSuspected,
-                            parsedTenant.Value,
                             "dbt-import",
                             metadata.Identifier.ToString(),
                             $"Suspected PII patterns detected in dbt import samples for {metadata.Identifier}.",

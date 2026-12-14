@@ -17,12 +17,12 @@ using Xunit;
 public sealed class ExternalCatalogChangeFeedExpiryTests
 {
     private static System.Security.Claims.ClaimsPrincipal App() =>
-        ExternalCatalogTestHarness.BuildAppPrincipal("tenant-a", "catalog-sync", ExternalApiPermissions.CatalogRead);
+        ExternalCatalogTestHarness.BuildAppPrincipal("catalog-sync", ExternalApiPermissions.CatalogRead);
 
     private static ExternalCatalogTestHarness NewHarness()
     {
         var harness = ExternalCatalogTestHarness.Create();
-        harness.RegisterExternalSystem("tenant-a", "catalog-sync", enabled: true);
+        harness.RegisterExternalSystem("catalog-sync", enabled: true);
         return harness;
     }
 
@@ -33,13 +33,13 @@ public sealed class ExternalCatalogChangeFeedExpiryTests
     public async Task ChangesFeed_PurgeGapFollowedOnlyByHiddenChanges_IsNoExpiryOracle()
     {
         await using var harness = NewHarness();
-        harness.AddTable("pg", "ledger_a", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_a", hidden: false);
         await IndexAsync(harness); // seq 1, visible
-        harness.AddTable("pg", "secret_x", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "secret_x", hidden: true);
         await IndexAsync(harness); // seq 2, hidden
-        harness.AddTable("pg", "secret_y", ownerTenantId: "tenant-a", hidden: true);
+        harness.AddTable("pg", "secret_y", hidden: true);
         await IndexAsync(harness); // seq 3, hidden head
-        harness.ChangeStore.PurgeBelow("tenant-a", 3);
+        harness.ChangeStore.PurgeBelow(3);
 
         // Every probe below, at and beyond the hidden head answers the same: 200, no item, the caller's own checkpoint, no cursor.
         foreach (var since in new long[] { 1, 2, 3, 4, 1000 })
@@ -57,7 +57,7 @@ public sealed class ExternalCatalogChangeFeedExpiryTests
         }
 
         // A change the caller may see after the gap: the purged range can no longer be replayed, so the old checkpoint expires.
-        harness.AddTable("pg", "ledger_b", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_b", hidden: false);
         await IndexAsync(harness); // seq 4, visible
         var expired = await harness.GetChangesAsync(App(), since: 1);
         expired.StatusCode.Should().Be(StatusCodes.Status410Gone);
@@ -76,15 +76,15 @@ public sealed class ExternalCatalogChangeFeedExpiryTests
     public async Task ChangesFeed_PurgeCommittingBeforeThePageRead_IsExpired_NeverASilentSkip()
     {
         await using var harness = NewHarness();
-        harness.AddTable("pg", "ledger_a", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_a", hidden: false);
         await IndexAsync(harness); // seq 1
-        harness.AddTable("pg", "ledger_b", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_b", hidden: false);
         await IndexAsync(harness); // seq 2
-        harness.AddTable("pg", "ledger_c", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_c", hidden: false);
         await IndexAsync(harness); // seq 3
 
         // The client sits exactly at the retained boundary; the purge of seq 2 commits right before the page is read.
-        harness.ChangeStore.BeforeRead = () => harness.ChangeStore.PurgeBelow("tenant-a", 3);
+        harness.ChangeStore.BeforeRead = () => harness.ChangeStore.PurgeBelow(3);
         var response = await harness.GetChangesAsync(App(), since: 1);
 
         response.StatusCode.Should().Be(StatusCodes.Status410Gone, "a page that starts after a purge gap must never advance the checkpoint past ledger_b");
@@ -96,17 +96,17 @@ public sealed class ExternalCatalogChangeFeedExpiryTests
     public async Task ChangesFeed_PurgeGapBeforeHiddenWindows_TravelsInTheSealedCursor_AndExpiresWithTheFirstVisibleChange()
     {
         await using var harness = NewHarness();
-        harness.AddTable("pg", "ledger_a", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_a", hidden: false);
         await IndexAsync(harness); // seq 1
         for (var i = 0; i < 25; i++)
         {
-            harness.AddTable("pg", $"secret_{i:D2}", ownerTenantId: "tenant-a", hidden: true);
+            harness.AddTable("pg", $"secret_{i:D2}", hidden: true);
         }
 
         await IndexAsync(harness); // seq 2..26, hidden
-        harness.AddTable("pg", "ledger_z", ownerTenantId: "tenant-a", hidden: false);
+        harness.AddTable("pg", "ledger_z", hidden: false);
         await IndexAsync(harness); // seq 27, visible
-        harness.ChangeStore.PurgeBelow("tenant-a", 5);
+        harness.ChangeStore.PurgeBelow(5);
 
         // Behind the gap and without the gap the first page looks the same: hidden windows only, a sealed cursor of the same length.
         var gapFirst = await harness.GetChangesAsync(App(), since: 1, limit: 1);
@@ -155,13 +155,13 @@ public sealed class ExternalCatalogChangeFeedExpiryTests
     {
         var key = new byte[32];
         var now = ExternalCatalogTestHarness.FixedNow;
-        var plain = CatalogChangesCursor.Seal(key, "tenant-a", "scope", 1, 40, 0, now);
-        var gap = CatalogChangesCursor.Seal(key, "tenant-a", "scope", 1, 40, 0, now, purgeGap: true);
+        var plain = CatalogChangesCursor.Seal(key, "scope", 1, 40, 0, now);
+        var gap = CatalogChangesCursor.Seal(key, "scope", 1, 40, 0, now, purgeGap: true);
 
         gap.Length.Should().Be(plain.Length);
-        CatalogChangesCursor.TryUnseal(key, "tenant-a", "scope", gap, now, out _, out _, out _, out var sealedGap).Should().BeTrue();
+        CatalogChangesCursor.TryUnseal(key, "scope", gap, now, out _, out _, out _, out var sealedGap).Should().BeTrue();
         sealedGap.Should().BeTrue();
-        CatalogChangesCursor.TryUnseal(key, "tenant-a", "scope", plain, now, out _, out _, out _, out var noGap).Should().BeTrue();
+        CatalogChangesCursor.TryUnseal(key, "scope", plain, now, out _, out _, out _, out var noGap).Should().BeTrue();
         noGap.Should().BeFalse();
     }
 }

@@ -34,7 +34,7 @@ public class PropertyNegativeControlTests
             $"oracle '{oracle}' did not fail on the broken compiler; it reported: [{string.Join("; ", result.ViolatedOracles)}] over {result.Compiled} compiled cases");
     }
 
-    private static string TenantMarker(CompiledSql c) => c.Parameters.FirstOrDefault(p => p.Origin == ParameterOrigin.Tenant).Marker;
+    private static string TenantMarker(CompiledSql c) => c.Parameters.FirstOrDefault(p => true).Marker;
 
     private static string Inline(string text, string marker, string value) =>
         Regex.Replace(text, "(?<![0-9A-Za-z_])" + Regex.Escape(marker) + "(?![0-9A-Za-z_])", "'" + value.Replace("'", "''") + "'");
@@ -160,7 +160,7 @@ public class PropertyNegativeControlTests
     {
         var broken = Break((_, _, c) => c with
         {
-            Parameters = c.Parameters.Select(p => p.Origin == ParameterOrigin.Tenant ? p with { Value = "someone-else" } : p).ToImmutableArray()
+            Parameters = c.Parameters.Select(p => true ? p with { Value = "someone-else" } : p).ToImmutableArray()
         });
         MustViolate(RunOracles(broken), Oracles.BoundValues);
     }

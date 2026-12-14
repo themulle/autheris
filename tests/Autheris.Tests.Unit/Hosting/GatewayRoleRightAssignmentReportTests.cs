@@ -50,7 +50,7 @@ public sealed class GatewayRoleRightAssignmentReportTests
     public async Task Startup_Report_Does_Not_Block_Startup_When_The_Store_Fails()
     {
         var repository = Substitute.For<IFunctionalRightRepository>();
-        repository.GetMappingsAsync(Arg.Any<TenantId>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        repository.GetMappingsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<FunctionalRightMapping>>>(_ => throw new InvalidOperationException("db down"));
         var registry = Substitute.For<IIdentityRealmRegistry>();
         registry.GetAllRealms().Returns([Realm("r1")]);
@@ -65,8 +65,8 @@ public sealed class GatewayRoleRightAssignmentReportTests
     public async Task Startup_Report_Lists_Only_Roles_Lacking_An_Approved_Assignment()
     {
         var repository = Substitute.For<IFunctionalRightRepository>();
-        var approved = new FunctionalRightMapping(Autheris.Tests.Common.TestTenants.Default, "r1", "DataSteward", FunctionalRight.DataExport, "bob", DateTimeOffset.UtcNow, "Standard", "alice", DateTimeOffset.UtcNow);
-        repository.GetMappingsAsync(Arg.Any<TenantId>(), "r1", Arg.Any<CancellationToken>()).Returns([approved]);
+        var approved = new FunctionalRightMapping("r1", "DataSteward", FunctionalRight.DataExport, "bob", DateTimeOffset.UtcNow, "Standard", "alice", DateTimeOffset.UtcNow);
+        repository.GetMappingsAsync("r1", Arg.Any<CancellationToken>()).Returns([approved]);
         var registry = Substitute.For<IIdentityRealmRegistry>();
         registry.GetAllRealms().Returns([Realm("r1")]);
         var logger = new CapturingLogger<GatewayRoleRightAssignmentReport>();
@@ -74,12 +74,12 @@ public sealed class GatewayRoleRightAssignmentReportTests
         await new GatewayRoleRightAssignmentReport(repository, registry, logger).StartAsync(CancellationToken.None);
 
         var entry = logger.Entries.ShouldHaveSingleItem();
-        entry.Message.ShouldContain("ClusterAdmin");
+        entry.Message.ShouldContain("GatewayAdmin");
         entry.Message.ShouldNotContain("DataSteward");
     }
 
     private static IdentityRealm Realm(string id)
     {
-        return new IdentityRealm(id, IdentityRealmKind.EntraWorkforce, new TenantBindingSpecification(TenantBindingKind.Fixed, Autheris.Tests.Common.TestTenants.Default.Value));
+        return new IdentityRealm(id, IdentityRealmKind.EntraWorkforce);
     }
 }

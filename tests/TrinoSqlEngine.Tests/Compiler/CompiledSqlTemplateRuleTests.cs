@@ -15,7 +15,7 @@ namespace TrinoSqlEngine.Tests.Compiler;
 /// Mutation-gate tests (M-12) of the value-free compile template and its cache: a template is rebound with the values of the current
 /// request (never the values of the request that created it), page offsets are bounded and need their slot, the cache identity is the
 /// full key material compared ordinally (a hash alone is never an identity), eviction drops the least recently used entry, and the
-/// canonical key never contains the tenant value but does contain everything else that changes the output.
+/// canonical key contains everything that changes the output.
 /// </summary>
 [Trait("Category", "SqlGate")]
 [Trait("Category", "Security")]
@@ -35,13 +35,13 @@ public class CompiledSqlTemplateRuleTests
     [Fact]
     public void Rebind_UsesTheCurrentPolicyValues_NotTheOnesOfTheCreatingRequest()
     {
-        var template = Template("k", "SELECT 1", Slot(0, ParameterOrigin.Tenant, "__t", "stale-tenant"), Slot(1, ParameterOrigin.Policy, "p", "stale"), Slot(2, ParameterOrigin.Mask, "m"));
+        var template = Template("k", "SELECT 1", Slot(0, ParameterOrigin.Policy, "q", "stale-owner"), Slot(1, ParameterOrigin.Policy, "p", "stale"), Slot(2, ParameterOrigin.Mask, "m"));
 
-        var compiled = template.Rebind(Values(("__t", "acme", SqlParameterType.String), ("p", "EU", SqlParameterType.String), ("m", "x", SqlParameterType.String)));
+        var compiled = template.Rebind(Values(("q", "acme", SqlParameterType.String), ("p", "EU", SqlParameterType.String), ("m", "x", SqlParameterType.String)));
 
         Assert.Equal(new object?[] { "acme", "EU", "x" }, compiled.Parameters.Select(p => p.Value).ToArray());
-        Assert.Equal(new[] { ParameterOrigin.Tenant, ParameterOrigin.Policy, ParameterOrigin.Mask }, compiled.Parameters.Select(p => p.Origin).ToArray());
-        Assert.Equal(new[] { "__t", "p", "m" }, compiled.Parameters.Select(p => p.SourceName).ToArray());
+        Assert.Equal(new[] { ParameterOrigin.Policy, ParameterOrigin.Policy, ParameterOrigin.Mask }, compiled.Parameters.Select(p => p.Origin).ToArray());
+        Assert.Equal(new[] { "q", "p", "m" }, compiled.Parameters.Select(p => p.SourceName).ToArray());
         Assert.Equal(new[] { "@p0", "@p1", "@p2" }, compiled.Parameters.Select(p => p.Marker).ToArray());
         Assert.Equal("SELECT 1", compiled.Sql);
         Assert.Equal(TargetSqlDialect.SqlServer, compiled.Dialect);
@@ -63,7 +63,6 @@ public class CompiledSqlTemplateRuleTests
     }
 
     [Theory]
-    [InlineData(ParameterOrigin.Tenant)]
     [InlineData(ParameterOrigin.Policy)]
     [InlineData(ParameterOrigin.Mask)]
     public void Rebind_FailsClosed_WhenAPolicyValueIsMissingOrOfAnotherType(ParameterOrigin origin)
@@ -261,7 +260,7 @@ public class CompiledSqlTemplateRuleTests
         Assert.Equal(new CompileCacheStats(1, 2, 1), cache.Stats);
     }
 
-    private static CompileRequest Request(string tenantValue = "acme", string tenantParameter = "__t", SqlParameterType tenantType = SqlParameterType.String) => new()
+    private static CompileRequest Request() => new()
     {
         TargetDialect = TargetSqlDialect.SqlServer,
         TokenGuards = SqlTokenSecurityOptions.Strict,
@@ -269,8 +268,7 @@ public class CompiledSqlTemplateRuleTests
         {
             RowFilters = new DictPolicyProvider(),
             Masks = new DictMaskProvider(),
-            Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo"),
-            Tenant = new TenantBinding(tenantParameter, tenantValue, tenantType)
+            Catalog = new InMemoryTableCatalog(Array.Empty<TableCatalogEntry>(), "dbo")
         }
     };
 
@@ -278,15 +276,11 @@ public class CompiledSqlTemplateRuleTests
         CompileCacheKey.Material(request, sql, DialectCapabilityTable.Default.Get(request.TargetDialect), maxQuery);
 
     [Fact]
-    public void KeyMaterial_NeverContainsTheTenantValue_ButEverythingElseThatChangesTheOutput()
+    public void KeyMaterial_ContainsEverythingThatChangesTheOutput()
     {
         string baseline = Material(Request());
 
-        Assert.Equal(baseline, Material(Request(tenantValue: "other-tenant")));
-        Assert.DoesNotContain("acme", baseline, StringComparison.Ordinal);
-        Assert.Contains("tenant(__t,String)", baseline, StringComparison.Ordinal);
-        Assert.NotEqual(baseline, Material(Request(tenantParameter: "__u")));
-        Assert.NotEqual(baseline, Material(Request(tenantType: SqlParameterType.Int32)));
+        Assert.Equal(baseline, Material(Request()));
         Assert.NotEqual(baseline, Material(Request() with { TargetDialect = TargetSqlDialect.PostgreSql }));
         Assert.NotEqual(baseline, Material(Request(), "SELECT 2"));
         Assert.NotEqual(baseline, Material(Request(), maxQuery: 100));

@@ -26,7 +26,7 @@ public sealed class ProductSyncTests
         var rest = new ProductSyncRequest(_h.Caller(ProductHarness.Alice), "abcdef0123", [new ProductSyncFile("p.product.yaml", ViewFile)]);
 
         (await Should.ThrowAsync<ProductSyncRejectedException>(() => _sync.ApplyAsync(rest))).Reason.ShouldBe(ProductSyncReasons.NotAllowed);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view")).ShouldBeNull();
+        (await _h.Store.GetProductAsync("sales", "orders_view")).ShouldBeNull();
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class ProductSyncTests
         var result = await _sync.ApplyAsync(Request(new ProductSyncFile("p.product.yaml", ViewFile)));
 
         result.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Drift);
-        var stored = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var stored = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         stored.DefinitionHash.ShouldBe(manual.DefinitionHash);
         stored.OwnerGroupSid.ShouldBe(ProductHarness.Bob);
         stored.ManagedBy.ShouldBeNull();
@@ -59,12 +59,12 @@ public sealed class ProductSyncTests
     public async Task Changed_owner_in_file_is_drift_and_unchanged_commit_is_a_noop()
     {
         await _sync.ApplyAsync(Request(new ProductSyncFile("p.product.yaml", ViewFile)));
-        var before = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var before = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
 
         (await _sync.ApplyAsync(Request(new ProductSyncFile("p.product.yaml", ViewFile)))).Items.Single().Action.ShouldBe(ProductSyncAction.Unchanged);
         (await _sync.ApplyAsync(Request(new ProductSyncFile("p.product.yaml", ViewFile.Replace("1001", "1002"))))).Items.Single().Action.ShouldBe(ProductSyncAction.Drift);
 
-        var after = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var after = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         after.Version.ShouldBe(before.Version);
         after.OwnerGroupSid.ShouldBe(ProductHarness.Alice);
     }
@@ -77,7 +77,7 @@ public sealed class ProductSyncTests
         var result = await _sync.ApplyAsync(Request(new ProductSyncFile("p.product.yaml", ViewFile.Replace("o.total, ", string.Empty))));
 
         result.Items.Single().Action.ShouldBe(ProductSyncAction.Change);
-        var product = (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!;
+        var product = (await _h.Store.GetProductAsync("sales", "orders_view"))!;
         product.Columns.Select(c => c.Name).ShouldBe(["id", "segment"]);
         product.Limits.MaxRows.ShouldBe(1000);
     }
@@ -93,7 +93,7 @@ public sealed class ProductSyncTests
         updated.ManagedBy.ShouldBe("Git");
         // a later sync does not overwrite the owner's description
         await _sync.ApplyAsync(Request(new ProductSyncFile("p.product.yaml", ViewFile.Replace("o.total, ", string.Empty))));
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "orders_view"))!.Description.ShouldBe("owner text");
+        (await _h.Store.GetProductAsync("sales", "orders_view"))!.Description.ShouldBe("owner text");
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class ProductSyncTests
             AllowEmpty: true,
             Repository: "repo-a",
             RemoveAll: true)))).Reason.ShouldBe(ProductSyncReasons.TooManyRetirements);
-        (await _h.Store.GetProductAsync(ProductHarness.Tenant, "sales", "p0"))!.Status.ShouldBe(DataProductStatus.Active);
+        (await _h.Store.GetProductAsync("sales", "p0"))!.Status.ShouldBe(DataProductStatus.Active);
     }
 
     [Fact]

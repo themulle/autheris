@@ -41,8 +41,7 @@ public sealed class TreeSecuredSourceWiringTests
 
         var access = SecuredTreeHarness.Resolved(
             SecuredTreeHarness.Meta(SecuredTreeHarness.OrdersId),
-            SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()),
-            "t1");
+            SecuredTreeHarness.Decision(SecuredTreeHarness.OrdersId, SecuredTreeHarness.ExistsPolicy()));
         var source = await builder.BuildAsync(access, SecuredTreeHarness.DataSource, DatabaseDialect.PostgreSql, CancellationToken.None);
 
         source.Sql.ShouldContain("FROM");

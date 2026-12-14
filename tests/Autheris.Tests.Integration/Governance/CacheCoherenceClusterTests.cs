@@ -67,7 +67,6 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         var domainRes = await Store.GovernanceDomains.UpsertAsync(
             new GovernanceDomain(
                 Guid.NewGuid(),
-                Store.TenantA,
                 $"ClusterDomain-{Guid.NewGuid():N}",
                 null,
                 null,
@@ -82,15 +81,15 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
             Actor);
         domainRes.Status.ShouldBe(GovernanceDomainWriteStatus.Created);
 
-        await Store.GovernanceDomains.AssignTablesAsync(Store.TenantA, domainRes.Domain!.Id, [tableId], Actor);
+        await Store.GovernanceDomains.AssignTablesAsync(domainRes.Domain!.Id, [tableId], Actor);
 
         await using var node2 = await Store.CreateAdditionalStoreAsync();
         var sp1 = Store.Services.GetRequiredService<IProtectionSnapshotProvider>();
         var sp2 = node2.Services.GetRequiredService<IProtectionSnapshotProvider>();
         var cacheSettings = node2.Services.GetRequiredService<IOptions<GovernanceCacheSettings>>().Value;
 
-        var initial1 = await sp1.GetAsync(Store.TenantA, tableIdent);
-        var initial2 = await sp2.GetAsync(Store.TenantA, tableIdent);
+        var initial1 = await sp1.GetAsync(tableIdent);
+        var initial2 = await sp2.GetAsync(tableIdent);
         initial1.TableClass.ShouldBe(ProtectionClass.Internal);
         initial2.TableClass.ShouldBe(ProtectionClass.Internal);
 
@@ -98,12 +97,12 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         var salary = storedMeta.Columns.Single(c => c.ColumnName == "salary");
         var columnWrite = await Store.Services.GetRequiredService<Autheris.Application.Governance.Classification.IColumnClassificationStore>().ApplyAsync(
             new Autheris.Application.Governance.Classification.ColumnClassificationWrite(
-                Store.TenantA, Store.TenantA.Value!, salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
+                ClassificationScopes.Local, salary.Id.ToString(), ClassificationSource.Admin, Actor.Value, null, [], [],
                 new Autheris.Application.Governance.Classification.ProtectionEdit(ProtectionClass.Secret, "PII_SALARY"),
                 OwnSourceRemovalsOnly: false, DryRun: false, DateTimeOffset.UtcNow));
         columnWrite.Outcome.ShouldBe(Autheris.Application.Governance.Classification.ColumnWriteOutcome.Applied);
 
-        var immediate1 = await sp1.GetAsync(Store.TenantA, tableIdent);
+        var immediate1 = await sp1.GetAsync(tableIdent);
         immediate1.TableClass.ShouldBe(ProtectionClass.Secret);
         immediate1.Columns["salary"].ShouldBe(new ColumnProtection(ProtectionClass.Secret, "PII_SALARY"));
 
@@ -112,7 +111,7 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         await WaitHelper.WaitUntil(
             async () =>
             {
-                var snap = await sp2.GetAsync(Store.TenantA, tableIdent);
+                var snap = await sp2.GetAsync(tableIdent);
                 if (snap.TableClass != ProtectionClass.Secret)
                 {
                     return false;
@@ -127,11 +126,6 @@ public abstract class CacheCoherenceClusterTests : IAsyncLifetime
         observed2.ShouldNotBeNull();
         observed2.TableClass.ShouldBe(ProtectionClass.Secret);
         observed2.Columns["salary"].ShouldBe(new ColumnProtection(ProtectionClass.Secret, "PII_SALARY"));
-
-        // Other tenants remain isolated and unassigned (fail closed).
-        var tenantBSnap = await sp2.GetAsync(Store.TenantB, tableIdent);
-        tenantBSnap.TableClass.ShouldBe(ProtectionClass.Confidential);
-        tenantBSnap.Visibility.ShouldBe(CatalogVisibilityMode.OnRequest);
     }
 }
 

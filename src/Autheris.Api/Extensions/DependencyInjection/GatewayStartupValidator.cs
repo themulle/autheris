@@ -76,20 +76,11 @@ public static class GatewayStartupValidator
     }
 
     /// <summary>
-    /// Reports the effective tenancy mode (Warning when it is the default, Information when explicit) and the deprecation of the
-    /// <c>Catalog:AllowAuthenticatedCatalogDiscovery</c> flag, which no longer widens any catalog view.
+    /// Reports the deprecation of the <c>Catalog:AllowAuthenticatedCatalogDiscovery</c> flag, which no longer widens any catalog view.
     /// </summary>
-    internal static void ReportTenancyAndCatalogSettings(GatewayOptions options, ILogger? logger)
+    internal static void ReportCatalogSettings(GatewayOptions options, ILogger? logger)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var tenancy = options.Tenancy;
-        if (string.IsNullOrWhiteSpace(tenancy.DefaultTenantId))
-        {
-            Report(logger, LogLevel.Warning,
-                "Gateway:Tenancy:DefaultTenantId is not configured; a principal without tenant claim is rejected (TENANT_UNRESOLVED). " +
-                "Single-tenant deployments must set Gateway:Tenancy:DefaultTenantId.");
-        }
-
         if (options.Catalog.AllowAuthenticatedCatalogDiscovery)
         {
             Report(logger, LogLevel.Warning,
@@ -313,67 +304,17 @@ public static class GatewayStartupValidator
                 }
             }
 
-            // Validate per-tenant principals
-            if (db.Auth.Tenants.Count > 0)
-            {
-                if (db.Auth.Mode == DatabricksAuthMode.OAuthObo)
-                {
-                    throw new ValidationException($"Databricks data source '{name}': Per-tenant principals in Auth.Tenants are not supported with Auth.Mode OAuthObo.");
-                }
-
-                foreach (var (tenantId, tenantPrincipal) in db.Auth.Tenants)
-                {
-                    if (string.IsNullOrWhiteSpace(tenantId))
-                    {
-                        throw new ValidationException($"Databricks data source '{name}': Tenant identifier in Auth.Tenants cannot be empty.");
-                    }
-
-                    if (tenantPrincipal is null)
-                    {
-                        throw new ValidationException($"Databricks data source '{name}': Tenant configuration for '{tenantId}' cannot be null.");
-                    }
-
-                    if (db.Auth.Mode == DatabricksAuthMode.Pat)
-                    {
-                        if (string.IsNullOrWhiteSpace(tenantPrincipal.PatRef))
-                        {
-                            throw new ValidationException($"Databricks data source '{name}': Auth.Tenants['{tenantId}'].PatRef is required for Pat mode.");
-                        }
-
-                        if (!SecretReferenceResolver.IsReference(tenantPrincipal.PatRef))
-                        {
-                            throw new ValidationException($"Databricks data source '{name}': Auth.Tenants['{tenantId}'].PatRef must be a secret reference (e.g. 'kv://', 'vault:'), inline secrets are prohibited (SEC-SIMPL-95).");
-                        }
-                    }
-                    else if (db.Auth.Mode == DatabricksAuthMode.OAuthM2M)
-                    {
-                        if (string.IsNullOrWhiteSpace(tenantPrincipal.ClientId) || string.IsNullOrWhiteSpace(tenantPrincipal.ClientSecretRef))
-                        {
-                            throw new ValidationException($"Databricks data source '{name}': Auth.Tenants['{tenantId}'] requires ClientId and ClientSecretRef for OAuthM2M mode.");
-                        }
-
-                        if (!SecretReferenceResolver.IsReference(tenantPrincipal.ClientSecretRef))
-                        {
-                            throw new ValidationException($"Databricks data source '{name}': Auth.Tenants['{tenantId}'].ClientSecretRef must be a secret reference (e.g. 'kv://', 'vault:'), inline secrets are prohibited (SEC-SIMPL-95).");
-                        }
-                    }
-                }
-            }
-
             // Per-mode fail-closed validation in all environments
             if (db.Auth.Mode == DatabricksAuthMode.Pat)
             {
-                if (db.Auth.Tenants.Count == 0 || db.Auth.FallbackToGlobalPrincipal || !string.IsNullOrWhiteSpace(db.Auth.PatRef))
+                if (string.IsNullOrWhiteSpace(db.Auth.PatRef))
                 {
-                    if (string.IsNullOrWhiteSpace(db.Auth.PatRef))
-                    {
-                        throw new ValidationException($"Databricks data source '{name}': Auth.PatRef is required for Pat mode.");
-                    }
+                    throw new ValidationException($"Databricks data source '{name}': Auth.PatRef is required for Pat mode.");
+                }
 
-                    if (!SecretReferenceResolver.IsReference(db.Auth.PatRef))
-                    {
-                        throw new ValidationException($"Databricks data source '{name}': Auth.PatRef must be a secret reference (e.g. 'kv://', 'vault:'), inline secrets are prohibited (SEC-SIMPL-95).");
-                    }
+                if (!SecretReferenceResolver.IsReference(db.Auth.PatRef))
+                {
+                    throw new ValidationException($"Databricks data source '{name}': Auth.PatRef must be a secret reference (e.g. 'kv://', 'vault:'), inline secrets are prohibited (SEC-SIMPL-95).");
                 }
             }
             else if (db.Auth.Mode == DatabricksAuthMode.OAuthObo)
@@ -415,17 +356,14 @@ public static class GatewayStartupValidator
             }
             else
             {
-                if (db.Auth.Tenants.Count == 0 || db.Auth.FallbackToGlobalPrincipal || !string.IsNullOrWhiteSpace(db.Auth.ClientId) || !string.IsNullOrWhiteSpace(db.Auth.ClientSecretRef))
+                if (string.IsNullOrWhiteSpace(db.Auth.ClientId) || string.IsNullOrWhiteSpace(db.Auth.ClientSecretRef))
                 {
-                    if (string.IsNullOrWhiteSpace(db.Auth.ClientId) || string.IsNullOrWhiteSpace(db.Auth.ClientSecretRef))
-                    {
-                        throw new ValidationException($"Databricks data source '{name}': OAuthM2M requires Auth.ClientId and Auth.ClientSecretRef (Key Vault reference).");
-                    }
+                    throw new ValidationException($"Databricks data source '{name}': OAuthM2M requires Auth.ClientId and Auth.ClientSecretRef (Key Vault reference).");
+                }
 
-                    if (!SecretReferenceResolver.IsReference(db.Auth.ClientSecretRef))
-                    {
-                        throw new ValidationException($"Databricks data source '{name}': Auth.ClientSecretRef must be a secret reference (e.g. 'kv://', 'vault:'), inline secrets are prohibited (SEC-SIMPL-95).");
-                    }
+                if (!SecretReferenceResolver.IsReference(db.Auth.ClientSecretRef))
+                {
+                    throw new ValidationException($"Databricks data source '{name}': Auth.ClientSecretRef must be a secret reference (e.g. 'kv://', 'vault:'), inline secrets are prohibited (SEC-SIMPL-95).");
                 }
             }
         }
@@ -811,30 +749,6 @@ public static class GatewayStartupValidator
                     database, database);
             }
         }
-
-        if (!Enum.IsDefined(options.WebSql.TenantDataSourceAllowlistMode))
-        {
-            throw new ValidationException(
-                $"Gateway:WebSql:TenantDataSourceAllowlistMode has invalid value '{options.WebSql.TenantDataSourceAllowlistMode}'.");
-        }
-
-        if (options.WebSql.TenantDataSourceAllowlist.Count > 0)
-        {
-            if (options.WebSql.TenantDataSourceAllowlistMode == TenantDataSourceAllowlistMode.AllowGlobalForUnlisted)
-            {
-                logger?.LogWarning(
-                    "Gateway:WebSql:TenantDataSourceAllowlist configures {TenantCount} tenant entry/entries with TenantDataSourceAllowlistMode=AllowGlobalForUnlisted; unlisted or empty tenants retain access to globally allowed WebSQL data sources.",
-                    options.WebSql.TenantDataSourceAllowlist.Count);
-            }
-            else
-            {
-                bool hasWildcard = options.WebSql.TenantDataSourceAllowlist.ContainsKey("*");
-                logger?.LogInformation(
-                    "Gateway:WebSql:TenantDataSourceAllowlist configures {TenantCount} entry/entries in fail-closed DenyUnlisted mode (WildcardFallback={HasWildcard}).",
-                    options.WebSql.TenantDataSourceAllowlist.Count,
-                    hasWildcard);
-            }
-        }
     }
 
     private static HashSet<string> WebSqlReachableDataSources(GatewayOptions options)
@@ -842,10 +756,6 @@ public static class GatewayStartupValidator
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { options.WebSql.DefaultDataSourceName };
         names.UnionWith(Autheris.Application.DataSources.DataSourceEnablement.EnabledNames(options));
         names.UnionWith(options.WebSql.DataSourceMappings.Values);
-        foreach (var list in options.WebSql.TenantDataSourceAllowlist.Values)
-        {
-            names.UnionWith(list);
-        }
 
         return names;
     }
@@ -855,41 +765,6 @@ public static class GatewayStartupValidator
         IEnumerable<(string DataSource, EffectiveProtection Protection)>? protections = null)
     {
         Autheris.Application.Governance.Protection.DelegatedProtectionValidator.Validate(options, protections);
-    }
-
-    /// <summary>
-    /// Decision B-1: tenant ids that collide case-insensitively are reported. By default the start only logs a critical warning:
-    /// the colliding tenants are denied per request (<c>SecurityContextResolutionMiddleware</c>, 403 <c>TENANT_ID_COLLISION</c>)
-    /// and every other tenant keeps working. <c>Gateway:TenantIsolation:StrictCollisionStartup</c> refuses the start outside
-    /// Development instead. Ids are never rewritten.
-    /// </summary>
-    public static void ValidateTenantCollisions(GatewayOptions options, IHostEnvironment environment, ILogger? logger = null)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(environment);
-
-        var collisions = TenantCollisionCheck.FindCollisions(TenantCollisionGuard.ConfiguredTenantIds(options));
-        if (collisions.Count == 0)
-        {
-            return;
-        }
-
-        string description = string.Join("; ", collisions.Select(c => string.Join(" / ", c.Spellings)));
-        if (environment.IsDevelopment())
-        {
-            logger?.LogWarning("Tenant ids collide case-insensitively (decision B-1): {Collisions}. Resolve before production.", description);
-            return;
-        }
-
-        if (options.TenantIsolation.StrictCollisionStartup)
-        {
-            throw new ValidationException(
-                $"Security violation (B-1): tenant ids that differ only in case are configured ({description}). Strict mode refuses the start; rename one of them.");
-        }
-
-        logger?.LogCritical(
-            "Security (B-1): tenant ids that differ only in case are configured ({Collisions}). Requests of these tenants are denied with 403 TENANT_ID_COLLISION until an operator renames one of them.",
-            description);
     }
 
     internal static bool IsSupportedGovernanceDbProvider(string? provider) =>

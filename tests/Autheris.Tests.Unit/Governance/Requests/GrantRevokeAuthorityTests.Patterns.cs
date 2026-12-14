@@ -16,7 +16,6 @@ public sealed partial class GrantRevokeAuthorityTests
     private static Consent PatternGrantTo(string granteeSid) => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = TenantA,
         TableIdentifier = default,
         ObjectPattern = "sales.dbo.*",
         DataSource = "sales",
@@ -26,9 +25,8 @@ public sealed partial class GrantRevokeAuthorityTests
         ValidTo = DateTimeOffset.UnixEpoch.AddYears(80)
     };
 
-    private static CatalogVisibilityGrant CatalogGrantTo(string granteeSid, TenantId? tenant = null) => new()
+    private static CatalogVisibilityGrant CatalogGrantTo(string granteeSid) => new()
     {
-        TenantId = tenant ?? TenantA,
         ContainerKind = ContainerKind.Domain,
         ContainerId = DomainId,
         GranteeSid = new Sid(granteeSid),
@@ -66,8 +64,6 @@ public sealed partial class GrantRevokeAuthorityTests
         verified.ShouldNotBeNull();
         verified.Capacity.ShouldBe(GrantRevokeCapacity.ContainerOwner);
         verified.Authority.VerifiedCapacity.ShouldBe(nameof(GrantRevokeCapacity.ContainerOwner));
-        verified.Authority.CanAccessTenant(TenantA).ShouldBeTrue();
-        verified.Authority.CanAccessTenant(TenantB).ShouldBeFalse();
         (await authority.AuthorizeAsync(ContextFor("user:mallory"), grant)).ShouldBeNull();
     }
 
@@ -92,7 +88,5 @@ public sealed partial class GrantRevokeAuthorityTests
             ContextFor("user:owner", groups: [OwnerGroupSid], groupStatus: GroupResolutionStatus.Degraded), CatalogGrantTo("user:alice"))).ShouldBeNull();
         (await authority.EvaluateCatalogAsync(
             ContextFor("user:dg", "GovernanceAdmin", groupStatus: GroupResolutionStatus.Degraded), CatalogGrantTo("user:alice"))).ShouldBeNull();
-        (await authority.EvaluateCatalogAsync(
-            ContextFor("user:dg", "GovernanceAdmin", tenant: TenantB), CatalogGrantTo("user:alice"))).ShouldBeNull();
     }
 }

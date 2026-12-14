@@ -10,13 +10,13 @@ public sealed record VirtualFilterSnapshot(long Generation, IReadOnlyList<Virtua
     public static readonly VirtualFilterSnapshot Empty = new(0, [], []);
 }
 
-/// <summary>A set of writes applied in one transaction: saves (insert or replace by tenant and name), then deletes.</summary>
+/// <summary>A set of writes applied in one transaction: saves (insert or replace by name), then deletes.</summary>
 public sealed record VirtualFilterChangeSet
 {
     public IReadOnlyList<VirtualFilter> SaveFilters { get; init; } = [];
     public IReadOnlyList<VirtualFilterAccessProfile> SaveProfiles { get; init; } = [];
-    public IReadOnlyList<(TenantId Tenant, string Name)> DeleteProfiles { get; init; } = [];
-    public IReadOnlyList<(TenantId Tenant, string Name)> DeleteFilters { get; init; } = [];
+    public IReadOnlyList<string> DeleteProfiles { get; init; } = [];
+    public IReadOnlyList<string> DeleteFilters { get; init; } = [];
 
     /// <summary>
     /// PERS-13: the snapshot generation the change was computed from. The store applies the change only while the stored generation

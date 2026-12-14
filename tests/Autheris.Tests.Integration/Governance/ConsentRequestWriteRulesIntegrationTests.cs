@@ -47,7 +47,6 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             ConnectionString = GovernanceTestDatabase.Create("ConsentRequestWriteRulesIntegrationTests");
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Gateway:Tenancy:DefaultTenantId"] = TestTenants.Default.Value,
                 ["Gateway:Authentication:EnableTestAuthHandler"] = "true",
                 ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
                 ["Gateway:GovernanceDb:ConnectionString"] = ConnectionString,
@@ -60,7 +59,6 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
     {
         var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", userSid);
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", TestTenants.Default.Value);
         if (!string.IsNullOrWhiteSpace(roles))
         {
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
@@ -107,7 +105,7 @@ public sealed class ConsentRequestWriteRulesIntegrationTests : IClassFixture<Con
             });
         }
 
-        await OpenDomainSeeder.AssignToOpenDomainAsync(_fixture.Services, TestTenants.Default, tableIdentifier);
+        await OpenDomainSeeder.AssignToOpenDomainAsync(_fixture.Services, tableIdentifier);
 
         var insertRuleId = Guid.NewGuid();
         var updateRuleId = Guid.NewGuid();

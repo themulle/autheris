@@ -43,7 +43,6 @@ public sealed partial class PermissionInboxService
     /// </summary>
     public async Task<ContainerGrantsPage?> GetContainerGrantsAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         ContainerRef container,
         Guid? afterId,
         int pageSize,
@@ -51,7 +50,7 @@ public sealed partial class PermissionInboxService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (await FindReadableContainerAsync(caller, tenant, container, ct).ConfigureAwait(false) is not { } domain)
+        if (await FindReadableContainerAsync(caller, container, ct).ConfigureAwait(false) is not { } domain)
         {
             return null;
         }
@@ -59,7 +58,6 @@ public sealed partial class PermissionInboxService
         // The tables of the container are joined in the query, so a large container is paged, never truncated.
         var page = await _consents.GetConsentPageAsync(
             new ConsentPageQuery(
-                tenant,
                 IncludeInactive: includeInactive,
                 AfterId: afterId,
                 PageSize: Math.Clamp(pageSize, 1, MaxPageSize),
@@ -72,9 +70,9 @@ public sealed partial class PermissionInboxService
             return new ContainerGrantsPage(page.Items, nextCursor);
         }
 
-        var (patternGrants, patternTruncated) = await ListPatternGrantsAsync(tenant, container.Id, includeInactive, ct).ConfigureAwait(false);
-        var (catalog, catalogTruncated) = await ListCatalogGrantsAsync(tenant, container, includeInactive, ct).ConfigureAwait(false);
-        var deputies = await ListEffectiveDeputiesAsync(tenant, domain.OwnerGroupSid, ct).ConfigureAwait(false);
+        var (patternGrants, patternTruncated) = await ListPatternGrantsAsync(container.Id, includeInactive, ct).ConfigureAwait(false);
+        var (catalog, catalogTruncated) = await ListCatalogGrantsAsync(container, includeInactive, ct).ConfigureAwait(false);
+        var deputies = await ListEffectiveDeputiesAsync(domain.OwnerGroupSid, ct).ConfigureAwait(false);
         return new ContainerGrantsPage(page.Items, nextCursor, patternGrants, patternTruncated, catalog, catalogTruncated, deputies);
     }
 
@@ -84,26 +82,23 @@ public sealed partial class PermissionInboxService
     /// </summary>
     public async Task<bool> CanReadContainerGrantsAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         ContainerRef container,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        return await FindReadableContainerAsync(caller, tenant, container, ct).ConfigureAwait(false) is not null;
+        return await FindReadableContainerAsync(caller, container, ct).ConfigureAwait(false) is not null;
     }
 
-    /// <summary>True when the domain exists in the tenant. Callers that expose the answer must already have authorized the caller.</summary>
-    public async Task<bool> DomainExistsAsync(TenantId tenant, Guid domainId, CancellationToken ct = default) =>
-        _domains is not null && await _domains.GetAsync(tenant, domainId, ct).ConfigureAwait(false) is not null;
+    /// <summary>True when the domain exists. Callers that expose the answer must already have authorized the caller.</summary>
+    public async Task<bool> DomainExistsAsync(Guid domainId, CancellationToken ct = default) =>
+        _domains is not null && await _domains.GetAsync(domainId, ct).ConfigureAwait(false) is not null;
 
     private async Task<GovernanceDomain?> FindReadableContainerAsync(
         SecurityPrincipalContext caller,
-        TenantId tenant,
         ContainerRef container,
         CancellationToken ct)
     {
-        if (!caller.IsAuthenticated || caller.TenantClaimInvalid || string.IsNullOrWhiteSpace(tenant.Value) ||
-            TenantId.IsReserved(tenant) || _domains is null || container.Kind != ContainerKind.Domain)
+        if (!caller.IsAuthenticated || _domains is null || container.Kind != ContainerKind.Domain)
         {
             return null;
         }
@@ -114,15 +109,15 @@ public sealed partial class PermissionInboxService
             return null;
         }
 
-        var allowed = _capabilities.IsGovernance(caller.Principal, tenant) ||
+        var allowed = _capabilities.IsGovernance(caller.Principal) ||
                       await _capabilities.IsOwnerMemberAsync(caller, container, ct).ConfigureAwait(false);
-        var domain = await _domains.GetAsync(tenant, container.Id, ct).ConfigureAwait(false);
+        var domain = await _domains.GetAsync(container.Id, ct).ConfigureAwait(false);
         if (domain is null)
         {
             return null;
         }
 
-        if (!allowed && !await ActsForOwnerMemberAsync(caller, tenant, domain.OwnerGroupSid, ct).ConfigureAwait(false))
+        if (!allowed && !await ActsForOwnerMemberAsync(caller, domain.OwnerGroupSid, ct).ConfigureAwait(false))
         {
             return null;
         }
@@ -130,20 +125,20 @@ public sealed partial class PermissionInboxService
         return domain;
     }
 
-    /// <summary>Upper bound of active deputy relations of a tenant inspected for the effective deputies of one container.</summary>
+    /// <summary>Upper bound of active deputy relations inspected for the effective deputies of one container.</summary>
     public const int MaxDeputyRelationsScanned = 1000;
 
     /// <summary>True when the caller acts, under an active relation, for an owner group member of the container (issue #1126).</summary>
-    private async Task<bool> ActsForOwnerMemberAsync(SecurityPrincipalContext caller, TenantId tenant, Sid? ownerGroup, CancellationToken ct)
+    private async Task<bool> ActsForOwnerMemberAsync(SecurityPrincipalContext caller, Sid? ownerGroup, CancellationToken ct)
     {
         if (_deputies is null || ownerGroup is not { } group || string.IsNullOrWhiteSpace(group.Value))
         {
             return false;
         }
 
-        foreach (var relation in await _deputies.GetActiveRelationsAsync(caller, tenant, ct).ConfigureAwait(false))
+        foreach (var relation in await _deputies.GetActiveRelationsAsync(caller, ct).ConfigureAwait(false))
         {
-            if (await _deputies.IsPrincipalOwnerMemberAsync(tenant, relation, group, ct).ConfigureAwait(false))
+            if (await _deputies.IsPrincipalOwnerMemberAsync(relation, group, ct).ConfigureAwait(false))
             {
                 return true;
             }
@@ -152,8 +147,8 @@ public sealed partial class PermissionInboxService
         return false;
     }
 
-    /// <summary>Active relations of the tenant whose principal is an owner group member of the container: its effective deputies.</summary>
-    private async Task<IReadOnlyList<EffectiveContainerDeputy>> ListEffectiveDeputiesAsync(TenantId tenant, Sid? ownerGroup, CancellationToken ct)
+    /// <summary>Active relations whose principal is an owner group member of the container: its effective deputies.</summary>
+    private async Task<IReadOnlyList<EffectiveContainerDeputy>> ListEffectiveDeputiesAsync(Sid? ownerGroup, CancellationToken ct)
     {
         if (_deputyRelations is null || _deputies is null || ownerGroup is not { } group || string.IsNullOrWhiteSpace(group.Value))
         {
@@ -161,12 +156,12 @@ public sealed partial class PermissionInboxService
         }
 
         var now = _time.GetUtcNow();
-        var relations = await _deputyRelations.ListAsync(tenant, new DeputyRelationFilter(ActiveAt: now), MaxDeputyRelationsScanned, ct).ConfigureAwait(false) ?? [];
+        var relations = await _deputyRelations.ListAsync(new DeputyRelationFilter(ActiveAt: now), MaxDeputyRelationsScanned, ct).ConfigureAwait(false) ?? [];
         var effective = new List<EffectiveContainerDeputy>();
         var membershipCache = new Dictionary<(string PrincipalKey, string PrincipalRef, string PrincipalAltKey), bool>();
         foreach (var relation in relations)
         {
-            if (!relation.IsActiveAt(now) || relation.TenantId != tenant)
+            if (!relation.IsActiveAt(now))
             {
                 continue;
             }
@@ -177,7 +172,7 @@ public sealed partial class PermissionInboxService
                 (relation.PrincipalAltKey ?? string.Empty).ToUpperInvariant());
             if (!membershipCache.TryGetValue(principalKey, out var isMember))
             {
-                isMember = await _deputies.IsPrincipalOwnerMemberAsync(tenant, relation, group, ct).ConfigureAwait(false);
+                isMember = await _deputies.IsPrincipalOwnerMemberAsync(relation, group, ct).ConfigureAwait(false);
                 membershipCache[principalKey] = isMember;
             }
 
@@ -190,11 +185,11 @@ public sealed partial class PermissionInboxService
         return effective;
     }
 
-    /// <summary>Pattern grants of the tenant whose pattern matches at least one table of the domain.</summary>
+    /// <summary>Pattern grants whose pattern matches at least one table of the domain.</summary>
     private async Task<(IReadOnlyList<Consent> Items, bool Truncated)> ListPatternGrantsAsync(
-        TenantId tenant, Guid domainId, bool includeInactive, CancellationToken ct)
+        Guid domainId, bool includeInactive, CancellationToken ct)
     {
-        var tables = await _domains!.ListDomainTablesAsync(tenant, domainId, MaxPatternMatchTables + 1, ct).ConfigureAwait(false) ?? [];
+        var tables = await _domains!.ListDomainTablesAsync(domainId, MaxPatternMatchTables + 1, ct).ConfigureAwait(false) ?? [];
         var truncated = tables.Count > MaxPatternMatchTables;
         if (tables.Count == 0)
         {
@@ -202,11 +197,11 @@ public sealed partial class PermissionInboxService
         }
 
         var considered = truncated ? tables.Take(MaxPatternMatchTables).ToArray() : tables;
-        var candidates = await _consents.GetPatternConsentsWithPendingDeniesAsync(tenant, _time.GetUtcNow(), ct).ConfigureAwait(false) ?? [];
+        var candidates = await _consents.GetPatternConsentsWithPendingDeniesAsync(_time.GetUtcNow(), ct).ConfigureAwait(false) ?? [];
         var matched = new List<Consent>();
         foreach (var grant in candidates)
         {
-            if (!grant.IsPatternGrant || grant.TenantId != tenant || (!includeInactive && grant.IsRevoked) ||
+            if (!grant.IsPatternGrant || (!includeInactive && grant.IsRevoked) ||
                 !ObjectPatternSpec.TryParse(grant.ObjectPattern, out var spec, out _) || spec is null ||
                 !considered.Any(spec.Matches))
             {
@@ -226,14 +221,14 @@ public sealed partial class PermissionInboxService
     }
 
     private async Task<(IReadOnlyList<CatalogVisibilityGrant> Items, bool Truncated)> ListCatalogGrantsAsync(
-        TenantId tenant, ContainerRef container, bool includeInactive, CancellationToken ct)
+        ContainerRef container, bool includeInactive, CancellationToken ct)
     {
         if (_catalogGrants is null)
         {
             return ([], false);
         }
 
-        var all = await _catalogGrants.ListByContainerAsync(tenant, container.Kind, container.Id, includeInactive, ct).ConfigureAwait(false) ?? [];
+        var all = await _catalogGrants.ListByContainerAsync(container.Kind, container.Id, includeInactive, ct).ConfigureAwait(false) ?? [];
         return all.Count > MaxSectionItems ? (all.Take(MaxSectionItems).ToArray(), true) : (all, false);
     }
 }

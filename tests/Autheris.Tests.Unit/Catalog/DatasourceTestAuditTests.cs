@@ -7,7 +7,6 @@ using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
-using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence;
@@ -45,25 +44,20 @@ public sealed class DatasourceTestAuditTests
         });
     }
 
-    private static ClaimsPrincipal User(string? tenant)
+    private static ClaimsPrincipal User()
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "admin") };
-        if (tenant is not null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-        }
-
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
     }
 
-    private DatasourceTestingService CreateService(string? defaultTenant = null, string? owner = null)
+    private DatasourceTestingService CreateService()
     {
         var table = new Table { SourceName = Source, SchemaName = "dbo", TableName = "orders", DataSourceType = DataSourceType.Sql };
         _metadataRepo.StubAllTables(new[]
         {
-            new TableMetadata { Identifier = new TableIdentifier(Source, "dbo", "orders"), Table = table, Columns = [], PrimaryKeyColumns = [], OwnerTenantId = owner }
+            new TableMetadata { Identifier = new TableIdentifier(Source, "dbo", "orders"), Table = table, Columns = [], PrimaryKeyColumns = []}
         });
-        var gateway = new GatewayOptions { DataSources = new SqlDataSourceOptions(), Tenancy = new TenancyOptions { DefaultTenantId = defaultTenant } };
+        var gateway = new GatewayOptions { DataSources = new SqlDataSourceOptions() };
         gateway.DataSources.Connections[Source] = new DataSourceConnectionOptions { Provider = "SqlServer", ConnectionString = "Server=db.example.test,1433;Database=x;" };
         return new DatasourceTestingService(
             _metadataRepo, Substitute.For<IHttpClientFactory>(), _writer, null, null, null,
@@ -75,7 +69,7 @@ public sealed class DatasourceTestAuditTests
     {
         _writer.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new AuditUnavailableException("down")));
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User("t1")));
+        await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
 
         await _factory.DidNotReceiveWithAnyArgs().CreateOpenConnectionAsync(default!, default);
     }
@@ -85,15 +79,24 @@ public sealed class DatasourceTestAuditTests
     {
         _writer.RecordRequiredAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new AuditUnavailableException("down")));
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User("t1")));
+        await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
 
         await _factory.DidNotReceiveWithAnyArgs().CreateOpenConnectionAsync(default!, default);
     }
 
     [Fact]
+    public async Task Probe_unknown_datasource_writes_no_audit_row()
+    {
+        await Should.ThrowAsync<KeyNotFoundException>(() =>
+            CreateService().TestDatasourceAsync("unknown_source", new DatasourceTestRequest(), User()));
+
+        _events.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Probe_intent_audit_precedes_outbound_connection()
     {
-        await CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User("t1"));
+        await CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User());
 
         _events.ShouldBe([AuditEventTypes.DatasourceTestRequested, "CONNECT", AuditEventTypes.DatasourceTested]);
     }
@@ -104,40 +107,6 @@ public sealed class DatasourceTestAuditTests
         _writer.RecordRequiredAsync(Arg.Is<AuditLogEntry>(e => e.EventType == AuditEventTypes.DatasourceTested), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new AuditUnavailableException("down")));
 
-        await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User("t1")));
-    }
-
-    [Fact]
-    public async Task Probe_without_valid_tenant_claim_is_refused_in_multi_tenant_mode()
-    {
-        await Should.ThrowAsync<TenantUnresolvedException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User(null)));
-
-        _events.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Probe_with_invalid_tenant_claim_is_refused_even_with_a_default_tenant()
-    {
-        await Should.ThrowAsync<TenantClaimInvalidException>(() => CreateService("default").TestDatasourceAsync(Source, new DatasourceTestRequest(), User("  ")));
-
-        _events.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task Probe_without_tenant_claim_is_audited_under_default_tenant()
-    {
-        await CreateService("default").TestDatasourceAsync(Source, new DatasourceTestRequest(), User(null));
-
-        _entries.ShouldNotBeEmpty();
-        _entries.ShouldAllBe(e => e.TenantId.Value == "default");
-    }
-
-    [Fact]
-    public async Task Probe_unauthorized_datasource_writes_no_audit_row()
-    {
-        await Should.ThrowAsync<KeyNotFoundException>(() =>
-            CreateService(owner: "tenant-b").TestDatasourceAsync(Source, new DatasourceTestRequest(), User("t1"), new TenantId("t1")));
-
-        _events.ShouldBeEmpty();
+        await Should.ThrowAsync<AuditUnavailableException>(() => CreateService().TestDatasourceAsync(Source, new DatasourceTestRequest(), User()));
     }
 }

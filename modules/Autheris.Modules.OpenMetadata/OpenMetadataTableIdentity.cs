@@ -16,7 +16,7 @@ namespace Autheris.Modules.OpenMetadata;
 /// </summary>
 internal static class OpenMetadataTableIdentity
 {
-    internal readonly record struct ResolvedTable(TableIdentifier Identifier, string Service, string? Database, TenantId TenantId);
+    internal readonly record struct ResolvedTable(TableIdentifier Identifier, string Service, string? Database);
 
     public static string? GetServiceName(OpenMetadataTable table)
     {
@@ -59,7 +59,7 @@ internal static class OpenMetadataTableIdentity
     /// Resolves the gateway identity. Returns false (with a reason) for tables outside the ServiceFilter, tables without
     /// a domain mapping (when the map is configured) and tables whose name parts are not valid identifier components.
     /// </summary>
-    public static bool TryResolve(OpenMetadataTable table, OpenMetadataOptions options, out ResolvedTable resolved, out string reason, TenantId? defaultTenant = null)
+    public static bool TryResolve(OpenMetadataTable table, OpenMetadataOptions options, out ResolvedTable resolved, out string reason)
     {
         resolved = default;
 
@@ -104,15 +104,9 @@ internal static class OpenMetadataTableIdentity
             return false;
         }
 
-        if (!TryResolveTenant(service, database, options, out var tenantId, out var tenantReason, defaultTenant))
-        {
-            reason = tenantReason;
-            return false;
-        }
-
         try
         {
-            resolved = new ResolvedTable(new TableIdentifier(domain, schema, tableName), service ?? domain, database, tenantId);
+            resolved = new ResolvedTable(new TableIdentifier(domain, schema, tableName), service ?? domain, database);
         }
         catch (ArgumentException)
         {
@@ -122,61 +116,6 @@ internal static class OpenMetadataTableIdentity
 
         reason = string.Empty;
         return true;
-    }
-
-    /// <summary>
-    /// EX-03: Resolves the target tenant for an OpenMetadata entity based on service/database mappings or default tenant.
-    /// Returns false if no tenant can be resolved (fail-closed).
-    /// </summary>
-    public static bool TryResolveTenant(
-        string? service,
-        string? database,
-        OpenMetadataOptions options,
-        out TenantId tenantId,
-        out string reason,
-        TenantId? defaultTenant = null)
-    {
-        tenantId = default;
-        string? tenantStr = null;
-
-        if (!string.IsNullOrWhiteSpace(service) && !string.IsNullOrWhiteSpace(database))
-        {
-            options.ServiceDatabaseToTenantMap.TryGetValue($"{service}.{database}", out tenantStr);
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantStr) && !string.IsNullOrWhiteSpace(service))
-        {
-            options.ServiceDatabaseToTenantMap.TryGetValue(service, out tenantStr);
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantStr) && !string.IsNullOrWhiteSpace(options.DefaultTenantId))
-        {
-            tenantStr = options.DefaultTenantId;
-        }
-
-        // DT-A-9: with neither a mapping nor OpenMetadata.DefaultTenantId the configured default tenant D is used; without D the entry is skipped.
-        if (string.IsNullOrWhiteSpace(tenantStr) && defaultTenant is { } d)
-        {
-            tenantStr = d.Value;
-        }
-
-        if (string.IsNullOrWhiteSpace(tenantStr))
-        {
-            reason = $"no tenant mapping for '{service}.{database}' (configure OpenMetadata.ServiceDatabaseToTenantMap, OpenMetadata.DefaultTenantId or Gateway:Tenancy:DefaultTenantId)";
-            return false;
-        }
-
-        try
-        {
-            tenantId = new TenantId(tenantStr.Trim());
-            reason = string.Empty;
-            return true;
-        }
-        catch (ArgumentException ex)
-        {
-            reason = $"invalid tenant identifier '{tenantStr}': {ex.Message}";
-            return false;
-        }
     }
 
     /// <summary>

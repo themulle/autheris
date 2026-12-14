@@ -18,17 +18,16 @@ public sealed partial class PermissionRequestEngine
     {
         ArgumentNullException.ThrowIfNull(caller);
         var preContext = SecurityPrincipalContext.FromPrincipal(caller);
-        var callerCtx = ValidateAuthenticatedCaller(caller, preContext, preContext.TenantId);
+        var callerCtx = ValidateAuthenticatedCaller(caller, preContext);
 
-        var req = await _approvalRepository.GetConsentRequestAsync(callerCtx.TenantId, requestId, ct).ConfigureAwait(false);
+        var req = await _approvalRepository.GetConsentRequestAsync(requestId, ct).ConfigureAwait(false);
         var isOwner = req is not null
-            && req.TenantId == callerCtx.TenantId
             && (req.RequesterSid == callerCtx.UserSid
                 || (req.RequesterIdentifiers?.Any(id => string.Equals(id, callerCtx.UserSid.Value, StringComparison.OrdinalIgnoreCase)) ?? false));
 
         if (req is null || !isOwner)
         {
-            // A foreign, cross-tenant or missing request is indistinguishable for the caller.
+            // A foreign or missing request is indistinguishable for the caller.
             throw new ConsentRequestException("NOT_FOUND", $"Consent request '{requestId}' was not found.");
         }
 
@@ -44,7 +43,7 @@ public sealed partial class PermissionRequestEngine
         bool withdrawn;
         try
         {
-            withdrawn = await _approvalRepository.WithdrawConsentRequestAsync(callerCtx.TenantId, requestId, req.RequesterSid, ct).ConfigureAwait(false);
+            withdrawn = await _approvalRepository.WithdrawConsentRequestAsync(requestId, req.RequesterSid, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -72,7 +71,6 @@ public sealed partial class PermissionRequestEngine
             TargetTable = FormatTargetObject(req),
             Decision = decision,
             TraceId = GetTraceId(),
-            TenantId = req.TenantId,
             DetailsJson = new PermissionAuditDetails(
                 Actor: callerCtx.UserSid.Value,
                 Subject: req.RequestedGranteeRef,

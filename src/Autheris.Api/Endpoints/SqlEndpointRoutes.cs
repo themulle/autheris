@@ -187,7 +187,6 @@ public static class SqlEndpointRoutes
         var auditRepo = context.RequestServices!.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
         await auditRepo.RecordRequiredAsync(new Autheris.Domain.Model.AuditLogEntry
         {
-            TenantId = EndpointSecurity.GetRequestTenant(context),
             EventType = "SQL_ENDPOINT_REGISTERED",
             ActorSid = context.User.GetUserSid() ?? new Sid("S-1-5-21-UNKNOWN"),
             TargetTable = definition.Name,
@@ -249,7 +248,7 @@ public static class SqlEndpointRoutes
 
     // G3: RawSql, DataSource and ReferencedTables are internal schema details; only admins see them.
     internal static bool IsListAdmin(System.Security.Claims.ClaimsPrincipal? user)
-        => EndpointSecurity.IsCanonicalClusterAdmin(user);
+        => EndpointSecurity.IsGatewayAdmin(user);
 
     internal static IReadOnlyList<object> ToPublicListing(IEnumerable<Autheris.Domain.Model.SqlEndpointDefinition> endpoints, int maxListItems = 1000)
         => endpoints.Select(e => (object)new
@@ -519,13 +518,10 @@ public static class SqlEndpointRoutes
                     throw new TrinoSqlEngine.Ast.Emit.ClientListException(TrinoSqlEngine.Ast.Emit.GovernedSqlErrorCodes.ListParamType);
                 }
             }
-
-            var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
             var result = await executionService.ExecuteEndpointAsync(
                 name,
                 rawInputs,
                 httpContext.User,
-                tenantId,
                 SqlEndpointInvocation.Get,
                 ct).ConfigureAwait(false);
 
@@ -631,7 +627,6 @@ public static class SqlEndpointRoutes
         SqlErrorMapping mapped = default;
         try
         {
-            var tenantId = EndpointSecurity.GetRequestTenant(httpContext);
             if (httpContext.RequestServices?.GetService<ISqlEndpointRegistry>()?.TryGet(name, out var postDefinition) == true &&
                 postDefinition != null)
             {
@@ -641,7 +636,6 @@ public static class SqlEndpointRoutes
                         httpContext,
                         statementClass,
                         gatewayOptions.Value.IsWebSqlDmlAllowed,
-                        tenantId,
                         logger,
                         ct,
                         keyPrefix: "sqlep-dml:").ConfigureAwait(false))
@@ -675,7 +669,6 @@ public static class SqlEndpointRoutes
                 name,
                 rawInputs,
                 httpContext.User,
-                tenantId,
                 SqlEndpointInvocation.Post,
                 ct).ConfigureAwait(false);
 

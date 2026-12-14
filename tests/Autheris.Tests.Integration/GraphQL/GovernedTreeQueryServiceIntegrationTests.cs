@@ -55,12 +55,16 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         ColumnMaskingRules = masking ?? new Dictionary<string, MaskingRule>()
     };
 
+    private static readonly Sid CallerSid = new("S-1-5-21-DAVID");
+
+    private static readonly ClaimsPrincipal Caller =
+        new(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, CallerSid.Value)], "Test"));
+
     private static ResolvedTableAccess Allowed(TableMetadata metadata) => new(
         metadata,
         TableAccessDecision.Allowed(metadata.Identifier, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
-        new TenantId("t1"),
-        new Sid("S-1-5-21-DAVID"),
-        DefaultTenantCaller.Principal());
+        CallerSid,
+        Caller);
 
     private static Fixture Create(string connectionString, Action<Dictionary<TableIdentifier, ResolvedTableAccess>>? configure = null)
     {
@@ -154,7 +158,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         await SeedAuthorsAndArticlesAsync(db.ConnectionString);
         var fixture = Create(db.ConnectionString);
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), AuthorsWithArticles());
+        using var result = await fixture.ExecuteAsync(AuthorsWithArticles());
 
         fixture.Factory.Opened.ShouldBe(1);
         var root = result.RootElement;
@@ -183,7 +187,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             };
         });
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), AuthorsWithArticles());
+        using var result = await fixture.ExecuteAsync(AuthorsWithArticles());
 
         fixture.Factory.Opened.ShouldBe(1);
         fixture.Resolver.Calls.Count(t => t == Authors).ShouldBe(1);
@@ -217,7 +221,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             };
         });
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), AuthorsWithCrmArticles());
+        using var result = await fixture.ExecuteAsync(AuthorsWithCrmArticles());
 
         fixture.Factory.Opened.ShouldBe(1);
         var root = result.RootElement;
@@ -236,15 +240,13 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             a[Orders] = new ResolvedTableAccess(
                 orders,
                 TypedTreeRowPolicy.Allowed(Orders, new Dictionary<string, ColumnAccessLevel>(), orderFilter),
-                new TenantId("t1"),
-                new Sid("S-1-5-21-DAVID"),
-                DefaultTenantCaller.Principal());
+                CallerSid,
+                Caller);
             a[Lines] = new ResolvedTableAccess(
                 lines,
                 TypedTreeRowPolicy.Allowed(Lines, new Dictionary<string, ColumnAccessLevel>(), lineFilter),
-                new TenantId("t1"),
-                new Sid("S-1-5-21-DAVID"),
-                DefaultTenantCaller.Principal());
+                CallerSid,
+                Caller);
         });
 
     [RequiresContainerRuntimeFact]
@@ -255,12 +257,12 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         await SeedCompositeAsync(db.ConnectionString);
         var fixture = CreateComposite(db.ConnectionString);
 
-        using var down = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), OrdersWithLines(3));
+        using var down = await fixture.ExecuteAsync(OrdersWithLines(3));
         Labels(down.RootElement[0]).ShouldBe(["L10"]);
         Labels(down.RootElement[1]).ShouldBe(["L11"]);
         Labels(down.RootElement[2]).ShouldBe(["L12"]);
 
-        using var up = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), LinesWithOrder());
+        using var up = await fixture.ExecuteAsync(LinesWithOrder());
         up.RootElement[0].GetProperty("order").GetProperty("name").GetString().ShouldBe("o1");
         up.RootElement[1].GetProperty("order").GetProperty("name").GetString().ShouldBe("o2");
         up.RootElement[2].GetProperty("order").GetProperty("name").GetString().ShouldBe("o3");
@@ -277,7 +279,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         await SeedCompositeAsync(db.ConnectionString, "INSERT INTO public.orders VALUES (4, 5, 5, 5, 'o4'); INSERT INTO public.lines VALUES (15, 5, 6, 6, 'L15'), (16, 5, 5, 6, 'L16');");
         var fixture = CreateComposite(db.ConnectionString);
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), OrdersWithLines(3));
+        using var result = await fixture.ExecuteAsync(OrdersWithLines(3));
 
         Labels(result.RootElement[3]).ShouldBeEmpty();
     }
@@ -293,7 +295,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             orderFilter: TypedTreeRowPolicy.Text("name", BinaryOperator.NotEqual, "o3"),
             lineFilter: TypedTreeRowPolicy.Text("label", BinaryOperator.NotEqual, "L10"));
 
-        using var result = await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), OrdersWithLines(3));
+        using var result = await fixture.ExecuteAsync(OrdersWithLines(3));
 
         result.RootElement.GetArrayLength().ShouldBe(2);
         Labels(result.RootElement[0]).ShouldBeEmpty();
@@ -342,11 +344,11 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         public Task RecordAuditEventAsync(AuditLogEntry entry, DbTransaction existingTx, CancellationToken ct = default) =>
             RecordAuditEventAsync(entry, ct);
 
-        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, TenantId? tenantId = null, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
-            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, TenantId? tenantId = null, CancellationToken ct = default) =>
+            string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -359,7 +361,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         public required RecordingAuditLogRepository Audit { get; init; }
         public required CountingNpgsqlFactory Factory { get; init; }
 
-        public Task<JsonDocument> ExecuteAsync(ClaimsPrincipal? principal, TreeQueryNode root) =>
-            Service.ExecuteAsync(principal, root, null, Guid.NewGuid().ToString("N"), CancellationToken.None);
+        public Task<JsonDocument> ExecuteAsync(TreeQueryNode root) =>
+            Service.ExecuteAsync(Caller, root, null, Guid.NewGuid().ToString("N"), CancellationToken.None);
     }
 }

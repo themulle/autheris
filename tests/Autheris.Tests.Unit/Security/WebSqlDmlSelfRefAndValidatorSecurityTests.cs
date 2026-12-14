@@ -41,7 +41,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly TableIdentifier OrdersId = new("default", "public", "orders");
     private static readonly PolicyPredicateRenderer PredicateRenderer = new();
 
@@ -49,7 +48,6 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, "S-1-5-21-100-200-401"),
-            new Claim("tenant_id", Tenant.Value),
             new Claim("scp", "Sql.Write")
         ], "TestAuth")));
 
@@ -181,14 +179,11 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
             new GovernedSqlQueryRequest(
                 "DELETE FROM orders WHERE id > 0 AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.id = orders.id)",
                 Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         var (sql, parameters) = connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"owner\"");
-        sql.ShouldContain("\"tenant_id\"");
         parameters.Values.ShouldContain("alice");
-        parameters.Values.ShouldContain("tenant-a");
     }
 
     [Fact]
@@ -202,14 +197,11 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
             new GovernedSqlQueryRequest(
                 "UPDATE orders SET amount = 999 WHERE id IN (SELECT o2.id FROM orders o2 WHERE o2.status = 'OPEN')",
                 Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         var (sql, parameters) = connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"owner\"");
-        sql.ShouldContain("\"tenant_id\"");
         parameters.Values.ShouldContain("alice");
-        parameters.Values.ShouldContain("tenant-a");
     }
 
     [Fact]
@@ -223,8 +215,7 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
             new GovernedSqlQueryRequest(
                 "DELETE FROM orders WHERE id > 0 AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.id = orders.id)",
                 Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         var (sql, parameters) = connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"owner\"");
@@ -244,8 +235,7 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
             new GovernedSqlQueryRequest(
                 "DELETE FROM orders WHERE id > 0 AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.id = orders.id)",
                 Transport: SqlTransports.WebSql),
-            CreateUser(),
-            Tenant);
+            CreateUser());
 
         var (sql, parameters) = connections.ExecutedCommands.ShouldHaveSingleItem();
         sql.ShouldContain("\"region\"");
@@ -264,8 +254,7 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
                 new GovernedSqlQueryRequest(
                     "DELETE FROM orders WHERE id > 0 AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.id = orders.id)",
                     Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
         connections.ExecutedCommands.ShouldBeEmpty();
     }
 
@@ -280,8 +269,7 @@ public sealed class WebSqlDmlSelfRefAndValidatorSecurityTests
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() =>
             service.ExecuteQueryBufferedAsync(
                 new GovernedSqlQueryRequest("SELECT id FROM orders", Transport: SqlTransports.WebSql),
-                CreateUser(),
-                Tenant));
+                CreateUser()));
 
         ex.Code.ShouldBe(GovernedSqlErrorCodes.CompilerInvariant);
         SqlCompilerErrorMapper.TryMap(ex, out var mapping).ShouldBeTrue();

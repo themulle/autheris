@@ -13,10 +13,9 @@ internal static class CallerAttributeTestSupport
 {
     internal const string TrustedIssuer = "https://login.example/tenant/v2.0";
     internal const string Bearer = "AuthenticationTypes.Federation";
-    internal static readonly TenantId Tenant = new("tenant_a");
 
-    internal static CallerAttributeDefinition Definition(string name = "cost_center", string description = "v1", TenantId? tenant = null) => new(
-        Guid.NewGuid(), tenant ?? Tenant, name, CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60,
+    internal static CallerAttributeDefinition Definition(string name = "cost_center", string description = "v1") => new(
+        Guid.NewGuid(), name, CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60,
         new CallerAttributeProviderBinding("claims", new Dictionary<string, string> { ["claim"] = "department" }), description, FilterApprovalStatus.Rejected);
     internal static readonly string UserOid = "11111111-1111-1111-1111-111111111111";
     internal static readonly string OtherOid = "22222222-2222-2222-2222-222222222222";
@@ -48,7 +47,7 @@ internal static class CallerAttributeTestSupport
     internal static CallerSubject UserSubject(IEnumerable<(string Type, string Value)>? claims = null, string? authenticationType = Bearer, string issuer = TrustedIssuer)
     {
         var principal = Principal(authenticationType, new[] { ("oid", UserOid) }.Concat(claims ?? []), issuer);
-        return CallerSubjectFactory.Create(principal, Tenant, Options());
+        return CallerSubjectFactory.Create(principal, Options());
     }
 
     internal static CallerAttributeDefinition Definition(
@@ -59,7 +58,7 @@ internal static class CallerAttributeTestSupport
         int maxValues = 50,
         int ttlSeconds = 60,
         params (string Key, string Value)[] config) => new(
-        Guid.NewGuid(), Tenant, name, type, cardinality, maxValues, ttlSeconds,
+        Guid.NewGuid(), name, type, cardinality, maxValues, ttlSeconds,
         new CallerAttributeProviderBinding(providerKind, config.GroupBy(c => c.Key).ToDictionary(g => g.Key, g => g.Last().Value)), null, FilterApprovalStatus.Active);
 
     internal static CallerAttributeDefinition ClaimsDefinition(string name = "cost_center", string claim = "department", CallerAttributeCardinality cardinality = CallerAttributeCardinality.List, CallerAttributeType type = CallerAttributeType.Text, params (string Key, string Value)[] extra) =>

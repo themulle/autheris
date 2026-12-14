@@ -9,13 +9,11 @@ public interface IAuthFailureAggregator
         string sourceIp,
         string reasonCode,
         string? principal = null,
-        string? tenantId = null,
         CancellationToken ct = default);
 
     Task RecordRateLimitAsync(
         string sourceIp,
         string? sid = null,
-        string? tenantId = null,
         CancellationToken ct = default);
 
     Task RecordForbiddenAsync(

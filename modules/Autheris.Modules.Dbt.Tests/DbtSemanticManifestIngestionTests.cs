@@ -75,21 +75,20 @@ public sealed class DbtSemanticManifestIngestionTests
     [Fact]
     public async Task ParseAndIngestAsync_ValidManifest_PopulatesCatalog()
     {
-        var single = SemanticCatalogTestKit.Mode(TenancyShape.Single);
+        var single = SemanticCatalogTestKit.Mode();
         var catalog = new InMemorySemanticCatalog(single);
         var repository = Substitute.For<ITableMetadataRepository>();
         repository.GetTableMetadataAsync(Arg.Any<TableIdentifier>(), Arg.Any<CancellationToken>()).Returns(SemanticManifestFixtures.Orders());
         repository.UpsertTableMetadataAsync(Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>()).Returns(ci => Task.FromResult(ci.Arg<TableMetadata>()));
         var service = new DbtSemanticManifestIngestionService(catalog, NullLogger<DbtSemanticManifestIngestionService>.Instance, repository, gatewayOptions: single);
-        var legacy = Autheris.Tests.Common.TestTenants.Default;
 
-        var manifest = await service.ParseAndIngestAsync(SampleSemanticManifestJson, legacy);
+        var manifest = await service.ParseAndIngestAsync(SampleSemanticManifestJson);
 
         manifest.SemanticModels.Count.ShouldBe(1);
         manifest.Metrics.Count.ShouldBe(2);
 
         // Verify model
-        var model = await catalog.GetSemanticModelAsync("orders_source", legacy);
+        var model = await catalog.GetSemanticModelAsync("orders_source");
         model.ShouldNotBeNull();
         model.Name.ShouldBe("orders_source");
         model.Entities.Count.ShouldBe(2);
@@ -98,17 +97,17 @@ public sealed class DbtSemanticManifestIngestionTests
         model.Dimensions.ShouldContain(d => d.Name == "ordered_at" && d.IsPartition);
 
         // Verify metrics
-        var allMetrics = await catalog.ListMetricsAsync(null, legacy);
+        var allMetrics = await catalog.ListMetricsAsync(null);
         allMetrics.Count.ShouldBe(2);
 
-        var revMetric = await catalog.GetMetricAsync("gross_revenue", legacy);
+        var revMetric = await catalog.GetMetricAsync("gross_revenue");
         revMetric.ShouldNotBeNull();
         revMetric.Label.ShouldBe("Gross Revenue");
         revMetric.Measures.ShouldContain("order_total");
         revMetric.Meta["unit"].ShouldBe("EUR");
 
         // Filter by model
-        var modelMetrics = await catalog.ListMetricsAsync("orders_source", legacy);
+        var modelMetrics = await catalog.ListMetricsAsync("orders_source");
         modelMetrics.Count.ShouldBe(2);
     }
 }

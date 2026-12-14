@@ -47,7 +47,6 @@ public sealed class PostgreSqlLogicalCdcTests
         cdcEvent.Operation.ShouldBe(CdcOperation.Insert);
         cdcEvent.Table.Schema.ShouldBe("public");
         cdcEvent.Table.TableName.ShouldBe("orders");
-        cdcEvent.TenantId.ShouldBe("tenant-emea");
         cdcEvent.After.ShouldNotBeNull();
         cdcEvent.After["amount"].ShouldBe(99.99m);
         cdcEvent.Metadata.ShouldNotBeNull();
@@ -92,7 +91,6 @@ public sealed class PostgreSqlLogicalCdcTests
         cdcEvent.Operation.ShouldBe(CdcOperation.Update);
         cdcEvent.Table.Schema.ShouldBe("finance");
         cdcEvent.Table.TableName.ShouldBe("invoices");
-        cdcEvent.TenantId.ShouldBe("tenant-us");
         cdcEvent.Before!["status"].ShouldBe("pending");
         cdcEvent.After!["status"].ShouldBe("paid");
     }
@@ -126,7 +124,6 @@ public sealed class PostgreSqlLogicalCdcTests
         // Assert
         cdcEvent.ShouldNotBeNull();
         cdcEvent.Operation.ShouldBe(CdcOperation.Delete);
-        cdcEvent.TenantId.ShouldBe("tenant-apac");
         cdcEvent.Before!["email"].ShouldBe("lead@example.com");
     }
 
@@ -166,7 +163,7 @@ public sealed class PostgreSqlLogicalCdcTests
 
         // Assert
         await channel.Received(1).PublishAsync(
-            Arg.Is<CdcEvent>(e => e.Table.TableName == "accounts" && e.TenantId == "t1"),
+            Arg.Is<CdcEvent>(e => e.Table.TableName == "accounts"),
             Arg.Any<CancellationToken>());
 
         service.LastAcknowledgedLsn.ShouldBe((ulong)5000);

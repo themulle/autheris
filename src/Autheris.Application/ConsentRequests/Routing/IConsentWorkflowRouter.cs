@@ -17,7 +17,7 @@ public sealed record ConsentWorkflowRouteResolution(
     bool ConflictDetected = false);
 
 public sealed record ConsentWorkflowTableInputs(
-    IReadOnlyList<ConsentWorkflowRoute> TenantRoutes);
+    IReadOnlyList<ConsentWorkflowRoute> DomainRoutes);
 
 public sealed record ConsentRerouteResult(
     int ReroutedCount,
@@ -25,18 +25,16 @@ public sealed record ConsentRerouteResult(
     IReadOnlyList<Guid> ReroutedRequestIds);
 
 /// <summary>
-/// Resolves workflow routes at request creation (<c>DATA_SOURCE -&gt; DATA_OWNER -&gt; TENANT -&gt; Internal</c>).
-/// Conflicting data-owner routes fail safely back to <see cref="ConsentWorkflowMode.Internal"/> and record an audit event.
+/// Resolves workflow routes at request creation (<c>DOMAIN -&gt; GLOBAL -&gt; Internal</c>).
+/// Routes of a removed or unknown scope kind are inert.
 /// </summary>
 public interface IConsentWorkflowRouter
 {
     Task<ConsentWorkflowRouteResolution> ResolveForTableAsync(
-        TenantId tenantId,
         TableIdentifier table,
         CancellationToken ct = default);
 
     Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(
-        TenantId tenantId,
         IReadOnlyList<TableIdentifier> tables,
         CancellationToken ct = default);
 }
@@ -47,16 +45,13 @@ public interface IConsentWorkflowRouter
 public interface IConsentWorkflowAdminRepository
 {
     Task<ConsentWorkflowTableInputs> GetRoutingInputsForTableAsync(
-        TenantId tenantId,
         TableIdentifier table,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<ConsentWorkflowRoute>> ListWorkflowRoutesAsync(
-        TenantId tenantId,
         CancellationToken ct = default);
 
     Task<ConsentWorkflowRoute?> GetWorkflowRouteAsync(
-        TenantId tenantId,
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
         CancellationToken ct = default);
@@ -72,7 +67,6 @@ public interface IConsentWorkflowAdminRepository
         CancellationToken ct = default);
 
     Task<bool> DeleteWorkflowRouteAsync(
-        TenantId tenantId,
         WorkflowRouteScopeKind scopeKind,
         string scopeRef,
         CancellationToken ct = default);
@@ -84,14 +78,12 @@ public interface IConsentWorkflowAdminRepository
         CancellationToken ct = default);
 
     Task<(ExternalWorkflowSystem? System, ConsentRerouteResult RerouteResult)> DisableExternalWorkflowSystemAsync(
-        TenantId tenantId,
         Guid systemId,
         string actorSid,
         DateTimeOffset disabledAt,
         CancellationToken ct = default);
 
     Task<ConsentRerouteResult> RerouteOpenRequestsAsync(
-        TenantId tenantId,
         Guid? fromSystemId,
         ConsentWorkflowMode? fromMode,
         ConsentWorkflowMode targetMode,

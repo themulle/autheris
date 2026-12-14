@@ -36,7 +36,7 @@ public sealed class BulkKeysetStreamingSecurityTests
 {
     private static ClaimsPrincipal CreateReadOnlyPrincipal(string sid = "user-readonly")
     {
-        var identity = new ClaimsIdentity([DefaultTenantCaller.Claim, new Claim("oid", sid), new Claim("sid", sid)], "Bearer");
+        var identity = new ClaimsIdentity([new Claim("oid", sid), new Claim("sid", sid)], "Bearer");
         TokenAccessScope.MarkReadOnly(identity);
         return new ClaimsPrincipal(identity);
     }
@@ -211,7 +211,7 @@ public sealed class BulkKeysetStreamingSecurityTests
         var encoder = new KeysetCursorEncoder("bulk-stream-security-tests-key-0123456789");
         var metadata = CreateTableMetadata(primaryKeys: ["id"]);
 
-        var context = KeysetCursorContextFactory.ForBulkStream("tenant-1", metadata, metadata.PrimaryKeyColumns, "user-readonly", new BulkTableStreamRequest());
+        var context = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "user-readonly", new BulkTableStreamRequest());
         var ex = Should.Throw<InvalidCursorException>(() => encoder.DecodeCursor(tamperedCursor, metadata, context));
         ex.Message.ShouldContain("INVALID_CURSOR");
     }
@@ -234,11 +234,11 @@ public sealed class BulkKeysetStreamingSecurityTests
             hasUnconstrainedColumnAllow: true);
 
         var firstPage = new BulkTableStreamRequest();
-        var cursorContext = KeysetCursorContextFactory.ForBulkStream("tenant_A", metadata, metadata.PrimaryKeyColumns, "user-readonly", firstPage);
+        var cursorContext = KeysetCursorContextFactory.ForBulkStream(metadata, metadata.PrimaryKeyColumns, "user-readonly", firstPage);
         var cursor = encoder.EncodeCursor(new Dictionary<string, object?> { ["id"] = 999 }, cursorContext);
 
         var request = firstPage with { Cursor = cursor };
-        var planned = planner.PlanKeysetStream(request, metadata, decision, "tenant_A", "user-readonly");
+        var planned = planner.PlanKeysetStream(request, metadata, decision, "user-readonly");
 
         // VF-06: the planner no longer splices policy text. The cursor seek is a plain AND-conjunct (never an OR that could relax a
         // filter) and the tenant predicate is applied by the governed rewriter; that guarantee is proven end to end against real rows
@@ -299,7 +299,6 @@ public sealed class BulkKeysetStreamingSecurityTests
         sqlExecution.ExecuteGovernedQueryAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<Func<DbDataReader, CancellationToken, Task>>(),
             Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
@@ -364,7 +363,6 @@ public sealed class BulkKeysetStreamingSecurityTests
         sqlExecution.ExecuteGovernedQueryAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
-            Arg.Any<TenantId>(),
             Arg.Any<Func<DbDataReader, CancellationToken, Task>>(),
             Arg.Any<CancellationToken>())
             .Returns(async callInfo =>

@@ -26,7 +26,6 @@ public static class WebSqlViewCatalogColumnResolver
         ITableMetadataRepository? metadataRepository,
         IAccessDecisionPoint? decisionPoint,
         ClaimsPrincipal? user,
-        TenantId tenantId,
         AccessTransport accessTransport,
         string? defaultDataSource,
         IReadOnlyList<string> tableNameParts,
@@ -37,7 +36,6 @@ public static class WebSqlViewCatalogColumnResolver
             metadataRepository,
             decisionPoint,
             user,
-            tenantId,
             accessTransport,
             defaultDataSource,
             tableNameParts,
@@ -67,7 +65,6 @@ public static class WebSqlViewCatalogColumnResolver
         ITableMetadataRepository? metadataRepository,
         IAccessDecisionPoint? decisionPoint,
         ClaimsPrincipal? user,
-        TenantId tenantId,
         AccessTransport accessTransport,
         string? defaultDataSource,
         IReadOnlyList<string> tableNameParts,
@@ -78,7 +75,6 @@ public static class WebSqlViewCatalogColumnResolver
             metadataRepository,
             decisionPoint,
             user,
-            tenantId,
             accessTransport,
             defaultDataSource,
             tableNameParts,
@@ -111,7 +107,6 @@ public static class WebSqlViewCatalogColumnResolver
         ITableMetadataRepository? metadataRepository,
         IAccessDecisionPoint? decisionPoint,
         ClaimsPrincipal? user,
-        TenantId tenantId,
         AccessTransport accessTransport,
         string? defaultDataSource,
         IReadOnlyList<string>? tableNameParts,
@@ -150,7 +145,7 @@ public static class WebSqlViewCatalogColumnResolver
             return null;
         }
 
-        var secContext = SecurityPrincipalContext.FromPrincipal(user, tenantId, clientIp: clientIp);
+        var secContext = SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
         var accessRequest = new AccessRequest(
             secContext,
             metadata,

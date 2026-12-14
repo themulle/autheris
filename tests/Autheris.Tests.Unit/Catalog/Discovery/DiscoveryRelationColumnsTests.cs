@@ -35,7 +35,7 @@ public sealed class DiscoveryRelationColumnsTests
                 },
                 hasUnconstrainedColumnAllow: true));
         var service = DiscoveryTestBuilder.CreateService(tables: repo, pdp: pdp);
-        return (service, DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1-5-21-1541-1", "tenant-a")));
+        return (service, DiscoveryTestBuilder.Caller(DiscoveryTestBuilder.User("S-1-5-21-1541-1")));
     }
 
     [Fact]

@@ -19,3 +19,5 @@ Accepted
 ### Positive
 - Parameter limits are respected on all supported database dialects.
 - Separation of duties is enforced and the audit history stays gap-free.
+
+> **Addendum 2026-12-13 (#1851):** Autheris has a single governance domain; the tenant filter pre-check mentioned above no longer exists.

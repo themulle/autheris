@@ -19,7 +19,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class DiscoveryArtifactProvenanceTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static (DiscoveryArtifactService Service, TableMetadata Table, FakeDiscoveryArtifactStore Store) CreateHarness()
     {
@@ -27,7 +26,6 @@ public sealed class DiscoveryArtifactProvenanceTests
         var orders = DiscoveryTestBuilder.MakeTable(
             "sales",
             "orders",
-            ownerTenantId: Tenant.Value,
             columns:
             [
                 ("id", false, false),
@@ -42,7 +40,7 @@ public sealed class DiscoveryArtifactProvenanceTests
             new FakeDiscoveryOwnershipRepository(),
             new FakeAuditWriter(),
             new GatewayRoleEvaluator(),
-            Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(new GatewayOptions { }),
             Options.Create(new CatalogDiscoveryOptions { Discovery = new CatalogDiscoverySettings() }));
 
         return (service, orders, store);
@@ -52,7 +50,7 @@ public sealed class DiscoveryArtifactProvenanceTests
     public async Task Upload_cannot_set_import()
     {
         var (service, table, store) = CreateHarness();
-        var admin = DiscoveryTestBuilder.User("S-1-5-21-ADM-1", Tenant.Value, roles: ["GovernanceAdmin"]);
+        var admin = DiscoveryTestBuilder.User("S-1-5-21-ADM-1", roles: ["GovernanceAdmin"]);
         var body = Encoding.UTF8.GetBytes("""
         {
           "schemaVersion": 1,
@@ -78,7 +76,6 @@ public sealed class DiscoveryArtifactProvenanceTests
         var actor = new Sid("S-1-5-21-SYS-1");
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id":1,"amount":10}]""",
             StatisticsJson: null,
             "sha-import",
@@ -89,7 +86,6 @@ public sealed class DiscoveryArtifactProvenanceTests
 
         await store.UpsertAsync(new DiscoveryArtifacts(
             table.Table.Id,
-            Tenant.Value,
             """[{"id":2,"amount":20}]""",
             StatisticsJson: """{"table":{"approxRowCount":50}}""",
             "sha-upload",
@@ -98,7 +94,7 @@ public sealed class DiscoveryArtifactProvenanceTests
             SchemaVersion: 1,
             Provenance: ArtifactProvenance.Upload), actor);
 
-        var admin = DiscoveryTestBuilder.User("S-1-5-21-ADM-1", Tenant.Value, roles: ["GovernanceAdmin"]);
+        var admin = DiscoveryTestBuilder.User("S-1-5-21-ADM-1", roles: ["GovernanceAdmin"]);
         var del = await service.DeleteAsync(admin, table.Identifier.ToString(), "rest", CancellationToken.None);
 
         del.Outcome.ShouldBe(DiscoveryArtifactOutcome.NoContent);

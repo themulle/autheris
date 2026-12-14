@@ -21,7 +21,6 @@ public sealed class PreExecutionRowCheckAndPkValidatorTests
             new CatalogColumn("sub_id", "varchar(64)"),
             new CatalogColumn("dept", "varchar(64)"),
             new CatalogColumn("val", "decimal(18,2)")),
-        TenantColumn: null,
         IsMetricView: false);
 
     private static ColumnReference Col(params string[] parts) =>

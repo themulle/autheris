@@ -20,7 +20,7 @@ namespace Autheris.Tests.Unit.Governance.Grants;
 public sealed class ManifestFourEyesAndSelfGrantTests
 {
     private static ClaimsPrincipal Caller(params Claim[] extra) => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), .. extra], "test"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin"), .. extra], "test"));
 
     private static ITableMetadataRepository Tables(bool sensitive = false)
     {
@@ -178,8 +178,7 @@ public sealed class ManifestFourEyesAndSelfGrantTests
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "test",
             GroupResolutionStatus = GroupResolutionStatus.Degraded
         };
@@ -241,10 +240,8 @@ public sealed class ManifestFourEyesAndSelfGrantTests
         var context = new SecurityPrincipalContext
         {
             UserSid = new Sid("S-1-5-21-ADMIN"),
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             GroupSids = new HashSet<Sid> { new("S-1-5-21-1-2-3-2003") },
-            TenantRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EnrichedRole" },
-            ClusterRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EnrichedRole" },
             AuthenticationScheme = "test"
         };
 

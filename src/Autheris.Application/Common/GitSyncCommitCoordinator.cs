@@ -8,13 +8,14 @@ using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-/// Serializes Git-sync applies per authenticated tenant inside one process. Entries are reference counted and
+/// Serializes Git-sync applies of the governance domain inside one process. The entry is reference counted and
 /// removed as soon as the last holder releases, so the registry is bounded by the number of in-flight applies.
 /// Re-entrant along one async flow so a composite apply can nest the per-service acquisition.
 /// Cross-instance safety relies on the persisted commit compare-and-set, not on this lock.
 /// </summary>
 public sealed class GitSyncTenantLock
 {
+    private const string DomainKey = "domain";
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
     private readonly AsyncLocal<Lease?> _heldByFlow = new();
 
@@ -34,16 +35,14 @@ public sealed class GitSyncTenantLock
 
     // Deliberately not an async method: the AsyncLocal marker must be written in the caller's execution context
     // (an async method would discard it on return), so nested acquisitions along the same flow see it.
-    public ValueTask<IAsyncDisposable> AcquireAsync(string tenantId, CancellationToken ct)
+    public ValueTask<IAsyncDisposable> AcquireAsync(CancellationToken ct)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        var key = tenantId.Trim();
         // A flow that inherits an active marker (for example tasks started inside a locked flow) is treated as holding
         // the lock; a marker left inactive by a cancelled wait is ignored by the IsActive check below.
         var parent = _heldByFlow.Value;
         for (var held = parent; held is not null; held = held.Parent)
         {
-            if (held.IsActive && string.Equals(held.Key, key, StringComparison.OrdinalIgnoreCase))
+            if (held.IsActive && string.Equals(held.Key, DomainKey, StringComparison.Ordinal))
             {
                 return new ValueTask<IAsyncDisposable>(NoopReleaser.Instance);
             }
@@ -52,16 +51,16 @@ public sealed class GitSyncTenantLock
         Entry entry;
         lock (_entries)
         {
-            if (!_entries.TryGetValue(key, out entry!))
+            if (!_entries.TryGetValue(DomainKey, out entry!))
             {
                 entry = new Entry();
-                _entries[key] = entry;
+                _entries[DomainKey] = entry;
             }
 
             entry.Users++;
         }
 
-        var lease = new Lease(this, key, entry, parent);
+        var lease = new Lease(this, DomainKey, entry, parent);
         _heldByFlow.Value = lease;
         var wait = entry.Semaphore.WaitAsync(ct);
         if (wait.IsCompletedSuccessfully)

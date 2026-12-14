@@ -44,27 +44,6 @@ public sealed class LayerSecurityAuditRemediationTests
     }
 
     [Fact]
-    public void Domain_Sid_InvalidTenantIdThrowsSecurityException()
-    {
-        // SEC-DOM-02: Zero-trust fail-closed when tenant_id claim is malformed
-        var badClaims = new List<Claim>
-        {
-            new("tenant_id", "bad/tenant!id")
-        };
-        var badPrincipal = new ClaimsPrincipal(new ClaimsIdentity(badClaims, "TestAuth"));
-
-        Should.Throw<Autheris.Domain.Exceptions.TenantClaimInvalidException>(() => badPrincipal.GetTenantId());
-
-        // Valid claim should parse correctly
-        var goodClaims = new List<Claim>
-        {
-            new("tenant_id", "tenant-eu-1")
-        };
-        var goodPrincipal = new ClaimsPrincipal(new ClaimsIdentity(goodClaims, "TestAuth"));
-        goodPrincipal.GetTenantId().Value.ShouldBe("tenant-eu-1");
-    }
-
-    [Fact]
     public void Domain_TableIdentifier_RejectsNullBytesAndDelimiters()
     {
         // SEC-DOM-03: TableIdentifier components must reject null bytes, newlines, and dot separators
@@ -86,7 +65,6 @@ public sealed class LayerSecurityAuditRemediationTests
         var epochMock = Substitute.For<IEpochValidationService>();
 
         var table = new TableIdentifier("corp", "sales", "orders");
-        var tenant = new TenantId("tenant-1");
 
         // Policy allows read but with RLS filter: department = 'HR'
         policyMock.DecideAsync(Arg.Any<Autheris.Application.Policy.Pdp.AccessRequest>(), Arg.Any<CancellationToken>())
@@ -105,7 +83,7 @@ public sealed class LayerSecurityAuditRemediationTests
             }));
         var consentRepo = Substitute.For<IConsentRepository>();
         consentRepo.GetActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
         var resolution = Substitute.For<IConsentResolutionService>();
         resolution.ResolveAccess(
@@ -123,14 +101,13 @@ public sealed class LayerSecurityAuditRemediationTests
             Substitute.For<IConsentCacheService>());
 
         // SEC H-09: A subscriber without subject identifier is denied, therefore the principal carries a SID.
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", "tenant-1"), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "TestAuth"));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-STREAM-USER")], "TestAuth"));
 
         // Event 1: Matches department 'HR'
         var matchingEvent = new CdcEvent(
             EventId: "ev-1",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-1",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 1, ["department"] = "HR" },
             Timestamp: DateTimeOffset.UtcNow);
@@ -143,7 +120,6 @@ public sealed class LayerSecurityAuditRemediationTests
             EventId: "ev-2",
             Table: table,
             Operation: CdcOperation.Insert,
-            TenantId: "tenant-1",
             Before: null,
             After: new Dictionary<string, object?> { ["id"] = 2, ["department"] = "Finance" },
             Timestamp: DateTimeOffset.UtcNow);
@@ -201,7 +177,6 @@ public sealed class LayerSecurityAuditRemediationTests
 
         var enumerator = subscription.SubscribeToTableEventsAsync(
             "orders",
-            null,
             eventChannelMock,
             enforcerMock,
             Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()),

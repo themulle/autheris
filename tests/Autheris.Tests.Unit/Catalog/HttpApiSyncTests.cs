@@ -29,7 +29,6 @@ public sealed partial class HttpApiSyncTests
 {
     private const string ValidCommit = "0123456789abcdef";
     private const string NextCommit = "fedcba9876543210";
-    private static readonly TenantId TenantA = new("acme");
     private static readonly Sid SyncSid = new("S-1-5-21-1000-SYNC");
 
     private static readonly string SampleOpenApiJson = """
@@ -94,7 +93,7 @@ public sealed partial class HttpApiSyncTests
           tokenUrl: https://crm.example.com/oauth/token
           clientId: crm-reader
           scope: read:crm
-          secretRef: datasource:acme:_gitsync:crm:oauth2_secret
+          secretRef: datasource:default:_gitsync:crm:oauth2_secret
         tags:
           - crm
           - external
@@ -106,8 +105,8 @@ public sealed partial class HttpApiSyncTests
           maxPages: 10
         """;
 
-    private static HttpApiSyncCaller DefaultCaller(bool isClusterAdmin = false) =>
-        new(SyncSid, TenantA, isClusterAdmin, ViaSyncPath: true);
+    private static HttpApiSyncCaller DefaultCaller() =>
+        new(SyncSid, ViaSyncPath: true);
 
     private static (HttpApiSyncService Service, FakeTableMetadataRepository Repo, FakeAuditWriter Audit) CreateHarness(
         OutboundEgressOptions? egressOptions = null)
@@ -160,7 +159,7 @@ public sealed partial class HttpApiSyncTests
         created.Count(HttpApiSyncAction.Create).ShouldBe(2);
         repo.Tables.Count.ShouldBe(2);
 
-        var customerId = new TableIdentifier("acme", "crm", "customer");
+        var customerId = new TableIdentifier("default", "crm", "customer");
         repo.Tables.ShouldContainKey(customerId);
         var customer = repo.Tables[customerId];
         customer.Table.DataSourceType.ShouldBe(DataSourceType.HttpDeclarative);
@@ -169,7 +168,7 @@ public sealed partial class HttpApiSyncTests
         customer.Table.HttpEndpoint!.BaseUrl.ShouldBe("https://crm.example.com");
         customer.Table.HttpEndpoint.PathTemplate.ShouldBe("/v1/customers");
         customer.Table.HttpEndpoint.AuthMode.ShouldBe(HttpAuthMode.OAuth2ClientCredentials);
-        customer.Table.HttpEndpoint.ApiKeySecretName.ShouldBe("datasource:acme:_gitsync:crm:oauth2_secret");
+        customer.Table.HttpEndpoint.ApiKeySecretName.ShouldBe("datasource:default:_gitsync:crm:oauth2_secret");
         customer.Table.HttpEndpoint.OAuth2.ShouldNotBeNull();
         customer.Table.HttpEndpoint.OAuth2!.TokenUrl.ShouldBe("https://crm.example.com/oauth/token");
         customer.Table.HttpEndpoint.OAuth2.ClientId.ShouldBe("crm-reader");
@@ -197,7 +196,6 @@ public sealed partial class HttpApiSyncTests
         repo.Tables[customerId].Table.HttpEndpoint!.BaseUrl.ShouldBe("https://crm-v2.example.com");
 
         audit.Entries.Count(e => e.EventType == AuditEventTypes.HttpApiSyncApplied).ShouldBe(3);
-        audit.Entries.Last().TenantId.ShouldBe(TenantA);
         audit.Entries.Last().ActorSid.ShouldBe(SyncSid);
         audit.Entries.Last().DetailsJson.ShouldContain(NextCommit);
     }
@@ -215,7 +213,7 @@ public sealed partial class HttpApiSyncTests
 
         await service.ApplyAsync(new HttpApiSyncRequest(DefaultCaller(), ValidCommit, files));
 
-        var customerId = new TableIdentifier("acme", "crm", "customer");
+        var customerId = new TableIdentifier("default", "crm", "customer");
         repo.Tables[customerId] = repo.Tables[customerId] with
         {
             Table = repo.Tables[customerId].Table with
@@ -250,7 +248,7 @@ public sealed partial class HttpApiSyncTests
             auth:
               type: apiKey
               name: X-Billing-Key
-              secretRef: datasource:acme:_gitsync:billing:apikey
+              secretRef: datasource:default:_gitsync:billing:apikey
             """;
 
         var result = await service.ApplyAsync(new HttpApiSyncRequest(
@@ -262,11 +260,11 @@ public sealed partial class HttpApiSyncTests
             ]));
 
         result.Count(HttpApiSyncAction.Create).ShouldBe(1);
-        var invoiceId = new TableIdentifier("acme", "billing", "invoice");
+        var invoiceId = new TableIdentifier("default", "billing", "invoice");
         repo.Tables.ShouldContainKey(invoiceId);
         repo.Tables[invoiceId].Table.HttpEndpoint!.AuthMode.ShouldBe(HttpAuthMode.StaticApiKey);
         repo.Tables[invoiceId].Table.HttpEndpoint!.ApiKeyHeaderName.ShouldBe("X-Billing-Key");
-        repo.Tables[invoiceId].Table.HttpEndpoint!.ApiKeySecretName.ShouldBe("datasource:acme:_gitsync:billing:apikey");
+        repo.Tables[invoiceId].Table.HttpEndpoint!.ApiKeySecretName.ShouldBe("datasource:default:_gitsync:billing:apikey");
         repo.Tables[invoiceId].Columns.Select(c => c.ColumnName).ShouldBe(["id", "amount"]);
     }
 
@@ -283,7 +281,7 @@ public sealed partial class HttpApiSyncTests
             ]));
 
         // Simulate a governance masking rule attached to the Order table.
-        var orderId = new TableIdentifier("acme", "crm", "order");
+        var orderId = new TableIdentifier("default", "crm", "order");
         var originalId = repo.Tables[orderId].Table.Id;
         repo.Tables[orderId] = repo.Tables[orderId] with
         {
@@ -343,13 +341,13 @@ public sealed partial class HttpApiSyncTests
     public async Task ApplyAsync_ExistingNonGitManagedTable_ReportsDriftWithoutOverwriting()
     {
         var (service, repo, _) = CreateHarness();
-        var customerId = new TableIdentifier("acme", "crm", "customer");
+        var customerId = new TableIdentifier("default", "crm", "customer");
         repo.Tables[customerId] = new TableMetadata
         {
             Identifier = customerId,
             Table = new Table
             {
-                SourceName = "acme",
+                SourceName = "default",
                 SchemaName = "crm",
                 TableName = "customer",
                 DataSourceType = DataSourceType.HttpDeclarative,
@@ -386,7 +384,7 @@ public sealed partial class HttpApiSyncTests
             baseUrl: https://crm.example.com
             auth:
               type: apiKey
-              secretRef: datasource:acme:_gitsync:crm:key
+              secretRef: datasource:default:_gitsync:crm:key
               {secretLine}
             """;
 
@@ -491,7 +489,7 @@ public sealed partial class HttpApiSyncTests
               type: oauth2_client_credentials
               tokenUrl: {badTokenUrl}
               clientId: crm-reader
-              secretRef: datasource:acme:_gitsync:crm:oauth2_secret
+              secretRef: datasource:default:_gitsync:crm:oauth2_secret
             """;
 
         var request = new HttpApiSyncRequest(
@@ -507,30 +505,6 @@ public sealed partial class HttpApiSyncTests
 
         var applyEx = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.ApplyAsync(request));
         applyEx.Reason.ShouldBe(HttpApiSyncReasons.OAuth2Invalid);
-        repo.Tables.ShouldBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
-    public async Task SEC_CrossTenantDomain_RejectedForNonClusterAdmin()
-    {
-        var (service, repo, _) = CreateHarness();
-        var yaml = """
-            sourceName: crm
-            domain: other-tenant
-            baseUrl: https://crm.example.com
-            """;
-
-        var request = new HttpApiSyncRequest(
-            DefaultCaller(isClusterAdmin: false),
-            ValidCommit,
-            [
-                new HttpApiSyncFile("apis/crm.api.yaml", yaml),
-                new HttpApiSyncFile("apis/crm.openapi.json", SampleOpenApiJson)
-            ]);
-
-        var ex = await Should.ThrowAsync<HttpApiSyncRejectedException>(() => service.PlanAsync(request));
-        ex.Reason.ShouldBe(HttpApiSyncReasons.DomainNotAllowed);
         repo.Tables.ShouldBeEmpty();
     }
 
@@ -637,7 +611,7 @@ public sealed partial class HttpApiSyncTests
             commit = ValidCommit,
             files = new[]
             {
-                new { path = "apis/crm.api.yaml", content = "sourceName: crm\nbaseUrl: https://crm.example.com\nauth:\n  type: apiKey\n  apiKey: sk-secret-123\n  secretRef: datasource:acme:_gitsync:crm:k" },
+                new { path = "apis/crm.api.yaml", content = "sourceName: crm\nbaseUrl: https://crm.example.com\nauth:\n  type: apiKey\n  apiKey: sk-secret-123\n  secretRef: datasource:default:_gitsync:crm:k" },
                 new { path = "apis/crm.openapi.json", content = SampleOpenApiJson }
             }
         });
@@ -660,10 +634,8 @@ public sealed partial class HttpApiSyncTests
         context.Items[SecurityPrincipalContext.ItemKey] = new SecurityPrincipalContext
         {
             UserSid = SyncSid,
-            TenantId = TenantA,
             GroupSids = new HashSet<Sid>(),
-            TenantRoles = hasSyncRole ? new HashSet<string>(["DataProductSync"]) : new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = hasSyncRole ? new HashSet<string>(["DataProductSync"]) : new HashSet<string>(),
             AuthenticationScheme = "Test"
         };
         if (dryRun)

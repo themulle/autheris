@@ -34,7 +34,7 @@ public sealed class WebhookFinalFailureAuditTests
             timeProvider: new FakeTimeProvider(now));
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
-            "AUDIT_CHAIN_BROKEN", "tenant-a", "entra", "system", "Chain integrity broken.", now));
+            "AUDIT_CHAIN_BROKEN", "entra", "system", "Chain integrity broken.", now));
 
         ok.ShouldBeFalse();
         var entry = audit.Entries.ShouldHaveSingleItem();

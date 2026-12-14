@@ -11,11 +11,10 @@ public sealed partial class ClassificationAccessResolver
 {
     /// <summary>
     /// Issue #1043: the persisted rows of every column of the table (by column id, as the per-column reads), from the batch prefetch when
-    /// it covers the table for this tenant, otherwise in one repository read.
+    /// it covers the table, otherwise in one repository read.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<T>>> LoadPerTableAsync<T>(
         TableMetadata metadata,
-        string tenantId,
         ColumnPolicyRowPrefetch? prefetch,
         Func<ColumnPolicyRowPrefetch, string, IReadOnlyList<T>> fromPrefetch,
         Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, IReadOnlyList<T>>>> read,
@@ -27,7 +26,7 @@ public sealed partial class ClassificationAccessResolver
             return new Dictionary<string, IReadOnlyList<T>>(StringComparer.OrdinalIgnoreCase);
         }
 
-        if (prefetch is not null && prefetch.Covers(tenantId, ids, _timeProvider.GetUtcNow()))
+        if (prefetch is not null && prefetch.Covers(ids, _timeProvider.GetUtcNow()))
         {
             var fromBatch = new Dictionary<string, IReadOnlyList<T>>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in ids)
@@ -60,16 +59,14 @@ public sealed partial class ClassificationAccessResolver
     }
 
     /// <summary>
-    /// Issue #1043: reads the persisted column classifications and mask overrides of every column of <paramref name="tables"/> for
-    /// <paramref name="tenantId"/> in set-based statements, for a batch of access decisions. Null without a repository.
+    /// Issue #1043: reads the persisted column classifications and mask overrides of every column of <paramref name="tables"/>
+    /// in set-based statements, for a batch of access decisions. Null without a repository.
     /// </summary>
     public async ValueTask<ColumnPolicyRowPrefetch?> PrefetchColumnRowsAsync(
         IReadOnlyList<TableMetadata> tables,
-        string tenantId,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         if (_repository is null)
         {
             return null;
@@ -90,9 +87,9 @@ public sealed partial class ClassificationAccessResolver
         }
 
         var readAt = _timeProvider.GetUtcNow();
-        var catalog = await LoadCatalogAsync(tenantId, ct).ConfigureAwait(false);
-        var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, tenantId, ct).ConfigureAwait(false);
-        var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, tenantId, ct).ConfigureAwait(false);
-        return new ColumnPolicyRowPrefetch(tenantId, readAt, ids, classifications, overrides, catalog);
+        var catalog = await LoadCatalogAsync(ct).ConfigureAwait(false);
+        var classifications = await _repository.GetColumnClassificationsBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+        var overrides = await _repository.GetColumnMaskOverridesBatchAsync(ids, ClassificationScopes.Local, ct).ConfigureAwait(false);
+        return new ColumnPolicyRowPrefetch(readAt, ids, classifications, overrides, catalog);
     }
 }

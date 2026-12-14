@@ -188,7 +188,6 @@ public sealed class UcProvisioningDriftTests
                     {
                         Mode = DatabricksProvisioningMode.Enforce,
                         DriftMode = src == "dbx-a" ? DatabricksDriftMode.Revert : DatabricksDriftMode.Report,
-                        Tenant = Tenant.Value,
                         AllowedSchemas = ["main.sales"],
                         Auth = new DatabricksAuthOptions { ClientId = "prov-sp", ClientSecretRef = "kv://prov" }
                     }
@@ -233,7 +232,6 @@ public sealed class UcProvisioningDriftTests
                     TableIdentifier = tid,
                     DataSource = src,
                     Effect = ConsentEffect.Allow,
-                    TenantId = Tenant,
                     GranteeType = GranteeType.Group,
                     GranteeSid = new Sid(GroupOid),
                     GrantKind = PermissionGrantKind.Data,
@@ -384,15 +382,12 @@ public sealed class UcProvisioningDriftTests
             }
         }
 
-        public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct)
+        public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(string dataSource, DateTimeOffset now, CancellationToken ct)
         {
             EnsureConsentIndex();
             return Task.FromResult<IReadOnlyList<Consent>>(
                 _consentsBySource.TryGetValue(dataSource, out var list) ? list : []);
         }
-
-        public Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<TenantId>>([Tenant]);
 
         public Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct)
         {
@@ -421,11 +416,10 @@ public sealed class UcProvisioningDriftTests
         public Task CompleteRevertIntentAsync(string dataSource, long fencingToken, Guid intentId, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
         public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
         public Task DeleteLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) => Task.CompletedTask;
-        public Task<IReadOnlyList<TenantId>> ListFeedbackTenantsAsync(string dataSource, CancellationToken ct) => Task.FromResult<IReadOnlyList<TenantId>>([]);
-        public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(TenantId tenant, string dataSource, CancellationToken ct) => Task.FromResult<IReadOnlyList<UcGrantFeedback>>([]);
-        public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(TenantId tenant, IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
+        public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct) => Task.FromResult<IReadOnlyList<UcGrantFeedback>>([]);
+        public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<Guid, UcGrantFeedback>>(new Dictionary<Guid, UcGrantFeedback>());
-        public Task SaveFeedbackAsync(TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit, IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct) => Task.CompletedTask;
+        public Task SaveFeedbackAsync(string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit, IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class ScaleUcClient : IUnityCatalogPermissionsClient

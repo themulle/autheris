@@ -54,7 +54,6 @@ public sealed class McpTokenEfficientRetrievalTests
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.PrimarySid, "S-1-USER"),
-                new Claim("tenant_id", "tenant-a"),
                 .. roles.Select(r => new Claim(ClaimTypes.Role, r))
             ],
             "MCP"));
@@ -68,7 +67,7 @@ public sealed class McpTokenEfficientRetrievalTests
         for (int i = 0; i < 100; i++) tables.Add(CreateTable(new("finance", "public", $"invoice_{i}"), "Finance table"));
         for (int i = 0; i < 50; i++) tables.Add(CreateTable(new("hr", "public", $"employee_{i}"), "HR table"));
 
-        var options = new GatewayOptions { Catalog = new DataCatalogOptions { SharedTables = tables.Select(t => $"{t.Identifier.Domain}.{t.Identifier.Schema}.{t.Identifier.TableName}").ToList() } };
+        var options = new GatewayOptions();
         _metadata.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>(tables));
 
         var catalog = new McpDatasetCatalog(_metadata, _consents, _gateway, options: Options.Create(options),
@@ -100,7 +99,7 @@ public sealed class McpTokenEfficientRetrievalTests
             CreateTable(CustomersTable, "Customers table", ("id", "int", true))
         };
 
-        var options = new GatewayOptions { Catalog = new DataCatalogOptions { SharedTables = ["sales.public.orders", "sales.public.customers"] } };
+        var options = new GatewayOptions();
         _metadata.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>(tables));
 
         var catalog = new McpDatasetCatalog(_metadata, _consents, _gateway, options: Options.Create(options),
@@ -124,7 +123,7 @@ public sealed class McpTokenEfficientRetrievalTests
     public async Task DescribeDataset_BriefMode_OmitsHeavyProfilingAndGoldenQueries()
     {
         var table = CreateTable(OrdersTable, "Orders table", ("id", "int", true), ("customer_id", "int", false), ("amount", "decimal", false));
-        var options = new GatewayOptions { Catalog = new DataCatalogOptions { SharedTables = ["sales.public.orders"] } };
+        var options = new GatewayOptions();
         _metadata.StubAllTables(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
         _metadata.GetTableMetadataAsync(OrdersTable, Arg.Any<CancellationToken>()).Returns(Task.FromResult<TableMetadata?>(table));
 
@@ -193,7 +192,7 @@ public sealed class McpTokenEfficientRetrievalTests
             _metadata);
 
         var tool = new McpToolDefinition(McpDatasetTools.DescribeDataset, "Describe", "{}", TargetGraphQLOperation: McpDatasetTools.DescribeDataset);
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
         var resultJson = await handler.ExecuteToolAsync(tool, """{"format":"compact","datasets":["sales.public.orders","sales.public.customers"]}""", session);
 
@@ -243,7 +242,7 @@ public sealed class McpTokenEfficientRetrievalTests
             _metadata);
 
         var tool = new McpToolDefinition(McpDatasetTools.SearchCatalog, "Search", "{}", TargetGraphQLOperation: McpDatasetTools.SearchCatalog);
-        var session = new McpSessionContext("s1", "agent", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
+        var session = new McpSessionContext("s1", "agent", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1-USER");
 
         var resultJson = await handler.ExecuteToolAsync(tool, """{"query":"Customer margin and revenue report","domain":"sales","limit":5,"includeJoins":true}""", session);
 

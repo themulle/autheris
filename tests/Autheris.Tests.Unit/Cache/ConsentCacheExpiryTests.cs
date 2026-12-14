@@ -29,7 +29,6 @@ public sealed class ConsentCacheExpiryTests
 {
     private static readonly Sid User = new("S-1-5-21-USER");
     private static readonly TableIdentifier Table = new("sales", "dbo", "orders");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static TableAccessDecision Decision() =>
         new(Table, true, new Dictionary<string, ColumnAccessLevel> { ["id"] = ColumnAccessLevel.Clear }, null, []);
@@ -86,15 +85,15 @@ public sealed class ConsentCacheExpiryTests
         var (cache, _, clock) = CreateCache();
         using var _ = cache;
 
-        await cache.SetCachedDecisionAsync(Tenant, User, Table, Decision(), TimeSpan.FromMinutes(2));
+        await cache.SetCachedDecisionAsync(User, Table, Decision(), TimeSpan.FromMinutes(2));
 
-        (await cache.GetCachedDecisionAsync(Tenant, User, Table)).ShouldNotBeNull();
-        (await cache.GetCachedDecisionsAsync(Tenant, User, [Table]))[Table].ShouldNotBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldNotBeNull();
+        (await cache.GetCachedDecisionsAsync(User, [Table]))[Table].ShouldNotBeNull();
 
         clock.Advance(TimeSpan.FromMinutes(2));
 
-        (await cache.GetCachedDecisionAsync(Tenant, User, Table)).ShouldBeNull();
-        (await cache.GetCachedDecisionsAsync(Tenant, User, [Table]))[Table].ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
+        (await cache.GetCachedDecisionsAsync(User, [Table]))[Table].ShouldBeNull();
     }
 
     [Fact]
@@ -115,21 +114,21 @@ public sealed class ConsentCacheExpiryTests
             .Returns(ci => Task.FromResult(ci.Arg<RedisKey[]>().Select(k => (RedisValue)cache.ProtectL2Payload(k.ToString(), bytes, l2FrameExpiry)).ToArray()));
 
         // First read promotes to L1 while grantExpiry is still 20s in the future
-        (await cache.GetCachedDecisionAsync(Tenant, User, Table)).ShouldNotBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldNotBeNull();
 
         // Within remaining grant window (10s), L1 serves the entry without re-reading L2
         clock.Advance(TimeSpan.FromSeconds(10));
-        (await cache.GetCachedDecisionAsync(Tenant, User, Table)).ShouldNotBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldNotBeNull();
         await db.Received(1).StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>());
 
         // Advance past grantExpiry (still well before l2FrameExpiry): promoted L1 entry expires
         clock.Advance(TimeSpan.FromSeconds(11));
-        (await cache.GetCachedDecisionAsync(Tenant, User, Table)).ShouldBeNull();
+        (await cache.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
 
         // With a cold L1, reading the same stale L2 entry (l2FrameExpiry still valid) misses and evicts L2
         var (coldCache, _, _) = CreateCache(clock, db);
         using var __ = coldCache;
-        (await coldCache.GetCachedDecisionAsync(Tenant, User, Table)).ShouldBeNull();
+        (await coldCache.GetCachedDecisionAsync(User, Table)).ShouldBeNull();
         await db.Received(1).KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>());
     }
 }

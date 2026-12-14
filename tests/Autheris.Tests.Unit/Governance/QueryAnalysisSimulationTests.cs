@@ -15,18 +15,13 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>GOV-10 residuals: exact simulation-privilege matching and a tenant-bound simulated target.</summary>
+/// <summary>GOV-10 residuals: exact simulation-privilege matching and the simulated target.</summary>
 [Trait("Category", "Security")]
 public sealed class QueryAnalysisSimulationTests
 {
-    private static ClaimsPrincipal Principal(string sid, string? tenant, params string[] roles)
+    private static ClaimsPrincipal Principal(string sid, params string[] roles)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, sid), new(ClaimTypes.Name, sid), new("sid", sid) };
-        if (tenant != null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-        }
-
         foreach (var role in roles)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -58,7 +53,7 @@ public sealed class QueryAnalysisSimulationTests
         metadataRepo.StubAllTables(new[] { table });
         var consentRepo = Substitute.For<IConsentRepository>();
         consentRepo.GetAllActiveConsentsForSubjectsAsync(
-                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+                Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<Consent>());
         return (new QueryAnalysisService(metadataRepo, consentRepo), consentRepo);
     }
@@ -68,7 +63,7 @@ public sealed class QueryAnalysisSimulationTests
     {
         var service = Substitute.For<IQueryAnalysisService>();
         var request = new AnalyzeQueriesHttpRequest(Queries, TargetSubjectId: "consumer-1", TargetRoles: ["Reader"]);
-        var http = new DefaultHttpContext { User = Principal("consumer-1", "tenant-a", "Consumer") };
+        var http = new DefaultHttpContext { User = Principal("consumer-1", "Consumer") };
 
         var result = await QueryAnalysisAndProfilingEndpoints.HandleAnalyzeQueriesAsync(request, http, service, CancellationToken.None);
 
@@ -79,36 +74,36 @@ public sealed class QueryAnalysisSimulationTests
     [Theory]
     [InlineData("GovernanceAdmin")]
     [InlineData("governance:admin")]
-    [InlineData("ClusterAdmin")]
+    [InlineData("GatewayAdmin")]
     public void Target_WithGovernanceAdminRole_GetsNoAdminView(string role)
     {
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone", [role], "tenant-a");
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone", [role]);
 
         QueryAnalysisService.IsAdminPrincipal(target).ShouldBeFalse();
         QueryAnalysisService.HasSimulatePrivilege(target).ShouldBeFalse();
     }
 
     [Theory]
-    [InlineData("tenant-a:governance:admin")]
-    [InlineData("tenant-a:governance:simulate")]
+    [InlineData("domain-a:governance:admin")]
+    [InlineData("domain-a:governance:simulate")]
     [InlineData("xgovernance:simulatex")]
-    public void TenantPrefixedAdminRole_IsNotSimulatePrivilege(string role)
+    public void PrefixedAdminRole_IsNotSimulatePrivilege(string role)
     {
-        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "tenant-a", role)).ShouldBeFalse();
+        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", role)).ShouldBeFalse();
     }
 
     [Fact]
     public void GenericAdminRole_IsNotSimulatePrivilege()
     {
-        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "tenant-a", "admin")).ShouldBeFalse();
-        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "tenant-a", "SuperAdmin")).ShouldBeFalse();
+        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "admin")).ShouldBeFalse();
+        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "SuperAdmin")).ShouldBeFalse();
     }
 
     [Fact]
     public void SimulateRoleAndScopeValues_AreNotPrivileged_OnlyTheFunctionalRightIs()
     {
-        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "tenant-a", "Governance:Simulate")).ShouldBeFalse();
-        QueryAnalysisService.HasSimulatePrivilege(Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(Principal("user-1", "tenant-a"))).ShouldBeTrue();
+        QueryAnalysisService.HasSimulatePrivilege(Principal("user-1", "Governance:Simulate")).ShouldBeFalse();
+        QueryAnalysisService.HasSimulatePrivilege(Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(Principal("user-1"))).ShouldBeTrue();
 
         var scoped = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "user-2"), new Claim("scope", "openid governance:simulate")], "TestAuth"));
@@ -120,16 +115,15 @@ public sealed class QueryAnalysisSimulationTests
     }
 
     [Fact]
-    public async Task SimulatedTarget_ConsentsScopedToCallerTenant()
+    public async Task SimulatedTarget_LoadsActiveConsents()
     {
         var (service, consents) = CreateService();
-        var simulator = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(Principal("auditor-1", "tenant-a"));
-        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone", ["Reader"], "tenant-a");
+        var simulator = Autheris.Tests.Unit.TestSupport.SimulatePrivilege.Grant(Principal("auditor-1"));
+        var target = QueryAnalysisService.CreateSimulatedTargetPrincipal("someone", ["Reader"]);
 
         await service.AnalyzeQueriesAsync(Queries, simulator, target);
 
         await consents.Received().GetAllActiveConsentsForSubjectsAsync(
-            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(),
-            Arg.Is<TenantId?>(t => t.HasValue && t.Value.Value == "tenant-a"), Arg.Any<CancellationToken>());
+            Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 }

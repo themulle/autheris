@@ -41,11 +41,10 @@ public sealed class Issue143ScopeBlindPathTests
     private static readonly TableMetadata Meta = CreateTable(gradeSensitive: true);
     private static readonly ConsentColumnRule IdClear = Rule("id", ColumnAccessLevel.Clear);
     private static readonly ConsentColumnRule GradeClear = Rule("grade", ColumnAccessLevel.Clear);
-    private static readonly TenantId TenantA = new(Tenant);
 
     // ---------------------------------------------------------------- Iceberg (T-GOV143-02)
 
-    private static readonly TableIdentifier IcebergId = new("tenant-1", "raw", "orders");
+    private static readonly TableIdentifier IcebergId = new("lake-1", "raw", "orders");
 
     private static ClaimsPrincipal Analyst(string? scp = null)
     {
@@ -65,7 +64,7 @@ public sealed class Issue143ScopeBlindPathTests
         var meta = new TableMetadata
         { ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(sensitive ? new[] { "ssn" } : Array.Empty<string>()),
             Identifier = IcebergId,
-            Table = new Table { SourceName = "tenant-1", SchemaName = "raw", TableName = "orders", DataSourceType = DataSourceType.LakehouseIceberg },
+            Table = new Table { SourceName = "lake-1", SchemaName = "raw", TableName = "orders", DataSourceType = DataSourceType.LakehouseIceberg },
             Columns = [new TableColumn { ColumnName = "ssn" }]
         };
         var metadataRepo = Substitute.For<ITableMetadataRepository>();
@@ -73,7 +72,6 @@ public sealed class Issue143ScopeBlindPathTests
         var consent = new Consent
         {
             TableIdentifier = IcebergId,
-            TenantId = new TenantId("tenant-1"),
             GranteeType = GranteeType.User,
             GranteeSid = new Sid("analyst@corp.com"),
             Effect = ConsentEffect.Allow,
@@ -82,7 +80,7 @@ public sealed class Issue143ScopeBlindPathTests
             ColumnRules = rules
         };
         var repo = Substitute.For<IConsentRepository>();
-        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        repo.GetActiveConsentsForSubjectsAsync(Arg.Any<IReadOnlyList<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>([consent]));
         var real = new ConsentResolutionService(null, RestrictedScopePolicy.Default);
         var recording = Substitute.For<IConsentResolutionService>();
@@ -93,7 +91,7 @@ public sealed class Issue143ScopeBlindPathTests
                 return real.ResolveAccess(ci.ArgAt<Sid>(0), ci.ArgAt<IReadOnlySet<Sid>>(1), ci.ArgAt<IReadOnlySet<string>>(2), ci.ArgAt<TableIdentifier>(3),
                     ci.ArgAt<IReadOnlyList<Consent>>(4), ci.ArgAt<DatabaseDialect>(5), ci.ArgAt<IReadOnlySet<Sid>?>(6), ci.ArgAt<IReadOnlySet<string>?>(7));
             });
-        var options = Options.Create(new GatewayOptions { Tenancy = new TenancyOptions { DefaultTenantId = "default-tenant" } });
+        var options = Options.Create(new GatewayOptions { });
         var adp = new Autheris.Application.Policy.Pdp.AccessDecisionPoint(
             options,
             recording,
@@ -119,7 +117,7 @@ public sealed class Issue143ScopeBlindPathTests
     }
 
     private static Task LoadAsync(IcebergRestCatalogFederationService service, ClaimsPrincipal principal) =>
-        service.LoadTableAsync("tenant-1", "raw", "orders", principal).AsTask();
+        service.LoadTableAsync("lake-1", "raw", "orders", principal).AsTask();
 
     [Fact]
     public async Task IcebergTable_RestrictedToken_SensitiveMasked()
@@ -144,7 +142,7 @@ public sealed class Issue143ScopeBlindPathTests
         var service = IcebergWith(seen, sensitive: true);
 
         await Should.ThrowAsync<SecurityException>(() => LoadAsync(service, Analyst(Restricted)));
-        await Should.ThrowAsync<SecurityException>(() => service.VendCredentialAsync("tenant-1", "raw", "orders", Analyst(Restricted)).AsTask());
+        await Should.ThrowAsync<SecurityException>(() => service.VendCredentialAsync("lake-1", "raw", "orders", Analyst(Restricted)).AsTask());
         // A prefixed foreign-resource scope is restricted too (restrictive direction).
         await Should.ThrowAsync<SecurityException>(() => LoadAsync(service, Analyst("api://app/Agent.Read")));
 
@@ -188,7 +186,7 @@ public sealed class Issue143ScopeBlindPathTests
             var metadataRepo = Substitute.For<ITableMetadataRepository>();
             metadataRepo.GetTableMetadataAsync(Orders, Arg.Any<CancellationToken>()).Returns(Task.FromResult<TableMetadata?>(Meta));
             var consentRepo = Substitute.For<IConsentRepository>();
-            consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+            consentRepo.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyList<Consent>>(consents));
             var masking = Substitute.For<IColumnMaskingProvider>();
             masking.MaskValue(default!, default, default!).ReturnsForAnyArgs("MASKED");
@@ -201,22 +199,22 @@ public sealed class Issue143ScopeBlindPathTests
             // A key/value cache keyed by the context hash, like the real one: a hit of a foreign key would show up as a wrong level.
             var store = new Dictionary<string, TableAccessDecision>();
             var cache = Substitute.For<IConsentCacheService>();
-            cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(ci =>
                 {
-                    var hash = ci.ArgAt<string?>(3);
+                    var hash = ci.ArgAt<string?>(2);
                     ReadHashes.Add(hash);
                     return Task.FromResult(hash != null && store.TryGetValue(hash, out var hit) ? hit : null);
                 });
-            cache.SetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
+            cache.SetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
                 .Returns(ci =>
                 {
-                    var hash = ci.ArgAt<string?>(5);
+                    var hash = ci.ArgAt<string?>(4);
                     WrittenHashes.Add(hash);
-                    Written.Add(ci.ArgAt<TableAccessDecision>(3));
+                    Written.Add(ci.ArgAt<TableAccessDecision>(2));
                     if (hash != null)
                     {
-                        store[hash] = ci.ArgAt<TableAccessDecision>(3);
+                        store[hash] = ci.ArgAt<TableAccessDecision>(2);
                     }
 
                     return Task.CompletedTask;
@@ -229,7 +227,7 @@ public sealed class Issue143ScopeBlindPathTests
 
         public ClaimsPrincipal Subscriber(string? scp, DateTimeOffset? expires = null)
         {
-            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid), new("tenant_id", Tenant) };
+            var claims = new List<Claim> { new(ClaimTypes.PrimarySid, UserSid) };
             if (scp != null)
             {
                 claims.Add(new Claim("scp", scp));
@@ -245,7 +243,7 @@ public sealed class Issue143ScopeBlindPathTests
     }
 
     private static CdcEvent Event() => new(
-        "evt", Orders, CdcOperation.Insert, Tenant, null,
+        "evt", Orders, CdcOperation.Insert, null,
         new Dictionary<string, object?> { ["id"] = 1, ["grade"] = SentinelOne }, DateTimeOffset.UtcNow);
 
     private static IReadOnlyList<Consent> BaseClear() => [Allow(IdClear, GradeClear)];
@@ -331,7 +329,7 @@ public sealed class Issue143ScopeBlindPathTests
         IRestrictedScopePolicy? restricted = null)
     {
         var consentRepo = Substitute.For<IConsentRepository>();
-        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default, default)
+        consentRepo.GetActiveConsentsForSubjectsAsync(default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<Consent>>(consents));
         return new TableAccessPolicy(
             consentRepo,
@@ -345,7 +343,7 @@ public sealed class Issue143ScopeBlindPathTests
     }
 
     private static TableAccessQuery Query(IEnumerable<Claim>? claims) =>
-        new(new Sid(UserSid), TenantA, new HashSet<Sid>(), new HashSet<string>(), Meta, claims);
+        new(new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Meta, claims);
 
     private static async Task<ColumnAccessLevel> GradeAsync(TableAccessPolicy policy, IEnumerable<Claim>? claims)
     {
@@ -385,7 +383,7 @@ public sealed class Issue143ScopeBlindPathTests
             new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Orders, BaseClear());
         cached.ScopeClearance.ShouldBeNull();
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<TableAccessDecision?>(cached));
 
         var hit = await Policy(BaseClear(), cache: cache).DecideAsync(Query(null), CancellationToken.None);
@@ -395,10 +393,10 @@ public sealed class Issue143ScopeBlindPathTests
         // A miss: what is stored is the plain decision of the key (no clearance), the caller still gets the restricted copy.
         var writes = new List<TableAccessDecision>();
         var missCache = Substitute.For<IConsentCacheService>();
-        missCache.SetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
+        missCache.SetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<TableAccessDecision>(), Arg.Any<TimeSpan>(), Arg.Any<string?>(), Arg.Any<ConsentCacheLoadSnapshot?>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                writes.Add(ci.ArgAt<TableAccessDecision>(3));
+                writes.Add(ci.ArgAt<TableAccessDecision>(2));
                 return Task.CompletedTask;
             });
         var miss = await Policy(BaseClear(), cache: missCache).DecideAsync(Query(null), CancellationToken.None);
@@ -415,7 +413,6 @@ public sealed class Issue143ScopeBlindPathTests
         {
             ProfileId = "prof-143",
             Name = "Unmasked 143",
-            TenantId = TenantA,
             MaskingMode = MaskingPolicyMode.Unmasked,
             TargetTables = ["public.*"],
             Assignments = TestAssign.Users(UserSid),

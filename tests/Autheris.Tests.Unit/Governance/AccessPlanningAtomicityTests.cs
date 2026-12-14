@@ -26,7 +26,6 @@ using Xunit;
 public sealed class AccessPlanningAtomicityTests
 {
     private const string AdminSid = "S-1-5-21-ADMIN-500";
-    private const string Tenant = "tenant-a";
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 20, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -48,10 +47,10 @@ public sealed class AccessPlanningAtomicityTests
             ],
             "Team report");
 
-        var plan = await service.PlanAccessAsync(request, AdminSid, Tenant);
+        var plan = await service.PlanAccessAsync(request, AdminSid);
         var token = await ConfirmAsync(service, totp, totpSecrets, plan.PlanId);
 
-        var result = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid, new TenantId(Tenant));
+        var result = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid);
 
         result.Success.ShouldBeTrue();
         result.AppliedGrantCount.ShouldBe(2);
@@ -81,11 +80,11 @@ public sealed class AccessPlanningAtomicityTests
             ],
             "Team report");
 
-        var plan = await service.PlanAccessAsync(request, AdminSid, Tenant);
+        var plan = await service.PlanAccessAsync(request, AdminSid);
         var token = await ConfirmAsync(service, totp, totpSecrets, plan.PlanId);
 
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid, new TenantId(Tenant)));
+            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid));
 
         consentRepo.Consents.ShouldBeEmpty();
         consentRepo.ReplaceAuditEntries.ShouldBeEmpty();
@@ -109,19 +108,19 @@ public sealed class AccessPlanningAtomicityTests
             [new PrincipalAccessGrant("S-1-5-21-ALICE", new Dictionary<string, string> { ["id"] = "clear" }, null, FixedNow.AddDays(14))],
             "Team report");
 
-        var plan = await service.PlanAccessAsync(request, AdminSid, Tenant);
+        var plan = await service.PlanAccessAsync(request, AdminSid);
         var token = await ConfirmAsync(service, totp, totpSecrets, plan.PlanId);
 
         // Simulate missing table at apply time (or pre-validation failure before persistence).
         tableRepo.Current = null;
         await Should.ThrowAsync<SecurityException>(() =>
-            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid, new TenantId(Tenant)));
+            service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid));
 
         service.ConsumedTokenCount.ShouldBe(0);
 
         // Once metadata is available again, the unconsumed token still succeeds once.
         tableRepo.Current = orders;
-        var applied = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid, new TenantId(Tenant));
+        var applied = await service.ApplyAccessAsync(new AdminApplyAccessRequest(plan.PlanId, token), AdminSid);
         applied.Success.ShouldBeTrue();
         consentRepo.Consents.Count.ShouldBe(1);
     }
@@ -222,9 +221,7 @@ public sealed class AccessPlanningAtomicityTests
         }
 
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles = null, DateTimeOffset? atTime = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
         public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
@@ -232,6 +229,6 @@ public sealed class AccessPlanningAtomicityTests
         public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
         public Task LoadDescriptionsAsync(IReadOnlyCollection<Consent> consents, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

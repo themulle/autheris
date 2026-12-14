@@ -70,9 +70,8 @@ public sealed class ProfileAssignmentMaintenanceService(
         }
 
         // The assignment id is the id of the original profile assignment request; the request carries the real profile id.
-        var assignment = await _approvalRepository.GetConsentRequestAsync(patternConsent.TenantId, assignmentId, ct).ConfigureAwait(false);
+        var assignment = await _approvalRepository.GetConsentRequestAsync(assignmentId, ct).ConfigureAwait(false);
         if (assignment is null ||
-            assignment.TenantId != patternConsent.TenantId ||
             assignment.RequestKind != ConsentRequestKind.ProfileAssignment ||
             assignment.ProfileId is not { } profileId ||
             profileId == Guid.Empty)
@@ -82,11 +81,9 @@ public sealed class ProfileAssignmentMaintenanceService(
 
         var existingPending = await _approvalRepository.GetRequestsByRequesterSidAsync(
             PatternCoverageRequester,
-            patternConsent.TenantId,
             "PENDING",
             ct).ConfigureAwait(false);
         if (existingPending.Any(r =>
-            r.TenantId == patternConsent.TenantId &&
             r.RequestKind == ConsentRequestKind.ProfileAssignment &&
             string.Equals(r.Status, "PENDING", StringComparison.OrdinalIgnoreCase) &&
             r.TableIdentifier == newTable.Identifier &&
@@ -139,7 +136,6 @@ public sealed class ProfileAssignmentMaintenanceService(
             RequestedValidFrom = now,
             RequestedValidTo = patternConsent.ValidTo,
             UpdatedAt = now,
-            TenantId = patternConsent.TenantId,
             WorkflowMode = ConsentWorkflowMode.Internal,
             ContextJson = JsonSerializer.Serialize(context),
             RequestKind = ConsentRequestKind.ProfileAssignment,
@@ -149,7 +145,6 @@ public sealed class ProfileAssignmentMaintenanceService(
 
         var created = await _approvalRepository.CreateConsentRequestAsync(req, ct).ConfigureAwait(false);
         var rows = missingOwners.Select(owner => new ProfileAssignmentItemRow(
-            patternConsent.TenantId,
             created.Id,
             itemNo,
             newTable.Identifier.ToString(),
@@ -160,12 +155,11 @@ public sealed class ProfileAssignmentMaintenanceService(
     }
 
     public Task<int> RevokeAssignmentAsync(
-        TenantId tenantId,
         Guid profileAssignmentId,
         Sid actorSid,
         string reason,
         CancellationToken ct = default) =>
-        _materializer.RevokeAssignmentAsync(tenantId, profileAssignmentId, actorSid, reason, ct);
+        _materializer.RevokeAssignmentAsync(profileAssignmentId, actorSid, reason, ct);
 
     private async Task EmitEventAsync(ConsentRequest request, string eventType, DateTimeOffset occurredAt, CancellationToken ct)
     {
@@ -177,7 +171,6 @@ public sealed class ProfileAssignmentMaintenanceService(
         var payload = ConsentEventPayloads.ForRequest(request, occurredAt);
         await _eventOutbox.AppendAsync(
             new ConsentEventWrite(
-                request.TenantId.Value,
                 Guid.NewGuid(),
                 eventType,
                 request.Id.ToString("D"),

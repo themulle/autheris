@@ -41,15 +41,13 @@ using Xunit;
 /// </summary>
 public sealed partial class ProcedureWebSqlAndGraphQlTests
 {
-    private static readonly TenantId TestTenant = new("tenant-alpha");
 
     private static ClaimsPrincipal AuthenticatedUser(string sid = "user-1", bool readOnly = false)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.PrimarySid, sid),
-            new("sub", sid),
-            new("tid", TestTenant.Value)
+            new("sub", sid)
         };
         var identity = new ClaimsIdentity(claims, "TestAuth");
         if (readOnly)
@@ -72,7 +70,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
                 new ProcedureParameter("customer_id", "int", typeof(int), IsRequired: true, Description: "Customer id"),
                 new ProcedureParameter("status", "nvarchar(40)", typeof(string), IsRequired: false, Description: "Order status")
             ],
-            ContextBindings: [new ProcedureContextBinding(ProcedureContextKey.TenantId, "TenantId")],
+            ContextBindings: [],
             RlsMode: ProcedureRlsMode.SessionContext,
             ResultTable: "sales.orders",
             ClearedResultColumns: ["order_id", "amount", "customer_name", "is_paid"],
@@ -98,7 +96,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             Mode: ProcedureMode.Write,
             DataSource: "salesdb",
             Parameters: [new ProcedureParameter("order_id", "int", typeof(int), IsRequired: true)],
-            ContextBindings: [new ProcedureContextBinding(ProcedureContextKey.TenantId, "TenantId")],
+            ContextBindings: [],
             RlsMode: ProcedureRlsMode.SessionContext,
             ResultTable: null,
             ClearedResultColumns: [],
@@ -150,7 +148,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
             RequestServices = sp,
             User = user ?? AuthenticatedUser()
         };
-        ctx.Items["TenantId"] = TestTenant;
         ctx.Request.Method = HttpMethods.Post;
         ctx.Request.ContentType = "application/json";
         ctx.Request.QueryString = new QueryString(queryString);
@@ -228,7 +225,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         var def = MakeReadProcedure();
         var reg = new RegisteredProcedure(def, ProcedureState.Active, ValidResult(def), DateTimeOffset.UtcNow, null);
         var fakeSql = new FakeSqlExecutionService();
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(
                 Columns: ["order_id", "amount", "customer_name"],
                 Rows:
@@ -289,7 +286,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
     public async Task WebSqlCall_UndeclaredProcedure_Returns404Indistinguishable_AndNeverCallsSqlService()
     {
         var fakeSql = new FakeSqlExecutionService();
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) => throw new KeyNotFoundException(GovernedProcedureExecutionService.NotFoundMessage));
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) => throw new KeyNotFoundException(GovernedProcedureExecutionService.NotFoundMessage));
         var fakeCatalog = new FakeProcedureCatalog([]);
 
         var body = JsonSerializer.Serialize(new { sql = "CALL undeclared_proc()" });
@@ -346,7 +343,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
     public async Task WebSqlCall_InlineLiteralsMultiStatementAndArbitraryExec_RejectedFailClosed()
     {
         var fakeSql = new FakeSqlExecutionService();
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must never reach procedure execution for invalid syntax."));
 
         foreach (var badSql in new[] { "CALL get_orders(42)", "CALL get_orders(@p1); SELECT 1" })
@@ -369,7 +366,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
     public async Task WebSqlCall_ReservedParameterPrefix_AndDisabledProcedures_RejectedFailClosed()
     {
         var fakeSql = new FakeSqlExecutionService();
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             throw new InvalidOperationException("Must never execute."));
 
         // Reserved gateway parameter prefix
@@ -422,7 +419,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         registry.Register(readDef);
         registry.MarkActive(readDef.Name, ValidResult(readDef));
 
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(
                 Columns: ["order_id", "amount", "customer_name", "is_paid"],
                 Rows:
@@ -461,7 +458,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         fakeProc.CallCount.ShouldBe(1);
         fakeProc.LastProcedureName.ShouldBe("get_orders");
         fakeProc.LastTransport.ShouldBe(ProcedureCallTransport.Unspecified);
-        fakeProc.LastTenantId.ShouldBe(TestTenant);
         fakeProc.LastInputs!["customer_id"].ShouldBe(42);
         fakeProc.LastInputs!["status"].ShouldBe("open");
         fakeProc.LastInputs!["limit"].ShouldBe(10);
@@ -498,7 +494,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         registry.Register(readDisabled);
         registry.MarkDisabled(readDisabled.Name, "validation failed");
 
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult([], [], 0, false, 0)));
 
         var executor = await BuildGraphQlExecutorAsync(registry, fakeProc);
@@ -519,7 +515,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         registry.Register(readDef);
         registry.MarkActive(readDef.Name, ValidResult(readDef));
 
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             throw new KeyNotFoundException(GovernedProcedureExecutionService.NotFoundMessage));
 
         var executor = await BuildGraphQlExecutorAsync(registry, fakeProc);
@@ -548,7 +544,7 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         registry.MarkActive(readDef.Name, ValidResult(readDef));
 
         // Simulate column pruning (customer_name omitted) and numeric masking (amount redacted to "***").
-        var fakeProc = new FakeProcedureExecutionService((_, _, _, _) =>
+        var fakeProc = new FakeProcedureExecutionService((_, _, _) =>
             Task.FromResult(new GovernedProcedureResult(
                 Columns: ["order_id", "amount"],
                 Rows: [new Dictionary<string, object?> { ["order_id"] = 7, ["amount"] = "***" }],
@@ -577,40 +573,37 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
     // ---------- Lightweight Hand-Rolled Fakes ----------
 
     private sealed class FakeProcedureExecutionService(
-        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, TenantId, Task<GovernedProcedureResult>> handler)
+        Func<string, IReadOnlyDictionary<string, object?>?, ClaimsPrincipal, Task<GovernedProcedureResult>> handler)
         : IProcedureExecutionService
     {
         public int CallCount { get; private set; }
         public string? LastProcedureName { get; private set; }
         public IReadOnlyDictionary<string, object?>? LastInputs { get; private set; }
-        public TenantId LastTenantId { get; private set; }
         public ProcedureCallTransport LastTransport { get; private set; }
 
         public Task<GovernedProcedureResult> ExecuteAsync(
             string name,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
             LastProcedureName = name;
             LastInputs = rawInputs;
-            LastTenantId = tenantId;
             LastTransport = ProcedureCallScope.Transport;
-            return handler(name, rawInputs, user, tenantId);
+            return handler(name, rawInputs, user);
         }
 
-        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task<bool> IsVisibleAsync(RegisteredProcedure procedure, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(procedure.State == ProcedureState.Active);
     }
 
     private sealed class FakeProcedureCatalog(IReadOnlyList<RegisteredProcedure> visible) : IProcedureCatalog
     {
-        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
+        public Task<IReadOnlyList<RegisteredProcedure>> ListVisibleAsync(ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult(visible);
 
-        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct) =>
+        public Task<RegisteredProcedure?> FindVisibleAsync(string name, ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult(visible.FirstOrDefault(p => string.Equals(p.Definition.Name, name, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -621,7 +614,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -632,7 +624,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             Func<DbDataReader, CancellationToken, Task> rowWriter,
             CancellationToken ct = default)
         {
@@ -643,7 +634,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             CallCount++;
@@ -653,7 +643,6 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
         public async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
         {
             CallCount++;
@@ -664,10 +653,10 @@ public sealed partial class ProcedureWebSqlAndGraphQlTests
 #pragma warning restore CS0162
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, string? dataSourceName, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, string? dataSourceName, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 

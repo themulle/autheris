@@ -31,17 +31,14 @@ public static partial class VirtualFilterEndpoints
         }
 
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
-        bool all = security.IsClusterAdmin;
-
-        // Authorization first: only the rows of the caller's tenants are ever counted, ordered or sliced.
-        var filters = snapshot.Filters.Where(f => all || f.TenantId == security.TenantId).ToList();
-        var profiles = snapshot.Profiles.Where(p => all || p.TenantId == security.TenantId).ToList();
+        var filters = snapshot.Filters.ToList();
+        var profiles = snapshot.Profiles.ToList();
         if (InMemoryListPaging.CheckCeiling(context, Math.Max(filters.Count, profiles.Count)) is { } tooLarge)
         {
             return tooLarge;
         }
 
-        var page = paging!.Slice(filters, static f => f.TenantId.Value + "\u001f" + f.Name, FilterView, withTotal: true);
+        var page = paging!.Slice(filters, static f => f.Name, FilterView, withTotal: true);
         var firstPage = paging.Position is null;
         return Results.Ok(new VirtualFilterListPage(
             page.Items, page.NextCursor, page.TotalCount, snapshot.Generation, firstPage ? [.. profiles.Select(ProfileView)] : null));
@@ -55,9 +52,8 @@ public static partial class VirtualFilterEndpoints
             return Forbidden();
         }
 
-        var tenant = EndpointSecurity.GetRequestTenant(context);
         var snapshot = await service.GetSnapshotAsync(context.RequestAborted).ConfigureAwait(false);
-        var profile = snapshot.Profiles.FirstOrDefault(p => p.TenantId == tenant && string.Equals(p.Name, name, StringComparison.Ordinal));
+        var profile = snapshot.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
         if (profile is null)
         {
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The requested resource was not found.");
@@ -82,15 +78,13 @@ public static partial class VirtualFilterEndpoints
                 return await AuditDeniedAsync(context, security, requiredRole).ConfigureAwait(false);
             }
 
-            var tenant = EndpointSecurity.GetRequestTenant(context);
-
             if (!IfMatchPrecondition.TryRead(context, required: true, out var expected, out var preconditionError))
             {
                 return preconditionError!;
             }
 
             DryRunQuery.MarkAudit(context, dryRun);
-            var saved = await service.SaveFilterAsync(body.ToModel(name, tenant), actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
+            var saved = await service.SaveFilterAsync(body.ToModel(name), actor, expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
             return Results.Ok(FilterView(saved));
         });
@@ -98,7 +92,7 @@ public static partial class VirtualFilterEndpoints
     internal static Task<IResult> DeleteFilterAsync(string name, HttpContext context, VirtualFilterAdministrationService service) =>
         ExecuteAsync(context, GatewayRole.FilterAdmin, async (security, actor) =>
         {
-            await service.DeleteFilterAsync(security.TenantId, name, actor, context.RequestAborted).ConfigureAwait(false);
+            await service.DeleteFilterAsync(name, actor, context.RequestAborted).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -111,10 +105,9 @@ public static partial class VirtualFilterEndpoints
             }
 
             var body = await ReadAsync<ProfileBody>(context).ConfigureAwait(false);
-            var tenant = EndpointSecurity.GetRequestTenant(context);
 
-            // Declarative grant (D5): Data Governance of the target tenant only, checked here and again in the service.
-            if (!IsDataGovernance(context, security, tenant))
+            // Declarative grant (D5): Data Governance only, checked here and again in the service.
+            if (!IsDataGovernance(context, security))
             {
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
@@ -124,7 +117,7 @@ public static partial class VirtualFilterEndpoints
                 return preconditionError!;
             }
 
-            var model = body.ToModel(name, tenant);
+            var model = body.ToModel(name);
             DryRunQuery.MarkAudit(context, dryRun);
             var saved = await service.SaveProfileAsync(model, actor with { IsDataGovernance = true }, body.ExplicitKeyBudgets(model), expected, dryRun, context.RequestAborted).ConfigureAwait(false);
             context.Response.Headers.ETag = IfMatchPrecondition.ToETag(saved.ComputeDefinitionHash());
@@ -134,19 +127,18 @@ public static partial class VirtualFilterEndpoints
     internal static Task<IResult> DeleteProfileAsync(string name, HttpContext context, VirtualFilterAdministrationService service) =>
         ExecuteAsync(context, GatewayRole.GovernanceAdmin, async (security, actor) =>
         {
-            if (!IsDataGovernance(context, security, security.TenantId))
+            if (!IsDataGovernance(context, security))
             {
                 return await AuditDeniedAsync(context, security, GatewayRole.GovernanceAdmin).ConfigureAwait(false);
             }
 
-            await service.DeleteProfileAsync(security.TenantId, name, actor with { IsDataGovernance = true }, context.RequestAborted).ConfigureAwait(false);
+            await service.DeleteProfileAsync(name, actor with { IsDataGovernance = true }, context.RequestAborted).ConfigureAwait(false);
             return Results.NoContent();
         });
 
     private static object FilterView(VirtualFilter f) => new
     {
         id = f.Id,
-        tenant = f.TenantId.Value,
         name = f.Name,
         source = f.Source,
         sql = f.Sql,
@@ -175,7 +167,6 @@ public static partial class VirtualFilterEndpoints
     internal static object ProfileView(VirtualFilterAccessProfile p) => new
     {
         id = p.Id,
-        tenant = p.TenantId.Value,
         name = p.Name,
         grantee = new { type = p.GranteeType.ToWire(), sid = p.GranteeSid?.Value },
         scope = p.Scope,
@@ -261,7 +252,7 @@ public static partial class VirtualFilterEndpoints
         [JsonPropertyName("key_set_max_age_seconds")] public double? KeySetMaxAgeSeconds { get; set; }
         [JsonPropertyName("key_set_max_keys")] public int? KeySetMaxKeys { get; set; }
 
-        public VirtualFilter ToModel(string name, TenantId tenant)
+        public VirtualFilter ToModel(string name)
         {
             var parameters = (Parameters ?? []).Select(p => p.ToModel()).ToList();
             var mode = string.IsNullOrWhiteSpace(EvaluationMode) ? RowPolicyEvaluationMode.Live
@@ -269,7 +260,7 @@ public static partial class VirtualFilterEndpoints
             if (Sql == null && From == null) throw new ArgumentException("A virtual filter needs 'from' or 'sql'.");
             return new VirtualFilter
             {
-                TenantId = tenant, Name = name, Source = Source, KeyColumns = KeyColumns ?? [],
+                Name = name, Source = Source, KeyColumns = KeyColumns ?? [],
                 ValidFromColumn = ValidFrom, ValidToColumn = ValidTo, Supersedes = Supersedes ?? [],
                 Parameters = parameters, EvaluationMode = mode,
                 KeySetMaxAge = KeySetMaxAgeSeconds is { } sec ? TimeSpan.FromSeconds(sec) : null,
@@ -377,7 +368,7 @@ public static partial class VirtualFilterEndpoints
             return set;
         }
 
-        public VirtualFilterAccessProfile ToModel(string name, TenantId tenant)
+        public VirtualFilterAccessProfile ToModel(string name)
         {
             var grantee = Grantee ?? throw new ArgumentException("A profile needs a grantee.");
             var type = grantee.Type.ToLowerInvariant() switch
@@ -391,7 +382,6 @@ public static partial class VirtualFilterEndpoints
 
             return new VirtualFilterAccessProfile
             {
-                TenantId = tenant,
                 Name = name,
                 GranteeType = type,
                 GranteeSid = string.IsNullOrWhiteSpace(grantee.Sid) ? (Sid?)null : new Sid(grantee.Sid),

@@ -317,14 +317,13 @@ public sealed class CsvExportTests : IDisposable
             new Claim("sub", "alice"),
             new Claim("tenant_id", "tenant-a")
         ], "TestAuth"));
-        var tenant = new TenantId("tenant-a");
 
-        var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Format: "csv"), user, tenant);
+        var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1", Format: "csv"), user);
         await worker.StartAsync(CancellationToken.None);
         try
         {
             await WaitHelper.WaitUntil(
-                async () => (await manager.GetJobAsync(job.JobId, tenant, "alice"))?.State == AsyncJobState.Completed,
+                async () => (await manager.GetJobAsync(job.JobId, "alice"))?.State == AsyncJobState.Completed,
                 TimeSpan.FromSeconds(10),
                 "CSV async job did not complete in time.");
         }
@@ -333,7 +332,7 @@ public sealed class CsvExportTests : IDisposable
             await worker.StopAsync(CancellationToken.None);
         }
 
-        await using var stream = await manager.GetJobResultStreamAsync(job.JobId, tenant, "alice");
+        await using var stream = await manager.GetJobResultStreamAsync(job.JobId, "alice");
         stream.ShouldNotBeNull();
         using var reader = new StreamReader(stream, Encoding.UTF8);
         var headerLine = await reader.ReadLineAsync();
@@ -380,15 +379,15 @@ public sealed class HitLStepUpApprovalServiceTests
     {
         var service = CreateService(totpValid: true);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var requestTask = service.RequestStepUpApprovalAsync("mcp_query", "tenant-a", "S-1-5-21-REQUESTER", TargetTable, "audit", cts.Token);
+        var requestTask = service.RequestStepUpApprovalAsync("mcp_query", "S-1-5-21-REQUESTER", TargetTable, "audit", cts.Token);
 
         await WaitHelper.WaitUntil(
-            () => service.GetPendingTickets("tenant-a").Count == 1,
+            () => service.GetPendingTickets().Count == 1,
             TimeSpan.FromSeconds(5),
             "Pending HitL ticket was not registered.");
 
-        var ticket = service.GetPendingTickets("tenant-a").Single();
-        var approver = new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"], "tenant-a");
+        var ticket = service.GetPendingTickets().Single();
+        var approver = new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"]);
 
         var denied = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, approver, totpCode: null, cts.Token);
         denied.IsApproved.ShouldBeFalse();
@@ -404,15 +403,15 @@ public sealed class HitLStepUpApprovalServiceTests
     {
         var service = CreateService(totpValid: true);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var requestTask = service.RequestStepUpApprovalAsync("mcp_query", "tenant-a", "S-1-5-21-REQUESTER", TargetTable, "audit", cts.Token);
+        var requestTask = service.RequestStepUpApprovalAsync("mcp_query", "S-1-5-21-REQUESTER", TargetTable, "audit", cts.Token);
 
         await WaitHelper.WaitUntil(
-            () => service.GetPendingTickets("tenant-a").Count == 1,
+            () => service.GetPendingTickets().Count == 1,
             TimeSpan.FromSeconds(5),
             "Pending HitL ticket was not registered.");
 
-        var ticket = service.GetPendingTickets("tenant-a").Single();
-        var approver = new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"], "tenant-a");
+        var ticket = service.GetPendingTickets().Single();
+        var approver = new HitLApproverContext("S-1-5-21-APPROVER", ["S-1-5-21-APPROVER"]);
 
         var approved = await service.ApproveStepUpRequestAsync(ticket.ApprovalId, approver, totpCode: "123456", cts.Token);
         approved.IsApproved.ShouldBeTrue();
@@ -433,17 +432,16 @@ public sealed class AsyncQueryJobScratchQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task Quota_is_counted_per_tenant_not_globally()
+    public async Task Scratch_quota_refuses_every_submitter_once_exhausted()
     {
         var audit = NullFake.Create<IAuditLogRepository>();
         var env = new FakeHostEnvironment(Environments.Production) { ContentRootPath = _dir };
         var jobOptions = Options.Create(new AsyncJobOptions { MaxScratchBytes = 100 });
         var manager = new AsyncQueryJobManager(audit, environment: env, jobOptions: jobOptions);
 
-        // Seed a completed job in tenant-a that already consumes the full 100-byte tenant scratch quota.
+        // Seed a completed job that already consumes the full 100-byte scratch quota of the node.
         manager.UpdateJob(new AsyncJobDescriptor(
             "exhausted-job-a",
-            "tenant-a",
             "alice",
             "SELECT 1",
             "json",
@@ -451,15 +449,14 @@ public sealed class AsyncQueryJobScratchQuotaTests : IDisposable
             DateTimeOffset.UtcNow,
             BytesProduced: 100));
 
-        // Tenant A has reached its 100-byte scratch quota and cannot submit new jobs.
-        var userA = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "alice"), new Claim("tenant_id", "tenant-a")], "TestAuth"));
+        // The quota is shared by the single governance domain: neither the owner of the exhausting job nor anybody else may submit.
+        var userA = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "alice")], "TestAuth"));
         await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
-            manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userA, new TenantId("tenant-a")));
+            manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userA));
 
-        // Positive control: Tenant B has its own isolated quota and can still submit jobs.
-        var userB = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "bob"), new Claim("tenant_id", "tenant-b")], "TestAuth"));
-        var jobB = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userB, new TenantId("tenant-b"));
-        jobB.TenantId.ShouldBe("tenant-b");
+        var userB = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "bob")], "TestAuth"));
+        await Should.ThrowAsync<AsyncJobQueueLimitExceededException>(() =>
+            manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), userB));
     }
 }
 
@@ -583,7 +580,6 @@ public sealed class DbtSemanticManifestIngestionServiceTests
 
         var gatewayOptions = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = "postgres" }
         });
 
         var service = new DbtMetadataIngestionService(
@@ -626,8 +622,6 @@ public sealed class DbtSemanticManifestIngestionServiceTests
         // 1. Caller with generic DataOwner role but NOT an owner of TargetTable has no standing -> rejected
         var unrelatedCaller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(unrelatedOwnerSid, IsSync: false),
-            new TenantId("postgres"),
-            IsClusterAdmin: false,
             IsGovernanceAdmin: false,
             IsDataOwner: true);
         using (var s1 = new MemoryStream(Encoding.UTF8.GetBytes(manifestJson)))
@@ -642,8 +636,6 @@ public sealed class DbtSemanticManifestIngestionServiceTests
         // 2. Positive control: Caller who IS an authorized table owner of TargetTable has standing -> applied
         var tableOwnerCaller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(ownerSid, IsSync: false),
-            new TenantId("postgres"),
-            IsClusterAdmin: false,
             IsGovernanceAdmin: false,
             IsDataOwner: true);
         using (var s2 = new MemoryStream(Encoding.UTF8.GetBytes(manifestJson)))

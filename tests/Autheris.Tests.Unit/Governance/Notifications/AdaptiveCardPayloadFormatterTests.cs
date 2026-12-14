@@ -19,7 +19,6 @@ public sealed class AdaptiveCardPayloadFormatterTests
         var longJustification = "**Urgent**\r\nNeed *clear* access to `orders` " + new string('x', 240);
         var message = new GovernanceNotificationMessage(
             "PERMISSION_REQUESTED",
-            "tenant-a",
             "entra",
             "user:alice",
             "Summary",
@@ -46,7 +45,6 @@ public sealed class AdaptiveCardPayloadFormatterTests
         var hostileSummary = "Ping <at>Admin</at> @ceo check [click here](https://evil.example/phish) or https://attacker.test/x";
         var message = new GovernanceNotificationMessage(
             "SELF_GRANT",
-            "tenant-a",
             "entra",
             "@all",
             hostileSummary,
@@ -68,7 +66,7 @@ public sealed class AdaptiveCardPayloadFormatterTests
     {
         var formatter = new AdaptiveCardPayloadFormatter();
         var quoteBreaker = "\"}],\"injected\":true,\"x\":\"";
-        var message = new GovernanceNotificationMessage("PERMISSION_REQUESTED", "tenant-a", "entra", quoteBreaker, quoteBreaker, Now);
+        var message = new GovernanceNotificationMessage("PERMISSION_REQUESTED", "entra", quoteBreaker, quoteBreaker, Now);
 
         var cardJson = formatter.Format(message, GovernanceNotificationFormat.AdaptiveCard);
         using var cardDoc = JsonDocument.Parse(cardJson);

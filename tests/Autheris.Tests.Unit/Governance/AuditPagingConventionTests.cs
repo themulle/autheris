@@ -10,7 +10,6 @@ using Autheris.Application.Common.Paging;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Domain.Security;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.AspNetCore.Http;
@@ -29,24 +28,22 @@ public sealed class AuditPagingConventionTests
         }),
         new TestHostEnvironment("Production"));
 
-    private static DefaultHttpContext Ctx(string role, string tenant = "t1", params (string Name, string Value)[] query)
+    private static DefaultHttpContext Ctx(string role, params (string Name, string Value)[] query)
     {
         var services = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
-        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME"), new Claim("tenant_id", tenant)], "test"));
-        ctx.Items[SecurityPrincipalContext.TenantIdItemKey] = new TenantId(tenant);
+        ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ME")], "test"));
         ctx.Request.Query = new QueryCollection(query.ToDictionary(static q => q.Name, static q => new StringValues(q.Value)));
         return ctx;
     }
 
-    private static async Task<InMemoryAuditLogRepository> RepoAsync(int count, string tenant = "t1")
+    private static async Task<InMemoryAuditLogRepository> RepoAsync(int count)
     {
         var repo = new InMemoryAuditLogRepository();
         for (var i = 1; i <= count; i++)
         {
             await repo.RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = new TenantId(tenant),
                 EventType = "TABLE_QUERY",
                 ActorSid = new Sid("S-1-5-21-X"),
                 TargetTable = "default.sales.orders",
@@ -86,7 +83,7 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(3);
 
-        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("targetTable", "default.sales.other")));
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", ("targetTable", "default.sales.other")));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("INVALID_QUERY");
@@ -98,7 +95,7 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(1);
 
-        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1"));
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin"));
 
         status.ShouldBe(StatusCodes.Status200OK);
         var item = JsonDocument.Parse(body).RootElement.GetProperty("items")[0];
@@ -111,21 +108,20 @@ public sealed class AuditPagingConventionTests
     public async Task Cursor_Cannot_Widen_Scope()
     {
         var repo = await RepoAsync(5);
-        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2")));
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2")));
         status.ShouldBe(StatusCodes.Status200OK);
         var cursor = NextCursor(body)!;
-        cursor.ShouldStartWith("l1.");
+        cursor.ShouldStartWith("l2.");
 
         // the same scope continues
-        (await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor)))).Status.ShouldBe(StatusCodes.Status200OK);
+        (await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor)))).Status.ShouldBe(StatusCodes.Status200OK);
 
         var replays = new Dictionary<string, (int Status, string Body)>
         {
-            ["other view"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("view", "decisions")), view: "decisions"),
-            ["other table filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("objectId", "default.sales.orders")), objectId: "default.sales.orders"),
-            ["other tenant"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t2", ("limit", "2"), ("cursor", cursor))),
-            ["platform bucket"] = await AuditAsync(repo, Ctx("ClusterAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("scope", "platform")), scope: "platform"),
-            ["time filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", cursor), ("updatedAfter", "2026-01-01T00:00:00Z")), updatedAfter: "2026-01-01T00:00:00Z"),
+            ["other view"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor), ("view", "decisions")), view: "decisions"),
+            ["other table filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor), ("objectId", "default.sales.orders")), objectId: "default.sales.orders"),
+            ["platform bucket"] = await AuditAsync(repo, Ctx("GatewayAdmin", ("limit", "2"), ("cursor", cursor), ("scope", "platform")), scope: "platform"),
+            ["time filter"] = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", cursor), ("updatedAfter", "2026-01-01T00:00:00Z")), updatedAfter: "2026-01-01T00:00:00Z"),
         };
 
         foreach (var (name, response) in replays)
@@ -142,12 +138,12 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(5);
 
-        // a cursor signed for the same caller and tenant on the grant list (GET /api/v1/grants) carries that route in its binding
-        var grantsCtx = Ctx("GovernanceAdmin", "t1", ("limit", "2"));
+        // a cursor signed for the same caller on the grant list (GET /api/v1/grants) carries that route in its binding
+        var grantsCtx = Ctx("GovernanceAdmin", ("limit", "2"));
         grantsCtx.TryCreateBinding(GrantListEndpoints.RoutePrefix + Autheris.Application.Governance.Grants.GrantListView.Admin, out var binding, out _).ShouldBeTrue();
         var grantsCursor = Codec.Encode(Guid.NewGuid().ToString("D"), binding);
 
-        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "2"), ("cursor", grantsCursor)));
+        var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "2"), ("cursor", grantsCursor)));
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         body.ShouldContain("INVALID_CURSOR");
@@ -164,7 +160,7 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(3);
 
-        var auditCtx = Ctx("DataConsumer", "t1", (name, value));
+        var auditCtx = Ctx("DataConsumer", (name, value));
         var audit = await AuditAsync(repo, auditCtx);
         audit.Status.ShouldBe(StatusCodes.Status403Forbidden);
 
@@ -193,7 +189,7 @@ public sealed class AuditPagingConventionTests
             Autheris.Tests.Unit.Security.NullFake.Create<ITableMetadataRepository>(),
             domains,
             Autheris.Tests.Unit.Security.NullFake.Create<IGovernanceCapabilities>());
-        var ctx = Ctx("DataConsumer", "t1", (name, value));
+        var ctx = Ctx("DataConsumer", (name, value));
         ctx.RequestServices = new ServiceCollection().AddLogging().AddSingleton<IListCursorCodec>(Codec).AddSingleton(reader).BuildServiceProvider();
 
         var result = await GovernanceEndpoints.ListAuditPageAsync(ctx, repo, null, null, null, null);
@@ -248,7 +244,7 @@ public sealed class AuditPagingConventionTests
         for (var page = 0; page < 5; page++)
         {
             var query = cursor is null ? new[] { ("limit", "2") } : [("limit", "2"), ("cursor", cursor)];
-            var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", query));
+            var (status, body) = await AuditAsync(repo, Ctx("GovernanceAdmin", query));
             status.ShouldBe(StatusCodes.Status200OK);
             seen.AddRange(JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray().Select(static i => i.GetProperty("traceId").GetString()!));
             cursor = NextCursor(body);
@@ -270,7 +266,7 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(1);
 
-        var audit = await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", (name, "73917")));
+        var audit = await AuditAsync(repo, Ctx("GovernanceAdmin", (name, "73917")));
 
         audit.Status.ShouldBe(StatusCodes.Status400BadRequest);
         audit.Body.ShouldContain("INVALID_QUERY");
@@ -282,10 +278,10 @@ public sealed class AuditPagingConventionTests
     {
         var repo = await RepoAsync(3);
 
-        (await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", "200")))).Status.ShouldBe(StatusCodes.Status200OK);
+        (await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", "200")))).Status.ShouldBe(StatusCodes.Status200OK);
         foreach (var bad in new[] { "0", "201", "-1", "abc" })
         {
-            (await AuditAsync(repo, Ctx("GovernanceAdmin", "t1", ("limit", bad)))).Status.ShouldBe(StatusCodes.Status400BadRequest, bad);
+            (await AuditAsync(repo, Ctx("GovernanceAdmin", ("limit", bad)))).Status.ShouldBe(StatusCodes.Status400BadRequest, bad);
         }
     }
 }

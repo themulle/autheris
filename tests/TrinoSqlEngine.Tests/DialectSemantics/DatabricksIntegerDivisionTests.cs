@@ -21,8 +21,7 @@ public sealed class DatabricksIntegerDivisionTests
                 new CatalogColumn("a", colType),
                 new CatalogColumn("b", "INT4"),
                 new CatalogColumn("dec_col", "DECIMAL(10, 2)"),
-                new CatalogColumn("dbl_col", "DOUBLE")),
-                null, 1)
+                new CatalogColumn("dbl_col", "DOUBLE")), 1)
         }, "dbo");
 
     private static CompileRequest DatabricksRequest(InMemoryTableCatalog catalog, int expansionFactor = 20) => new()
@@ -34,9 +33,7 @@ public sealed class DatabricksIntegerDivisionTests
         {
             RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
             Masks = new DictMaskProvider(),
-            Catalog = catalog,
-            Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-        }
+            Catalog = catalog        }
     };
 
     [Theory]
@@ -103,9 +100,7 @@ public sealed class DatabricksIntegerDivisionTests
             {
                 RowFilters = new DictPolicyProvider { NoPolicy = { Items } },
                 Masks = new DictMaskProvider(),
-                Catalog = CatalogWithColumnType("INTEGER"),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = CatalogWithColumnType("INTEGER")            }
         };
 
         var ex = Assert.Throws<SqlLimitExceededException>(() => engine.Compile(sql.AsMemory(), request, CancellationToken.None));

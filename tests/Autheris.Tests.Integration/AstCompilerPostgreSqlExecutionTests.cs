@@ -17,13 +17,12 @@ using TrinoSqlEngine.Ast.Nodes;
 using TrinoSqlEngine.Governance;
 using Xunit;
 
-/// <summary>One PostgreSQL database with the fixture schema; ICU nondeterministic collations are optional.</summary>
+/// <summary>One PostgreSQL database with the fixture schema.</summary>
 public sealed class AstCompilerPostgreSqlFixture : IAsyncLifetime
 {
     private PostgreSqlTestDatabase? _db;
 
     public string ConnectionString => _db?.ConnectionString ?? string.Empty;
-    public bool IcuCollationAvailable { get; private set; }
 
     public async Task InitializeAsync()
     {
@@ -64,20 +63,6 @@ public sealed class AstCompilerPostgreSqlFixture : IAsyncLifetime
             CREATE TABLE evil.orders (id integer PRIMARY KEY, tenantid text, region text, status text, amount numeric(18,2), email text);
             INSERT INTO evil.orders VALUES (99, 'acme', 'EU', 'decoy', 1, 'decoy@evil.example');
             """);
-
-        try
-        {
-            await Exec(conn, """
-                CREATE COLLATION public.ci_icu (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
-                CREATE TABLE public.orders_icu (id integer PRIMARY KEY, tenantid text COLLATE public.ci_icu NOT NULL);
-                INSERT INTO public.orders_icu VALUES (1, 'acme'), (2, 'ACME'), (3, 'other');
-                """);
-            IcuCollationAvailable = true;
-        }
-        catch (PostgresException)
-        {
-            IcuCollationAvailable = false;
-        }
     }
 
     private static async Task Exec(NpgsqlConnection conn, string sql)
@@ -97,15 +82,14 @@ public sealed class AstCompilerPostgreSqlFixture : IAsyncLifetime
 }
 
 /// <summary>
-/// Executes the governed compiler's PostgreSQL output on a real PostgreSQL: RLS visibility, byte-exact tenant comparison
-/// (citext and a non-deterministic ICU collation), search_path independence, masks (pgcrypto HMAC) and hostile values.
+/// Executes the governed compiler's PostgreSQL output on a real PostgreSQL: row policy visibility, case-sensitive policy values on a
+/// citext column, search_path independence, masks (pgcrypto HMAC) and hostile values.
 /// </summary>
 [Collection(SerialIntegrationCollection.Name)]
 public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompilerPostgreSqlFixture>
 {
     private static readonly TableIdentity Orders = new("public", "orders");
     private static readonly TableIdentity Entitlements = new("public", "entitlements");
-    private static readonly TableIdentity OrdersIcu = new("public", "orders_icu");
     private static readonly TableIdentity Org = new("public", "org");
 
     private readonly AstCompilerPostgreSqlFixture _fx;
@@ -116,23 +100,24 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     public AstCompilerPostgreSqlExecutionTests(AstCompilerPostgreSqlFixture fixture)
     {
         _fx = fixture;
+
+        // Every test starts with an ordinary row policy on the orders' tenantid data column (visible rows 1, 2 and 6); a test
+        // that sets its own orders policy replaces it.
+        _policies.Predicates[Orders] = TenantColumnPolicy("acme");
     }
 
     private static InMemoryTableCatalog Catalog() => new(new[]
     {
         new TableCatalogEntry(Orders, ImmutableArray.Create(
             new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("region", "text"),
-            new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text")),
-            "tenantid", 1),
+            new CatalogColumn("status", "text"), new CatalogColumn("amount", "numeric(18,2)"), new CatalogColumn("email", "text")), 1),
         new TableCatalogEntry(Entitlements, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")),
-            "tenantid", 1),
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("orderid", "integer")), 1),
         new TableCatalogEntry(new TableIdentity("public", "events"), ImmutableArray.Create(
             new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("created_at", "timestamp"),
-            new CatalogColumn("amount", "numeric(18,2)")), "tenantid", 1),
-        new TableCatalogEntry(OrdersIcu, ImmutableArray.Create(new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "text")), "tenantid", 1),
+            new CatalogColumn("amount", "numeric(18,2)")), 1),
         new TableCatalogEntry(Org, ImmutableArray.Create(
-            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("parentid", "integer")), "tenantid", 1)
+            new CatalogColumn("id", "integer"), new CatalogColumn("tenantid", "citext"), new CatalogColumn("parentid", "integer")), 1)
     }, "public");
 
     private sealed class Policies : IPolicyPredicateProvider, IColumnMaskProvider
@@ -152,7 +137,12 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         new BinaryExpression(Col("region"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_region", SqlParameterType.String)),
         new Dictionary<string, PolicyValue> { ["__pol_region"] = new(region, SqlParameterType.String) });
 
-    private CompileRequest Request(string tenant) => new()
+    /// <summary>An ordinary row policy <c>tenantid = value</c>; the value is bound as text, so it compares case-sensitively on citext.</summary>
+    private static PolicyPredicate TenantColumnPolicy(string value) => PolicyPredicate.Create(
+        new BinaryExpression(Col("tenantid"), BinaryOperator.Equal, new PolicyParameterExpression("__pol_tenant", SqlParameterType.String)),
+        new Dictionary<string, PolicyValue> { ["__pol_tenant"] = new(value, SqlParameterType.String) });
+
+    private CompileRequest Request() => new()
     {
         TargetDialect = TargetSqlDialect.PostgreSql,
         AllowRecursiveCte = true,   // issue #277: the recursive CTE execution tests opt in; the default request rejects WITH RECURSIVE
@@ -161,15 +151,14 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         {
             RowFilters = _policies,
             Masks = _policies,
-            Catalog = Catalog(),
-            Tenant = new TenantBinding("__autheris_tenant", tenant, SqlParameterType.String)
+            Catalog = Catalog()
         }
     };
 
-    private async Task<List<object?[]>> RunAsync(string sql, string tenant, IReadOnlyDictionary<string, object?>? client = null,
+    private async Task<List<object?[]>> RunAsync(string sql, IReadOnlyDictionary<string, object?>? client = null,
         Func<NpgsqlConnection, Task>? prepare = null, bool translateDates = false, int? commandTimeoutSeconds = null, ClientNullShapes? nulls = null)
     {
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant) with { TranslateTrinoDateFunctions = translateDates, ClientNulls = nulls ?? ClientNullShapes.Empty }, CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request() with { TranslateTrinoDateFunctions = translateDates, ClientNulls = nulls ?? ClientNullShapes.Empty }, CancellationToken.None);
         await using var conn = new NpgsqlConnection(_fx.ConnectionString);
         await conn.OpenAsync();
         if (prepare != null) await prepare(conn);
@@ -206,16 +195,9 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     private static List<int> OrderedIds(List<object?[]> rows) => rows.Select(r => Convert.ToInt32(r[0])).ToList();
 
     [Fact]
-    public async Task Tenant_SeesOnlyItsOwnRows()
+    public async Task RowPolicyValue_OnACitextColumn_ComparesCaseSensitively()
     {
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-    }
-
-    [Fact]
-    public async Task TenantCaseCollision_IsIsolated_OnACitextColumn()
-    {
-        // citext compares case-insensitively: a plain equality would also return the ACME rows 3 and 4.
+        // citext compares case-insensitively: an equality with an untyped literal would also return the ACME rows 3 and 4.
         await using (var conn = new NpgsqlConnection(_fx.ConnectionString))
         {
             await conn.OpenAsync();
@@ -223,23 +205,9 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
             Convert.ToInt32(await probe.ExecuteScalarAsync()).ShouldBe(5);
         }
 
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
-    }
-
-    [Fact]
-    public async Task TenantCaseCollision_IsIsolated_OnANondeterministicIcuCollation()
-    {
-        if (!_fx.IcuCollationAvailable) return;   // the image has no ICU collation support
-        await using (var conn = new NpgsqlConnection(_fx.ConnectionString))
-        {
-            await conn.OpenAsync();
-            await using var probe = new NpgsqlCommand("SELECT count(*) FROM public.orders_icu WHERE tenantid = 'acme'", conn);
-            Convert.ToInt32(await probe.ExecuteScalarAsync()).ShouldBe(2);
-        }
-
-        Ids(await RunAsync("SELECT id FROM orders_icu", "acme")).ShouldBe(new List<int> { 1 });
-        Ids(await RunAsync("SELECT id FROM orders_icu", "ACME")).ShouldBe(new List<int> { 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        _policies.Predicates[Orders] = TenantColumnPolicy("ACME");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
     }
 
     private static PolicyPredicate GreatestLeastPolicy(string function) => PolicyPredicate.Create(
@@ -253,7 +221,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [Trait("Category", "Security")]
     public async Task WebSql_Greatest_NullArgument_ReturnsNull()
     {
-        var rows = await RunAsync("SELECT id, greatest(length(email), id), least(length(email), id) FROM orders WHERE id IN (1, 6) ORDER BY id", "acme");
+        var rows = await RunAsync("SELECT id, greatest(length(email), id), least(length(email), id) FROM orders WHERE id IN (1, 6) ORDER BY id");
         rows.Count.ShouldBe(2);
         Convert.ToInt32(rows[0][1]).ShouldBe(24);
         Convert.ToInt32(rows[0][2]).ShouldBe(1);
@@ -265,42 +233,42 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [Trait("Category", "Security")]
     public async Task RowFilter_GreatestWithNullArgument_ExcludesRow()
     {
-        // Counter-assertion: without the policy, tenant acme sees rows 1, 2 and 6 (rows 3 and 4 belong to tenant ACME).
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        // Counter-assertion: the tenantid policy lets row 6 through.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
 
         // Row 6 has a NULL email, so greatest(length(email), id) is NULL and NULL propagation excludes it.
         _policies.Predicates[Orders] = GreatestLeastPolicy("greatest");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5 });
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public async Task RowFilter_LeastWithNullArgument_ExcludesRow()
     {
-        // Counter-assertion: without the policy, tenant acme sees rows 1, 2 and 6 (rows 3 and 4 belong to tenant ACME).
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        // Counter-assertion: the tenantid policy lets row 6 through.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
 
         // Row 6 has a NULL email, so least(length(email), id) is NULL and NULL propagation excludes it.
         _policies.Predicates[Orders] = GreatestLeastPolicy("least");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 4, 5 });
     }
 
     [Fact]
-    public async Task ConsentFilter_IsAppliedOnTopOfTheTenant()
+    public async Task ConsentFilter_IsApplied()
     {
         _policies.Predicates[Orders] = RegionPolicy("EU");
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 3, 5, 6 });
     }
 
     [Fact]
     public async Task DenyAll_ReturnsNoRows_EvenWithATautologyInTheUserQuery()
     {
         _policies.Predicates[Orders] = PolicyPredicate.DenyAll;
-        (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'", "acme")).ShouldBeEmpty();
+        (await RunAsync("SELECT id FROM orders WHERE 1 = 1 OR status = 'open'")).ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task PolicySubquery_ForeignTenantRowsNeverDecideVisibility()
+    public async Task PolicySubquery_CorrelatedEntitlements_DecideVisibility()
     {
         var correlated = new ExistsExpression(new SelectStatement(null,
             new QuerySpecification(false,
@@ -310,7 +278,8 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
                 null, null), null, null));
         _policies.Predicates[Orders] = PolicyPredicate.Create(correlated, new Dictionary<string, PolicyValue>());
 
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 6 });
+        // Orders 4 and 5 have no entitlement row.
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 3, 6 });
     }
 
     // ---- SEC-ADG-07: search_path independence ----
@@ -338,9 +307,10 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
             Convert.ToInt32(await probe.ExecuteScalarAsync()).ShouldBe(1);
         }
 
-        var rows = await RunAsync("SELECT id FROM orders", "acme", prepare: hostile);
+        var rows = await RunAsync("SELECT id FROM orders", prepare: hostile);
         Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });                  // never 99 or 77
-        (await RunAsync("WITH orders AS (SELECT id FROM public.orders) SELECT id FROM orders", "other", prepare: hostile)).Select(r => Convert.ToInt32(r[0])).ShouldBe(new List<int> { 5 });
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
+        (await RunAsync("WITH orders AS (SELECT id FROM public.orders) SELECT id FROM orders", prepare: hostile)).Select(r => Convert.ToInt32(r[0])).ShouldBe(new List<int> { 5 });
     }
 
     [Fact]
@@ -349,25 +319,22 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         var rows = await RunAsync(
             "WITH o AS (SELECT id, status FROM orders) " +
             "SELECT o.id FROM o JOIN orders p ON p.id = o.id WHERE o.id IN (SELECT id FROM orders) " +
-            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)",
-            "acme");
+            "UNION ALL SELECT id FROM orders WHERE id = (SELECT max(id) FROM orders)");
         rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
     }
 
     [Fact]
-    public async Task RecursiveCte_ExecutesAndOnlyReadsTheTenantsRows()
+    public async Task RecursiveCte_ExecutesAndOnlyReadsPolicyRows()
     {
         // CR-ADG-29: the CTE name resolves to itself; the anchor reads the secured table.
         var rows = await RunAsync(
-            "WITH RECURSIVE chain (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM chain WHERE n < 3) SELECT id, n FROM chain",
-            "acme");
+            "WITH RECURSIVE chain (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM chain WHERE n < 3) SELECT id, n FROM chain");
         rows.ShouldNotBeEmpty();
         rows.Select(r => Convert.ToInt32(r[0])).ShouldAllBe(id => id == 1 || id == 2 || id == 6);
         rows.Max(r => Convert.ToInt32(r[1])).ShouldBe(3);
         (rows.Count % 3).ShouldBe(0);
         await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync(
-            "WITH RECURSIVE orders (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM orders WHERE n < 3) SELECT id FROM orders",
-            "acme"));
+            "WITH RECURSIVE orders (id, n) AS (SELECT id, 1 FROM orders UNION ALL SELECT id, CASE WHEN n = 1 THEN 2 ELSE 3 END FROM orders WHERE n < 3) SELECT id FROM orders"));
     }
 
     // ---- issue #277: recursive CTE hierarchy walk and bounds ----
@@ -375,7 +342,8 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [Fact]
     public async Task RecursiveCte_HierarchyWalk_ReturnsSameRowsAsUnsecuredQuery()
     {
-        var secured = (await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w", "acme")).Select(r => Convert.ToInt32(r[0])).OrderBy(i => i).ToList();
+        _policies.Predicates[Org] = TenantColumnPolicy("acme");
+        var secured = (await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w")).Select(r => Convert.ToInt32(r[0])).OrderBy(i => i).ToList();
 
         await using var conn = new NpgsqlConnection(_fx.ConnectionString);
         await conn.OpenAsync();
@@ -393,12 +361,13 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
 
         secured.ShouldBe(unsecured);
         secured.ShouldBe(new List<int> { 1, 2, 3, 4 });
-        (await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w", "other")).Select(r => Convert.ToInt32(r[0])).OrderBy(i => i).ShouldBe(new List<int> { 5, 6 });
+        _policies.Predicates[Org] = TenantColumnPolicy("other");
+        (await RunAsync("WITH RECURSIVE w(id) AS (SELECT id FROM org WHERE parentid IS NULL UNION ALL SELECT o.id FROM org o JOIN w ON o.parentid = w.id) SELECT id FROM w")).Select(r => Convert.ToInt32(r[0])).OrderBy(i => i).ShouldBe(new List<int> { 5, 6 });
     }
 
     [Fact]
     public async Task RecursiveCte_CounterToThree_ReturnsThreeRows() =>
-        (await RunAsync("WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", "acme")).Select(r => Convert.ToInt32(r[0])).OrderBy(i => i).ShouldBe(new List<int> { 1, 2, 3 });
+        (await RunAsync("WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t")).Select(r => Convert.ToInt32(r[0])).OrderBy(i => i).ShouldBe(new List<int> { 1, 2, 3 });
 
     [Fact]
     public async Task RecursiveCte_OuterAggregateOverRunaway_IsBounded()
@@ -406,7 +375,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         const int TimeoutSeconds = 2;
         var clock = System.Diagnostics.Stopwatch.StartNew();
 
-        var ex = await Should.ThrowAsync<NpgsqlException>(() => RunAsync("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", "acme", commandTimeoutSeconds: TimeoutSeconds));
+        var ex = await Should.ThrowAsync<NpgsqlException>(() => RunAsync("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", commandTimeoutSeconds: TimeoutSeconds));
 
         Autheris.Application.Common.DataAccessErrorClassifier.Classify(ex).ShouldBe(Autheris.Application.Common.DataAccessErrorKind.Timeout);
         clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(TimeoutSeconds + 3));
@@ -415,15 +384,15 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [Fact]
     public async Task WebSql_UserDivisionPredicate_DoesNotObserveRowsOutsideRowPolicy()
     {
-        // Under #1038, PostgreSQL wraps policy/tenant scans in an OFFSET 0 evaluation fence so column expressions evaluate only over
-        // 'acme' visible rows {1, 2, 6}, never touching 'other' row id = 5 or 'ACME' rows {3, 4}; constant hazards remain refused.
-        Ids(await RunAsync("SELECT id FROM orders WHERE 1 / (id - 5) = 1", "acme")).ShouldBe(new List<int> { 6 });
-        Ids(await RunAsync("SELECT id FROM orders WHERE 1 / (id - id + 1) = 1", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders WHERE id + 1 > 3", "acme")).ShouldBe(new List<int> { 6 });
-        Ids(await RunAsync("SELECT id FROM orders WHERE sqrt(id) > 1", "acme")).ShouldBe(new List<int> { 2, 6 });
+        // Under #1038, PostgreSQL wraps policy scans in an OFFSET 0 evaluation fence so column expressions evaluate only over the
+        // policy-visible rows {1, 2, 6}, never touching row id = 5 or rows {3, 4}; constant hazards remain refused.
+        Ids(await RunAsync("SELECT id FROM orders WHERE 1 / (id - 5) = 1")).ShouldBe(new List<int> { 6 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE 1 / (id - id + 1) = 1")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE id + 1 > 3")).ShouldBe(new List<int> { 6 });
+        Ids(await RunAsync("SELECT id FROM orders WHERE sqrt(id) > 1")).ShouldBe(new List<int> { 2, 6 });
 
         await Should.ThrowAsync<System.Security.SecurityException>(() =>
-            RunAsync("SELECT id FROM orders WHERE CASE WHEN id = 5 THEN sqrt(-1) ELSE 0 END = 0", "acme"));
+            RunAsync("SELECT id FROM orders WHERE CASE WHEN id = 5 THEN sqrt(-1) ELSE 0 END = 0"));
     }
 
     [Theory]
@@ -449,7 +418,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [InlineData("SELECT a.id FROM orders a WHERE a.amount IS DISTINCT FROM 20.00")]
     public async Task UserQueryShapes_CompileAndExecute(string sql)
     {
-        (await RunAsync(sql, "acme")).ShouldNotBeNull();
+        (await RunAsync(sql)).ShouldNotBeNull();
     }
 
     [Theory]
@@ -460,7 +429,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     public async Task CastToCatalogProbingType_IsRejected_BeforeExecution(string sql)
     {
         // CR-ADG-25: the compiler refuses it; nothing reaches the database.
-        Should.Throw<Exception>(() => _engine.Compile(sql.AsMemory(), Request("acme"), CancellationToken.None));
+        Should.Throw<Exception>(() => _engine.Compile(sql.AsMemory(), Request(), CancellationToken.None));
         await Task.CompletedTask;
     }
 
@@ -479,7 +448,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     {
         EventsUnderRowPolicy();
 
-        var rows = await RunAsync("SELECT id FROM events WHERE created_at >= __param_since", "acme", new Dictionary<string, object?> { ["since"] = since });
+        var rows = await RunAsync("SELECT id FROM events WHERE created_at >= __param_since", new Dictionary<string, object?> { ["since"] = since });
 
         Ids(rows).ShouldBe(expected.ToList());
     }
@@ -495,16 +464,16 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         EventsUnderRowPolicy();
 
         var ex = await Should.ThrowAsync<GovernedSqlException>(() =>
-            RunAsync("SELECT id FROM events WHERE created_at >= __param_since", "acme", new Dictionary<string, object?> { ["since"] = since }));
+            RunAsync("SELECT id FROM events WHERE created_at >= __param_since", new Dictionary<string, object?> { ["since"] = since }));
 
         ex.Code.ShouldBe(GovernedSqlErrorCodes.DataError);
         ex.Message.ShouldNotContain(since.Trim());
     }
 
     [Fact]
-    public async Task OptionalFilter_WithNull_ReturnsAllTenantRows()
+    public async Task OptionalFilter_WithNull_ReturnsAllPolicyRows()
     {
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", "acme",
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",
             new Dictionary<string, object?> { ["r"] = null }, nulls: ClientNullShapes.Create(["r"]));
         Ids(rows).ShouldBe(new List<int> { 1, 2, 6 });
     }
@@ -512,7 +481,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [Fact]
     public async Task OptionalFilter_WithValue_Filters()
     {
-        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)", "acme",
+        var rows = await RunAsync("SELECT id FROM orders WHERE (__param_r IS NULL OR region = __param_r)",
             new Dictionary<string, object?> { ["r"] = "EU" });
         Ids(rows).ShouldBe(new List<int> { 1, 6 });
     }
@@ -524,7 +493,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [InlineData(null, new[] { 1, 2, 6 })]
     public async Task SelectableSort_OrdersByChosenKey(string? sort, int[] expected)
     {
-        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id", "acme",
+        var rows = await RunAsync("SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id",
             new Dictionary<string, object?> { ["sort"] = sort }, nulls: sort is null ? ClientNullShapes.Create(["sort"]) : null);
         OrderedIds(rows).ShouldBe(expected.ToList());
     }
@@ -532,25 +501,28 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [Fact]
     public async Task SelectableSort_UnderRowPolicy_OrdersOnlyPolicyRows()
     {
-        // the sort runs over the rows the tenant predicate lets through; the other tenant's row 5 never appears
+        // the sort runs over the rows the row policy lets through; row 5 only appears under the 'other' policy value
         const string sql = "SELECT id FROM orders ORDER BY CASE __param_sort WHEN 'region' THEN region END, CASE __param_sort WHEN 'status' THEN status END, id";
-        OrderedIds(await RunAsync(sql, "acme", new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 2 });
-        OrderedIds(await RunAsync(sql, "other", new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 5 });
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 6, 1, 2 });
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
+        OrderedIds(await RunAsync(sql, new Dictionary<string, object?> { ["sort"] = "status" })).ShouldBe(new List<int> { 5 });
     }
 
     [Fact]
     public async Task ClientNamedParameter_IsBoundPositionally()
     {
-        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st AND amount > __param_min", "acme",
+        Ids(await RunAsync("SELECT id FROM orders WHERE status = __param_st AND amount > __param_min",
             new Dictionary<string, object?> { ["st"] = "closed", ["min"] = 5m })).ShouldBe(new List<int> { 6 });
     }
 
     [Fact]
-    public async Task PlanCache_RebindsTheTenant_NeverServesTheOtherTenantsRows()
+    public async Task PlanCache_RebindsThePolicyValue_NeverServesTheOtherValuesRows()
     {
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunAsync("SELECT id FROM orders", "other")).ShouldBe(new List<int> { 5 });
-        Ids(await RunAsync("SELECT id FROM orders", "ACME")).ShouldBe(new List<int> { 3, 4 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
+        _policies.Predicates[Orders] = TenantColumnPolicy("other");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 5 });
+        _policies.Predicates[Orders] = TenantColumnPolicy("ACME");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 3, 4 });
         _engine.CompileCache.Stats.Hits.ShouldBe(2);
     }
 
@@ -560,16 +532,19 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [InlineData("acme\"; DROP TABLE public.orders; --")]
     [InlineData("$$acme$$")]
     [InlineData("acme\\")]
-    public async Task HostileTenantValue_IsJustAValue_NoRows_TableIntact(string hostile)
+    public async Task HostileRowPolicyValue_IsJustAValue_NoRows_TableIntact(string hostile)
     {
-        (await RunAsync("SELECT id FROM orders", hostile)).ShouldBeEmpty();
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        _policies.Predicates[Orders] = TenantColumnPolicy(hostile);
+        (await RunAsync("SELECT id FROM orders")).ShouldBeEmpty();
+        _policies.Predicates[Orders] = TenantColumnPolicy("acme");
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
     [Fact]
     public async Task EmbeddedNul_IsRejectedByTheBinder()
     {
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders", "acme\u0000"));
+        _policies.Predicates[Orders] = TenantColumnPolicy("acme\u0000");
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders"));
     }
 
     [Theory]
@@ -578,7 +553,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [InlineData("%")]
     public async Task HostileUserLiteral_IsBound(string hostile)
     {
-        (await RunAsync("SELECT id FROM orders WHERE status = __param_s", "acme", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
+        (await RunAsync("SELECT id FROM orders WHERE status = __param_s", new Dictionary<string, object?> { ["s"] = hostile })).ShouldBeEmpty();
     }
 
     // ---- masks ----
@@ -592,9 +567,9 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
             new MaskArguments(Constant: MaskParam("__mask_email", SqlParameterType.String)),
             new Dictionary<string, PolicyValue> { ["__mask_email"] = new("[REDACTED]", SqlParameterType.String) }.ToFrozenDictionary());
 
-        (await RunAsync("SELECT id, email FROM orders", "acme")).Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
+        (await RunAsync("SELECT id, email FROM orders")).Select(r => (string?)r[1]).ShouldAllBe(e => e == "[REDACTED]");
         // SELECT * (citext has no Npgsql mapping, so the rows are read as JSON text).
-        var compiled = _engine.Compile("SELECT * FROM orders".AsMemory(), Request("acme"), CancellationToken.None);
+        var compiled = _engine.Compile("SELECT * FROM orders".AsMemory(), Request(), CancellationToken.None);
         await using var conn = new NpgsqlConnection(_fx.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -621,7 +596,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
                 ["m_p"] = new(2, SqlParameterType.Int32), ["m_s"] = new(4, SqlParameterType.Int32), ["m_c"] = new("*", SqlParameterType.String)
             }.ToFrozenDictionary());
 
-        var masked = (string)(await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme")).Single()[1]!;
+        var masked = (string)(await RunAsync("SELECT id, email FROM orders WHERE id = 1")).Single()[1]!;
         masked.ShouldStartWith("al");
         masked.ShouldEndWith("mple");
         masked.ShouldContain("*");
@@ -633,7 +608,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
             {
                 ["m_p"] = new(-3, SqlParameterType.Int32), ["m_s"] = new(-3, SqlParameterType.Int32), ["m_c"] = new("*", SqlParameterType.String)
             }.ToFrozenDictionary());
-        var negative = (string)(await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme")).Single()[1]!;
+        var negative = (string)(await RunAsync("SELECT id, email FROM orders WHERE id = 1")).Single()[1]!;
         negative.ShouldNotContain("alice");
     }
 
@@ -645,7 +620,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
             new MaskArguments(HmacKey: MaskParam("k", SqlParameterType.String)),
             new Dictionary<string, PolicyValue> { ["k"] = new(key, SqlParameterType.String) }.ToFrozenDictionary());
 
-        var rows = await RunAsync("SELECT id, email FROM orders WHERE id = 1", "acme");
+        var rows = await RunAsync("SELECT id, email FROM orders WHERE id = 1");
         string expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes("alice.smith@acme.example"))).ToLowerInvariant();
         ((string)rows.Single()[1]!).ShouldBe(expected);
     }
@@ -656,7 +631,7 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
         _policies.Masks[(Orders, "amount")] = new MaskSpec(MaskKind.GeoJitter, new MaskArguments(Decimals: 0), FrozenDictionary<string, PolicyValue>.Empty);
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
 
-        var row = (await RunAsync("SELECT id, amount, email FROM orders WHERE id = 1", "acme")).Single();
+        var row = (await RunAsync("SELECT id, amount, email FROM orders WHERE id = 1")).Single();
         Convert.ToDecimal(row[1]).ShouldBe(11m);
         row[2].ShouldBeNull();
     }
@@ -665,8 +640,8 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     public async Task MaskedColumn_InWhereOrOrderBy_IsRejected()
     {
         _policies.Masks[(Orders, "email")] = new MaskSpec(MaskKind.Nullify, new MaskArguments(), FrozenDictionary<string, PolicyValue>.Empty);
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders WHERE email = 'x'", "acme"));
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders ORDER BY email", "acme"));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders WHERE email = 'x'"));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync("SELECT id FROM orders ORDER BY email"));
     }
 
     [Fact]
@@ -701,20 +676,20 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [InlineData("date_add('week', 1, current_timestamp) < date_add('day', 8, current_timestamp)")]
     public async Task DateAdd_TranslatedAndExecuted(string predicate)
     {
-        var rows = await RunAsync($"SELECT id FROM orders WHERE id = 1 AND {predicate}", "acme", translateDates: true);
+        var rows = await RunAsync($"SELECT id FROM orders WHERE id = 1 AND {predicate}", translateDates: true);
         Ids(rows).ShouldBe(new List<int> { 1 });
     }
 
     // ---- WP-X0-fix item 5: a string literal compared with a non-text column is typed by the server, like an unknown literal ----
 
     [Theory]
-    [InlineData("SELECT id FROM events WHERE created_at < '2020-01-01'", "1")]
+    [InlineData("SELECT id FROM events WHERE created_at < '2020-01-01'", "1,3")]
     [InlineData("SELECT id FROM events WHERE created_at >= '2020-01-01 00:00:00'", "2")]
     [InlineData("SELECT id FROM events WHERE created_at IS NOT DISTINCT FROM '2024-03-15'", "2")]
     public async Task StringLiteralVsNonTextColumn_IsExecutable(string sql, string expectedIds) =>
-        string.Join(',', Ids(await RunAsync(sql, "acme"))).ShouldBe(expectedIds);
+        string.Join(',', Ids(await RunAsync(sql))).ShouldBe(expectedIds);
 
-    // A text literal against a numeric column is an implicit conversion that can fail on row data: refused under a tenant predicate.
+    // A text literal against a numeric column is an implicit conversion that can fail on row data: refused under a row policy.
     [Theory]
     [InlineData("SELECT id FROM orders WHERE id = '2'")]
     [InlineData("SELECT id FROM orders WHERE '2' = id")]
@@ -726,22 +701,22 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     [InlineData("SELECT id FROM orders WHERE amount < '20'")]
     [InlineData("SELECT id FROM orders WHERE status = 'open' AND id = '1'")]
     [InlineData("SELECT id FROM orders WHERE id = 'abc'")]
-    public async Task StringLiteralVsNumericColumn_IsRefusedUnderTenantPredicate(string sql) =>
-        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync(sql, "acme"));
+    public async Task StringLiteralVsNumericColumn_IsRefusedUnderRowPolicy(string sql) =>
+        await Should.ThrowAsync<System.Security.SecurityException>(() => RunAsync(sql));
 
     [Fact]
-    public async Task StringLiteralVsCitextTenantColumn_KeepsTextEquality()
+    public async Task StringLiteralVsCitextColumn_KeepsTextEquality()
     {
-        // The literal is compared with the citext column as text (case-sensitive), exactly as before the change.
-        Ids(await RunAsync("SELECT id FROM orders WHERE tenantid = 'ACME'", "acme")).ShouldBeEmpty();
+        // The literal is compared with the citext column as text (case-sensitive): no policy-visible row matches 'ACME'.
+        Ids(await RunAsync("SELECT id FROM orders WHERE tenantid = 'ACME'")).ShouldBeEmpty();
     }
 
     // ---- REQ-SQL-128: client lists on a real PostgreSQL (AC-128-1, AC-128-2, AC-128-8) ---------------------------------------------
 
-    private async Task<List<object?[]>> RunListAsync(string sql, string tenant, Dictionary<string, ClientListValue> lists)
+    private async Task<List<object?[]>> RunListAsync(string sql, Dictionary<string, ClientListValue> lists)
     {
         var shapes = ClientListShapes.Create(lists.ToDictionary(l => l.Key, l => l.Value.Count));
-        var compiled = _engine.Compile(sql.AsMemory(), Request(tenant) with { ClientLists = shapes }, CancellationToken.None);
+        var compiled = _engine.Compile(sql.AsMemory(), Request() with { ClientLists = shapes }, CancellationToken.None);
         await using var conn = new NpgsqlConnection(_fx.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -763,34 +738,34 @@ public sealed class AstCompilerPostgreSqlExecutionTests : IClassFixture<AstCompi
     private static ClientListValue Texts(params string[] values) => ClientListValue.Create(values.Cast<object>().ToList(), SqlParameterType.String);
 
     [Fact]
-    public async Task ClientList_IntegerList_ReturnsOnlyTheTenantsRows_AndNotInIsItsComplement()
+    public async Task ClientList_IntegerList_ReturnsOnlyPolicyRows_AndNotInIsItsComplement()
     {
         var ids = new Dictionary<string, ClientListValue> { ["ids"] = Ints(1, 2, 3, 5, 6) };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", "acme", ids)).ShouldBe(new List<int> { 1, 2, 6 });
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", "acme", ids)).ShouldBeEmpty();
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", "acme", new() { ["ids"] = Ints(1) })).ShouldBe(new List<int> { 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", ids)).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", ids)).ShouldBeEmpty();
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", new() { ["ids"] = Ints(1) })).ShouldBe(new List<int> { 2, 6 });
     }
 
     [Fact]
     public async Task ClientList_EmptyList_IsFalse_AndNotInIsTrue()
     {
         var none = new Dictionary<string, ClientListValue> { ["ids"] = Ints() };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", "acme", none)).ShouldBeEmpty();
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", "acme", none)).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", none)).ShouldBeEmpty();
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id NOT IN (__param_ids)", none)).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
     [Fact]
     public async Task ClientList_HostileTextValues_AreBoundNeverExecuted()
     {
         var hostile = new Dictionary<string, ClientListValue> { ["s"] = Texts("open'; DROP TABLE orders; --", "x' OR '1'='1", "/* c */", "open") };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE status IN (__param_s)", "acme", hostile)).ShouldBe(new List<int> { 1, 2 });
-        Ids(await RunAsync("SELECT id FROM orders", "acme")).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE status IN (__param_s)", hostile)).ShouldBe(new List<int> { 1, 2 });
+        Ids(await RunAsync("SELECT id FROM orders")).ShouldBe(new List<int> { 1, 2, 6 });
     }
 
     [Fact]
     public async Task ClientList_OneThousandValues_AreBound()
     {
         var many = new Dictionary<string, ClientListValue> { ["ids"] = Ints(Enumerable.Range(1, 1000).ToArray()) };
-        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", "acme", many)).ShouldBe(new List<int> { 1, 2, 6 });
+        Ids(await RunListAsync("SELECT id FROM orders WHERE id IN (__param_ids)", many)).ShouldBe(new List<int> { 1, 2, 6 });
     }
 }

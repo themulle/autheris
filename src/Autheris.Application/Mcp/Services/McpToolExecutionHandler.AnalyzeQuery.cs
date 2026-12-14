@@ -21,13 +21,13 @@ public sealed partial class McpToolExecutionHandler
     {
         if (!root.TryGetProperty("sql", out var sqlProp) || sqlProp.ValueKind != JsonValueKind.String)
         {
-            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'sql'.");
+            return CreateMcpError(tool.Name, InvalidParamsCode, "Missing required argument 'sql'.");
         }
 
         var sql = sqlProp.GetString();
         if (string.IsNullOrWhiteSpace(sql))
         {
-            return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "Missing required argument 'sql'.");
+            return CreateMcpError(tool.Name, InvalidParamsCode, "Missing required argument 'sql'.");
         }
 
         string? dataSource = null;
@@ -35,7 +35,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (dataSourceProp.ValueKind != JsonValueKind.String)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'dataSource' must be a string.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'dataSource' must be a string.");
             }
 
             dataSource = dataSourceProp.GetString();
@@ -46,7 +46,7 @@ public sealed partial class McpToolExecutionHandler
         {
             if (targetScopeProp.ValueKind != JsonValueKind.String)
             {
-                return CreateMcpError(sessionContext.TenantId, tool.Name, InvalidParamsCode, "'targetScope' must be a string.");
+                return CreateMcpError(tool.Name, InvalidParamsCode, "'targetScope' must be a string.");
             }
 
             targetScope = targetScopeProp.GetString();
@@ -55,7 +55,6 @@ public sealed partial class McpToolExecutionHandler
         if (_queryAnalysisService is null)
         {
             return CreateMcpError(
-                sessionContext.TenantId,
                 tool.Name,
                 McpErrorCodes.NotAvailable,
                 McpErrorCodes.FixedMessage(McpErrorCodes.NotAvailable));
@@ -75,7 +74,6 @@ public sealed partial class McpToolExecutionHandler
         catch (ArgumentException)
         {
             return CreateMcpError(
-                sessionContext.TenantId,
                 tool.Name,
                 McpErrorCodes.InvalidTargetScope,
                 McpErrorCodes.FixedMessage(McpErrorCodes.InvalidTargetScope));
@@ -83,7 +81,6 @@ public sealed partial class McpToolExecutionHandler
         catch (UnauthorizedAccessException)
         {
             return CreateMcpError(
-                sessionContext.TenantId,
                 tool.Name,
                 ForbiddenCode,
                 McpErrorCodes.FixedMessage(McpErrorCodes.Forbidden));

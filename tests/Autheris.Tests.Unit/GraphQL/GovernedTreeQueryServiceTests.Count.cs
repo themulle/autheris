@@ -16,9 +16,9 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(stubReaderJson: "250");
         var opId = "op-count-1";
         var root = new TreeQueryNode(Authors, ["id"]) { Limit = 100 };
-        (await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, opId)).Dispose();
+        (await fixture.ExecuteAsync(Caller(), root, null, opId)).Dispose();
 
-        var count = await fixture.Service.CountAsync(DefaultTenantCaller.Principal(), root, null, opId);
+        var count = await fixture.Service.CountAsync(Caller(), root, null, opId);
 
         count.ShouldBe(250);
         await fixture.Resolver.Received(1).ResolveTableAccessAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal?>(), Authors,
@@ -32,7 +32,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(stubReaderJson: "250");
 
         await Should.ThrowAsync<GatewayForbiddenException>(() =>
-            fixture.Service.CountAsync(DefaultTenantCaller.Principal(), new TreeQueryNode(Authors, ["id"]), null, "op-never-executed"));
+            fixture.Service.CountAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, "op-never-executed"));
 
         await fixture.Resolver.DidNotReceiveWithAnyArgs().ResolveTableAccessAsync(default, default, default, default, default);
         fixture.Factory.Opened.ShouldBe(0);
@@ -48,9 +48,9 @@ public sealed partial class GovernedTreeQueryServiceTests
         });
         var opId = "op-count-denied";
         var root = new TreeQueryNode(Authors, ["id"]);
-        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, opId));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(Caller(), root, null, opId));
 
-        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.Service.CountAsync(DefaultTenantCaller.Principal(), root, null, opId));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.Service.CountAsync(Caller(), root, null, opId));
 
         fixture.Factory.Opened.ShouldBe(0);
     }
@@ -62,9 +62,9 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(unbackedBlogSource: true, stubReaderJson: "5");
         var opId = "op-count-unbacked";
         var root = new TreeQueryNode(Authors, ["id"]);
-        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, opId));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.ExecuteAsync(Caller(), root, null, opId));
 
-        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.Service.CountAsync(DefaultTenantCaller.Principal(), root, null, opId));
+        await Should.ThrowAsync<GatewayForbiddenException>(() => fixture.Service.CountAsync(Caller(), root, null, opId));
         fixture.Factory.Opened.ShouldBe(0);
     }
 
@@ -78,10 +78,10 @@ public sealed partial class GovernedTreeQueryServiceTests
             stubReaderJson: "3");
         var opId = "op-count-gate";
         var root = new TreeQueryNode(Authors, ["id"]);
-                (await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, opId)).Dispose();
+        (await fixture.ExecuteAsync(Caller(), root, null, opId)).Dispose();
         gate.Full = true;
 
-        await Should.ThrowAsync<GatewayThrottledException>(() => fixture.Service.CountAsync(DefaultTenantCaller.Principal(), root, null, opId));
+        await Should.ThrowAsync<GatewayThrottledException>(() => fixture.Service.CountAsync(Caller(), root, null, opId));
     }
 
     [Fact]
@@ -90,9 +90,9 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create(stubReaderJson: "[]");
         var opId = "op-count-nan";
         var root = new TreeQueryNode(Authors, ["id"]);
-        (await fixture.ExecuteAsync(DefaultTenantCaller.Principal(), root, null, opId)).Dispose();
+        (await fixture.ExecuteAsync(Caller(), root, null, opId)).Dispose();
 
-        await Should.ThrowAsync<InvalidOperationException>(() => fixture.Service.CountAsync(DefaultTenantCaller.Principal(), root, null, opId));
+        await Should.ThrowAsync<InvalidOperationException>(() => fixture.Service.CountAsync(Caller(), root, null, opId));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         var fixture = Create();
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            fixture.Service.CountAsync(DefaultTenantCaller.Principal(), new TreeQueryNode(Authors, ["id"]), null, " "));
+            fixture.Service.CountAsync(Caller(), new TreeQueryNode(Authors, ["id"]), null, " "));
     }
 
     private sealed class ToggleGate : Autheris.Application.Common.Interfaces.ITableReadConcurrencyGate

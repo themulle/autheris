@@ -30,7 +30,7 @@ public sealed class ConsentIdentityModelSecurityTests
             new(ClaimTypes.Upn, "victim@company.com")
         };
 
-        var identity = new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "TestAuth");
+        var identity = new ClaimsIdentity(claims, "TestAuth");
         var principal = new ClaimsPrincipal(identity);
 
         // Act
@@ -70,7 +70,7 @@ public sealed class ConsentIdentityModelSecurityTests
             new("azp", agentClientId)
         };
 
-        var identity = new ClaimsIdentity(claims.Append(DefaultTenantCaller.Claim), "Bearer");
+        var identity = new ClaimsIdentity(claims, "Bearer");
         var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
         {
             User = new ClaimsPrincipal(identity)
@@ -88,7 +88,6 @@ public sealed class ConsentIdentityModelSecurityTests
         var sessionContext = new Autheris.Domain.Model.McpSessionContext(
             "sess-1",
             caller.PrincipalId,
-            caller.TenantId,
             now,
             now,
             caller.UserSid,

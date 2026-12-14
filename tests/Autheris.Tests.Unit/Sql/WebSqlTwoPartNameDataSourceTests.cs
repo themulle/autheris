@@ -28,7 +28,6 @@ using Xunit;
 /// </summary>
 public sealed class WebSqlTwoPartNameDataSourceTests
 {
-    internal const string Tenant = "tenant_finance";
     private const string DataSource = "lwetem_prod";
 
     internal static readonly TableIdentifier CraneId = new(DataSource, "md", "crane");
@@ -36,9 +35,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
     internal static ClaimsPrincipal CreateUser() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1"),
-                new Claim("tenant_id", Tenant)
-            ],
+                new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER-1")            ],
             "Test")));
 
     private static TableMetadata CreateTable(TableIdentifier id, string? sourceName = null) => new()
@@ -97,7 +94,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
             });
 
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(Array.Empty<Consent>()));
 
         var resolution = Substitute.For<IConsentResolutionService>();
@@ -160,7 +157,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
         var (service, repo) = CreateService(CraneId);
 
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane", null, DataSource), CreateUser(), new TenantId(Tenant));
+            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane", null, DataSource), CreateUser());
 
         result.ShouldNotBeNull();
         await repo.Received().GetTableMetadataAsync(CraneId, Arg.Any<CancellationToken>());
@@ -172,7 +169,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
         var (service, _) = CreateService(CraneId);
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane"), CreateUser(), new TenantId(Tenant)));
+            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane"), CreateUser()));
 
         ex.Message.ShouldContain("is denied or the table is not registered");
     }
@@ -183,7 +180,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
         var (service, repo) = CreateService(CraneId);
 
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, name FROM lwetem_prod.md.crane"), CreateUser(), new TenantId(Tenant));
+            new GovernedSqlQueryRequest("SELECT id, name FROM lwetem_prod.md.crane"), CreateUser());
 
         result.ShouldNotBeNull();
         await repo.Received().GetTableMetadataAsync(CraneId, Arg.Any<CancellationToken>());
@@ -196,7 +193,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
         var (service, repo) = CreateService(CreateTable(defaultId, sourceName: DataSource));
 
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane", null, DataSource), CreateUser(), new TenantId(Tenant));
+            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane", null, DataSource), CreateUser());
 
         result.ShouldNotBeNull();
         await repo.Received().GetTableMetadataAsync(CraneId, Arg.Any<CancellationToken>());
@@ -210,7 +207,7 @@ public sealed class WebSqlTwoPartNameDataSourceTests
         var (service, _) = CreateService(CreateTable(defaultId, sourceName: null));
 
         var ex = await Should.ThrowAsync<WebSqlPolicyException>(() => service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane", null, DataSource), CreateUser(), new TenantId(Tenant)));
+            new GovernedSqlQueryRequest("SELECT id, name FROM md.crane", null, DataSource), CreateUser()));
 
         ex.Message.ShouldContain("is denied or the table is not registered");
     }

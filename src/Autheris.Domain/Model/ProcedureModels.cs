@@ -25,7 +25,7 @@ public enum ProcedureRlsMode
 /// <summary>Security context values the gateway may bind to a procedure parameter.</summary>
 public enum ProcedureContextKey
 {
-    TenantId = 0,
+    // 0 is retired (the former tenant binding) and never reused.
     UserSid = 1,
     Purpose = 2
 }
@@ -84,7 +84,7 @@ public sealed record ProcedureDefinition(
     public string? Description { get; init; }
 
     /// <summary>
-    /// Product schema of the procedure when it is exposed as a data product (<c>products.t_&lt;tenanthash&gt;.&lt;schema&gt;__&lt;name&gt;</c>, the name
+    /// Product schema of the procedure when it is exposed as a data product (<c>products.&lt;domain schema&gt;.&lt;schema&gt;__&lt;name&gt;</c>, the name
     /// being <see cref="Name"/>). Blank means a plain procedure governed by consents on its table set.
     /// </summary>
     public string? ProductSchema { get; init; }
@@ -97,9 +97,6 @@ public sealed record ProcedureDefinition(
 
     /// <summary>Optional governance domain identifier or name declared by the file; used by the Git synchronisation only.</summary>
     public string? ProductDomain { get; init; }
-
-    /// <summary>Owning tenant for tenant-scoped Git-synced procedures; null for global directory-loaded declarations.</summary>
-    public string? TenantId { get; init; }
 
     /// <summary>The reason the <see cref="ClearedResultColumns"/> may leave in clear; used by the Git synchronisation only.</summary>
     public string? ClearedReason { get; init; }

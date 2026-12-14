@@ -10,60 +10,60 @@ using TrinoSqlEngine;
 
 namespace Autheris.Tests.Unit.Products;
 
-/// <summary>Tenant-scoped in-memory product store with the version semantics of the SQL store.</summary>
+/// <summary>In-memory product store with the version semantics of the SQL store.</summary>
 internal sealed class InMemoryDataProductRepository : IDataProductRepository, IOnDemandProductStore
 {
-    private readonly Dictionary<(string Tenant, string Schema, string Name), DataProduct> _products = [];
-    private readonly Dictionary<(string Tenant, Guid Product), List<DataProductVersion>> _versions = [];
+    private readonly Dictionary<(string Schema, string Name), DataProduct> _products = [];
+    private readonly Dictionary<Guid, List<DataProductVersion>> _versions = [];
 
     /// <summary>Number of keyed product lookups, so a test can prove a request was refused before any lookup.</summary>
     public int GetProductCalls { get; private set; }
 
-    public Task<DataProduct?> GetProductAsync(TenantId tenant, string schema, string name, CancellationToken ct = default)
+    public Task<DataProduct?> GetProductAsync(string schema, string name, CancellationToken ct = default)
     {
         GetProductCalls++;
-        return Task.FromResult(_products.GetValueOrDefault((tenant.Value, schema, name)));
+        return Task.FromResult(_products.GetValueOrDefault((schema, name)));
     }
 
-    public Task<DataProduct?> GetProductByIdAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
-        Task.FromResult(_products.Values.FirstOrDefault(p => p.Tenant == tenant && p.Id == productId));
+    public Task<DataProduct?> GetProductByIdAsync(Guid productId, CancellationToken ct = default) =>
+        Task.FromResult(_products.Values.FirstOrDefault(p => p.Id == productId));
 
-    public Task<IReadOnlyList<DataProduct>> ListProductsAsync(TenantId tenant, string? afterKey, int limit, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DataProduct>>(_products.Values.Where(p => p.Tenant == tenant)
+    public Task<IReadOnlyList<DataProduct>> ListProductsAsync(string? afterKey, int limit, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DataProduct>>(_products.Values
             .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal)
             .Where(p => afterKey is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", afterKey) > 0).Take(limit).ToList());
 
     public Task<IReadOnlyList<DataProduct>> ListScheduledProductsAsync(DataProduct? after, int limit, CancellationToken ct = default)
     {
         var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.Schedule && p.Status != DataProductStatus.Retired)
-            .OrderBy(p => p.Tenant.Value, StringComparer.Ordinal).ThenBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
-        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Tenant.Value}/{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
+            .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
+        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);
     }
 
     public Task<IReadOnlyList<DataProduct>> ListOnDemandProductsAsync(DataProduct? after, int limit, CancellationToken ct = default)
     {
         var ordered = _products.Values.Where(p => p.Kind == DataProductKind.View && p.Load.Mode == LoadMode.OnDemand && p.Status != DataProductStatus.Retired)
-            .OrderBy(p => p.Tenant.Value, StringComparer.Ordinal).ThenBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
-        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Tenant.Value}/{p.Schema}/{p.Name}", $"{after.Tenant.Value}/{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
+            .OrderBy(p => p.Schema, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal);
+        var page = ordered.Where(p => after is null || string.CompareOrdinal($"{p.Schema}/{p.Name}", $"{after.Schema}/{after.Name}") > 0).Take(limit).ToList();
         return Task.FromResult<IReadOnlyList<DataProduct>>(page);
     }
 
     public Task<ProductWriteOutcome> CreateProductAsync(DataProduct product, DataProductVersion firstRevision, CancellationToken ct = default)
     {
-        var key = (product.Tenant.Value, product.Schema, product.Name);
+        var key = (product.Schema, product.Name);
         if (!_products.TryAdd(key, product))
         {
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.AlreadyExists));
         }
 
-        _versions[(product.Tenant.Value, product.Id)] = [firstRevision];
+        _versions[product.Id] = [firstRevision];
         return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Created, product));
     }
 
     public Task<ProductWriteOutcome> ReplaceProductAsync(DataProduct product, int expectedVersion, DataProductVersion? definitionRevision, CancellationToken ct = default)
     {
-        var key = (product.Tenant.Value, product.Schema, product.Name);
+        var key = (product.Schema, product.Name);
         if (!_products.TryGetValue(key, out var current))
         {
             return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.NotFound));
@@ -78,46 +78,46 @@ internal sealed class InMemoryDataProductRepository : IDataProductRepository, IO
         _products[key] = stored;
         if (definitionRevision is not null)
         {
-            _versions[(product.Tenant.Value, product.Id)].Add(definitionRevision with { Version = stored.Version });
+            _versions[product.Id].Add(definitionRevision with { Version = stored.Version });
         }
 
         return Task.FromResult(new ProductWriteOutcome(ProductWriteStatus.Replaced, stored));
     }
 
-    public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(TenantId tenant, Guid productId, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<DataProductVersion>>(_versions.GetValueOrDefault((tenant.Value, productId)) ?? []);
+    public Task<IReadOnlyList<DataProductVersion>> GetProductVersionsAsync(Guid productId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DataProductVersion>>(_versions.GetValueOrDefault(productId) ?? []);
 
-    public Task<bool> DeleteCreatedProductAsync(TenantId tenant, Guid productId, int expectedVersion, CancellationToken ct = default)
+    public Task<bool> DeleteCreatedProductAsync(Guid productId, int expectedVersion, CancellationToken ct = default)
     {
-        var match = _products.FirstOrDefault(kv => kv.Key.Tenant == tenant.Value && kv.Value.Id == productId && kv.Value.Version == expectedVersion && kv.Value.Status != DataProductStatus.Retired);
+        var match = _products.FirstOrDefault(kv => kv.Value.Id == productId && kv.Value.Version == expectedVersion && kv.Value.Status != DataProductStatus.Retired);
         if (match.Value is null)
         {
             return Task.FromResult(false);
         }
 
         _products.Remove(match.Key);
-        _versions.Remove((tenant.Value, productId));
+        _versions.Remove(productId);
         return Task.FromResult(true);
     }
 
     /// <summary>Makes every revert throw, simulating a store outage during a compensating rollback.</summary>
     public bool FailReverts { get; set; }
 
-    public Task<bool> RevertReplacedProductAsync(TenantId tenant, DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default)
+    public Task<bool> RevertReplacedProductAsync(DataProduct previous, int expectedVersion, int? removeVersion = null, CancellationToken ct = default)
     {
         if (FailReverts)
         {
             throw new InvalidOperationException("product store down");
         }
 
-        var key = (tenant.Value, previous.Schema, previous.Name);
+        var key = (previous.Schema, previous.Name);
         if (!_products.TryGetValue(key, out var current) || current.Id != previous.Id || current.Version != expectedVersion)
         {
             return Task.FromResult(false);
         }
 
-        _products[key] = previous with { Tenant = tenant };
-        if (removeVersion is { } versionToDelete && _versions.TryGetValue((tenant.Value, previous.Id), out var list))
+        _products[key] = previous with { };
+        if (removeVersion is { } versionToDelete && _versions.TryGetValue(previous.Id, out var list))
         {
             list.RemoveAll(v => v.Version == versionToDelete);
         }
@@ -176,9 +176,9 @@ internal sealed class RecordingCatalogObjectWriter : IProductCatalogObjectWriter
 {
     public List<TableMetadata> Written { get; } = [];
 
-    public Task<TableMetadata> UpsertAsync(TenantId tenant, TableMetadata metadata, CancellationToken ct = default)
+    public Task<TableMetadata> UpsertAsync(TableMetadata metadata, CancellationToken ct = default)
     {
-        ProductSource.EnsureProductObject(tenant, metadata);
+        ProductSource.EnsureProductObject(metadata);
         Written.Add(metadata);
         return Task.FromResult(metadata);
     }
@@ -223,7 +223,6 @@ internal sealed class RecordingCatalogStore : IProductCatalogStore
 /// <summary>Wires the real services over in-memory stores: owners per table, a stored catalog with PII flags and a recording audit/outbox.</summary>
 internal sealed class ProductHarness
 {
-    public static readonly TenantId Tenant = new("tenant-a");
     public static readonly Sid Alice = new("S-1-5-21-1001");
     public static readonly Sid Bob = new("S-1-5-21-1002");
     public static readonly Sid Carol = new("S-1-5-21-1003");
@@ -278,7 +277,7 @@ internal sealed class ProductHarness
         });
 
         var catalog = Substitute.For<IProductCatalogColumns>();
-        catalog.GetColumnsAsync(default, default, default).ReturnsForAnyArgs(call => Task.FromResult(Columns(call.ArgAt<TableIdentifier>(1))));
+        catalog.GetColumnsAsync(default, default).ReturnsForAnyArgs(call => Task.FromResult(Columns(call.ArgAt<TableIdentifier>(0))));
 
         Authority = new ProductAuthorityService(ownership, Store);
         Service = new DataProductService(Store, Authority, catalog, FastSqlEngine.Default, ownership, Audit, Outbox, catalogStore: CatalogObjects, cursors: Cursors);
@@ -292,7 +291,7 @@ internal sealed class ProductHarness
         _ => null
     };
 
-    public ProductCaller Caller(Sid sid, bool admin = false, bool viaSync = false) => new(sid, Tenant, admin, viaSync, admin);
+    public ProductCaller Caller(Sid sid, bool admin = false, bool viaSync = false) => new(sid, admin, viaSync, admin);
 
     public ProductPutRequest Put(ProductCaller caller, string sql, Sid? owner = null, string name = "orders_view", DataProductKind kind = DataProductKind.View) =>
         new(caller, "sales", name, kind, sql, owner);

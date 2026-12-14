@@ -217,7 +217,6 @@ public sealed class MssqlChangeTrackingPollerTests
         control.Kind.ShouldBe(CdcStreamEventKind.WatermarkExpired);
         control.Offset.ShouldBe(1);
         control.Operation.ShouldBeNull();
-        control.TenantScope.ShouldBe(CdcTenantScope.Shared);
         var text = System.Text.Encoding.UTF8.GetString(await h.Crypto.UnprotectEventAsync(control));
         text.ShouldContain("\"StoredVersion\":0");
         text.ShouldContain("\"MinValidVersion\":10");

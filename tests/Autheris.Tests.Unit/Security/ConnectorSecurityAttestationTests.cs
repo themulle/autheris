@@ -26,7 +26,6 @@ using Xunit;
 public sealed class ConnectorSecurityAttestationTests
 {
     private static readonly TableIdentifier OrdersId = new("crm", "public", "orders");
-    private static readonly TenantId Tenant = new("tenant-a");
 
     private static TableMetadata CreateMetadata(DataSourceType type) => new()
     {
@@ -68,9 +67,8 @@ public sealed class ConnectorSecurityAttestationTests
 
     private static ConnectorSessionContext CreateSession(TableAccessDecision decision) => new(
         Principal: PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"), new Claim("tenant_id", Tenant.Value)],
+            [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")],
             "TestAuth"))),
-        Tenant: Tenant,
         AccessDecision: decision,
         ProjectedColumns: ["id", "region", "email"],
         Arguments: new Dictionary<string, object?>());
@@ -273,9 +271,7 @@ public sealed class ConnectorSecurityAttestationTests
 
         var user = PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER"),
-            new Claim("tenant_id", Tenant.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")        ], "TestAuth")));
 
         var page = await service.ExecuteTablePageAsync(user, OrdersId, new TablePageRequest(10, 0));
 

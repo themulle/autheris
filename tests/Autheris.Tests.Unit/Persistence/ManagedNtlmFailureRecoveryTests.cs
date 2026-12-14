@@ -81,7 +81,7 @@ public sealed class ManagedNtlmFailureRecoveryTests
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddOpenTelemetry(logging =>
         {
             logging.IncludeFormattedMessage = true;
-            logging.AddProcessor(new LogRedactionProcessor(includeTenant: false));
+            logging.AddProcessor(new LogRedactionProcessor());
             logging.AddProcessor(new AttributeCapture(records));
         }));
         var gateway = new GatewayOptions

@@ -28,14 +28,12 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Endpoint-level behaviour of the decider routes: inbox, container grant overview, grant revoke tenant binding and the
+/// Endpoint-level behaviour of the decider routes: inbox, container grant overview, grant revoke capacity and the
 /// catalog grant revoke route (W3-11, SEC-1009-04, SEC-1009-36, SEC-1009-43).
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class DecisionEndpointTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
     private static readonly Guid DomainId = Guid.NewGuid();
     private static readonly Sid OwnerGroup = new("group:S-1-5-21-SALES-OWNERS");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
@@ -54,11 +52,9 @@ public sealed class DecisionEndpointTests
         string sid,
         string? role = null,
         Sid[]? groups = null,
-        bool app = false,
-        TenantId? tenant = null)
+        bool app = false)
     {
-        var resolved = tenant ?? TenantA;
-        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new("tenant_id", resolved.Value) };
+        var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid) };
         if (role is not null)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
@@ -74,11 +70,9 @@ public sealed class DecisionEndpointTests
         var security = new SecurityPrincipalContext
         {
             UserSid = new Sid(sid),
-            TenantId = resolved,
             GroupSids = groups?.ToHashSet() ?? new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
-            ClusterRoles = new HashSet<string>(),
+            Roles = role is null ? new HashSet<string>() : new HashSet<string>([role], StringComparer.OrdinalIgnoreCase),
             AuthenticationScheme = "Bearer",
             Principal = principal
         };
@@ -100,7 +94,7 @@ public sealed class DecisionEndpointTests
     {
         var domains = NullFake.Create<IGovernanceDomainRepository>((m, args) =>
             m.Name == nameof(IGovernanceDomainRepository.GetAsync)
-                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain((Guid)args![1]!, TenantA, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
+                ? Task.FromResult<GovernanceDomain?>(new GovernanceDomain((Guid)args![0]!, "Sales", null, null, OwnerGroup, ProtectionClass.Confidential, CatalogVisibilityMode.Open, false, 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))
                 : NullFake.UseDefault);
         var protection = new StubProtection();
         var caps = new GovernanceCapabilities(domainRepository: domains);
@@ -114,7 +108,7 @@ public sealed class DecisionEndpointTests
         var queries = new List<ConsentPageQuery>();
         grantQueries = queries;
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
-            m.Name == nameof(IConsentApprovalRepository.QueryTenantConsentRequestsAsync)
+            m.Name == nameof(IConsentApprovalRepository.QueryConsentRequestsAsync)
                 ? Task.FromResult(new ConsentRequestPage([], null))
                 : NullFake.UseDefault);
         var consents = NullFake.Create<IConsentRepository>((m, args) =>
@@ -210,28 +204,9 @@ public sealed class DecisionEndpointTests
     }
 
     [Fact]
-    public async Task Cluster_admin_cannot_revoke_a_grant_of_another_tenant()
-    {
-        var grant = Grant(TenantB);
-        var repo = new RevokeRecordingConsentRepository(grant);
-        var audit = new InMemoryAuditWriter();
-        var (ctx, _) = Caller("user:root", "ClusterAdmin");
-
-        var result = await ConsentApiEndpoints.RevokeGrantAsync(
-            grant.Id, new RevokeConsentGrantBody("cleanup of stale access"), ctx, repo.Proxy,
-            NullFake.Create<IConsentApprovalRepository>(), NullFake.Create<IConsentWorkflowConfigRepository>(),
-            revokeAuthority: Authority().Authority, auditWriter: audit);
-        var (status, _) = await ExecuteAsync(ctx, result);
-
-        status.ShouldBe(StatusCodes.Status404NotFound);
-        repo.Revocations.ShouldBeEmpty();
-        audit.Entries.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Owner_revoke_passes_the_verified_capacity_to_the_repository()
     {
-        var grant = Grant(TenantA);
+        var grant = Grant();
         var repo = new RevokeRecordingConsentRepository(grant);
         var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
 
@@ -244,14 +219,12 @@ public sealed class DecisionEndpointTests
         status.ShouldBe(StatusCodes.Status200OK);
         var authority = repo.Revocations.ShouldHaveSingleItem();
         authority.VerifiedCapacity.ShouldBe(nameof(GrantRevokeCapacity.ContainerOwner));
-        authority.CanAccessTenant(TenantA).ShouldBeTrue();
-        authority.CanAccessTenant(TenantB).ShouldBeFalse();
     }
 
     [Fact]
     public async Task Catalog_grant_revoke_by_owner_member_is_audited_with_capacity()
     {
-        var catalog = new CatalogGrantStore(CatalogGrant(TenantA));
+        var catalog = new CatalogGrantStore(CatalogGrant());
         var audit = new InMemoryAuditWriter();
         var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
 
@@ -265,7 +238,6 @@ public sealed class DecisionEndpointTests
         audit.Entries.ShouldBeEmpty();
         var entry = catalog.CommittedAudit.ShouldHaveSingleItem();
         entry.EventType.ShouldBe(AuditEventTypes.ConsentRevoked);
-        entry.TenantId.ShouldBe(TenantA);
         entry.DetailsJson.ShouldNotBeNull().ShouldContain("\"Capacity\":\"ContainerOwner\"");
         entry.DetailsJson.ShouldContain("CATALOG");
     }
@@ -273,7 +245,7 @@ public sealed class DecisionEndpointTests
     [Fact]
     public async Task Catalog_grant_revoke_with_a_failing_audit_write_is_not_applied()
     {
-        var catalog = new CatalogGrantStore(CatalogGrant(TenantA)) { FailAudit = true };
+        var catalog = new CatalogGrantStore(CatalogGrant()) { FailAudit = true };
         var audit = new InMemoryAuditWriter();
         var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
 
@@ -288,7 +260,7 @@ public sealed class DecisionEndpointTests
     [Fact]
     public async Task Catalog_grant_revoke_that_does_not_apply_writes_no_audit_entry()
     {
-        var catalog = new CatalogGrantStore(CatalogGrant(TenantA)) { RevokeApplies = false };
+        var catalog = new CatalogGrantStore(CatalogGrant()) { RevokeApplies = false };
         var audit = new InMemoryAuditWriter();
         var (ctx, _) = Caller("user:owner", groups: [OwnerGroup]);
 
@@ -303,7 +275,7 @@ public sealed class DecisionEndpointTests
     [Fact]
     public async Task Catalog_grant_revoke_denies_strangers_with_an_audited_403()
     {
-        var catalog = new CatalogGrantStore(CatalogGrant(TenantA));
+        var catalog = new CatalogGrantStore(CatalogGrant());
         var audit = new InMemoryAuditWriter();
         var (ctx, _) = Caller("user:mallory");
 
@@ -318,16 +290,9 @@ public sealed class DecisionEndpointTests
     }
 
     [Fact]
-    public async Task Catalog_grant_revoke_of_another_tenant_or_by_an_application_is_404()
+    public async Task Catalog_grant_revoke_by_an_application_is_404()
     {
-        var foreign = new CatalogGrantStore(CatalogGrant(TenantB));
-        var (dgCtx, _) = Caller("user:dg", "GovernanceAdmin");
-        var (status, _) = await ExecuteAsync(dgCtx, await ConsentApiEndpoints.RevokeCatalogGrantAsync(
-            foreign.Grant.Id, new RevokeConsentGrantBody("cross tenant attempt"), dgCtx, foreign.Proxy, Authority().Authority, new InMemoryAuditWriter(), foreign.Writer));
-        status.ShouldBe(StatusCodes.Status404NotFound);
-        foreign.Revoked.ShouldBeEmpty();
-
-        var local = new CatalogGrantStore(CatalogGrant(TenantA));
+        var local = new CatalogGrantStore(CatalogGrant());
         var (appCtx, _) = Caller("app:client-1", app: true);
         var (appStatus, _) = await ExecuteAsync(appCtx, await ConsentApiEndpoints.RevokeCatalogGrantAsync(
             local.Grant.Id, new RevokeConsentGrantBody("application attempt"), appCtx, local.Proxy, Authority().Authority, new InMemoryAuditWriter(), local.Writer));
@@ -335,10 +300,9 @@ public sealed class DecisionEndpointTests
         local.Revoked.ShouldBeEmpty();
     }
 
-    private static Consent Grant(TenantId tenant) => new()
+    private static Consent Grant() => new()
     {
         Id = Guid.NewGuid(),
-        TenantId = tenant,
         TableIdentifier = OrdersTable,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("user:alice"),
@@ -346,9 +310,8 @@ public sealed class DecisionEndpointTests
         ValidTo = DateTimeOffset.UtcNow.AddDays(30)
     };
 
-    private static CatalogVisibilityGrant CatalogGrant(TenantId tenant) => new()
+    private static CatalogVisibilityGrant CatalogGrant() => new()
     {
-        TenantId = tenant,
         ContainerKind = ContainerKind.Domain,
         ContainerId = DomainId,
         GranteeSid = new Sid("user:alice"),
@@ -390,9 +353,7 @@ public sealed class DecisionEndpointTests
             {
                 if (m.Name == nameof(ICatalogVisibilityGrantRepository.GetByIdAsync))
                 {
-                    // The store is tenant-scoped: a grant of another tenant is never returned.
-                    var tenant = (TenantId)args![0]!;
-                    return Task.FromResult<CatalogVisibilityGrant?>(tenant == grant.TenantId && (Guid)args[1]! == grant.Id ? grant : null);
+                    return Task.FromResult<CatalogVisibilityGrant?>((Guid)args![0]! == grant.Id ? grant : null);
                 }
 
                 return NullFake.UseDefault;
@@ -416,8 +377,8 @@ public sealed class DecisionEndpointTests
                     return Task.FromException<bool>(new InvalidOperationException("audit write failed"));
                 }
 
-                Revoked.Add((Guid)args![1]!);
-                CommittedAudit.Add((AuditLogEntry)args[5]!);
+                Revoked.Add((Guid)args![0]!);
+                CommittedAudit.Add((AuditLogEntry)args[4]!);
                 return Task.FromResult(true);
             });
         }
@@ -439,7 +400,7 @@ public sealed class DecisionEndpointTests
 
     private sealed class StubProtection : IProtectionSnapshotProvider
     {
-        public ValueTask<EffectiveProtection> GetAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default) =>
             ValueTask.FromResult(new EffectiveProtection(
                 new ContainerRef(ContainerKind.Domain, DomainId),
                 OwnerGroup,

@@ -20,7 +20,6 @@ namespace Autheris.Tests.Unit.Governance.Requests;
 [Trait("Category", "Security")]
 public sealed class DataGrantApplierTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("sales", "dbo", "orders");
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
 
@@ -33,7 +32,6 @@ public sealed class DataGrantApplierTests
         RequestedGranteeType = GranteeType.User,
         RequestedGranteeRef = "user:alice",
         BusinessJustification = "Column-scoped data access request.",
-        TenantId = TenantA,
         RequestKind = ConsentRequestKind.Data,
         GrantKind = PermissionGrantKind.Data,
         TargetColumns = targetColumns
@@ -122,7 +120,7 @@ public sealed class DataGrantApplierTests
             {
                 persisted = (Consent)args![1]!;
                 return Task.FromResult(new GrantRecord(
-                    persisted.TenantId.Value, 7, Guid.NewGuid(), GrantRecordType.Issued, persisted.Id, persisted.ConsentRequestId,
+7, Guid.NewGuid(), GrantRecordType.Issued, persisted.Id, persisted.ConsentRequestId,
                     persisted.GrantSource, null, "User", "user:alice", OrdersTable.ToString(), "{}",
                     persisted.ValidFrom, persisted.ValidTo, "user:alice", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
@@ -177,7 +175,7 @@ public sealed class DataGrantApplierTests
                 var c = (Consent)args![1]!;
                 capture(c);
                 return Task.FromResult(new GrantRecord(
-                    c.TenantId.Value, 7, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
+7, Guid.NewGuid(), GrantRecordType.Issued, c.Id, c.ConsentRequestId,
                     c.GrantSource, null, "User", "user:alice", OrdersTable.ToString(), "{}",
                     c.ValidFrom, c.ValidTo, "user:alice", "{}", Now, Now, GrantRecordChain.GenesisHash));
             }
@@ -194,7 +192,6 @@ public sealed class DataGrantApplierTests
         RequestedGranteeType = GranteeType.User,
         RequestedGranteeRef = "user:alice",
         BusinessJustification = "Write only ingestion.",
-        TenantId = TenantA,
         RequestKind = ConsentRequestKind.Data,
         GrantKind = PermissionGrantKind.Data,
         RequestedWriteRules = rules,

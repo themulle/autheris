@@ -28,11 +28,10 @@ using Xunit.Abstractions;
 /// </summary>
 public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
 {
-    private const string Tenant = "tenant_a";
 
     private static ClaimsPrincipal User() =>
         Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST"), new Claim("tenant_id", Tenant)], "Test")));
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-AST")], "Test")));
 
     internal static GovernedSqlExecutionService CreateService(
         string sourceType,
@@ -58,7 +57,7 @@ public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
         // A consent row filter is a real consent: the production resolution turns it into a typed row policy (a text-only filter is denied).
         IReadOnlyList<Consent> consentList = rowFilter is null ? Array.Empty<Consent>() : [AllowConsent(table, rowFilter)];
         var consents = Substitute.For<IConsentRepository>();
-        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<TableIdentifier>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(consentList));
         IConsentResolutionService resolution;
         if (rowFilter is null)
@@ -89,7 +88,6 @@ public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
     private static Consent AllowConsent(TableMetadata table, ConsentRowFilter filter) => new()
     {
         TableIdentifier = table.Identifier,
-        TenantId = new TenantId(Tenant),
         GranteeType = GranteeType.User,
         GranteeSid = new Sid("S-1-5-21-AST"),
         Effect = ConsentEffect.Allow,
@@ -101,7 +99,7 @@ public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
 
     private async Task<TrinoSqlEngine.Ast.Emit.CompiledSql> CompileAsync(string sourceType, string sql)
     {
-        var compiled = await CreateService(sourceType).CompileAsync(sql, User(), new TenantId(Tenant));
+        var compiled = await CreateService(sourceType).CompileAsync(sql, User());
         output.WriteLine(compiled.Sql);
         return compiled;
     }
@@ -176,13 +174,12 @@ public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
         // Befund: "Gegen SQL Server: Abfrage mit Zeilenfilter als ungültig abgelehnt (400)".
         var service = CreateService("SqlServer", new ConsentRowFilter { ColumnName = "dept", Operator = "EQ", ValueType = "string", ValueJson = "\"Sales\"" });
 
-        var compiled = await service.CompileAsync("SELECT id, amount FROM orders", User(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id, amount FROM orders", User());
         output.WriteLine(compiled.Sql);
 
         compiled.Sql.ShouldContain("[dept] =");
         compiled.CountOfValue(TrinoSqlEngine.Ast.Emit.ParameterOrigin.Policy, "Sales").ShouldBe(1);
         compiled.Sql.ShouldNotContain("Sales");
-        compiled.ShouldBindTenant(Tenant);
     }
 
     [Theory]
@@ -192,7 +189,7 @@ public sealed class AstCompilerWebSqlTests(ITestOutputHelper output)
     {
         var service = CreateService(sourceType, new ConsentRowFilter { ColumnName = "dept", Operator = "EQ", ValueType = "string", ValueJson = "\"Sales\"" });
 
-        var compiled = await service.CompileAsync("SELECT id FROM orders", User(), new TenantId(Tenant));
+        var compiled = await service.CompileAsync("SELECT id FROM orders", User());
         output.WriteLine(compiled.Sql);
 
         // The consent value is a bound Policy parameter, never part of the text.

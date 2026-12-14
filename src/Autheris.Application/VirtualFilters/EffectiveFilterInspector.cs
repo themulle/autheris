@@ -31,7 +31,6 @@ public sealed class EffectiveFilterInspector(
                 EventType = "VIRTUAL_FILTER_ADMIN_DENIED",
                 TargetTable = "effective-filters",
                 ActorSid = caller.UserSid,
-                TenantId = caller.TenantId,
                 Decision = "DENY",
                 DetailsJson = JsonSerializer.Serialize(new { error = "Forbidden: missing required role for effective-filters" }),
                 OccurredAt = DateTimeOffset.UtcNow
@@ -45,14 +44,11 @@ public sealed class EffectiveFilterInspector(
             return BadRequest("The query parameter 'user' (SID) is required.");
         }
 
-        // The request tenant: the caller's own, or the one a ClusterAdmin selected with the tenant header.
-        var tenant = caller.TenantId;
-
         static HashSet<T> List<T>(string? value, Func<string, T> create) =>
             (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(create).ToHashSet();
         var groups = List<Sid>(query.Groups, v => new Sid(v));
         var roles = List<string>(query.Roles, v => v);
-        MandatoryFilterQuery For(TableMetadata table) => new(new Sid(user), groups, roles, tenant, table);
+        MandatoryFilterQuery For(TableMetadata table) => new(new Sid(user), groups, roles, table);
 
         string? tableName = query.Table;
         if (!string.IsNullOrWhiteSpace(tableName))
@@ -79,7 +75,6 @@ public sealed class EffectiveFilterInspector(
                 EventType = "VIRTUAL_FILTER_EFFECTIVE_INSPECTED",
                 TargetTable = table.Identifier.ToString(),
                 ActorSid = caller.UserSid,
-                TenantId = tenant,
                 Decision = "ALLOW",
                 DetailsJson = JsonSerializer.Serialize(new { user, table = table.Identifier.ToString() }),
                 OccurredAt = DateTimeOffset.UtcNow
@@ -126,7 +121,6 @@ public sealed class EffectiveFilterInspector(
             EventType = "VIRTUAL_FILTER_EFFECTIVE_INSPECTED",
             TargetTable = "all_tables",
             ActorSid = caller.UserSid,
-            TenantId = tenant.Value,
             Decision = "ALLOW",
             DetailsJson = JsonSerializer.Serialize(new { user, count = items.Count }),
             OccurredAt = DateTimeOffset.UtcNow

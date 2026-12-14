@@ -24,8 +24,6 @@ public sealed class CatalogDiscoverySettings
 
     public IReadOnlyList<string> RequiredRoles { get; set; } = [];
     public IReadOnlyList<string> RequiredScopes { get; set; } = [];
-    public IReadOnlyDictionary<string, TenantDiscoverySettings> TenantOverrides { get; set; } =
-        new Dictionary<string, TenantDiscoverySettings>(StringComparer.OrdinalIgnoreCase);
 
     public int RequestsPerMinute { get; set; } = 120;
     public int AccessRequestsPerHour { get; set; } = 30;
@@ -39,7 +37,6 @@ public sealed class CatalogDiscoverySettings
     public CatalogAccessViewCacheSettings AccessViewCache { get; set; } = new();
 }
 
-/// <summary>Per-tenant overrides for discovery required roles and scopes.</summary>
 /// <summary>
 /// Issue #1044: the cached view only selects discovery set membership (list, facets, search of <c>accessStatus</c>); page items and data
 /// requests are always decided per request. Local invalidations apply before the next request; <see cref="TtlSeconds"/> bounds an
@@ -57,12 +54,6 @@ public sealed class CatalogAccessViewCacheSettings
 
     /// <summary>Largest single caller access view in megabytes; a larger view is recomputed per request instead of cached.</summary>
     public int MaxEntryMegabytes { get; set; } = 8;
-}
-
-public sealed class TenantDiscoverySettings
-{
-    public IReadOnlyList<string>? RequiredRoles { get; set; }
-    public IReadOnlyList<string>? RequiredScopes { get; set; }
 }
 
 public sealed class CatalogDiscoveryOptionsValidator : IValidateOptions<CatalogDiscoveryOptions>

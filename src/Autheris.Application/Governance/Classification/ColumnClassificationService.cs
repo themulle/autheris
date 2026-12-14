@@ -36,7 +36,7 @@ public interface IColumnClassificationService
 
 /// <summary>
 /// Single authorization, validation and audit path for column classification writes. Manual and proposal writers must pass the classify
-/// capability of the table container (the global scope additionally needs a cluster administrator). Every <c>Applied</c> change writes
+/// capability of the table container (the global scope additionally needs a gateway administrator). Every <c>Applied</c> change writes
 /// exactly one <see cref="AuditEventTypes.ColumnClassificationChanged"/> event atomically with the data; a dry run writes nothing.
 /// </summary>
 public sealed class ColumnClassificationService(
@@ -75,58 +75,31 @@ public sealed class ColumnClassificationService(
 
         var principal = caller.Principal;
         if (caller.RequiresAuthorization &&
-            (principal is null || !principal.IsAuthenticated || principal.TenantClaimInvalid || principal.ResolvedTenant is not { Value: not null }))
+            (principal is null || !principal.IsAuthenticated))
         {
             return Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.");
         }
 
         var global = caller.Scope == ClassificationAdminScope.Global;
-        if (global && caller.Kind == ColumnWriterKind.Manual && principal is { IsClusterAdmin: false })
+        if (global && caller.Kind == ColumnWriterKind.Manual && principal is { IsGatewayAdmin: false })
         {
-            return Fail(DomainServiceStatus.Forbidden, ScopeForbiddenCode, "Only a cluster administrator may write the global scope.");
+            return Fail(DomainServiceStatus.Forbidden, ScopeForbiddenCode, "Only a gateway administrator may write the global scope.");
         }
 
-        var target = await ResolveTargetAsync(caller, column, ct).ConfigureAwait(false);
+        var target = await ResolveTargetAsync(column, ct).ConfigureAwait(false);
         if (target is null)
         {
             return ColumnNotFound();
         }
 
         var (meta, tableColumn, columnId) = target.Value;
-        var callerTenant = principal?.ResolvedTenant ?? caller.Tenant;
-        TenantId objectTenant;
-        if (!string.IsNullOrWhiteSpace(meta.OwnerTenantId) && !ClassificationScopes.IsGlobal(meta.OwnerTenantId))
-        {
-            if (!TenantId.TryParse(meta.OwnerTenantId, out objectTenant))
-            {
-                return ColumnNotFound();
-            }
-
-            if (principal is { IsClusterAdmin: false } && callerTenant != objectTenant)
-            {
-                return ColumnNotFound();
-            }
-        }
-        else if (callerTenant is { Value: not null } resolved)
-        {
-            objectTenant = resolved;
-        }
-        else
-        {
-            return caller.RequiresAuthorization
-                ? Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.")
-                : Fail(DomainServiceStatus.Invalid, InvalidCode, "The tenant is not valid.");
-        }
-
-        var container = await _domain.ResolveContainerForTableAsync(objectTenant, meta, ct).ConfigureAwait(false);
+        var container = await _domain.ResolveContainerForTableAsync(meta, ct).ConfigureAwait(false);
         if (caller.RequiresAuthorization)
         {
             var containerRef = container.IsValid ? container.Container : ContainerDefaults.Unassigned.Container;
-            if (!await _capabilities.CanClassifyAsync(principal!, containerRef, objectTenant, ct).ConfigureAwait(false))
+            if (!await _capabilities.CanClassifyAsync(principal!, containerRef, ct).ConfigureAwait(false))
             {
-                return callerTenant is { } own && own != objectTenant
-                    ? ColumnNotFound()
-                    : Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.");
+                return Fail(DomainServiceStatus.Forbidden, AuthorityRequiredCode, "The caller is not permitted to perform this classification change.");
             }
         }
 
@@ -142,8 +115,8 @@ public sealed class ColumnClassificationService(
             return shape;
         }
 
-        var scopeValue = global ? ClassificationScopes.Global : objectTenant.Value!;
-        var codeError = await ValidateCodesAsync(objectTenant, edit, ct).ConfigureAwait(false);
+        var scopeValue = global ? ClassificationScopes.Global : ClassificationScopes.Local;
+        var codeError = await ValidateCodesAsync(edit, ct).ConfigureAwait(false);
         if (codeError is not null)
         {
             return codeError;
@@ -155,7 +128,7 @@ public sealed class ColumnClassificationService(
         {
             var clear = requested.Class is null && requested.MaskCategory is null;
             var plan = await _domain.PlanColumnProtectionAsync(
-                objectTenant, meta, container, tableColumn.ColumnName, requested.Class, requested.MaskCategory, clear,
+                meta, container, tableColumn.ColumnName, requested.Class, requested.MaskCategory, clear,
                 forbidSecretLowering: caller.Kind == ColumnWriterKind.Ingestion, ct).ConfigureAwait(false);
             if (plan.Value is not { } planned)
             {
@@ -169,7 +142,6 @@ public sealed class ColumnClassificationService(
         }
 
         var write = new ColumnClassificationWrite(
-            objectTenant,
             scopeValue,
             columnId,
             caller.Source,
@@ -196,7 +168,6 @@ public sealed class ColumnClassificationService(
                 if (result.Outcome == ColumnWriteOutcome.Applied)
                 {
                     await _domain.RecordAuditAsync(
-                        objectTenant,
                         caller.Actor,
                         AuditEventTypes.ColumnClassificationChanged,
                         dataset,
@@ -214,7 +185,7 @@ public sealed class ColumnClassificationService(
 
         if (result.Outcome == ColumnWriteOutcome.Applied && !dryRun)
         {
-            await _domain.InvalidateWideAsync(objectTenant, ct).ConfigureAwait(false);
+            await _domain.InvalidateWideAsync(ct).ConfigureAwait(false);
         }
 
         return new DomainServiceResult<ColumnClassificationOutcome>(
@@ -223,7 +194,7 @@ public sealed class ColumnClassificationService(
     }
 
     private async Task<(TableMetadata Meta, TableColumn Column, string ColumnId)?> ResolveTargetAsync(
-        ColumnClassificationCaller caller, ColumnRef column, CancellationToken ct)
+        ColumnRef column, CancellationToken ct)
     {
         if (column.ColumnId is { } id)
         {
@@ -243,9 +214,7 @@ public sealed class ColumnClassificationService(
             return meta is null || found is null ? null : (meta, found, id);
         }
 
-        var tenant = caller.Principal?.ResolvedTenant ?? caller.Tenant;
-        if (tenant is not { Value: not null } t ||
-            string.IsNullOrWhiteSpace(column.DatasetId) ||
+        if (string.IsNullOrWhiteSpace(column.DatasetId) ||
             string.IsNullOrWhiteSpace(column.Column) ||
             column.Column.Length > 256 ||
             column.Column.Any(char.IsControl))
@@ -253,7 +222,7 @@ public sealed class ColumnClassificationService(
             return null;
         }
 
-        var byName = await _domain.ResolveTenantTableAsync(t, column.DatasetId, ct).ConfigureAwait(false);
+        var byName = await _domain.ResolveTenantTableAsync(column.DatasetId, ct).ConfigureAwait(false);
         var name = column.Column.Trim();
         var named = byName?.Columns.FirstOrDefault(c => string.Equals(c.ColumnName, name, StringComparison.OrdinalIgnoreCase));
         return byName is null || named is null ? null : (byName, named, named.Id.ToString());
@@ -288,7 +257,7 @@ public sealed class ColumnClassificationService(
     }
 
     private async Task<DomainServiceResult<ColumnClassificationOutcome>?> ValidateCodesAsync(
-        TenantId tenant, ColumnClassificationEdit edit, CancellationToken ct)
+        ColumnClassificationEdit edit, CancellationToken ct)
     {
         foreach (var code in edit.RemoveCodes ?? [])
         {
@@ -304,10 +273,10 @@ public sealed class ColumnClassificationService(
             return null;
         }
 
-        var defs = await _classifications.GetClassificationsAsync(tenant.Value!, includeInactive: true, ct).ConfigureAwait(false);
+        var defs = await _classifications.GetClassificationsAsync(ClassificationScopes.Local, includeInactive: true, ct).ConfigureAwait(false);
         var catalog = defs.Count == 0
-            ? ClassificationAccessResolver.BuiltInCatalog(tenant.Value!)
-            : ClassificationAccessResolver.BuildCatalog(tenant.Value!, defs, []);
+            ? ClassificationAccessResolver.BuiltInCatalog()
+            : ClassificationAccessResolver.BuildCatalog(defs, []);
         foreach (var code in written)
         {
             if (!ClassificationHierarchyValidator.IsValidClassificationCode(code) ||

@@ -60,8 +60,7 @@ public sealed class GatewayExecutionRequestValidationTests
     private static ClaimsPrincipal CreateUser(string sid = "S-1-5-21-LWE-DAVID") =>
         global::Autheris.Tests.Unit.TestSupport.PipelinePrincipals.MarkComplete(
             new(new ClaimsIdentity(
-            [DefaultTenantCaller.Claim, 
-                new Claim(ClaimTypes.PrimarySid, sid),
+            [                new Claim(ClaimTypes.PrimarySid, sid),
                 new Claim(ClaimTypes.NameIdentifier, sid),
                 new Claim("objectSid", sid),
                 new Claim(ClaimTypes.Name, "david")
@@ -80,7 +79,7 @@ public sealed class GatewayExecutionRequestValidationTests
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["secret_col"] = ColumnAccessLevel.Deny },
             hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(decision);
 
         return new GatewayExecutionService(
@@ -262,7 +261,7 @@ public sealed class GatewayExecutionRequestValidationTests
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["secret_col"] = ColumnAccessLevel.Deny },
             hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(decision);
 
         var audit = Substitute.For<IAuditLogRepository>();
@@ -304,7 +303,7 @@ public sealed class GatewayExecutionRequestValidationTests
             new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["secret_col"] = ColumnAccessLevel.Deny },
             hasUnconstrainedColumnAllow: true);
         var cache = Substitute.For<IConsentCacheService>();
-        cache.GetCachedDecisionAsync(Arg.Any<TenantId>(), Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(decision);
 
         var audit = Substitute.For<IAuditLogRepository>();

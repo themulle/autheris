@@ -1,7 +1,6 @@
 namespace Autheris.Application.Usage;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,8 +22,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
     private readonly byte[]? _hmacKey;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<UsageQuotaService> _logger;
-    private readonly ConcurrentDictionary<TenantId, CachedTenantSnapshot> _snapshots = new();
-    private long _lastHealthyFullRefreshTicks;
+    private CachedSnapshot? _snapshot;
 
     public UsageQuotaService(
         IUsageRepository repository,
@@ -61,9 +59,9 @@ public sealed class UsageQuotaService : IUsageQuotaService
             identity.GroupSids,
             _options.ExcludedGroupSidPrefixes,
             _options.IncludedGroupSidPrefixes);
-        var billingGroup = UsageAttribution.ResolveBillingGroup(identity.Tenant, normalizedGroups, _options.BillingGroups);
+        var billingGroup = UsageAttribution.ResolveBillingGroup(normalizedGroups, _options.BillingGroups);
 
-        var applicable = CollectApplicableQuotas(quotas, identity.Tenant, identity.UserSid, normalizedGroups, billingGroup);
+        var applicable = CollectApplicableQuotas(quotas, identity.UserSid, normalizedGroups, billingGroup);
         if (applicable.Count == 0)
         {
             return UsageQuotaDecision.AllowDecision;
@@ -73,7 +71,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var staleness = TimeSpan.FromSeconds(
             _options.QuotaStalenessSeconds > 0 ? _options.QuotaStalenessSeconds : UsageAccountingOptions.DefaultQuotaStalenessSeconds);
 
-        if (!TryGetFreshSnapshot(identity.Tenant, now, staleness, out var dbSnapshot))
+        if (!TryGetFreshSnapshot(now, staleness, out var dbSnapshot))
         {
             return new UsageQuotaDecision(UsageQuotaDecisionKind.Unavailable, RetryAfterSeconds: UnavailableRetryAfterSeconds);
         }
@@ -84,10 +82,9 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var mergedEntries = new List<UsageQuotaSeriesEntry>(dbSnapshot.Series.Count + 16);
         mergedEntries.AddRange(dbSnapshot.Series);
         var mergedGroupSets = new Dictionary<string, IReadOnlyList<Sid>>(dbSnapshot.GroupSets, StringComparer.Ordinal);
-        _aggregator.CollectQuotaUsage(identity.Tenant, monthStartUtc, todayUtc, mergedEntries, mergedGroupSets);
+        _aggregator.CollectQuotaUsage(monthStartUtc, todayUtc, mergedEntries, mergedGroupSets);
 
         return EvaluateApplicableQuotas(
-            identity.Tenant,
             userKey,
             normalizedGroups,
             billingGroup,
@@ -111,101 +108,30 @@ public sealed class UsageQuotaService : IUsageQuotaService
         var now = _timeProvider.GetUtcNow();
         var todayUtc = DateOnly.FromDateTime(now.UtcDateTime);
         var monthStartUtc = new DateOnly(todayUtc.Year, todayUtc.Month, 1);
-
-        var targetTenants = new HashSet<TenantId>();
-        bool hasWildcardTenant = false;
-        foreach (var quota in quotas)
+        try
         {
-            if (quota is null)
-            {
-                continue;
-            }
-
-            if (string.Equals(quota.Tenant, "*", StringComparison.Ordinal))
-            {
-                hasWildcardTenant = true;
-            }
-            else if (TenantId.TryParse(quota.Tenant, out var explicitTenant))
-            {
-                targetTenants.Add(explicitTenant);
-            }
-
-            if (quota.Scope == UsageQuotaScope.Tenant
-                && !string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                && TenantId.TryParse(quota.Subject, out var subjectTenant))
-            {
-                targetTenants.Add(subjectTenant);
-            }
+            var snap = await _repository.GetQuotaSnapshotAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
+            Volatile.Write(ref _snapshot, new CachedSnapshot(snap, _timeProvider.GetUtcNow()));
         }
-
-        bool wildcardDiscoveryOk = true;
-        if (hasWildcardTenant)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            try
-            {
-                var active = await _repository.GetActiveUsageTenantsAsync(monthStartUtc, todayUtc, ct).ConfigureAwait(false);
-                foreach (var t in active)
-                {
-                    targetTenants.Add(t);
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                wildcardDiscoveryOk = false;
-                _logger.LogWarning(ex, "Usage quota active-tenant discovery failed; keeping existing cached snapshots.");
-            }
+            throw;
         }
-
-        bool allTargetsOk = wildcardDiscoveryOk;
-        foreach (var tenant in targetTenants)
+        catch (Exception ex)
         {
-            try
-            {
-                var snap = await _repository.GetQuotaSnapshotAsync(tenant, monthStartUtc, todayUtc, ct).ConfigureAwait(false);
-                _snapshots[tenant] = new CachedTenantSnapshot(snap, _timeProvider.GetUtcNow());
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                allTargetsOk = false;
-                _logger.LogWarning(ex, "Usage quota snapshot refresh failed for tenant {Tenant}.", tenant.Value);
-            }
-        }
-
-        if (allTargetsOk)
-        {
-            Volatile.Write(ref _lastHealthyFullRefreshTicks, _timeProvider.GetUtcNow().UtcTicks);
+            _logger.LogWarning(ex, "Usage quota snapshot refresh failed; keeping the existing cached snapshot.");
         }
     }
 
     private bool TryGetFreshSnapshot(
-        TenantId tenant,
         DateTimeOffset now,
         TimeSpan staleness,
         out UsageQuotaTenantSnapshot snapshot)
     {
-        if (_snapshots.TryGetValue(tenant, out var cached) && now - cached.RefreshedAtUtc <= staleness)
+        if (Volatile.Read(ref _snapshot) is { } cached && now - cached.RefreshedAtUtc <= staleness)
         {
             snapshot = cached.Snapshot;
             return true;
-        }
-
-        long fullRefreshTicks = Volatile.Read(ref _lastHealthyFullRefreshTicks);
-        if (fullRefreshTicks > 0 && cached is null)
-        {
-            var refreshedAt = new DateTimeOffset(fullRefreshTicks, TimeSpan.Zero);
-            if (now - refreshedAt <= staleness)
-            {
-                snapshot = UsageQuotaTenantSnapshot.Empty;
-                return true;
-            }
         }
 
         snapshot = UsageQuotaTenantSnapshot.Empty;
@@ -214,7 +140,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
 
     private static List<UsageQuota> CollectApplicableQuotas(
         List<UsageQuota> quotas,
-        TenantId tenant,
         Sid userSid,
         IReadOnlyList<Sid> filteredGroups,
         string billingGroup)
@@ -227,13 +152,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 continue;
             }
 
-            if (!string.Equals(quota.Tenant, "*", StringComparison.Ordinal)
-                && !string.Equals(quota.Tenant, tenant.Value, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (MatchesSubject(quota, tenant, userSid, filteredGroups, billingGroup))
+            if (MatchesSubject(quota, userSid, filteredGroups, billingGroup))
             {
                 applicable.Add(quota);
             }
@@ -244,7 +163,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
 
     private static bool MatchesSubject(
         UsageQuota quota,
-        TenantId tenant,
         Sid userSid,
         IReadOnlyList<Sid> filteredGroups,
         string billingGroup) =>
@@ -262,14 +180,11 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 && !string.Equals(billingGroup, UsageAttribution.UnassignedBillingGroup, StringComparison.Ordinal)
                 && (string.Equals(quota.Subject, "*", StringComparison.Ordinal)
                     || (!string.IsNullOrEmpty(quota.Subject) && new Sid(billingGroup).Equals(new Sid(quota.Subject)))),
-            UsageQuotaScope.Tenant =>
-                string.Equals(quota.Subject, "*", StringComparison.Ordinal)
-                || string.Equals(quota.Subject, tenant.Value, StringComparison.Ordinal),
+            UsageQuotaScope.Global => true,
             _ => false
         };
 
     private UsageQuotaDecision EvaluateApplicableQuotas(
-        TenantId tenant,
         string callerUserKey,
         IReadOnlyList<Sid> callerGroups,
         string callerBillingGroup,
@@ -288,7 +203,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         foreach (var quota in applicable)
         {
             decimal used = ComputeUsageForQuota(
-                tenant,
                 quota,
                 callerUserKey,
                 callerGroups,
@@ -342,7 +256,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
     }
 
     private decimal ComputeUsageForQuota(
-        TenantId tenant,
         UsageQuota quota,
         string callerUserKey,
         IReadOnlyList<Sid> callerGroups,
@@ -361,7 +274,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             foreach (var groupSid in callerGroups)
             {
                 decimal groupUsed = SumMatchingEntries(
-                    tenant,
                     quota,
                     windowStart,
                     todayUtc,
@@ -388,7 +300,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             : callerBillingGroup;
 
         return SumMatchingEntries(
-            tenant,
             quota,
             windowStart,
             todayUtc,
@@ -401,7 +312,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
     }
 
     private static decimal SumMatchingEntries(
-        TenantId tenant,
         UsageQuota quota,
         DateOnly windowStart,
         DateOnly todayUtc,
@@ -425,7 +335,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
                 continue;
             }
 
-            total += ExtractMetricValue(tenant, quota, entry, tariffs);
+            total += ExtractMetricValue(quota, entry, tariffs);
         }
 
         return quota.Metric == UsageQuotaMetric.CostUnits
@@ -442,7 +352,7 @@ public sealed class UsageQuotaService : IUsageQuotaService
         Dictionary<string, IReadOnlyList<Sid>> groupSets) =>
         quota.Scope switch
         {
-            UsageQuotaScope.Tenant => true,
+            UsageQuotaScope.Global => true,
             UsageQuotaScope.User => string.Equals(entry.UserKey, targetUserKey, StringComparison.Ordinal),
             UsageQuotaScope.BillingGroup =>
                 !string.IsNullOrEmpty(entry.BillingGroup)
@@ -454,7 +364,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
         };
 
     private static decimal ExtractMetricValue(
-        TenantId tenant,
         UsageQuota quota,
         UsageQuotaSeriesEntry entry,
         IReadOnlyList<UsageTariffVersion> tariffs)
@@ -472,7 +381,6 @@ public sealed class UsageQuotaService : IUsageQuotaService
             case UsageQuotaMetric.CostUnits:
                 var cost = UsageTariffCalculator.CalculateRow(
                     new UsageTariffRowInput(
-                        tenant.Value,
                         entry.DayUtc,
                         entry.DataSource,
                         entry.AllowCount > 0,
@@ -530,5 +438,5 @@ public sealed class UsageQuotaService : IUsageQuotaService
         return false;
     }
 
-    private sealed record CachedTenantSnapshot(UsageQuotaTenantSnapshot Snapshot, DateTimeOffset RefreshedAtUtc);
+    private sealed record CachedSnapshot(UsageQuotaTenantSnapshot Snapshot, DateTimeOffset RefreshedAtUtc);
 }

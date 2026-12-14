@@ -106,8 +106,11 @@ public sealed class SpecialFormEmissionTests
     [InlineData(TargetSqlDialect.SqlServer)]
     public void SubqueryInsideSpecialForm_GetsRowFilter(TargetSqlDialect dialect)
     {
-        var compiled = new ProbeEnv(dialect).Compile("SELECT substring(email FROM (SELECT MIN(id) FROM entitlements)) FROM orders");
+        var env = new ProbeEnv(dialect);
+        env.ColumnPolicy(TrinoSqlEngine.Tests.Compiler.PolicyFixtures.Orders, "TenantId", "acme");
+        env.ColumnPolicy(TrinoSqlEngine.Tests.Compiler.PolicyFixtures.Entitlements, "TenantId", "acme");
+        var compiled = env.Compile("SELECT substring(email FROM (SELECT MIN(id) FROM entitlements)) FROM orders");
 
-        ProbeAsserts.TenantPredicates(compiled, expectedPredicates: 2);
+        ProbeAsserts.PolicyPredicates(compiled, expectedPredicates: 2);
     }
 }

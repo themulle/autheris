@@ -14,7 +14,7 @@ public sealed partial class DbtHealthExecutionMiddleware
     // The circuit breaker stores the health of a model it cannot map under (recording domain, "default" schema, model name).
     private const string UnmappedModelSchema = "default";
 
-    // dbt runs recorded under the shared "default" domain quarantine the unmapped model of that name for every caller (fail closed).
+    // dbt runs recorded under the shared "default" domain quarantine the unmapped model of that name (fail closed).
     private const string SharedHealthDomain = "default";
 
     /// <summary>
@@ -51,7 +51,7 @@ public sealed partial class DbtHealthExecutionMiddleware
         }
     }
 
-    private static List<HealthCandidate> BuildHealthCandidates(ReferencedTables referenced, TenantId tenant, IDbtTestTargetMap? targetMap)
+    private static List<HealthCandidate> BuildHealthCandidates(ReferencedTables referenced, IDbtTestTargetMap? targetMap)
     {
         var candidates = new List<HealthCandidate>(referenced.Tables.Count + referenced.ModelNames.Count);
 
@@ -59,10 +59,10 @@ public sealed partial class DbtHealthExecutionMiddleware
         {
             // A mapped dbt model stores its health under the real table id. A model the target map does not know falls back to the
             // guessed key of its name in the circuit breaker, so the table name's guessed keys are checked too (fail closed).
-            var keys = new List<TableIdentifier>(3) { table };
-            if (targetMap is null || !targetMap.TryResolveModel(tenant, table.TableName, out _))
+            var keys = new List<TableIdentifier>(2) { table };
+            if (targetMap is null || !targetMap.TryResolveModel(table.TableName, out _))
             {
-                AddGuessedKeys(keys, tenant, table.TableName);
+                AddGuessedKeys(keys, table.TableName);
             }
 
             candidates.Add(new HealthCandidate(label, keys, table));
@@ -70,7 +70,7 @@ public sealed partial class DbtHealthExecutionMiddleware
 
         foreach (var name in referenced.ModelNames)
         {
-            if (targetMap is not null && targetMap.TryResolveModel(tenant, name, out var mapped))
+            if (targetMap is not null && targetMap.TryResolveModel(name, out var mapped))
             {
                 if (!referenced.SeenTables.Contains(mapped))
                 {
@@ -80,8 +80,8 @@ public sealed partial class DbtHealthExecutionMiddleware
                 continue;
             }
 
-            var keys = new List<TableIdentifier>(2);
-            AddGuessedKeys(keys, tenant, name);
+            var keys = new List<TableIdentifier>(1);
+            AddGuessedKeys(keys, name);
             if (keys.Count > 0)
             {
                 candidates.Add(new HealthCandidate(name, keys, null));
@@ -92,28 +92,14 @@ public sealed partial class DbtHealthExecutionMiddleware
     }
 
     /// <summary>
-    /// The keys the circuit breaker uses for a model it cannot map: (caller domain, default, name), then (shared default domain, default, name).
+    /// The key the circuit breaker uses for a model it cannot map: (shared default domain, default, name).
     /// #341: a name that cannot form an identifier (empty, dotted, line breaks) names no dbt model and adds no key.
     /// </summary>
-    private static void AddGuessedKeys(List<TableIdentifier> keys, TenantId tenant, string name)
+    private static void AddGuessedKeys(List<TableIdentifier> keys, string name)
     {
-        if (!TableIdentifier.TryCreate(tenant.Value, UnmappedModelSchema, name, out var tenantKey))
+        if (TableIdentifier.TryCreate(SharedHealthDomain, UnmappedModelSchema, name, out var sharedKey) && !keys.Contains(sharedKey))
         {
-            return;
-        }
-
-        if (!keys.Contains(tenantKey))
-        {
-            keys.Add(tenantKey);
-        }
-
-        if (!string.Equals(tenant.Value, SharedHealthDomain, StringComparison.OrdinalIgnoreCase))
-        {
-            var sharedKey = new TableIdentifier(SharedHealthDomain, UnmappedModelSchema, name);
-            if (!keys.Contains(sharedKey))
-            {
-                keys.Add(sharedKey);
-            }
+            keys.Add(sharedKey);
         }
     }
 

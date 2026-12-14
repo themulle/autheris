@@ -53,16 +53,16 @@ public sealed class GovernanceDocStoreTests
     public async Task Bundle_is_all_or_nothing_when_quota_is_exceeded()
     {
         var repo = new InMemoryDocumentRepository();
-        var options = new DocsOptions { Quota = { MaxDocumentsPerTenant = 2 } };
+        var options = new DocsOptions { Quota = { MaxDocuments = 2 } };
         var store = NewStore(repo, options);
         using var zip = Zip(("guide/a.md", "# A"), ("guide/b.md", "# B"), ("guide/c.md", "# C"));
 
-        var result = await store.ImportBundleAsync(new DocWriter("tenant-a", "S-1"), "app", zip);
+        var result = await store.ImportBundleAsync(new DocWriter(false, "S-1"), "app", zip);
 
         result.Success.ShouldBeFalse();
         foreach (var id in new[] { "a", "b", "c" })
         {
-            (await repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, id))).ShouldBeNull();
+            (await repo.GetAsync(new DocKey(true, "app", DocCategory.Guide, id))).ShouldBeNull();
         }
     }
 
@@ -72,20 +72,20 @@ public sealed class GovernanceDocStoreTests
     {
         var repo = new InMemoryDocumentRepository();
         var store = NewStore(repo);
-        var writer = new DocWriter("tenant-a", "S-1");
+        var writer = new DocWriter(false, "S-1");
 
         // Deposit path shared by REST PUT and MCP: the store sanitises before the repository sees the record.
         (await store.CreateAsync(writer, new DepositDocRequest("app", DocCategory.Guide, "Put", Dirty, DocId: "put"))).Success.ShouldBeTrue();
-        AssertSanitised(await repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "put")));
+        AssertSanitised(await repo.GetAsync(new DocKey(true, "app", DocCategory.Guide, "put")));
 
         using var zip = Zip(("guide/bundled.md", Dirty));
         (await store.ImportBundleAsync(writer, "app", zip)).Success.ShouldBeTrue();
-        AssertSanitised(await repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "bundled")));
+        AssertSanitised(await repo.GetAsync(new DocKey(true, "app", DocCategory.Guide, "bundled")));
 
-        var session = new McpSessionContext("s1", "c1", "tenant-a", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1", Roles: ["GovernanceAdmin"]);
+        var session = new McpSessionContext("s1", "c1", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, UserSid: "S-1", Roles: ["GovernanceAdmin"]);
         var json = System.Text.Json.JsonSerializer.Serialize(new { appId = "app", category = "Guide", docId = "mcp", title = "Mcp", content = Dirty });
         await McpDocTools.ExecuteDocToolAsync(McpDocTools.DepositDocumentation, json, new InMemoryDocSearchService(), store, session, null, indexReadiness: null, default);
-        AssertSanitised(await repo.GetAsync(new DocKey("tenant-a", "app", DocCategory.Guide, "mcp")));
+        AssertSanitised(await repo.GetAsync(new DocKey(true, "app", DocCategory.Guide, "mcp")));
     }
 
     [Fact]
@@ -96,11 +96,11 @@ public sealed class GovernanceDocStoreTests
         var store = NewStore(repo);
         using var zip = Zip(("guide/a.md", "# A"), ("guide/b.md", "# B"), ("manifest.json", """{"appId":"app","name":"Official"}"""));
 
-        var result = await store.ImportBundleAsync(new DocWriter(null, "S-ADMIN"), "app", zip);
+        var result = await store.ImportBundleAsync(new DocWriter(true, "S-ADMIN"), "app", zip);
 
         result.Success.ShouldBeFalse();
-        (await repo.GetAsync(new DocKey(null, "app", DocCategory.Guide, "a"))).ShouldBeNull();
-        (await repo.GetAsync(new DocKey(null, "app", DocCategory.Guide, "b"))).ShouldBeNull();
+        (await repo.GetAsync(new DocKey(false, "app", DocCategory.Guide, "a"))).ShouldBeNull();
+        (await repo.GetAsync(new DocKey(false, "app", DocCategory.Guide, "b"))).ShouldBeNull();
         (await store.GetManifestAsync(DocAccessScope.OfficialOnly, "app")).ShouldBeNull();
     }
 
@@ -110,7 +110,7 @@ public sealed class GovernanceDocStoreTests
     {
         using var zip = Zip(("guide/x.md", "# One"), ("guides/x.md", "# Two"));
 
-        var parsed = DocBundleReader.Read(new DocWriter("tenant-a", "S-1"), "app", zip, new DocsOptions(), NullLogger.Instance);
+        var parsed = DocBundleReader.Read(new DocWriter(false, "S-1"), "app", zip, new DocsOptions(), NullLogger.Instance);
 
         parsed.IsFailure.ShouldBeTrue();
         parsed.Failure!.ErrorCode.ShouldBe("INVALID_PARAMS");

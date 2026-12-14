@@ -67,7 +67,7 @@ public sealed partial class Mutation
             : null;
         if (recorder != null)
         {
-            await recorder.RecordAsync(principal, verdict.ReasonClass, GetContextTenantId(httpContextAccessor, resolverContext), ct).ConfigureAwait(false);
+            await recorder.RecordAsync(principal, verdict.ReasonClass, ct).ConfigureAwait(false);
         }
 
         throw new GraphQLException(ErrorBuilder.New()
@@ -116,8 +116,8 @@ public sealed partial class Mutation
 
     /// <summary>
     /// INC1 decision 7: sets or clears the owner-authored description of a consent. Order: decision guard (a person only),
-    /// tenant-scoped load, table-scoped admin/owner/delegate check, then text validation, then the write. Every refusal before the text is judged (unknown,
-    /// foreign tenant, revoked, expired, not permitted, ownership lookup failure) is the same fixed <c>NOT_FOUND</c>, so there is no validation or
+    /// load, table-scoped admin/owner/delegate check, then text validation, then the write. Every refusal before the text is judged (unknown,
+    /// revoked, expired, not permitted, ownership lookup failure) is the same fixed <c>NOT_FOUND</c>, so there is no validation or
     /// existence oracle. The description never influences a decision; it is stored with a Tier-A audit row (length and hash prefix only) in one transaction.
     /// </summary>
     public async Task<ConsentDto> SetConsentDescriptionAsync(
@@ -136,19 +136,15 @@ public sealed partial class Mutation
         var actorSid = GetAuthenticatedUserSid(httpContextAccessor, resolverContext);
         var principal = Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor);
 
-        var isCrossTenantAdmin = Autheris.Domain.Security.ClusterAdminPolicy.IsCanonicalClusterAdmin(principal);
-        var tenantId = ResolveMutationTenantId(httpContextAccessor, principal, isCrossTenantAdmin, resolverContext);
-
         var consent = await consentRepository.GetConsentByIdAsync(consentId, ct).ConfigureAwait(false);
         if (consent == null
-            || (consent.TenantId != tenantId && !isCrossTenantAdmin)
             || !consent.IsActive(DateTimeOffset.UtcNow, grantLimits ?? IndividualGrantLimits.Unbounded))
         {
             throw ConsentNotFound();
         }
 
-        var isAdmin = isCrossTenantAdmin ||
-            Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin, tenantId.Value);
+        var isAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) ||
+            Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin);
         if (!isAdmin)
         {
             bool permitted;
@@ -183,7 +179,6 @@ public sealed partial class Mutation
         var (newLength, newHash) = ConsentDescriptionText.Fingerprint(check.Value);
         var audit = new AuditLogEntry
         {
-            TenantId = consent.TenantId,
             EventType = AuditEventTypes.ConsentDescriptionChanged,
             ActorSid = actorSid,
             TargetTable = consent.TableIdentifier.ToString(),
@@ -200,7 +195,7 @@ public sealed partial class Mutation
             })
         };
 
-        if (!await descriptionRepository.UpdateConsentDescriptionWithAuditAsync(consent.Id, consent.TenantId, check.Value, audit, ct).ConfigureAwait(false))
+        if (!await descriptionRepository.UpdateConsentDescriptionWithAuditAsync(consent.Id, check.Value, audit, ct).ConfigureAwait(false))
         {
             throw ConsentNotFound();
         }
@@ -220,29 +215,8 @@ public sealed partial class Mutation
     }
 
     /// <summary>
-    /// R-GQL-9: the tenant of a mutation is the one resolved for the request (SecurityPrincipalContext, which honours a
-    /// ClusterAdmin's X-Tenant-ID). The token claim only serves as a cross-check: a different claim tenant is forbidden,
-    /// except for canonical ClusterAdmins. Without a context tenant the claim tenant applies.
-    /// </summary>
-    internal static TenantId ResolveMutationTenantId(
-        IHttpContextAccessor? httpContextAccessor,
-        ClaimsPrincipal? principal,
-        bool isCrossTenantAdmin,
-        HotChocolate.Resolvers.IResolverContext? resolverContext = null)
-    {
-        try
-        {
-            return ConsentTenantResolver.Resolve(principal, GetContextTenantId(httpContextAccessor, resolverContext), isCrossTenantAdmin);
-        }
-        catch (ConsentRequestException ex)
-        {
-            throw new GraphQLException(ErrorBuilder.New().SetCode(ex.Code).SetMessage(ex.Message).Build());
-        }
-    }
-
-    /// <summary>
-    /// GQL-11: an idempotency key only replays the result of the same operation with the same arguments in the same
-    /// tenant; reusing a key for other arguments must not return the cached result of a different request.
+    /// GQL-11: an idempotency key only replays the result of the same operation with the same arguments;
+    /// reusing a key for other arguments must not return the cached result of a different request.
     /// </summary>
     internal static string IdempotencyFingerprint(params object?[] parts)
     {
@@ -287,11 +261,9 @@ public sealed partial class Mutation
         {
             if (discoveryAccessRequests is not null && (writeRules is not { Count: > 0 }) && requestWriteOnly is null)
             {
-                var tenant = ConsentTenantResolver.Resolve(
-                    principal, GetContextTenantId(httpContextAccessor, resolverContext), ClusterAdminPolicy.IsCanonicalClusterAdmin(principal));
                 var accessResult = await discoveryAccessRequests.RequestAsync(
                     new DiscoveryAccessRequest(domain, schema, tableName, justification, durationDays, null, clearColumns, idempotencyKey, context),
-                    new CatalogCaller(principal, tenant, CatalogChannel.GraphQl),
+                    new CatalogCaller(principal, CatalogChannel.GraphQl),
                     ct).ConfigureAwait(false);
                 return new ConsentRequestPayload { RequestId = accessResult.RequestId, Status = accessResult.Status, Message = accessResult.Message };
             }
@@ -304,7 +276,7 @@ public sealed partial class Mutation
             var result = await consentRequestService.SubmitAsync(
                 new ConsentRequestSubmission(
                     domain, schema, tableName, justification, durationDays, idempotencyKey,
-                    userSid, principal, GetContextTenantId(httpContextAccessor, resolverContext), context,
+                    userSid, principal, context,
                     ConsentWriteRuleWorkflow.ToWriteRules(writeRules), requestWriteOnly),
                 ct);
 

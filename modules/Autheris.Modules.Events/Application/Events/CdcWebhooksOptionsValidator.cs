@@ -11,7 +11,7 @@ public sealed class CdcWebhooksOptionsValidator(IHostEnvironment? environment = 
     {
         var isDevelopment = environment?.IsDevelopment() == true;
         var failures = new List<string>();
-        Range(failures, nameof(options.MaxSubscriptionsPerTenant), options.MaxSubscriptionsPerTenant, 1, 10_000);
+        Range(failures, nameof(options.MaxSubscriptions), options.MaxSubscriptions, 1, 10_000);
         Range(failures, nameof(options.SubscriptionCacheSeconds), options.SubscriptionCacheSeconds, 0, 3600);
         Range(failures, nameof(options.CreatorSnapshotMaxAgeDays), options.CreatorSnapshotMaxAgeDays, isDevelopment ? 0 : 1, 3650);
         Range(failures, nameof(options.CreatorGroupCacheSeconds), options.CreatorGroupCacheSeconds, 0, 3600);

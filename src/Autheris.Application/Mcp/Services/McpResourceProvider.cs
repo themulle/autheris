@@ -279,7 +279,6 @@ public sealed class McpResourceProvider : IMcpResourceProvider
             var sb = new StringBuilder();
             sb.AppendLine("# Autheris Governance - Current Session Access Profile\n");
             sb.AppendLine($"- **Principal:** `{session.UserSid ?? session.ServicePrincipalId}`");
-            sb.AppendLine($"- **Tenant:** `{session.TenantId}`");
             sb.AppendLine($"- **Roles:** {(session.Roles != null && session.Roles.Count > 0 ? string.Join(", ", session.Roles) : "None")}");
             var groups = EffectiveGroupSids(session);
             sb.AppendLine($"- **Groups:** {(groups.Count > 0 ? string.Join(", ", groups) : "None")}");
@@ -459,9 +458,7 @@ public sealed class McpResourceProvider : IMcpResourceProvider
                 UserSid: new Sid(!string.IsNullOrWhiteSpace(session.UserSid) ? session.UserSid : session.ServicePrincipalId),
                 GroupSids: EffectiveGroupSids(session).Select(g => new Sid(g)).ToArray(),
                 Roles: roles,
-                Tenant: new TenantId(session.TenantId),
-                IsGovernanceAdmin: false,
-                IsClusterAdmin: false),
+                IsGovernanceAdmin: false),
             session.SessionId);
 
         // The administrator flags above are deliberately false: the discovery service decides the caller class from the principal only, so the

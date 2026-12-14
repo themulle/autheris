@@ -27,12 +27,12 @@ public sealed partial class AsyncQueryJobManager
 
     /// <summary>
     /// The jobs of the caller, newest first: the jobs this node holds plus, in a cluster, the jobs of the owner index. Every job is
-    /// checked against the request tenant and the caller exactly like a single-job read, so an index entry never grants access.
+    /// checked against the caller exactly like a single-job read, so an index entry never grants access.
     /// A failure of the shared state propagates (an unknown list is never reported as empty).
     /// </summary>
-    public async Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(TenantId tenantId, string userSid, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AsyncJobDescriptor>> ListOwnJobsAsync(string userSid, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value) || string.IsNullOrWhiteSpace(userSid))
+        if (string.IsNullOrWhiteSpace(userSid))
         {
             return [];
         }
@@ -40,7 +40,7 @@ public sealed partial class AsyncQueryJobManager
         var found = new Dictionary<string, AsyncJobDescriptor>(StringComparer.Ordinal);
         foreach (var job in _jobs.Values)
         {
-            if (IsOwnedBy(job.TenantId, job.SubmittedByUserId, tenantId, userSid))
+            if (IsOwnedBy(job.SubmittedByUserId, userSid))
             {
                 found[job.JobId] = job;
             }
@@ -48,7 +48,7 @@ public sealed partial class AsyncQueryJobManager
 
         if (_cluster is not null)
         {
-            var index = await _cluster.GetAsync<AsyncJobOwnerIndex>(OwnerIndexKey(tenantId.Value, userSid), ct).ConfigureAwait(false);
+            var index = await _cluster.GetAsync<AsyncJobOwnerIndex>(OwnerIndexKey(userSid), ct).ConfigureAwait(false);
             foreach (var jobId in index?.JobIds ?? [])
             {
                 if (found.ContainsKey(jobId) || !Guid.TryParseExact(jobId, "D", out _))
@@ -56,13 +56,13 @@ public sealed partial class AsyncQueryJobManager
                     continue;
                 }
 
-                var record = await _cluster.GetAsync<AsyncJobClusterRecord>(RecordKey(tenantId.Value, jobId), ct).ConfigureAwait(false);
-                if (record is null || !IsOwnedBy(record.TenantId, record.OwnerSid, tenantId, userSid))
+                var record = await _cluster.GetAsync<AsyncJobClusterRecord>(RecordKey(jobId), ct).ConfigureAwait(false);
+                if (record is null || !IsOwnedBy(record.OwnerSid, userSid))
                 {
                     continue;
                 }
 
-                var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(tenantId.Value, jobId), ct).ConfigureAwait(false);
+                var tombstone = await _cluster.GetAsync<AsyncJobCancelTombstone>(TombstoneKey(jobId), ct).ConfigureAwait(false);
                 if (tombstone is not null && record.State is AsyncJobState.Queued or AsyncJobState.Running)
                 {
                     record = record with
@@ -84,16 +84,15 @@ public sealed partial class AsyncQueryJobManager
             .ToList();
     }
 
-    private static bool IsOwnedBy(string jobTenant, string? jobOwner, TenantId tenantId, string userSid) =>
-        string.Equals(jobTenant, tenantId.Value, StringComparison.Ordinal) && IsSameOwnerSid(jobOwner, userSid);
+    private static bool IsOwnedBy(string? jobOwner, string userSid) => IsSameOwnerSid(jobOwner, userSid);
 
     /// <summary>The index key holds a hash of the owner, never the SID itself; owners that compare equal share one key.</summary>
-    internal static string OwnerIndexKey(string tenantId, string ownerSid)
+    internal static string OwnerIndexKey(string ownerSid)
     {
         var canonical = SidFormat.IsCanonicalIgnoreCase(ownerSid) || Guid.TryParse(ownerSid, out _)
             ? ownerSid.ToUpperInvariant()
             : ownerSid;
-        return $"asyncjobowner:{tenantId}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
+        return $"asyncjobowner:v2:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))}";
     }
 
     /// <summary>
@@ -107,7 +106,7 @@ public sealed partial class AsyncQueryJobManager
             return;
         }
 
-        var key = OwnerIndexKey(descriptor.TenantId, descriptor.SubmittedByUserId);
+        var key = OwnerIndexKey(descriptor.SubmittedByUserId);
         try
         {
             for (var attempt = 1; attempt <= OwnerIndexLockAttempts; attempt++)

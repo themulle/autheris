@@ -65,14 +65,14 @@ public sealed class SubgraphFieldMaskingExecutorTests
             .BuildRequestExecutorAsync();
     }
 
-    private static ClaimsPrincipal CreateNonAdminUser(string tenant = "tenant-a") =>
+    private static ClaimsPrincipal CreateNonAdminUser() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "Reader"), new Claim("tenant_id", tenant), new Claim(ClaimTypes.PrimarySid, "S-1-USER")],
+            [new Claim(ClaimTypes.Role, "Reader"), new Claim(ClaimTypes.PrimarySid, "S-1-USER")],
             "TestAuth"));
 
-    private static ClaimsPrincipal CreateAdminUser(string tenant = "tenant-a") =>
+    private static ClaimsPrincipal CreateAdminUser() =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim("tenant_id", tenant), new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN")],
+            [new Claim(ClaimTypes.Role, "GovernanceAdmin"), new Claim(ClaimTypes.PrimarySid, "S-1-ADMIN")],
             "TestAuth"));
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class SubgraphFieldMaskingExecutorTests
         };
 
         var catalog = Substitute.For<IFederatedMaskingCatalog>();
-        catalog.GetClassificationsAsync(Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        catalog.GetClassificationsAsync(Arg.Any<CancellationToken>())
             .Returns<ValueTask<IReadOnlyDictionary<string, MaskingRule>>>(_ => throw new InvalidOperationException("catalog unavailable"));
 
         var masker = new SubgraphResultMasker(
@@ -443,7 +443,7 @@ public sealed class SubgraphFieldMaskingExecutorTests
 
     private sealed class FailingMaskingCatalog : IFederatedMaskingCatalog
     {
-        public ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(TenantId tenant, CancellationToken ct = default)
+        public ValueTask<IReadOnlyDictionary<string, MaskingRule>> GetClassificationsAsync(CancellationToken ct = default)
             => ValueTask.FromException<IReadOnlyDictionary<string, MaskingRule>>(new InvalidOperationException("catalog unavailable"));
     }
 }

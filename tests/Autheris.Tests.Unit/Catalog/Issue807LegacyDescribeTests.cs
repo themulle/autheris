@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class Issue807LegacyDescribeTests
 {
-    private const string Tenant = "tenant-a";
     private static readonly TableIdentifier Readings = new("sales", "public", "readings");
 
     internal static TableMetadata Table(ImmutableArray<string> required, ImmutableArray<ImmutableArray<string>> groups) => new()
@@ -51,13 +50,12 @@ public sealed class Issue807LegacyDescribeTests
         var metadata = Substitute.For<ITableMetadataRepository>();
         var consents = Substitute.For<IConsentRepository>();
         metadata.GetAllTablesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TableMetadata>>([table]));
-        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<TenantId?>(), Arg.Any<CancellationToken>())
+        consents.GetAllActiveConsentsForSubjectsAsync(Arg.Any<IEnumerable<Sid>>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Consent>>(
             [
                 new Consent
                 {
                     TableIdentifier = Readings,
-                    TenantId = new TenantId(Tenant),
                     Effect = ConsentEffect.Allow,
                     GranteeSid = new Sid("S-1-USER"),
                     ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
@@ -72,7 +70,7 @@ public sealed class Issue807LegacyDescribeTests
             Options.Create(new GatewayOptions()), Substitute.For<IGraphQlCatalogMap>(),
             visibilityService: CatalogVisibilityTestFactory.Create(metadata.ServeSingleReadsFromCatalog(), consents));
         var user = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.PrimarySid, "S-1-USER"), new Claim("tenant_id", Tenant)], "MCP"));
+            [new Claim(ClaimTypes.PrimarySid, "S-1-USER")], "MCP"));
 
         return await catalog.DescribeDatasetAsync(user, "sales.public.readings", language: null, brief);
     }

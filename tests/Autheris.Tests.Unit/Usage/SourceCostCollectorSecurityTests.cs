@@ -26,14 +26,11 @@ using Xunit;
 public sealed class SourceCostCollectorSecurityTests
 {
     private const string Host = "adb-123.azuredatabricks.net";
-    private static readonly TenantId TenantA = new("tenant-a");
-    private static readonly TenantId TenantB = new("tenant-b");
-    private static readonly TenantId TenantMissing = new("tenant-missing");
     private static readonly Sid UserSid = new("S-1-5-21-100-200-300");
     private static readonly TableIdentifier TableId = new("sales", "dbo", "orders");
 
     [Fact]
-    public async Task Collector_uses_tenant_principal_only()
+    public async Task Collector_uses_the_service_principal_and_obo_fails_closed()
     {
         var seenAuthHeaders = new List<(string Query, string? Auth)>();
         var handler = new FakeHttpHandler(req =>
@@ -43,30 +40,25 @@ public sealed class SourceCostCollectorSecurityTests
         });
 
         using var http = new HttpClient(handler);
-        var creds = new TenantIsolatedCredentialProvider();
-        var options = CreateMultiTenantOptions(fallbackToGlobal: true, mode: DatabricksAuthMode.OAuthM2M);
-        var collector = new DatabricksSourceCostCollector(http, options, creds);
+        var creds = new ServicePrincipalCredentialProvider();
+        var collector = new DatabricksSourceCostCollector(http, CreateOptions(DatabricksAuthMode.OAuthM2M), creds);
 
-        // Batch mixes tenant-a and tenant-b: collector must split and acquire each tenant's own principal.
         await collector.CollectAsync(
-            [MakePending(TenantA, "stmt-a"), MakePending(TenantB, "stmt-b")],
+            [MakePending("stmt-a"), MakePending("stmt-b")],
             CancellationToken.None);
 
-        seenAuthHeaders.Count.ShouldBe(2);
-        seenAuthHeaders.ShouldContain(h => h.Query.Contains("stmt-a", StringComparison.Ordinal) && h.Auth == "Bearer tok-tenant-a");
-        seenAuthHeaders.ShouldContain(h => h.Query.Contains("stmt-b", StringComparison.Ordinal) && h.Auth == "Bearer tok-tenant-b");
+        seenAuthHeaders.ShouldHaveSingleItem().Auth.ShouldBe("Bearer tok-service");
+        seenAuthHeaders[0].Query.ShouldContain("stmt-a");
+        seenAuthHeaders[0].Query.ShouldContain("stmt-b");
+        creds.SawCallerToken.ShouldBeFalse();
 
-        // Missing tenant must fail closed even when FallbackToGlobalPrincipal is true.
-        await Should.ThrowAsync<DatabricksProviderException>(() =>
-            collector.CollectAsync([MakePending(TenantMissing, "stmt-missing")], CancellationToken.None));
-
-        // OAuthObo mode must also fail closed when no user caller token exists (no fallback to service principal).
+        // OAuthObo mode must fail closed when no user caller token exists (no fallback to service principal).
         var oboCollector = new DatabricksSourceCostCollector(
             http,
-            CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthObo),
+            CreateOptions(DatabricksAuthMode.OAuthObo),
             new DatabricksOboTokenProvider(http));
         await Should.ThrowAsync<DatabricksProviderException>(() =>
-            oboCollector.CollectAsync([MakePending(TenantA, "stmt-obo")], CancellationToken.None));
+            oboCollector.CollectAsync([MakePending("stmt-obo")], CancellationToken.None));
     }
 
     [Fact]
@@ -100,16 +92,16 @@ public sealed class SourceCostCollectorSecurityTests
         using var http = new HttpClient(handler);
         var dbxCollector = new DatabricksSourceCostCollector(
             http,
-            CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthM2M),
-            new TenantIsolatedCredentialProvider());
+            CreateOptions(DatabricksAuthMode.OAuthM2M),
+            new ServicePrincipalCredentialProvider());
 
         var parsed = await dbxCollector.CollectAsync(
             [
-                MakePending(TenantA, "stmt-neg"),
-                MakePending(TenantA, "stmt-huge"),
-                MakePending(TenantA, "stmt-badcost"),
-                MakePending(TenantA, "stmt-nan"),
-                MakePending(TenantA, "stmt-ok")
+                MakePending("stmt-neg"),
+                MakePending("stmt-huge"),
+                MakePending("stmt-badcost"),
+                MakePending("stmt-nan"),
+                MakePending("stmt-ok")
             ],
             CancellationToken.None);
 
@@ -128,7 +120,7 @@ public sealed class SourceCostCollectorSecurityTests
         using var worker = new SourceCostCollectorWorker(
             aggregator,
             [rogueCollector],
-            CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthM2M),
+            CreateOptions(DatabricksAuthMode.OAuthM2M),
             new CapturingLogger<SourceCostCollectorWorker>(),
             time);
 
@@ -152,7 +144,7 @@ public sealed class SourceCostCollectorSecurityTests
         using var worker = new SourceCostCollectorWorker(
             aggregator,
             [failingCollector],
-            CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthM2M),
+            CreateOptions(DatabricksAuthMode.OAuthM2M),
             logger,
             time);
 
@@ -209,14 +201,14 @@ public sealed class SourceCostCollectorSecurityTests
         using var http = new HttpClient(handler);
         var dbxCollector = new DatabricksSourceCostCollector(
             http,
-            CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthM2M),
-            new TenantIsolatedCredentialProvider(),
+            CreateOptions(DatabricksAuthMode.OAuthM2M),
+            new ServicePrincipalCredentialProvider(),
             collectorLogger);
 
         using var worker = new SourceCostCollectorWorker(
             aggregator,
             [dbxCollector],
-            CreateMultiTenantOptions(fallbackToGlobal: false, mode: DatabricksAuthMode.OAuthM2M),
+            CreateOptions(DatabricksAuthMode.OAuthM2M),
             workerLogger,
             time);
 
@@ -242,21 +234,20 @@ public sealed class SourceCostCollectorSecurityTests
         }
     }
 
-    private static PendingSourceQuery MakePending(TenantId tenant, string queryId) =>
+    private static PendingSourceQuery MakePending(string queryId) =>
         new(
-            tenant,
             "dbx-main",
             queryId,
             new DateOnly(2026, 11, 15),
             new byte[32],
-            new UsageSeriesKey(tenant, new DateOnly(2026, 11, 15), "u1", "gs1", "default", DataSourceTransportFlags.Rest, "app", "", "dbx-main", TableId.ToString()),
+            new UsageSeriesKey(new DateOnly(2026, 11, 15), "u1", "gs1", "default", DataSourceTransportFlags.Rest, "app", "", "dbx-main", TableId.ToString()),
             Array.Empty<string>(),
             new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero));
 
     private static void RecordFact(UsageAggregator aggregator, string statementId)
     {
         aggregator.Record(
-            new UsageIdentity(TenantA, UserSid, new HashSet<Sid>()),
+            new UsageIdentity(UserSid, new HashSet<Sid>()),
             DataSourceTransportFlags.Rest,
             null,
             10,
@@ -273,7 +264,7 @@ public sealed class SourceCostCollectorSecurityTests
                 new SourceExecutionStats(null, null, null, statementId))]);
     }
 
-    private static IOptions<GatewayOptions> CreateMultiTenantOptions(bool fallbackToGlobal, DatabricksAuthMode mode) =>
+    private static IOptions<GatewayOptions> CreateOptions(DatabricksAuthMode mode) =>
         Options.Create(new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions
@@ -292,15 +283,9 @@ public sealed class SourceCostCollectorSecurityTests
                                 Mode = mode,
                                 ClientId = "global-client",
                                 ClientSecretRef = "env:GLOBAL_SECRET",
-                                FallbackToGlobalPrincipal = fallbackToGlobal,
                                 Obo = mode == DatabricksAuthMode.OAuthObo
                                     ? new DatabricksOboOptions { ClientId = "obo-client", ClientSecretRef = "env:OBO" }
-                                    : null,
-                                Tenants = new Dictionary<string, DatabricksTenantPrincipalOptions>(StringComparer.OrdinalIgnoreCase)
-                                {
-                                    [TenantA.Value] = new() { ClientId = "client-a", ClientSecretRef = "env:SEC_A" },
-                                    [TenantB.Value] = new() { ClientId = "client-b", ClientSecretRef = "env:SEC_B" }
-                                }
+                                    : null
                             }
                         }
                     }
@@ -312,23 +297,21 @@ public sealed class SourceCostCollectorSecurityTests
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
     // Helper types placed after all [Fact]/[Theory] methods so SecurityTestInventoryTests records outer class FQN cleanly.
-    private sealed class TenantIsolatedCredentialProvider : IDatabricksCredentialProvider
+    private sealed class ServicePrincipalCredentialProvider : IDatabricksCredentialProvider
     {
+        public bool SawCallerToken { get; private set; }
+
         public Task<string> AcquireTokenAsync(DatabricksDataSourceOptions db, DelegationContext? context, CancellationToken ct)
         {
-            if (context?.TenantId is not { } tenant || !db.Auth.Tenants.ContainsKey(tenant.Value))
-            {
-                throw new DatabricksProviderException(DatabricksErrorCodes.Configuration, "Missing tenant principal.");
-            }
-
-            return Task.FromResult($"tok-{tenant.Value}");
+            SawCallerToken |= context?.CallerToken is not null;
+            return Task.FromResult("tok-service");
         }
 
         public void EvictToken(DatabricksDataSourceOptions db, DelegationContext? context)
         {
         }
 
-        public void InvalidateSecret(DatabricksDataSourceOptions db, string? tenantId = null)
+        public void InvalidateSecret(DatabricksDataSourceOptions db)
         {
         }
     }

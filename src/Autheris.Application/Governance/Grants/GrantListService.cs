@@ -17,7 +17,7 @@ using Autheris.Domain.Security;
 /// <summary>
 /// Default <see cref="IGrantListService"/>. The view is resolved first (first match wins, degraded resolution is always the narrowest),
 /// every 403 and 404 is decided before the consent store is touched, and the store query is built only from the verified caller,
-/// never from a request value that widens it: the tenant is the request tenant and group SIDs come from the identity pipeline.
+/// never from a request value that widens it: group SIDs come from the identity pipeline.
 /// </summary>
 public sealed class GrantListService(
     ITableMetadataRepository tables,
@@ -42,8 +42,7 @@ public sealed class GrantListService(
         ArgumentNullException.ThrowIfNull(filter);
 
         var context = caller.Context;
-        if (context is null || !context.IsAuthenticated || context.TenantClaimInvalid
-            || string.IsNullOrWhiteSpace(caller.Tenant.Value) || string.IsNullOrWhiteSpace(context.UserSid.Value))
+        if (context is null || !context.IsAuthenticated || string.IsNullOrWhiteSpace(context.UserSid.Value))
         {
             return GrantListScope.Denied(GrantListOutcome.Forbidden);
         }
@@ -58,7 +57,7 @@ public sealed class GrantListService(
             }
 
             if (filter.ObjectId is { } objectId
-                && !(await VisibleObjectResolver.ResolveAsync(_tables, _visibility, context, caller.Tenant, objectId, ct).ConfigureAwait(false)).Found)
+                && !(await VisibleObjectResolver.ResolveAsync(_tables, _visibility, context, objectId, ct).ConfigureAwait(false)).Found)
             {
                 return GrantListScope.Denied(GrantListOutcome.NotFound);
             }
@@ -66,7 +65,7 @@ public sealed class GrantListService(
             var degraded = PermissionInboxService.IsDegraded(context);
             var view = await ResolveViewAsync(caller, filter, degraded, ct).ConfigureAwait(false);
 
-            if (filter.DomainId is { } domainId && !await DomainScopeAllowedAsync(caller, view, domainId, ct).ConfigureAwait(false))
+            if (filter.DomainId is { } domainId && !await DomainScopeAllowedAsync(view, domainId, ct).ConfigureAwait(false))
             {
                 return GrantListScope.Denied(GrantListOutcome.NotFound);
             }
@@ -96,7 +95,6 @@ public sealed class GrantListService(
             }
 
             var query = new ConsentPageQuery(
-                caller.Tenant,
                 Table: filter.ObjectId,
                 GranteeType: filter.GranteeType,
                 Grantee: grantee,
@@ -146,7 +144,7 @@ public sealed class GrantListService(
         }
 
         var context = caller.Context;
-        if (caller.IsCanonicalClusterAdmin || context.HasRole(GatewayRole.GovernanceAdmin) || context.HasRole(GatewayRole.TenantAdmin))
+        if (context.IsGatewayAdmin || context.HasRole(GatewayRole.GovernanceAdmin))
         {
             return GrantListView.Admin;
         }
@@ -167,13 +165,13 @@ public sealed class GrantListService(
         }
 
         if (filter.ObjectId is { } table && await SafeAsync(
-                () => _owners.IsAuthorizedApproverForTableInTenantAsync(table, context.UserSid, caller.Tenant, ct)).ConfigureAwait(false))
+                () => _owners.IsAuthorizedApproverForTableAsync(table, context.UserSid, ct)).ConfigureAwait(false))
         {
             return GrantListView.TableOwner;
         }
 
         if (filter.DomainId is { } domain && await SafeAsync(
-                () => _inbox.CanReadContainerGrantsAsync(context, caller.Tenant, new ContainerRef(ContainerKind.Domain, domain), ct)).ConfigureAwait(false))
+                () => _inbox.CanReadContainerGrantsAsync(context, new ContainerRef(ContainerKind.Domain, domain), ct)).ConfigureAwait(false))
         {
             return GrantListView.DomainOwner;
         }
@@ -181,13 +179,13 @@ public sealed class GrantListService(
         return GrantListView.Self;
     }
 
-    /// <summary>A domain filter is allowed for the owner view of that domain and, when the domain exists, for the tenant-wide views.</summary>
-    private async Task<bool> DomainScopeAllowedAsync(GrantListCaller caller, GrantListView view, Guid domainId, CancellationToken ct) =>
+    /// <summary>A domain filter is allowed for the owner view of that domain and, when the domain exists, for the deployment-wide views.</summary>
+    private async Task<bool> DomainScopeAllowedAsync(GrantListView view, Guid domainId, CancellationToken ct) =>
         view switch
         {
             GrantListView.DomainOwner => true,
             GrantListView.Admin or GrantListView.Auditor or GrantListView.ServicePrincipal or GrantListView.ConsentReviewer =>
-                await SafeAsync(() => _inbox.DomainExistsAsync(caller.Tenant, domainId, ct)).ConfigureAwait(false),
+                await SafeAsync(() => _inbox.DomainExistsAsync(domainId, ct)).ConfigureAwait(false),
             _ => false
         };
 

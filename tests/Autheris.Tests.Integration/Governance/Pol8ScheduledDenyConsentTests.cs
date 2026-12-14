@@ -24,7 +24,6 @@ public sealed class Pol8ScheduledDenyConsentTests
 
         var activeAllow = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             TableId = Guid.NewGuid(),
             TableIdentifier = table,
@@ -35,7 +34,6 @@ public sealed class Pol8ScheduledDenyConsentTests
 
         var upcomingDeny = new Consent
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             Id = Guid.NewGuid(),
             TableId = activeAllow.TableId,
             TableIdentifier = table,
@@ -67,7 +65,6 @@ public sealed class Pol8ScheduledDenyConsentTests
         meta.ShouldNotBeNull();
 
         var userSid = new Sid("S-1-5-21-USER-POL8");
-        var tenant = new TenantId("tenant-a");
         var now = DateTimeOffset.UtcNow;
 
         // Active ALLOW consent
@@ -76,7 +73,6 @@ public sealed class Pol8ScheduledDenyConsentTests
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = table,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = userSid,
@@ -91,7 +87,6 @@ public sealed class Pol8ScheduledDenyConsentTests
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = table,
-            TenantId = tenant,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = userSid,
@@ -100,7 +95,7 @@ public sealed class Pol8ScheduledDenyConsentTests
             CreatedBySid = new Sid("SYSTEM")
         });
 
-        var loadedConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], table, now, tenant);
+        var loadedConsents = await repo.GetActiveConsentsForSubjectsAsync([userSid], table, now);
 
         // RED PHASE: Currently GetActiveConsentsForSubjectsAsync filters atTime < validFrom and discards the upcoming DENY consent.
         loadedConsents.ShouldContain(c => c.Effect == ConsentEffect.Deny && c.ValidFrom > now);

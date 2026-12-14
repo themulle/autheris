@@ -8,8 +8,7 @@ using System.Collections.Generic;
 public sealed record PluginActionContext(
     string ActionName,
     IReadOnlyDictionary<string, object?> Parameters,
-    string? Principal = null,
-    string? TenantId = null);
+    string? Principal = null);
 
 /// <summary>
 /// Result returned by a plugin action execution.

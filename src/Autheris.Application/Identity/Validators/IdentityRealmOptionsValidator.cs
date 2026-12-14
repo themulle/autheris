@@ -2,7 +2,6 @@ namespace Autheris.Application.Identity.Validators;
 
 using System;
 using System.ComponentModel.DataAnnotations;
-using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Options.Security;
 using Microsoft.Extensions.Options;
@@ -23,19 +22,14 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
         }
     }
 
-    public static void Validate(IdentityRealmsOptions options, TenantId? workforceCorporateTenantId = null)
+    public static void Validate(IdentityRealmsOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-
-        var workforceTenants = new HashSet<TenantId>();
-        if (workforceCorporateTenantId.HasValue)
-        {
-            workforceTenants.Add(workforceCorporateTenantId.Value);
-        }
-
-        // 1. Validate all tenant IDs across all realms and collect workforce tenants
+        ValidateAudienceMix(options);
         foreach (var (realmId, config) in options.Realms)
         {
+            ValidateAdmission(realmId, config.Admission);
+
             if (config.Scim is not null)
             {
                 if (config.Scim.MaxSyncAgeMinutes is < ScimRealmSecretOptions.MinMaxSyncAgeMinutes or > ScimRealmSecretOptions.MaxMaxSyncAgeMinutes)
@@ -51,68 +45,6 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(config.FixedTenantId))
-            {
-                if (!TenantId.TryParse(config.FixedTenantId, out var fixedId))
-                {
-                    throw new ValidationException($"FixedTenantId '{config.FixedTenantId}' in realm '{realmId}' is not a valid tenant id.");
-                }
-
-                if (config.Kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
-                    string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase))
-                {
-                    workforceTenants.Add(fixedId);
-                }
-            }
-
-            if (config.TenantClaimMapping != null)
-            {
-                foreach (var (_, mappedVal) in config.TenantClaimMapping)
-                {
-                    if (!TenantId.TryParse(mappedVal, out var mappedId))
-                    {
-                        throw new ValidationException($"Mapped tenant id '{mappedVal}' in realm '{realmId}' is not a valid tenant id.");
-                    }
-
-                    if (config.Kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
-                        string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase))
-                    {
-                        workforceTenants.Add(mappedId);
-                    }
-                }
-            }
-        }
-
-        // 2. Enforce customer realms cannot bind to workforce tenants
-        foreach (var (realmId, config) in options.Realms)
-        {
-            if (config.Kind is IdentityRealmKind.EntraExternalId or IdentityRealmKind.AzureAdB2C or IdentityRealmKind.Customer)
-            {
-                if (!string.IsNullOrWhiteSpace(config.FixedTenantId) && TenantId.TryParse(config.FixedTenantId, out var fixedTenant))
-                {
-                    if (workforceTenants.Contains(fixedTenant))
-                    {
-                        throw new ValidationException(
-                            $"Customer Realm '{realmId}' (Kind: {config.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{fixedTenant.Value}' (SEC-SC-21).");
-                    }
-                }
-
-                if (config.TenantClaimMapping != null)
-                {
-                    foreach (var (_, mappedVal) in config.TenantClaimMapping)
-                    {
-                        if (TenantId.TryParse(mappedVal, out var mappedTenant) && workforceTenants.Contains(mappedTenant))
-                        {
-                            throw new ValidationException(
-                                $"Customer Realm '{realmId}' (Kind: {config.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{mappedTenant.Value}' (SEC-SC-21).");
-                        }
-                    }
-                }
-            }
-        }
-
-        foreach (var (realmId, config) in options.Realms)
-        {
             foreach (var roleName in config.AllowedGatewayRoles ?? [])
             {
                 if (!SubjectRoleMapper.TryParseRoleName(roleName, out _))
@@ -145,29 +77,82 @@ public sealed class IdentityRealmOptionsValidator : IValidateOptions<IdentityRea
         }
     }
 
-    public static void ValidateRealm(IdentityRealm realm, TenantId? workforceCorporateTenantId = null)
+    /// <summary>
+    /// A workforce realm and a customer realm share the single governance domain, so configuring both needs the explicit
+    /// <see cref="IdentityRealmsOptions.AllowMixedAudiences"/> opt-in.
+    /// </summary>
+    private static void ValidateAudienceMix(IdentityRealmsOptions options)
     {
-        ArgumentNullException.ThrowIfNull(realm);
-
-        if (realm.Kind is IdentityRealmKind.EntraExternalId or IdentityRealmKind.AzureAdB2C or IdentityRealmKind.Customer)
+        if (options.AllowMixedAudiences)
         {
-            if (realm.TenantBinding.Kind == TenantBindingKind.Fixed && realm.TenantBinding.FixedTenantId.HasValue)
+            return;
+        }
+
+        string? workforceRealm = null;
+        string? customerRealm = null;
+        foreach (var (realmId, config) in options.Realms)
+        {
+            if (IsCustomerRealm(config.Kind))
             {
-                var fixedTenant = realm.TenantBinding.FixedTenantId.Value;
-                if (workforceCorporateTenantId.HasValue && fixedTenant == workforceCorporateTenantId.Value)
-                {
-                    throw new ValidationException(
-                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{fixedTenant.Value}' (SEC-SC-21).");
-                }
+                customerRealm ??= realmId;
+            }
+            else if (IsWorkforceRealm(realmId, config.Kind))
+            {
+                workforceRealm ??= realmId;
+            }
+        }
+
+        if (workforceRealm is not null && customerRealm is not null)
+        {
+            throw new ValidationException(
+                $"Authentication:Realms:Realms:{workforceRealm} (workforce) and Authentication:Realms:Realms:{customerRealm} (customer) would share the single governance domain. Set Authentication:Realms:AllowMixedAudiences=true to allow this explicitly.");
+        }
+    }
+
+    private static bool IsCustomerRealm(IdentityRealmKind kind) =>
+        kind is IdentityRealmKind.EntraExternalId or IdentityRealmKind.AzureAdB2C or IdentityRealmKind.Customer;
+
+    private static bool IsWorkforceRealm(string realmId, IdentityRealmKind kind) =>
+        kind is IdentityRealmKind.EntraWorkforce or IdentityRealmKind.Adfs or IdentityRealmKind.Kerberos ||
+        string.Equals(realmId, "workforce-entra", StringComparison.OrdinalIgnoreCase);
+
+    private static void ValidateAdmission(string realmId, RealmAdmissionOptions? admission)
+    {
+        if (admission is null)
+        {
+            return;
+        }
+
+        var values = admission.AllowedValues ?? [];
+        if (string.IsNullOrWhiteSpace(admission.ClaimName))
+        {
+            if (values.Count > 0)
+            {
+                throw new ValidationException(
+                    $"Authentication:Realms:Realms:{realmId}:Admission:AllowedValues is set without Admission:ClaimName.");
             }
 
-            if (realm.TenantBinding.Kind == TenantBindingKind.ClaimMapped && realm.TenantBinding.Mapping != null)
+            return;
+        }
+
+        if (!string.Equals(admission.ClaimName, admission.ClaimName.Trim(), StringComparison.Ordinal))
+        {
+            throw new ValidationException(
+                $"Authentication:Realms:Realms:{realmId}:Admission:ClaimName must not have leading or trailing whitespace.");
+        }
+
+        if (values.Count == 0)
+        {
+            throw new ValidationException(
+                $"Authentication:Realms:Realms:{realmId}:Admission:AllowedValues must list at least one value when Admission:ClaimName is set.");
+        }
+
+        foreach (var value in values)
+        {
+            if (string.IsNullOrWhiteSpace(value))
             {
-                if (workforceCorporateTenantId.HasValue && realm.TenantBinding.Mapping.Values.Contains(workforceCorporateTenantId.Value))
-                {
-                    throw new ValidationException(
-                        $"Customer Realm '{realm.RealmId}' (Kind: {realm.Kind}) cannot be configured with TenantBinding targeting the workforce tenant '{workforceCorporateTenantId.Value.Value}' (SEC-SC-21).");
-                }
+                throw new ValidationException(
+                    $"Authentication:Realms:Realms:{realmId}:Admission:AllowedValues must not contain empty values.");
             }
         }
     }

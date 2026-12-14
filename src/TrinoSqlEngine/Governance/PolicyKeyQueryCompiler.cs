@@ -16,7 +16,7 @@ using TrinoSqlEngine.Ast.Security;
 /// Issue #107 (107 A-3): derives the key query of a registered correlated<c>EXISTS</c> and compiles it through
 /// the same controls as a policy subquery. The derivation (single correlation conjunct, no remaining reference to the target, a
 /// <c>dep.pk IS NOT NULL</c> conjunct) is checked structurally and every violation is a <see cref="KeyQueryNotDerivableException"/>. The
-/// governance is <see cref="PolicySubqueryTenantRewriter"/> (unchanged: tenant wrapper per physical table, nested subqueries and unknown
+/// governance is <see cref="PolicySubqueryRewriter"/> (unchanged: nested subqueries and unknown
 /// tables rejected with a <see cref="SecurityException"/>), the coverage proof of the policy scope, the dialect capability validator and the
 /// emitted-text invariant checker. The pipeline honours <see cref="CompilerHooks"/>, so the mutation tests can switch each control off.
 /// A <see cref="SecurityException"/> or <see cref="SqlLimitExceededException"/> is never turned into a <see cref="KeyQueryNotDerivableException"/>.
@@ -35,7 +35,6 @@ public sealed class PolicyKeyQueryCompiler : IPolicyKeyQueryCompiler
         ArgumentNullException.ThrowIfNull(request.Parameters);
         ArgumentNullException.ThrowIfNull(request.Catalog);
         ArgumentNullException.ThrowIfNull(request.Target);
-        ArgumentNullException.ThrowIfNull(request.Tenant);
         ArgumentOutOfRangeException.ThrowIfLessThan(request.RowLimit, 1);
         ct.ThrowIfCancellationRequested();
 
@@ -57,8 +56,8 @@ public sealed class PolicyKeyQueryCompiler : IPolicyKeyQueryCompiler
             new OrderByClause([new OrderByElement(keyColumn)]),
             new PaginationClause(null, new LiteralExpression((long)request.RowLimit, LiteralType.Integer)));
 
-        var typed = new TypedPolicyContext(request.Catalog, NoRowFilters.Instance, NoMasks.Instance, request.Tenant, caps);
-        var governed = (SelectStatement)new PolicySubqueryTenantRewriter(typed) { CancellationToken = ct }.Visit(statement);
+        var typed = new TypedPolicyContext(request.Catalog, NoRowFilters.Instance, NoMasks.Instance, caps);
+        var governed = (SelectStatement)new PolicySubqueryRewriter(typed) { CancellationToken = ct }.Visit(statement);
 
         // Rules that need the catalog or the values: only after the rewriter proved that every table resolves and nothing is nested.
         var (keyType, foreignKeyType) = ResolveTypes(request, derived);
@@ -343,8 +342,7 @@ public sealed class PolicyKeyQueryCompiler : IPolicyKeyQueryCompiler
     }
 
     /// <summary>
-    /// <c>SELECT 1 WHERE &lt;policy predicate: EXISTS (key query)&gt;</c>: the coverage verifier proves the policy scope (a tenant predicate on every
-    /// physical table, no nesting) only below a security predicate. The row limit is a literal and is checked by <see cref="AssertKeyStatement"/>.
+    /// <c>SELECT 1 WHERE &lt;policy predicate: EXISTS (key query)&gt;</c>: the coverage verifier proves the policy scope (no nesting) only below a security predicate. The row limit is a literal and is checked by <see cref="AssertKeyStatement"/>.
     /// </summary>
     private static SelectStatement PolicyScopeWrapper(SelectStatement key) => new(
         null,
@@ -361,7 +359,7 @@ public sealed class PolicyKeyQueryCompiler : IPolicyKeyQueryCompiler
         null,
         null);
 
-    /// <summary>No row policy applies to the tables of a policy subquery (they get the tenant predicate only).</summary>
+    /// <summary>No row policy applies to the tables of a policy subquery .</summary>
     private sealed class NoRowFilters : IPolicyPredicateProvider
     {
         public static NoRowFilters Instance { get; } = new();

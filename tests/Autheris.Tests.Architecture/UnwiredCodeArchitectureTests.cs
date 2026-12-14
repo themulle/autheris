@@ -56,15 +56,13 @@ public sealed class UnwiredCodeArchitectureTests
 
                 var requiredParamCount = parameters.Count(p => !p.IsOptional);
                 requiredParamCount.ShouldBeGreaterThanOrEqualTo(
-                    3,
-                    $"{type.Name}.{factory.Name} must require explicit caller identity parameters alongside service principal and tenant.");
+                    2,
+                    $"{type.Name}.{factory.Name} must require the explicit caller identity alongside the service principal.");
 
                 var userSidParam = parameters.FirstOrDefault(p => string.Equals(p.Name, "userSid", StringComparison.Ordinal));
-                if (userSidParam is not null)
-                {
-                    userSidParam.IsOptional.ShouldBeFalse(
-                        $"{type.Name}.{factory.Name} must not default userSid so callers cannot omit caller identity.");
-                }
+                userSidParam.ShouldNotBeNull($"{type.Name}.{factory.Name} must take the caller identity (userSid).");
+                userSidParam.IsOptional.ShouldBeFalse(
+                    $"{type.Name}.{factory.Name} must not default userSid so callers cannot omit caller identity.");
             }
         }
 

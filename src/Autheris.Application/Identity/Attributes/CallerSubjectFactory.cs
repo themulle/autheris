@@ -28,18 +28,18 @@ public static class CallerSubjectFactory
     private static readonly string[] ApplicationIdTypes = ["appid", "azp", "client_id"];
     private static readonly string[] HumanTypes = [ClaimTypes.Upn, "upn", ClaimTypes.Email, "email", "preferred_username", "unique_name"];
 
-    public static CallerSubject Create(ClaimsPrincipal? principal, TenantId tenant, CallerAttributeOptions options)
+    public static CallerSubject Create(ClaimsPrincipal? principal, CallerAttributeOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (principal is null)
         {
-            return CallerSubject.NoSubject(tenant);
+            return CallerSubject.NoSubject();
         }
 
         var identity = principal.Identities.FirstOrDefault(i => CallerAttributeSchemeGate.Passes(i, options));
         if (identity is null)
         {
-            return CallerSubject.NoSubject(tenant);
+            return CallerSubject.NoSubject();
         }
 
         var claims = identity.Claims.ToArray();
@@ -80,7 +80,7 @@ public static class CallerSubjectFactory
             || (oidRaw is not null && subRaw is not null && !human && string.Equals(oidRaw, subRaw, StringComparison.OrdinalIgnoreCase));
         if (isApp)
         {
-            return new CallerSubject(tenant, CallerSubjectKind.Application, appIds.Count == 1 ? appIds[0] : null, claims, oidClaim?.Issuer ?? subClaim?.Issuer, identity.AuthenticationType);
+            return new CallerSubject(CallerSubjectKind.Application, appIds.Count == 1 ? appIds[0] : null, claims, oidClaim?.Issuer ?? subClaim?.Issuer, identity.AuthenticationType);
         }
 
         var keys = new Dictionary<SubjectKeyKind, string>();
@@ -104,7 +104,7 @@ public static class CallerSubjectFactory
         }
 
         return keys.Count == 0
-            ? CallerSubject.NoSubject(tenant)
-            : new CallerSubject(tenant, CallerSubjectKind.User, null, claims, issuer, identity.AuthenticationType, keys.ToFrozenDictionary());
+            ? CallerSubject.NoSubject()
+            : new CallerSubject(CallerSubjectKind.User, null, claims, issuer, identity.AuthenticationType, keys.ToFrozenDictionary());
     }
 }

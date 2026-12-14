@@ -28,7 +28,6 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class PdpTransportRoutingTests
 {
-    private static readonly TenantId Tenant = new("tenant-a");
     private static readonly Sid UserSid = new("user-1");
 
     private static ClaimsPrincipal CreateUser()
@@ -36,8 +35,6 @@ public sealed class PdpTransportRoutingTests
         var identity = new ClaimsIdentity("TestAuth");
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, UserSid.Value));
         identity.AddClaim(new Claim("sub", UserSid.Value));
-        identity.AddClaim(new Claim("tid", Tenant.Value!));
-        identity.AddClaim(new Claim("tenant_id", Tenant.Value!));
         return new ClaimsPrincipal(identity);
     }
 
@@ -85,7 +82,7 @@ public sealed class PdpTransportRoutingTests
             accessDecisionPoint: pdp);
 
         var user = CreateUser();
-        var compiled = await rewriter.CompileAsync("SELECT id, secret FROM orders", user, Tenant);
+        var compiled = await rewriter.CompileAsync("SELECT id, secret FROM orders", user);
 
         compiled.ShouldNotBeNull();
         pdp.RecordedRequests.ShouldHaveSingleItem();
@@ -112,7 +109,7 @@ public sealed class PdpTransportRoutingTests
         var user = CreateUser();
         await Should.ThrowAsync<WebSqlPolicyException>(async () =>
         {
-            await rewriter.CompileAsync("SELECT id, secret FROM orders", user, Tenant);
+            await rewriter.CompileAsync("SELECT id, secret FROM orders", user);
         });
 
         pdp.RecordedRequests.ShouldHaveSingleItem();
@@ -187,7 +184,7 @@ public sealed class PdpTransportRoutingTests
             accessDecisionPoint: pdp);
 
         var user = CreateUser();
-        var result = await service.ExecuteAsync("get_orders", null, user, Tenant);
+        var result = await service.ExecuteAsync("get_orders", null, user);
 
         result.ShouldNotBeNull();
         pdp.RecordedRequests.ShouldHaveSingleItem();

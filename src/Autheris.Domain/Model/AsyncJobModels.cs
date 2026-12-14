@@ -36,7 +36,6 @@ public sealed record AsyncJobTablePolicySnapshot(
 
 public sealed record AsyncJobDescriptor(
     string JobId,
-    string TenantId,
     string SubmittedByUserId,
     string Query,
     string Format,

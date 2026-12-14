@@ -18,7 +18,7 @@ public sealed class DeclarativeConsentApplyAtomicTests
     private static readonly TableIdentifier Items = new("default", "sales", "items");
 
     private static ClaimsPrincipal Admin() => new(new ClaimsIdentity(
-        [DefaultTenantCaller.Claim, new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
+        [new Claim(ClaimTypes.PrimarySid, "S-1-5-21-ADMIN"), new Claim(ClaimTypes.Role, "GovernanceAdmin")], "test"));
 
     private static ITableMetadataRepository Tables()
     {

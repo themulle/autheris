@@ -12,11 +12,11 @@ internal static class TableCallers
 {
     /// <summary>A manual writer of the principal's tenant (the route's caller).</summary>
     public static ColumnClassificationCaller Manual(SecurityPrincipalContext principal) =>
-        ColumnClassificationCaller.Manual(principal, ClassificationAdminScope.Tenant);
+        ColumnClassificationCaller.Manual(principal, ClassificationAdminScope.Local);
 
     /// <summary>The dbt ingestion writer.</summary>
-    public static ColumnClassificationCaller Dbt(Autheris.Domain.Common.TenantId tenant) =>
-        ColumnClassificationCaller.Ingestion("system:dbt-sync", tenant);
+    public static ColumnClassificationCaller Dbt() =>
+        ColumnClassificationCaller.Ingestion("system:dbt-sync");
 }
 
 /// <summary>The governance domain service dbt tests hand to the ingestion service, over a legacy in-memory repository.</summary>
@@ -45,7 +45,7 @@ internal sealed class LegacyRepositoryTableStore(IGovernanceDomainRepository rep
 
     public async Task<TableProtectionWriteResult> ApplyTableProtectionAsync(TableProtectionWrite write, CancellationToken ct = default)
     {
-        var (_, columns) = await repository.GetProtectionAsync(write.Tenant, write.TableId, ct).ConfigureAwait(false);
+        var (_, columns) = await repository.GetProtectionAsync(write.TableId, ct).ConfigureAwait(false);
         var redundant = (columns ?? new Dictionary<string, ObjectProtection>())
             .Where(c => c.Value.Class is { } cls && cls <= write.DeclaredClass)
             .Select(static c => c.Key)
@@ -53,7 +53,7 @@ internal sealed class LegacyRepositoryTableStore(IGovernanceDomainRepository rep
             .ToList();
         if (!write.DryRun)
         {
-            await repository.SetTableProtectionAsync(write.Tenant, write.TableId, write.Protection, redundant, new Sid(write.Actor), ct).ConfigureAwait(false);
+            await repository.SetTableProtectionAsync(write.TableId, write.Protection, redundant, new Sid(write.Actor), ct).ConfigureAwait(false);
         }
 
         return new TableProtectionWriteResult(ColumnWriteOutcome.Applied, null, null, redundant, []);

@@ -43,17 +43,17 @@ public sealed class LegacySwitchGuardTests
 
     [Trait("Category", "Security")]
     [Theory]
-    [InlineData("Gateway:Tenancy:Mode", "Single", "Gateway:Tenancy:DefaultTenantId")]
-    [InlineData("Gateway:Tenancy:Mode", "Multi", "Gateway:Tenancy:DefaultTenantId")]
-    [InlineData("Gateway:Tenancy:Mode", "", "Gateway:Tenancy:DefaultTenantId")]
-    [InlineData("Gateway:Authentication:ForwardAuth:DefaultTenantId", "tenant-a", "Gateway:Tenancy:DefaultTenantId")]
-    [InlineData("Gateway:Authentication:ForwardAuth:DefaultTenantId", "", "Gateway:Tenancy:DefaultTenantId")]
-    public void DT_SC_13_Removed_Tenancy_Keys_Fail_Startup_On_Presence_Whatever_The_Value(string key, string value, string replacement)
+    [InlineData("Gateway:Tenancy:Mode", "Shared", "governance domain")]
+    [InlineData("Gateway:Tenancy:Mode", "Multi", "governance domain")]
+    [InlineData("Gateway:Tenancy:Mode", "", "governance domain")]
+    [InlineData("Gateway:Authentication:ForwardAuth:DefaultTenantId", "tenant-a", "governance domain")]
+    [InlineData("Gateway:Authentication:ForwardAuth:DefaultTenantId", "", "governance domain")]
+    public void DT_SC_13_Removed_Tenancy_Keys_Fail_Startup_On_Presence_Whatever_The_Value(string key, string value, string reason)
     {
         var ex = Should.Throw<InvalidOperationException>(() => LegacySwitchGuard.ThrowIfLegacyKeysSet(Config((key, value))));
 
         ex.Message.ShouldContain(key);
-        ex.Message.ShouldContain(replacement);
+        ex.Message.ShouldContain(reason);
         if (value.Length > 0)
         {
             ex.Message.ShouldNotContain(value);

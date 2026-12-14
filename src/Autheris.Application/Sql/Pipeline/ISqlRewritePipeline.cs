@@ -26,5 +26,5 @@ public interface ISqlRewritePipeline
     /// G-6: runs the pipeline through the compile and discards the result. It answers "would this statement be accepted" and never
     /// returns SQL text (it replaces the string-returning <c>RewriteSqlAsync</c>).
     /// </summary>
-    Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default);
+    Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default);
 }

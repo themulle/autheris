@@ -26,9 +26,9 @@ using Autheris.Tests.Integration.Governance;
 /// <summary>
 /// WP-X1 (M-7): the governed WebSQL pipeline end to end on every admitted dialect, through the real DI container
 /// (<c>WebApplicationFactory&lt;Program&gt;</c>): real catalog reader of the dialect, session pinning, compiler, binder, checked executor and
-/// error sanitizer against a real database. One scenario set, three dialects (PostgreSQL, SQL Server, Oracle): tenant isolation
-/// (an exact tenant comparison, <c>ACME</c> is another tenant than <c>acme</c>), client parameters bound by name, masks computed in the
-/// database, a provider error reduced to a stable code, and DML that is tenant scoped, limited by <c>MaxAffectedRows</c> and rolled back.
+/// error sanitizer against a real database. One scenario set, three dialects (PostgreSQL, SQL Server, Oracle): client parameters bound
+/// by name, masks computed in the database, a provider error reduced to a stable code, and DML that is limited by <c>MaxAffectedRows</c>
+/// and rolled back.
 /// </summary>
 public abstract class GovernedDialectEndToEndBase : IDisposable
 {
@@ -67,7 +67,6 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
             builder.UseSetting("Gateway:WebSql:Enabled", "true");
             builder.UseSetting("Gateway:WebSql:DefaultDataSourceName", Source);
             builder.UseSetting("Gateway:WebSql:AllowDml", "true");
-            builder.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
             builder.ConfigureTestServices(s => s.AddSingleton<Autheris.Application.Common.Interfaces.IIdempotencyStore, ClusterWideTestIdempotencyStore>());
             builder.UseSetting("Gateway:WebSql:MaxAffectedRows", MaxAffectedRows.ToString());
             builder.UseSetting($"Gateway:DataSources:Connections:{Source}:Provider", target.Provider);
@@ -94,7 +93,6 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
             Columns =
             [
                 new TableColumn { ColumnName = Col("id"), DataType = "int" },
-                new TableColumn { ColumnName = Col("tenant_id"), DataType = "varchar" },
                 new TableColumn { ColumnName = Col("region"), DataType = "varchar" },
                 new TableColumn { ColumnName = Col("email"), DataType = "varchar" }
             ],
@@ -110,12 +108,11 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
 
     private IServiceScope Scope() => _host!.Services.CreateScope();
 
-    private static ClaimsPrincipal User(string tenant, params string[] roles) =>
+    private static ClaimsPrincipal User(params string[] roles) =>
         new(new ClaimsIdentity(
             new[]
             {
                 new Claim(ClaimTypes.PrimarySid, "S-1-5-21-X1-E2E"),
-                new Claim("tenant_id", tenant),
                 // an authenticated principal without a processed group resolution is Degraded (fail-closed); the test caller is a resolved one
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateMarker(),
                 Autheris.Domain.Identity.GroupResolutionClaims.CreateStatus(Autheris.Domain.Identity.GroupResolutionStatus.Complete)
@@ -123,12 +120,12 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
                 .Concat(roles.Select(r => new Claim(ClaimTypes.Role, r)))
                 .Concat(roles.Contains("Writer") ? [new Claim("scp", "Sql.Write")] : []), "Test"));
 
-    private async Task<GovernedSqlResult> QueryAsync(string sql, string tenant, IReadOnlyDictionary<string, object?>? parameters = null, string[]? roles = null)
+    private async Task<GovernedSqlResult> QueryAsync(string sql, IReadOnlyDictionary<string, object?>? parameters = null, string[]? roles = null)
     {
         using var scope = Scope();
         scope.ServiceProvider.GetRequiredService<IIngressTransportContext>().Set(DataSourceTransportFlags.WebSql); // #447: a direct service call is a WebSql ingress
         var service = scope.ServiceProvider.GetRequiredService<IGovernedSqlExecutionService>();
-        return await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, parameters), User(tenant, roles ?? []), new TenantId(tenant));
+        return await service.ExecuteQueryBufferedAsync(new GovernedSqlQueryRequest(sql, parameters), User(roles ?? []));
     }
 
     /// <summary>
@@ -163,15 +160,12 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
         result.Rows.Select(r => Convert.ToInt64(r.First(kv => kv.Key.Equals("id", StringComparison.OrdinalIgnoreCase)).Value)).OrderBy(x => x).ToList();
 
     [Fact]
-    public async Task Select_IsTenantIsolated_WithAnExactTenantComparison()
+    public async Task Select_ReturnsEveryRow_ThroughTheCompiledPath()
     {
         if (!await EnsureHostAsync()) return;
         int audited = await CompiledAuditCountAsync();
 
-        Ids(await QueryAsync($"SELECT id FROM {Ref} ORDER BY id", "acme")).ShouldBe([1L, 2L, 3L]);
-        Ids(await QueryAsync($"SELECT id FROM {Ref} ORDER BY id", "ACME")).ShouldBe([6L]);        // another tenant, not a case variant of acme
-        Ids(await QueryAsync($"SELECT id FROM {Ref} ORDER BY id", "other")).ShouldBe([5L]);
-        Ids(await QueryAsync($"SELECT id FROM {Ref} ORDER BY id", "nobody")).ShouldBeEmpty();
+        Ids(await QueryAsync($"SELECT id FROM {Ref} ORDER BY id")).ShouldBe([1L, 2L, 3L, 5L, 6L]);
         await AssertCompiledAuditAsync(audited, "SELECT");
     }
 
@@ -180,8 +174,8 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
     {
         if (!await EnsureHostAsync()) return;
 
-        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = @r ORDER BY id", "acme", new Dictionary<string, object?> { ["r"] = "EU" })).ShouldBe([1L, 3L]);
-        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = @r ORDER BY id", "acme", new Dictionary<string, object?> { ["r"] = "EU' OR '1'='1" })).ShouldBeEmpty();
+        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = @r ORDER BY id", new Dictionary<string, object?> { ["r"] = "EU" })).ShouldBe([1L, 3L, 5L, 6L]);
+        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = @r ORDER BY id", new Dictionary<string, object?> { ["r"] = "EU' OR '1'='1" })).ShouldBeEmpty();
     }
 
     [Fact]
@@ -189,9 +183,9 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
     {
         if (!await EnsureHostAsync()) return;
 
-        var result = await QueryAsync($"SELECT id, email FROM {Ref} ORDER BY id", "acme");
+        var result = await QueryAsync($"SELECT id, email FROM {Ref} ORDER BY id");
 
-        result.Rows.Count.ShouldBe(3);
+        result.Rows.Count.ShouldBe(5);
         result.Rows.Any(r => r.Values.Any(v => v is string text && text.Contains("@x.example"))).ShouldBeFalse();
     }
 
@@ -201,9 +195,9 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
         if (!await EnsureHostAsync()) return;
 
         // fail-closed: the statement-level refusal (dml_transport_not_wired for a transport without a wired write path) is a plain WebSqlPolicyException
-        var refusal = await Should.ThrowAsync<Autheris.Application.Sql.WebSqlPolicyException>(() => QueryAsync($"UPDATE {Ref} SET region = 'ZZ' WHERE id = 1", "acme", roles: ["Writer"]));
+        var refusal = await Should.ThrowAsync<Autheris.Application.Sql.WebSqlPolicyException>(() => QueryAsync($"UPDATE {Ref} SET region = 'ZZ' WHERE id = 1", roles: ["Writer"]));
         refusal.Code.ShouldNotBeNullOrEmpty();
-        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = 'ZZ'", "acme")).ShouldBeEmpty();
+        Ids(await QueryAsync($"SELECT id FROM {Ref} WHERE region = 'ZZ'")).ShouldBeEmpty();
     }
 
     [Fact]
@@ -211,7 +205,7 @@ public abstract class GovernedDialectEndToEndBase : IDisposable
     {
         if (!await EnsureHostAsync()) return;
 
-        await Should.ThrowAsync<System.Security.SecurityException>(() => QueryAsync($"UPDATE {Ref} SET region = 'ZZ' WHERE id = 1", "acme"));
+        await Should.ThrowAsync<System.Security.SecurityException>(() => QueryAsync($"UPDATE {Ref} SET region = 'ZZ' WHERE id = 1"));
     }
 
     public virtual void Dispose()
@@ -242,8 +236,8 @@ public sealed class PostgreSqlGovernedEndToEndTests : GovernedDialectEndToEndBas
             await conn.OpenAsync();
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                CREATE TABLE public.x1_orders (id integer, tenant_id text, region text, email text);
-                INSERT INTO public.x1_orders VALUES (1,'acme','EU','alice@x.example'),(2,'acme','US','bob@x.example'),(3,'acme','EU','cara@x.example'),(5,'other','EU','dan@x.example'),(6,'ACME','EU','eve@x.example');
+                CREATE TABLE public.x1_orders (id integer, region text, email text);
+                INSERT INTO public.x1_orders VALUES (1,'EU','alice@x.example'),(2,'US','bob@x.example'),(3,'EU','cara@x.example'),(5,'EU','dan@x.example'),(6,'EU','eve@x.example');
                 """;
             await cmd.ExecuteNonQueryAsync();
             _target = new DialectTarget("PostgreSql", "PostgreSql", _db.ConnectionString, "public", "public", "x1_orders", ConversionFails: true);
@@ -285,8 +279,8 @@ public sealed class SqlServerGovernedEndToEndTests : GovernedDialectEndToEndBase
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            CREATE TABLE dbo.x1_orders (id int NOT NULL, tenant_id nvarchar(64) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL, region nvarchar(20) NOT NULL, email nvarchar(200) NULL);
-            INSERT dbo.x1_orders VALUES (1,N'acme',N'EU',N'alice@x.example'),(2,N'acme',N'US',N'bob@x.example'),(3,N'acme',N'EU',N'cara@x.example'),(5,N'other',N'EU',N'dan@x.example'),(6,N'ACME',N'EU',N'eve@x.example');
+            CREATE TABLE dbo.x1_orders (id int NOT NULL, region nvarchar(20) NOT NULL, email nvarchar(200) NULL);
+            INSERT dbo.x1_orders VALUES (1,N'EU',N'alice@x.example'),(2,N'US',N'bob@x.example'),(3,N'EU',N'cara@x.example'),(5,N'EU',N'dan@x.example'),(6,N'EU',N'eve@x.example');
             """;
         await cmd.ExecuteNonQueryAsync();
         _target = new DialectTarget("SqlServer", "SqlServer", _db.ConnectionString, null, "dbo", "x1_orders", ConversionFails: true);

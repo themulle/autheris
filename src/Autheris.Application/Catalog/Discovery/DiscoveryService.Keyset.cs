@@ -103,7 +103,7 @@ public sealed partial class DiscoveryService
                         caller, sid, scopeKey, slice, query.Language, ct).ConfigureAwait(false);
                     for (var i = 0; i < projected.Count; i++)
                     {
-                        pageItems.Add(new DiscoveryKeysetItem(projected[i], slice[i], TryGetMemoizedProtection(caller.Tenant, slice[i].Identifier)));
+                        pageItems.Add(new DiscoveryKeysetItem(projected[i], slice[i], TryGetMemoizedProtection(slice[i].Identifier)));
                     }
                 }
             }
@@ -130,7 +130,7 @@ public sealed partial class DiscoveryService
                 : null;
 
             await WriteKeysetDiscoveryAuditAsync(
-                caller.Tenant, sid, query, pageItems, searchText, ct).ConfigureAwait(false);
+sid, query, pageItems, searchText, ct).ConfigureAwait(false);
 
             return new DiscoveryKeysetPage(pageItems, totalCount, nextKey);
         }
@@ -305,7 +305,7 @@ public sealed partial class DiscoveryService
         IReadOnlyDictionary<TableIdentifier, EffectiveProtection>? batchProtections = null;
         if (trimmedClass is not null && _protectionProvider is not null && scoped.VisibleTables.Count > 0)
         {
-            batchProtections = await _protectionProvider.ResolveManyAsync(caller.Tenant, scoped.VisibleTables, ct).ConfigureAwait(false);
+            batchProtections = await _protectionProvider.ResolveManyAsync(scoped.VisibleTables, ct).ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<TableIdentifier, ResolvedProductOrigin>? productOrigins = null;
@@ -313,10 +313,10 @@ public sealed partial class DiscoveryService
         if ((trimmedDomain is not null || trimmedSchema is not null) && scoped.VisibleTables.Count > 0)
         {
             productOrigins = await ProductOriginResolver
-                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
+                .ResolveBatchAsync(scoped.VisibleTables, _procedureRegistry, _productRepository, CreateOriginVisibility(caller, sid, scopeKey), ct)
                 .ConfigureAwait(false);
             semanticOrigins = await Semantic.SemanticOriginResolver
-                .ResolveBatchAsync(scoped.VisibleTables, caller.Tenant, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
+                .ResolveBatchAsync(scoped.VisibleTables, CreateOriginVisibility(caller, sid, scopeKey), _semanticCatalog, _metadataRepository, _productRepository, ct)
                 .ConfigureAwait(false);
         }
 
@@ -345,7 +345,7 @@ public sealed partial class DiscoveryService
                     ? null
                     : batchProtections is not null && batchProtections.TryGetValue(table.Identifier, out var batchProtection)
                         ? batchProtection
-                        : await _protectionProvider.GetAsync(caller.Tenant, table.Identifier, ct).ConfigureAwait(false);
+                        : await _protectionProvider.GetAsync(table.Identifier, ct).ConfigureAwait(false);
                 var tableClass = (resolved?.TableClass ?? Autheris.Domain.Security.ProtectionClass.Confidential).ToCanonicalName();
                 if (!string.Equals(tableClass, trimmedClass, StringComparison.OrdinalIgnoreCase))
                 {
@@ -437,7 +437,7 @@ public sealed partial class DiscoveryService
             var projected = await ResolveObjectsBatchAsync(caller, sid, scopeKey, slice, query.Language, ct).ConfigureAwait(false);
             for (var i = 0; i < projected.Count; i++)
             {
-                pageItems.Add(new DiscoveryKeysetItem(projected[i], slice[i], TryGetMemoizedProtection(caller.Tenant, slice[i].Identifier)));
+                pageItems.Add(new DiscoveryKeysetItem(projected[i], slice[i], TryGetMemoizedProtection(slice[i].Identifier)));
             }
         }
 
@@ -450,7 +450,7 @@ public sealed partial class DiscoveryService
             ? pageItems[^1].Table.Identifier.ToString()
             : null;
 
-        await WriteKeysetDiscoveryAuditAsync(caller.Tenant, sid, query, pageItems, searchText, ct).ConfigureAwait(false);
+        await WriteKeysetDiscoveryAuditAsync(sid, query, pageItems, searchText, ct).ConfigureAwait(false);
         return new DiscoveryKeysetPage(pageItems, query.CountTotal ? ranking.Count : null, nextKey);
     }
 
@@ -495,7 +495,7 @@ public sealed partial class DiscoveryService
 
                 if (pageItems.Count < first)
                 {
-                    pageItems.Add(new DiscoveryKeysetItem(projected[i], batch[i], TryGetMemoizedProtection(caller.Tenant, batch[i].Identifier)));
+                    pageItems.Add(new DiscoveryKeysetItem(projected[i], batch[i], TryGetMemoizedProtection(batch[i].Identifier)));
                 }
                 else
                 {
@@ -539,7 +539,7 @@ public sealed partial class DiscoveryService
                     continue;
                 }
 
-                collected.Add(new DiscoveryKeysetItem(projected[i], window[i], TryGetMemoizedProtection(caller.Tenant, window[i].Identifier)));
+                collected.Add(new DiscoveryKeysetItem(projected[i], window[i], TryGetMemoizedProtection(window[i].Identifier)));
                 if (collected.Count >= first + 1)
                 {
                     break;
@@ -567,7 +567,6 @@ public sealed partial class DiscoveryService
     }
 
     private async Task WriteKeysetDiscoveryAuditAsync(
-        TenantId tenant,
         Sid actorSid,
         DiscoveryKeysetQuery query,
         IReadOnlyList<DiscoveryKeysetItem> items,
@@ -588,7 +587,6 @@ public sealed partial class DiscoveryService
 
         var entry = new AuditLogEntry
         {
-            TenantId = tenant,
             OccurredAt = _timeProvider.GetUtcNow(),
             ActorSid = actorSid,
             EventType = AuditEventTypes.CatalogRead,
@@ -600,9 +598,7 @@ public sealed partial class DiscoveryService
                 objectCount = items.Count,
                 objectIds,
                 appliedFilters,
-                queryHash,
-                tenant = tenant.Value
-            })
+                queryHash            })
         };
 
         await _auditWriter.RecordAsync(entry, ct).ConfigureAwait(false);

@@ -33,7 +33,6 @@ public sealed class SqlEndpointGovernedErrorTests
             string endpointName,
             IReadOnlyDictionary<string, object?>? rawInputs,
             ClaimsPrincipal user,
-            TenantId tenantId,
             SqlEndpointInvocation invocation,
             CancellationToken ct = default) => Task.FromException<GovernedSqlResult>(error);
     }

@@ -29,16 +29,11 @@ internal static class DiscoveryTestBuilder
 {
     public static ClaimsPrincipal User(
         string sid,
-        string? tenant,
         string[]? roles = null,
         string? scopes = null,
         string authType = "Bearer")
     {
         var claims = new List<Claim> { new(ClaimTypes.PrimarySid, sid), new(ClaimTypes.NameIdentifier, sid) };
-        if (tenant != null)
-        {
-            claims.Add(new Claim("tenant_id", tenant));
-        }
 
         if (!string.IsNullOrWhiteSpace(scopes))
         {
@@ -53,13 +48,12 @@ internal static class DiscoveryTestBuilder
 
     public static ClaimsPrincipal Anonymous() => new(new ClaimsIdentity());
 
-    public static CatalogCaller Caller(ClaimsPrincipal principal, TenantId? tenant = null, CatalogChannel channel = CatalogChannel.Rest)
-        => new(principal, tenant ?? new TenantId("tenant-a"), channel);
+    public static CatalogCaller Caller(ClaimsPrincipal principal, CatalogChannel channel = CatalogChannel.Rest)
+        => new(principal, channel);
 
     public static TableMetadata MakeTable(
         string domain,
         string name,
-        string? ownerTenantId = "tenant-a",
         bool hidden = false,
         bool samplesDisabled = false,
         bool virtualTable = false,
@@ -80,8 +74,8 @@ internal static class DiscoveryTestBuilder
                 DiscoveryHidden = c.Hidden
             }).ToList();
 
-        var effectiveSchema = virtualTable && ownerTenantId != null
-            ? SemanticVirtualTables.SchemaFor(new TenantId(ownerTenantId))
+        var effectiveSchema = virtualTable
+            ? SemanticVirtualTables.SchemaFor()
             : schema;
         var effectiveDomain = virtualTable ? SemanticVirtualTables.Domain : domain;
 
@@ -106,7 +100,6 @@ internal static class DiscoveryTestBuilder
             Columns = cols,
             ColumnClassifications = TableMetadataClassificationTestExtensions.PiiFor(
                 columns.Length == 0 ? new[] { "email" } : columns.Where(c => c.Sensitive).Select(c => c.Name).ToArray()),
-            OwnerTenantId = ownerTenantId,
             CatalogTags = ["core"]
         };
     }
@@ -132,7 +125,7 @@ internal static class DiscoveryTestBuilder
             owners ?? new FakeDiscoveryOwnershipRepository(),
             artifacts ?? new FakeDiscoveryArtifactStore(),
             audit ?? new FakeAuditWriter(),
-            Options.Create(gatewayOptions ?? new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }),
+            Options.Create(gatewayOptions ?? new GatewayOptions { }),
             Options.Create(discoveryOptions ?? new CatalogDiscoveryOptions()),
             rateLimiter,
             logger: NullLogger<DiscoveryService>.Instance,
@@ -146,7 +139,7 @@ internal sealed class StaticRowRestrictionProbe(bool restricted) : ITableRowRest
     public static readonly StaticRowRestrictionProbe Unrestricted = new(false);
     public static readonly StaticRowRestrictionProbe Restricted = new(true);
 
-    public ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TenantId tenant, TableIdentifier table, CancellationToken ct = default) =>
+    public ValueTask<bool> IsRowRestrictedOrUndeterminedAsync(TableIdentifier table, CancellationToken ct = default) =>
         ValueTask.FromResult(restricted);
 }
 
@@ -225,38 +218,37 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     public IReadOnlySet<TableIdentifier> RecentlyExpired { get; set; } = new HashSet<TableIdentifier>();
     public bool ThrowOnRecentlyExpired { get; set; }
 
-    public Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(Sid userSid, TenantId tenantId, DateTimeOffset since, CancellationToken ct = default)
+    public Task<IReadOnlySet<TableIdentifier>> GetRecentlyExpiredTableIdsAsync(Sid userSid, DateTimeOffset since, CancellationToken ct = default)
     {
         if (ThrowOnRecentlyExpired) throw new InvalidOperationException("DB down");
         return Task.FromResult(RecentlyExpired);
     }
 
     /// <summary>As the SQL repository: the subjects' consents on <paramref name="table"/> plus their pattern consents (the policy narrows them).</summary>
-    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
     {
         var sids = subjects.ToHashSet();
         return Task.FromResult<IReadOnlyList<Consent>>(Active
-            .Where(c => (c.IsPatternGrant || c.TableIdentifier == table) && IsSubjectConsent(c, sids, tenantId, atTime))
+            .Where(c => (c.IsPatternGrant || c.TableIdentifier == table) && IsSubjectConsent(c, sids, atTime))
             .ToList());
     }
-    /// <summary>Active consents of every subject; the subject reads return those granted to one of the requested SIDs (and tenant).</summary>
+    /// <summary>Active consents of every subject; the subject reads return those granted to one of the requested SIDs.</summary>
     public List<Consent> Active { get; } = [];
     public int AllActiveReads { get; private set; }
 
-    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
     {
         AllActiveReads++;
         var sids = subjects.ToHashSet();
         var at = atTime ?? DateTimeOffset.UtcNow;
-        return Task.FromResult<IReadOnlyList<Consent>>(Active.Where(c => IsSubjectConsent(c, sids, tenantId, at)).ToList());
+        return Task.FromResult<IReadOnlyList<Consent>>(Active.Where(c => IsSubjectConsent(c, sids, at)).ToList());
     }
 
-    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, TenantId tenantId, CancellationToken ct = default)
+    public Task<DateTimeOffset?> GetNextScheduledAllowAsync(IEnumerable<Sid> subjects, DateTimeOffset atTime, CancellationToken ct = default)
     {
         var sids = subjects.ToHashSet();
         var next = Active
-            .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data &&
-                        c.TenantId == tenantId && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
+            .Where(c => !c.IsRevoked && c.Effect == ConsentEffect.Allow && c.GrantKind == PermissionGrantKind.Data && c.ValidFrom > atTime && c.EffectiveValidTo(IndividualGrantLimits.Unbounded) > c.ValidFrom &&
                         c.GranteeSid is { } g && sids.Contains(g))
             .Select(static c => (DateTimeOffset?)c.ValidFrom)
             .OrderBy(static d => d)
@@ -265,8 +257,8 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     }
 
     // As the SQL repository: active consents of the subjects, plus not-yet-valid Deny consents (fail closed).
-    private static bool IsSubjectConsent(Consent c, HashSet<Sid> sids, TenantId? tenantId, DateTimeOffset at) =>
-        c.GranteeSid is { } g && sids.Contains(g) && (tenantId is null || c.TenantId == tenantId.Value) &&
+    private static bool IsSubjectConsent(Consent c, HashSet<Sid> sids, DateTimeOffset at) =>
+        c.GranteeSid is { } g && sids.Contains(g) && (true) &&
         (c.IsActive(at, IndividualGrantLimits.Unbounded) || (c.Effect == ConsentEffect.Deny && c.ValidFrom > at));
     public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default)
     {
@@ -286,8 +278,8 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
     public List<IReadOnlyList<Consent>> TablePages { get; } = [];
     public List<Consent> PatternConsents { get; } = [];
 
-    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(TenantId tenantId, DateTimeOffset atTime, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => c.TenantId == tenantId).ToList());
+    public Task<IReadOnlyList<Consent>> GetActivePatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Consent>>(PatternConsents.Where(c => true).ToList());
 
     public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery query, CancellationToken ct = default)
     {
@@ -307,13 +299,13 @@ internal sealed class FakeDiscoveryConsentRepository : IConsentRepository
 internal sealed class FakeDiscoveryApprovalRepository : IConsentApprovalRepository
 {
     public List<ConsentRequest> Requests { get; } = [];
-    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, TenantId tenantId, string? status = null, CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (r.TenantId == default || r.TenantId == tenantId) && (status == null || r.Status == status)).ToList());
+    public Task<IReadOnlyList<ConsentRequest>> GetRequestsByRequesterSidAsync(Sid requesterSid, string? status = null, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<ConsentRequest>>(Requests.Where(r => r.RequesterSid == requesterSid && (true) && (status == null || r.Status == status)).ToList());
     public Task<ConsentRequest> CreateConsentRequestAsync(ConsentRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, TenantId tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
     public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
 }

@@ -33,12 +33,10 @@ public sealed class ODataProductExistenceOracleSecurityTests
 {
     private const string BaseUrl = "http://localhost/odata/v4";
     private const string Denied = "Access denied.";
-
-    private static readonly TenantId Tenant = new("T1");
-    private static readonly TableIdentifier GrantedLookingProduct = ProductSource.ObjectOf(Tenant, "sales", "kpi");
-    private static readonly TableIdentifier MissingProduct = ProductSource.ObjectOf(Tenant, "sales", "gone");
-    private static readonly TableIdentifier InactiveProduct = ProductSource.ObjectOf(Tenant, "sales", "retired");
-    private static readonly TableIdentifier ProcedureProduct = ProductSource.ObjectOf(Tenant, "sales", "proc");
+    private static readonly TableIdentifier GrantedLookingProduct = ProductSource.ObjectOf("sales", "kpi");
+    private static readonly TableIdentifier MissingProduct = ProductSource.ObjectOf("sales", "gone");
+    private static readonly TableIdentifier InactiveProduct = ProductSource.ObjectOf("sales", "retired");
+    private static readonly TableIdentifier ProcedureProduct = ProductSource.ObjectOf("sales", "proc");
     private static readonly TableIdentifier UngrantedTable = new("sales", "dbo", "secrets");
     private static readonly TableIdentifier MissingTable = new("sales", "dbo", "nothing");
 

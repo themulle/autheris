@@ -11,7 +11,7 @@ namespace TrinoSqlEngine.Tests.Compiler;
 /// <summary>
 /// Mutation-gate tests (M-12) of the required-filter check of the security visitor: which predicate shapes count as constraining a
 /// required filter column (constant comparisons, BETWEEN, IN, conjunction, disjunction), which spellings of the column belong to the
-/// secured table in a multi-source scope (alias, schema-qualified name, ambiguity with other sources), and how groups, tenant and row
+/// secured table in a multi-source scope (alias, schema-qualified name, ambiguity with other sources), and how groups and the row
 /// policy satisfy the requirement. An unconstrained column is rejected with <see cref="RequiredFilterColumnMissingException"/> (fail closed).
 /// </summary>
 [Trait("Category", "SqlGate")]
@@ -37,13 +37,12 @@ public class RequiredFilterScopeMutationTests
     private static ImmutableArray<CatalogColumn> Cols(params string[] names) =>
         names.Select(n => new CatalogColumn(n, n is "id" or "amount" or "qty" or "order_id" ? "integer" : "varchar")).ToImmutableArray();
 
-    private static InMemoryTableCatalog Catalog(bool ordersRequireTenant = false) => new(new[]
+    private static InMemoryTableCatalog Catalog() => new(new[]
     {
-        new TableCatalogEntry(Orders, Cols("id", "tenant_id", "region", "status", "amount"), "tenant_id",
-            ordersRequireTenant ? ImmutableArray.Create("tenant_id") : ImmutableArray.Create("region"), 1),
-        new TableCatalogEntry(Items, Cols("id", "order_id", "region", "qty"), null, ImmutableArray<string>.Empty, 1),
-        new TableCatalogEntry(Refs, Cols("id", "name"), null, ImmutableArray<string>.Empty, 1),
-        new TableCatalogEntry(Grp, Cols("id", "a", "b", "c"), null, ImmutableArray<string>.Empty, 1,
+        new TableCatalogEntry(Orders, Cols("id", "tenant_id", "region", "status", "amount"), ImmutableArray.Create("region"), 1),
+        new TableCatalogEntry(Items, Cols("id", "order_id", "region", "qty"), ImmutableArray<string>.Empty, 1),
+        new TableCatalogEntry(Refs, Cols("id", "name"), ImmutableArray<string>.Empty, 1),
+        new TableCatalogEntry(Grp, Cols("id", "a", "b", "c"), ImmutableArray<string>.Empty, 1,
             ImmutableArray.Create(ImmutableArray.Create("a"), ImmutableArray<string>.Empty, ImmutableArray.Create("b", "c")))
     }, "dbo");
 
@@ -57,8 +56,7 @@ public class RequiredFilterScopeMutationTests
             {
                 RowFilters = _rowFilters,
                 Masks = new DictMaskProvider(),
-                Catalog = catalog ?? Catalog(),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
+                Catalog = catalog ?? Catalog()
             }
         }.WithTestWritePermit(sql), CancellationToken.None);
 
@@ -135,7 +133,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Orders, Cols("id", "region"), null, ImmutableArray.Create("region"), 1)
+            new TableCatalogEntry(Orders, Cols("id", "region"), ImmutableArray.Create("region"), 1)
         }, "dbo");
 
         Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM orders WHERE CAST(region AS varchar) = 'EU'", catalog).Sql));
@@ -145,9 +143,20 @@ public class RequiredFilterScopeMutationTests
     [MemberData(nameof(Constraining))]
     public void Constraint_SatisfiesTheRequiredFilter(string sql)
     {
+        // a row policy on a column other than the required one: it does not satisfy the requirement, and is still injected
+        _rowFilters.NoPolicy.Remove(Orders);
+        _rowFilters.Predicates[Orders] = PolicyPredicate.Create(
+            new BinaryExpression(
+                new ColumnReference(new SqlQualifiedName(new[] { new SqlIdentifier("status", true) })),
+                BinaryOperator.Equal,
+                new PolicyParameterExpression("__pol_status", SqlParameterType.String)),
+            new Dictionary<string, PolicyValue> { ["__pol_status"] = new PolicyValue("open", SqlParameterType.String) });
+
         var compiled = Compile(sql);
         Assert.False(string.IsNullOrEmpty(compiled.Sql));
-        Assert.Contains("tenant_id", compiled.Sql, StringComparison.OrdinalIgnoreCase);
+        var policy = Assert.Single(compiled.Parameters, p => p.Origin == ParameterOrigin.Policy);
+        Assert.Equal("open", policy.Value);
+        Assert.Contains(policy.Marker, compiled.Sql, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -212,7 +221,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Grp, Cols("id", "a"), null, ImmutableArray<string>.Empty, 1,
+            new TableCatalogEntry(Grp, Cols("id", "a"), ImmutableArray<string>.Empty, 1,
                 ImmutableArray.Create(ImmutableArray<string>.Empty))
         }, "dbo");
         Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE a = 'x'", catalog)));
@@ -223,7 +232,7 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Grp, Cols("id", "a", "b"), null, ImmutableArray.Create("a"), 1,
+            new TableCatalogEntry(Grp, Cols("id", "a", "b"), ImmutableArray.Create("a"), 1,
                 ImmutableArray.Create(ImmutableArray.Create("b")))
         }, "dbo");
         Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM grp WHERE b = 'x'", catalog).Sql));
@@ -235,19 +244,11 @@ public class RequiredFilterScopeMutationTests
     {
         var catalog = new InMemoryTableCatalog(new[]
         {
-            new TableCatalogEntry(Grp, Cols("id", "a", "b"), null, ImmutableArray.Create("a", "b"), 1)
+            new TableCatalogEntry(Grp, Cols("id", "a", "b"), ImmutableArray.Create("a", "b"), 1)
         }, "dbo");
         Assert.False(string.IsNullOrEmpty(Compile("SELECT id FROM grp WHERE a = 'x' AND b = 'y'", catalog).Sql));
         Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE a = 'x'", catalog)));
         Assert.IsType<RequiredFilterColumnMissingException>(Record.Exception(() => Compile("SELECT id FROM grp WHERE b = 'y'", catalog)));
-    }
-
-    [Fact]
-    public void TenantColumn_SatisfiesItsOwnRequirementWithoutAWhere()
-    {
-        var compiled = Compile("SELECT id FROM orders", Catalog(ordersRequireTenant: true));
-        Assert.Contains("tenant_id", compiled.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(compiled.Parameters.ToArray(), p => Equals(p.Value, "acme"));
     }
 
     [Fact]

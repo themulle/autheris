@@ -27,7 +27,6 @@ public sealed class KeysetCursorSecurityTests
     private const string Key = "keyset-security-signing-key-0123456789";
 
     private static readonly KeysetCursorContext Context = new(
-        TenantId: "tenant-1",
         DataSource: "sales",
         TableName: "orders",
         Direction: "asc",

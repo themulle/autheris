@@ -13,13 +13,12 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// Resolves physical base-table origins for semantic model virtual tables so facets and origin filters group semantic models
-/// next to their backing tables while respecting tenant boundaries (fail closed for foreign tenants).
+/// next to their backing tables (fail closed for a model outside the domain schema).
 /// </summary>
 public static class SemanticOriginResolver
 {
     public static async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>> ResolveBatchAsync(
         IReadOnlyList<TableMetadata> tables,
-        TenantId tenantId,
         OriginVisibility originVisibility,
         ISemanticCatalogService? semanticCatalog,
         ITableMetadataRepository? metadataRepository,
@@ -27,7 +26,7 @@ public static class SemanticOriginResolver
         CancellationToken ct = default)
     {
         var result = new Dictionary<TableIdentifier, IReadOnlyList<TableIdentifier>>();
-        if (tables.Count == 0 || string.IsNullOrWhiteSpace(tenantId.Value))
+        if (tables.Count == 0)
         {
             return result;
         }
@@ -36,7 +35,7 @@ public static class SemanticOriginResolver
         foreach (var table in tables)
         {
             if ((table.Table.ObjectKind == DiscoveryObjectKind.SemanticModel || SemanticVirtualTables.IsVirtualTable(table)) &&
-                SemanticVirtualTables.BelongsToTenant(table, tenantId))
+                SemanticVirtualTables.BelongsToDomain(table))
             {
                 semanticTables ??= [];
                 semanticTables.Add(table);
@@ -49,7 +48,7 @@ public static class SemanticOriginResolver
         }
 
         IReadOnlyList<DbtSemanticModel>? models = semanticCatalog is not null
-            ? await semanticCatalog.ListSemanticModelsAsync(tenantId, ct).ConfigureAwait(false)
+            ? await semanticCatalog.ListSemanticModelsAsync(ct).ConfigureAwait(false)
             : null;
         var modelByName = models?.ToDictionary(static m => m.Name, StringComparer.OrdinalIgnoreCase);
         var resolver = metadataRepository is not null ? new SemanticBaseTableResolver(metadataRepository) : null;
@@ -59,7 +58,7 @@ public static class SemanticOriginResolver
         foreach (var table in semanticTables)
         {
             var resolved = await ResolveSingleAsync(
-                table, tenantId, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
+                table, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
             if (resolved.Count > 0)
             {
                 raw.Add((table.Identifier, resolved));
@@ -82,16 +81,14 @@ public static class SemanticOriginResolver
 
     public static async Task<IReadOnlyList<TableIdentifier>> ResolveSingleAsync(
         TableMetadata table,
-        TenantId tenantId,
         OriginVisibility originVisibility,
         ISemanticCatalogService? semanticCatalog,
         ITableMetadataRepository? metadataRepository,
         IDataProductRepository? productRepository = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tenantId.Value) ||
-            (table.Table.ObjectKind != DiscoveryObjectKind.SemanticModel && !SemanticVirtualTables.IsVirtualTable(table)) ||
-            !SemanticVirtualTables.BelongsToTenant(table, tenantId))
+        if ((table.Table.ObjectKind != DiscoveryObjectKind.SemanticModel && !SemanticVirtualTables.IsVirtualTable(table)) ||
+            !SemanticVirtualTables.BelongsToDomain(table))
         {
             return [];
         }
@@ -99,7 +96,7 @@ public static class SemanticOriginResolver
         Dictionary<string, DbtSemanticModel>? modelByName = null;
         if (semanticCatalog is not null)
         {
-            var model = await semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, tenantId, ct).ConfigureAwait(false);
+            var model = await semanticCatalog.GetSemanticModelAsync(table.Identifier.TableName, ct).ConfigureAwait(false);
             if (model is not null)
             {
                 modelByName = new Dictionary<string, DbtSemanticModel>(StringComparer.OrdinalIgnoreCase)
@@ -110,14 +107,13 @@ public static class SemanticOriginResolver
         }
 
         var resolver = metadataRepository is not null ? new SemanticBaseTableResolver(metadataRepository) : null;
-        var bases = await ResolveSingleAsync(table, tenantId, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
+        var bases = await ResolveSingleAsync(table, modelByName, resolver, productRepository, ct).ConfigureAwait(false);
         var visible = await originVisibility.FilterVisibleAsync(new HashSet<TableIdentifier>(bases), ct).ConfigureAwait(false);
         return OriginRedaction.Redact(bases, visible);
     }
 
     private static async Task<IReadOnlyList<TableIdentifier>> ResolveSingleAsync(
         TableMetadata table,
-        TenantId tenantId,
         IReadOnlyDictionary<string, DbtSemanticModel>? modelByName,
         SemanticBaseTableResolver? resolver,
         IDataProductRepository? productRepository,
@@ -128,7 +124,7 @@ public static class SemanticOriginResolver
 
         if (productRepository is not null)
         {
-            var product = await SemanticModelProductLookup.ResolveAsync(productRepository, tenantId, table, ct).ConfigureAwait(false);
+            var product = await SemanticModelProductLookup.ResolveAsync(productRepository, table, ct).ConfigureAwait(false);
             if (product is not null)
             {
                 foreach (var baseObj in product.BaseObjects)
@@ -146,10 +142,7 @@ public static class SemanticOriginResolver
             modelByName.TryGetValue(table.Identifier.TableName, out var model) &&
             resolver is not null)
         {
-            var baseMeta = await resolver.TryResolveAsync(
-                model,
-                isVisible: meta => !CatalogTenantOwnership.IsOwnedByAnotherTenant(meta, tenantId),
-                ct: ct).ConfigureAwait(false);
+            var baseMeta = await resolver.TryResolveAsync(model, ct: ct).ConfigureAwait(false);
             if (baseMeta is not null && seen.Add(baseMeta.Identifier))
             {
                 ordered.Add(baseMeta.Identifier);

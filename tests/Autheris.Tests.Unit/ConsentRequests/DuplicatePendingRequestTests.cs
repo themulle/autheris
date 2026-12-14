@@ -33,11 +33,10 @@ public sealed class DuplicatePendingRequestTests
     private const string FixedDetail = "An identical permission request is already pending.";
     private const string ExistingJustification = "Secret justification of the existing request";
     private const string Justification = "Quarterly reconciliation of the orders ledger";
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly TableIdentifier OrdersTable = new("pg", "public", "orders");
 
     private static System.Security.Claims.ClaimsPrincipal Caller() =>
-        ConsentApiTestHarness.BuildUserPrincipal(TenantA.Value, CallerSid, "Developer");
+        ConsentApiTestHarness.BuildUserPrincipal(CallerSid, "Developer");
 
     private static CreateConsentRequestBody Body(int days = 7) =>
         new(Domain: "pg", Schema: "public", TableName: "orders", Justification: Justification, DurationDays: days);
@@ -45,8 +44,7 @@ public sealed class DuplicatePendingRequestTests
     private static ConsentRequest Seed(
         ConsentApiTestHarness harness,
         string status = "PENDING",
-        string requesterSid = CallerSid,
-        TenantId? tenant = null)
+        string requesterSid = CallerSid)
     {
         var request = new ConsentRequest
         {
@@ -57,9 +55,7 @@ public sealed class DuplicatePendingRequestTests
             RequestedGranteeRef = requesterSid,
             RequestKind = ConsentRequestKind.Data,
             Status = status,
-            BusinessJustification = ExistingJustification,
-            TenantId = tenant ?? TenantA
-        };
+            BusinessJustification = ExistingJustification        };
         harness.Store.Requests.Add(request);
         return request;
     }
@@ -97,18 +93,6 @@ public sealed class DuplicatePendingRequestTests
     {
         await using var harness = ConsentApiTestHarness.Create();
         var other = Seed(harness, requesterSid: "S-1-5-21-USER-2");
-
-        var response = await harness.CreateRequestAsync(Caller(), Body());
-
-        response.StatusCode.ShouldBe(StatusCodes.Status201Created);
-        response.Body.ShouldNotContain(other.Id.ToString("D"));
-    }
-
-    [Fact]
-    public async Task CreateRequest_DuplicatePending_OtherTenantIdenticalRequest_IsNotDuplicateAndDoesNotExposeId()
-    {
-        await using var harness = ConsentApiTestHarness.Create();
-        var other = Seed(harness, tenant: new TenantId("tenant-b"));
 
         var response = await harness.CreateRequestAsync(Caller(), Body());
 
@@ -187,7 +171,7 @@ public sealed class DuplicatePendingRequestTests
 
         var thrown = await Should.ThrowAsync<ConsentRequestException>(() => engine.SubmitAsync(
             new PermissionRequestSubmission(
-                Caller(), TenantA, ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
+                Caller(), ConsentRequestKind.Data, PermissionTarget.ForTable(OrdersTable),
                 GranteeType.User, CallerSid, Justification, DurationDays: 30)));
         thrown.Code.ShouldBe(GrantErrorCodes.ExceedsApproverLimit);
         thrown.PendingRequestId.ShouldBeNull();
@@ -221,9 +205,7 @@ public sealed class DuplicatePendingRequestTests
                     RequestedGranteeType = GranteeType.User,
                     RequestedGranteeRef = "S-1",
                     RequestKind = ConsentRequestKind.Data,
-                    Status = "PENDING",
-                    TenantId = new TenantId("tenant-a")
-                }
+                    Status = "PENDING"                }
             };
         var approvals = NullFake.Create<IConsentApprovalRepository>((m, _) =>
             m.Name == nameof(IConsentApprovalRepository.GetRequestsByRequesterSidAsync)
@@ -243,8 +225,8 @@ public sealed class DuplicatePendingRequestTests
             GrantValidityPolicy.CreateDefault(),
             Array.Empty<IGrantEffectApplier>(),
             rateLimiter: limiter,
-            gatewayOptions: Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options() }));
-        var context = new DefaultHttpContext { User = Wp0.User("S-1", "tenant-a") };
+            gatewayOptions: Options.Create(new GatewayOptions { }));
+        var context = new DefaultHttpContext { User = Wp0.User("S-1") };
         context.RequestServices = new ServiceCollection().AddLogging().AddOptions().AddProblemDetails().BuildServiceProvider();
         context.Response.Body = new System.IO.MemoryStream();
 

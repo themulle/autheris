@@ -368,34 +368,6 @@ public class AuthenticationSecurityTests
     }
 
     [Fact]
-    public async Task RR_L2_02_ForwardAuth_TenantNotInAllowlist_IsRejected()
-    {
-        var options = new GatewayOptions
-        {
-            Authentication = new Autheris.Domain.Options.AuthenticationOptions
-            {
-                ForwardAuth = new ForwardAuthOptions
-                {
-                    Enabled = true,
-                    RequireTrustedProxy = true,
-                    TrustedProxies = ["10.0.0.1"],
-                    TrustUpstreamTenant = true,
-                    AllowedTenantIds = ["tenant-a"]
-                }
-            }
-        };
-
-        var (handler, context) = CreateForwardAuthHandler(options);
-        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.1");
-        context.Request.Headers["X-Forwarded-User"] = "mallory";
-        context.Request.Headers["X-Forwarded-Tenant"] = "tenant-b";
-
-        var result = await handler.AuthenticateAsync();
-
-        result.Succeeded.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task ForwardAuth_TrustUpstreamTenant_DefaultFalse_IgnoresClientTenant()
     {
         var options = new GatewayOptions
@@ -406,9 +378,7 @@ public class AuthenticationSecurityTests
                 {
                     Enabled = true,
                     RequireTrustedProxy = true,
-                    TrustedProxies = ["10.0.0.1"],
-                    TrustUpstreamTenant = false
-                }
+                    TrustedProxies = ["10.0.0.1"]                }
             }
         };
 
@@ -606,19 +576,20 @@ public class AuthenticationSecurityTests
     }
 
     [Theory]
-    [InlineData("GatewayAdmin", false)]
-    [InlineData("PlatformAdmin", false)]
-    [InlineData("TenantAdmin", false)]
+    [InlineData("GatewayAdmin", true)]
+    [InlineData("PlatformAdmin", true)]
+    [InlineData("TenantAdmin", true)]
+    [InlineData("ClusterAdmin", true)]
     [InlineData("PrivacyAdmin", false)]
     [InlineData("GovernanceAdmin", false)]
-    [InlineData("ClusterAdmin", true)]
-    public void M1_TenantAdminAliases_DoNotSatisfyGlobalGovernanceAdmin(string roleName, bool expectedGlobalGov)
+    [InlineData("tenant-a:GatewayAdmin", false)]
+    public void M1_OnlyGatewayAdminAndItsAliases_AreGatewayAdmin(string roleName, bool expectedGlobalGov)
     {
         var identity = new ClaimsIdentity("TestAuth");
         identity.AddClaim(new Claim(ClaimTypes.Role, roleName));
         var principal = new ClaimsPrincipal(identity);
 
-        var isGlobalGov = Autheris.Api.Endpoints.EndpointSecurity.IsGlobalGovernanceAdmin(principal);
+        var isGlobalGov = Autheris.Api.Endpoints.EndpointSecurity.IsGatewayAdmin(principal);
         isGlobalGov.ShouldBe(expectedGlobalGov);
     }
 }

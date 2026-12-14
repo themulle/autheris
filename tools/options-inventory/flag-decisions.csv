@@ -51,6 +51,7 @@ AuditOptions,VerifyHashChainEnabled,true,False,keep opt-in,SEC-SIMPL-32 audit ha
 AuditRetentionOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 audit retention guard,PR 1,src/Autheris.Domain/Options/Security/AuditLoggingOptions.cs
 LoggingOptions,AllowStatementText,true,False,keep opt-in,SEC-SIMPL-32 audit statement text logging guard,PR 1,src/Autheris.Domain/Options/Security/AuditLoggingOptions.cs
 IdentityRealmConfigOptions,AllowPrivilegedSubjectRoles,,False,keep opt-in,SEC-SIMPL-32 workload privileged subject role guard,PR 3,src/Autheris.Domain/Options/Security/IdentityRealmsOptions.cs
+IdentityRealmsOptions,AllowMixedAudiences,,True,keep opt-in,#1851 default-off opt-in to run workforce and customer realms in the single governance domain,PR 3,src/Autheris.Domain/Options/Security/IdentityRealmsOptions.cs
 ScimMassChangeProtectionOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 SCIM mass change protection guard,PR 3,src/Autheris.Domain/Options/Security/IdentityRealmsOptions.cs
 ScimRealmSecretOptions,AllowUpnCorrelation,,False,keep opt-in,SEC-SIMPL-32 SCIM UPN correlation guard,PR 3,src/Autheris.Domain/Options/Security/IdentityRealmsOptions.cs
 AdfsAuthOptions,Enabled,false,True,keep opt-in,R13 / SEC-SIMPL-32 default-off auth scheme switch,PR 3,src/Autheris.Domain/Options/Security/JwtOptions.cs
@@ -73,8 +74,7 @@ EpochValidationOptions,PipelinedMGetEnabled,true,False,keep opt-in,SEC-SIMPL-32 
 RedisOptions,Enabled,false,False,keep opt-in,R13 default-off opt-in switch of kept feature,PR 5,src/Autheris.Domain/Options/Storage/RedisOptions.cs
 TableCacheEncryptionOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 table cache encryption control,PR 5,src/Autheris.Domain/Options/TableCache/TableCacheEncryptionOptions.cs
 TableCacheOptions,Enabled,false,False,keep opt-in,R13 default-off opt-in switch of kept feature,PR 5,src/Autheris.Domain/Options/TableCache/TableCacheOptions.cs
-SchemaContractsOptions,Enabled,false,False,keep opt-in,R13 default-off opt-in switch of kept feature,PR 3,src/Autheris.Domain/Options/Tenancy/MultiTenancyOptions.cs
-TenantRegistryOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 tenant registry security control,PR 3,src/Autheris.Domain/Options/Tenancy/MultiTenancyOptions.cs
+SchemaContractsOptions,Enabled,false,False,keep opt-in,R13 default-off opt-in switch of kept feature,PR 3,src/Autheris.Domain/Options/SchemaContractsOptions.cs
 VirtualFilterFederationOptions,PushdownEnabled,true,False,unconditional,Default-on virtual filter pushdown; remove flag and make unconditional,PR 5,src/Autheris.Domain/Options/VirtualFilterFederationOptions.cs
 AstBuilderOptions,AllowInlineFunctionDefinitions,false,False,keep opt-in,SEC-SIMPL-32 SQL AST inline function guard,PR 4,src/TrinoSqlEngine/Ast/Builder/AstBuilderOptions.cs
 AstSecurityVisitorOptions,AllowRecursiveCte,,False,keep opt-in,SEC-SIMPL-32 SQL AST recursive CTE guard,PR 4,src/TrinoSqlEngine/Ast/Visitors/AstSecurityVisitorOptions.cs

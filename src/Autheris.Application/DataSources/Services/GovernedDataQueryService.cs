@@ -97,8 +97,8 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
         Autheris.Application.Common.Quota.ScopeExecutionLease lease,
         CancellationToken ct)
     {
-        // A short product name names the product object of the request tenant (never of another tenant).
-        var expanded = Autheris.Application.Catalog.CatalogObjectNames.Expand(request.Table, context.TenantId);
+        // A short product name names the product object in the domain schema.
+        var expanded = Autheris.Application.Catalog.CatalogObjectNames.Expand(request.Table);
         if (!expanded.Equals(request.Table))
         {
             request = request with { Table = expanded };
@@ -124,14 +124,13 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
         }
 
         // 2. Authorization stage: unified PDP (ABAC, Consent, Virtual Filters) plus the non-canonical
-        // ClusterAdmin fail-closed check. The row policy is not spliced from this decision (WP-X0n): the rewriter's own
+        // GatewayAdmin fail-closed check. The row policy is not spliced from this decision (WP-X0n): the rewriter's own
         // decision is the only one that restricts rows, so both must be computed from the same inputs.
         var decision = await GovernedQueryStages.AuthorizeTableAsync(
             _pdp,
             request.Table,
             metadata,
             context.User,
-            context.TenantId,
             context.ClientIp,
             request.SelectColumns,
             ct,
@@ -149,7 +148,6 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
                 new Autheris.Application.Security.HitLStepUpRequest(
                     Surface: "http:data",
                     Principal: context.User,
-                    TenantId: context.TenantId.Value,
                     RequesterSid: context.User.GetUserSid()?.Value,
                     Tables: [new Autheris.Application.Security.HitLStepUpTableTarget(request.Table, decision, metadata)],
                     CanonicalPayload: dataPayload),
@@ -272,7 +270,6 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
             sqlResult = await _federatedExecutionService.ExecuteQueryBufferedAsync(
                 queryRequest,
                 context.User,
-                context.TenantId,
                 ct).ConfigureAwait(false);
         }
         else
@@ -282,7 +279,6 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
                 sqlResult = await _sqlExecutionService.ExecuteQueryBufferedAsync(
                     queryRequest,
                     context.User,
-                    context.TenantId,
                     ct).ConfigureAwait(false);
             }
             catch (CrossSourceRoutingException)
@@ -290,7 +286,6 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
                 sqlResult = await _federatedExecutionService.ExecuteQueryBufferedAsync(
                     queryRequest,
                     context.User,
-                    context.TenantId,
                     ct).ConfigureAwait(false);
             }
         }
@@ -347,9 +342,8 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
                     if (colInfo.Masked && !sqlResult.InDbColumnMaskingExecuted && !_options.IsColumnMaskingDisabled)
                     {
                         var rule = metadata.ColumnMaskingRules.TryGetValue(colInfo.Name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                        var scopedRule = Autheris.Application.Services.GatewayExecutionService.ScopeRuleForTenant(
+                        var scopedRule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(
                             rule,
-                            context.TenantId.Value,
                             _options.DataMasking?.HmacKeyId);
                         rowDict[colInfo.Name] = _maskingProvider.MaskValue(colInfo.Name, val, scopedRule);
                     }

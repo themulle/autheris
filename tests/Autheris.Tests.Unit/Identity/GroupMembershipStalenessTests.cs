@@ -19,7 +19,6 @@ using Autheris.Application.Policy;
 using Autheris.Application.Policy.Pdp;
 using Autheris.Application.Policy.Services;
 using Autheris.Application.Services;
-using Autheris.Application.Tenancy;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
@@ -53,7 +52,6 @@ public sealed class GroupMembershipStalenessTests
     private const string SidGroupB = "S-1-5-21-100-200-300-7102";
     private const string UserOid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     private const string UserSid = "S-1-5-21-100-200-300-1001";
-    private static readonly TenantId Tenant = new("tenant-a");
 
     [Fact]
     public async Task Scim_membership_change_invalidates_group_and_consent_cache()
@@ -105,32 +103,30 @@ public sealed class GroupMembershipStalenessTests
         var scimRealm = new IdentityRealm(
             RealmId,
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(Tenant),
             RealmGroupSource.Token,
             RealmProvisioningMode.Scim,
             issuers: [TokenIssuer]);
         var rawPrincipal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", UserOid)], "Bearer"));
 
         // Populate group, consent, unmask (access profile), and visibility caches.
-        var initialGroups = await resolver.ResolveAsync(rawPrincipal, scimRealm, Tenant, "Bearer", CancellationToken.None);
+        var initialGroups = await resolver.ResolveAsync(rawPrincipal, scimRealm, "Bearer", CancellationToken.None);
         initialGroups.GroupSids.Select(s => s.Value).ShouldContain(SidGroupA);
         initialGroups.GroupSids.Select(s => s.Value).ShouldContain(SidGroupB);
         store.EffectiveQueryCount.ShouldBe(1);
 
         var table = new TableIdentifier("sales", "dbo", "customers");
         await consentCache.SetCachedDecisionAsync(
-            Tenant,
             new Sid("u-1"),
             table,
             TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true),
             TimeSpan.FromMinutes(5));
-        (await consentCache.GetCachedDecisionAsync(Tenant, new Sid("u-1"), table)).ShouldNotBeNull();
+        (await consentCache.GetCachedDecisionAsync(new Sid("u-1"), table)).ShouldNotBeNull();
 
-        await profileCache.GetProfilesAsync(Tenant, "u-1");
-        await profileCache.GetProfilesAsync(Tenant, "u-1");
+        await profileCache.GetProfilesAsync("u-1");
+        await profileCache.GetProfilesAsync("u-1");
         profileRepo.ReadCount.ShouldBe(1);
 
-        var visKey = new CatalogVisibilityCacheKey("u-1", null, 1, 1, 1, Tenant.Value);
+        var visKey = new CatalogVisibilityCacheKey("u-1", null, 1, 1, 1);
         visibilityCache.Set(visKey, new CatalogVisibleBitSet(8));
         visibilityCache.TryGet(visKey, out _).ShouldBeTrue();
 
@@ -144,15 +140,15 @@ public sealed class GroupMembershipStalenessTests
         var patch = new ScimPatchRequest(
             [ScimSchemaUris.PatchOp],
             [new ScimPatchOperation("remove", "members[value eq \"u-1\"]", null)]);
-        await scim.PatchGroupAsync(Tenant, RealmId, "g-2", patch);
+        await scim.PatchGroupAsync(RealmId, "g-2", patch);
 
         // All dependent caches must invalidate immediately upon SCIM change.
-        (await consentCache.GetCachedDecisionAsync(Tenant, new Sid("u-1"), table)).ShouldBeNull();
+        (await consentCache.GetCachedDecisionAsync(new Sid("u-1"), table)).ShouldBeNull();
         visibilityCache.TryGet(visKey, out _).ShouldBeFalse();
-        await profileCache.GetProfilesAsync(Tenant, "u-1");
+        await profileCache.GetProfilesAsync("u-1");
         profileRepo.ReadCount.ShouldBe(2);
 
-        var refreshedGroups = await resolver.ResolveAsync(rawPrincipal, scimRealm, Tenant, "Bearer", CancellationToken.None);
+        var refreshedGroups = await resolver.ResolveAsync(rawPrincipal, scimRealm, "Bearer", CancellationToken.None);
         store.EffectiveQueryCount.ShouldBe(2);
         refreshedGroups.GroupSids.Select(s => s.Value).ShouldBe([SidGroupA]);
     }
@@ -171,7 +167,6 @@ public sealed class GroupMembershipStalenessTests
         var realm = new IdentityRealm(
             RealmId,
             IdentityRealmKind.EntraWorkforce,
-            TenantBindingSpecification.Fixed(Tenant),
             RealmGroupSource.Token,
             RealmProvisioningMode.None,
             issuers: [TokenIssuer]);
@@ -196,7 +191,7 @@ public sealed class GroupMembershipStalenessTests
             new Claim("exp", longExp)
         ], "Bearer"));
 
-        var resolution = await groupResolver.ResolveAsync(longLivedRaw, realm, Tenant, "Bearer", CancellationToken.None);
+        var resolution = await groupResolver.ResolveAsync(longLivedRaw, realm, "Bearer", CancellationToken.None);
         resolution.Status.ShouldBe(GroupResolutionStatus.Complete);
         resolution.GroupSids.ShouldContain(new Sid(SidGroupA));
         resolution.ExpiresAt.ShouldBe(t0.AddMinutes(5));
@@ -212,7 +207,7 @@ public sealed class GroupMembershipStalenessTests
             new Claim("groups", SidGroupA),
             new Claim("exp", shortExp)
         ], "Bearer"));
-        var shortResolution = await groupResolver.ResolveAsync(shortRaw, realm, Tenant, "Bearer", CancellationToken.None);
+        var shortResolution = await groupResolver.ResolveAsync(shortRaw, realm, "Bearer", CancellationToken.None);
         shortResolution.ExpiresAt.ShouldBe(t0.AddMinutes(2));
 
         // Pipeline emits bounded ExpiresAt claim and Complete status.
@@ -232,7 +227,6 @@ public sealed class GroupMembershipStalenessTests
             Id = Guid.NewGuid(),
             TableId = meta.Table.Id,
             TableIdentifier = tableId,
-            TenantId = Tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.Group,
             GranteeSid = new Sid(SidGroupA),
@@ -265,7 +259,7 @@ public sealed class GroupMembershipStalenessTests
         beforeContext.GroupSids.ShouldContain(new Sid(SidGroupA));
         beforeContext.GroupsExpireAt.ShouldBe(t0.AddMinutes(5));
 
-        var policyAllowed = await policy.DecideAsync(TableAccessQuery.ForPrincipal(processed, new Sid(UserSid), Tenant, meta), CancellationToken.None);
+        var policyAllowed = await policy.DecideAsync(TableAccessQuery.ForPrincipal(processed, new Sid(UserSid), meta), CancellationToken.None);
         policyAllowed.IsAllowed.ShouldBeTrue();
         (await pdp.DecideAsync(new AccessRequest(beforeContext, meta, AccessOperation.Read, AccessTransport.Rest), CancellationToken.None)).IsAllowed.ShouldBeTrue();
 
@@ -275,7 +269,7 @@ public sealed class GroupMembershipStalenessTests
         afterFactory.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Degraded);
         afterFactory.GroupSids.ShouldBeEmpty();
 
-        var afterFromPrincipal = SecurityPrincipalContext.FromPrincipal(processed, Tenant, timeProvider: time);
+        var afterFromPrincipal = SecurityPrincipalContext.FromPrincipal(processed, timeProvider: time);
         afterFromPrincipal.GroupResolutionStatus.ShouldBe(GroupResolutionStatus.Degraded);
         afterFromPrincipal.GroupSids.ShouldBeEmpty();
 
@@ -283,7 +277,7 @@ public sealed class GroupMembershipStalenessTests
         GroupResolutionClaims.Read(reprocessed).ShouldBe(GroupResolutionStatus.Degraded);
         reprocessed.GetGroupSids().ShouldBeEmpty();
 
-        var policyDenied = await policy.DecideAsync(TableAccessQuery.ForPrincipal(processed, new Sid(UserSid), Tenant, meta), CancellationToken.None);
+        var policyDenied = await policy.DecideAsync(TableAccessQuery.ForPrincipal(processed, new Sid(UserSid), meta), CancellationToken.None);
         policyDenied.IsAllowed.ShouldBeFalse();
 
         var pdpDenied = await pdp.DecideAsync(new AccessRequest(afterFactory, meta, AccessOperation.Read, AccessTransport.Rest), CancellationToken.None);
@@ -296,26 +290,26 @@ public sealed class GroupMembershipStalenessTests
         private readonly InMemoryAccessProfileRepository _inner = new();
         public int ReadCount { get; private set; }
 
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(TenantId tenantId, string subject, CancellationToken ct = default)
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default)
         {
             ReadCount++;
-            return _inner.GetProfilesForSubjectAsync(tenantId, subject, ct);
+            return _inner.GetProfilesForSubjectAsync(subject, ct);
         }
 
-        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(TenantId tenantId, CancellationToken ct = default) => _inner.GetAllProfilesAsync(tenantId, ct);
-        public Task<AccessProfile?> GetProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => _inner.GetProfileAsync(tenantId, profileId, ct);
+        public Task<IReadOnlyList<AccessProfile>> GetAllProfilesAsync(CancellationToken ct = default) => _inner.GetAllProfilesAsync(ct);
+        public Task<AccessProfile?> GetProfileAsync(string profileId, CancellationToken ct = default) => _inner.GetProfileAsync(profileId, ct);
         public Task UpsertProfileAsync(AccessProfile profile, CancellationToken ct = default) => _inner.UpsertProfileAsync(profile, ct);
-        public Task<bool> DeleteProfileAsync(TenantId tenantId, string profileId, CancellationToken ct = default) => _inner.DeleteProfileAsync(tenantId, profileId, ct);
-        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(TenantId tenantId, IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
+        public Task<bool> DeleteProfileAsync(string profileId, CancellationToken ct = default) => _inner.DeleteProfileAsync(profileId, ct);
+        public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectsAsync(IReadOnlyCollection<string> users, IReadOnlyCollection<string> groups, IReadOnlyCollection<string> roles, CancellationToken ct = default)
         {
             ReadCount++;
-            return _inner.GetProfilesForSubjectsAsync(tenantId, users, groups, roles, ct);
+            return _inner.GetProfilesForSubjectsAsync(users, groups, roles, ct);
         }
-        public Task<AccessProfileAssignment> AssignProfileAsync(TenantId tenantId, string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => _inner.AssignProfileAsync(tenantId, profileId, assignment, ct);
-        public Task<AccessProfileAssignment> DecideAssignmentAsync(TenantId tenantId, string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => _inner.DecideAssignmentAsync(tenantId, profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
-        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(TenantId tenantId, int max, PendingAssignmentKey? after, CancellationToken ct = default) => _inner.ListPendingAssignmentsAsync(tenantId, max, after, ct);
-        public Task<AccessProfileAssignment> RenewAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => _inner.RenewAssignmentAsync(tenantId, profileId, subjectType, subject, newExpiresAt, approvedBy, ct);
-        public Task<bool> RemoveAssignmentAsync(TenantId tenantId, string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => _inner.RemoveAssignmentAsync(tenantId, profileId, subjectType, subject, ct);
+        public Task<AccessProfileAssignment> AssignProfileAsync(string profileId, AccessProfileAssignment assignment, CancellationToken ct = default) => _inner.AssignProfileAsync(profileId, assignment, ct);
+        public Task<AccessProfileAssignment> DecideAssignmentAsync(string profileId, Guid assignmentId, bool approve, string actor, string? reason, AuditLogEntry decisionAudit, CancellationToken ct = default) => _inner.DecideAssignmentAsync(profileId, assignmentId, approve, actor, reason, decisionAudit, ct);
+        public Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct = default) => _inner.ListPendingAssignmentsAsync(max, after, ct);
+        public Task<AccessProfileAssignment> RenewAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, DateTimeOffset newExpiresAt, string approvedBy, CancellationToken ct = default) => _inner.RenewAssignmentAsync(profileId, subjectType, subject, newExpiresAt, approvedBy, ct);
+        public Task<bool> RemoveAssignmentAsync(string profileId, AccessProfileSubjectType subjectType, string subject, CancellationToken ct = default) => _inner.RemoveAssignmentAsync(profileId, subjectType, subject, ct);
         public Task<IReadOnlyList<DeactivatedProfileAssignment>> GetDeactivatedAssignmentsAsync(CancellationToken ct = default) => _inner.GetDeactivatedAssignmentsAsync(ct);
     }
 }

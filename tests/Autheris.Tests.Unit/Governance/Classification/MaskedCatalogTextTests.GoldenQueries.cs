@@ -52,10 +52,10 @@ public sealed partial class MaskedCatalogTextTests
         var (policy, _) = await CreatePolicyAsync(consents, CatalogTextVisibility.Visible, unmask: true);
         var pdp = new FakeAccessDecisionPoint(req =>
             policy.DecideAsync(
-                new TableAccessQuery(UserSid, Tenant, new HashSet<Sid>(), new HashSet<string>(), req.Object, Claims: req.Subject.Principal?.Claims ?? []),
+                new TableAccessQuery(UserSid, new HashSet<Sid>(), new HashSet<string>(), req.Object, Claims: req.Subject.Principal?.Claims ?? []),
                 CancellationToken.None).GetAwaiter().GetResult());
 
-        var opts = Options.Create(new GatewayOptions { Tenancy = TenancyShape.Multi.Options(), Mcp = new McpOptions { Enabled = true } });
+        var opts = Options.Create(new GatewayOptions { Mcp = new McpOptions { Enabled = true } });
         var golden = new GoldenQueryService(opts, NullLogger<GoldenQueryService>.Instance);
         golden.RegisterGoldenQuery(new GoldenQuery("q-ssn", "crm", "customers", "Lookup SSN", "Selects SSN", "SELECT id, ssn FROM crm.dbo.customers", null, [], FixedNow));
         golden.RegisterGoldenQuery(new GoldenQuery("q-safe", "crm", "customers", "List IDs", "Selects ID only", "SELECT id FROM crm.dbo.customers", null, [], FixedNow));
@@ -74,7 +74,7 @@ public sealed partial class MaskedCatalogTextTests
                 Discovery = new CatalogDiscoverySettings { HideMaskedColumnCatalogTextForRestrictedScopes = hideOptionEnabled }
             }));
         McpSessionContext Session(string? scope) => new(
-            "s-1775", "agent", Tenant.Value, FixedNow, FixedNow, UserSid: UserSid.Value,
+            "s-1775", "agent", FixedNow, FixedNow, UserSid: UserSid.Value,
             AdditionalClaims: scope is null ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["scp"] = scope });
 
         var restricted = await guardrail.ExecuteToolWithGuardrailAsync(new McpToolCallRequest("get_golden_queries", "{}"), Session("Agent.Read"));

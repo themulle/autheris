@@ -51,7 +51,6 @@ public sealed class ReleaseSurfaceTests : IClassFixture<ReleaseSurfaceTests.Host
                 options.Realms["adfs-release"] = new Autheris.Domain.Options.Security.IdentityRealmConfigOptions
                 {
                     Kind = Autheris.Domain.Identity.IdentityRealmKind.Adfs,
-                    FixedTenantId = "tenant_release",
                     Provisioning = Autheris.Domain.Identity.RealmProvisioningMode.None
                 }));
         }

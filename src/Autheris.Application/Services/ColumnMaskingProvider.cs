@@ -254,7 +254,7 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
         }
     }
 
-    public static object? MaskValue(object? value, MaskingRule rule, string? tenant = null, string? dataType = null)
+    public static object? MaskValue(object? value, MaskingRule rule, string? dataType = null)
     {
         if (value is null or DBNull) return null;
 
@@ -271,8 +271,8 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
                 return null;
         }
 
-        var effectiveRule = !string.IsNullOrWhiteSpace(tenant) && string.IsNullOrWhiteSpace(rule.HmacKeyId)
-            ? rule with { HmacKeyId = $"default|tenant:{tenant}" }
+        var effectiveRule = string.IsNullOrWhiteSpace(rule.HmacKeyId)
+            ? rule with { HmacKeyId = $"default|tenant" }
             : rule;
 
         var provider = new ColumnMaskingProvider();
@@ -289,12 +289,11 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
 
     /// <summary>
     /// Evaluates a classification <see cref="MaskSpec"/> in memory using identical null handling, rounding, bucketing,
-    /// truncation, email extraction, partial reveal, and tenant-derived HKDF HMAC/tokenization semantics as the SQL dialect emitters.
+    /// truncation, email extraction, partial reveal, and HKDF-derived HMAC/tokenization semantics as the SQL dialect emitters.
     /// </summary>
     public object? EvaluateClassificationMask(
         MaskSpec spec,
         object? rawValue,
-        TenantId tenantId,
         string? keyRef = null,
         byte[]? masterSecretKey = null)
     {
@@ -325,7 +324,7 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
             case MaskKind.Hmac:
             case MaskKind.Tokenize:
             {
-                string effectiveHexKey = ResolveHmacHexKey(spec, tenantId, keyRef, masterSecretKey);
+                string effectiveHexKey = ResolveHmacHexKey(spec, keyRef, masterSecretKey);
                 byte[] hmacBytes = HMACSHA256.HashData(
                     Encoding.UTF8.GetBytes(effectiveHexKey),
                     Encoding.UTF8.GetBytes(canonical));
@@ -352,7 +351,7 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
         }
     }
 
-    private string ResolveHmacHexKey(MaskSpec spec, TenantId tenantId, string? keyRef, byte[]? masterSecretKey)
+    private string ResolveHmacHexKey(MaskSpec spec, string? keyRef, byte[]? masterSecretKey)
     {
         if (spec.Arguments.HmacKey is { } keyParam &&
             spec.Parameters.TryGetValue(keyParam.Name, out var bound) &&
@@ -364,6 +363,6 @@ public sealed partial class ColumnMaskingProvider : IColumnMaskingProvider
 
         byte[] master = masterSecretKey is { Length: > 0 } ? masterSecretKey : _hmacKey;
         string effectiveKeyRef = !string.IsNullOrWhiteSpace(keyRef) ? keyRef : (_options.HmacKeyId ?? "default");
-        return SqlDataMaskingProvider.DeriveHexKey(master, tenantId, effectiveKeyRef);
+        return SqlDataMaskingProvider.DeriveHexKey(master, effectiveKeyRef);
     }
 }

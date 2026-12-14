@@ -15,7 +15,6 @@ public interface IMcpSessionStore
     /// </summary>
     McpSessionContext CreateSession(
         string servicePrincipalId,
-        string tenantId,
         string? userSid,
         System.Collections.Generic.IReadOnlyList<string>? roles = null,
         System.Collections.Generic.IReadOnlyList<string>? groupSids = null,

@@ -17,13 +17,12 @@ using Autheris.Domain.Grants;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 using Autheris.Infrastructure.Persistence.Dialects;
-using Microsoft.Extensions.Logging;
 
 public partial class GovernanceRepository
 {
     internal static class ConsentGrantPostgreSql
     {
-        public const string RevokeTarget = @"SELECT t.source_name, t.schema_name, t.table_name, c.tenant_id, c.grantee_type, c.grantee_sid, c.is_revoked, c.grant_source, c.consent_request_id, c.profile_assignment_id, c.valid_from, c.valid_to, c.table_id, c.effect, c.object_pattern, c.data_source
+        public const string RevokeTarget = @"SELECT t.source_name, t.schema_name, t.table_name, c.grantee_type, c.grantee_sid, c.is_revoked, c.grant_source, c.consent_request_id, c.profile_assignment_id, c.valid_from, c.valid_to, c.table_id, c.effect, c.object_pattern, c.data_source
                                 FROM CONSENTS c 
                                 LEFT JOIN TABLES t ON c.table_id = t.id
                                 WHERE c.id = @id
@@ -32,7 +31,7 @@ public partial class GovernanceRepository
 
     internal static class ConsentGrantSqlServer
     {
-        public const string RevokeTarget = @"SELECT t.source_name, t.schema_name, t.table_name, c.tenant_id, c.grantee_type, c.grantee_sid, c.is_revoked, c.grant_source, c.consent_request_id, c.profile_assignment_id, c.valid_from, c.valid_to, c.table_id, c.effect, c.object_pattern, c.data_source
+        public const string RevokeTarget = @"SELECT t.source_name, t.schema_name, t.table_name, c.grantee_type, c.grantee_sid, c.is_revoked, c.grant_source, c.consent_request_id, c.profile_assignment_id, c.valid_from, c.valid_to, c.table_id, c.effect, c.object_pattern, c.data_source
                                 FROM CONSENTS c WITH (UPDLOCK, ROWLOCK)
                                 LEFT JOIN TABLES t ON c.table_id = t.id
                                 WHERE c.id = @id";
@@ -117,18 +116,7 @@ public partial class GovernanceRepository
         foreach (var c in create)
         {
             ArgumentNullException.ThrowIfNull(c);
-            StoredTenant.RequireWritable(c.TenantId);
-            TenantScope.RequireTenant(c.TenantId, nameof(GovernanceTable.Consents));
             c.Validate();
-        }
-
-        if (descriptionUpdates != null)
-        {
-            foreach (var u in descriptionUpdates)
-            {
-                TenantScope.RequireTenant(u.Tenant, nameof(GovernanceTable.Consents));
-                StoredTenant.RequireWritable(u.Tenant);
-            }
         }
 
         var allRevokeIds = hasPruned
@@ -137,19 +125,6 @@ public partial class GovernanceRepository
 
         var tables = new Dictionary<string, TableIdentifier>(StringComparer.OrdinalIgnoreCase);
         Autheris.Application.Catalog.CatalogVersion? patternVersion = null;
-        TenantId? touchedTenant = null;
-        var multipleTenants = false;
-        void RecordTenant(TenantId tenant)
-        {
-            if (touchedTenant is null)
-            {
-                touchedTenant = tenant;
-            }
-            else if (touchedTenant.Value != tenant)
-            {
-                multipleTenants = true;
-            }
-        }
 
         var revokedEvents = new List<PendingGrantRevokedEvent>();
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -172,15 +147,13 @@ public partial class GovernanceRepository
                     ct).ConfigureAwait(false);
                 if (revoked is { } r)
                 {
-                    RecordTenant(r.Tenant);
-                    tables[r.Table.ToString().ToLowerInvariant()] = r.Table;
+                    tables[r.ToString().ToLowerInvariant()] = r;
                 }
             }
 
             foreach (var c in create)
             {
                 await InsertConsentCoreAsync(conn, tx, c, ct).ConfigureAwait(false);
-                RecordTenant(c.TenantId);
                 tables[c.TableIdentifier.ToString().ToLowerInvariant()] = c.TableIdentifier;
             }
 
@@ -219,11 +192,10 @@ public partial class GovernanceRepository
             throw;
         }
 
-        var notifyTenant = multipleTenants ? null : touchedTenant;
         if (patternVersion is { } version)
-            await _writeInvalidator.InvalidateWideAsync(notifyTenant, version, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(version, ct: ct).ConfigureAwait(false);
         if (tables.Count > 0)
-            await _writeInvalidator.InvalidateTablesAsync(notifyTenant, tables.Values, metadataInvalidator: InvalidateMetadataAndTestHook, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateTablesAsync(tables.Values, metadataInvalidator: InvalidateMetadataAndTestHook, ct: ct).ConfigureAwait(false);
     }
 
     private void InvalidateMetadataAndTestHook(string key) { _metadataInvalidator?.Invoke(key); InvalidateTableMetadata(key); }
@@ -231,17 +203,15 @@ public partial class GovernanceRepository
     private Task<bool> UpdateConsentDescriptionInTransactionAsync(DbConnection conn, DbTransaction tx, ConsentDescriptionUpdate update, CancellationToken ct) =>
         ConsentGrantSqlCore.UpdateDescriptionAsync(conn, tx, update, TimeProvider.System, ct);
 
-    public async Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, TenantId tenant, string? description, AuditLogEntry audit, CancellationToken ct = default)
+    public async Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(audit);
-        TenantScope.RequireTenant(tenant, nameof(GovernanceTable.Consents));
-        StoredTenant.RequireWritable(tenant);
 
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!await UpdateConsentDescriptionInTransactionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, tenant, description), ct).ConfigureAwait(false))
+            if (!await UpdateConsentDescriptionInTransactionAsync(conn, tx, new ConsentDescriptionUpdate(consentId, description), ct).ConfigureAwait(false))
             {
                 await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 return false;
@@ -272,7 +242,7 @@ public partial class GovernanceRepository
 
         var effectiveAuthority = authority ?? ConsentRevocationAuthority.FromPrincipal(null);
 
-        (TableIdentifier Table, TenantId Tenant)? revoked;
+        TableIdentifier? revoked;
         Autheris.Application.Catalog.CatalogVersion? patternVersion = null;
         var revokedEvents = new List<PendingGrantRevokedEvent>(1);
         await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -284,8 +254,8 @@ public partial class GovernanceRepository
             if (revoked is { } target)
             {
                 // A pattern grant has no table epoch: like its creation, its revoke advances the catalog version (part of every cached decision).
-                patternVersion = string.IsNullOrWhiteSpace(target.Table.TableName) ? await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false) : null;
-                await (patternVersion is null ? IncrementTableEpochInternalAsync(conn, tx, target.Table, ct) : Task.CompletedTask).ConfigureAwait(false);
+                patternVersion = string.IsNullOrWhiteSpace(target.TableName) ? await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false) : null;
+                await (patternVersion is null ? IncrementTableEpochInternalAsync(conn, tx, target, ct) : Task.CompletedTask).ConfigureAwait(false);
             }
 
             await EmitGrantRevokedEventsInTransactionAsync(conn, tx, revokedEvents, ct).ConfigureAwait(false);
@@ -298,23 +268,20 @@ public partial class GovernanceRepository
         }
 
         if (patternVersion is { } version)
-            await _writeInvalidator.InvalidateWideAsync(revoked?.Tenant, version, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateWideAsync(version, ct: ct).ConfigureAwait(false);
         else if (revoked is { } committed)
-            await _writeInvalidator.InvalidateTablesAsync(committed.Tenant, [committed.Table], metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
+            await _writeInvalidator.InvalidateTablesAsync([committed], metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Rolls a failed revoke transaction back and returns the exception to throw: a tenant refusal and an approver denial leave their
-    /// audit entry (the denial surfaces as <see cref="ConsentRevocationForbiddenException"/>), anything else is rethrown unchanged.
+    /// Rolls a failed revoke transaction back and returns the exception to throw: an approver denial leaves its audit entry (the denial
+    /// surfaces as <see cref="ConsentRevocationForbiddenException"/>), anything else is rethrown unchanged.
     /// </summary>
     private async Task<Exception> FailRevokeTransactionAsync(DbConnection conn, DbTransaction tx, Sid actor, Exception error, CancellationToken ct)
     {
         await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
         switch (error)
         {
-            case ConsentTenantIntegrityException refusal:
-                await RecordTenantRefusalAuditAsync(conn, actor, refusal, ct).ConfigureAwait(false);
-                return refusal;
             case RevocationDenialCaptureException denial:
                 await RecordRevocationDenialAuditAsync(conn, actor, denial, ct).ConfigureAwait(false);
                 return new ConsentRevocationForbiddenException();
@@ -323,27 +290,10 @@ public partial class GovernanceRepository
         }
     }
 
-    private async Task RecordTenantRefusalAuditAsync(DbConnection conn, Sid actor, ConsentTenantIntegrityException refusal, CancellationToken ct)
-    {
-        _logger?.LogWarning("Consent tenant integrity refusal {Code} for consent {ConsentId}.", ConsentTenantIntegrityException.Code, refusal.ConsentId);
-        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await RecordAuditEventAsync(ConsentTenantRefusalAudit.Build(actor, refusal), tx, ct).ConfigureAwait(false);
-            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private sealed class RevocationDenialCaptureException(Guid consentId, TenantId tenantId, TableIdentifier table)
+    private sealed class RevocationDenialCaptureException(Guid consentId, TableIdentifier table)
         : Exception(ConsentRevocationForbiddenException.FixedMessage)
     {
         public Guid ConsentId { get; } = consentId;
-        public TenantId TenantId { get; } = tenantId;
         public TableIdentifier Table { get; } = table;
     }
 
@@ -354,7 +304,6 @@ public partial class GovernanceRepository
         {
             await RecordAuditEventAsync(new AuditLogEntry
             {
-                TenantId = denial.TenantId,
                 EventType = AuditEventTypes.ConsentDenied,
                 ActorSid = actor,
                 TargetTable = denial.Table.ToString(),
@@ -375,7 +324,7 @@ public partial class GovernanceRepository
         }
     }
 
-    private async Task<(TableIdentifier Table, TenantId Tenant)?> RevokeConsentInTransactionAsync(
+    private async Task<TableIdentifier?> RevokeConsentInTransactionAsync(
         DbConnection conn,
         DbTransaction tx,
         Guid consentId,
@@ -402,18 +351,15 @@ public partial class GovernanceRepository
 
         TableIdentifier? tableId = found.Table;
         var isPattern = !string.IsNullOrWhiteSpace(found.ObjectPattern);
-        if (!effectiveAuthority.TryCheckTenantAccess(found.TenantRaw, out var isAdminForTenant, out var denialTenant))
-        {
-            throw new KeyNotFoundException($"Consent with ID '{consentId}' does not exist.");
-        }
+        var isAdmin = effectiveAuthority.AllowsAdmin();
 
-        // Container owners revoke through the grant revoke authority (verified tenant authority); there is no per-table owner fallback here.
-        var isAuthorized = isAdminForTenant
+        // Container owners revoke through the grant revoke authority (verified authority); there is no per-table owner fallback here.
+        var isAuthorized = isAdmin
                            || (!requireDeclarativeForPrune && found.IsGranteeSelf)
                            || (isPattern && await IsAuthorizedApproverForPatternConsentAsync(conn, tx, consentId, actor, ct).ConfigureAwait(false));
         if (!isAuthorized)
         {
-            throw new RevocationDenialCaptureException(consentId, denialTenant, tableId.Value);
+            throw new RevocationDenialCaptureException(consentId, tableId.Value);
         }
 
         if (found.AlreadyRevoked)
@@ -427,7 +373,6 @@ public partial class GovernanceRepository
         }
 
         var scopeLabel = isPattern ? found.ObjectPattern! : tableId.Value.ToString();
-        var tenant = ConsentGrantSqlCore.ResolveConsentTenant(found.TenantRaw, consentId, scopeLabel);
         var now = TimeProvider.System.GetUtcNow();
 
         if (!await ConsentGrantSqlCore.MarkRevokedAsync(conn, tx, consentId, actor, reason, now, ct).ConfigureAwait(false))
@@ -435,11 +380,10 @@ public partial class GovernanceRepository
             return null;
         }
 
-        await ConsentGrantSqlCore.RecordRevokedGrantAsync(grantWriter, tx, consentId, tableId.Value, tenant, found, actor, reason, now, ct).ConfigureAwait(false);
+        await ConsentGrantSqlCore.RecordRevokedGrantAsync(grantWriter, tx, consentId, tableId.Value, found, actor, reason, now, ct).ConfigureAwait(false);
 
         await RecordAuditEventAsync(new AuditLogEntry
         {
-            TenantId = tenant,
             EventType = "CONSENT_REVOKED",
             ActorSid = actor,
             TargetTable = scopeLabel,
@@ -449,21 +393,21 @@ public partial class GovernanceRepository
             {
                 ConsentId = consentId,
                 Reason = reason,
-                Capacity = effectiveAuthority.DescribeCapacity(isAdminForTenant, found.IsGranteeSelf)
+                Capacity = effectiveAuthority.DescribeCapacity(isAdmin, found.IsGranteeSelf)
             })
         }, tx, ct).ConfigureAwait(false);
 
-        revokedEvents.Add(new PendingGrantRevokedEvent(consentId, tenant, tableId.Value, now));
+        revokedEvents.Add(new PendingGrantRevokedEvent(consentId, tableId.Value, now));
 
-        return (tableId.Value, tenant);
+        return tableId.Value;
     }
 
     /// <summary>
     /// Appends the grant.revoked events of a revoke transaction after all its other writes (grant ledger, table epochs, catalog
-    /// version): the tenant consent event lock is the last lock of every transaction that appends an event, as in a decision, so a
+    /// version): the consent event lock is the last lock of every transaction that appends an event, as in a decision, so a
     /// revoke and a decision on the same table never wait on each other in opposite order. Two phases: every routing read happens
     /// before the first append, so no read follows the event lock. With <paramref name="requireRoutingRow"/> a consent that is not
-    /// found for its tenant throws (the transaction rolls back) instead of degrading to an internal event.
+    /// found throws (the transaction rolls back) instead of degrading to an internal event.
     /// </summary>
     private async Task EmitGrantRevokedEventsInTransactionAsync(
         DbConnection conn, DbTransaction tx, IReadOnlyList<PendingGrantRevokedEvent> revokedEvents, CancellationToken ct, bool requireRoutingRow = false)
@@ -472,13 +416,13 @@ public partial class GovernanceRepository
         foreach (var revoked in revokedEvents)
         {
             writes.Add(await BuildGrantEventWriteAsync(
-                conn, tx, ConsentEventTypes.GrantRevoked, "REVOKED", revoked.ConsentId, revoked.ConsentId, revoked.Tenant, revoked.Table,
+                conn, tx, ConsentEventTypes.GrantRevoked, "REVOKED", revoked.ConsentId, revoked.ConsentId, revoked.Table,
                 revoked.OccurredAt, previousGrantId: null, requireRoutingRow, ct).ConfigureAwait(false));
         }
 
         for (var i = 0; i < writes.Count; i++)
         {
-            await AppendConsentEventInTransactionAsync(conn, tx, writes[i], revokedEvents[i].Tenant, ct).ConfigureAwait(false);
+            await AppendConsentEventInTransactionAsync(conn, tx, writes[i], ct).ConfigureAwait(false);
         }
     }
 
@@ -487,13 +431,13 @@ public partial class GovernanceRepository
     /// grant's origin request (the renewed row may carry none); a missing routing row throws so the supersede rolls back.
     /// </summary>
     private async Task EmitGrantRenewedEventInTransactionAsync(
-        DbConnection conn, DbTransaction tx, Guid renewedConsentId, Guid supersededConsentId, TenantId tenant, TableIdentifier tableId,
+        DbConnection conn, DbTransaction tx, Guid renewedConsentId, Guid supersededConsentId, TableIdentifier tableId,
         DateTimeOffset occurredAt, CancellationToken ct)
     {
         var write = await BuildGrantEventWriteAsync(
-            conn, tx, ConsentEventTypes.GrantRenewed, "ACTIVE", renewedConsentId, supersededConsentId, tenant, tableId, occurredAt,
+            conn, tx, ConsentEventTypes.GrantRenewed, "ACTIVE", renewedConsentId, supersededConsentId, tableId, occurredAt,
             previousGrantId: supersededConsentId, requireRoutingRow: true, ct).ConfigureAwait(false);
-        await AppendConsentEventInTransactionAsync(conn, tx, write, tenant, ct).ConfigureAwait(false);
+        await AppendConsentEventInTransactionAsync(conn, tx, write, ct).ConfigureAwait(false);
     }
 
     private async Task<bool> IsAuthorizedApproverForPatternConsentAsync(
@@ -518,7 +462,6 @@ public partial class GovernanceRepository
         string status,
         Guid grantId,
         Guid routingConsentId,
-        TenantId tenant,
         TableIdentifier tableId,
         DateTimeOffset occurredAt,
         Guid? previousGrantId,
@@ -535,10 +478,9 @@ public partial class GovernanceRepository
             cmd.Transaction = tx;
             cmd.CommandText = @"SELECT r.id, r.workflow_mode, r.external_system_id
 FROM CONSENTS c
-LEFT JOIN CONSENT_REQUESTS r ON r.id = c.consent_request_id AND r.tenant_id = c.tenant_id
-WHERE c.id = @id AND c.tenant_id = @tenant";
+LEFT JOIN CONSENT_REQUESTS r ON r.id = c.consent_request_id
+WHERE c.id = @id";
             cmd.AddBound("@id", routingConsentId.ToString("D"));
-            cmd.AddBound("@tenant", tenant.Value);
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -551,11 +493,10 @@ WHERE c.id = @id AND c.tenant_id = @tenant";
 
         if (!found && requireRoutingRow)
         {
-            throw new InvalidOperationException("The consent event routing row was not found for the tenant.");
+            throw new InvalidOperationException("The consent event routing row was not found.");
         }
 
         var payload = new ConsentThinEventPayload(
-            tenant.Value,
             requestId,
             grantId,
             tableId.ToString(),
@@ -569,7 +510,6 @@ WHERE c.id = @id AND c.tenant_id = @tenant";
             PreviousGrantId: previousGrantId);
 
         return new ConsentEventWrite(
-            tenant.Value,
             Guid.NewGuid(),
             eventType,
             grantId.ToString("D"),
@@ -579,11 +519,10 @@ WHERE c.id = @id AND c.tenant_id = @tenant";
     }
 }
 
-internal readonly record struct PendingGrantRevokedEvent(Guid ConsentId, TenantId Tenant, TableIdentifier Table, DateTimeOffset OccurredAt);
+internal readonly record struct PendingGrantRevokedEvent(Guid ConsentId, TableIdentifier Table, DateTimeOffset OccurredAt);
 
 internal readonly record struct RevokeTarget(
     TableIdentifier Table,
-    string? TenantRaw,
     bool IsGranteeSelf,
     bool AlreadyRevoked,
     string? RawGrantSource,
@@ -600,8 +539,8 @@ internal readonly record struct RevokeTarget(
 
 internal static class ConsentGrantSqlCore
 {
-    public const string SelectValidTo = "SELECT valid_to FROM CONSENTS WHERE id = @id AND tenant_id = @t AND is_revoked = 0";
-    public const string UpdateDescription = "UPDATE CONSENTS SET description = @d WHERE id = @id AND tenant_id = @t AND is_revoked = 0";
+    public const string SelectValidTo = "SELECT valid_to FROM CONSENTS WHERE id = @id AND is_revoked = 0";
+    public const string UpdateDescription = "UPDATE CONSENTS SET description = @d WHERE id = @id AND is_revoked = 0";
     public const string RevokedDecision = "REVOKED";
     public const string MarkRevoked = @"UPDATE CONSENTS SET is_revoked = 1, revoked_by_sid = @by, revoked_at = @now, revoke_reason = @reason
                                 WHERE id = @id AND is_revoked = 0";
@@ -621,26 +560,25 @@ internal static class ConsentGrantSqlCore
         }
 
         var table = reader.IsDBNull(0) ? default : new TableIdentifier(reader.GetString(0), reader.GetString(1), reader.GetString(2));
-        var rawTenant = reader.IsDBNull(3) ? null : reader.GetString(3);
-        var granteeType = reader.GetString(4);
-        var rawGranteeSid = reader.IsDBNull(5) ? null : reader.GetString(5);
+        var granteeType = reader.GetString(3);
+        var rawGranteeSid = reader.IsDBNull(4) ? null : reader.GetString(4);
         var isGranteeSelf = PersistedVocabularies.GranteeType.TryFromStored(granteeType, out var storedGrantee) &&
                             storedGrantee is GranteeType.User or GranteeType.ServicePrincipal &&
                             rawGranteeSid != null &&
                             new Sid(rawGranteeSid) == actor;
-        var isRevoked = reader.GetInt32(6) == 1;
-        var rawGrantSource = reader.FieldCount > 7 && !reader.IsDBNull(7) ? reader.GetString(7) : null;
-        var consentRequestId = ConsentWorkflowSql.ReadOptionalGuid(reader, 8);
-        var profileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 9);
-        var validFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 10);
-        var validTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 11);
-        var tableId = ConsentWorkflowSql.ReadOptionalGuid(reader, 12) ?? Guid.Empty;
-        var rawEffect = ConsentWorkflowSql.ReadOptionalString(reader, 13);
-        var objectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 14);
-        var dataSource = ConsentWorkflowSql.ReadOptionalString(reader, 15);
+        var isRevoked = reader.GetInt32(5) == 1;
+        var rawGrantSource = reader.FieldCount > 6 && !reader.IsDBNull(6) ? reader.GetString(6) : null;
+        var consentRequestId = ConsentWorkflowSql.ReadOptionalGuid(reader, 7);
+        var profileAssignmentId = ConsentWorkflowSql.ReadOptionalGuid(reader, 8);
+        var validFrom = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 9);
+        var validTo = ConsentWorkflowSql.ReadOptionalTimestamp(reader, 10);
+        var tableId = ConsentWorkflowSql.ReadOptionalGuid(reader, 11) ?? Guid.Empty;
+        var rawEffect = ConsentWorkflowSql.ReadOptionalString(reader, 12);
+        var objectPattern = ConsentWorkflowSql.ReadOptionalString(reader, 13);
+        var dataSource = ConsentWorkflowSql.ReadOptionalString(reader, 14);
 
         return new RevokeTarget(
-            table, rawTenant, isGranteeSelf, isRevoked, rawGrantSource,
+            table, isGranteeSelf, isRevoked, rawGrantSource,
             granteeType, rawGranteeSid, consentRequestId, profileAssignmentId, validFrom, validTo, tableId, rawEffect,
             objectPattern, dataSource);
     }
@@ -650,7 +588,6 @@ internal static class ConsentGrantSqlCore
         DbTransaction tx,
         Guid consentId,
         TableIdentifier table,
-        TenantId tenant,
         RevokeTarget target,
         Sid actor,
         string reason,
@@ -673,7 +610,6 @@ internal static class ConsentGrantSqlCore
             TableIdentifier = table,
             ConsentRequestId = target.ConsentRequestId,
             Effect = effect,
-            TenantId = tenant,
             GranteeType = granteeType,
             GranteeSid = !string.IsNullOrWhiteSpace(target.RawGranteeSid) ? new Sid(target.RawGranteeSid) : (Sid?)null,
             ValidFrom = target.ValidFrom ?? DateTimeOffset.MinValue,
@@ -684,7 +620,6 @@ internal static class ConsentGrantSqlCore
             DataSource = target.DataSource
         };
         var input = new GrantRecordInput(
-            tenant.Value,
             "{}",
             actor.Value,
             System.Text.Json.JsonSerializer.Serialize(new { Action = RevokedDecision, Reason = reason }),
@@ -709,7 +644,6 @@ internal static class ConsentGrantSqlCore
             selCmd.Transaction = tx;
             selCmd.CommandText = SelectValidTo;
             selCmd.AddBound("@id", update.ConsentId.ToString());
-            selCmd.AddBound("@t", update.Tenant.Value);
 
             var validToObj = await selCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
             if (validToObj is null or DBNull)
@@ -728,7 +662,6 @@ internal static class ConsentGrantSqlCore
         updCmd.CommandText = UpdateDescription;
         updCmd.AddBound("@d", (object?)update.Description ?? DBNull.Value);
         updCmd.AddBound("@id", update.ConsentId.ToString());
-        updCmd.AddBound("@t", update.Tenant.Value);
         return await updCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
     }
 
@@ -756,15 +689,5 @@ internal static class ConsentGrantSqlCore
         cmd.AddBound("@now", UtcTimestamp.ToDb(now));
         cmd.AddBound("@reason", reason);
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
-    }
-
-    public static TenantId ResolveConsentTenant(string? raw, Guid consentId, string? targetTable)
-    {
-        if (TenantId.TryParse(raw, out var tenant))
-        {
-            return tenant;
-        }
-
-        throw new ConsentTenantIntegrityException(consentId, targetTable);
     }
 }

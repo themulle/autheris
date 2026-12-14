@@ -17,10 +17,9 @@ public partial class GovernanceRepository
     /// identifier of its table; the pattern consents are read once per domain; activity rule and hydration are those of the per-table read.
     /// </summary>
     public async Task<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<Consent>>> GetActiveConsentsForSubjectsBatchAsync(
-        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        IEnumerable<Sid> subjects, IReadOnlyCollection<TableIdentifier> tables, DateTimeOffset atTime, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        var tenant = TenantScope.RequireTenant(tenantId, nameof(GovernanceTable.Consents));
         var subjectEnumerated = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToList();
         var subjectSet = subjectEnumerated.ToHashSet();
 
@@ -45,11 +44,11 @@ public partial class GovernanceRepository
                     await using var cmd = conn.CreateCommand();
                     var sql = new System.Text.StringBuilder(512)
                         .Append(@"SELECT c.id, c.table_id, c.consent_request_id, c.effect, c.grantee_type, c.grantee_sid, c.valid_from, c.valid_to,
-                                       c.is_revoked, t.source_name, t.schema_name, t.table_name, c.tenant_id, ")
+                                       c.is_revoked, t.source_name, t.schema_name, t.table_name, ")
                         .Append(ConsentWorkflowSql.ConsentColumns)
                         .Append(@"
                                 FROM CONSENTS c JOIN TABLES t ON c.table_id = t.id
-                                WHERE c.is_revoked = 0 AND c.grant_kind = 'DATA' AND c.tenant_id = @tenantId")
+                                WHERE c.is_revoked = 0 AND c.grant_kind = 'DATA'")
                         .Append(ConsentSubjectFilter.InListPredicate(subjectChunk.Count));
                     for (var si = 0; si < subjectChunk.Count; si++) cmd.AddBound("@s" + si, subjectChunk[si]);
                     sql.Append(" AND LOWER(t.table_name) IN (").Append(ConsentSqlCore.BindIdInClause(cmd, "tn", tableChunk)).Append(')');
@@ -58,7 +57,6 @@ public partial class GovernanceRepository
                     if (domainNames.Length is > 0 and <= 100)
                         sql.Append(" AND LOWER(t.source_name) IN (").Append(ConsentSqlCore.BindIdInClause(cmd, "dn", domainNames)).Append(')');
                     cmd.CommandText = sql.ToString();
-                    cmd.AddBound("@tenantId", tenant.Value);
                     await using var reader = await ExecuteReaderAsync(cmd, "Consent.GetActiveForSubjectsBatch", ct).ConfigureAwait(false);
                     ConsentSqlCore.ReadSubjectConsentRows(
                         reader,
@@ -76,7 +74,7 @@ public partial class GovernanceRepository
                     if (!patternsByDomain.TryGetValue(domainKey, out var patterns))
                     {
                         patternsByDomain[domainKey] = patterns = [];
-                        await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(conn, table.Domain, tenant, atTime, subjectSet, [], patterns, ct).ConfigureAwait(false);
+                        await ConsentPatternSql.ReadActivePatternConsentsForDomainAsync(conn, table.Domain, atTime, subjectSet, [], patterns, ct).ConfigureAwait(false);
                         patterns = patternsByDomain[domainKey] = patterns.ConvertAll(p => canonical.TryAdd(p.Id, p) ? p : canonical[p.Id]);
                     }
 

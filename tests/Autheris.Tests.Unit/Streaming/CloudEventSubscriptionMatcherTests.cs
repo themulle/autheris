@@ -9,7 +9,7 @@ using Xunit;
 public sealed class CloudEventSubscriptionMatcherTests
 {
     private static CloudEventWebhookSubscription Sub(string filter, params CdcOperation[] ops) =>
-        new("s", "t", "https://e.test", filter, ops, "x");
+        new("s", "https://e.test", filter, ops, "x");
 
     private static readonly TableIdentifier Orders = new("sales", "public", "orders");
 

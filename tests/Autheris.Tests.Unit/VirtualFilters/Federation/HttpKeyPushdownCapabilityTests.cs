@@ -16,8 +16,7 @@ public sealed class HttpKeyPushdownCapabilityTests
         string? param = "ids",
         string path = "/customers",
         string key = "id",
-        HttpPaginationConfig? paging = null,
-        string? tenantParam = null) =>
+        HttpPaginationConfig? paging = null) =>
         new()
         {
             BaseUrl = "https://api.example.internal",
@@ -26,7 +25,6 @@ public sealed class HttpKeyPushdownCapabilityTests
             BatchParamName = param,
             PrimaryKeyField = key,
             Pagination = paging,
-            TenantIdQueryParam = tenantParam,
             CompleteResponse = true
         };
 
@@ -64,12 +62,6 @@ public sealed class HttpKeyPushdownCapabilityTests
     {
         // ST-28: BuildUrl would drop the argument and fetch everything.
         HttpKeyPushdownCapability.Resolve(Descriptor(param: name)).Kind.ShouldBe(HttpKeyPushdownKind.None);
-    }
-
-    [Fact]
-    public void ParameterNameEqualToTheTenantParameter_HasNoCapability()
-    {
-        HttpKeyPushdownCapability.Resolve(Descriptor(param: "org", tenantParam: "org")).Kind.ShouldBe(HttpKeyPushdownKind.None);
     }
 
     [Fact]

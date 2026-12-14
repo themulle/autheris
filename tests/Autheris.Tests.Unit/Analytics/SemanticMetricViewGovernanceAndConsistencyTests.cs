@@ -50,7 +50,6 @@ using Xunit;
 /// </summary>
 public sealed class SemanticMetricViewGovernanceAndConsistencyTests
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private const string CallerSid = "S-1-5-21-MV-GOV-1";
 
     private static readonly TableIdentifier OrdersId = new("sqlsrv", "dbo", "orders");
@@ -74,9 +73,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         [
             new Claim(ClaimTypes.PrimarySid, sid),
             new Claim(ClaimTypes.Name, sid),
-            new Claim(ClaimTypes.Role, "Analyst"),
-            new Claim("tenant_id", TenantA.Value)
-        ], "TestAuth")));
+            new Claim(ClaimTypes.Role, "Analyst")        ], "TestAuth")));
 
     private static DbtSemanticManifest BuildManifest(string? metricFilter = null) => new(
         SemanticModels:
@@ -245,7 +242,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         var gw = gatewayOverride ?? new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv" }
         };
         var opts = Options.Create(gw);
@@ -261,7 +257,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             typedPolicies: GovernedTestSupport.TypedPolicies());
 
         var catalog = new InMemorySemanticCatalog(opts);
-        catalog.RegisterManifestAsync(manifest, TenantA).GetAwaiter().GetResult();
+        catalog.RegisterManifestAsync(manifest).GetAwaiter().GetResult();
 
         var analyticsOpts = Options.Create(analyticsOverride ?? new AnalyticsOptions());
         var rewriter = new GovernedSqlRewriter(
@@ -303,7 +299,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = id,
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
@@ -316,7 +311,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         Id = Guid.NewGuid(),
         TableIdentifier = new TableIdentifier("metric", "default", $"metric:{metricName}"),
-        TenantId = TenantA,
         Effect = ConsentEffect.Allow,
         GranteeType = GranteeType.User,
         GranteeSid = new Sid(sid),
@@ -370,19 +364,18 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         var metaRepo = new InMemoryTableMetadataRepository(MakeOrdersTable(), MakeCustomersTable(), divergentMv);
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value }
         });
         var catalog = new InMemorySemanticCatalog(opts);
         var importLogger = new ListLogger<DbtSemanticManifestIngestionService>();
         var ingestion = new DbtSemanticManifestIngestionService(catalog, importLogger, metaRepo, gatewayOptions: opts);
 
-        var imported = await ingestion.ParseAndIngestAsync(manifestJson, TenantA);
+        var imported = await ingestion.ParseAndIngestAsync(manifestJson);
         imported.MetricViewDiagnostics.ShouldNotBeNull();
         imported.MetricViewDiagnostics!.ShouldContain(d => d.Code == "METRIC_VIEW_AGGREGATION_MISMATCH");
         imported.MetricViewDiagnostics!.ShouldContain(d => d.Code == "METRIC_VIEW_EXPR_MISMATCH");
         importLogger.Messages.ShouldContain(m => m.Contains("[Warning]", StringComparison.Ordinal) && m.Contains("METRIC_VIEW_AGGREGATION_MISMATCH", StringComparison.Ordinal));
 
-        var storedDiags = await catalog.ListMetricViewDiagnosticsAsync(TenantA);
+        var storedDiags = await catalog.ListMetricViewDiagnosticsAsync();
         storedDiags.Count.ShouldBeGreaterThanOrEqualTo(2);
 
         // 2. At runtime, divergent view is NEVER pushed down -> logs warning & falls back to table evaluation!
@@ -419,7 +412,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         var opts = Options.Create(new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             Dbt = new DbtOptions { ActivateNewTables = true, CreateMissingTables = true },
             DataSources = new SqlDataSourceOptions
             {
@@ -431,7 +423,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         });
 
         var catalog = new InMemorySemanticCatalog(opts);
-        await catalog.RegisterManifestAsync(BuildManifest(), TenantA);
+        await catalog.RegisterManifestAsync(BuildManifest());
 
         var dbtManifestJson = """
         {
@@ -479,7 +471,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             semanticCatalog: catalog);
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(dbtManifestJson));
-        var caller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null), TenantA, IsClusterAdmin: true);
+        var caller = new DbtGovernanceImportCaller(new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null), IsGatewayAdmin: true);
         var syncResult = await syncService.IngestManifestStreamAsync(ms, caller, dryRun: false);
 
         syncResult.Success.ShouldBeTrue();
@@ -569,7 +561,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         {
             Id = Guid.NewGuid(),
             TableIdentifier = OrdersMvId,
-            TenantId = TenantA,
             Effect = ConsentEffect.Deny,
             GranteeType = GranteeType.User,
             GranteeSid = new Sid(CallerSid),
@@ -608,7 +599,6 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
     {
         var gw = new GatewayOptions
         {
-            Tenancy = new TenancyOptions { DefaultTenantId = TenantA.Value },
             WebSql = new WebSqlOptions { Enabled = true, DefaultDataSourceName = "sqlsrv", ResultCacheMaxMegabytes = 16 },
             DataSources = new SqlDataSourceOptions
             {
@@ -718,13 +708,11 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
         public async Task<GovernedSqlResult> ExecuteQueryBufferedAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
-            TenantId tenantId,
             CancellationToken ct = default)
         {
             var rewrite = await rewriter.RewriteCoreAsync(
                 request.Sql,
                 user,
-                tenantId,
                 request.DataSourceName,
                 dmlContext: null,
                 ct,
@@ -756,7 +744,7 @@ public sealed class SemanticMetricViewGovernanceAndConsistencyTests
             return new GovernedSqlResult(sql, cols, outRows, outRows.Count, 1);
         }
 
-        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, TenantId tenantId, CancellationToken ct = default) =>
+        public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 

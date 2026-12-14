@@ -21,7 +21,6 @@ namespace Autheris.Tests.Integration.Governance;
 [Trait("Category", "Security")]
 public sealed class ManifestProposalFlowTests : IDisposable
 {
-    private static readonly TenantId TenantA = new("tenant-a");
     private static readonly Sid ItAdmin = new("S-1-5-21-FLOW-IT");
     private static readonly Sid DgAdmin = new("S-1-5-21-FLOW-DG");
     private static readonly Sid GroupA = new("S-1-5-21-FLOW-GROUP-A");
@@ -43,7 +42,7 @@ public sealed class ManifestProposalFlowTests : IDisposable
     public void Dispose() => _repo.Dispose();
 
     private static ClaimsPrincipal Principal(Sid sid, string role) => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.PrimarySid, sid.Value), new Claim(ClaimTypes.Role, role), new Claim("tenant_id", TenantA.Value)], "Bearer"));
+        [new Claim(ClaimTypes.PrimarySid, sid.Value), new Claim(ClaimTypes.Role, role)], "Bearer"));
 
     private ManifestProposalService Sut() =>
         new(new DeclarativeConsentApplyService(_repo, _repo, _repo), _store, _audit, notifications: _notifications);
@@ -65,7 +64,7 @@ public sealed class ManifestProposalFlowTests : IDisposable
         Name: "flow");
 
     private async Task<IReadOnlyList<Consent>> ActiveAsync() =>
-        (await _repo.GetActiveConsentsForSubjectsAsync([GroupA], _table, DateTimeOffset.UtcNow, TenantA))
+        (await _repo.GetActiveConsentsForSubjectsAsync([GroupA], _table, DateTimeOffset.UtcNow))
             .Where(c => c.TableIdentifier.Equals(_table))
             .ToList();
 
@@ -75,10 +74,10 @@ public sealed class ManifestProposalFlowTests : IDisposable
         await EnsureTableAsync();
         var sut = Sut();
 
-        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "TenantAdmin"), Manifest());
+        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "GatewayAdmin"), Manifest());
 
         // submit: stored, pending, no effect, Data Governance notified with a link to the diff
-        var stored = await _store.GetAsync(TenantA, proposal.Id);
+        var stored = await _store.GetAsync(proposal.Id);
         stored.ShouldNotBeNull().Status.ShouldBe(ManifestProposalStatus.Pending);
         stored.StateHash.Length.ShouldBe(64);
         (await ActiveAsync()).ShouldBeEmpty();
@@ -92,7 +91,7 @@ public sealed class ManifestProposalFlowTests : IDisposable
         result.Applied.ShouldBe(1);
         var grant = (await ActiveAsync()).ShouldHaveSingleItem();
         grant.GrantSource.ShouldBe(ConsentGrantSource.Declarative);
-        (await _store.GetAsync(TenantA, proposal.Id))!.Status.ShouldBe(ManifestProposalStatus.Confirmed);
+        (await _store.GetAsync(proposal.Id))!.Status.ShouldBe(ManifestProposalStatus.Confirmed);
 
         // audit chain: proposal events and the resulting grant entry that references the proposal
         _audit.Entries.Select(e => e.EventType).ShouldBe([AuditEventTypes.ManifestProposalSubmitted, AuditEventTypes.ManifestProposalConfirmed]);
@@ -109,13 +108,13 @@ public sealed class ManifestProposalFlowTests : IDisposable
     {
         await EnsureTableAsync();
         var sut = Sut();
-        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "TenantAdmin"), Manifest());
+        var proposal = await sut.SubmitAsync(Principal(ItAdmin, "GatewayAdmin"), Manifest());
 
         await sut.RejectAsync(Principal(DgAdmin, "GovernanceAdmin"), proposal.Id, "not needed");
 
         await Should.ThrowAsync<ManifestProposalClosedException>(() => sut.ConfirmAsync(Principal(new Sid("S-1-5-21-FLOW-DG-2"), "GovernanceAdmin"), proposal.Id));
         (await ActiveAsync()).ShouldBeEmpty();
-        (await _store.GetAsync(TenantA, proposal.Id))!.RejectReason.ShouldBe("not needed");
+        (await _store.GetAsync(proposal.Id))!.RejectReason.ShouldBe("not needed");
     }
 
     private sealed class RecordingDispatcher : IGovernanceNotificationDispatcher

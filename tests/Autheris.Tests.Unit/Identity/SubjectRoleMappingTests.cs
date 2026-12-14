@@ -21,23 +21,21 @@ public sealed class SubjectRoleMappingTests
         GatewayRole[]? allowed = null,
         bool allowPrivileged = true,
         string userKeyClaim = "sub",
-        IdentityRealmKind kind = IdentityRealmKind.GenericOidc,
-        TenantBindingSpecification? tenant = null) =>
+        IdentityRealmKind kind = IdentityRealmKind.GenericOidc) =>
         new(
             "workload",
             kind,
-            tenant ?? TenantBindingSpecification.Fixed(new TenantId("tenant-a")),
             RealmGroupSource.Resolver,
             RealmProvisioningMode.None,
             issuers: [Issuer],
             audiences: ["autheris"],
             userKeyClaim: userKeyClaim,
             resolverChain: ["subject-roles"],
-            allowedGatewayRoles: new HashSet<GatewayRole>(allowed ?? [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin]))
+            allowedGatewayRoles: new HashSet<GatewayRole>(allowed ?? [GatewayRole.GatewayAdmin]))
         {
             SubjectRoles = new Dictionary<string, IReadOnlyList<GatewayRole>>(System.StringComparer.Ordinal)
             {
-                [subject] = roles ?? [GatewayRole.ClusterAdmin]
+                [subject] = roles ?? [GatewayRole.GatewayAdmin]
             },
             AllowPrivilegedSubjectRoles = allowPrivileged
         };
@@ -48,7 +46,7 @@ public sealed class SubjectRoleMappingTests
     [Fact]
     public void SubjectRole_ExactSubject_AppliesRole()
     {
-        SubjectRoleMapper.Resolve(Realm(), Token()).ShouldBe([GatewayRole.ClusterAdmin]);
+        SubjectRoleMapper.Resolve(Realm(), Token()).ShouldBe([GatewayRole.GatewayAdmin]);
     }
 
     [Fact]
@@ -101,7 +99,7 @@ public sealed class SubjectRoleMappingTests
     [Fact]
     public void SubjectRole_OidClaimPresent_DoesNotChangeMatch()
     {
-        SubjectRoleMapper.Resolve(Realm(), Token(extra: new Claim("oid", "someone-else"))).ShouldBe([GatewayRole.ClusterAdmin]);
+        SubjectRoleMapper.Resolve(Realm(), Token(extra: new Claim("oid", "someone-else"))).ShouldBe([GatewayRole.GatewayAdmin]);
         SubjectRoleMapper.Resolve(Realm(), Token("other", extra: new Claim("oid", Subject))).ShouldBeEmpty();
     }
 
@@ -110,14 +108,13 @@ public sealed class SubjectRoleMappingTests
     {
         SubjectRoleMapper.Resolve(Realm(userKeyClaim: "oid"), Token()).ShouldBeEmpty();
         SubjectRoleMapper.Resolve(Realm(kind: IdentityRealmKind.EntraWorkforce), Token()).ShouldBeEmpty();
-        SubjectRoleMapper.Resolve(Realm(tenant: TenantBindingSpecification.Unbound()), Token()).ShouldBeEmpty();
     }
 
     [Fact]
     public void SubjectRole_RoleOutsideCeilingOrWithoutOptIn_IsNeverApplied()
     {
-        SubjectRoleMapper.Resolve(Realm(roles: [GatewayRole.ClusterAdmin, GatewayRole.TenantAdmin], allowed: [GatewayRole.TenantAdmin]), Token())
-            .ShouldBe([GatewayRole.TenantAdmin]);
+        SubjectRoleMapper.Resolve(Realm(roles: [GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin], allowed: [GatewayRole.GovernanceAdmin]), Token())
+            .ShouldBe([GatewayRole.GovernanceAdmin]);
         SubjectRoleMapper.Resolve(Realm(allowPrivileged: false), Token()).ShouldBeEmpty();
     }
 

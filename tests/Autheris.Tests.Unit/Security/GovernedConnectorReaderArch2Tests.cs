@@ -97,7 +97,7 @@ public sealed class GovernedConnectorReaderArch2Tests
             .Returns(x => { x[1] = connector; return true; });
 
         var accessResolver = Substitute.For<ICrossDomainAccessResolver>();
-        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<TenantId>(), Arg.Any<CancellationToken>())
+        accessResolver.ResolveAccessAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<TableIdentifier>(), Arg.Any<TableMetadata>(), Arg.Any<CancellationToken>())
             .Returns(EuOnly());
         OlapQueryRequest? staged = null;
         var engine = Substitute.For<IDuckDbOlapEngine>();
@@ -180,7 +180,6 @@ public sealed class GovernedConnectorReaderArch2Tests
 
     private static ConnectorSessionContext Session(TableAccessDecision decision) => new(
         Principal: new ClaimsPrincipal(new ClaimsIdentity()),
-        Tenant: new TenantId("tenant-a"),
         AccessDecision: decision,
         ProjectedColumns: Meta.Columns.Select(c => c.ColumnName).ToList(),
         Arguments: new Dictionary<string, object?>(),

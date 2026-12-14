@@ -43,7 +43,6 @@ public class AccessDecisionPointBenchmark : IDisposable
     [GlobalSetup]
     public void Setup()
     {
-        var tenant = new TenantId("bench-tenant");
         var userSid = new Sid("S-1-5-21-BENCH-1001");
         var tableId = new TableIdentifier("sales", "dbo", "orders");
         var metadata = new TableMetadata
@@ -69,7 +68,6 @@ public class AccessDecisionPointBenchmark : IDisposable
             Id = Guid.NewGuid(),
             TableId = metadata.Table.Id,
             TableIdentifier = tableId,
-            TenantId = tenant,
             Effect = ConsentEffect.Allow,
             GranteeType = GranteeType.User,
             GranteeSid = userSid,
@@ -101,11 +99,9 @@ public class AccessDecisionPointBenchmark : IDisposable
         var subject = new SecurityPrincipalContext
         {
             UserSid = userSid,
-            TenantId = tenant,
             GroupSids = new HashSet<Sid>(),
             GroupResolutionStatus = GroupResolutionStatus.Complete,
-            TenantRoles = new HashSet<string>(),
-            ClusterRoles = new HashSet<string>(),
+            Roles = new HashSet<string>(),
             AuthenticationScheme = "Bearer",
             IsAuthenticated = true
         };
@@ -174,10 +170,10 @@ public class AccessDecisionPointBenchmark : IDisposable
 
     private sealed class InMemoryBenchmarkConsentRepository(IReadOnlyList<Consent> consents) : IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
             => Task.FromResult(consents);
 
-        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, TenantId? tenantId, CancellationToken ct = default)
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default)
             => Task.FromResult(consents);
 
         public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotSupportedException();

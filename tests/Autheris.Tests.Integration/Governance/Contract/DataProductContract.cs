@@ -30,66 +30,66 @@ public abstract class DataProductContract : GovernanceContractBase
 
     private IDataProductRepository Products => Store.Services.GetRequiredService<IDataProductRepository>();
 
-    private static DataProduct NewProduct(TenantId tenant, string name, string definition = "SELECT id FROM crm.public.orders") => new(
-        Guid.NewGuid(), tenant, "sales", name, DataProductKind.View, definition, ProductDefinitions.Hash(definition), [Orders],
+    private static DataProduct NewProduct(string name, string definition = "SELECT id FROM crm.public.orders") => new(
+        Guid.NewGuid(), "sales", name, DataProductKind.View, definition, ProductDefinitions.Hash(definition), [Orders],
         [new DataProductColumn("id", "bigint", ProductColumnClass.NonPii, [new ColumnLineage(Orders, "id")], null, null)],
         Alice, ProductCreatorAuthority.BaseOwner, DataProductStatus.Active, null, LoadSettings.Default, ProductLimits.Default, "desc", GroupA, ProtectionClass.Confidential, CatalogVisibilityMode.OnRequest, 1, T0, T0);
 
     private static DataProductVersion Revision(DataProduct p) =>
         new(p.Id, p.Version, p.DefinitionHash, p.Definition, p.CreatedBy, p.Authority, T0);
 
-    private async Task<DataProduct> CreateAsync(TenantId tenant, string name)
+    private async Task<DataProduct> CreateAsync(string name)
     {
-        var product = NewProduct(tenant, name);
+        var product = NewProduct(name);
         (await Products.CreateProductAsync(product, Revision(product))).Status.Should().Be(ProductWriteStatus.Created);
         return product;
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Reads_never_return_other_tenant_rows()
+    public override async Task Reads_never_return_rows_of_another_key()
     {
+        // Single governance domain: keyed reads return only the addressed product.
         if (!Store.IsAvailable) return;
-        var prodA = await CreateAsync(Store.TenantA, "tenant_a_view");
-        var prodB = await CreateAsync(Store.TenantB, "tenant_b_view");
+        var prodA = await CreateAsync("view_a");
+        var prodB = await CreateAsync("view_b");
 
-        var loadedA = await Products.GetProductAsync(Store.TenantA, "sales", "tenant_a_view");
+        var loadedA = await Products.GetProductAsync("sales", "view_a");
         loadedA.Should().NotBeNull();
-        loadedA!.OwnerGroupSid.Should().Be(GroupA);
+        loadedA!.Id.Should().Be(prodA.Id);
+        loadedA.OwnerGroupSid.Should().Be(GroupA);
         loadedA.DefaultClass.Should().Be(ProtectionClass.Confidential);
         loadedA.Visibility.Should().Be(CatalogVisibilityMode.OnRequest);
-        (await Products.GetProductByIdAsync(Store.TenantA, prodA.Id)).Should().NotBeNull();
-        (await Products.GetProductByIdAsync(Store.TenantA, prodB.Id)).Should().BeNull();
-        (await Products.GetProductAsync(Store.TenantA, "sales", "tenant_b_view")).Should().BeNull();
-        (await Products.ListProductsAsync(Store.TenantB, null, 50)).Select(p => p.Name).Should().Equal("tenant_b_view");
+        (await Products.GetProductByIdAsync(prodB.Id))!.Name.Should().Be("view_b");
+        (await Products.GetProductByIdAsync(Guid.NewGuid())).Should().BeNull();
+        (await Products.GetProductAsync("sales", "view_unknown")).Should().BeNull();
+        (await Products.ListProductsAsync(null, 50)).Select(p => p.Name).Should().Equal("view_a", "view_b");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Writes_cannot_modify_other_tenant_rows()
+    public override async Task Writes_cannot_modify_rows_of_another_key()
     {
+        // Single governance domain: a second create of the same name never replaces the stored product.
         if (!Store.IsAvailable) return;
-        var a = await CreateAsync(Store.TenantA, "same_name");
-        var b = await CreateAsync(Store.TenantB, "same_name");
+        var a = await CreateAsync("same_name");
+        var b = NewProduct("same_name") with { Description = "b changed" };
 
-        var changed = await Products.ReplaceProductAsync(b with { Description = "b changed", Version = 1 }, 1, null);
-        changed.Status.Should().Be(ProductWriteStatus.Replaced);
+        (await Products.CreateProductAsync(b, Revision(b))).Status.Should().Be(ProductWriteStatus.AlreadyExists);
 
-        (await Products.GetProductAsync(Store.TenantA, "sales", "same_name"))!.Description.Should().Be("desc");
-        (await Products.GetProductAsync(Store.TenantA, "sales", "same_name"))!.Id.Should().Be(a.Id);
+        (await Products.GetProductAsync("sales", "same_name"))!.Description.Should().Be("desc");
+        (await Products.GetProductAsync("sales", "same_name"))!.Id.Should().Be(a.Id);
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public override async Task Missing_or_unparseable_tenant_id_throws()
+    public override async Task Missing_or_invalid_input_is_refused()
     {
+        // Single governance domain: there is no tenant key any more; an empty product id resolves to nothing (fail closed).
         if (!Store.IsAvailable) return;
-        var get = () => Products.GetProductAsync(default, "sales", "x");
-        await get.Should().ThrowAsync<ArgumentException>();
-        var list = () => Products.ListProductsAsync(default, null, 10);
-        await list.Should().ThrowAsync<ArgumentException>();
-        var getById = () => Products.GetProductByIdAsync(default, Guid.NewGuid());
-        await getById.Should().ThrowAsync<ArgumentException>();
+        await CreateAsync("present");
+
+        (await Products.GetProductByIdAsync(Guid.Empty)).Should().BeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -97,7 +97,7 @@ public abstract class DataProductContract : GovernanceContractBase
     public override async Task Upsert_is_idempotent()
     {
         if (!Store.IsAvailable) return;
-        var product = await CreateAsync(Store.TenantA, "versioned");
+        var product = await CreateAsync("versioned");
         var v2 = product with
         {
             Definition = "SELECT id, total FROM crm.public.orders",
@@ -111,8 +111,8 @@ public abstract class DataProductContract : GovernanceContractBase
         replaced.Product.DefaultClass.Should().Be(ProtectionClass.Secret);
         replaced.Product.Visibility.Should().Be(CatalogVisibilityMode.Open);
         (await Products.ReplaceProductAsync(v2, 1, null)).Status.Should().Be(ProductWriteStatus.VersionMismatch);
-        (await Products.GetProductVersionsAsync(Store.TenantA, product.Id)).Select(v => v.Version).Should().Equal(1, 2);
-        (await Products.ReplaceProductAsync(NewProduct(Store.TenantA, "ghost"), 1, null)).Status.Should().Be(ProductWriteStatus.NotFound);
+        (await Products.GetProductVersionsAsync(product.Id)).Select(v => v.Version).Should().Equal(1, 2);
+        (await Products.ReplaceProductAsync(NewProduct("ghost"), 1, null)).Status.Should().Be(ProductWriteStatus.NotFound);
     }
 
     [RequiresContainerRuntimeFact]
@@ -122,7 +122,7 @@ public abstract class DataProductContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var calls = Enumerable.Range(0, 4).Select(_ =>
         {
-            var p = NewProduct(Store.TenantA, "race");
+            var p = NewProduct("race");
             return Products.CreateProductAsync(p, Revision(p));
         });
         var results = await Task.WhenAll(calls);
@@ -137,49 +137,49 @@ public abstract class DataProductContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         foreach (var name in new[] { "c_view", "a_view", "b_view" })
         {
-            await CreateAsync(Store.TenantA, name);
+            await CreateAsync(name);
         }
 
-        var first = await Products.ListProductsAsync(Store.TenantA, null, 2);
+        var first = await Products.ListProductsAsync(null, 2);
         first.Select(p => p.Name).Should().Equal("a_view", "b_view");
-        var second = await Products.ListProductsAsync(Store.TenantA, $"{first[^1].Schema}/{first[^1].Name}", 2);
+        var second = await Products.ListProductsAsync($"{first[^1].Schema}/{first[^1].Name}", 2);
         second.Select(p => p.Name).Should().Equal("c_view");
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task Scheduled_listing_spans_tenants_and_skips_other_load_modes()
+    public async Task Scheduled_listing_pages_and_skips_other_load_modes()
     {
         if (!Store.IsAvailable) return;
         var schedule = new LoadSettings(LoadMode.Schedule, Interval: TimeSpan.FromMinutes(5));
-        foreach (var (tenant, name, load) in new[] { (Store.TenantA, "sched_a", schedule), (Store.TenantB, "sched_b", schedule), (Store.TenantA, "live_a", LoadSettings.Default) })
+        foreach (var (name, load) in new[] { ("sched_a", schedule), ("sched_b", schedule), ("live_a", LoadSettings.Default) })
         {
-            var p = NewProduct(tenant, name) with { Load = load };
+            var p = NewProduct(name) with { Load = load };
             await Products.CreateProductAsync(p, Revision(p));
         }
 
         var first = await Products.ListScheduledProductsAsync(null, 1);
         var second = await Products.ListScheduledProductsAsync(first.Single(), 10);
-        first.Concat(second).Select(p => (p.Tenant.Value, p.Name)).Should().Equal((Store.TenantA.Value, "sched_a"), (Store.TenantB.Value, "sched_b"));
+        first.Concat(second).Select(p => p.Name).Should().Equal("sched_a", "sched_b");
         first.Single().Load.Interval.Should().Be(TimeSpan.FromMinutes(5));
     }
 
     [RequiresContainerRuntimeFact]
     [Trait("Category", "Security")]
-    public async Task On_demand_listing_spans_tenants_and_skips_other_modes()
+    public async Task On_demand_listing_pages_and_skips_other_modes()
     {
         if (!Store.IsAvailable) return;
         var onDemand = new LoadSettings(LoadMode.OnDemand, TtlMinutes: 10, IdleDropMinutes: 30);
-        foreach (var (tenant, name, load) in new[] { (Store.TenantA, "od_a", onDemand), (Store.TenantB, "od_b", onDemand), (Store.TenantA, "live_a", LoadSettings.Default) })
+        foreach (var (name, load) in new[] { ("od_a", onDemand), ("od_b", onDemand), ("live_a", LoadSettings.Default) })
         {
-            var p = NewProduct(tenant, name) with { Load = load };
+            var p = NewProduct(name) with { Load = load };
             await Products.CreateProductAsync(p, Revision(p));
         }
 
         var lister = Store.Services.GetRequiredService<IOnDemandProductStore>();
         var first = await lister.ListOnDemandProductsAsync(null, 1);
         var second = await lister.ListOnDemandProductsAsync(first.Single(), 10);
-        first.Concat(second).Select(p => (p.Tenant.Value, p.Name)).Should().Equal((Store.TenantA.Value, "od_a"), (Store.TenantB.Value, "od_b"));
+        first.Concat(second).Select(p => p.Name).Should().Equal("od_a", "od_b");
     }
 
     [RequiresContainerRuntimeFact]
@@ -187,9 +187,9 @@ public abstract class DataProductContract : GovernanceContractBase
     public override async Task Page_size_above_cap_is_clamped_or_rejected()
     {
         if (!Store.IsAvailable) return;
-        await CreateAsync(Store.TenantA, "only_view");
-        (await Products.ListProductsAsync(Store.TenantA, null, int.MaxValue)).Should().HaveCount(1);
-        (await Products.ListProductsAsync(Store.TenantA, null, -5)).Should().HaveCount(1);
+        await CreateAsync("only_view");
+        (await Products.ListProductsAsync(null, int.MaxValue)).Should().HaveCount(1);
+        (await Products.ListProductsAsync(null, -5)).Should().HaveCount(1);
     }
 
     [RequiresContainerRuntimeFact]
@@ -198,10 +198,10 @@ public abstract class DataProductContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         // a retired product stays as a tombstone that blocks the name; it is not deleted
-        var product = await CreateAsync(Store.TenantA, "retiring");
+        var product = await CreateAsync("retiring");
         (await Products.ReplaceProductAsync(product with { Status = DataProductStatus.Retired }, 1, null)).Status.Should().Be(ProductWriteStatus.Replaced);
-        (await Products.GetProductAsync(Store.TenantA, "sales", "retiring"))!.Status.Should().Be(DataProductStatus.Retired);
-        (await Products.CreateProductAsync(NewProduct(Store.TenantA, "retiring"), Revision(product))).Status.Should().Be(ProductWriteStatus.AlreadyExists);
+        (await Products.GetProductAsync("sales", "retiring"))!.Status.Should().Be(DataProductStatus.Retired);
+        (await Products.CreateProductAsync(NewProduct("retiring"), Revision(product))).Status.Should().Be(ProductWriteStatus.AlreadyExists);
     }
 
     [RequiresContainerRuntimeFact]
@@ -209,7 +209,7 @@ public abstract class DataProductContract : GovernanceContractBase
     public async Task Downgrade_audit_row()
     {
         if (!Store.IsAvailable) return;
-        var product = await CreateAsync(Store.TenantA, "downgrade_audit_view");
+        var product = await CreateAsync("downgrade_audit_view");
         var column = new DataProductColumn(
             "email",
             "varchar",
@@ -220,10 +220,9 @@ public abstract class DataProductContract : GovernanceContractBase
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.PrimarySid, Alice.Value),
-            new Claim("tenant_id", Store.TenantA.Value),
             new Claim(ClaimTypes.Role, "GovernanceAdmin")
         ], "Bearer"));
-        var caller = SecurityPrincipalContext.FromPrincipal(principal, overrideTenant: Store.TenantA);
+        var caller = SecurityPrincipalContext.FromPrincipal(principal);
         var guard = new ViewDowngradeGuard(
             Store.Services.GetRequiredService<IGovernanceCapabilities>(),
             Store.Services.GetRequiredService<IAuditWriter>());
@@ -238,8 +237,7 @@ public abstract class DataProductContract : GovernanceContractBase
         updated.Class.Should().Be(ProductColumnClass.NonPii);
         var entries = await Store.AuditLogs.QueryAuditLogsAsync(
             targetTable: $"products.{product.Schema}.{product.Name}",
-            actorSid: Alice,
-            tenantId: Store.TenantA);
+            actorSid: Alice);
         entries.Should().Contain(e => e.EventType == AuditEventTypes.ViewDowngraded && e.TargetColumn == "email" && e.Decision == "ALLOW");
     }
 }

@@ -279,7 +279,6 @@ public static class SimApiHostMain
             b.ConfigureTestServices(s => s.AddSingleton<Autheris.Application.Common.Interfaces.IIdempotencyStore, ClusterWideTestIdempotencyStore>());
             if (options.Profile == SimApiProfile.Write)
             {
-                b.UseSetting("Gateway:DataSources:RequireTenantColumn", "true");
             }
 
             b.UseSetting("Gateway:WebSql:DefaultDataSourceName", "default");

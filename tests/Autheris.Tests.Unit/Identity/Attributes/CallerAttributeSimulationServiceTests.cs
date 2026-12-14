@@ -42,7 +42,7 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
     {
         var def = Definition("cost_center", "attribute-table", CallerAttributeType.Text, CallerAttributeCardinality.List, 50, 60);
         var registry = Substitute.For<ICallerAttributeRegistry>();
-        registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def, def with { Tenant = new TenantId("tenant_b"), Id = Guid.NewGuid() }], []));
+        registry.GetAsync(Arg.Any<CancellationToken>()).Returns(new CallerAttributeSnapshot(1, [def], []));
         var options = Microsoft.Extensions.Options.Options.Create(new GatewayOptions { CallerAttributes = new CallerAttributeOptions { Enabled = true, SimulationRequestsPerMinute = perMinute, SimulationHashPepper = "pepper" } });
         var resolver = new CallerAttributeResolver(registry, [new ValueProvider("attribute-table")], options, _time);
         _disposables.Add(resolver);
@@ -51,11 +51,11 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
         return new CallerAttributeSimulationService(resolver, audit, options, _time);
     }
 
-    private static CallerAttributeSimulationRequest Request(bool reveal = false, string? reason = null, TenantId? tenant = null, string attribute = "cost_center") =>
-        new(tenant ?? Tenant, SubjectKeyKind.EntraObjectId, UserOid, null, null, [attribute], reveal, reason);
+    private static CallerAttributeSimulationRequest Request(bool reveal = false, string? reason = null, string attribute = "cost_center") =>
+        new(SubjectKeyKind.EntraObjectId, UserOid, null, null, [attribute], reveal, reason);
 
-    private static Task<IReadOnlyList<CallerAttributeSimulationItem>> Run(CallerAttributeSimulationService s, CallerAttributeSimulationRequest r, string admin = "admin-1", bool inspector = false, bool cross = false) =>
-        s.SimulateAsync(r, admin, Tenant, inspector, cross);
+    private static Task<IReadOnlyList<CallerAttributeSimulationItem>> Run(CallerAttributeSimulationService s, CallerAttributeSimulationRequest r, string admin = "admin-1", bool inspector = false) =>
+        s.SimulateAsync(r, admin, inspector);
 
     [Fact]
     public async Task ST_129_16_DefaultOutput_HasNoClearValues_ButCountAndHashes()
@@ -69,14 +69,12 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Hashes_AreStable_AndDifferPerTenant()
+    public async Task Hashes_AreStable()
     {
         var service = Service();
         var a1 = (await Run(service, Request())).Single().ValueHashes![0];
         var a2 = (await Run(service, Request())).Single().ValueHashes![0];
-        var other = (await service.SimulateAsync(Request(tenant: new TenantId("tenant_b")), "admin-1", new TenantId("tenant_b"), false, false)).Single().ValueHashes![0];
         a1.ShouldBe(a2);
-        a1.ShouldNotBe(other);
     }
 
     [Fact]
@@ -106,15 +104,6 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ST_129_16_ASubjectOfAnotherTenant_IsRefused_UnlessClusterWide()
-    {
-        var service = Service();
-        var other = new TenantId("tenant_b");
-        (await Should.ThrowAsync<CallerAttributeSimulationException>(() => Run(service, Request(tenant: other)))).Code.ShouldBe("TenantMismatch");
-        (await Run(service, Request(tenant: other), cross: true)).Single().Outcome.ShouldBe(CallerAttributeOutcome.Resolved);   // a cluster administrator may
-    }
-
-    [Fact]
     public async Task RateLimit_IsPerAdministrator_AndRecovers()
     {
         var service = Service(perMinute: 2);
@@ -134,7 +123,7 @@ public sealed class CallerAttributeSimulationServiceTests : IDisposable
 
     [Fact]
     public async Task ASubjectWithoutAKey_IsRefused() =>
-        (await Should.ThrowAsync<CallerAttributeSimulationException>(() => Run(Service(), new CallerAttributeSimulationRequest(Tenant, null, null, null, null, ["cost_center"], false, null)))).Code.ShouldBe("InvalidSubject");
+        (await Should.ThrowAsync<CallerAttributeSimulationException>(() => Run(Service(), new CallerAttributeSimulationRequest(null, null, null, null, ["cost_center"], false, null)))).Code.ShouldBe("InvalidSubject");
 
     [Fact]
     public async Task Disabled_IsRefused()

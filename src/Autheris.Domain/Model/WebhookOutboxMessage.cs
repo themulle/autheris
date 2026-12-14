@@ -26,14 +26,11 @@ public enum WebhookSubscriptionSource
 /// resolved from the subscription at delivery time (URLs may carry query tokens, and an admin changing a URL must
 /// affect pending retries).
 /// </summary>
-/// <param name="OwnerTenantId">Subscription owner; <c>null</c> means a cluster-wide subscription.</param>
 /// <param name="PayloadJson">The already masked/sanitized CloudEvent JSON body.</param>
 public sealed record WebhookOutboxMessage(
     string Id,
     WebhookSubscriptionSource Source,
     string SubscriptionId,
-    string? OwnerTenantId,
-    string? EventTenantId,
     string EventId,
     string EventType,
     string EventSource,
@@ -69,8 +66,8 @@ public static class WebhookDeliveryErrorCodes
     public const string Unknown = "unknown";
 }
 
-/// <summary>Owner scope for dead-letter listings. There is intentionally no "all tenants" scope.</summary>
-public readonly record struct WebhookOwnerScope(string? TenantId, bool ClusterScope);
+/// <summary>Owner scope for dead-letter listings. With one governance domain it no longer narrows the listing.</summary>
+public readonly record struct WebhookOwnerScope(bool ClusterScope);
 
 /// <summary>Dead-letter projection without payload.</summary>
 public sealed record WebhookDeadLetter(

@@ -29,8 +29,8 @@ internal static class TimeZoneTestSupport
             new CatalogColumn("OccurredOn", date), new CatalogColumn("Label", text), new CatalogColumn("Version", dialect == TargetSqlDialect.SqlServer ? "timestamp" : plain), new CatalogColumn("UpdatedAt", plain));
         return new InMemoryTableCatalog(
         [
-            new TableCatalogEntry(Events, columns, null, 1),
-            new TableCatalogEntry(Other, columns, null, 1)
+            new TableCatalogEntry(Events, columns, 1),
+            new TableCatalogEntry(Other, columns, 1)
         ], "dbo");
     }
 
@@ -58,9 +58,7 @@ internal static class TimeZoneTestSupport
                 RowFilters = filters,
                 Masks = masks ?? new DictMaskProvider(),
                 TablesWithMaskedColumns = tablesWithMaskedColumns ?? System.Collections.Frozen.FrozenSet<string>.Empty,
-                Catalog = Catalog(dialect),
-                Tenant = new TenantBinding("__autheris_tenant", "acme", SqlParameterType.String)
-            }
+                Catalog = Catalog(dialect)            }
         };
     }
 

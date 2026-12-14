@@ -35,7 +35,6 @@ public sealed class ExplainSubtreeEligibilityTests
     private static ClaimsPrincipal Caller(string sid = "user-1") =>
         new(new ClaimsIdentity(
         [
-            DefaultTenantCaller.Claim,
             new Claim(ClaimTypes.NameIdentifier, sid),
             new Claim("sid", sid)
         ],
@@ -77,7 +76,6 @@ public sealed class ExplainSubtreeEligibilityTests
     private static Consent AllowConsent(TableMetadata table, string sid = "user-1", params ConsentColumnRule[] columnRules) =>
         new()
         {
-            TenantId = Autheris.Tests.Common.TestTenants.Default,
             TableIdentifier = table.Identifier,
             Effect = ConsentEffect.Allow,
             GranteeSid = new Sid(sid),
@@ -100,7 +98,6 @@ public sealed class ExplainSubtreeEligibilityTests
                 Arg.Any<IEnumerable<Sid>>(),
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset?>(),
-                Arg.Any<TenantId?>(),
                 Arg.Any<CancellationToken>())
             .Returns(consents);
 
@@ -295,8 +292,7 @@ public sealed class ExplainSubtreeEligibilityTests
             resolved,
             decisions,
             crossSourceOpts,
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User,
-            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.Tenant);
+            Autheris.Tests.Unit.TestDoubles.PlannerTestIdentity.User);
 
         var plannerSubtreeMembers = plan.StagingRequests
             .Where(r => r.Subtree != null)

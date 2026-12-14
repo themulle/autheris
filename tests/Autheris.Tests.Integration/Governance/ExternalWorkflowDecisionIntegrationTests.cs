@@ -32,7 +32,6 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
         }
 
         var now = DateTimeOffset.UtcNow;
-        var tenant = store.TenantA;
         var table = new TableIdentifier("sales", "dbo", "orders_forged_" + Guid.NewGuid().ToString("N")[..8]);
         await store.TableMetadata.UpsertTableMetadataAsync(new TableMetadata
         {
@@ -45,7 +44,7 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
 
         var systemId = Guid.NewGuid();
         await store.ConsentWorkflowAdmin.UpsertExternalWorkflowSystemAsync(new ExternalWorkflowSystem(
-            systemId, tenant.Value, "ServiceNow-forged", "sn-forged-client", "https://workflow.example.invalid/events",
+            systemId, "ServiceNow-forged", "sn-forged-client", "https://workflow.example.invalid/events",
             Secret, Enabled: true, CreatedBy: "admin", CreatedAt: now, DisabledAt: null), null);
 
         var request = await store.ConsentApprovals.CreateConsentRequestAsync(new ConsentRequest
@@ -59,9 +58,7 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
             RequestedValidTo = now.AddDays(5),
             WorkflowMode = ConsentWorkflowMode.External,
             ExternalSystemId = systemId,
-            ExternalReference = "SNOW-CHG-FORGED",
-            TenantId = tenant
-        });
+            ExternalReference = "SNOW-CHG-FORGED"        });
 
         var engine = Substitute.For<IPermissionRequestEngine>();
         var guard = new ExternalDecisionGuard(
@@ -79,7 +76,7 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("azp", "sn-forged-client")], "OAuth")));
         var forged = envelope with { Signature = ExternalDecisionGuard.ComputeSignature("not-the-shared-secret", envelope) };
 
-        var act = () => service.DecideAsync(forged, tenant);
+        var act = () => service.DecideAsync(forged);
 
         (await act.Should().ThrowAsync<ConsentDecisionException>()).Which.ErrorCode.Should().Be(ExternalDecisionGuard.InvalidEvidenceCode);
         await engine.DidNotReceiveWithAnyArgs().DecideAsync(default!, default);

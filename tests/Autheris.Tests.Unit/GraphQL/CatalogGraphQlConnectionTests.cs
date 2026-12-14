@@ -106,15 +106,12 @@ public sealed partial class CatalogGraphQlConnectionTests
         var select = new[] { "id", "name" };
 
         var context = KeysetCursorContextFactory.ForGraphQl(
-            tenantId: "tenant-a",
             metadata: metadata,
             keyColumns: ["id"],
             callerSid: "user-123",
             filter: filter,
             select: select,
             keyDirections: [KeyColumnDirection.Ascending]);
-
-        context.TenantId.ShouldBe("tenant-a");
         context.DataSource.ShouldBe("sales");
         context.Schema.ShouldBe("dbo");
         context.TableName.ShouldBe("customers");
@@ -130,7 +127,6 @@ public sealed partial class CatalogGraphQlConnectionTests
     {
         var metadata = CreateTableMetadata();
         var context = KeysetCursorContextFactory.ForGraphQl(
-            tenantId: "tenant-a",
             metadata: metadata,
             keyColumns: ["id"],
             callerSid: "user-123",
@@ -388,7 +384,6 @@ public sealed partial class CatalogGraphQlConnectionTests
         var encoder = new KeysetCursorEncoder("test-signing-key-32-bytes-long!!");
         var metadata = CreateTableMetadata();
         var contextT1 = KeysetCursorContextFactory.ForGraphQl(
-            tenantId: "T1",
             metadata: metadata,
             keyColumns: ["id"],
             callerSid: "user-alice-123",

@@ -68,9 +68,8 @@ public enum UcGrantState
     Revoked = 4
 }
 
-/// <summary>The provisioning feedback of one consent; tenant scoped like the consent.</summary>
+/// <summary>The provisioning feedback of one consent.</summary>
 public sealed record UcGrantFeedback(
-    TenantId Tenant,
     Guid ConsentId,
     string DataSource,
     UcGrantState State,
@@ -91,7 +90,6 @@ public readonly record struct UcRevertPair(string Principal, string Privilege);
 public sealed record UcRevertIntent(
     Guid Id,
     string DataSource,
-    TenantId Tenant,
     string FullName,
     IReadOnlyList<UcRevertPair> Pairs,
     long FencingToken,
@@ -165,19 +163,12 @@ public static class UcProvisioningStoreNames
 public interface IUcProvisioningStore
 {
     /// <summary>
-    /// Every non-revoked table consent of <paramref name="tenant"/> on a table of <paramref name="dataSource"/> that has not ended before
+    /// Every non-revoked table consent on a table of <paramref name="dataSource"/> that has not ended before
     /// <paramref name="now"/> minus one day, hydrated with its column, row, row-scope and write rules. The pages are read in one
     /// transaction (a snapshot where the engine offers one); under concurrent changes without a snapshot a consent can be missed, so
     /// callers must not revoke on a single read while the set is changing. The caller applies the exact validity window.
     /// </summary>
-    Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct);
-
-    /// <summary>
-    /// Every tenant that holds a non-revoked consent that has not ended before <paramref name="now"/> minus one day: a table consent on a
-    /// table of <paramref name="dataSource"/>, or a pattern consent on any source. Reserved or invalid tenant ids are skipped. Used before
-    /// reverting drift, so a privilege another tenant's consent may account for is never removed.
-    /// </summary>
-    Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct);
+    Task<IReadOnlyList<Consent>> ListTableConsentsAsync(string dataSource, DateTimeOffset now, CancellationToken ct);
 
     Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct);
 
@@ -202,21 +193,18 @@ public interface IUcProvisioningStore
     /// <summary>Deletes ledger rows of <paramref name="dataSource"/> by their key, with the audit entries, fenced like <see cref="SaveLedgerAsync"/>.</summary>
     Task DeleteLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct);
 
-    Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(TenantId tenant, string dataSource, CancellationToken ct);
+    Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct);
 
-    /// <summary>The tenants that hold feedback rows on <paramref name="dataSource"/> that are not yet <see cref="UcGrantState.Revoked"/>.</summary>
-    Task<IReadOnlyList<TenantId>> ListFeedbackTenantsAsync(string dataSource, CancellationToken ct);
-
-    /// <summary>The feedback of the given consents of <paramref name="tenant"/>; consents without a row are absent.</summary>
-    Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(TenantId tenant, IReadOnlyCollection<Guid> consentIds, CancellationToken ct);
+    /// <summary>The feedback of the given consents; consents without a row are absent.</summary>
+    Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct);
 
     /// <summary>
-    /// Inserts or replaces feedback rows of <paramref name="tenant"/> on <paramref name="dataSource"/>, with the audit entries, fenced like
-    /// <see cref="SaveLedgerAsync"/>. <paramref name="events"/> are appended to the tenant's consent event outbox in the same transaction,
+    /// Inserts or replaces feedback rows on <paramref name="dataSource"/>, with the audit entries, fenced like
+    /// <see cref="SaveLedgerAsync"/>. <paramref name="events"/> are appended to the consent event outbox in the same transaction,
     /// as its last writes.
     /// </summary>
     Task SaveFeedbackAsync(
-        TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
+string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct);
 
     /// <summary>Issue #1321: lists all open drift-revert intents of <paramref name="dataSource"/> in creation order.</summary>
@@ -247,11 +235,8 @@ public sealed class UnavailableUcProvisioningStore : IUcProvisioningStore
     {
     }
 
-    public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(TenantId tenant, string dataSource, DateTimeOffset now, CancellationToken ct) =>
+    public Task<IReadOnlyList<Consent>> ListTableConsentsAsync(string dataSource, DateTimeOffset now, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Consent>>([]);
-
-    public Task<IReadOnlyList<TenantId>> ListConsentTenantsAsync(string dataSource, DateTimeOffset now, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<TenantId>>([]);
 
     public Task<IReadOnlyList<UcLedgerEntry>> ListLedgerAsync(string dataSource, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<UcLedgerEntry>>([]);
@@ -268,17 +253,14 @@ public sealed class UnavailableUcProvisioningStore : IUcProvisioningStore
     public Task DeleteLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct) =>
         throw Unavailable();
 
-    public Task<IReadOnlyList<TenantId>> ListFeedbackTenantsAsync(string dataSource, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<TenantId>>([]);
-
-    public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(TenantId tenant, string dataSource, CancellationToken ct) =>
+    public Task<IReadOnlyList<UcGrantFeedback>> ListFeedbackAsync(string dataSource, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<UcGrantFeedback>>([]);
 
-    public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(TenantId tenant, IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
+    public Task<IReadOnlyDictionary<Guid, UcGrantFeedback>> GetFeedbackAsync(IReadOnlyCollection<Guid> consentIds, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<Guid, UcGrantFeedback>>(new Dictionary<Guid, UcGrantFeedback>());
 
     public Task SaveFeedbackAsync(
-        TenantId tenant, string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
+string dataSource, long fencingToken, IReadOnlyList<UcGrantFeedback> rows, IReadOnlyList<AuditLogEntry> audit,
         IReadOnlyList<UcFeedbackEvent> events, CancellationToken ct) =>
         throw Unavailable();
 

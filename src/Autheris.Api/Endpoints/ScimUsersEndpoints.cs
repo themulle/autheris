@@ -35,10 +35,8 @@ public static class ScimUsersEndpoints
             {
                 return rejected;
             }
-
-            var tenantId = httpContext.User.GetTenantId();
             var result = await scimService.ListUsersAsync(
-                tenantId, realmId, startIndex ?? 1, count ?? 100, filter, ct).ConfigureAwait(false);
+realmId, startIndex ?? 1, count ?? 100, filter, ct).ConfigureAwait(false);
             return Results.Ok(result);
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -49,8 +47,7 @@ public static class ScimUsersEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
-            var user = await scimService.GetUserAsync(tenantId, realmId, id, ct).ConfigureAwait(false);
+            var user = await scimService.GetUserAsync(realmId, id, ct).ConfigureAwait(false);
             return user != null ? Results.Ok(user) : Results.NotFound();
         }).WithAudit(AuditLevel.Summarized, AuditEventTypes.CatalogRead);
 
@@ -61,10 +58,9 @@ public static class ScimUsersEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var created = await scimService.CreateUserAsync(tenantId, realmId, user, ct).ConfigureAwait(false);
+                var created = await scimService.CreateUserAsync(realmId, user, ct).ConfigureAwait(false);
                 return Results.Created($"/scim/v2/{realmId}/Users/{created.UserKey}", created);
             }
             catch (ScimTooManyException)
@@ -89,10 +85,9 @@ public static class ScimUsersEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var updated = await scimService.UpdateUserAsync(tenantId, realmId, id, user, ct).ConfigureAwait(false);
+                var updated = await scimService.UpdateUserAsync(realmId, id, user, ct).ConfigureAwait(false);
                 return updated != null ? Results.Ok(updated) : Results.NotFound();
             }
             catch (ScimTooManyException)
@@ -121,10 +116,9 @@ public static class ScimUsersEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var patched = await scimService.PatchUserAsync(tenantId, realmId, id, patch, ct).ConfigureAwait(false);
+                var patched = await scimService.PatchUserAsync(realmId, id, patch, ct).ConfigureAwait(false);
                 return patched != null ? Results.Ok(patched) : Results.NotFound();
             }
             catch (ScimTooManyException)
@@ -152,10 +146,9 @@ public static class ScimUsersEndpoints
             IScimService scimService,
             CancellationToken ct) =>
         {
-            var tenantId = httpContext.User.GetTenantId();
             try
             {
-                var deleted = await scimService.DeleteUserAsync(tenantId, realmId, id, ct).ConfigureAwait(false);
+                var deleted = await scimService.DeleteUserAsync(realmId, id, ct).ConfigureAwait(false);
                 return deleted ? Results.NoContent() : Results.NotFound();
             }
             catch (ScimMassChangeBlockedException blocked)
