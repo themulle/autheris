@@ -152,7 +152,7 @@ ALTER TABLE external_workflow_systems DROP COLUMN tenant_id;
 ALTER TABLE functional_right_mappings DROP CONSTRAINT functional_right_mappings_pkey;
 ALTER TABLE functional_right_mappings DROP COLUMN tenant_id;
 ALTER TABLE functional_right_mappings ADD CONSTRAINT pk_functional_right_mappings PRIMARY KEY (realm_id, group_or_role, functional_right);
-ALTER TABLE golden_queries DROP CONSTRAINT ux_golden_queries_key;
+DROP INDEX ux_golden_queries_key;
 ALTER TABLE golden_queries DROP COLUMN tenant_id;
 DROP INDEX ix_governance_deputy_relations_deputy;
 DROP INDEX ix_governance_deputy_relations_deputy_alt;
