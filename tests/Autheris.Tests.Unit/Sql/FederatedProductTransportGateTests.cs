@@ -392,7 +392,7 @@ public sealed class FederatedProductTransportGateTests
             IReadOnlyList<OlapTableSource> staged = tables
                 .Select(t => new OlapTableSource(
                     t.Metadata.Identifier,
-                    [],
+                    [new Dictionary<string, object?> { ["id"] = 1 }],
                     t.Metadata,
                     t.StagingName))
                 .ToList();

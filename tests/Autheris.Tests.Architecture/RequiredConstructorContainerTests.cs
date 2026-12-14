@@ -135,7 +135,6 @@ public sealed class RequiredConstructorContainerTests
         [typeof(IHostEnvironment)],
         [typeof(IMemoryCache)],
         [typeof(ICatalogVersionProvider)],
-        [],
         [typeof(IDataSourceOptionsResolver)],
         [typeof(IIngressTransportContext)],
         [typeof(IODataQueryPolicyEnforcer)]
