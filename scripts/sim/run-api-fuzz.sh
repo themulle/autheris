@@ -183,7 +183,7 @@ start_host() {
 
 fetch_schema() {
   # fetch_schema <url> <outfile> <roles>; no redirects are followed (curl default), the fetched file is never trusted for the target.
-  curl -fsS --max-time 60 --max-redirs 0 -H "X-Test-User-Sid: S-1-5-SIM" -H "X-Test-Roles: $3" -H "X-Test-Tenant: tenant_sim" -H "GraphQL-Preflight: 1" "$1" -o "$2.raw"
+  curl -fsS --max-time 60 --max-redirs 0 -H "X-Test-User-Sid: S-1-5-SIM" -H "X-Test-Roles: $3" -H "GraphQL-Preflight: 1" "$1" -o "$2.raw"
   strip_servers "$2.raw" "$2"
   rm -f "$2.raw"
 }
@@ -208,7 +208,7 @@ run_st() {
   # entries stripped, so a schema cannot steer traffic to another host or port.
   timeout -k 15 "$budget" docker run --rm --pull never --name "st-$label" --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs /tmp -e HOME=/tmp -w /work --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/st:/work" "$SCHEMATHESIS_IMAGE" run "$schema" "$@" \
-    -H "X-Test-User-Sid: S-1-5-SIM" -H "X-Test-Roles: $roles" -H "X-Test-Tenant: tenant_sim" -H "GraphQL-Preflight: 1" \
+    -H "X-Test-User-Sid: S-1-5-SIM" -H "X-Test-Roles: $roles" -H "GraphQL-Preflight: 1" \
     --seed "$SEED" --workers 1 --max-examples "$MAX_EXAMPLES" --request-timeout 10 --max-redirects 0 --checks "$CHECKS" --generation-database none \
     --report junit,har --report-dir /work/out --report-junit-path "/work/out/$label.xml" --report-har-path "/work/out/$label.har" \
     --no-color >"$RUNNER_TEMP/st/out/$label.log" 2>&1 || rc=$?

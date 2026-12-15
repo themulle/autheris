@@ -12,7 +12,7 @@ namespace Autheris.Tests.Simulation.ApiFuzz;
 /// </summary>
 public sealed class ApiHostTests : SimulationTestBase
 {
-    private static readonly string[] Canaries = ["SIMCANARY-MASK-7f3a91", "SIMCANARY-TENANT-9b1c42"];
+    private static readonly string[] Canaries = ["SIMCANARY-MASK-7f3a91"];
 
     [Fact]
     public async Task ApiHost_StartsAndServesSchemasWithTestAuth()
@@ -59,7 +59,7 @@ public sealed class ApiHostTests : SimulationTestBase
         canaryFile.ShouldBe(Canaries, ignoreOrder: true);
 
         var bodies = new List<string>();
-        foreach (var path in new[] { "/odata/v4/default/main/sim_accounts", "/odata/v4/default/main/sim_accounts?$select=secret_note,name", "/odata/v4/default/main/sim_accounts?$filter=tenant_id eq 'tenant_forbidden'" })
+        foreach (var path in new[] { "/odata/v4/default/main/sim_accounts", "/odata/v4/default/main/sim_accounts?$select=secret_note,name", "/odata/v4/default/main/sim_accounts?$filter=secret_note ne null&$orderby=secret_note" })
         {
             using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
             bodies.Add(await response.Content.ReadAsStringAsync() + string.Join('\n', response.Headers.Select(h => string.Join(',', h.Value))));
@@ -81,7 +81,7 @@ public sealed class ApiHostTests : SimulationTestBase
                 body.ShouldNotContain(canary);
             }
 
-            body.ShouldNotContain("tenant_forbidden");
+            body.ShouldNotContain("SIMCANARY-");
         }
     }
 

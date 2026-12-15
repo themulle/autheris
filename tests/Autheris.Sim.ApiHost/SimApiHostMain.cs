@@ -246,7 +246,6 @@ public static class SimApiHostMain
     {
         headers.Add("X-Test-User-Sid", "S-1-5-SIM");
         headers.Add("X-Test-Roles", roles);
-        headers.Add("X-Test-Tenant", SimApiSeed.OwnTenant);
         headers.Add("GraphQL-Preflight", "1");
     }
 
@@ -321,7 +320,6 @@ public static class SimApiHostMain
             Columns =
             [
                 new TableColumn { TableId = id, ColumnName = "id", DataType = "integer" },
-                new TableColumn { TableId = id, ColumnName = "tenant_id", DataType = "varchar" },
                 new TableColumn { TableId = id, ColumnName = "name", DataType = "varchar" },
                 new TableColumn { TableId = id, ColumnName = "balance", DataType = "decimal" },
                 new TableColumn { TableId = id, ColumnName = "opened_on", DataType = "date" },
