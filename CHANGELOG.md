@@ -27,6 +27,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   entry (same key, caller and policy binding unchanged) instead of being reported `ineligible` with `paging_unavailable`. The response is
   unchanged on hit and miss: the whole result, no `next`, the `pagingUnavailable` reason. Any page offset above 0 on such a statement
   stays refused with `SQL_PAGING_UNSUPPORTED`.
+- Data products (#1885): a procedure product created by `products/sync` (`*.proc.yaml`) now stores the tables its declaration reads
+  as base objects: the procedure first, then `result_table` and `referenced_tables`, resolved in the procedure's own data source.
+  The owner of such a product therefore shows the contact of the governance domain of these tables when that domain is owned by
+  the same group as the product (#1761); a domain owned by another group still never lends its contact. The tables also appear in
+  the product's `base_objects`, and their owners are notified on creation and change, as for view products. Sync validation is
+  unchanged: an unregistered table still refuses the commit with `PROCEDURE_TABLE_NOT_REGISTERED`. A procedure product created
+  over the REST API keeps the procedure as its only base object. Existing synced procedure products get their tables on the next
+  sync, which plans them as `Change`; no migration is needed.
 
 ## [3.0.0] - 2026-12-14
 

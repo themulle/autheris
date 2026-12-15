@@ -407,7 +407,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
             : throw new ProductException(outcome.Status == ProductWriteStatus.NotFound ? ProductFailure.NotFound : ProductFailure.Conflict, ProductErrorCodes.Conflict);
     }
 
-    private async Task<ProductAnalysis> AnalyzeAsync(DataProductKind kind, string? definition, CancellationToken ct)
+    private async Task<ProductAnalysis> AnalyzeAsync(DataProductKind kind, string? definition, ProcedureDefinition? declaration, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(definition) || definition.Length > MaxDefinitionLength || kind == DataProductKind.SemanticModel)
         {
@@ -423,7 +423,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
             }
 
             // The columns of a procedure result cannot be derived from the catalog: the result is classified when it is exposed.
-            return new ProductAnalysis([procedure], [], static _ => true);
+            return new ProductAnalysis(ProcedureBaseObjects(procedure, declaration), [], static _ => true);
         }
 
         SqlStatement statement;
@@ -459,6 +459,33 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
             !catalog.TryGetValue(lineage.Table, out var infos) ||
             infos.FirstOrDefault(i => string.Equals(i.Name, lineage.Column, StringComparison.OrdinalIgnoreCase)) is not { IsPii: false };
         return new ProductAnalysis(baseObjects, columns, IsPii);
+    }
+
+    /// <summary>
+    /// The base objects of a procedure product: the procedure first (its identity), then the result table and the referenced tables of
+    /// its declaration. Only tables the declaration resolves into the procedure's own data source are added; without a declaration (the
+    /// REST path) the procedure is the only base object. The synchronisation has already refused a declaration naming an unregistered table.
+    /// </summary>
+    private static List<TableIdentifier> ProcedureBaseObjects(TableIdentifier procedure, ProcedureDefinition? declaration)
+    {
+        var baseObjects = new List<TableIdentifier> { procedure };
+        if (declaration is null || !string.Equals(declaration.CatalogDomain, procedure.Domain, StringComparison.OrdinalIgnoreCase))
+        {
+            return baseObjects;
+        }
+
+        IEnumerable<string> keys = declaration.ResultTable is { } result ? declaration.ReferencedTables.Prepend(result) : declaration.ReferencedTables;
+        foreach (var key in keys)
+        {
+            if (declaration.TryResolveTable(key, out var table) &&
+                string.Equals(table.Domain, procedure.Domain, StringComparison.OrdinalIgnoreCase) &&
+                !baseObjects.Contains(table))
+            {
+                baseObjects.Add(table);
+            }
+        }
+
+        return baseObjects.Count <= MaxBaseObjects ? baseObjects : throw Invalid();
     }
 
     /// <summary>One event per base object for the owners of that object; no approval, no veto. Returns the number of notified owners.</summary>

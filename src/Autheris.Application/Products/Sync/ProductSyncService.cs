@@ -510,6 +510,9 @@ public sealed partial class ProductSyncService(
         var repositoryBackfillNeeded = existing is not null && GetRepository(existing) is null && normalizedRepo is not null;
         var needsProductWrite = existing is null ||
                                 existing.DefinitionHash != planned.DefinitionHash ||
+                                // A procedure product synced before its tables were stored picks them up here.
+                                existing.BaseObjects.Count != planned.BaseObjects.Count ||
+                                !existing.BaseObjects.All(planned.BaseObjects.Contains) ||
                                 existing.Limits != planned.Limits ||
                                 visibilityChanged ||
                                 classify.Count > 0 ||
