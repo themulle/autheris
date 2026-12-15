@@ -138,7 +138,8 @@ public sealed partial class DataProductService(
             }
         }
 
-        var analysis = await AnalyzeAsync(command.Kind, command.Definition, ct).ConfigureAwait(false);
+        // Only the synchronisation hands over a validated procedure declaration; its tables become base objects of the product.
+        var analysis = await AnalyzeAsync(command.Kind, command.Definition, caller.ViaSyncPath ? command.Procedure : null, ct).ConfigureAwait(false);
         var authorityObjects = existing is null ? analysis.BaseObjects : analysis.BaseObjects.Concat(existing.BaseObjects).Distinct().ToList();
         var decision = await _authority.AuthorizeCreationAsync(
             caller, command.Kind, authorityObjects, existing?.OwnerGroupSid ?? command.OwnerGroupSid, ct).ConfigureAwait(false);

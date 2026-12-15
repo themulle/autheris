@@ -18,6 +18,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Options.DataSources;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -280,6 +281,133 @@ public sealed class ProductSyncProcedureTests : IDisposable
             _sync.PlanAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", yaml))));
 
         ex.Reason.ShouldBe(ProductSyncReasons.ProcedureTableNotRegistered);
+    }
+
+    private const string TwoTableProcYaml =
+        "name: orders_proc\n" +
+        "schema: sales\n" +
+        "product_owner: S-1-5-21-1001\n" +
+        "data_source: procedures\n" +
+        "procedure: api.usp_get_orders\n" +
+        "mode: read\n" +
+        "rls: session-context\n" +
+        "result_table: public.orders\n" +
+        "referenced_tables:\n" +
+        "  - public.order_lines\n" +
+        "  - public.orders\n" +
+        "outputs:\n" +
+        "  - order_id\n" +
+        "  - total\n" +
+        "integrity:\n" +
+        "  ddl_hash: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
+
+    private static readonly TableIdentifier ProcedureObject = new("procedures", "api", "usp_get_orders");
+    private static readonly TableIdentifier OrdersTable = new("procedures", "public", "orders");
+    private static readonly TableIdentifier OrderLinesTable = new("procedures", "public", "order_lines");
+
+    [Fact]
+    public async Task Apply_stores_the_resolved_result_and_referenced_tables_as_base_objects_after_the_procedure()
+    {
+        _tableRepo.Add(OrderLinesTable, ["order_id", "line"]);
+
+        var plan = await _sync.PlanAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", TwoTableProcYaml)));
+        plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Create);
+        await _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", TwoTableProcYaml)));
+
+        var stored = (await _h.Store.GetProductAsync("sales", "orders_proc"))!;
+        // The procedure stays first: it is the identity of the product; the result table leads the tables it reads.
+        stored.BaseObjects.ShouldBe([ProcedureObject, OrdersTable, OrderLinesTable]);
+    }
+
+    [Fact]
+    public async Task Unregistered_referenced_table_refuses_the_commit_and_stores_no_product()
+    {
+        var ex = await Should.ThrowAsync<ProductSyncRejectedException>(() =>
+            _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", TwoTableProcYaml))));
+
+        ex.Reason.ShouldBe(ProductSyncReasons.ProcedureTableNotRegistered);
+        (await _h.Store.GetProductAsync("sales", "orders_proc")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Existing_procedure_product_gets_its_tables_on_the_next_sync()
+    {
+        var file = new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml);
+        await _sync.ApplyAsync(Request("abcdef1", file));
+        // A product synced before its tables were stored carries the procedure only.
+        var legacy = (await _h.Store.GetProductAsync("sales", "orders_proc"))!;
+        (await _h.Store.ReplaceProductAsync(legacy with { BaseObjects = [ProcedureObject], Version = legacy.Version + 1 }, legacy.Version, null))
+            .Status.ShouldBe(ProductWriteStatus.Replaced);
+
+        var plan = await _sync.PlanAsync(Request("abcdef2", file));
+        plan.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Change);
+        var applied = await _sync.ApplyAsync(Request("abcdef2", file));
+
+        applied.Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Change);
+        (await _h.Store.GetProductAsync("sales", "orders_proc"))!.BaseObjects.ShouldBe([ProcedureObject, OrdersTable]);
+        (await _sync.PlanAsync(Request("abcdef3", file))).Items.ShouldHaveSingleItem().Action.ShouldBe(ProductSyncAction.Unchanged);
+    }
+
+    [Fact]
+    public async Task Synced_procedure_product_shows_the_contact_of_its_table_domain_owned_by_the_same_group()
+    {
+        await _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml)));
+        var (ownership, productObject) = await OwnershipOverSyncedProductAsync(new Sid("S-1-5-21-1001"), "Jane Doe");
+
+        var owner = (await ownership.GetDataOwnersForTableAsync(productObject)).ShouldHaveSingleItem();
+
+        owner.DisplayName.ShouldBe("Jane Doe");
+        owner.AdSid.ShouldBe(new Sid("S-1-5-21-1001"));
+    }
+
+    [Fact]
+    public async Task Synced_procedure_product_never_borrows_the_contact_of_a_domain_owned_by_another_group()
+    {
+        await _sync.ApplyAsync(Request("abcdef1", new ProductSyncFile("sales/orders_proc.proc.yaml", ValidProcYaml)));
+        var (ownership, productObject) = await OwnershipOverSyncedProductAsync(new Sid("S-1-5-21-2002"), "Other Team <other@example.com>");
+
+        var owner = (await ownership.GetDataOwnersForTableAsync(productObject)).ShouldHaveSingleItem();
+
+        owner.DisplayName.ShouldBeEmpty();
+        owner.Email.ShouldBeEmpty();
+        owner.AdSid.ShouldBe(new Sid("S-1-5-21-1001"));
+    }
+
+    [Fact]
+    public async Task Procedure_put_without_declaration_keeps_only_the_procedure_as_base_object()
+    {
+        var put = new ProductPutRequest(
+            _h.Caller(ProductHarness.Admin, admin: true), "sales", "orders_rest", DataProductKind.Procedure, "procedures.api.usp_get_orders", ProductHarness.Bob);
+
+        (await _h.Service.PutAsync(put)).BaseObjects.ShouldBe([ProcedureObject]);
+
+        // A declaration from any caller but the synchronisation never contributes base objects.
+        var declaration = ProcedureDefinitionParser.ParseYaml(ValidProcYaml, "orders_proc", allowRlsNone: false, maxTimeoutSeconds: 300);
+        var withDeclaration = put with { Name = "orders_rest2", Procedure = declaration };
+        (await _h.Service.PutAsync(withDeclaration)).BaseObjects.ShouldBe([ProcedureObject]);
+    }
+
+    /// <summary>The ownership view over the synced product and its result table, which lies in a domain owned by <paramref name="domainOwner"/>.</summary>
+    private async Task<(ContainerOwnership Ownership, TableIdentifier ProductObject)> OwnershipOverSyncedProductAsync(Sid domainOwner, string contact)
+    {
+        var product = (await _h.Store.GetProductAsync("sales", "orders_proc"))!;
+        var productObject = ProductSource.CacheKey(product.Schema, product.Name);
+        var tableId = Guid.NewGuid();
+        var tables = new Autheris.Tests.Common.Fakes.InMemoryTableMetadataRepository(
+            new TableMetadata
+            {
+                Identifier = productObject,
+                Table = new Table { Id = product.Id, SourceName = ProductSource.Name, SchemaName = productObject.Schema, TableName = productObject.TableName, IsActive = true }
+            },
+            new TableMetadata
+            {
+                Identifier = OrdersTable,
+                Table = new Table { Id = tableId, SourceName = OrdersTable.Domain, SchemaName = OrdersTable.Schema, TableName = OrdersTable.TableName, IsActive = true }
+            });
+        var domain = new GovernanceDomain(
+            Guid.NewGuid(), "Sales", null, contact, domainOwner, ProtectionClass.Internal, CatalogVisibilityMode.Open, false, 1,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+        return (new ContainerOwnership(tables, new SingleDomainRepository(domain, tableId), products: _h.Store), productObject);
     }
 
     [Fact]
@@ -609,6 +737,29 @@ public sealed class ProductSyncProcedureTests : IDisposable
             IReadOnlyList<TableIndexDefinition> indexes,
             IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null,
             CancellationToken cancellationToken = default) => Task.FromResult<TableKeyDefinitionChange?>(null);
+    }
+
+    /// <summary>One domain holding one table; every other table is unassigned.</summary>
+    private sealed class SingleDomainRepository(GovernanceDomain domain, Guid tableId) : IGovernanceDomainRepository
+    {
+        public Task<GovernanceDomain?> GetAsync(Guid domainId, CancellationToken ct = default) =>
+            Task.FromResult(domainId == domain.Id ? domain : null);
+
+        public Task<ContainerDefaults> GetContainerForTableAsync(Guid id, CancellationToken ct = default) =>
+            Task.FromResult(id == tableId
+                ? new ContainerDefaults(new ContainerRef(ContainerKind.Domain, domain.Id), domain.OwnerGroupSid, ProtectionClass.Internal, CatalogVisibilityMode.Open, IsValid: true)
+                : ContainerDefaults.Unassigned);
+
+        public Task<IReadOnlyList<GovernanceDomain>> ListAsync(int limit = 100, int offset = 0, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernanceDomainUpsertResult> UpsertAsync(GovernanceDomain d, int expectedVersion, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteAsync(Guid id, int expectedVersion, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GovernanceDomain> EnsureUnassignedAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task AssignTablesAsync(Guid id, IReadOnlyList<Guid> tableIds, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<(ObjectProtection? Table, IReadOnlyDictionary<string, ObjectProtection> Columns)> GetProtectionAsync(Guid id, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task SetProtectionAsync(Guid id, string column, ObjectProtection protection, Sid actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetTableProtectionAsync(Guid id, ObjectProtection protection, IReadOnlyList<string>? clearColumns, Sid actor, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class StubVirtualFilterSnapshotProvider : IVirtualFilterSnapshotProvider

@@ -421,13 +421,18 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
         (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders].ShouldBeEmpty();
     }
 
-    private static async Task<ContainerOwnership> ProductOverDomainTableAsync(Sid productOwner, StubDomains domains, IScimGroupStore? groups = null)
+    private static async Task<ContainerOwnership> ProductOverDomainTableAsync(
+        Sid productOwner, StubDomains domains, IScimGroupStore? groups = null, DataProductKind kind = DataProductKind.View)
     {
         var productId = Guid.NewGuid();
         var baseTable = new TableIdentifier("sales", "public", "order_lines");
+        // A procedure product names the procedure first (no registered table), then the tables its declaration reads.
+        IReadOnlyList<TableIdentifier> baseObjects = kind == DataProductKind.Procedure
+            ? [new TableIdentifier("sales", "api", "usp_orders_by_region"), baseTable]
+            : [baseTable];
         var product = new DataProduct(
-            productId, "sales", "orders_view", DataProductKind.View, "SELECT 1", "h",
-            [baseTable], [], Member, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
+            productId, "sales", "orders_view", kind, "SELECT 1", "h",
+            baseObjects, [], Member, ProductCreatorAuthority.DataProductAdmin, DataProductStatus.Active,
             null, LoadSettings.Default, ProductLimits.Default, null, productOwner);
         var repo = new InMemoryDataProductRepository();
         await repo.CreateProductAsync(product, new DataProductVersion(productId, 1, "h", "SELECT 1", Member, product.Authority, DateTimeOffset.UnixEpoch));
@@ -464,6 +469,31 @@ Guid tableId, ObjectProtection protection, IReadOnlyList<string>? clearColumns, 
         owner.DisplayName.ShouldBe("Sales Analytics Team");
         owner.AdSid.ShouldBe(ProductGroup);
         (await ((IContainerOwnership)sut).GetDataOwnersForTablesAsync([Orders]))[Orders].Single().DisplayName.ShouldBe("Sales Analytics Team");
+    }
+
+    [Fact]
+    public async Task Procedure_product_owner_shows_the_contact_of_its_table_domain_owned_by_the_same_group()
+    {
+        var (domains, _) = DomainOwnedBy(ProductGroup, "Jane Doe");
+        var sut = await ProductOverDomainTableAsync(ProductGroup, domains, kind: DataProductKind.Procedure);
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBe("Jane Doe");
+        owner.AdSid.ShouldBe(ProductGroup);
+    }
+
+    [Fact]
+    public async Task Procedure_product_owner_never_uses_contact_of_a_table_domain_owned_by_another_group()
+    {
+        var (domains, _) = DomainOwnedBy(OwnerGroup, "Other Team <other@example.com>");
+        var sut = await ProductOverDomainTableAsync(ProductGroup, domains, kind: DataProductKind.Procedure);
+
+        var owner = (await sut.GetDataOwnersForTableAsync(Orders)).Single();
+
+        owner.DisplayName.ShouldBeEmpty();
+        owner.Email.ShouldBeEmpty();
+        owner.AdSid.ShouldBe(ProductGroup);
     }
 
     [Fact]
