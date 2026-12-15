@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-15
+
 ### Added
 - Stored procedure endpoints on Databricks (#1886): Databricks data sources are admitted for read and write procedures (`kind: procedure`).
   The call is one `CALL` statement over the quoted three-part name (configured catalog plus the declared `schema.procedure`) with bound
