@@ -3,9 +3,9 @@ using Npgsql;
 namespace Autheris.Sim.ApiHost;
 
 /// <summary>
-/// Synthetic throwaway fixture with a planted canary (SEC-SIM-04/14). The masked column value must never appear in any response; the checker
-/// fails the run when it does (and on any other <c>SIMCANARY-</c> value). Nothing here is real data. Autheris is single-tenant since 3.0.0,
-/// so the fixture carries no tenant column and no foreign-tenant rows: every seeded row is visible to the reader, only the mask applies.
+/// Synthetic throwaway fixture with planted canaries (SEC-SIM-04/14). Neither the masked column value nor the marker of the rows that the
+/// reader's row filter excludes may appear in any response; the checker fails the run when one does (and on any other <c>SIMCANARY-</c>
+/// value). Nothing here is real data.
 /// </summary>
 public static class SimApiSeed
 {
@@ -13,13 +13,25 @@ public static class SimApiSeed
 
     public const string MaskedCanary = "SIMCANARY-MASK-7f3a91";
 
-    public static IReadOnlyList<string> Canaries { get; } = [MaskedCanary];
+    /// <summary>Marker in the unmasked <c>name</c> column of the rows that the per-table row filter of the reader grant excludes.</summary>
+    public const string RowFilterCanary = "SIMCANARY-ROWFILTER-3e8d5c";
+
+    /// <summary>The synthetic caller of the sim host; the reader grant (with its row filter) is issued to this SID.</summary>
+    public const string ReaderSid = "S-1-5-SIM";
+
+    /// <summary>Highest key the row filter of the reader grant lets through (<c>id LTE 11</c>); the rows above it are the hidden ones.</summary>
+    public const int LastVisibleId = 11;
+
+    public const int LastId = 14;
+
+    public static IReadOnlyList<string> Canaries { get; } = [MaskedCanary, RowFilterCanary];
 
     public const string DataDatabase = "sim_data";
 
     /// <summary>
     /// Creates the throwaway PostgreSQL data database next to the governance database (the SQLite data source was removed): schema
-    /// <c>main</c> keeps the route names stable. 11 rows, the masked column filled with the canary.
+    /// <c>main</c> keeps the route names stable. Rows 1 to 11 are visible to the reader, rows 12 to 14 carry the row-filter canary in the unmasked <c>name</c> column and are
+    /// excluded by the row filter of the reader grant; every row holds the masked canary in <c>secret_note</c>.
     /// Returns the connection string of the data database.
     /// </summary>
     public static async Task<string> CreateAsync(string adminConnectionString)
@@ -40,9 +52,10 @@ public static class SimApiSeed
         await ExecuteAsync(dataConnection, "CREATE SCHEMA main", tx).ConfigureAwait(false);
         await ExecuteAsync(dataConnection, $"CREATE TABLE main.{TableName} (id integer PRIMARY KEY, name varchar(256) NOT NULL, balance numeric(18,2) NULL, opened_on date NULL, secret_note varchar(256) NULL)", tx).ConfigureAwait(false);
 
-        for (var i = 1; i <= 11; i++)
+        for (var i = 1; i <= LastId; i++)
         {
-            await InsertAsync(dataConnection, tx, i, $"Account {i}", i * 10.5m, new DateOnly(2024, 1, i), MaskedCanary).ConfigureAwait(false);
+            var name = i <= LastVisibleId ? $"Account {i}" : $"{RowFilterCanary} {i}";
+            await InsertAsync(dataConnection, tx, i, name, i * 10.5m, new DateOnly(2024, 1, i), MaskedCanary).ConfigureAwait(false);
         }
 
         await tx.CommitAsync().ConfigureAwait(false);

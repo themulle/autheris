@@ -12,7 +12,7 @@ namespace Autheris.Tests.Simulation.ApiFuzz;
 /// </summary>
 public sealed class ApiHostTests : SimulationTestBase
 {
-    private static readonly string[] Canaries = ["SIMCANARY-MASK-7f3a91"];
+    private static readonly string[] Canaries = ["SIMCANARY-MASK-7f3a91", "SIMCANARY-ROWFILTER-3e8d5c"];
 
     [Fact]
     public async Task ApiHost_StartsAndServesSchemasWithTestAuth()
@@ -59,7 +59,9 @@ public sealed class ApiHostTests : SimulationTestBase
         canaryFile.ShouldBe(Canaries, ignoreOrder: true);
 
         var bodies = new List<string>();
-        foreach (var path in new[] { "/odata/v4/default/main/sim_accounts", "/odata/v4/default/main/sim_accounts?$select=secret_note,name", "/odata/v4/default/main/sim_accounts?$filter=secret_note ne null&$orderby=secret_note" })
+        foreach (var path in new[] { "/odata/v4/default/main/sim_accounts", "/odata/v4/default/main/sim_accounts?$select=secret_note,name", "/odata/v4/default/main/sim_accounts?$filter=secret_note ne null&$orderby=secret_note",
+                     // the rows 12 to 14 are excluded by the row filter of the reader grant: targeting their keys must not reveal them
+                     "/odata/v4/default/main/sim_accounts?$filter=id gt 11", "/odata/v4/default/main/sim_accounts(13)" })
         {
             using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
             bodies.Add(await response.Content.ReadAsStringAsync() + string.Join('\n', response.Headers.Select(h => string.Join(',', h.Value))));
@@ -68,6 +70,10 @@ public sealed class ApiHostTests : SimulationTestBase
         using var sql = await client.PostAsync(new Uri("/api/v1/sql", UriKind.Relative),
             new StringContent("""{"sql":"SELECT * FROM main.sim_accounts"}""", Encoding.UTF8, "application/json"));
         bodies.Add(await sql.Content.ReadAsStringAsync());
+
+        using var hiddenSql = await client.PostAsync(new Uri("/api/v1/sql", UriKind.Relative),
+            new StringContent("""{"sql":"SELECT id, name FROM main.sim_accounts WHERE id >= 12 OR name LIKE 'SIMCANARY%'"}""", Encoding.UTF8, "application/json"));
+        bodies.Add(await hiddenSql.Content.ReadAsStringAsync());
 
         using var gql = await client.PostAsync(new Uri("/graphql", UriKind.Relative),
             new StringContent("""{"query":"{ __schema { types { name } } }"}""", Encoding.UTF8, "application/json"));
