@@ -56,8 +56,10 @@ Following the security review rechecks and remediation of SQL governance gaps (R
 
 ## Write Procedures (`mode: write`)
 
-Write stored procedures (`kind: procedure` only; TVFs are excluded; SQL Server data sources only) require an explicit data-product binding (`schema` and `owner_group_sid` or `product_owner`) and are authorized against `AccessOperation.ExecuteWrite` with optional declared business `error_codes` (`number` 50000–59999 or five-character `sqlstate`).
+Write stored procedures (`kind: procedure` only; TVFs are excluded; SQL Server and Databricks data sources only) require an explicit data-product binding (`schema` and `owner_group_sid` or `product_owner`) and are authorized against `AccessOperation.ExecuteWrite` with optional declared business `error_codes` (`number` 50000–59999 or five-character `sqlstate`).
 
 A write procedure on a PostgreSQL data source is refused wherever a definition is admitted (Git product sync, the procedures directory, restart reconcile and the connection provider at call time). The product sync answers `422 PRODUCT_SYNC_REJECTED` with `reason: PROCEDURE_WRITE_DIALECT_UNSUPPORTED`. Verifying a PostgreSQL routine signature (OUT and VARIADIC arguments, overloads, `SECURITY DEFINER`) would need a read of `pg_catalog`, and Autheris never reads source metadata. PostgreSQL remains admitted for read table-valued functions.
+
+On a Databricks data source a write (or read) procedure is called as one `CALL` statement over the quoted three-part name (configured catalog plus the declared `schema.procedure`) with bound named arguments, without a session or a transaction: the procedure owns its atomicity. Because Autheris cannot roll back the call, an `ExecuteWrite` grant that carries a row cap (`MaxRowsPerStatement`) is refused for a Databricks procedure before any database access, and a `rls: session-context` definition must bind `user_sid` to a procedure parameter. Details: [F-SQL-02](../features/f-sql-02-governed-stored-procedures.md#-databricks-stored-procedures).
 
 > **Addendum 2026-12-13 (#1851):** the gateway no longer writes `autheris.tenant_id` into the session context (single governance domain); user SID and purpose remain.

@@ -20,9 +20,10 @@ using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// F-SQL-02: All SQL Server specific procedure calls. The procedure is invoked with <see cref="CommandType.StoredProcedure"/>
+/// F-SQL-02: All procedure calls. On SQL Server the procedure is invoked with <see cref="CommandType.StoredProcedure"/>
 /// and typed parameters; no EXEC text is ever composed. Before the call the security context is written to the
-/// read-only SESSION_CONTEXT on the same connection so database-side RLS policies can evaluate it.
+/// read-only SESSION_CONTEXT on the same connection so database-side RLS policies can evaluate it. On Databricks the call is
+/// one <c>CALL</c> statement over validated, quoted identifiers with bound named arguments and no transaction.
 /// </summary>
 public sealed partial class ProcedureInvoker : IProcedureInvoker
 {
@@ -106,18 +107,23 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                 cmd.CommandTimeout = Math.Max(1, Math.Min(definition.TimeoutSeconds, settings.MaxTimeoutSeconds));
                 TryEnableBindByName(cmd);
 
-                const string paramPrefix = "@";
-                var paramPlaceholders = BuildArguments(cmd, definition, clientValues, security, dialect, paramPrefix);
-
-                EnsureIdentifier(definition.ProcedureName, allowSchema: true);
-                if (definition.Kind == ProcedureKind.TableValuedFunction)
+                if (dialect == DatabaseDialect.Databricks)
                 {
+                    // no transaction and no session state: one CALL statement with bound named arguments.
+                    ConfigureDatabricksCall(cmd, definition, clientValues, security, connOptions);
+                }
+                else if (definition.Kind == ProcedureKind.TableValuedFunction)
+                {
+                    var paramPlaceholders = BuildArguments(cmd, definition, clientValues, security, dialect, "@");
+                    EnsureIdentifier(definition.ProcedureName, allowSchema: true);
                     cmd.CommandType = CommandType.Text;
                     string args = string.Join(", ", paramPlaceholders);
                     cmd.CommandText = $"SELECT * FROM {definition.ProcedureName}({args})";
                 }
                 else
                 {
+                    BuildArguments(cmd, definition, clientValues, security, dialect, "@");
+                    EnsureIdentifier(definition.ProcedureName, allowSchema: true);
                     cmd.CommandType = CommandType.StoredProcedure;
                     cmd.CommandText = definition.ProcedureName;
                 }
@@ -205,8 +211,12 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
         IReadOnlyDictionary<string, object?> clientValues,
         ProcedureSecurityContext security,
         Autheris.Domain.Common.DatabaseDialect dialect,
-        string paramPrefix)
+        string paramPrefix,
+        string? placeholderPrefix = null)
     {
+        // The DbParameter carries paramPrefix + name; the statement references it as placeholderPrefix + name (Databricks: ":name"
+        // markers for parameters named "name").
+        string marker = placeholderPrefix ?? paramPrefix;
         var parametersByName = definition.Parameters.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
         var bindingsByName = definition.ContextBindings.ToDictionary(b => b.ParameterName, StringComparer.OrdinalIgnoreCase);
         var order = definition.ArgumentOrder;
@@ -221,8 +231,10 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
         // Review R4-8/P-2: PostgreSQL functions are called with named notation (name => @value). Omitted optional
         // arguments are simply left out (also in the middle), so the database default applies instead of an explicit
         // NULL, and a signature that does not match the declaration fails in the database instead of binding by position.
-        bool pgNamed = definition.Kind == ProcedureKind.TableValuedFunction &&
-                       dialect == Autheris.Domain.Common.DatabaseDialect.PostgreSql;
+        // Databricks CALL uses the same named notation, so an omitted optional argument takes the procedure default.
+        bool namedNotation = (definition.Kind == ProcedureKind.TableValuedFunction &&
+                        dialect == Autheris.Domain.Common.DatabaseDialect.PostgreSql) ||
+                       dialect == Autheris.Domain.Common.DatabaseDialect.Databricks;
 
         // (placeholder, parameter or null for DEFAULT, missing optional value)
         var arguments = new List<(string Placeholder, DbParameter? Parameter, bool Missing)>(order.Count);
@@ -238,7 +250,7 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                     ProcedureContextKey.Purpose => security.Purpose,
                     _ => throw new InvalidOperationException($"Unknown context key '{binding.Key}'.")
                 };
-                arguments.Add(((pgNamed ? argName + " => " : string.Empty) + paramPrefix + argName,
+                arguments.Add(((namedNotation ? argName + " => " : string.Empty) + marker + argName,
                     AddParameter(cmd, paramPrefix + argName, DbType.String, v), false));
                 continue;
             }
@@ -248,9 +260,9 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
             {
                 var dbParam = AddParameter(cmd, paramPrefix + p.Name, MapDbType(p.SqlType), value);
                 ApplyShape(dbParam, p);
-                arguments.Add(((pgNamed ? p.Name + " => " : string.Empty) + paramPrefix + p.Name, dbParam, false));
+                arguments.Add(((namedNotation ? p.Name + " => " : string.Empty) + marker + p.Name, dbParam, false));
             }
-            else if (pgNamed)
+            else if (namedNotation)
             {
                 continue; // omitted optional argument: the function default applies
             }
@@ -265,7 +277,7 @@ public sealed partial class ProcedureInvoker : IProcedureInvoker
                 // database defaults still apply).
                 var dbParam = AddParameter(cmd, paramPrefix + p.Name, MapDbType(p.SqlType), DBNull.Value);
                 ApplyShape(dbParam, p);
-                arguments.Add((paramPrefix + p.Name, dbParam, true));
+                arguments.Add((marker + p.Name, dbParam, true));
             }
 
             // SQL Server stored procedure (named parameters): an omitted optional parameter uses its default.

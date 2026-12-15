@@ -226,7 +226,7 @@ public sealed partial class ParityProductHostFixture
         await Step("p10", "grant", () => GrantAsync(_products["p10"], unmaskColumns: ["id", "region", "qty"]));
 
         // A write procedure is refused on PostgreSQL (PROCEDURE_WRITE_DIALECT_UNSUPPORTED, #1654): write procedure products are supported on
-        // SQL Server only (ProcedureConnectionProvider.CheckAdmission).
+        // SQL Server and Databricks only (ProcedureConnectionProvider.CheckAdmission).
         // The outcome is recorded; P11 carries PARITY-GAP-075.
         if (await Step("p11", "procedure sync", () => sync.ApplyAsync(new ProductSyncRequest(caller, "0123456789abcdee", [readFile, writeFile]))))
         {

@@ -74,7 +74,8 @@ public sealed class ProductWriteTests
     private static WriteRule ExecuteWrite() => new(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.AllRows);
 
     private async Task<GovernedProcedureExecutionService> CreateAsync(
-        IReadOnlyList<Consent> consents, bool readGrant = false, Func<AuditLogEntry, Task>? onAudit = null, bool noCluster = false, Autheris.Application.State.IDistributedClusterStateProvider? cluster = null)
+        IReadOnlyList<Consent> consents, bool readGrant = false, Func<AuditLogEntry, Task>? onAudit = null, bool noCluster = false, Autheris.Application.State.IDistributedClusterStateProvider? cluster = null,
+        GatewayOptions? options = null)
     {
         var definition = Autheris.Tests.Unit.Procedures.TestProcedureYaml.Definition(Yaml) with { Mode = ProcedureMode.Write, ProductSchema = "sales" };
         _registry.Register(definition);
@@ -119,7 +120,7 @@ public sealed class ProductWriteTests
         });
 
         return new GovernedProcedureExecutionService(
-            _registry, _invoker, Options.Create(new GatewayOptions()), _audit, _tables, _consents, _resolution,
+            _registry, _invoker, Options.Create(options ?? new GatewayOptions()), _audit, _tables, _consents, _resolution,
             concurrencyGate: Gate(), productRepository: _store,
             clusterState: noCluster ? null : cluster ?? _cluster);
     }
@@ -136,6 +137,27 @@ public sealed class ProductWriteTests
         using var scope = ProcedureCallScope.Enter(transport);
         return service.ExecuteAsync("post_order", inputs ?? Inputs(), user ?? Caller());
     }
+
+    /// <summary>The procedure connection is a Databricks data source (or SQL Server when <paramref name="provider"/> says so).</summary>
+    private static GatewayOptions SourceOptions(string provider) => new()
+    {
+        DataSources = new SqlDataSourceOptions
+        {
+            Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["lake"] = provider == "Databricks"
+                    ? new DataSourceConnectionOptions
+                    {
+                        Provider = provider,
+                        Databricks = new DatabricksDataSourceOptions { Host = "adb-123.azuredatabricks.net", WarehouseId = "wh-1", Catalog = "main" }
+                    }
+                    : new DataSourceConnectionOptions { Provider = provider, ConnectionString = "Server=db;" }
+            }
+        },
+        SqlEndpoints = new SqlEndpointsOptions { Procedures = new ProcedureEndpointsOptions { Enabled = true, ConnectionName = "lake" } }
+    };
+
+    private static WriteRule CappedExecuteWrite(long cap) => new(Guid.NewGuid(), WriteOperation.ExecuteWrite, [], WriteRowScope.AllRows, MaxRowsPerStatement: cap);
 
     private Task NeverCalledAsync() => _invoker.DidNotReceiveWithAnyArgs().ExecuteWriteAsync(default!, default!, default!, default);
 
@@ -292,5 +314,55 @@ public sealed class ProductWriteTests
         var router = new ProductResultRouter(_store, null!, new Autheris.Application.State.Caching.TableCache.TableCacheCatalog());
 
         await Should.ThrowAsync<ProductLoadException>(() => router.RouteAsync(ProductObject));
+    }
+    [Fact]
+    public async Task Databricks_WriteGrantWithRowCap_RefusedBeforeInvoke()
+    {
+        // Autheris cannot roll back a Databricks procedure, so a capped execute-write grant fails closed instead of running uncapped
+        var service = await CreateAsync([Grant(CappedExecuteWrite(5))], options: SourceOptions("Databricks"));
+
+        var ex = await Should.ThrowAsync<GatewayForbiddenException>(() => RunAsync(service));
+
+        ex.ErrorCode.ShouldBe(GovernedProcedureExecutionService.WriteRowCapUnenforceableCode);
+        await NeverCalledAsync();
+        _order.ShouldBe(["PROCEDURE_DENIED"], "the refusal is audited and no write intent is recorded");
+        var denied = _entries.Single();
+        denied.Decision.ShouldBe("DENY");
+        denied.DetailsJson.ShouldContain(GovernedProcedureExecutionService.WriteRowCapUnenforceableReason);
+        denied.DetailsJson.ShouldContain(_product.Id.ToString());
+    }
+
+    [Fact]
+    public async Task Databricks_WriteWithoutCap_RunsWithIntentAndOutcomeAudit()
+    {
+        var service = await CreateAsync([Grant(ExecuteWrite())], options: SourceOptions("Databricks"));
+
+        var result = await RunAsync(service);
+
+        result.RowCount.ShouldBe(3);
+        _order.ShouldBe(["PROCEDURE_WRITE_INTENT", "CALL", "PROCEDURE_WRITE_OUTCOME"]);
+    }
+
+    [Fact]
+    public async Task Databricks_WriteWithoutExecuteWriteGrant_NotFound()
+    {
+        // admitting the dialect never widens the decision: no execute-write grant (or only a read grant) is the uniform 404
+        var service = await CreateAsync([Grant(new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["order_id"], WriteRowScope.AllRows))],
+            readGrant: true, options: SourceOptions("Databricks"));
+
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(service));
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(service, ProcedureCallTransport.Rest, Caller(readOnly: true)));
+
+        await NeverCalledAsync();
+        _entries.ShouldNotContain(e => e.EventType == "PROCEDURE_WRITE_INTENT");
+    }
+
+    [Fact]
+    public async Task SqlServer_WriteGrantWithRowCap_Unchanged()
+    {
+        var service = await CreateAsync([Grant(CappedExecuteWrite(5))], options: SourceOptions("SqlServer"));
+
+        (await RunAsync(service)).RowCount.ShouldBe(3);
+        _order.ShouldBe(["PROCEDURE_WRITE_INTENT", "CALL", "PROCEDURE_WRITE_OUTCOME"]);
     }
 }
