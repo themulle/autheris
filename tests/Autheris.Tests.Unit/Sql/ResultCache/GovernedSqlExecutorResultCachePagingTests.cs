@@ -7,9 +7,11 @@ using System.Threading;
 using Autheris.Application.Common.Quota;
 using Autheris.Application.Sql;
 using Autheris.Application.Sql.Interfaces;
+using Autheris.Application.Sql.Paging;
 using Autheris.Application.Sql.ResultCache;
 using Autheris.Application.Sql.Services;
 using Shouldly;
+using TrinoSqlEngine.Ast.Emit;
 using Xunit;
 
 /// <summary>The result cache for paged requests: one full execution serves every page, and every page keeps the uncached page contract.</summary>
@@ -206,5 +208,80 @@ public sealed class GovernedSqlExecutorResultCachePagingTests
         stillOriginalPage2.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
         stillOriginalPage2.Rows.ShouldBe(["2:name2", "3:name3"]);
         cacheable.Executions.ShouldBe(2);
+    }
+
+    public const string LimitedSql = "SELECT id, name FROM crm.customers ORDER BY id LIMIT 3";
+    public const string UnorderedSql = "SELECT id, name FROM crm.customers";
+
+    [Theory]
+    [InlineData(LimitedSql, WebSqlPageability.StatementHasLimit)]
+    [InlineData(UnorderedSql, WebSqlPageability.OrderByRequired)]
+    public async Task Paged_request_whose_statement_cannot_be_paged_hits_on_repeat_with_the_miss_response(string sql, string reason)
+    {
+        using var pipeline = new GovernedResultCachePipeline(rows: 5);
+
+        var miss = await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1));
+        var hit = await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1));
+
+        miss.Outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
+        hit.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        pipeline.Executions.ShouldBe(1);
+
+        hit.Rows.ShouldBe(miss.Rows);
+        miss.Rows.Count.ShouldBe(sql == LimitedSql ? 3 : 5);
+        miss.Page!.PagingUnavailable.ShouldBe(reason);
+        hit.Page!.PagingUnavailable.ShouldBe(reason);
+        miss.Page.NextToken.ShouldBeNull();
+        hit.Page.NextToken.ShouldBeNull();
+        (hit.Page.Page!.Number, hit.Page.Page.Offset, hit.Page.Page.Size).ShouldBe((miss.Page.Page!.Number, miss.Page.Page.Offset, miss.Page.Page.Size));
+    }
+
+    [Theory]
+    [InlineData(LimitedSql)]
+    [InlineData(UnorderedSql)]
+    public async Task Paged_unpageable_request_shares_the_entry_of_the_unpaged_statement(string sql)
+    {
+        using var pipeline = new GovernedResultCachePipeline(rows: 5);
+
+        var unpaged = await pipeline.RunAsync(sql: sql);
+        var paged = await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1));
+        var unpagedAgain = await pipeline.RunAsync(sql: sql);
+
+        unpaged.Outcomes.Select(o => o.Status).ShouldBe([WebSqlResultCacheStatus.Miss, WebSqlResultCacheStatus.Store]);
+        paged.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        unpagedAgain.Outcomes.ShouldHaveSingleItem().Status.ShouldBe(WebSqlResultCacheStatus.Hit);
+        paged.Rows.ShouldBe(unpaged.Rows);
+        pipeline.Executions.ShouldBe(1);
+        pipeline.Spy.Hashes.Distinct().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Paged_unpageable_request_of_another_user_never_shares_the_entry()
+    {
+        using var pipeline = new GovernedResultCachePipeline(rows: 5);
+
+        var first = await pipeline.RunAsync(GovernedResultCachePipeline.User("user-1"), sql: UnorderedSql, page: new SqlPageWindow(0, 2, 1));
+        var other = await pipeline.RunAsync(GovernedResultCachePipeline.User("user-2"), sql: UnorderedSql, page: new SqlPageWindow(0, 2, 1));
+
+        first.Outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        other.Outcomes[0].Status.ShouldBe(WebSqlResultCacheStatus.Miss);
+        pipeline.Executions.ShouldBe(2);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData(LimitedSql)]
+    [InlineData(UnorderedSql)]
+    public async Task Paged_unpageable_request_with_offset_above_zero_stays_refused_before_the_cache(string sql)
+    {
+        using var pipeline = new GovernedResultCachePipeline(rows: 5);
+        await pipeline.RunAsync(sql: sql, page: new SqlPageWindow(0, 2, 1));
+        var lookups = pipeline.Spy.Lookups;
+
+        await Should.ThrowAsync<SqlPagingUnsupportedException>(() => pipeline.RunAsync(sql: sql, page: new SqlPageWindow(2, 2, 2)));
+
+        pipeline.Spy.Lookups.ShouldBe(lookups);
+        pipeline.Executions.ShouldBe(1);
     }
 }

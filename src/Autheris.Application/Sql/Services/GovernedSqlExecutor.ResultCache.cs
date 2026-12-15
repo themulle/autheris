@@ -145,13 +145,21 @@ public sealed partial class GovernedSqlExecutor
         CancellationToken ct)
     {
         string dsName = rewrite.DataSourceName;
-        var paged = request.Page is not null;
         if (rewrite.KeysetPage)
         {
             return Ineligible(plan, dsName, WebSqlResultCacheReasons.KeysetPage);
         }
 
-        if (paged && (rewrite.PagingUnavailable is not null || !rewrite.BindPageOffset || request.Page!.Offset > int.MaxValue))
+        // A first page whose statement cannot take a page was rewritten exactly like the unpaged statement (no offset slot, no next), so
+        // it is planned as a plain request and shares the entry of the same request without a page. Any other shape stays uncached.
+        var pageUnapplied = request.Page is not null && rewrite.PagingUnavailable is not null;
+        if (pageUnapplied && (request.Page!.Offset != 0 || rewrite.BindPageOffset))
+        {
+            return Ineligible(plan, dsName, WebSqlResultCacheReasons.PagingUnavailable);
+        }
+
+        var paged = request.Page is not null && !pageUnapplied;
+        if (paged && (!rewrite.BindPageOffset || request.Page!.Offset > int.MaxValue))
         {
             return Ineligible(plan, dsName, WebSqlResultCacheReasons.PagingUnavailable);
         }
