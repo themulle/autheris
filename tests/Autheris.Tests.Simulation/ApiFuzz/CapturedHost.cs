@@ -14,7 +14,6 @@ internal sealed class CapturedHost(Process process, string root, string dataDir,
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(30) };
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-SIM");
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
-        client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sim");
         client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         return client;
     }

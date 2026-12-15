@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
+using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -120,7 +121,7 @@ public static class SimApiHostMain
 
                 using (var seeding = NewHost(options, dataConnectionString, govConnectionString))
                 {
-                    await RegisterCatalogAsync(seeding).ConfigureAwait(false);
+                    await RegisterCatalogAsync(seeding, options.Profile).ConfigureAwait(false);
                 }
 
                 factory = NewHost(options, dataConnectionString, govConnectionString);
@@ -244,9 +245,8 @@ public static class SimApiHostMain
     /// <summary>Synthetic credentials of the sim host. They are valid only for this test-auth build and carry no secret (SEC-SIM-04).</summary>
     internal static void AddTestAuth(HttpRequestHeaders headers, string roles)
     {
-        headers.Add("X-Test-User-Sid", "S-1-5-SIM");
+        headers.Add("X-Test-User-Sid", SimApiSeed.ReaderSid);
         headers.Add("X-Test-Roles", roles);
-        headers.Add("X-Test-Tenant", SimApiSeed.OwnTenant);
         headers.Add("GraphQL-Preflight", "1");
     }
 
@@ -297,14 +297,16 @@ public static class SimApiHostMain
         b.UseSetting("Gateway:RateLimiting:ClientTiers:TierLimits:Standard:TokenRefillRatePerSecond", "1000000");
         b.UseSetting("Gateway:GovernanceDb:Provider", "PostgreSql");
         b.UseSetting("Gateway:GovernanceDb:ConnectionString", governanceConnectionString);
-        b.UseSetting("Gateway:Insecure:danger_bypass_consent_checks", "true");
+        // Grants are evaluated (no consent bypass): the reader grant carries the per-table row filter that the row-filter canary checks.
+        b.UseSetting("Gateway:Insecure:danger_bypass_consent_checks", "false");
     }
 
-    private static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host)
+    private static async Task RegisterCatalogAsync(WebApplicationFactory<Program> host, SimApiProfile profile)
     {
         using var scope = host.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
         var id = Guid.NewGuid();
+        var table = new TableIdentifier("default", "main", SimApiSeed.TableName);
         var metadata = new TableMetadata
         {
             Table = new Table
@@ -317,11 +319,10 @@ public static class SimApiHostMain
                 SourceName = "default",
                 IsActive = true,
             },
-            Identifier = new TableIdentifier("default", "main", SimApiSeed.TableName),
+            Identifier = table,
             Columns =
             [
                 new TableColumn { TableId = id, ColumnName = "id", DataType = "integer" },
-                new TableColumn { TableId = id, ColumnName = "tenant_id", DataType = "varchar" },
                 new TableColumn { TableId = id, ColumnName = "name", DataType = "varchar" },
                 new TableColumn { TableId = id, ColumnName = "balance", DataType = "decimal" },
                 new TableColumn { TableId = id, ColumnName = "opened_on", DataType = "date" },
@@ -332,8 +333,61 @@ public static class SimApiHostMain
         await repo.UpsertTableMetadataAsync(metadata).ConfigureAwait(false);
 
         var governance = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-        var table = new TableIdentifier("default", "main", SimApiSeed.TableName);
         await governance.ReplaceTableKeyDefinitionAsync(table, ["id"], []).ConfigureAwait(false);
+
+        var stored = await repo.GetTableMetadataAsync(table).ConfigureAwait(false)
+                     ?? throw new InvalidOperationException("The sim table was not registered.");
+        await governance.CreateConsentAsync(ReaderGrant(stored, profile, DateTimeOffset.UtcNow)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The grant of the sim caller: every column readable (the masked column as masked), a per-table row filter <c>id LTE 11</c> that
+    /// hides the row-filter canary rows, and for the write profile insert, update and delete rules. The update rule leaves out the key so
+    /// that a fuzzed update cannot move a hidden row into the filter.
+    /// </summary>
+    private static Consent ReaderGrant(TableMetadata stored, SimApiProfile profile, DateTimeOffset now)
+    {
+        var consentId = Guid.NewGuid();
+        var columnNames = stored.Columns.Select(c => c.ColumnName).ToArray();
+        var key = stored.Columns.Single(c => c.ColumnName == "id");
+        return new Consent
+        {
+            Id = consentId,
+            TableId = stored.Table.Id,
+            TableIdentifier = stored.Identifier,
+            Effect = ConsentEffect.Allow,
+            GranteeType = GranteeType.User,
+            GranteeSid = new Sid(SimApiSeed.ReaderSid),
+            ValidFrom = now.AddDays(-1),
+            ValidTo = now.AddDays(30),
+            ColumnRules = stored.Columns.Select(c => new ConsentColumnRule
+            {
+                ConsentId = consentId,
+                TableColumnId = c.Id,
+                ColumnName = c.ColumnName,
+                AccessLevel = c.ColumnName == "secret_note" ? ColumnAccessLevel.Mask : ColumnAccessLevel.Clear,
+            }).ToList(),
+            RowFilters =
+            [
+                new ConsentRowFilter
+                {
+                    ConsentId = consentId,
+                    TableColumnId = key.Id,
+                    ColumnName = key.ColumnName,
+                    Operator = "LTE",
+                    ValueType = "int",
+                    ValueJson = SimApiSeed.LastVisibleId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+            ],
+            WriteRules = profile == SimApiProfile.Write
+                ?
+                [
+                    new WriteRule(Guid.NewGuid(), WriteOperation.Insert, columnNames, WriteRowScope.AllRows),
+                    new WriteRule(Guid.NewGuid(), WriteOperation.Update, columnNames.Where(c => c != "id").ToArray(), WriteRowScope.AllRows),
+                    new WriteRule(Guid.NewGuid(), WriteOperation.Delete, [], WriteRowScope.AllRows),
+                ]
+                : [],
+        };
     }
 #endif
 }

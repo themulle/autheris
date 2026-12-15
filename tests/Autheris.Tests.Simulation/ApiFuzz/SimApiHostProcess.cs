@@ -104,7 +104,6 @@ public sealed class SimApiHostProcess : IDisposable
         {
             client.DefaultRequestHeaders.Add("X-Test-User-Sid", "S-1-5-SIM");
             client.DefaultRequestHeaders.Add("X-Test-Roles", roles);
-            client.DefaultRequestHeaders.Add("X-Test-Tenant", "tenant_sim");
             client.DefaultRequestHeaders.Add("GraphQL-Preflight", "1");
         }
 
