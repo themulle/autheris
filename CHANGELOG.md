@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- WebSQL result cache (#1884): a paged request whose statement cannot take a page (`statement_has_limit`, `order_by_required`) at
+  offset 0 is now cached like the same request without `page`. It runs exactly like the unpaged statement, so it uses the same cache
+  entry (same key, caller and policy binding unchanged) instead of being reported `ineligible` with `paging_unavailable`. The response is
+  unchanged on hit and miss: the whole result, no `next`, the `pagingUnavailable` reason. Any page offset above 0 on such a statement
+  stays refused with `SQL_PAGING_UNSUPPORTED`.
+
 ## [3.0.0] - 2026-12-14
 
 ### Changed (breaking)
