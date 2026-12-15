@@ -265,6 +265,55 @@ Residual differences: data-product procedures evaluate product visibility instea
 
 ---
 
+## 🧱 Databricks Stored Procedures
+
+Databricks SQL stored procedures (Unity Catalog, `CREATE PROCEDURE ... BEGIN ... END`) are admitted as read and write procedure endpoints next to SQL Server and PostgreSQL. The data source is a regular Databricks data source (`Gateway:DataSources:Connections:<name>` with `Provider: Databricks` and its `Databricks` section); no new option exists.
+
+| Aspect | Behaviour on Databricks |
+| --- | --- |
+| Admitted kinds | `kind: procedure` only (read and `mode: write`). `kind: tvf` is refused with a fixed text. |
+| Call | One statement `CALL `<catalog>`.`<schema>`.`<procedure>`(arg => :arg, ...)` with `CommandType.Text`. The catalog is the configured `Databricks:Catalog` of the data source, schema and procedure come from the registered `procedure: schema.name`. Every segment must be a plain identifier (`[A-Za-z_][A-Za-z0-9_]*`) and is quoted; the catalog `system` is refused. Caller input never reaches the statement text. |
+| Arguments | Named notation: every value (client parameter or context binding) is a bound, typed statement parameter named like its argument. An omitted optional argument is left out, so the procedure default applies. |
+| Parameter types | `int`, `bigint`, `bit`, `decimal`/`numeric`, `float`, `(n)varchar`/`(n)char`, `date`, `datetime`, `datetime2`, `datetimeoffset`. `smallint`, `tinyint`, `real` and `uniqueidentifier` have no Databricks statement parameter mapping and are refused when the definition is admitted. |
+| Session and transaction | None. Databricks has no SESSION_CONTEXT equivalent and Autheris opens no transaction; the call is a single statement. |
+| Caller identity | With `rls: session-context` (the default) the definition must bind `user_sid` to a procedure parameter; `purpose` is passed only when the definition binds it. A definition without the `user_sid` binding is refused, so the identity the SQL Server path writes into SESSION_CONTEXT is never dropped silently. Authorization (consents, `ExecuteWrite` grant, deny consents) is decided by Autheris before the call, exactly as for the other dialects. |
+| Atomicity | The procedure owns its atomicity; Autheris cannot roll back the call. |
+| Affected-row cap | Not enforceable. A call whose `ExecuteWrite` grant carries `MaxRowsPerStatement` is refused before any database access (`403 ACCESS_DENIED`, audit `PROCEDURE_DENIED` with `reason = "write-row-cap-unenforceable"`). Grant `ExecuteWrite` without a row cap for Databricks write procedures. |
+| Business errors | Errors raised by the procedure are reported as a failed call (`PROCEDURE_WRITE_OUTCOME` / `PROCEDURE_FAILED`); the `error_codes` map applies to SQL Server numbers and PostgreSQL SQLSTATEs only. |
+| Row scope | `row_scope_key` filtering needs a SQL Server or PostgreSQL source; on Databricks a call that would need it fails closed. |
+
+The rejection texts are checked wherever a definition is admitted (host start for the data source, the procedures directory, Git product sync with `reason: PROCEDURE_POLICY_REJECTED`, restart reconcile) and again by the connection provider at call time. Raw DML against Databricks (WebSQL, REST row writes, GraphQL row mutations) stays refused with `DML_NOT_SUPPORTED_FOR_SOURCE`; write procedures are the governed write path for Databricks.
+
+Example (`procedures/post_status.proc.yaml` on a Databricks data source `lake`):
+
+```yaml
+name: post_status
+procedure: ops.set_order_status
+data_source: lake
+mode: write
+schema: sales
+product_owner: S-1-5-21-1001
+parameters:
+  - name: order_id
+    type: bigint
+  - name: new_status
+    type: nvarchar(20)
+  - name: actor_sid
+    context: user_sid
+```
+
+```sql
+-- Databricks: owner rights via SQL SECURITY DEFINER; the service principal of the data source needs EXECUTE only.
+CREATE PROCEDURE main.ops.set_order_status(order_id BIGINT, new_status STRING, actor_sid STRING)
+  LANGUAGE SQL SQL SECURITY DEFINER
+AS BEGIN
+  UPDATE main.ops.orders SET status = new_status, changed_by = actor_sid WHERE id = order_id;
+END;
+GRANT EXECUTE ON PROCEDURE main.ops.set_order_status TO `autheris-sp`;
+```
+
+---
+
 ## 🛠️ Offline CI/CD Generator Tool (`IProcedureYamlGenerator`)
 
 To generate contract-first `.proc.yaml` declarations automatically during CI/CD builds or against staging databases, Autheris includes the `IProcedureYamlGenerator` service:

@@ -16,7 +16,8 @@ public sealed partial class ProcedureInvoker
     /// <summary>
     /// Runs a write procedure (<see cref="ProcedureKind.Procedure"/> only) as a stored procedure call with typed parameters. The security
     /// context goes into the session first. On PostgreSQL the session transaction exists for the session settings only and is committed
-    /// after a successful call; on SQL Server the procedure commits itself.
+    /// after a successful call; on SQL Server the procedure commits itself. On Databricks there is no session and no transaction: the call is
+    /// one <c>CALL</c> statement and the procedure owns its atomicity.
     /// </summary>
     public async Task<ProcedureWriteOutcome> ExecuteWriteAsync(
         ProcedureDefinition definition,
@@ -63,10 +64,18 @@ public sealed partial class ProcedureInvoker
                 cmd.Transaction = transaction;
                 cmd.CommandTimeout = Math.Max(1, Math.Min(definition.TimeoutSeconds, settings.MaxTimeoutSeconds));
                 TryEnableBindByName(cmd);
-                BuildArguments(cmd, definition, clientValues, security, dialect, "@");
-                EnsureIdentifier(definition.ProcedureName, allowSchema: true);
-                cmd.CommandType = CommandType.StoredProcedure;
-                cmd.CommandText = definition.ProcedureName;
+                if (dialect == DatabaseDialect.Databricks)
+                {
+                    // no transaction: the procedure owns atomicity (the caller refuses a row cap it cannot enforce).
+                    ConfigureDatabricksCall(cmd, definition, clientValues, security, connOptions);
+                }
+                else
+                {
+                    BuildArguments(cmd, definition, clientValues, security, dialect, "@");
+                    EnsureIdentifier(definition.ProcedureName, allowSchema: true);
+                    cmd.CommandType = CommandType.StoredProcedure;
+                    cmd.CommandText = definition.ProcedureName;
+                }
 
                 try
                 {

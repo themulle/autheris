@@ -15,7 +15,7 @@ using NSubstitute;
 using Shouldly;
 using Xunit;
 
-/// <summary>SEC-PROC-05: closed dialect set (SQL Server, PostgreSQL) at host start and per loaded definition.</summary>
+/// <summary>SEC-PROC-05: closed dialect set (SQL Server, PostgreSQL, Databricks) at host start and per loaded definition.</summary>
 public sealed class ProcedureDialectAdmissionTests
 {
     private const string Secret = "Server=db;Password=SuperSecretValue";
@@ -57,9 +57,10 @@ public sealed class ProcedureDialectAdmissionTests
     [InlineData("NoSuchEngine")]
     public void Startup_ConnectionOracle_FailsHostStart(string provider)
     {
-        // SEC-PROC-05: Oracle, Databricks and an unresolvable dialect are refused; the text names the source, not the secret.
+        // SEC-PROC-05: Oracle, a Databricks source without its Databricks section and an unresolvable dialect are refused; the text names
+        // the source, not the secret.
         var ex = Should.Throw<ValidationException>(() => RunCheck(Options(true, provider)));
-        ex.Message.ShouldBe("Stored procedure endpoints support SQL Server and PostgreSQL only (data source 'procedures').");
+        ex.Message.ShouldBe("Stored procedure endpoints support SQL Server, PostgreSQL and Databricks only (data source 'procedures').");
         ex.Message.ShouldNotContain("SuperSecretValue");
     }
 
@@ -68,7 +69,7 @@ public sealed class ProcedureDialectAdmissionTests
     public void Startup_AllowedDataSourceDatabricks_FailsHostStart()
     {
         var ex = Should.Throw<ValidationException>(() => RunCheck(Options(true, "SqlServer", ["lake"])));
-        ex.Message.ShouldBe("Stored procedure endpoints support SQL Server and PostgreSQL only (data source 'lake').");
+        ex.Message.ShouldBe("Stored procedure endpoints support SQL Server, PostgreSQL and Databricks only (data source 'lake').");
     }
 
     [Fact]
@@ -181,5 +182,113 @@ public sealed class ProcedureDialectAdmissionTests
             $"name: w\nprocedure: api.usp_W\nkind: {kind}\nmode: write\nschema: sales\nproduct_owner: S-1-5-21-1001\nresult_table: sales.orders\ntables:\n  - sales.orders\noutputs:\n  - order_id\n");
 
         loader.CheckPolicy(definition).ShouldBe(ProcedureConnectionProvider.WriteDialectUnsupportedMessage);
+    }
+    private static GatewayOptions DatabricksOptions(string catalog = "main") => new()
+    {
+        DataSources = new SqlDataSourceOptions
+        {
+            Connections = new Dictionary<string, DataSourceConnectionOptions>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["procedures"] = new()
+                {
+                    Provider = "Databricks",
+                    Databricks = new DatabricksDataSourceOptions { Host = "adb-123.azuredatabricks.net", WarehouseId = "wh-1", Catalog = catalog }
+                }
+            }
+        },
+        SqlEndpoints = new SqlEndpointsOptions
+        {
+            Procedures = new ProcedureEndpointsOptions { Enabled = true, ConnectionName = "procedures", AllowedSchemas = ["api"], RequireDdlHashForDeclared = false }
+        }
+    };
+
+    private const string DatabricksWriteYaml =
+        "name: w\nprocedure: api.usp_W\nmode: write\nschema: sales\nproduct_owner: S-1-5-21-1001\n" +
+        "parameters:\n  - name: id\n    type: bigint\n  - name: actor_sid\n    context: user_sid\n";
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Databricks_ProcedureAdmitted_TvfAndSystemCatalogRefused()
+    {
+        var options = DatabricksOptions();
+        Should.NotThrow(() => RunCheck(options));
+        ProcedureConnectionProvider.CheckAdmission(options, "procedures", ProcedureKind.Procedure, ProcedureMode.Read).ShouldBeNull();
+        ProcedureConnectionProvider.CheckAdmission(options, "procedures", ProcedureKind.Procedure, ProcedureMode.Write).ShouldBeNull();
+        ProcedureConnectionProvider.CheckAdmission(options, "procedures", ProcedureKind.TableValuedFunction)
+            .ShouldBe(ProcedureConnectionProvider.DatabricksProcedureOnlyMessage);
+
+        foreach (var catalog in new[] { "system", "System", "main`; DROP", "a.b", "" })
+        {
+            var rejection = ProcedureConnectionProvider.CheckAdmission(DatabricksOptions(catalog), "procedures", ProcedureKind.Procedure);
+            rejection.ShouldBe(ProcedureConnectionProvider.DatabricksCatalogInvalidMessage);
+            Should.Throw<ValidationException>(() => RunCheck(DatabricksOptions(catalog)));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Databricks_WriteProductBoundToUserSid_PassesLoaderPolicy()
+    {
+        var loader = new ProcedureDefinitionLoader(new InMemoryProcedureRegistry(), Microsoft.Extensions.Options.Options.Create(DatabricksOptions()));
+
+        loader.CheckPolicy(TestProcedureYaml.Definition(DatabricksWriteYaml)).ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Databricks_SessionContextWithoutUserSidBinding_Refused()
+    {
+        // Databricks has no session context: the caller identity reaches the procedure only as a bound argument, never dropped silently
+        var options = DatabricksOptions();
+        var loader = new ProcedureDefinitionLoader(new InMemoryProcedureRegistry(), Microsoft.Extensions.Options.Options.Create(options));
+        var withoutIdentity = TestProcedureYaml.Definition(
+            "name: w\nprocedure: api.usp_W\nmode: write\nschema: sales\nproduct_owner: S-1-5-21-1001\n" +
+            "parameters:\n  - name: id\n    type: bigint\n  - name: purpose_code\n    context: purpose\n");
+
+        loader.CheckPolicy(withoutIdentity).ShouldBe(ProcedureConnectionProvider.DatabricksIdentityBindingRequiredMessage);
+        var provider = new ProcedureConnectionProvider(NSubstitute.Substitute.For<Autheris.Application.Common.Interfaces.ISqlConnectionFactory>(), Microsoft.Extensions.Options.Options.Create(options));
+        Should.Throw<InvalidOperationException>(() => provider.Resolve(withoutIdentity))
+            .Message.ShouldBe(ProcedureConnectionProvider.DatabricksIdentityBindingRequiredMessage);
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("smallint", false)]
+    [InlineData("tinyint", false)]
+    [InlineData("real", false)]
+    [InlineData("uniqueidentifier", false)]
+    [InlineData("int", true)]
+    [InlineData("decimal(10,2)", true)]
+    [InlineData("nvarchar(40)", true)]
+    [InlineData("datetime2", true)]
+    public void Databricks_ParameterTypeWithoutStatementMapping_Refused(string type, bool admitted)
+    {
+        var options = DatabricksOptions();
+        var definition = TestProcedureYaml.Definition(
+            "name: w\nprocedure: api.usp_W\nparameters:\n  - name: v\n    type: " + type + "\n  - name: actor_sid\n    context: user_sid\n");
+
+        var rejection = ProcedureConnectionProvider.CheckAdmission(options, "procedures", definition);
+
+        if (admitted)
+        {
+            rejection.ShouldBeNull();
+        }
+        else
+        {
+            rejection.ShouldBe(ProcedureConnectionProvider.DatabricksParameterTypeUnsupportedMessage);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void SqlServerAndPostgreSql_DefinitionRules_Unchanged()
+    {
+        // the Databricks identity and type rules never apply to the other dialects
+        var noIdentity = TestProcedureYaml.Definition("name: w\nprocedure: api.usp_W\nparameters:\n  - name: v\n    type: smallint\n");
+
+        ProcedureConnectionProvider.CheckAdmission(Options(true, "SqlServer"), "procedures", noIdentity).ShouldBeNull();
+        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", noIdentity with { Kind = ProcedureKind.TableValuedFunction }).ShouldBeNull();
+        ProcedureConnectionProvider.CheckAdmission(Options(true, "PostgreSql"), "procedures", noIdentity with { Mode = ProcedureMode.Write })
+            .ShouldBe(ProcedureConnectionProvider.WriteDialectUnsupportedMessage);
     }
 }

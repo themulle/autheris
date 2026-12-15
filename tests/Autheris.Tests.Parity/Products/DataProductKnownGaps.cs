@@ -12,7 +12,7 @@ public static class DataProductKnownGaps
     {
         var gaps = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // A write procedure product cannot be declared on PostgreSQL: write procedures are supported on SQL Server only and the sync
+            // A write procedure product cannot be declared on PostgreSQL: write procedures are supported on SQL Server and Databricks only and the sync
             // refuses them with PROCEDURE_WRITE_DIALECT_UNSUPPORTED (#1654); the product host of this suite has no SQL Server.
             ["P11|Rest"] = "PARITY-GAP-075",
             ["P11|Mcp"] = "PARITY-GAP-075",

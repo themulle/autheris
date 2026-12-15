@@ -21,6 +21,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Stored procedure endpoints on Databricks (#1886): Databricks data sources are admitted for read and write procedures (`kind: procedure`).
+  The call is one `CALL` statement over the quoted three-part name (configured catalog plus the declared `schema.procedure`) with bound
+  named arguments, without session state or a transaction; consent, the `ExecuteWrite` grant and the intent/outcome audit are unchanged.
+  A `rls: session-context` definition must bind `user_sid` to a procedure parameter, parameter types without a Databricks mapping
+  (`smallint`, `tinyint`, `real`, `uniqueidentifier`) and `kind: tvf` are refused at admission, and an `ExecuteWrite` grant with a row cap
+  (`MaxRowsPerStatement`) is refused for a Databricks procedure (403, audit reason `write-row-cap-unenforceable`) because Autheris cannot
+  roll the call back. Raw DML against Databricks stays refused (`DML_NOT_SUPPORTED_FOR_SOURCE`).
+
 ### Fixed
 - WebSQL result cache (#1884): a paged request whose statement cannot take a page (`statement_has_limit`, `order_by_required`) at
   offset 0 is now cached like the same request without `page`. It runs exactly like the unpaged statement, so it uses the same cache
