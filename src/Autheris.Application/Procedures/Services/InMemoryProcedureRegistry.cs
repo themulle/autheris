@@ -74,6 +74,19 @@ public sealed class InMemoryProcedureRegistry : IProcedureRegistry
         return TryUpdate(expected, current => Activate(current, validation));
     }
 
+    public bool TryMarkActive(ProcedureDefinition expected, ProcedureDefinition replacement, ProcedureValidationResult validation)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(validation);
+        if (!string.Equals(expected.Name, replacement.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return TryUpdate(expected, current => Activate(current with { Definition = replacement }, validation));
+    }
+
     public bool TryMarkDisabled(ProcedureDefinition expected, string reason)
     {
         ArgumentNullException.ThrowIfNull(expected);
