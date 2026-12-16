@@ -245,4 +245,6 @@ The chart deploys CoreOS `PrometheusRule` resources:
 | **`AutherisHigh5xxRate`** | `critical` | 5xx error rate $> 0.5\%$ for 1m | Alerts when gateway HTTP 5xx responses spike. |
 | **`AutherisHighP99Latency`** | `warning` | P99 latency $> 250\text{ms}$ for 3m | Warns when query execution times exceed SLA threshold. |
 | **`AutherisAuditDeadLetterQueueGrowing`** | `critical` | Increase in DLQ $> 0$ for 1m | Fails loudly if audit logs fail to commit to primary store. |
-| **`AutherisRedisClusterDisconnected`** | `critical` | Redis state connected $= 0$ for 30s | Pods operating in degraded in-memory fallback mode. |
+| **`AutherisRedisClusterDisconnected`** | `critical` | `autheris_core_autheris_cluster_state_connected` $= 0$ for 30s | The replica lost its Redis cluster state connection. |
+
+The rules select the series names that `/metrics` exports (`<meter>_<instrument>`, for example the ASP.NET Core hosting histogram `microsoft_aspnetcore_hosting_http_server_request_duration`); see [operations runbook, section 14](../operations-runbook.md#14-monitoring-metrics-alerts-and-dashboards).

@@ -178,6 +178,9 @@ public static class SqlCompilerErrorMapper
         e => e is HitLStepUpRequiredException
             ? new SqlErrorMapping(403, HitLStepUpRequiredException.Code, HitLStepUpRequiredException.FixedMessage)
             : null,
+        e => e is HitLStepUpUnavailableException
+            ? new SqlErrorMapping(503, HitLStepUpUnavailableException.Code, HitLStepUpUnavailableException.FixedMessage)
+            : null,
         // A parser time budget overrun and parser-slot exhaustion are ParseCanceledExceptions with a TimeoutException cause (FastSqlEngine):
         // a limit, not a syntax error. This row precedes the syntax row, which would otherwise match first.
         e => e is ParseCanceledException { InnerException: TimeoutException } ? Of(422, GovernedSqlErrorCodes.LimitExceeded, nameof(SqlLimitKind.CompileTime)) : null,

@@ -112,6 +112,9 @@ public static class McpErrorCodes
     /// <summary>Human-in-the-loop step-up approval is required before executing an operation on restricted data.</summary>
     public const string StepUpRequired = "STEP_UP_REQUIRED";
 
+    /// <summary>A step-up ticket cannot be issued or redeemed while the shared cluster state is unreachable (retry later).</summary>
+    public const string StepUpUnavailable = Autheris.Domain.Exceptions.HitLStepUpUnavailableException.Code;
+
     /// <summary>The async query job is unknown, malformed or owned by another caller (one answer for all causes).</summary>
     public const string JobNotFound = "JOB_NOT_FOUND";
 
@@ -194,6 +197,7 @@ public static class McpErrorCodes
         AggregationColumnUnavailable => "An aggregation column is not available.",
         AggregationRowCapExceeded => "The aggregation exceeds the row cap.",
         StepUpRequired => "Human-in-the-loop step-up approval is required before executing this operation.",
+        StepUpUnavailable => Autheris.Domain.Exceptions.HitLStepUpUnavailableException.FixedMessage,
         JobNotFound => "The job was not found.",
         JobQueueLimitExceeded => "Too many queued or running async jobs. Retry later.",
         CursorExpired => "The change cursor has expired; start again without a cursor.",

@@ -75,8 +75,12 @@ public sealed class SqlProcedureRowScopeResolver : IProcedureRowScopeResolver
         }
 
         // The governed read connection of the table (same rule as SqlConnector): the table's data source, else the
-        // procedure's catalog domain.
-        string connectionName = !string.IsNullOrWhiteSpace(table.Table.SourceName) ? table.Table.SourceName : definition.CatalogDomain;
+        // procedure's catalog domain. A table found under the mapped catalog source of the procedure reads through the procedure's own source.
+        string connectionName = string.IsNullOrWhiteSpace(table.Table.SourceName) ||
+                                (!string.IsNullOrWhiteSpace(definition.TableSource) &&
+                                 string.Equals(table.Table.SourceName, definition.TableSource, StringComparison.OrdinalIgnoreCase))
+            ? definition.CatalogDomain
+            : table.Table.SourceName;
         var connections = _options.Value.DataSources?.Connections;
         if (connections == null || !connections.TryGetValue(connectionName, out var connOptions) || string.IsNullOrWhiteSpace(connOptions.ConnectionString))
         {

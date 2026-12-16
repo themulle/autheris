@@ -33,6 +33,9 @@ public sealed class ProcedureRegistrationService : BackgroundService
     private readonly IOptions<GatewayOptions> _options;
     private readonly ILogger<ProcedureRegistrationService>? _logger;
     private readonly ConcurrentDictionary<string, string> _syncedHashes = new(StringComparer.OrdinalIgnoreCase);
+
+    // the last pending reason logged per endpoint: a declaration that stays pending for the same reason logs once, not every round.
+    private readonly ConcurrentDictionary<string, (ProcedureDefinition Definition, string Reason)> _loggedPending = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
     public ProcedureRegistrationService(
@@ -111,6 +114,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
             return;
         }
 
+        var tableSourceAliases = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         var audit = scope.ServiceProvider.GetService<IAuditLogRepository>();
         var tableRepository = scope.ServiceProvider.GetService<ITableMetadataRepository>();
         var virtualFilters = scope.ServiceProvider.GetService<IVirtualFilterSnapshotProvider>();
@@ -130,13 +134,21 @@ public sealed class ProcedureRegistrationService : BackgroundService
                 snapshotLoaded = true;
             }
 
+            var dataSource = entry.Definition.DataSource ?? string.Empty;
+            if (!tableSourceAliases.TryGetValue(dataSource, out var aliases))
+            {
+                aliases = ProcedureContractValidator.TableSourceAliases(_options.Value, entry.Definition.DataSource);
+                tableSourceAliases[dataSource] = aliases;
+            }
+
             var outcome = await ProcedureContractValidator.ValidateAsync(
-                entry.Definition, tableRepository, filterSnapshot, ct).ConfigureAwait(false);
+                entry.Definition, tableRepository, filterSnapshot, ct, aliases).ConfigureAwait(false);
 
             if (!outcome.IsValid || outcome.ValidationResult is null)
             {
                 if (outcome.IsHardDisable)
                 {
+                    _loggedPending.TryRemove(entry.Definition.Name, out _);
                     await MarkDisabledAsync(entry, [outcome.FailureCode!], audit, ct).ConfigureAwait(false);
                 }
                 else
@@ -144,23 +156,46 @@ public sealed class ProcedureRegistrationService : BackgroundService
                     var reason = outcome.FailureDetail is null
                         ? outcome.FailureCode!
                         : $"{outcome.FailureCode}: {outcome.FailureDetail}";
-                    _registry.TryMarkPending(entry.Definition, reason);
+                    if (_registry.TryMarkPending(entry.Definition, reason))
+                    {
+                        LogPending(entry.Definition, reason, outcome.FailureCode!, outcome.FailureDetail);
+                    }
                 }
 
                 continue;
             }
 
-            // Review P-7: only the exact definition that was snapshotted may be activated.
-            if (!_registry.TryMarkActive(entry.Definition, outcome.ValidationResult))
+            // Review P-7: only the exact definition that was snapshotted may be activated (as its validated copy).
+            if (!_registry.TryMarkActive(entry.Definition, outcome.Definition ?? entry.Definition, outcome.ValidationResult))
             {
                 continue;
             }
+
+            _loggedPending.TryRemove(entry.Definition.Name, out _);
 
             if (entry.State != ProcedureState.Active)
             {
                 _logger?.LogInformation("Declared procedure endpoint '{Endpoint}' activated.", entry.Definition.Name);
             }
         }
+    }
+
+    /// <summary>
+    /// Logs a pending declaration at Warning once per declaration and reason; the same reason in a later round only logs at Debug. The
+    /// message carries the endpoint name, the reason code and the declared key, never connection or SQL text.
+    /// </summary>
+    private void LogPending(ProcedureDefinition definition, string reason, string code, string? detail)
+    {
+        if (_loggedPending.TryGetValue(definition.Name, out var last) &&
+            ReferenceEquals(last.Definition, definition) &&
+            string.Equals(last.Reason, reason, StringComparison.Ordinal))
+        {
+            _logger?.LogDebug("Procedure endpoint '{Endpoint}' still pending: {ReasonCode} {ReasonDetail}", definition.Name, code, detail);
+            return;
+        }
+
+        _loggedPending[definition.Name] = (definition, reason);
+        _logger?.LogWarning("Procedure endpoint '{Endpoint}' is pending: {ReasonCode} {ReasonDetail}", definition.Name, code, detail);
     }
 
     private async Task ReconcileSyncedProceduresAsync(IServiceProvider services, CancellationToken ct)
@@ -228,6 +263,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
     private void ForgetSynced(string name)
     {
         _syncedHashes.TryRemove(name, out _);
+        _loggedPending.TryRemove(name, out _);
         if (!_loader.IsDirectoryManaged(name))
         {
             _registry.Unregister(name);

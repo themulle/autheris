@@ -27,8 +27,8 @@ public sealed partial class GovernedProcedureExecutionService
     private static bool IsProduct(ProcedureDefinition definition) => !string.IsNullOrWhiteSpace(definition.ProductSchema);
 
     /// <summary>
-    /// The product decision of the caller. Any failure (no store, no product of kind procedure, retired product, no declared output, no
-    /// grant, a row policy on the product result) is "not visible". A row policy cannot be pushed into a procedure and the result rows are
+    /// The product decision of the caller. Any failure (no store, no product of kind procedure, retired product, a read procedure without
+    /// declared output, no grant, a row policy on the product result) is "not visible". A write procedure returns no rows and needs no output. A row policy cannot be pushed into a procedure and the result rows are
     /// not staged yet, so a product with one is not served instead of being served unfiltered.
     /// </summary>
     private async Task<ProcedureVisibility> EvaluateProductVisibilityAsync(
@@ -39,7 +39,7 @@ public sealed partial class GovernedProcedureExecutionService
         CancellationToken ct,
         IReadOnlyDictionary<TableIdentifier, TableMetadata>? knownTables = null)
     {
-        if (_products == null || (_tableRepository == null && knownTables == null) || definition.DeclaredOutputs.Count == 0)
+        if (_products == null || (_tableRepository == null && knownTables == null) || (definition.Mode == ProcedureMode.Read && definition.DeclaredOutputs.Count == 0))
         {
             return ProcedureVisibility.Hidden("product");
         }

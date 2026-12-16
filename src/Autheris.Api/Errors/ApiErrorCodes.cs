@@ -156,6 +156,7 @@ public static class ApiErrorCodes
     public const string ZipSlipAttempt = "ZIP_SLIP_ATTEMPT";
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
+    public const string StepUpUnavailable = Autheris.Domain.Exceptions.HitLStepUpUnavailableException.Code;
     public const string InvalidFormat = Autheris.Application.Runtime.Jobs.Services.AsyncQueryJobFormat.InvalidFormatCode;
     public const string AsyncJobResultNodeLocal = Autheris.Application.Runtime.Jobs.Services.AsyncJobResultUnavailableException.Code;
 
