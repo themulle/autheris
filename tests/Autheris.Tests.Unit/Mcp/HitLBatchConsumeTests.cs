@@ -91,7 +91,7 @@ public sealed class HitLBatchConsumeTests
             ? throw new ClusterStateUnavailableException("set_if_not_exists", "k", new InvalidOperationException("redis down"))
             : ValueTask.CompletedTask;
 
-        (await svc.TryConsumeApprovedTicketsAsync([second, first])).ShouldBeFalse();
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.HitLStepUpUnavailableException>(() => svc.TryConsumeApprovedTicketsAsync([second, first]));
 
         (await h.Store.GetAsync<bool?>(MarkerPrefix + first.ApprovalId)).ShouldBeNull();
         (await Single(svc, first)).ShouldBeTrue();
