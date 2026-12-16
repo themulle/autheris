@@ -28,6 +28,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   catalog search, returned no relations for tables outside the schema. The relations now come from the stored relations and are the
   same as in the default mode; a GraphQL relation field is named only where the live schema has it. Visibility rules are unchanged:
   a relation towards a table the caller cannot see stays hidden.
+### Security
+- HitL step-up single use across replicas: `Gateway:HitLStepUp:FailClosedOnClusterPartition` now defaults to `true`. While the shared
+  cluster state (Redis) is unreachable, a step-up ticket is neither issued nor redeemed: HTTP surfaces answer `503` with the code
+  `STEP_UP_UNAVAILABLE` and `Retry-After: 5`, MCP tools the error `STEP_UP_UNAVAILABLE` with `retryAfterSeconds`, and the refusal is
+  audited (`StepUpApprovalAttempted`, stage `unavailable`). An approved ticket is not consumed by the refusal and can be redeemed once
+  the cluster state is reachable again. Single-node deployments with the in-memory cluster state are unaffected.
+
+### Changed
+- `Gateway:HitLStepUp:FailClosedOnClusterPartition = false` must now be set explicitly to keep the former per-replica fallback during a
+  cluster-state outage; with it an approved ticket can be redeemed once on each replica while the outage lasts.
 
 ## [3.1.0] - 2026-12-15
 
