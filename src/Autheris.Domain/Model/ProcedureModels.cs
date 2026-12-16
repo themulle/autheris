@@ -125,6 +125,16 @@ public sealed record ProcedureDefinition(
     public string CatalogDomain => string.IsNullOrWhiteSpace(DataSource) ? "default" : DataSource;
 
     /// <summary>
+    /// Catalog source name the declared tables are registered under when it is not the data source itself: a
+    /// <c>Gateway:Dbt:DatabaseMappings</c> or <c>Gateway:WebSql:DataSourceMappings</c> key that maps to <see cref="DataSource"/>.
+    /// Set by the contract validation only (never by the declaration); blank means <see cref="CatalogDomain"/>.
+    /// </summary>
+    public string? TableSource { get; init; }
+
+    /// <summary>Catalog domain the declared table keys resolve under: <see cref="TableSource"/> when set, else <see cref="CatalogDomain"/>.</summary>
+    public string TableDomain => string.IsNullOrWhiteSpace(TableSource) ? CatalogDomain : TableSource;
+
+    /// <summary>
     /// Optional SQL types of the declared outputs (column name -> normalized type such as "float" or "varchar(255)").
     /// Documentation/contract only (OpenAPI schema); values are never converted at runtime.
     /// </summary>
@@ -147,14 +157,14 @@ public sealed record ProcedureDefinition(
     public IReadOnlyList<string> ReferencedTables { get; init; } = [];
 
     public TableIdentifier? ResultTableIdentifier =>
-        ResultTable == null ? null : (TableIdentifier.TryParse(CatalogDomain + "." + ResultTable, out var id) ? id : (TableIdentifier.TryParse(ResultTable, out var direct) ? direct : null));
+        ResultTable == null ? null : (TableIdentifier.TryParse(TableDomain + "." + ResultTable, out var id) ? id : (TableIdentifier.TryParse(ResultTable, out var direct) ? direct : null));
 
-    /// <summary>Maps a table key of this declaration to its catalog identifier (catalog domain first, then the key as written).</summary>
+    /// <summary>Maps a table key of this declaration to its catalog identifier (table domain first, then the key as written).</summary>
     public bool TryResolveTable(string key, out TableIdentifier tableId)
     {
         try
         {
-            return TableIdentifier.TryParse(CatalogDomain + "." + key, out tableId) || TableIdentifier.TryParse(key, out tableId);
+            return TableIdentifier.TryParse(TableDomain + "." + key, out tableId) || TableIdentifier.TryParse(key, out tableId);
         }
         catch (ArgumentException)
         {
@@ -225,6 +235,25 @@ public sealed record RegisteredProcedure(
     DateTimeOffset? ValidatedAt,
     string? DisabledReason)
 {
+    /// <summary>The reason code of a Pending or Disabled entry (<see cref="DisabledReason"/> is <c>CODE</c> or <c>CODE: detail</c>).</summary>
+    public string? ReasonCode => SplitReason(DisabledReason).Code;
+
+    /// <summary>The reason detail of a Pending or Disabled entry (such as the unregistered table key), or null.</summary>
+    public string? ReasonDetail => SplitReason(DisabledReason).Detail;
+
+    private static (string? Code, string? Detail) SplitReason(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return (null, null);
+        }
+
+        int separator = reason.IndexOf(": ", StringComparison.Ordinal);
+        return separator < 0
+            ? (reason, null)
+            : (reason[..separator], reason[(separator + 2)..]);
+    }
+
     /// <summary>
     /// The one table set consent is checked on for this procedure: the validated referenced tables of an Active procedure plus
     /// the result table (case-insensitive distinct). Executor visibility and the AI guardrail both use it.

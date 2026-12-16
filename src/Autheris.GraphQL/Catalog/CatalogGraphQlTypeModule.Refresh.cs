@@ -44,6 +44,16 @@ public sealed partial class CatalogGraphQlTypeModule
     internal Func<TableMetadata, bool>? CreateCatalogTableFilter(System.Collections.Concurrent.ConcurrentDictionary<string, bool>? seen = null) =>
         GetTableFilter(seen);
 
+    /// <summary>
+    /// Issue #1902: the table filter of an unpartitioned schema (the GraphQL transport gate only, no <c>SchemaPartitioning</c>),
+    /// so the declared relations of a table do not depend on which tables the GraphQL schema contains.
+    /// </summary>
+    internal Func<TableMetadata, bool>? CreateUnpartitionedTableFilter(System.Collections.Concurrent.ConcurrentDictionary<string, bool>? seen = null) =>
+        GetTableFilter(seen, partitioned: false);
+
+    /// <summary>Issue #1902: true when the schema model holds every catalog table the transport gate allows (no <c>SchemaPartitioning</c>).</summary>
+    internal bool SchemaCoversAllTables => _graphQlOptions.SchemaPartitioning == Autheris.Domain.Options.GraphQlSchemaPartitioningMode.None;
+
     internal bool TryGetCurrentSchemaModel(
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out CatalogSchemaModel? model,
         out Autheris.Application.Catalog.CatalogVersion? version)

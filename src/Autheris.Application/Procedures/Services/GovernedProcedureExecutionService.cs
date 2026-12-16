@@ -438,7 +438,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
                 // A consent row filter on the result table is enforced after the call by a key match (RowScopeKey);
                 // on every other table it cannot be enforced and denies the call.
                 bool allowRowFilter = definition.RowScopeKey.Count > 0 && _rowScope != null && IsResultTable(definition, key);
-                var evaluated = await EvaluateTableAsync(definition.CatalogDomain, key, user, userSid, consentBypassed, allowRowFilter, ct, knownTables).ConfigureAwait(false);
+                var evaluated = await EvaluateTableAsync(definition.TableDomain, key, user, userSid, consentBypassed, allowRowFilter, ct, knownTables).ConfigureAwait(false);
                 if (evaluated == null)
                 {
                     return ProcedureVisibility.Hidden("consent");

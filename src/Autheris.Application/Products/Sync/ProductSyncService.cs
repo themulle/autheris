@@ -898,7 +898,8 @@ w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false)
             throw new ProductSyncRejectedException(ProductSyncReasons.ForProcedurePolicy(policyRejection), entry.FileIndex);
         }
 
-        var outcome = await ProcedureContractValidator.ValidateAsync(effective, _tableMetadata, filterSnapshot, ct).ConfigureAwait(false);
+        var outcome = await ProcedureContractValidator.ValidateAsync(
+            effective, _tableMetadata, filterSnapshot, ct, _procedureLoader.TableSourceAliases(effective.DataSource)).ConfigureAwait(false);
         if (!outcome.IsValid || outcome.ValidationResult is null)
         {
             var reason = outcome.FailureCode switch
@@ -910,7 +911,7 @@ w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false)
             throw new ProductSyncRejectedException(reason, entry.FileIndex);
         }
 
-        return (effective, outcome.ValidationResult);
+        return (outcome.Definition ?? effective, outcome.ValidationResult);
     }
 
     private async Task<string?> DriftReasonAsync(ProductCaller caller, ProductSyncEntry entry, DataProduct existing, string? normalizedRepo, CancellationToken ct)

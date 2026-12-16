@@ -42,6 +42,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `discovery_access_view_cache_total` to `autheris_discovery_access_view_cache_total` (Prometheus:
   `autheris_metrics_autheris_...`). Instrument names now follow one convention enforced by an architecture test, and a second test
   fails when a shipped alert or dashboard selects a series that is not exported (docs/operations-runbook.md, section 14).
+### Added
+- Stored procedure table resolution through data source mappings (#1900): `referenced_tables` and `result_table` of a declaration also
+  resolve under a `Gateway:Dbt:DatabaseMappings` or `Gateway:WebSql:DataSourceMappings` name that maps to the procedure's own
+  `data_source`, so dbt-registered tables need no duplicate catalog entry. All declared tables resolve under one name (the data source
+  first); a mapping to another data source never counts.
+- Pending stored procedures are visible (#1900): every transition to `Pending` is logged once per declaration and reason at Warning
+  with the reason code and detail, and `GET /api/v1/procedures` lists non-active declarations with `state`, `reasonCode` and
+  `reasonDetail` for `GovernanceAdmin`/`GatewayAdmin` callers (unchanged for everyone else).
+
+### Changed
+- `mode: write` procedure declarations no longer need `result_table` and `outputs` (#1900); they return no rows. `referenced_tables`
+  stays required, read procedures keep the full contract. `DECLARED_CONTRACT_INCOMPLETE` now names the missing keys.
+
+### Documentation
+- `f-sql-02-governed-stored-procedures.md`: valid Databricks write example, required keys per mode (`mode: write` needs `schema` and
+  `product_owner`), table resolution including mappings, pending reasons.
+### Fixed
+- Declared table relations no longer depend on the GraphQL catalog schema (#1902): with `Gateway:GraphQL:SchemaPartitioning`
+  (`NoCatalogTables`, `ByConsentScope`, `ByPermissionTier`) the MCP tools `search_catalog` (`includeJoins`, `join_relations`) and
+  `describe_dataset` (compact `relations`, and `graphql.relations` of the full format), as well as the join relations of the REST
+  catalog search, returned no relations for tables outside the schema. The relations now come from the stored relations and are the
+  same as in the default mode; a GraphQL relation field is named only where the live schema has it. Visibility rules are unchanged:
+  a relation towards a table the caller cannot see stays hidden.
+### Security
+- HitL step-up single use across replicas: `Gateway:HitLStepUp:FailClosedOnClusterPartition` now defaults to `true`. While the shared
+  cluster state (Redis) is unreachable, a step-up ticket is neither issued nor redeemed: HTTP surfaces answer `503` with the code
+  `STEP_UP_UNAVAILABLE` and `Retry-After: 5`, MCP tools the error `STEP_UP_UNAVAILABLE` with `retryAfterSeconds`, and the refusal is
+  audited (`StepUpApprovalAttempted`, stage `unavailable`). An approved ticket is not consumed by the refusal and can be redeemed once
+  the cluster state is reachable again. Single-node deployments with the in-memory cluster state are unaffected.
+
+### Changed
+- `Gateway:HitLStepUp:FailClosedOnClusterPartition = false` must now be set explicitly to keep the former per-replica fallback during a
+  cluster-state outage; with it an approved ticket can be redeemed once on each replica while the outage lasts.
 
 ## [3.1.0] - 2026-12-15
 

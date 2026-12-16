@@ -24,6 +24,13 @@ public interface IProcedureRegistry
     /// </summary>
     bool TryMarkActive(ProcedureDefinition expected, ProcedureValidationResult validation);
 
+    /// <summary>
+    /// Activates <paramref name="replacement"/> (the validated copy of <paramref name="expected"/>, same name) only if the entry still holds
+    /// <paramref name="expected"/> (compare-and-swap).
+    /// </summary>
+    bool TryMarkActive(ProcedureDefinition expected, ProcedureDefinition replacement, ProcedureValidationResult validation) =>
+        ReferenceEquals(expected, replacement) && TryMarkActive(expected, validation);
+
     /// <summary>Review P-7: Disables the entry only if it still holds <paramref name="expected"/>.</summary>
     bool TryMarkDisabled(ProcedureDefinition expected, string reason);
 
