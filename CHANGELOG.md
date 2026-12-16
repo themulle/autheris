@@ -21,6 +21,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Stored procedure table resolution through data source mappings (#1900): `referenced_tables` and `result_table` of a declaration also
+  resolve under a `Gateway:Dbt:DatabaseMappings` or `Gateway:WebSql:DataSourceMappings` name that maps to the procedure's own
+  `data_source`, so dbt-registered tables need no duplicate catalog entry. All declared tables resolve under one name (the data source
+  first); a mapping to another data source never counts.
+- Pending stored procedures are visible (#1900): every transition to `Pending` is logged once per declaration and reason at Warning
+  with the reason code and detail, and `GET /api/v1/procedures` lists non-active declarations with `state`, `reasonCode` and
+  `reasonDetail` for `GovernanceAdmin`/`GatewayAdmin` callers (unchanged for everyone else).
+
+### Changed
+- `mode: write` procedure declarations no longer need `result_table` and `outputs` (#1900); they return no rows. `referenced_tables`
+  stays required, read procedures keep the full contract. `DECLARED_CONTRACT_INCOMPLETE` now names the missing keys.
+
+### Documentation
+- `f-sql-02-governed-stored-procedures.md`: valid Databricks write example, required keys per mode (`mode: write` needs `schema` and
+  `product_owner`), table resolution including mappings, pending reasons.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added
