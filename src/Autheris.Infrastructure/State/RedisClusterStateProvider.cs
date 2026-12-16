@@ -45,6 +45,7 @@ public sealed class RedisClusterStateProvider : IDistributedClusterStateProvider
         }
 
         _prefix = instance + "state:";
+        ClusterStateConnectivity.Shared.Track(_multiplexer);
     }
 
     private static readonly Meter Meter = new("Autheris.Core");
@@ -52,6 +53,16 @@ public sealed class RedisClusterStateProvider : IDistributedClusterStateProvider
         "autheris.redis.failures", description: "Number of Redis errors");
     private static readonly Counter<long> ClusterLeaseEvents = Meter.CreateCounter<long>(
         "autheris.cluster.lease.events", description: "Number of distributed lease events");
+
+    /// <summary>Prometheus series <c>autheris_core_autheris_cluster_state_connected</c>; the shipped Redis alert fires on 0.</summary>
+    public const string ConnectedGaugeName = "autheris_cluster_state_connected";
+
+    // 1 while the Redis connections of the cluster state providers in this process are connected, 0 otherwise; no series without a
+    // Redis-backed provider (single-node in-memory state), so the shipped alert cannot fire there.
+    internal static readonly ObservableGauge<int> ConnectedGauge = Meter.CreateObservableGauge(
+        ConnectedGaugeName,
+        ClusterStateConnectivity.Shared.Observe,
+        description: "1 while the Redis cluster state store is connected, 0 while it is not");
 
     private static void RecordRedisFailure(string operation) =>
         RedisFailures.Add(1,
