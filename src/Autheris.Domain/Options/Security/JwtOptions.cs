@@ -421,6 +421,12 @@ public sealed class HitLStepUpOptions
     /// <summary>Requires TOTP two-factor verification during HitL step-up approval.</summary>
     public bool RequireTotp2Fa { get; init; } = true;
 
-    /// <summary>When true, denies step-up approvals if the cluster state store is partitioned or unreachable.</summary>
-    public bool FailClosedOnClusterPartition { get; init; } = false;
+    /// <summary>
+    /// When true (default), step-up tickets are neither issued, decided nor redeemed while the cluster state store is
+    /// unreachable: the request is refused with HTTP 503 <c>STEP_UP_UNAVAILABLE</c> and a <c>Retry-After</c> header, and an approved
+    /// ticket stays unconsumed until the store is reachable again. Setting it to false falls back to per-replica state during
+    /// an outage, so an approved ticket can then be redeemed once on each replica. A single-node deployment with the
+    /// in-memory cluster state is not affected.
+    /// </summary>
+    public bool FailClosedOnClusterPartition { get; init; } = true;
 }

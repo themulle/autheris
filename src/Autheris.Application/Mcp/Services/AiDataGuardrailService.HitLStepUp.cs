@@ -79,9 +79,20 @@ public sealed partial class AiDataGuardrailService
 
         ExtractStepUpTicket(request, rawArgsJson, out var suppliedTicketId, out var strippedArgsJson);
         var requesterSid = CallerSidOf(sessionContext);
-        var outcome = await _stepUpEnforcer.EnforceAsync(
-            StepUpRequestFor(tool, sessionContext, requesterSid, targets, suppliedTicketId, strippedArgsJson),
-            cancellationToken).ConfigureAwait(false);
+        HitLStepUpOutcome outcome;
+        try
+        {
+            outcome = await _stepUpEnforcer.EnforceAsync(
+                StepUpRequestFor(tool, sessionContext, requesterSid, targets, suppliedTicketId, strippedArgsJson),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Autheris.Domain.Exceptions.HitLStepUpUnavailableException)
+        {
+            // Fails closed and retryable: nothing was consumed, the caller retries once the cluster state is reachable again.
+            activity?.SetTag(McpDiagnostics.GenAiGuardrailVerdictKey, "deny");
+            McpDiagnostics.RecordGuardrailVerdict("deny", tool.Name, false, false);
+            return new StepUpEvaluationOutcome(McpToolError.FailStepUpUnavailable(), strippedArgsJson);
+        }
 
         if (outcome.Allowed)
         {
