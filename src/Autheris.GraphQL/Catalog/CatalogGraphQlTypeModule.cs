@@ -195,9 +195,11 @@ public sealed partial class CatalogGraphQlTypeModule : ITypeModule, IDisposable,
     /// Issue #447 the schema omits tables whose source does not allow GraphQL, so the schema never names a source the
     /// transport may not read (the gate at the data path stays the enforcement point). <paramref name="record"/> notes each decision.
     /// </summary>
-    private Func<TableMetadata, bool>? GetTableFilter(System.Collections.Concurrent.ConcurrentDictionary<string, bool>? record = null)
+    private Func<TableMetadata, bool>? GetTableFilter(
+        System.Collections.Concurrent.ConcurrentDictionary<string, bool>? record = null,
+        bool partitioned = true)
     {
-        var inner = GetPartitionFilter();
+        var inner = partitioned ? GetPartitionFilter() : null;
         var resolver = _transportResolver;
         if (resolver is null)
         {

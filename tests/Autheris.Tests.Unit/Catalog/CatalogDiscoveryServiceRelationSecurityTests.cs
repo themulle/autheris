@@ -14,6 +14,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.GraphQL.Catalog;
 using Autheris.GraphQL.Mcp;
 using Autheris.Tests.Common;
 using Autheris.Tests.Unit.Catalog.Discovery;
@@ -31,11 +32,13 @@ using Xunit;
 public sealed class CatalogDiscoveryServiceRelationSecurityTests
 {
     private const string HiddenTarget = "vault_secrets";
+    private const string UngrantedTarget = "payroll_runs";
     private static readonly Sid UserSid = new("S-1-5-21-USER-1185");
     private static readonly DateTimeOffset FixedNow = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
     private static readonly TableIdentifier Orders = new("crm", "dbo", "orders");
     private static readonly TableIdentifier Customers = new("crm", "dbo", "customers");
     private static readonly TableIdentifier Vault = new("crm", "dbo", HiddenTarget);
+    private static readonly TableIdentifier Payroll = new("crm", "dbo", UngrantedTarget);
 
     private static TableMetadata Table(TableIdentifier id, bool hidden, string description, params string[] columns) => new()
     {
@@ -46,9 +49,10 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
 
     private static TableMetadata[] Catalog() =>
     [
-        Table(Orders, hidden: false, "Sales order headers", "id", "customer_id", "vault_id"),
+        Table(Orders, hidden: false, "Sales order headers", "id", "customer_id", "vault_id", "payroll_id"),
         Table(Customers, hidden: false, "Customer accounts", "id"),
-        Table(Vault, hidden: true, "Hidden vault", "id")
+        Table(Vault, hidden: true, "Hidden vault", "id"),
+        Table(Payroll, hidden: false, "Salary payments", "id")
     ];
 
     private static Consent Grant(TableMetadata table) => new()
@@ -73,7 +77,7 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
         JoinKeysChild = [childKey]
     };
 
-    private static async Task<CatalogDiscoveryService> CreateAsync(bool discoveryPath)
+    private static async Task<CatalogDiscoveryService> CreateAsync(bool discoveryPath, GraphQlSchemaPartitioningMode mode)
     {
         var tables = Catalog();
         var repo = new FakeDiscoveryTableRepository();
@@ -85,7 +89,8 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
             new AdjustableClassificationTimeProvider(FixedNow));
         await engine.RebuildIndexAsync(tables);
         var options = new GatewayOptions { };
-        var consents = new TestInMemoryConsentRepository(tables.Where(t => !t.Table.DiscoveryHidden).Select(Grant).ToList());
+        // The caller holds no grant on the payroll table: it is not visible to them.
+        var consents = new TestInMemoryConsentRepository(tables.Where(t => !t.Table.DiscoveryHidden && t.Identifier != Payroll).Select(Grant).ToList());
 
         DiscoveryService? discovery = null;
         if (discoveryPath)
@@ -112,17 +117,28 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
             Autheris.Tests.Unit.TestSupport.CatalogVisibilityTestFactory.Create(repo, consents, options),
             searchEngine: engine,
             consentRepository: consents,
-            graphQlMap: new CatalogGraphQlMap(
-                repo,
-                new StaticRelations(
-                    Relation("customer_orders", Customers, Orders, "customer_id"),
-                    Relation("vault_orders", Vault, Orders, "vault_id"))),
+            graphQlMap: Map(repo, mode),
             discoveryService: discovery);
     }
 
-    private static async Task<(CatalogSearchHit Hit, string Json)> SearchOrdersAsync(bool discoveryPath)
+    /// <summary>The MCP map; with a partitioned (or switched off) GraphQL schema the relations come from the unpartitioned view (issue #1902).</summary>
+    private static CatalogGraphQlMap Map(FakeDiscoveryTableRepository repo, GraphQlSchemaPartitioningMode mode)
     {
-        var service = await CreateAsync(discoveryPath);
+        var relations = new StaticRelations(
+            Relation("customer_orders", Customers, Orders, "customer_id"),
+            Relation("vault_orders", Vault, Orders, "vault_id"),
+            Relation("payroll_orders", Payroll, Orders, "payroll_id"));
+        var module = new CatalogGraphQlTypeModule(
+            repo,
+            relations,
+            graphQlOptions: new GraphQLOptions { SchemaPartitioning = mode, PartitionAllowedDomains = ["erp"] });
+        return new CatalogGraphQlMap(repo, relations, typeModule: module);
+    }
+
+    private static async Task<(CatalogSearchHit Hit, string Json)> SearchOrdersAsync(
+        bool discoveryPath, GraphQlSchemaPartitioningMode mode = GraphQlSchemaPartitioningMode.None)
+    {
+        var service = await CreateAsync(discoveryPath, mode);
         var context = new RequestContext(UserSid, User: DiscoveryTestBuilder.User(UserSid.Value));
 
         var hits = await service.SearchCatalogDetailedAsync(new CatalogSearchQuery("orders", Mode: CatalogSearchMode.KeywordBm25), context);
@@ -149,13 +165,35 @@ public sealed class CatalogDiscoveryServiceRelationSecurityTests
     [Fact]
     public Task SearchCatalogDetailed_LegacyPath_HiddenTargetNotInResponse() => AssertHiddenTargetAbsentAsync(discoveryPath: false);
 
-    private static async Task AssertHiddenTargetAbsentAsync(bool discoveryPath)
+    private static async Task AssertHiddenTargetAbsentAsync(bool discoveryPath, GraphQlSchemaPartitioningMode mode = GraphQlSchemaPartitioningMode.None)
     {
-        var (hit, json) = await SearchOrdersAsync(discoveryPath);
+        var (hit, json) = await SearchOrdersAsync(discoveryPath, mode);
 
         json.ShouldNotContain(HiddenTarget);
-        hit.RelatedJoinPaths.ShouldAllBe(r => r.ToTable != Vault);
+        json.ShouldNotContain(UngrantedTarget);
+        hit.RelatedJoinPaths.ShouldAllBe(r => r.ToTable != Vault && r.ToTable != Payroll);
     }
+
+    [Theory]
+    [InlineData(true, GraphQlSchemaPartitioningMode.NoCatalogTables)]
+    [InlineData(false, GraphQlSchemaPartitioningMode.NoCatalogTables)]
+    [InlineData(true, GraphQlSchemaPartitioningMode.ByPermissionTier)]
+    [InlineData(false, GraphQlSchemaPartitioningMode.ByPermissionTier)]
+    public async Task SearchCatalogDetailed_PartitionedSchema_SameRelationsAsDefaultMode(bool discoveryPath, GraphQlSchemaPartitioningMode mode)
+    {
+        var (expected, _) = await SearchOrdersAsync(discoveryPath);
+        var (actual, _) = await SearchOrdersAsync(discoveryPath, mode);
+
+        expected.RelatedJoinPaths.ShouldNotBeEmpty();
+        actual.RelatedJoinPaths.ShouldBe(expected.RelatedJoinPaths);
+    }
+
+    [Theory]
+    [InlineData(true, GraphQlSchemaPartitioningMode.NoCatalogTables)]
+    [InlineData(false, GraphQlSchemaPartitioningMode.NoCatalogTables)]
+    [InlineData(false, GraphQlSchemaPartitioningMode.ByPermissionTier)]
+    public Task SearchCatalogDetailed_PartitionedSchema_UngrantedTargetNotInResponse(bool discoveryPath, GraphQlSchemaPartitioningMode mode) =>
+        AssertHiddenTargetAbsentAsync(discoveryPath, mode);
 
     private sealed class ConstantVectorGenerator : ILocalEmbeddingGenerator
     {

@@ -21,6 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Declared table relations no longer depend on the GraphQL catalog schema (#1902): with `Gateway:GraphQL:SchemaPartitioning`
+  (`NoCatalogTables`, `ByConsentScope`, `ByPermissionTier`) the MCP tools `search_catalog` (`includeJoins`, `join_relations`) and
+  `describe_dataset` (compact `relations`, and `graphql.relations` of the full format), as well as the join relations of the REST
+  catalog search, returned no relations for tables outside the schema. The relations now come from the stored relations and are the
+  same as in the default mode; a GraphQL relation field is named only where the live schema has it. Visibility rules are unchanged:
+  a relation towards a table the caller cannot see stays hidden.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added

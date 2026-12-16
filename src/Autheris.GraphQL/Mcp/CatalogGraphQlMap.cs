@@ -22,7 +22,7 @@ using Microsoft.Extensions.Logging;
 /// snapshot where available, keeps the model while the catalog version is unchanged, coalesces cold builds via single-flight,
 /// and refreshes in the background without blocking request threads.
 /// </summary>
-public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable, IAsyncDisposable
+public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDeclaredRelationMap, IDisposable, IAsyncDisposable
 {
     internal static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan DefaultBackstopInterval = TimeSpan.FromMinutes(10);
@@ -43,6 +43,12 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
     private readonly TimeSpan _backstopInterval;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CatalogGraphQlMap>? _logger;
+
+    /// <summary>True for the declared-relations view: every table the transport gate allows, regardless of <c>SchemaPartitioning</c>.</summary>
+    private readonly bool _unpartitioned;
+
+    /// <summary>The declared-relations view; null when the GraphQL schema already holds every table (this map answers itself).</summary>
+    private readonly CatalogGraphQlMap? _relationMap;
 
     private readonly Lock _gate = new();
     private readonly CancellationTokenSource _disposeCts = new();
@@ -86,6 +92,35 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         TimeSpan? backstopInterval = null,
         TimeProvider? timeProvider = null,
         ILogger<CatalogGraphQlMap>? logger = null)
+        : this(
+            metadataRepository,
+            relationRepository,
+            versionProvider,
+            snapshotProvider,
+            eventBus,
+            typeModule,
+            crossSourceEnabled,
+            refreshInterval,
+            backstopInterval,
+            timeProvider,
+            logger,
+            unpartitioned: false)
+    {
+    }
+
+    private CatalogGraphQlMap(
+        ITableMetadataRepository metadataRepository,
+        ITableRelationRepository relationRepository,
+        ICatalogVersionProvider? versionProvider,
+        ICatalogSnapshotProvider? snapshotProvider,
+        IEventBus? eventBus,
+        CatalogGraphQlTypeModule? typeModule,
+        bool crossSourceEnabled,
+        TimeSpan? refreshInterval,
+        TimeSpan? backstopInterval,
+        TimeProvider? timeProvider,
+        ILogger<CatalogGraphQlMap>? logger,
+        bool unpartitioned)
     {
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
         _relationRepository = relationRepository ?? throw new ArgumentNullException(nameof(relationRepository));
@@ -98,9 +133,30 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         _backstopInterval = backstopInterval ?? DefaultBackstopInterval;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
+        _unpartitioned = unpartitioned;
+
+        // Issue #1902: a partitioned (or switched off) GraphQL schema does not hold every table, so the declared relations are
+        // read from a second view built from the same stored relations without the partition filter.
+        if (!unpartitioned && typeModule is { SchemaCoversAllTables: false })
+        {
+            _relationMap = new CatalogGraphQlMap(
+                metadataRepository,
+                relationRepository,
+                versionProvider,
+                snapshotProvider,
+                eventBus,
+                typeModule,
+                crossSourceEnabled,
+                refreshInterval,
+                backstopInterval,
+                timeProvider,
+                logger,
+                unpartitioned: true);
+        }
 
         // Subscribe last so immediate notifications observe fully initialized dependencies.
-        if (_typeModule is not null)
+        // The unpartitioned view never adopts the schema's model: that model may lack tables.
+        if (_typeModule is not null && !_unpartitioned)
         {
             _typeModule.SchemaModelBuilt += OnTypeModuleSchemaModelBuilt;
         }
@@ -470,6 +526,7 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         if (!forceFull &&
             !backstopDue &&
             !transportChanged &&
+            !_unpartitioned &&
             _typeModule is not null &&
             _typeModule.TryGetCurrentSchemaModel(out var moduleModel, out var moduleVersion) &&
             (!targetVersion.HasValue || (moduleVersion.HasValue && moduleVersion.Value == targetVersion.Value)))
@@ -502,7 +559,7 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
                     _logger,
                     dialectRegistry: null,
                     crossSourceEnabled: EffectiveCrossSourceEnabled,
-                    tableFilter: _typeModule?.CreateCatalogTableFilter(localSeen),
+                    tableFilter: TableFilter(localSeen),
                     timeProvider: _timeProvider,
                     phase: "mcp-map-snapshot");
 
@@ -534,7 +591,7 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
             _logger,
             dialectRegistry: null,
             crossSourceEnabled: EffectiveCrossSourceEnabled,
-            tableFilter: _typeModule?.CreateCatalogTableFilter(repoSeen),
+            tableFilter: TableFilter(repoSeen),
             fingerprintCache: null,
             epochService: null,
             timeProvider: _timeProvider,
@@ -621,7 +678,8 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
         }
 
         timer?.Dispose();
-        if (_typeModule is not null)
+        _relationMap?.Dispose();
+        if (_typeModule is not null && !_unpartitioned)
         {
             _typeModule.SchemaModelBuilt -= OnTypeModuleSchemaModelBuilt;
         }
@@ -643,6 +701,11 @@ public sealed partial class CatalogGraphQlMap : IGraphQlCatalogMap, IDisposable,
     {
         Dispose();
         await WaitForIdleAsync().ConfigureAwait(false);
+        if (_relationMap is not null)
+        {
+            await _relationMap.DisposeAsync().ConfigureAwait(false);
+        }
+
         _disposeCts.Dispose();
     }
 

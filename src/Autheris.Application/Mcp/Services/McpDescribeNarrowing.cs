@@ -55,9 +55,9 @@ public static class McpDescribeNarrowing
         public bool ConflictsWithBrief => Include is not null && (Include.Contains(SectionGraphQl) || Include.Contains(SectionRelations));
         public bool WantsLongDescription => Include?.Contains(SectionLongDescription) == true;
 
-        public bool MatchesRelation(string field, string targetDatasetId) =>
+        public bool MatchesRelation(string? field, string targetDatasetId) =>
             RelationTerm is not { } term
-            || field.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || field?.Contains(term, StringComparison.OrdinalIgnoreCase) == true
             || targetDatasetId.Contains(term, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -179,7 +179,7 @@ public static class McpDescribeNarrowing
             graphQl = graphQl with
             {
                 Relations = graphQl.Relations
-                    .Where(r => r.Field.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    .Where(r => r.Field?.Contains(term, StringComparison.OrdinalIgnoreCase) == true
                         || r.Dataset.Contains(term, StringComparison.OrdinalIgnoreCase))
                     .ToList()
             };
