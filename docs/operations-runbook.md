@@ -119,7 +119,7 @@ If the Redis cluster becomes unavailable:
 The shared cluster state (`IDistributedClusterStateProvider`) distinguishes "key absent" from "store unavailable":
 - A read of a missing key returns no value. An infrastructure failure (connection loss, timeout, Redis error) throws `ClusterStateUnavailableException` for reads, writes, deletes, event publishing and lock acquisition. A `null` lock lease only ever means "lock busy". Counters return `null` and budgets return `StoreUnavailable` when the store cannot be reached.
 - Consumers decide explicitly: TOTP secret reads and TOTP replay consumption fail closed (a valid code is rejected while the store is down), MCP session reads and HitL ticket reads treat the remote entry as not found, HitL step-up tickets are neither issued, decided nor redeemed while the store is down (`HitLStepUp:FailClosedOnClusterPartition`, default `true`: HTTP `503` `STEP_UP_UNAVAILABLE` with `Retry-After: 5`, MCP error `STEP_UP_UNAVAILABLE`; an approved ticket stays unconsumed and can be redeemed after recovery; setting it to `false` falls back to per-replica state, so a ticket can then be redeemed once per replica), federation nonce replay checks reject requests when the topology is cluster-wide. Background singletons (catalog sync, CDC, ITSM) skip the cycle.
-- Every store failure increments `autheris_cluster_state_failure_total{operation}`; failed event handlers increment `autheris_cluster_state_handler_failure_total`. Alert on a sustained rate of the first.
+- Every store failure increments `autheris.redis.failures{autheris.redis.component="cluster_state", autheris.redis.operation}` (Prometheus: `autheris_core_autheris_redis_failures`); alert on a sustained rate. `autheris_cluster_state_connected` (Prometheus: `autheris_core_autheris_cluster_state_connected`) is 0 while the connection is down; the shipped alert `AutherisRedisClusterDisconnected` fires on it (section 14).
 - Cluster singletons (catalog sync, OpenMetadata sync, MSSQL change tracking) run under renewed, fenced leases (`TryAcquireLeaseAsync`). A replica that cannot confirm its lease for two thirds of the TTL cancels its job. Watch `autheris_scheduled_job_last_success_timestamp_seconds{job}`, `autheris_scheduled_job_skipped_total{job,reason}` and `autheris_cluster_lease_lost_total{reason}` (see F-OPS-02).
 - Multi-replica deployments require an external Redis with AOF persistence; without it a store restart drops leases and fence counters.
 - Multi-replica deployments require `Caching:Redis:Enabled = true`. Outside Development, startup fails closed if multi-node mode or more than 1 replica is configured without external Redis.
@@ -698,3 +698,44 @@ Cache keys and token revocation keys no longer contain a tenant. The new version
 - **Webhook subscriptions.** A subscription receives every matching event of the deployment. A subscription that had no tenant and was not cluster-wide received no events before; it now receives them. Review and delete such dormant subscriptions before the upgrade. Platform events reach only subscriptions with `IncludePlatformEvents=true`.
 - **Payloads.** REST, WebSQL, GraphQL, OData, MCP, audit export, webhook and CloudEvents payloads no longer carry `tenantId` / `tenant` (the CloudEvents `tenantid` extension is gone). Consumers that read these members must be updated.
 - **Routes.** `POST /api/v1/admin/tenant-registry/{tenantId}/resolve-collision` and `DELETE /api/v1/docs/tenants/{tenantId}` are removed; `GET /api/v1/usage/tenant` is `GET /api/v1/usage/summary`; `POST /api/v1/products/sync/webhook/{tenant}` is `POST /api/v1/products/sync/webhook` (the old route answers only for the former tenant id stored in `governance_domain`).
+
+## 14. Monitoring: metrics, alerts and dashboards
+
+### 14.1 What `/metrics` exports
+`/metrics` (scrape access: 4.ad) is served by the prometheus-net meter adapter. It exports every instrument of an `Autheris.*` meter and of the framework meters `System.Runtime`, `Microsoft.AspNetCore.Hosting` and `Microsoft.AspNetCore.Server.Kestrel`. The prometheus-net default process metrics (`process_*`, `dotnet_*`) are switched off. OTLP exports the same meters plus `System.Net.Http`, which stays off the scrape because its target host tag includes operator-registered webhook and connector hosts. The `Npgsql` meter is never exported (its pool name tag defaults to the connection string).
+
+**Series names.** The exporter names a series `<meter>_<instrument>`, lowercased, with every character other than letters, digits and `_` replaced by `_`. Counters and up-down counters are exported as Prometheus gauges that carry the cumulative value, so `rate()` and `increase()` work on them. Histograms get the usual `_bucket`, `_sum` and `_count` series. Tag names are rendered the same way (`http.response.status_code` becomes the label `http_response_status_code`). Instrument names in code and in OTLP stay unchanged. Examples:
+
+| Instrument (meter) | Prometheus series |
+| :--- | :--- |
+| `http.server.request.duration` (`Microsoft.AspNetCore.Hosting`) | `microsoft_aspnetcore_hosting_http_server_request_duration_bucket`, `_sum`, `_count` (labels `http_route`, `http_request_method`, `http_response_status_code`, `url_scheme`, `error_type`) |
+| `http.server.active_requests` (`Microsoft.AspNetCore.Hosting`) | `microsoft_aspnetcore_hosting_http_server_active_requests` |
+| `autheris_cluster_state_connected` (`Autheris.Core`) | `autheris_core_autheris_cluster_state_connected`: 1 while the Redis cluster state store is connected, 0 when it is not. No series on a replica without Redis. |
+| `autheris.redis.failures` (`Autheris.Core`) | `autheris_core_autheris_redis_failures` (labels `autheris_redis_component`, `autheris_redis_operation`) |
+| `autheris.cache.requests` (`Autheris.Core`) | `autheris_core_autheris_cache_requests` (labels `autheris_cache_name`, `autheris_cache_result`) |
+| `autheris.ratelimit.rejections` (`Autheris.Core`) | `autheris_core_autheris_ratelimit_rejections` (labels `tier`, `limit_kind`) |
+| `autheris_audit_dead_letter_total` (`Autheris.Metrics`) | `autheris_metrics_autheris_audit_dead_letter_total` |
+| `autheris.sqlclient.pool` (`Autheris.Metrics`) | `autheris_metrics_autheris_sqlclient_pool` (label `counter`) |
+| `dotnet.process.cpu.time` (`System.Runtime`) | `system_runtime_dotnet_process_cpu_time` (seconds, label `cpu_mode`) |
+
+Metric names elsewhere in this runbook and in the feature documents are instrument names; prefix the meter as shown above for PromQL. Most Autheris instruments are on the meters `Autheris.Metrics` (shared gateway counters) and `Autheris.Core`; the `# HELP` line of a scrape names the instrument type.
+
+**Naming convention.** An instrument name starts with `autheris` and continues with lowercase segments separated by `.` (OpenTelemetry style, preferred for new instruments, unit in the `unit` argument) or `_` (existing counters ending in `_total`). Instruments that implement an OpenTelemetry semantic convention keep its name (`db.client.operation.duration`, `gen_ai.client.*`). No two instruments may render to the same series name. Architecture tests enforce both rules.
+
+### 14.2 Shipped alerts
+The Helm chart renders a PrometheusRule when `monitoring.prometheusRule.enabled=true` (`templates/prometheusrule.yaml`):
+
+| Alert | Expression (summary) | Severity |
+| :--- | :--- | :--- |
+| `AutherisHigh5xxRate` | 5xx share of `microsoft_aspnetcore_hosting_http_server_request_duration_count` above 0.5 % for 1 min | critical |
+| `AutherisHighP99Latency` | 99th percentile of `microsoft_aspnetcore_hosting_http_server_request_duration_bucket` above 0.25 s for 3 min; WebSocket sessions (status 101) are excluded | warning |
+| `AutherisAuditDeadLetterQueueGrowing` | `increase(autheris_metrics_autheris_audit_dead_letter_total[5m]) > 0` | critical |
+| `AutherisRedisClusterDisconnected` | `autheris_core_autheris_cluster_state_connected == 0` for 30 s (see section 3) | critical |
+
+Long-running streaming requests (server-sent events, MCP streams, async result downloads) count with their full duration in the latency histogram. If they dominate the 99th percentile of a deployment, copy the rule and exclude their routes with an `http_route!~"..."` matcher.
+
+### 14.3 Dashboard
+`deploy/containers/monitoring/dashboards/autheris-dashboard.json` ("Autheris Gateway", uid `autheris-gateway`) is provisioned by the compose `monitoring` profile and can be imported into any Grafana with a Prometheus data source that scrapes `/metrics`. Panels: request rate by status code, latency percentiles, 5xx share, active requests, consent cache hits and misses, rate limit rejections, forbidden requests, audit dead letters and write failures, Redis cluster state and failures, working set, GC heap, CPU and thread pool queue.
+
+### 14.4 Keeping rules and dashboards valid
+The architecture test `MonitoringMetricReferenceTests` collects every instrument the production assemblies create (and the framework meter instruments of a started Kestrel host), runs them through the same exporter and scrape filter as `/metrics`, and fails when an expression in `prometheusrule.yaml` or in a dashboard under `deploy/containers/monitoring/dashboards` selects a series outside that set. When you rename an instrument, update the rule and dashboard in the same change and record the rename in the changelog as breaking for dashboards.

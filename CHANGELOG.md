@@ -21,6 +21,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Shipped alerts and dashboard query metrics that `/metrics` exports (#1852). The four PrometheusRule alerts selected series that
+  never existed on the Prometheus path (`http_requests_total`, `http_request_duration_seconds_bucket`, `autheris_cluster_state_connected`,
+  and `autheris_audit_dead_letter_total` without the meter prefix the exporter adds), so none of them could fire. `/metrics` now exports
+  the ASP.NET Core hosting meter (`microsoft_aspnetcore_hosting_http_server_request_duration` histogram with route template, method
+  and status code; `..._http_server_active_requests`) and the Kestrel meter, and a new gauge
+  `autheris_core_autheris_cluster_state_connected` (1 while the Redis cluster state store is connected, 0 when it is not; no series
+  without Redis). The alerts use these series; the latency alert ignores WebSocket sessions (status 101).
+- OTLP now exports every `Autheris.*` meter, as `/metrics` already did (`Autheris.Governance` and `Autheris.Plugins.Auth` were missing).
+  `System.Net.Http` stays OTLP-only.
+
+### Changed (breaking)
+- **Breaking for dashboards and alerts:** the Grafana dashboard `gqlgateway-dashboard.json` in `deploy/containers/monitoring/dashboards`
+  ("GqlGateway Benchmark Dashboard", uid `gqlgateway-bench`) is replaced by `autheris-dashboard.json` ("Autheris Gateway", uid
+  `autheris-gateway`), which queries only exported series (the old one queried `gqlgateway_*`, `http_requests_received_total` and the
+  suppressed prometheus-net default process metrics).
+- **Breaking for dashboards and alerts:** three instruments without the `autheris` prefix are renamed: `authz_dependency_failure_total`
+  to `autheris_authz_dependency_failure_total`, `discovery_failures_total` to `autheris_discovery_failures_total` and
+  `discovery_access_view_cache_total` to `autheris_discovery_access_view_cache_total` (Prometheus:
+  `autheris_metrics_autheris_...`). Instrument names now follow one convention enforced by an architecture test, and a second test
+  fails when a shipped alert or dashboard selects a series that is not exported (docs/operations-runbook.md, section 14).
 ### Added
 - Stored procedure table resolution through data source mappings (#1900): `referenced_tables` and `result_table` of a declaration also
   resolve under a `Gateway:Dbt:DatabaseMappings` or `Gateway:WebSql:DataSourceMappings` name that maps to the procedure's own
