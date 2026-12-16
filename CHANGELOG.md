@@ -21,6 +21,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
+  while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance
+  schema newer than the binary or not verified since start, DANGER switches outside Development, and a readiness probe that does
+  not finish within 5 s. An outage of a dependency shared by all replicas no longer makes every replica unready. This covers the
+  governance database, Redis, the audit pipeline and chain verification, and the default data source. Such an outage is reported
+  as a degraded component in `/api/v1/governance/system/health`, in the new gauge `autheris.health.component.healthy{component}`
+  (evaluated every 15 s), in one log line per state change, and by the Helm alert `AutherisDependencyDegraded`. The affected
+  requests fail closed per request. A governance connection failure now answers `503 GOVERNANCE_STORE_UNAVAILABLE` with
+  `Retry-After: 5`; before, it answered `503 SERVICE_UNAVAILABLE`, `500` or `504`, depending on the driver error. Redis keeps its
+  in-memory rate-limit fallback, and token revocation stays fail-closed (`503 TOKEN_REVOCATION_UNAVAILABLE`). The governance
+  schema version is re-read with a 2 s limit. A failed re-read keeps the last verdict.
+- `Gateway:Audit:FailReadinessOnChainViolation` now defaults to `false`. A detected audit chain violation is reported as an unhealthy
+  `AuditChain` component and enforced per request by `Gateway:Audit:OnChainViolation`. Set it to `true` to restore the
+  fleet-wide readiness failure. A chain verification run that cannot complete never fails readiness.
+- Helm: the readiness probe sets `timeoutSeconds: 6` (the gateway limits its own check to 5 s) and the liveness probe
+  `timeoutSeconds: 3`.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added

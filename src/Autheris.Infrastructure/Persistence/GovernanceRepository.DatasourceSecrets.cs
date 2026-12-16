@@ -26,7 +26,7 @@ public partial class GovernanceRepository
             ArgumentException.ThrowIfNullOrWhiteSpace(normalizedRef);
             var isPg = _dialect is PostgreSqlGovernanceDialect;
             using var conn = _dialect.CreateConnection();
-            conn.Open();
+            conn.OpenGovernance();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = isPg ? PgFindSql : SqlServerFindSql;
             cmd.CommandTimeout = CommandTimeoutSeconds;
@@ -46,7 +46,7 @@ public partial class GovernanceRepository
             ArgumentNullException.ThrowIfNull(record);
             var isPg = _dialect is PostgreSqlGovernanceDialect;
             using var conn = _dialect.CreateConnection();
-            conn.Open();
+            conn.OpenGovernance();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = isPg ? PgInsertSql : SqlServerInsertSql;
             cmd.CommandTimeout = CommandTimeoutSeconds;

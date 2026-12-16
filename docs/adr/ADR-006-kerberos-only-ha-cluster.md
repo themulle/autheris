@@ -21,3 +21,5 @@ Inbound Kerberos/Negotiate is experimental and not tested end to end.
 
 ### Negative
 - A strict Kerberos setup (SPN registration, DNS, time synchronization) is required in Active Directory.
+
+> **Addendum 2026-12-16 (#1853):** in the stateless HA cluster, readiness reflects only pod-local conditions. An outage of a dependency shared by all replicas (governance database, Redis, audit store, data sources) never makes the replicas unready; it is reported as a degraded health component and the affected requests fail closed with a typed 503. See arc42 §11 and the operations runbook (degradation model).

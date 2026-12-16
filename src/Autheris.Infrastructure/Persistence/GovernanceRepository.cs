@@ -178,6 +178,9 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
 
     internal Autheris.Application.State.Caching.BoundedCache<string, (TableMetadata? Metadata, long CachedAtTicks, long Epoch)> MetadataCache => _metadataCache;
 
+    /// <summary>Whether schema verification and store initialization completed in this process (pod-local readiness).</summary>
+    internal bool IsInitialized => _ready;
+
     internal string? MigrationConnectionString => _options?.GovernanceDb?.MigrationConnectionString;
 
     internal void InvalidateMetadataCacheForTesting() => _metadataCache.Clear();
@@ -247,7 +250,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     {
         ThrowIfNotReady();
         var conn = _dialect.CreateConnection();
-        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
         return conn;
     }
 
@@ -258,7 +261,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal async ValueTask<DbConnection> OpenUncheckedConnectionAsync(CancellationToken ct = default)
     {
         var conn = _dialect.CreateConnection();
-        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
         return conn;
     }
 
@@ -269,7 +272,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal DbConnection OpenUncheckedConnection()
     {
         var conn = _dialect.CreateConnection();
-        conn.Open();
+        conn.OpenGovernance();
         return conn;
     }
 
@@ -277,7 +280,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     {
         ThrowIfNotReady();
         var conn = _dialect.CreateConnection();
-        conn.Open();
+        conn.OpenGovernance();
         return conn;
     }
 

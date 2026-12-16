@@ -1224,14 +1224,19 @@ spec:
             httpGet:
               path: /health/live
               port: 5000
-            initialDelaySeconds: 5
+            initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # pod-local conditions only; shared dependency outages never fail it (operations runbook, degradation model)
           readinessProbe:
             httpGet:
               path: /health/ready
               port: 5000
             initialDelaySeconds: 5
-            periodSeconds: 5
+            periodSeconds: 3
+            timeoutSeconds: 6
+            failureThreshold: 1
           envFrom:
             - configMapRef:
                 name: gql-gateway-config

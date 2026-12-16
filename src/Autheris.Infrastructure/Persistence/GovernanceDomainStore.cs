@@ -644,7 +644,7 @@ public sealed partial class GovernanceDomainStore(
     private async Task<DbConnection> OpenAsync(CancellationToken ct)
     {
         var conn = _dialect.CreateConnection();
-        try { await conn.OpenAsync(ct).ConfigureAwait(false); return conn; }
+        try { await conn.OpenGovernanceAsync(ct).ConfigureAwait(false); return conn; }
         catch { await conn.DisposeAsync().ConfigureAwait(false); throw; }
     }
 

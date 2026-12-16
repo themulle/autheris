@@ -36,11 +36,10 @@ public sealed class DataSourceReadinessCheckTests
         };
     }
 
-    private static DataSourceReadinessCheck Check(GatewayOptions gateway, ISqlConnectionFactory factory, TimeProvider? time = null, TimeSpan? probeTimeout = null, bool failReadiness = true) =>
+    private static DataSourceReadinessCheck Check(GatewayOptions gateway, ISqlConnectionFactory factory, TimeProvider? time = null, TimeSpan? probeTimeout = null) =>
         new(Options.Create(gateway), factory, NullLogger<DataSourceReadinessCheck>.Instance, timeProvider: time)
         {
-            ProbeTimeout = probeTimeout ?? TimeSpan.FromSeconds(3),
-            FailReadinessOnDefaultSource = failReadiness
+            ProbeTimeout = probeTimeout ?? TimeSpan.FromSeconds(3)
         };
 
     private static Task<DbConnection> Ok() => Task.FromResult<DbConnection>(new SpyDbConnection());
@@ -53,7 +52,7 @@ public sealed class DataSourceReadinessCheckTests
 
         var result = (await check.EvaluateAsync())!.Value;
 
-        result.FailsReadiness.ShouldBeFalse();
+        result.DefaultSourceUnavailable.ShouldBeFalse();
         result.Component.IsHealthy.ShouldBeTrue();
         result.Component.Name.ShouldBe(DataSourceReadinessCheck.ComponentName);
         factory.Calls.ShouldBe(2);
@@ -70,7 +69,7 @@ public sealed class DataSourceReadinessCheckTests
 
         var result = (await check.EvaluateAsync())!.Value;
 
-        result.FailsReadiness.ShouldBeFalse();
+        result.DefaultSourceUnavailable.ShouldBeFalse();
         result.Component.IsHealthy.ShouldBeTrue();
         result.Component.Description.ShouldBe("degraded: data sources not reachable: infor (see gateway logs).");
         var description = result.Component.Description!;
@@ -80,7 +79,7 @@ public sealed class DataSourceReadinessCheckTests
     }
 
     [Fact]
-    public async Task Default_source_fails_readiness_only_after_the_failure_threshold()
+    public async Task Default_source_is_reported_unavailable_only_after_the_failure_threshold()
     {
         var time = new FakeTimeProvider();
         var factory = new DelegateFactory((_, _) => throw new InvalidOperationException("down"));
@@ -89,29 +88,16 @@ public sealed class DataSourceReadinessCheckTests
         for (int i = 1; i <= 2; i++)
         {
             var early = (await check.EvaluateAsync())!.Value;
-            early.FailsReadiness.ShouldBeFalse();
+            early.DefaultSourceUnavailable.ShouldBeFalse();
             early.Component.Description!.ShouldStartWith("degraded:");
             time.Advance(TimeSpan.FromSeconds(11));
         }
 
         var third = (await check.EvaluateAsync())!.Value;
-        third.FailsReadiness.ShouldBeTrue();
+        third.DefaultSourceUnavailable.ShouldBeTrue();
         third.Component.IsHealthy.ShouldBeFalse();
-        third.Component.Description.ShouldBe("Default data source not reachable: main (see gateway logs).");
-    }
-
-    [Fact]
-    public async Task Default_source_stays_degraded_when_readiness_failure_is_off()
-    {
-        var time = new FakeTimeProvider();
-        var factory = new DelegateFactory((_, _) => throw new InvalidOperationException("down"));
-        var check = Check(Gateway(("main", "SqlServer")), factory, time, failReadiness: false);
-
-        for (int i = 0; i < DataSourceReadinessCheck.FailureThreshold + 1; i++)
-        {
-            (await check.EvaluateAsync())!.Value.FailsReadiness.ShouldBeFalse();
-            time.Advance(TimeSpan.FromSeconds(11));
-        }
+        third.Component.AffectsReadiness.ShouldBeFalse("data sources are shared by all replicas");
+        third.Component.Description.ShouldBe("degraded: default data source not reachable: main (see gateway logs).");
     }
 
     [Fact]
@@ -132,7 +118,7 @@ public sealed class DataSourceReadinessCheckTests
         time.Advance(TimeSpan.FromSeconds(11));
 
         var recovered = (await check.EvaluateAsync())!.Value;
-        recovered.FailsReadiness.ShouldBeFalse();
+        recovered.DefaultSourceUnavailable.ShouldBeFalse();
         recovered.Component.IsHealthy.ShouldBeTrue();
     }
 
@@ -161,7 +147,7 @@ public sealed class DataSourceReadinessCheckTests
             await new TaskCompletionSource().Task.WaitAsync(ct);
             return new SpyDbConnection();
         });
-        var check = Check(Gateway(("main", "SqlServer")), factory, probeTimeout: TimeSpan.FromMilliseconds(200), failReadiness: false);
+        var check = Check(Gateway(("main", "SqlServer")), factory, probeTimeout: TimeSpan.FromMilliseconds(200));
 
         var result = (await check.EvaluateAsync().WaitAsync(TimeSpan.FromSeconds(10)))!.Value;
 
@@ -222,7 +208,7 @@ public sealed class DataSourceReadinessCheckTests
         var degraded = (await check.EvaluateAsync())!.Value;
 
         factory.Calls.ShouldBe(3, "the evicted source is probed again although its result is still cached");
-        degraded.FailsReadiness.ShouldBeFalse();
+        degraded.DefaultSourceUnavailable.ShouldBeFalse();
         degraded.Component.IsHealthy.ShouldBeTrue();
         degraded.Component.Description.ShouldBe("degraded: recent connection errors on data sources: infor (see gateway logs).");
 

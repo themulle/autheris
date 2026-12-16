@@ -56,6 +56,7 @@ internal static class GatewayExceptionStatusMapper
         Exception e when e.InnerException is Antlr4.Runtime.Misc.ParseCanceledException or Antlr4.Runtime.RecognitionException =>
             StatusCodes.Status400BadRequest,
         GatewaySecurityException denial => GatewayDenialStatusMapper.Map(denial).Status,
+        _ when GovernanceStoreFailure.IsMarked(exception) => StatusCodes.Status503ServiceUnavailable,
         _ => DataAccessErrorClassifier.Classify(exception) switch
         {
             DataAccessErrorKind.Timeout => StatusCodes.Status504GatewayTimeout,

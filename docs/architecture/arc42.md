@@ -336,7 +336,8 @@ sequenceDiagram
 
 ## 11. Risks and Technical Debt
 - **Direct ADO.NET vs ORM**: Handled via typed parameter mapping and whitelisting to maximize performance and avoid ORM impedance mismatches.
-- **Redis High Availability & Resilience**: If Redis fails, gateway automatically falls back to in-memory caching and in-memory rate limiting without dropping client requests or sacrificing protection.
+- **Degradation model (shared dependencies)**: readiness (`/health/ready`) reflects only pod-local conditions: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance schema newer than the binary (or not verified yet), DANGER switches outside Development and a readiness probe that cannot finish within 5 s. Dependencies shared by all replicas (governance database, Redis, audit store, data sources) never fail readiness, because that would remove every replica from the load balancer at once. They are reported as degraded components (`/api/v1/governance/system/health`, gauge `autheris.health.component.healthy`, one log line per state change), and each request that needs them fails closed on its own: `503 GOVERNANCE_STORE_UNAVAILABLE` for the governance database, `503` for the audit store and data sources, `503 TOKEN_REVOCATION_UNAVAILABLE` for revocation lookups. No request is served with weaker authorization. The per-dependency matrix is in the [operations runbook](../operations-runbook.md#4ab-health-probes-and-the-degradation-model).
+- **Redis High Availability & Resilience**: If Redis fails, the gateway falls back to L1 caches with database re-evaluation and to the per-node in-memory rate limiter (reduced budget). Security-relevant lookups that need cluster-wide state fail closed per request (token revocation, cluster-state operations); replicas stay ready.
 
 ---
 
