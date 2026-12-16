@@ -26,23 +26,26 @@ public sealed partial class DbtMetadataIngestionService
 
     /// <summary>
     /// The display name an updated entry gets. A name dbt assigned (the node name encoded in the recorded unique id or in one of the
-    /// node's previous unique ids, or the table name of an entry without recorded id) follows the node; any other name was set by
-    /// hand and stays. An empty name is filled only for an aliased node, as before.
+    /// node's previous unique ids, the table name of an entry without recorded id, or the manifest title the last sync applied) follows
+    /// the node: its manifest title (#1901) or else its name. Any other name was set by hand and stays. An empty name is filled with the
+    /// manifest title, or with the node name for an aliased node, as before.
     /// </summary>
-    private static string ResolveSyncedDisplayName(Table stored, DbtModelDefinition model)
+    private static string ResolveSyncedDisplayName(Table stored, DbtModelDefinition model, string? manifestTitle = null)
     {
+        var target = manifestTitle ?? model.Name;
         var current = stored.DisplayName;
         if (string.IsNullOrWhiteSpace(current))
         {
-            return IsAliased(model) ? model.Name : current;
+            return manifestTitle ?? (IsAliased(model) ? model.Name : current);
         }
 
-        if (string.Equals(current, model.Name, StringComparison.Ordinal))
+        if (string.Equals(current, model.Name, StringComparison.Ordinal) ||
+            string.Equals(current, DbtCatalogTitles.AppliedTitle(stored), StringComparison.Ordinal))
         {
-            return current;
+            return target;
         }
 
-        return IsDbtAssignedDisplayName(current, stored, model) ? model.Name : current;
+        return IsDbtAssignedDisplayName(current, stored, model) ? target : current;
     }
 
     private static bool IsDbtAssignedDisplayName(string current, Table stored, DbtModelDefinition model)

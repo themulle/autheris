@@ -24,7 +24,7 @@ using Microsoft.Extensions.Options;
 /// High-performance in-process hybrid search engine for the dataset and table catalog.
 /// Combines Okapi BM25 with SIMD-accelerated vector search via Reciprocal Rank Fusion (RRF).
 /// </summary>
-public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchStatusRecorder
+public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchStatusRecorder
 {
     private readonly ILocalEmbeddingGenerator _embeddingGenerator;
     private readonly IOptions<CatalogSearchOptions> _options;
@@ -33,6 +33,8 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
     private readonly CatalogSearchEmbeddingCache _documentEmbeddingCache;
     private readonly IClassificationRepository? _classificationRepository;
     private readonly Autheris.Application.Catalog.Semantic.ISemanticCatalogService? _semanticCatalog;
+    private readonly Autheris.Application.Governance.Ownership.IContainerOwnership? _ownership;
+    private readonly CatalogSearchVocabulary _vocabulary;
     private readonly object _statusLock = new();
     private readonly Lock _stateLock = new();
 
@@ -99,7 +101,9 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         TimeProvider? timeProvider = null,
         CatalogSearchEmbeddingCache? documentEmbeddingCache = null,
         IClassificationRepository? classificationRepository = null,
-        Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null)
+        Autheris.Application.Catalog.Semantic.ISemanticCatalogService? semanticCatalog = null,
+        Autheris.Application.Governance.Ownership.IContainerOwnership? ownership = null,
+        CatalogSearchVocabulary? vocabulary = null)
     {
         _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(nameof(embeddingGenerator));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -108,6 +112,8 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         _documentEmbeddingCache = documentEmbeddingCache ?? new CatalogSearchEmbeddingCache();
         _classificationRepository = classificationRepository;
         _semanticCatalog = semanticCatalog;
+        _ownership = ownership;
+        _vocabulary = vocabulary ?? CatalogSearchVocabulary.Default;
     }
 
     public CatalogSearchIndexStatus GetStatus(DateTimeOffset? utcNow = null)
@@ -374,12 +380,14 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         var hiddenResolver = new ClassificationAccessResolver.IndexingHiddenTextResolver(_classificationRepository);
         // Issue #1043: the column rows of all tables in set-based statements instead of two reads per table.
         await hiddenResolver.PrefetchAsync(tables, ct).ConfigureAwait(false);
+        var owners = await LoadOwnerDisplayNamesAsync(tables, ct).ConfigureAwait(false);
         for (int i = 0; i < tables.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
             var table = tables[i];
             var hiddenCols = await hiddenResolver.ResolveAsync(table, ct).ConfigureAwait(false);
-            var (bm25Doc, _) = CatalogSearchDocumentBuilder.BuildDocuments(table, hiddenCols);
+            var (bm25Doc, _) = CatalogSearchDocumentBuilder.BuildDocuments(
+                table, hiddenCols, owners.TryGetValue(table.Identifier, out var names) ? names : null);
             var embeddingText = CatalogSearchDocumentBuilder.BuildEmbeddingText(table, hiddenCols);
             var sha256 = CatalogSearchEmbeddingCache.ComputeContentSha256Hex(embeddingText);
             docs[i] = new PreparedDocument(table, bm25Doc, embeddingText, sha256, hiddenCols);
@@ -502,7 +510,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         return (providerName, modelId ?? string.Empty, dimension);
     }
 
-    private static CatalogSearchSnapshot BuildCleanSnapshot(
+    private CatalogSearchSnapshot BuildCleanSnapshot(
         PreparedDocument[] prepared,
         ReadOnlyMemory<float>[] vectors,
         DateTimeOffset now)
@@ -536,7 +544,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         }
 
         return new CatalogSearchSnapshot(
-            Bm25Index: new Bm25SearchIndex(bm25Docs),
+            Bm25Index: new Bm25SearchIndex(bm25Docs, vocabulary: _vocabulary),
             VectorIndex: new VectorSearchIndex(vectorDocs),
             MetadataMap: metadataBuilder.ToImmutable(),
             ForeignKeysGraph: fkBuilder.ToImmutable(),
@@ -568,7 +576,7 @@ public sealed class CatalogSearchEngine : ICatalogSearchEngine, ICatalogSearchSt
         return new PreparedDeltaBatch(upserts, removals.ToArray());
     }
 
-    private static CatalogSearchSnapshot ApplyBatchToEmptySnapshot(PreparedDeltaBatch batch, DateTimeOffset now)
+    private CatalogSearchSnapshot ApplyBatchToEmptySnapshot(PreparedDeltaBatch batch, DateTimeOffset now)
     {
         var prepared = batch.Upserts.Select(static u => u.Doc).ToArray();
         var vectors = batch.Upserts.Select(static u => u.Vector).ToArray();

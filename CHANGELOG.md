@@ -21,6 +21,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Catalog search input (#1901): the `TagsAndOwner` field (weight 5) is filled from the domain, the dataset tags and the display names
+  of the active owners (never e-mail addresses or SIDs; an owner lookup failure indexes without owners). The dbt import takes a title
+  from `meta.display_name` (or `meta.autheris.display_name`) for sources, models and columns; a title set in Autheris is kept unless
+  `updateDisplayNames=true` (#1707, #1717), and column titles rank like column names. `meta.search_terms` (or
+  `meta.autheris.search_terms`) on tables and columns is indexed in a new search field weighted like the display name (column terms
+  like column names, never for callers who cannot see the column text), bounded to 20 sanitized terms. Synonyms and stop words come
+  from a `CatalogSearchVocabulary` whose default is the former built-in list; its optional German word forms (light stemming and
+  compound parts at words of the caller-visible catalog, off by default) are not yet bound to configuration because the options
+  budget is exhausted. The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added

@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -55,7 +56,7 @@ internal static class CatalogSearchDocumentBuilder
         Append(t.Table.DisplayName);
         Append(t.Table.Description);
         Append(t.Table.LongDescription);
-        foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+        foreach (var sourceText in DiscoveryTextSanitizer.EnumerateSearchableSourceText(
             t.Table.SourceDescription, t.Table.SourceMeta))
         {
             Append(RedactSourceText(sourceText), scrub: false);
@@ -66,6 +67,7 @@ internal static class CatalogSearchDocumentBuilder
             Append(entry.Description);
             Append(entry.LongDescription);
         }
+        foreach (var term in CatalogSearchTerms.OfTable(t.Table)) Append(term);
         foreach (var c in t.Columns)
         {
             if (c.DiscoveryHidden) continue;
@@ -74,6 +76,7 @@ internal static class CatalogSearchDocumentBuilder
             {
                 Append(c.DisplayName);
                 foreach (var (_, colEntry) in c.Texts.Entries) Append(colEntry.DisplayName);
+                foreach (var term in CatalogSearchTerms.OfColumn(c)) Append(term);
             }
         }
         foreach (var metric in t.SemanticMetrics)
@@ -85,9 +88,13 @@ internal static class CatalogSearchDocumentBuilder
         return sb.ToString().Trim();
     }
 
+    /// <param name="t">The table.</param>
+    /// <param name="hiddenTextColumns">Columns whose texts are withheld from the index (their names stay).</param>
+    /// <param name="ownerDisplayNames">Display names of the active owners of the table (never e-mail addresses or SIDs).</param>
     public static (Bm25Document Document, string CombinedText) BuildDocuments(
         TableMetadata t,
-        IReadOnlySet<string>? hiddenTextColumns = null)
+        IReadOnlySet<string>? hiddenTextColumns = null,
+        IReadOnlyList<string>? ownerDisplayNames = null)
     {
         ArgumentNullException.ThrowIfNull(t);
 
@@ -118,10 +125,31 @@ internal static class CatalogSearchDocumentBuilder
         Add(Bm25Field.DisplayName, t.Table.DisplayName);
         Add(Bm25Field.ShortDescription, t.Table.Description);
         Add(Bm25Field.LongDescription, t.Table.LongDescription);
-        foreach (var sourceText in Autheris.Application.Catalog.Discovery.DiscoveryTextSanitizer.EnumerateSearchableSourceText(
+        foreach (var sourceText in DiscoveryTextSanitizer.EnumerateSearchableSourceText(
             t.Table.SourceDescription, t.Table.SourceMeta))
         {
             Add(Bm25Field.LongDescription, RedactSourceText(sourceText), scrub: false);
+        }
+
+        // Issue #1901: domain, dataset tags and owner display names are shown with every table the caller can see.
+        Add(Bm25Field.TagsAndOwner, t.Identifier.Domain, scrub: false);
+        foreach (var tag in EffectiveTags(t))
+        {
+            Add(Bm25Field.TagsAndOwner, tag);
+        }
+
+        if (ownerDisplayNames is not null)
+        {
+            foreach (var owner in ownerDisplayNames)
+            {
+                Add(Bm25Field.TagsAndOwner, DiscoveryTextSanitizer.SanitizeText(owner, DiscoveryTextSanitizer.MaxDisplayNameRunes));
+            }
+        }
+
+        // Issue #1901: search terms the table declares weigh like its display name.
+        foreach (var term in CatalogSearchTerms.OfTable(t.Table))
+        {
+            Add(Bm25Field.SearchTerms, term);
         }
 
         // All table translation texts (scrubbed), each in the field of its source text
@@ -154,6 +182,12 @@ internal static class CatalogSearchDocumentBuilder
                 Add(Bm25Field.ColumnNames, colEntry.DisplayName);
                 Add(Bm25Field.ColumnDescriptions, colEntry.Description);
             }
+
+            // Issue #1901: the search terms of a visible column rank like its name (column-level: not scored for restricted tables).
+            foreach (var term in CatalogSearchTerms.OfColumn(c))
+            {
+                Add(Bm25Field.ColumnNames, term);
+            }
         }
 
         // Issue #1753: the metrics of a semantic model weigh like column display names; their descriptions like column descriptions.
@@ -183,9 +217,17 @@ internal static class CatalogSearchDocumentBuilder
             ShortDescription: fields[(int)Bm25Field.ShortDescription].ToString(),
             LongDescription: fields[(int)Bm25Field.LongDescription].ToString(),
             ColumnNames: fields[(int)Bm25Field.ColumnNames].ToString(),
-            ColumnDescriptions: fields[(int)Bm25Field.ColumnDescriptions].ToString());
+            ColumnDescriptions: fields[(int)Bm25Field.ColumnDescriptions].ToString(),
+            SearchTerms: fields[(int)Bm25Field.SearchTerms].ToString());
 
         return (doc, combined.ToString());
+    }
+
+    /// <summary>The dataset tags the catalog shows for <paramref name="t"/>: the persisted catalog tags, else the table tags; sanitized.</summary>
+    internal static IReadOnlyList<string> EffectiveTags(TableMetadata t)
+    {
+        var projected = DiscoveryAccessMapper.ProjectedTags(t);
+        return projected.Count > 0 ? projected : DiscoveryTextSanitizer.SanitizeTags(t.Table.Tags);
     }
 
     public static List<TableRelationship>? BuildForeignKeys(TableMetadata t)

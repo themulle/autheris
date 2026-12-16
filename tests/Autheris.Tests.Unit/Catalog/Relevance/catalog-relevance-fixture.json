@@ -1,5 +1,5 @@
 {
-  "description": "Neutral sample catalog for the catalog search relevance set (#624): a fleet, logistics, sales, finance and HR company with German default texts, English translations on most tables, German-only tables, German compounds, a key column described as 'Fahrzeug-ID' in most fleet tables, and one table name in two schemas.",
+  "description": "Neutral sample catalog for the catalog search relevance set (#624): a fleet, logistics, sales, finance and HR company with German default texts, English translations on most tables, German-only tables, German compounds, a key column described as 'Fahrzeug-ID' in most fleet tables, and one table name in two schemas, and two ERP tables with technical names whose titles, tags, owner, column titles and search terms come from a dbt project (#1901).",
   "tables": [
     {
       "id": "fleet.master.vehicles",
@@ -531,6 +531,32 @@
         { "name": "course", "type": "varchar", "description": "Schulung", "en": "Course" },
         { "name": "completed_at", "type": "date", "description": "Abschlussdatum", "en": "Completion date" },
         { "name": "certificate_valid_until", "type": "date", "description": "Zertifikat gültig bis", "en": "Certificate valid until" }
+      ]
+    },
+    {
+      "id": "sales.erp.t_sls_ord_0184",
+      "displayName": "Verkaufsauftragskopf",
+      "description": "Ein Satz je Beleg mit Belegdatum, Belegart und Geschäftspartner.",
+      "tags": [ "order-to-cash" ],
+      "owners": [ "Petra Lindqvist" ],
+      "searchTerms": [ "Kundenauftrag", "customer order", "sales order" ],
+      "columns": [
+        { "name": "t_orno", "type": "varchar", "description": "Belegnummer" },
+        { "name": "t_ofbp", "type": "varchar", "description": "Geschäftspartner", "searchTerms": [ "Auftraggeber" ] },
+        { "name": "t_ddat", "type": "date", "description": "Datum", "displayName": "Wunschlieferdatum" }
+      ]
+    },
+    {
+      "id": "sales.erp.t_sls_lin_0185",
+      "displayName": "t_sls_lin_0185",
+      "description": "Positionen je Beleg mit Artikel, Menge und Termin.",
+      "columns": [
+        { "name": "t_orno", "type": "varchar", "description": "Belegnummer" },
+        { "name": "t_pono", "type": "int", "description": "Position" },
+        { "name": "t_item", "type": "varchar", "description": "Artikelnummer" },
+        { "name": "t_qoor", "type": "decimal", "description": "Bestellmenge in Verkaufseinheit" },
+        { "name": "t_pric", "type": "decimal", "description": "Nettopreis je Einheit" },
+        { "name": "t_ddat", "type": "date", "description": "Wunschlieferdatum" }
       ]
     }
   ]
