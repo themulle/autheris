@@ -251,6 +251,21 @@ public sealed class CatalogSearchInputTests
         CatalogSearchTerms.Parse("[\"a\\u0000b\\u202Ec\"]").ShouldHaveSingleItem().ShouldBe("abc");
     }
 
+    [Fact]
+    public async Task GermanWordFormsOption_ReachesTheIndex()
+    {
+        var tables = new[] { Table(Orders, "Reparatur-Auftrag"), Table(Shipments, "Sendungen") };
+        var off = await EngineAsync(tables);
+        var on = new CatalogSearchEngine(
+            new LocalDeterministicEmbeddingGenerator(),
+            Options.Create(new CatalogSearchOptions { EmbeddingProvider = CatalogEmbeddingProvider.None, GermanWordForms = true }),
+            NullLogger<CatalogSearchEngine>.Instance);
+        await on.RebuildIndexAsync(tables);
+
+        (await SearchAsync(off, "Aufträge")).ShouldBeEmpty();
+        (await SearchAsync(on, "Aufträge")).ShouldBe([Orders]);
+    }
+
     private sealed class ThrowingOwnership : IContainerOwnership
     {
         public Task<IReadOnlyList<ContainerOwnerEntry>> GetDataOwnersForTableAsync(TableIdentifier table, CancellationToken ct = default) =>

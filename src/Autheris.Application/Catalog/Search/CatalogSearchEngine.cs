@@ -113,7 +113,7 @@ public sealed partial class CatalogSearchEngine : ICatalogSearchEngine, ICatalog
         _classificationRepository = classificationRepository;
         _semanticCatalog = semanticCatalog;
         _ownership = ownership;
-        _vocabulary = vocabulary ?? CatalogSearchVocabulary.Default;
+        _vocabulary = vocabulary ?? CatalogSearchVocabulary.From(options.Value);
     }
 
     public CatalogSearchIndexStatus GetStatus(DateTimeOffset? utcNow = null)

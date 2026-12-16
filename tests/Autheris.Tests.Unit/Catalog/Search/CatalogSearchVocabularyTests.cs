@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autheris.Application.Catalog.Search;
 using Autheris.Domain.Common;
+using Autheris.Domain.Options;
 using Shouldly;
 using Xunit;
 
@@ -177,5 +178,38 @@ public sealed class CatalogSearchVocabularyTests
         var explicitDefault = Index(CatalogSearchVocabulary.Default, docs).Search("Auftrag Aufträge Kopf");
 
         explicitDefault.Select(h => (h.TableId, h.Score)).ShouldBe(implicitDefault.Select(h => (h.TableId, h.Score)));
+    }
+
+    [Fact]
+    public void FromOptions_UnsetIsTheDefault_ConfiguredValuesApply()
+    {
+        CatalogSearchVocabulary.From(new CatalogSearchOptions()).ShouldBeSameAs(CatalogSearchVocabulary.Default);
+
+        var configured = CatalogSearchVocabulary.From(new CatalogSearchOptions
+        {
+            Synonyms = new() { ["so"] = ["sales", "order"] },
+            StopWords = ["gibt"],
+            GermanWordForms = true
+        });
+
+        configured.GermanWordForms.ShouldBeTrue();
+        configured.Synonyms.Keys.ShouldBe(["so"]);
+        configured.StopWords.ShouldBe(["gibt"]);
+    }
+
+    [Fact]
+    public void Validator_RejectsOversizedVocabulary()
+    {
+        var validator = new CatalogSearchOptionsValidator();
+
+        validator.Validate(null, new CatalogSearchOptions { StopWords = ["gibt"], GermanWordForms = true }).Succeeded.ShouldBeTrue();
+        validator.Validate(null, new CatalogSearchOptions
+        {
+            StopWords = Enumerable.Range(0, CatalogSearchVocabulary.MaxStopWords + 1).Select(i => "w" + i).ToList()
+        }).Failed.ShouldBeTrue();
+        validator.Validate(null, new CatalogSearchOptions
+        {
+            Synonyms = new() { ["x"] = Enumerable.Range(0, CatalogSearchVocabulary.MaxSynonymsPerEntry + 1).Select(i => "w" + i).ToArray() }
+        }).Failed.ShouldBeTrue();
     }
 }

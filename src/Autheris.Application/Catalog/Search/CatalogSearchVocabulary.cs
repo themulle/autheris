@@ -4,6 +4,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using Autheris.Domain.Options;
 
 /// <summary>
 /// Language data of the catalog search tokenizer: synonym expansion, stop words and the optional German word forms (light stemming
@@ -72,6 +73,16 @@ public sealed class CatalogSearchVocabulary
         StopWords = NormalizeWords(stopWords ?? DefaultStopWordList, MaxStopWords).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         GermanWordForms = germanWordForms;
     }
+
+    /// <summary>
+    /// The vocabulary configured in <c>Gateway:CatalogSearch</c> (<see cref="CatalogSearchOptions.Synonyms"/>,
+    /// <see cref="CatalogSearchOptions.StopWords"/>, <see cref="CatalogSearchOptions.GermanWordForms"/>);
+    /// <see cref="Default"/> when nothing is configured.
+    /// </summary>
+    public static CatalogSearchVocabulary From(CatalogSearchOptions? options) =>
+        options is null || (options.Synonyms is null && options.StopWords is null && !options.GermanWordForms)
+            ? Default
+            : new CatalogSearchVocabulary(options.Synonyms, options.StopWords, options.GermanWordForms);
 
     /// <summary>Abbreviation (lower case) to the words it expands to at index time.</summary>
     public FrozenDictionary<string, string[]> Synonyms { get; }

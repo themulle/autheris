@@ -27,10 +27,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from `meta.display_name` (or `meta.autheris.display_name`) for sources, models and columns; a title set in Autheris is kept unless
   `updateDisplayNames=true` (#1707, #1717), and column titles rank like column names. `meta.search_terms` (or
   `meta.autheris.search_terms`) on tables and columns is indexed in a new search field weighted like the display name (column terms
-  like column names, never for callers who cannot see the column text), bounded to 20 sanitized terms. Synonyms and stop words come
-  from a `CatalogSearchVocabulary` whose default is the former built-in list; its optional German word forms (light stemming and
-  compound parts at words of the caller-visible catalog, off by default) are not yet bound to configuration because the options
-  budget is exhausted. The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
+  like column names, never for callers who cannot see the column text), bounded to 20 sanitized terms. New settings
+  `Gateway:CatalogSearch:Synonyms` and `Gateway:CatalogSearch:StopWords` (default: the former built-in lists) and
+  `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
+  catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 
 ## [3.1.0] - 2026-12-15
 
