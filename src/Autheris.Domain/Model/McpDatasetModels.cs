@@ -137,8 +137,9 @@ public sealed record McpLinkedDocument(
 public sealed record McpLinkedApplication(string AppId, string? Name, int DocumentCount);
 
 /// <summary>A navigation from a dataset to a related dataset in the GraphQL API.</summary>
+/// <param name="Field">The GraphQL relation field; null when the GraphQL schema has no field for this relation (the declared relation is still listed).</param>
 /// <param name="Columns">Ordered join column pairs (catalog names); null when not disclosed (a join column is hidden from the caller).</param>
-public sealed record McpGraphQlRelation(string Field, string Dataset, bool IsList, IReadOnlyList<McpRelationColumnPair>? Columns = null);
+public sealed record McpGraphQlRelation(string? Field, string Dataset, bool IsList, IReadOnlyList<McpRelationColumnPair>? Columns = null);
 
 /// <summary>One join column pair of a relation: a column of the described dataset and the matching column of the related dataset.</summary>
 public sealed record McpRelationColumnPair(string Column, string TargetColumn);
@@ -330,9 +331,11 @@ public sealed record GraphQlTableMapping(
 
 public sealed record GraphQlColumnMapping(string ColumnName, string Field, string GraphQlType);
 
+/// <param name="Field">The GraphQL relation field; null when the live GraphQL schema has no field for this relation
+/// (<c>SchemaPartitioning</c> left the table or its target out, or the catalog schema is switched off).</param>
 /// <param name="Columns">Join columns of the owning table, ordered (catalog names).</param>
 /// <param name="TargetColumns">Matching join columns of <paramref name="Target"/>, same order.</param>
-public sealed record GraphQlRelationMapping(string Field, TableIdentifier Target, bool IsList, IReadOnlyList<string>? Columns = null, IReadOnlyList<string>? TargetColumns = null);
+public sealed record GraphQlRelationMapping(string? Field, TableIdentifier Target, bool IsList, IReadOnlyList<string>? Columns = null, IReadOnlyList<string>? TargetColumns = null);
 
 /// <summary>Result of the MCP <c>sample_rows</c> tool: rows as returned by the governed read path (masked, row filtered) or synthetic generator.</summary>
 public sealed record McpDatasetSample(

@@ -310,8 +310,8 @@ public sealed class HitLClusterPartitionTests
         approval.IsApproved.ShouldBeTrue();
 
         partitionDown = true;
-        (await failClosedNode.TryConsumeApprovedTicketAsync(
-            challenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, justification)).ShouldBeFalse();
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.HitLStepUpUnavailableException>(() => failClosedNode.TryConsumeApprovedTicketAsync(
+            challenge.ApprovalId, "query_sql", "S-1-5-21-REQ", table, justification));
 
         // Cluster recovers: ticket was NOT marked consumed locally during the fail-closed denial, so one consumption succeeds.
         partitionDown = false;
@@ -450,7 +450,7 @@ public sealed class HitLClusterPartitionTests
         var node = CreateNodeService(stub, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), failClosedOnPartition: true);
         var id = await CreateApprovedAsync(node);
 
-        (await ConsumeAsync(node, id)).ShouldBeFalse();
+        await Should.ThrowAsync<Autheris.Domain.Exceptions.HitLStepUpUnavailableException>(() => ConsumeAsync(node, id));
         (await node.FindApprovedTicketAsync("query_sql", RaceRequester, RaceTable, RaceJustification)).ShouldNotBeNull();
 
         (await ConsumeAsync(node, id)).ShouldBeTrue();

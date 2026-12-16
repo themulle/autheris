@@ -85,7 +85,8 @@ public sealed class GraphQLOptions
     /// <c>NoCatalogTables</c> (issue #1872): the catalog part of the schema is switched off for deployments that do not use
     /// GraphQL; no catalog read and no catalog schema build at startup, on a catalog change or by the refresh timer, and no
     /// table or procedure root fields. The GraphQL endpoint stays mapped with its static root fields only; a query for a
-    /// catalog table fails validation because the field does not exist. Read once at startup.
+    /// catalog table fails validation because the field does not exist. Read once at startup. The declared table relations of
+    /// the catalog tools (search join relations, describe_dataset relations) do not depend on this setting (issue #1902).
     /// </summary>
     public GraphQlSchemaPartitioningMode SchemaPartitioning { get; init; } = GraphQlSchemaPartitioningMode.None;
 
