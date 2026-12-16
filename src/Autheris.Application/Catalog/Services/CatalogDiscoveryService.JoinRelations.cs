@@ -134,7 +134,7 @@ public sealed partial class CatalogDiscoveryService
 
         try
         {
-            return (await graphQlMap.GetTableAsync(id, ct).ConfigureAwait(false))?.Relations;
+            return await graphQlMap.GetDeclaredRelationsAsync(id, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
