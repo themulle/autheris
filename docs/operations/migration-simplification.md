@@ -226,6 +226,8 @@ The architecture tests (`GovernanceMigrationFreezeTests`) and the `governance-im
 
 The `autheris-full` image already ships all 5 signed modules (`lakehouse`, `dbt`, `openmetadata`, `events`, and `lineage`) under `/app/modules`. For the minimal `core` image, release tags also publish the signed module archive `Autheris-modules-<version>.tar.gz` alongside the container images (containing lightweight module bundles that reuse the host's native libraries such as `libduckdb` and `libonnxruntime`).
 
+Both carry the same build: each release tag builds and signs the modules once (`release.yml`, job `module-package`), and the `autheris-full` image build downloads that archive, verifies its checksum, every module signature against the release public key embedded in the host, and the signed version against the tag, and ships the modules unchanged. The modules under `/app/modules` in `autheris-full` are therefore byte-identical to the archive on the release page.
+
 To run optional modules on top of the core image without switching to `autheris-full`:
 
 1. Extract `Autheris-modules-<version>.tar.gz` into the module root directory configured by `Gateway:Modules:Path` (default `/app/modules`), preserving the per-module subdirectories, `module.manifest.json`, and signature files.
