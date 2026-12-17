@@ -197,6 +197,19 @@ public static class GraphQlCallerPrincipal
     public static IServiceProvider? ResolveServices(IResolverContext? resolverContext, IHttpContextAccessor? httpContextAccessor = null) =>
         resolverContext?.Services ?? httpContextAccessor?.HttpContext?.RequestServices;
 
+    /// <summary>
+    /// Named control-plane decision: may reload the GraphQL schema (a gateway-wide side effect). Only the gateway administrator, never
+    /// through ForwardAuth; a governance administrator may not.
+    /// </summary>
+    public static bool MayReloadSchema(ClaimsPrincipal? principal) => GatewayAdminPolicy.IsGatewayAdmin(principal);
+
+    /// <summary>
+    /// Named control-plane decision: may synchronise an external catalog (OpenMetadata, data catalog) into the gateway: the gateway
+    /// administrator (claims-based, never ForwardAuth) or a governance administrator as evaluated by <see cref="HasGatewayRole"/>.
+    /// </summary>
+    public static bool MaySynchronizeCatalogs(ClaimsPrincipal? principal) =>
+        GatewayAdminPolicy.IsGatewayAdmin(principal) || HasGatewayRole(principal, GatewayRole.GovernanceAdmin);
+
     public static bool HasGatewayRole(ClaimsPrincipal? principal, GatewayRole role)
     {
         if (principal?.Identity?.IsAuthenticated != true)

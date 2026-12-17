@@ -201,6 +201,27 @@ public sealed class LegacySwitchGuardTests
         }
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("Gateway:Insecure:danger_bypass_webhook_signature_validation", "false")]
+    [InlineData("Gateway:Insecure:danger_bypass_webhook_signature_validation", "true")]
+    [InlineData("Gateway:Insecure:danger_allow_anonymous_webhooks", "false")]
+    public void The_global_webhook_bypass_keys_fail_startup_and_name_the_per_webhook_flags(string key, string value)
+    {
+        var violations = LegacySwitchGuard.FindViolations(Config((key, value)));
+        var message = violations.ShouldHaveSingleItem();
+        message.ShouldContain(key);
+        message.ShouldContain("Gateway:Insecure:danger_bypass_openmetadata_webhook_signature");
+        message.ShouldContain("Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature");
+        Should.Throw<InvalidOperationException>(() => LegacySwitchGuard.ThrowIfLegacyKeysSet(Config((key, value))));
+    }
+
+    [Theory]
+    [InlineData("Gateway:OpenMetadata:danger_bypass_webhook_signature_validation", "Gateway:Insecure:danger_bypass_openmetadata_webhook_signature")]
+    [InlineData("Gateway:Dbt:danger_bypass_webhook_signature_validation", "Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature")]
+    public void Section_webhook_bypass_keys_point_at_their_own_webhook_flag(string key, string replacement) =>
+        LegacySwitchGuard.FindViolations(Config((key, "true"))).ShouldHaveSingleItem().ShouldContain(replacement);
+
     [Fact]
     public void Removed_itsm_switch_has_no_migration_target()
     {

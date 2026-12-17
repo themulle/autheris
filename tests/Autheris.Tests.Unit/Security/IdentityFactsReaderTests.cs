@@ -17,7 +17,7 @@ public sealed class IdentityFactsReaderTests
     private const string OtherTenant = "99999999-2222-3333-4444-555555555555";
     private static readonly string Issuer = $"https://login.microsoftonline.com/{Tenant}/v2.0";
 
-    private static IdentityFacts Read(params Claim[] claims) => IdentityFactsReader.Read(claims);
+    private static IdentityFacts Read(params Claim[] claims) => IdentityFactsReader.FromClaims(claims);
 
     [Fact]
     public void Tenant_binding_requires_matching_tid_and_entra_issuer()
@@ -101,19 +101,97 @@ public sealed class IdentityFactsReaderTests
         facts.AccountType.ShouldBe("0");
     }
 
+    private static SecurityPrincipalContext Subject(IEnumerable<Claim>? claims = null, ClaimsPrincipal? principal = null) => new()
+    {
+        UserSid = new Sid("u"),
+        GroupSids = new HashSet<Sid>(),
+        Roles = new HashSet<string>(),
+        AuthenticationScheme = "Bearer",
+        Claims = claims,
+        Principal = principal
+    };
+
+    private static IdentityFacts BoundFacts() => Read(new Claim("tid", Tenant), new Claim("iss", Issuer), new Claim("aud", "api://a"), new Claim("acct", "0"));
+
+    [Fact]
+    public void Stamped_facts_round_trip_through_the_pipeline_claim()
+    {
+        var facts = Read(
+            new Claim("tid", Tenant), new Claim("iss", Issuer), new Claim("aud", "api://a"), new Claim("azp", "client-a"),
+            new Claim("scp", "Sql.Read"), new Claim("acct", "0"), new Claim("autheris:realm", "entra"),
+            new Claim("autheris:realm_kind", "EntraWorkforce", ClaimValueTypes.String, IdentityClaimIssuers.Pipeline));
+        var stamp = IdentityFactsReader.CreateStamp(facts);
+
+        stamp.Type.ShouldBe(IdentityFactsReader.ClaimType);
+        stamp.Issuer.ShouldBe(IdentityClaimIssuers.Pipeline);
+        var read = IdentityFactsReader.Read(Subject(principal: new ClaimsPrincipal(new ClaimsIdentity([stamp], "Bearer"))));
+        read.TenantBoundEntraTenantId.ShouldBe(Guid.Parse(Tenant));
+        read.Issuer.ShouldBe(Issuer);
+        read.Audiences.ShouldBe(["api://a"]);
+        read.ClientId.ShouldBe("client-a");
+        read.SubjectKind.ShouldBe(IdentitySubjectKind.User);
+        read.Scopes.ShouldBe(facts.Scopes, ignoreOrder: true);
+        read.AccountType.ShouldBe("0");
+        read.RealmId.ShouldBe("entra");
+        read.PipelineRealmKind.ShouldBe(IdentityRealmKind.EntraWorkforce);
+    }
+
+    [Fact]
+    public void Raw_token_claims_without_a_stamp_yield_unverified_facts()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tid", Tenant), new Claim("iss", Issuer), new Claim("aud", "api://a")], "Bearer"));
+
+        var facts = IdentityFactsReader.Read(Subject(claims: principal.Claims, principal: principal));
+
+        facts.ShouldBeSameAs(IdentityFacts.Unverified);
+        facts.TenantBoundEntraTenantId.ShouldBeNull();
+        facts.Issuer.ShouldBeNull();
+        facts.Audiences.ShouldBeEmpty();
+        facts.ClientId.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_stamp_of_another_issuer_is_ignored()
+    {
+        var genuine = IdentityFactsReader.CreateStamp(BoundFacts());
+        var forged = new Claim(IdentityFactsReader.ClaimType, genuine.Value, ClaimValueTypes.String, "https://login.microsoftonline.com/" + Tenant + "/v2.0");
+
+        IdentityFactsReader.Read(Subject(claims: [forged])).ShouldBeSameAs(IdentityFacts.Unverified);
+        IdentityFactsReader.ReadStamped([forged]).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    [InlineData("""{"realm_kind":"NoSuchKind","tenant":"11111111-2222-3333-4444-555555555555"}""")]
+    [InlineData("""{"tenant":"not-a-guid"}""")]
+    public void A_malformed_stamp_yields_unverified_facts(string value)
+    {
+        var stamp = new Claim(IdentityFactsReader.ClaimType, value, ClaimValueTypes.String, IdentityClaimIssuers.Pipeline);
+
+        IdentityFactsReader.Read(Subject(claims: [stamp])).TenantBoundEntraTenantId.ShouldBeNull();
+    }
+
     [Fact]
     public void Context_facts_merge_context_claims_and_principal_claims()
     {
-        var subject = new SecurityPrincipalContext
-        {
-            UserSid = new Sid("u"),
-            GroupSids = new HashSet<Sid>(),
-            Roles = new HashSet<string>(),
-            AuthenticationScheme = "Bearer",
-            Claims = [new Claim("tid", Tenant)],
-            Principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", Issuer)], "Bearer"))
-        };
+        // The stamp may sit on the principal while the context carries other claims (or the reverse); both are searched.
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([IdentityFactsReader.CreateStamp(BoundFacts())], "Bearer"));
+        IdentityFactsReader.Read(Subject(claims: [new Claim("tid", OtherTenant)], principal: principal)).TenantBoundEntraTenantId
+            .ShouldBe(Guid.Parse(Tenant));
+        IdentityFactsReader.Read(Subject(claims: [IdentityFactsReader.CreateStamp(BoundFacts())],
+            principal: new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", Issuer)], "Bearer")))).TenantBoundEntraTenantId
+            .ShouldBe(Guid.Parse(Tenant));
+    }
 
-        IdentityFactsReader.Read(subject).TenantBoundEntraTenantId.ShouldBe(Guid.Parse(Tenant));
+    [Fact]
+    public void Two_different_stamps_yield_unverified_facts_and_equal_stamps_count_once()
+    {
+        var bound = IdentityFactsReader.CreateStamp(BoundFacts());
+        var other = IdentityFactsReader.CreateStamp(Read(new Claim("tid", OtherTenant), new Claim("iss", $"https://login.microsoftonline.com/{OtherTenant}/v2.0")));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([bound], "Bearer"));
+
+        IdentityFactsReader.Read(Subject(claims: [other], principal: principal)).ShouldBeSameAs(IdentityFacts.Unverified);
+        IdentityFactsReader.Read(Subject(claims: principal.Claims, principal: principal)).TenantBoundEntraTenantId.ShouldBe(Guid.Parse(Tenant));
     }
 }

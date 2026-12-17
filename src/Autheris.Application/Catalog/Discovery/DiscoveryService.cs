@@ -968,9 +968,7 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
             sb.Append("g:").Append(group).Append('|');
         }
 
-        foreach (var claim in caller.Principal!.Claims.Where(static c =>
-            string.Equals(c.Type, "scope", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(c.Type, "scp", StringComparison.OrdinalIgnoreCase))
+        foreach (var claim in caller.Principal!.Claims.Where(static c => Autheris.Domain.Security.TokenAccessScope.IsJwtScopeClaimType(c.Type))
             .OrderBy(static c => c.Value, StringComparer.Ordinal))
         {
             sb.Append("s:").Append(claim.Value).Append('|');

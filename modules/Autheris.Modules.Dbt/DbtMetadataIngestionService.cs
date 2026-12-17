@@ -215,7 +215,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             manifestStream,
             new DbtGovernanceImportCaller(
                 new VirtualFilterActor(new Sid("system:dbt-sync"), IsSync: true, null),
-                IsGatewayAdmin: true),
+                IsGatewayAdministrator: true),
             dryRun,
             ct);
     }
@@ -225,7 +225,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         ArgumentNullException.ThrowIfNull(manifestStream);
         ArgumentNullException.ThrowIfNull(caller);
 
-        if (caller.RebindOrphaned && !caller.IsGatewayAdmin)
+        if (caller.RebindOrphaned && !caller.IsGatewayAdministrator)
         {
             throw new GatewayForbiddenException("Orphaned dbt_unique_id rebinding requires GatewayAdmin privileges.");
         }
@@ -522,7 +522,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             if (existingMeta == null && !metadataUnavailable && _gatewayOptions?.Value is { } gatewayValue)
             {
                 var createdCountBefore = creation.Created.Count;
-                existingMeta = await TryRegisterMissingTableAsync(model, tableId, gatewayValue, dryRun, creation, warnings, caller.IsGatewayAdmin, rebindContext, ct).ConfigureAwait(false);
+                existingMeta = await TryRegisterMissingTableAsync(model, tableId, gatewayValue, dryRun, creation, warnings, caller.IsGatewayAdministrator, rebindContext, ct).ConfigureAwait(false);
                 createdInThisRun = creation.Created.Count > createdCountBefore;
             }
 
@@ -687,7 +687,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     bool isTableApprover = caller.Actor?.Sid is { } actorSid && !string.IsNullOrWhiteSpace(actorSid.Value) &&
                         _ownershipRepo != null && await _ownershipRepo.IsAuthorizedApproverForTableAsync(existingMeta.Identifier, actorSid, ct).ConfigureAwait(false);
-                    bool hasStanding = caller.IsGatewayAdmin || caller.IsGovernanceAdmin || isTableApprover;
+                    bool hasStanding = caller.IsGatewayAdministrator || caller.IsGovernanceAdmin || isTableApprover;
 
                     var (newMinGroupSize, newNonPersonal) = await DbtCatalogPrivacyMeta.ApplyAsync(
                         model,
@@ -703,7 +703,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         dryRun: dryRun,
                         callerSid: caller.Actor?.Sid,
                         activeCodes: activeCodes,
-                        allowClassificationRelaxation: caller.IsGatewayAdmin).ConfigureAwait(false);
+                        allowClassificationRelaxation: caller.IsGatewayAdministrator).ConfigureAwait(false);
 
                     var resolvedSourceType = existingMeta.Table.SourceType;
                     if (existingMeta.Table.DataSourceType == DataSourceType.Sql &&
@@ -718,7 +718,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         }
                     }
 
-                    var targetKind = caller.IsGatewayAdmin ? resolvedKind : existingMeta.Table.ObjectKind;
+                    var targetKind = caller.IsGatewayAdministrator ? resolvedKind : existingMeta.Table.ObjectKind;
                     var forceDisplayName = caller.UpdateDisplayNames;
                     var manifestTitle = DbtCatalogTitles.ReadDisplayName(model.Meta);
                     var syncedDisplayName = forceDisplayName ? manifestTitle ?? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model, manifestTitle);
@@ -750,7 +750,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         RequiredFilterColumnGroups = reqGroups,
                         ObjectKind = targetKind,
                         MetricViewCountMeasure = targetKind == DiscoveryObjectKind.MetricView
-                            ? (caller.IsGatewayAdmin ? resolvedCountMeasure ?? existingMeta.Table.MetricViewCountMeasure : existingMeta.Table.MetricViewCountMeasure)
+                            ? (caller.IsGatewayAdministrator ? resolvedCountMeasure ?? existingMeta.Table.MetricViewCountMeasure : existingMeta.Table.MetricViewCountMeasure)
                             : null
                     };
 
@@ -768,7 +768,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             suppressedRelaxations,
                             _logger,
                             removedColMeta,
-                            allowClassificationRelaxation: caller.IsGatewayAdmin,
+                            allowClassificationRelaxation: caller.IsGatewayAdministrator,
                             classificationRanks: codeRanks);
                         foreach (var removedKey in removedColMeta)
                         {
@@ -909,7 +909,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
             warnings,
             removedColumnClassifications,
             suppressedRelaxations,
-            caller.IsGatewayAdmin,
+            caller.IsGatewayAdministrator,
             codeRanks,
             deprecationCollector,
             columnRun,
@@ -933,7 +933,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                 warnings,
                 removedColumnClassifications,
                 suppressedRelaxations,
-                caller.IsGatewayAdmin,
+                caller.IsGatewayAdministrator,
                 codeRanks,
                 columnRun,
                 dryRun: true,

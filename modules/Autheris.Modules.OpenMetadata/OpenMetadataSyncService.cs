@@ -604,13 +604,13 @@ public sealed partial class OpenMetadataSyncService : IOpenMetadataSyncService, 
                 return OpenMetadataWebhookOutcome.Rejected;
             }
 
-            // Validate timestamp to prevent replay attacks (tolerance: 5 minutes)
+            // Validate timestamp to prevent replay attacks (the inbound webhook verifier window, 5 minutes)
             var eventTime = webhookEvent.Timestamp.Value > 10_000_000_000L
                 ? DateTimeOffset.FromUnixTimeMilliseconds(webhookEvent.Timestamp.Value)
                 : DateTimeOffset.FromUnixTimeSeconds(webhookEvent.Timestamp.Value);
 
             var skew = Math.Abs((_timeProvider.GetUtcNow() - eventTime).TotalMinutes);
-            if (skew > 5)
+            if (skew > Autheris.Application.Security.InboundWebhookVerifier.DefaultTimestampWindow.TotalMinutes)
             {
                 _logger.LogWarning("Rejecting OpenMetadata webhook: event timestamp is skewed or outside acceptable replay window ({Skew:F1} minutes).", skew);
                 return OpenMetadataWebhookOutcome.Rejected;

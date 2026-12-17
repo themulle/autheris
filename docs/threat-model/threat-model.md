@@ -187,7 +187,7 @@ Four routes accept unauthenticated senders; their authenticity rests on a shared
 | `POST /api/v1/products/sync/webhook` | HMAC over `timestamp.body`, timestamp within 5 minutes, delivery-id replay cache, 256 KiB cap, throttled audit of rejections. |
 | `POST /api/v1/governance/virtual-filters/sync/webhook` | `X-Hub-Signature-256` HMAC and a required delivery id; deduplication after verification (`503` without the store); 2 MB cap. |
 
-Threats: S (forged events), T (replayed or altered events), D (large or repeated bodies). Signature checks can be switched off only with `danger_bypass_webhook_signature_validation` or `danger_allow_anonymous_webhooks`, which block startup outside Development and Test; the virtual-filter route ignores them. Webhooks only trigger metadata synchronisation; they never grant data access.
+Threats: S (forged events), T (replayed or altered events), D (large or repeated bodies). Signature checks can be switched off only per webhook with `danger_bypass_openmetadata_webhook_signature` or `danger_bypass_dbt_cloud_webhook_signature`, which block startup outside Development and act only in the Development host environment; product sync and the virtual-filter route have no bypass. The OpenMetadata event `timestamp` inside the signed payload must lie within the verifier window (5 minutes). Webhooks only trigger metadata synchronisation; they never grant data access.
 
 Residual risk: the OpenMetadata signature covers the body only, so replay protection rests on the event-id store. Rotate the shared secrets together with the sender.
 

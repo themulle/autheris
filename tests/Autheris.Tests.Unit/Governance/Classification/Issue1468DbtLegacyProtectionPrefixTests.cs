@@ -545,7 +545,7 @@ public sealed class Issue1468DbtLegacyProtectionPrefixTests
     private static DbtGovernanceImportCaller MakeCaller(bool isGatewayAdmin = false) =>
         new(
             new VirtualFilterActor(new Sid("S-1-5-21-TEST"), IsSync: false, null),
-            IsGatewayAdmin: isGatewayAdmin,
+            IsGatewayAdministrator: isGatewayAdmin,
             IsGovernanceAdmin: !isGatewayAdmin);
 
     private static async Task<(

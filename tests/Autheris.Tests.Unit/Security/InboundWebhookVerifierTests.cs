@@ -237,4 +237,28 @@ public sealed class InboundWebhookVerifierTests
         public ValueTask<bool> RenewSlotAsync(string setKey, string member, TimeSpan ttl, CancellationToken ct = default) => _inner.RenewSlotAsync(setKey, member, ttl, ct);
         public ValueTask ReleaseSlotAsync(string setKey, string member, CancellationToken ct = default) => _inner.ReleaseSlotAsync(setKey, member, ct);
     }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(299, true)]
+    [InlineData(-299, true)]
+    [InlineData(301, false)]
+    [InlineData(-301, false)]
+    public void Payload_timestamp_must_lie_within_the_profile_window(int secondsBeforeNow, bool expected)
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
+        var profile = new InboundWebhookProfile { Name = "p", MaxBodyBytes = 10 };
+        var eventTime = now.AddSeconds(-secondsBeforeNow);
+
+        InboundWebhookVerifier.IsPayloadTimestampWithinWindow(profile, eventTime.ToUnixTimeMilliseconds(), now).ShouldBe(expected);
+        InboundWebhookVerifier.IsPayloadTimestampWithinWindow(profile, eventTime.ToUnixTimeSeconds(), now).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    [InlineData(-1)]
+    public void Payload_timestamp_outside_the_representable_range_is_outside_the_window(long value) =>
+        InboundWebhookVerifier.IsPayloadTimestampWithinWindow(
+            new InboundWebhookProfile { Name = "p", MaxBodyBytes = 10 }, value, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000)).ShouldBeFalse();
 }

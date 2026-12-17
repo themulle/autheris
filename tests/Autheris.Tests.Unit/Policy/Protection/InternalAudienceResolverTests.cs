@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using Autheris.Application.Identity;
 using Autheris.Application.Policy.Protection;
+using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
@@ -45,7 +46,8 @@ public sealed class InternalAudienceResolverTests
         GroupResolutionStatus groupStatus = GroupResolutionStatus.Complete,
         DateTimeOffset? groupsExpireAt = null,
         string[]? groups = null,
-        bool isAuthenticated = true) =>
+        bool isAuthenticated = true,
+        bool stampFacts = true) =>
         new()
         {
             UserSid = new Sid("S-1-5-21-USER-1"),
@@ -56,7 +58,10 @@ public sealed class InternalAudienceResolverTests
             AuthenticationScheme = "Bearer",
             IsAuthenticated = isAuthenticated,
             RealmKind = realmKind,
-            Claims = [.. claims]
+            // The identity pipeline stamps the facts derived from the token claims; the resolver reads only the stamp.
+            Claims = stampFacts
+                ? [.. claims, IdentityFactsReader.CreateStamp(IdentityFactsReader.FromClaims([.. claims]))]
+                : [.. claims]
         };
 
     private static IEnumerable<Claim> BaseWorkforceClaims(string tid = TrustedTenantUpper, string? issTid = null) =>
@@ -65,6 +70,15 @@ public sealed class InternalAudienceResolverTests
         new("iss", $"https://login.microsoftonline.com/{issTid ?? TrustedTenantUpper}/v2.0"),
         new("aud", "api://autheris-gw")
     ];
+
+    [Fact]
+    public void Raw_token_claims_without_the_pipeline_stamp_are_not_internal()
+    {
+        var policy = DefaultPolicy();
+        var claims = BaseWorkforceClaims().Append(new Claim("acct", "0")).ToList();
+        InternalAudienceResolver.IsInternal(BuildSubject(claims), policy, realm: WorkforceRealm()).ShouldBeTrue();
+        InternalAudienceResolver.IsInternal(BuildSubject(claims, stampFacts: false), policy, realm: WorkforceRealm()).ShouldBeFalse();
+    }
 
     [Theory]
     [InlineData("acct", "1")]

@@ -10,6 +10,7 @@ using Autheris.Api.Security;
 using Autheris.Application.Catalog.External;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Policy.Protection;
+using Autheris.Application.Security;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Model;
@@ -35,7 +36,8 @@ public sealed class McpAppOnlySessionSecurityTests
             audiences: ["api://autheris-gw"],
             allowedClientIds: allowedClientId is null ? null : [allowedClientId]);
 
-    private static McpSessionContext AppSession(string spClientId, Dictionary<string, string>? additionalClaims = null) =>
+    private static McpSessionContext AppSession(
+        string spClientId, Dictionary<string, string>? additionalClaims = null, IdentityFacts? facts = null) =>
         new(
             SessionId: "sess-app-1",
             ServicePrincipalId: spClientId,
@@ -44,7 +46,19 @@ public sealed class McpAppOnlySessionSecurityTests
             UserSid: null,
             Roles: ["Consumer"],
             GroupSids: ["S-1-5-21-1-2-3-5001"],
-            AdditionalClaims: additionalClaims);
+            AdditionalClaims: additionalClaims,
+            IdentityFacts: facts);
+
+    // The facts the identity pipeline stamped on the request principal of a workforce token of the trusted tenant.
+    private static IdentityFacts PipelineFacts(string clientId) => IdentityFactsReader.FromClaims(
+    [
+        new Claim("tid", TrustedTenantGuid),
+        new Claim("iss", $"https://login.microsoftonline.com/{TrustedTenantGuid}/v2.0"),
+        new Claim("aud", "api://autheris-gw"),
+        new Claim("azp", clientId),
+        new Claim("acct", "0"),
+        new Claim("scp", "Sql.Read")
+    ]);
 
     [Fact]
     public void AppOnlySession_WithServicePrincipalIdEqualSid_EmitsClientIdAzpAndAppMarkers_AcrossMcpAndGraphQl()
@@ -71,14 +85,7 @@ public sealed class McpAppOnlySessionSecurityTests
     [Fact]
     public void AppOnlySession_UntrustedClient_WithRequireMemberIndicatorFalse_NeverFallsOpenAsHumanWorkforceUser()
     {
-        var session = AppSession(
-            UntrustedSpClientId,
-            new Dictionary<string, string>
-            {
-                ["tid"] = TrustedTenantGuid,
-                ["iss"] = $"https://login.microsoftonline.com/{TrustedTenantGuid}/v2.0",
-                ["aud"] = "api://autheris-gw"
-            });
+        var session = AppSession(UntrustedSpClientId, facts: PipelineFacts(UntrustedSpClientId));
 
         var policy = new InternalAudiencePolicy(
             TrustedIssuerTenantIds: [TrustedTenantGuid],
@@ -100,14 +107,7 @@ public sealed class McpAppOnlySessionSecurityTests
     [Fact]
     public void AppOnlySession_TrustedClient_WithServicePrincipalIdEqualSid_SatisfiesInternalAudience()
     {
-        var session = AppSession(
-            TrustedSpClientId,
-            new Dictionary<string, string>
-            {
-                ["tid"] = TrustedTenantGuid,
-                ["iss"] = $"https://login.microsoftonline.com/{TrustedTenantGuid}/v2.0",
-                ["aud"] = "api://autheris-gw"
-            });
+        var session = AppSession(TrustedSpClientId, facts: PipelineFacts(TrustedSpClientId));
 
         var policy = new InternalAudiencePolicy(
             TrustedIssuerTenantIds: [TrustedTenantGuid],
@@ -124,6 +124,81 @@ public sealed class McpAppOnlySessionSecurityTests
             var subject = SecurityPrincipalContext.FromPrincipal(principal);
             InternalAudienceResolver.IsInternal(subject, policy, realm: WorkforceRealm(TrustedSpClientId)).ShouldBeTrue();
         }
+    }
+
+    [Fact]
+    public void AppOnlySession_PipelineFacts_of_a_user_token_are_restamped_as_service_principal()
+    {
+        // A delegated token (scopes, member indicator): the pipeline facts say User. The MCP session treats it as app-only, so the session
+        // principal must not satisfy the human-member path; only the trusted service principal path applies.
+        var facts = PipelineFacts(UntrustedSpClientId);
+        facts.SubjectKind.ShouldBe(IdentitySubjectKind.User);
+        var policy = new InternalAudiencePolicy(
+            TrustedIssuerTenantIds: [TrustedTenantGuid],
+            EmployeeGroupSids: [],
+            RequireMemberIndicator: true,
+            TrustedServicePrincipalClientIds: [TrustedSpClientId]);
+
+        foreach (var principal in new[]
+        {
+            McpProtocolHandler.BuildPrincipalFromSession(AppSession(UntrustedSpClientId, facts: facts))!,
+            GraphQlCallerPrincipal.BuildMcpSessionPrincipal(AppSession(UntrustedSpClientId, facts: facts))
+        })
+        {
+            var subject = SecurityPrincipalContext.FromPrincipal(principal);
+            IdentityFactsReader.Read(subject).SubjectKind.ShouldBe(IdentitySubjectKind.ServicePrincipal);
+            InternalAudienceResolver.IsInternal(subject, policy, realm: WorkforceRealm()).ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public void Session_without_pipeline_facts_and_raw_token_claims_is_never_internal()
+    {
+        var session = AppSession(
+            TrustedSpClientId,
+            new Dictionary<string, string>
+            {
+                ["tid"] = TrustedTenantGuid,
+                ["iss"] = $"https://login.microsoftonline.com/{TrustedTenantGuid}/v2.0",
+                ["aud"] = "api://autheris-gw",
+                [IdentityFactsReader.ClaimType] = IdentityFactsReader.CreateStamp(PipelineFacts(TrustedSpClientId)).Value
+            });
+        var policy = new InternalAudiencePolicy(
+            TrustedIssuerTenantIds: [TrustedTenantGuid],
+            EmployeeGroupSids: [],
+            RequireMemberIndicator: true,
+            TrustedServicePrincipalClientIds: [TrustedSpClientId]);
+
+        foreach (var principal in new[]
+        {
+            McpProtocolHandler.BuildPrincipalFromSession(session)!,
+            GraphQlCallerPrincipal.BuildMcpSessionPrincipal(session)
+        })
+        {
+            principal.HasClaim(c => c.Type == IdentityFactsReader.ClaimType).ShouldBeFalse();
+            var subject = SecurityPrincipalContext.FromPrincipal(principal);
+            InternalAudienceResolver.IsInternal(subject, policy, realm: WorkforceRealm(TrustedSpClientId)).ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public void McpEndpoints_ResolveCaller_carries_only_pipeline_stamped_facts()
+    {
+        var stamped = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("sub", "user-1"), IdentityFactsReader.CreateStamp(PipelineFacts(TrustedSpClientId))], "Bearer"))
+        };
+        McpEndpoints.ResolveCaller(stamped, allowOpenMcp: false).IdentityFacts!.TenantBoundEntraTenantId.ShouldNotBeNull();
+        McpEndpoints.ResolveCaller(stamped, allowOpenMcp: false).AdditionalClaims!.ContainsKey(IdentityFactsReader.ClaimType).ShouldBeFalse();
+
+        var forged = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("sub", "user-1"), new Claim(IdentityFactsReader.ClaimType, IdentityFactsReader.CreateStamp(PipelineFacts(TrustedSpClientId)).Value)],
+                "Bearer"))
+        };
+        McpEndpoints.ResolveCaller(forged, allowOpenMcp: false).IdentityFacts.ShouldBeNull();
     }
 
     [Fact]

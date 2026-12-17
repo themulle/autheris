@@ -11,12 +11,18 @@ public enum IdentitySubjectKind
 }
 
 /// <summary>
-/// The typed identity facts of an authenticated caller, read once from the validated token by the security layer
-/// (<c>IdentityFactsReader</c>). Policy code reads these facts instead of raw claims such as <c>tid</c>, <c>iss</c>, <c>scp</c> or
+/// The typed identity facts of an authenticated caller, derived once per request from the validated token by the identity pipeline and
+/// stamped on the principal (<c>IdentityFactsReader</c>). Policy code reads these facts instead of raw claims such as <c>tid</c>, <c>iss</c>, <c>scp</c> or
 /// <c>azp</c>. Every fact is fail-closed: conflicting or malformed values yield <c>null</c> (or <c>false</c>), never a guess.
 /// </summary>
 public sealed record IdentityFacts
 {
+    /// <summary>
+    /// The facts of a principal without a valid pipeline stamp: no realm, issuer, tenant binding, audience or client id, so no decision that
+    /// needs a verified token fact can succeed.
+    /// </summary>
+    public static IdentityFacts Unverified { get; } = new();
+
     /// <summary>The realm id stamped by the identity pipeline (<c>autheris:realm</c>), if any.</summary>
     public string? RealmId { get; init; }
 

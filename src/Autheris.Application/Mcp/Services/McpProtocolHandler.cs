@@ -46,6 +46,7 @@ public static class McpProtocolHandler
         !string.Equals(claimType, IdentityKindClaimType, StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, "idtyp", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, "autheris:subject_kind", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(claimType, Autheris.Application.Security.IdentityFactsReader.ClaimType, StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, Autheris.Domain.Security.TokenAccessScope.ClaimType, StringComparison.Ordinal) &&
         !string.Equals(claimType, "client_id", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, "azp", StringComparison.OrdinalIgnoreCase) &&
@@ -117,6 +118,12 @@ public static class McpProtocolHandler
                 }
                 identity.AddClaim(new System.Security.Claims.Claim(k, v));
             }
+        }
+        if (session.IdentityFacts is { } facts)
+        {
+            // The facts the pipeline derived from the request token; an app-only session stays a service principal.
+            identity.AddClaim(Autheris.Application.Security.IdentityFactsReader.CreateStamp(
+                isAppOnly ? facts with { SubjectKind = Autheris.Domain.Identity.IdentitySubjectKind.ServicePrincipal } : facts));
         }
         if (session.IsReadOnly)
         {

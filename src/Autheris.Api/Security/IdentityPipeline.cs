@@ -12,6 +12,7 @@ using System.Text.Json;
 using Autheris.Application.Audit;
 using Autheris.Application.Governance.Rights;
 using Autheris.Application.Identity;
+using Autheris.Application.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
@@ -55,6 +56,7 @@ public sealed class IdentityPipeline : IIdentityPipeline
             "autheris:realm",
             "autheris:realm_kind",
             "autheris:subject_kind",
+            IdentityFactsReader.ClaimType,
             Autheris.Application.Mcp.Services.McpProtocolHandler.IdentityKindClaimType,
             RequireFunctionalRightHandler.FunctionalRightClaimType,
             RoleResolutionClaims.ClaimType,
@@ -299,7 +301,11 @@ public sealed class IdentityPipeline : IIdentityPipeline
         }
 
         identity.AddClaim(GroupResolutionClaims.CreateMarker());
-        return new ClaimsPrincipal(identity);
+        var principal = new ClaimsPrincipal(identity);
+
+        // The typed identity facts are derived once, here, from the emitted identity; policy code reads only this stamp.
+        identity.AddClaim(IdentityFactsReader.CreateStamp(IdentityFactsReader.FromClaims([.. identity.Claims], principal)));
+        return principal;
     }
 
     private static bool IsScimScheme(string scheme) => string.Equals(scheme, GatewayAuthSchemes.Scim, StringComparison.Ordinal);

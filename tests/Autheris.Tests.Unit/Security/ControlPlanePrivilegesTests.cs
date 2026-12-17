@@ -130,4 +130,106 @@ public sealed class ControlPlanePrivilegesTests
     [InlineData("x:DbtAdmin", false)]
     public void Metric_definitions_need_governance_or_dbt_admin(string role, bool expected) =>
         ControlPlanePrivileges.MaySeeMetricDefinitions(Principal("Bearer", role)).ShouldBe(expected);
+
+    [Theory]
+    [InlineData("GatewayAdmin", true)]
+    [InlineData("ClusterAdmin", true)]
+    [InlineData("GovernanceAdmin", false)]
+    [InlineData("x:GatewayAdmin", false)]
+    [InlineData("SecurityAuditor", false)]
+    public void Gateway_administrator_is_the_gateway_admin_role_only(string role, bool expected) =>
+        ControlPlanePrivileges.IsGatewayAdministrator(Principal("Bearer", role)).ShouldBe(expected);
+
+    [Fact]
+    public void Gateway_administrator_is_never_a_forward_auth_identity_or_anonymous()
+    {
+        ControlPlanePrivileges.IsGatewayAdministrator(Principal(GatewayAdminPolicy.ForwardAuthScheme, "GatewayAdmin")).ShouldBeFalse();
+        ControlPlanePrivileges.IsGatewayAdministrator(null).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(new[] { "Analyst" }, new[] { "Analyst" }, true)]
+    [InlineData(new[] { "analyst" }, new[] { "Analyst" }, true)]
+    [InlineData(new[] { "Reader" }, new[] { "Analyst", "Reader" }, true)]
+    [InlineData(new[] { "Reader" }, new[] { "Analyst" }, false)]
+    [InlineData(new[] { "GatewayAdmin" }, new[] { "Analyst" }, false)]
+    [InlineData(new[] { "Analyst" }, new[] { " ", "" }, false)]
+    [InlineData(new string[0], new[] { "Analyst" }, false)]
+    public void Configured_role_gate_needs_one_listed_role(string[] held, string[] required, bool expected) =>
+        ControlPlanePrivileges.HoldsAnyConfiguredRole(Principal("Bearer", held), required).ShouldBe(expected);
+
+    [Theory]
+    [InlineData("GovernanceAdmin", true, true)]
+    [InlineData("CallerAttributeApprover", true, true)]
+    [InlineData("SecurityAuditor", true, false)]
+    [InlineData("FilterAdmin", true, false)]
+    [InlineData("CallerAttributeInspector", false, false)]
+    [InlineData("Consumer", false, false)]
+    [InlineData("x:GovernanceAdmin", false, false)]
+    public void Caller_attribute_read_and_change_roles(string role, bool mayRead, bool mayChange)
+    {
+        ControlPlanePrivileges.MayReadCallerAttributes(Context(role)).ShouldBe(mayRead);
+        ControlPlanePrivileges.MayChangeCallerAttributes(Context(role)).ShouldBe(mayChange);
+    }
+
+    [Theory]
+    [InlineData("GovernanceAdmin", true, false, false)]
+    [InlineData("FilterAdmin", true, false, false)]
+    [InlineData("CallerAttributeInspector", false, true, false)]
+    [InlineData("CallerAttributeApprover", false, false, true)]
+    [InlineData("SecurityAuditor", false, false, false)]
+    [InlineData("x:CallerAttributeInspector", false, false, false)]
+    public void Caller_attribute_simulation_reveal_and_approver_roles(string role, bool maySimulate, bool mayReveal, bool isApprover)
+    {
+        ControlPlanePrivileges.MaySimulateCallerAttributes(Context(role)).ShouldBe(maySimulate);
+        ControlPlanePrivileges.MayRevealSimulatedCallerAttributes(Context(role)).ShouldBe(mayReveal);
+        ControlPlanePrivileges.IsCallerAttributeApprover(Context(role)).ShouldBe(isApprover);
+    }
+
+    [Theory]
+    [InlineData("GovernanceAdmin", true, false, true)]
+    [InlineData("GatewayAdmin", true, false, false)] // the data-owner flag needs the typed GovernanceAdmin role itself
+    [InlineData("DbtAdmin", true, true, false)]
+    [InlineData("SecurityAuditor", false, false, false)]
+    [InlineData("Consumer", false, false, false)]
+    [InlineData("x:DbtAdmin", false, false, false)]
+    [InlineData("dbtadmin", false, false, false)]
+    public void Dbt_import_and_administrator_roles(string role, bool mayImport, bool isDbtAdmin, bool holdsGovernanceAdmin)
+    {
+        var principal = Principal("Bearer", role);
+        ControlPlanePrivileges.MayRunDbtImports(principal).ShouldBe(mayImport);
+        ControlPlanePrivileges.IsDbtAdministrator(principal).ShouldBe(isDbtAdmin);
+        ControlPlanePrivileges.HoldsGovernanceAdminRole(principal).ShouldBe(holdsGovernanceAdmin);
+    }
+
+    [Fact]
+    public void Dbt_imports_never_accept_a_forward_auth_gateway_admin_or_anonymous()
+    {
+        ControlPlanePrivileges.MayRunDbtImports(Principal(GatewayAdminPolicy.ForwardAuthScheme, "GatewayAdmin")).ShouldBeFalse();
+        ControlPlanePrivileges.MayRunDbtImports(null).ShouldBeFalse();
+        ControlPlanePrivileges.IsDbtAdministrator(null).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("GovernanceAdmin", true, true)]
+    [InlineData("GatewayAdmin", true, true)]
+    [InlineData("CdcIngestionService", false, true)]
+    [InlineData("SecurityAuditor", false, false)]
+    [InlineData("Consumer", false, false)]
+    [InlineData("x:CdcIngestionService", false, false)]
+    public void Cdc_subscription_admin_and_ingestion_roles(string role, bool mayAdminister, bool mayIngest)
+    {
+        var principal = Principal("Bearer", role);
+        ControlPlanePrivileges.MayAdministerCdcSubscriptions(principal).ShouldBe(mayAdminister);
+        ControlPlanePrivileges.MayIngestCdc(principal).ShouldBe(mayIngest);
+    }
+
+    [Fact]
+    public void Cdc_decisions_never_accept_a_forward_auth_gateway_admin_or_anonymous()
+    {
+        ControlPlanePrivileges.MayIngestCdc(Principal(GatewayAdminPolicy.ForwardAuthScheme, "GatewayAdmin")).ShouldBeFalse();
+        ControlPlanePrivileges.MayAdministerCdcSubscriptions(Principal(GatewayAdminPolicy.ForwardAuthScheme, "GatewayAdmin")).ShouldBeFalse();
+        ControlPlanePrivileges.MayIngestCdc(null).ShouldBeFalse();
+        ControlPlanePrivileges.MayAdministerCdcSubscriptions(null).ShouldBeFalse();
+    }
 }

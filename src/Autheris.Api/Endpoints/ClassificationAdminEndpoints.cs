@@ -167,7 +167,7 @@ public static partial class ClassificationAdminEndpoints
         return new ClassificationAdminCaller(
             sid,
             GatewayPolicies.HasRequestRole(http, GatewayRole.GovernanceAdmin),
-            IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(user));
+            IsGatewayAdmin: Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(user));
     }
 
     internal static bool TryParseScope(string? scope, out ClassificationAdminScope parsed)
