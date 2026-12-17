@@ -19,12 +19,12 @@ public sealed class RedisIdempotencyStore : IClusterWideIdempotencyStore
 
     public RedisIdempotencyStore(
         IConnectionMultiplexer multiplexer,
-        IOptions<GatewayOptions> options,
+        IOptions<CachingOptions> options,
         ILogger<RedisIdempotencyStore> logger)
     {
         _multiplexer = multiplexer;
         _logger = logger;
-        _prefix = options.Value.Caching.Redis.InstanceName;
+        _prefix = options.Value.Redis.InstanceName;
         if (!_prefix.EndsWith(':', StringComparison.Ordinal))
         {
             _prefix += ":";

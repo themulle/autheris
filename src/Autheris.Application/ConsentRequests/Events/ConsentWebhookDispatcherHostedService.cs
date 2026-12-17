@@ -42,7 +42,7 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
     private readonly ILogger<ConsentWebhookDispatcherHostedService> _logger;
     private readonly IWebhookSecretProtector? _secretProtector;
     private readonly TimeProvider _timeProvider;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly bool _allowPlaintextSecret;
     private long _lastPurgeTicks;
 
@@ -53,12 +53,12 @@ public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
         WebhookRetryPolicy retryPolicy,
         IOptions<ConsentEventsOptions> options,
         ILogger<ConsentWebhookDispatcherHostedService> logger,
+        IAuditWriter auditWriter,
         IWebhookSecretProtector? secretProtector = null,
         TimeProvider? timeProvider = null,
-        IAuditWriter? auditWriter = null,
         bool allowPlaintextSecret = false)
     {
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
         _workflowConfig = workflowConfig ?? throw new ArgumentNullException(nameof(workflowConfig));
         _client = client ?? throw new ArgumentNullException(nameof(client));

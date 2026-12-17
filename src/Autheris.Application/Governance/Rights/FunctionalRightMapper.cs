@@ -23,18 +23,18 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
 {
     private readonly IFunctionalRightRepository _repository;
     private readonly IIdentityRealmRegistry _realmRegistry;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly TimeProvider _timeProvider;
 
     public FunctionalRightMapper(
         IFunctionalRightRepository repository,
         IIdentityRealmRegistry realmRegistry,
-        IAuditWriter? auditWriter = null,
+        IAuditWriter auditWriter,
         TimeProvider? timeProvider = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _realmRegistry = realmRegistry ?? throw new ArgumentNullException(nameof(realmRegistry));
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 

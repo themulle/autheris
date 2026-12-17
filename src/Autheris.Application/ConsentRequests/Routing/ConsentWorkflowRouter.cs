@@ -18,8 +18,8 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public sealed class ConsentWorkflowRouter(
     IAuditLogRepository auditRepository,
-    IConsentWorkflowConfigRepository? configRepository = null,
-    IConsentWorkflowAdminRepository? adminRepository = null,
+    IConsentWorkflowConfigRepository configRepository,
+    IConsentWorkflowAdminRepository adminRepository,
     ILogger<ConsentWorkflowRouter>? logger = null,
     TimeProvider? timeProvider = null,
     IProtectionSnapshotProvider? protectionProvider = null) : IConsentWorkflowRouter
@@ -32,8 +32,8 @@ public sealed class ConsentWorkflowRouter(
     public const int FallbackRequestTimeoutDays = 30;
 
     private readonly IAuditLogRepository _auditRepository = auditRepository ?? throw new ArgumentNullException(nameof(auditRepository));
-    private readonly IConsentWorkflowConfigRepository? _configRepository = configRepository;
-    private readonly IConsentWorkflowAdminRepository? _adminRepository = adminRepository ?? (configRepository as IConsentWorkflowAdminRepository);
+    private readonly IConsentWorkflowConfigRepository _configRepository = configRepository ?? throw new ArgumentNullException(nameof(configRepository));
+    private readonly IConsentWorkflowAdminRepository _adminRepository = adminRepository ?? throw new ArgumentNullException(nameof(adminRepository));
     private readonly ILogger<ConsentWorkflowRouter>? _logger = logger;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 

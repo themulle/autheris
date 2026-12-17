@@ -38,7 +38,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     private const string AnonymousMcpClientSid = "ANONYMOUS_MCP_CLIENT";
 
     private readonly ITableMetadataRepository? _metadataRepository;
-    private readonly IConsentRepository? _consentRepository;
+    private readonly IConsentRepository _consentRepository;
     private readonly GatewayOptions? _options;
     private readonly ILogger<CatalogVisibilityService> _logger;
     private readonly IIngressTransportContext? _ingress;
@@ -54,7 +54,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     /// <summary>A null dependency is allowed at construction and answers empty, so a mis-wired host never widens.</summary>
     public CatalogVisibilityService(
         ITableMetadataRepository? metadataRepository,
-        IConsentRepository? consentRepository,
+        IConsentRepository consentRepository,
         IOptions<GatewayOptions>? gatewayOptions,
         ILogger<CatalogVisibilityService>? logger = null,
         IIngressTransportContext? ingress = null,
@@ -71,7 +71,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
         _snapshotProvider = snapshotProvider;
         _protectionProvider = protectionProvider;
         _metadataRepository = metadataRepository;
-        _consentRepository = consentRepository;
+        _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _options = gatewayOptions?.Value;
         _logger = logger ?? NullLogger<CatalogVisibilityService>.Instance;
     }
@@ -366,7 +366,7 @@ public sealed class CatalogVisibilityService : ICatalogVisibilityService
     /// <summary>One resolution of the caller class; null means "empty answer" (no repository or memo is touched).</summary>
     private Context? Prepare(CatalogCaller? caller)
     {
-        if (caller?.Principal is not { } principal || _metadataRepository == null || _consentRepository == null || _options == null)
+        if (caller?.Principal is not { } principal || _metadataRepository == null || _options == null)
         {
             return null;
         }

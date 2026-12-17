@@ -24,13 +24,13 @@ public sealed class ProfileAssignmentMaintenanceService(
     IProfileAssignmentStore store,
     IProfileGrantMaterializer materializer,
     IGrantPolicy grantPolicy,
-    IConsentEventOutbox? eventOutbox = null) : IProfileAssignmentMaintenanceService
+    IConsentEventOutbox eventOutbox) : IProfileAssignmentMaintenanceService
 {
     private readonly IConsentApprovalRepository _approvalRepository = approvalRepository ?? throw new ArgumentNullException(nameof(approvalRepository));
     private readonly IProfileAssignmentStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IProfileGrantMaterializer _materializer = materializer ?? throw new ArgumentNullException(nameof(materializer));
     private readonly IGrantPolicy _grantPolicy = grantPolicy ?? throw new ArgumentNullException(nameof(grantPolicy));
-    private readonly IConsentEventOutbox? _eventOutbox = eventOutbox;
+    private readonly IConsentEventOutbox _eventOutbox = eventOutbox ?? throw new ArgumentNullException(nameof(eventOutbox));
 
     /// <summary>
     /// Requester of system-initiated pattern coverage requests. Using a system identity keeps these requests out of the
@@ -163,11 +163,6 @@ public sealed class ProfileAssignmentMaintenanceService(
 
     private async Task EmitEventAsync(ConsentRequest request, string eventType, DateTimeOffset occurredAt, CancellationToken ct)
     {
-        if (_eventOutbox is null)
-        {
-            return;
-        }
-
         var payload = ConsentEventPayloads.ForRequest(request, occurredAt);
         await _eventOutbox.AppendAsync(
             new ConsentEventWrite(

@@ -27,10 +27,10 @@ public sealed class ExternalSystemRequirement(ExternalSystemOperation operation)
 /// </summary>
 public sealed class ExternalSystemRequirementHandler(
     IConsentDecisionGuard decisionGuard,
-    IConsentDecisionDenialRecorder? denialRecorder = null) : AuthorizationHandler<ExternalSystemRequirement>
+    IConsentDecisionDenialRecorder denialRecorder) : AuthorizationHandler<ExternalSystemRequirement>
 {
     private readonly IConsentDecisionGuard _decisionGuard = decisionGuard ?? throw new ArgumentNullException(nameof(decisionGuard));
-    private readonly IConsentDecisionDenialRecorder? _denialRecorder = denialRecorder;
+    private readonly IConsentDecisionDenialRecorder _denialRecorder = denialRecorder ?? throw new ArgumentNullException(nameof(denialRecorder));
 
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context,
@@ -127,11 +127,6 @@ public sealed class ExternalSystemRequirementHandler(
 
     private async Task RecordDenialAsync(System.Security.Claims.ClaimsPrincipal user, string reasonClass)
     {
-        if (_denialRecorder is null)
-        {
-            return;
-        }
-
         await _denialRecorder.RecordAsync(user, reasonClass).ConfigureAwait(false);
     }
 }

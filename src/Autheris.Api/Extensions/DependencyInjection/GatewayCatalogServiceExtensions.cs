@@ -93,7 +93,7 @@ public static class GatewayCatalogServiceExtensions
         services.TryAddScoped<Autheris.Application.Catalog.Discovery.ITableRowRestrictionProbe>(sp =>
             new Autheris.Application.Catalog.Discovery.TableRowRestrictionProbe(
                 sp.GetService<Autheris.Application.VirtualFilters.IVirtualFilterSnapshotProvider>(),
-                sp.GetService<IConsentRepository>(),
+                sp.GetRequiredService<IConsentRepository>(),
                 sp.GetService<Autheris.Domain.Interfaces.IAccessProfileRepository>(),
                 sp.GetService<TimeProvider>()));
         services.TryAddScoped<Autheris.Application.Catalog.Discovery.IDiscoveryArtifactService, Autheris.Application.Catalog.Discovery.DiscoveryArtifactService>();
@@ -166,9 +166,9 @@ public static class GatewayCatalogServiceExtensions
                 sp.GetRequiredService<Autheris.Application.Catalog.Discovery.IDiscoveryService>(),
                 sp.GetRequiredService<Autheris.Application.ConsentRequests.IConsentRequestService>(),
                 sp.GetRequiredService<IOptions<GatewayOptions>>(),
-                sp.GetService<IConsentApprovalRepository>(),
+                sp.GetRequiredService<IConsentApprovalRepository>(),
+                sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
                 sp.GetService<IOptions<CatalogDiscoveryOptions>>(),
-                sp.GetService<Autheris.Application.Audit.IAuditWriter>(),
                 sp.GetService<Autheris.Application.Governance.Grants.IGrantValidityPolicy>()));
         services.TryAddScoped<ICatalogDiscoveryService>(sp => new CatalogDiscoveryService(
             sp.GetRequiredService<ITableMetadataRepository>(),

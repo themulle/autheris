@@ -86,16 +86,16 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<Autheris.Application.Governance.Notifications.GovernanceNotificationDispatcher>());
         services.AddSingleton<Autheris.Application.Identity.Services.PrivilegedGroupChangeAuditor>(sp =>
             new Autheris.Application.Identity.Services.PrivilegedGroupChangeAuditor(
+                sp.GetRequiredService<IAuditWriter>(),
                 sp.GetService<Autheris.Application.Common.Interfaces.IGovernanceDomainRepository>(),
                 sp.GetService<IFunctionalRightRepository>(),
                 sp.GetService<Autheris.Application.Identity.Services.IEmployeeGroupLookup>(),
-                sp.GetService<IAuditWriter>(),
                 sp.GetService<Autheris.Application.Governance.Notifications.IGovernanceNotificationDispatcher>(),
                 productRepository: sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
         services.AddSingleton<Autheris.Application.Identity.Services.ScimGroupMembershipValidator>(sp =>
             new Autheris.Application.Identity.Services.ScimGroupMembershipValidator(
+                sp.GetRequiredService<IAuditWriter>(),
                 sp.GetService<IFunctionalRightRepository>(),
-                sp.GetService<IAuditWriter>(),
                 domainRepository: sp.GetService<Autheris.Application.Common.Interfaces.IGovernanceDomainRepository>(),
                 employeeGroupLookup: sp.GetService<Autheris.Application.Identity.Services.IEmployeeGroupLookup>(),
                 changeNotifier: sp.GetService<Autheris.Application.Governance.Caching.IGovernanceChangeNotifier>(),

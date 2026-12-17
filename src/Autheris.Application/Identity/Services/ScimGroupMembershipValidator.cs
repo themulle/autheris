@@ -29,7 +29,7 @@ public sealed class MassMembershipChangeQuarantineException : Exception
 public sealed class ScimGroupMembershipValidator
 {
     private readonly IFunctionalRightRepository? _functionalRightRepository;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly double _thresholdPercentage;
     private readonly IGovernanceDomainRepository? _domainRepository;
     private readonly IEmployeeGroupLookup _employeeGroupLookup;
@@ -38,8 +38,8 @@ public sealed class ScimGroupMembershipValidator
     private readonly IDataProductRepository? _productRepository;
 
     public ScimGroupMembershipValidator(
+        IAuditWriter auditWriter,
         IFunctionalRightRepository? functionalRightRepository = null,
-        IAuditWriter? auditWriter = null,
         double thresholdPercentage = 10.0,
         IGovernanceDomainRepository? domainRepository = null,
         IEmployeeGroupLookup? employeeGroupLookup = null,
@@ -48,7 +48,7 @@ public sealed class ScimGroupMembershipValidator
         IDataProductRepository? productRepository = null)
     {
         _functionalRightRepository = functionalRightRepository;
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _thresholdPercentage = thresholdPercentage;
         _domainRepository = domainRepository;
         _employeeGroupLookup = employeeGroupLookup ?? EmptyEmployeeGroupLookup.Instance;

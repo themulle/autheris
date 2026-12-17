@@ -174,7 +174,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddScoped<Autheris.Application.Catalog.Visibility.IContainerCatalogService>(sp =>
             new Autheris.Application.Catalog.Visibility.ContainerCatalogService(
                 sp.GetRequiredService<Autheris.Application.Catalog.Visibility.IContainerVisibilitySnapshotProvider>(),
-                sp.GetService<IConsentApprovalRepository>(),
+                sp.GetRequiredService<IConsentApprovalRepository>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value.Governance?.AccessPolicy?.MaxPageSize
                     ?? Autheris.Application.Catalog.Visibility.ContainerCatalogService.DefaultMaxPageSize));
         // Every governance event marks all tables in the node-local invalidation log, so the caches stamped with it (result cache,
