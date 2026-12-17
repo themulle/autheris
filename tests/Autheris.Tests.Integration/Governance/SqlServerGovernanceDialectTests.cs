@@ -17,16 +17,16 @@ public sealed class SqlServerGovernanceDialectTests
     [Fact]
     public void Upsert_emits_merge_with_holdlock()
     {
-        string[] keys = ["table_id"];
-        string[] values = ["epoch", "updated_at"];
+        GovernanceUpsertColumn[] columns =
+            [GovernanceUpsertColumn.Key("table_id", "@tableId"), new("epoch", "@epoch"), new("updated_at", "@updatedAt")];
 
-        var sql = _dialect.Upsert(GovernanceTable.PolicyEpochs, keys, values);
+        var sql = _dialect.UpsertBound(GovernanceTable.PolicyEpochs, columns);
 
-        sql.ShouldStartWith("MERGE INTO [POLICY_EPOCHS] WITH (HOLDLOCK) AS target");
-        sql.ShouldContain("USING (VALUES (@table_id, @epoch, @updated_at)) AS source");
-        sql.ShouldContain("ON (target.[table_id] = source.[table_id])");
-        sql.ShouldContain("WHEN MATCHED THEN UPDATE SET target.[epoch] = source.[epoch], target.[updated_at] = source.[updated_at]");
-        sql.ShouldContain("WHEN NOT MATCHED THEN INSERT ([table_id], [epoch], [updated_at]) VALUES (source.[table_id], source.[epoch], source.[updated_at]);");
+        sql.ShouldStartWith("MERGE dbo.POLICY_EPOCHS WITH (HOLDLOCK) AS target");
+        sql.ShouldContain("USING (VALUES (@tableId)) AS source (table_id)");
+        sql.ShouldContain("ON target.table_id = source.table_id");
+        sql.ShouldContain("WHEN MATCHED THEN UPDATE SET epoch = @epoch, updated_at = @updatedAt");
+        sql.ShouldContain("WHEN NOT MATCHED THEN INSERT (table_id, epoch, updated_at) VALUES (@tableId, @epoch, @updatedAt);");
     }
 
     [Fact]
@@ -78,8 +78,8 @@ public sealed class SqlServerGovernanceDialectTests
         Should.Throw<ArgumentException>(() => pg.StringAggregate(bad, ","));
         Should.Throw<ArgumentException>(() => _dialect.InsertReturning(bad));
         Should.Throw<ArgumentException>(() => pg.InsertReturning(bad));
-        Should.Throw<ArgumentException>(() => _dialect.Upsert(GovernanceTable.PolicyEpochs, [bad], ["v"]));
-        Should.Throw<ArgumentException>(() => pg.Upsert(GovernanceTable.PolicyEpochs, ["k"], [bad]));
+        Should.Throw<ArgumentException>(() => _dialect.UpsertBound(GovernanceTable.PolicyEpochs, [GovernanceUpsertColumn.Key(bad, "@k")]));
+        Should.Throw<ArgumentException>(() => pg.UpsertBound(GovernanceTable.PolicyEpochs, [GovernanceUpsertColumn.Key("k", "@k"), new(bad, "@v")]));
     }
 
     [Theory]

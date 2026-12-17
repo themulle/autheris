@@ -11,7 +11,6 @@ using Autheris.Domain.Interfaces;
 /// </summary>
 public interface IGovernanceSqlDialect
 {
-    string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns);
     string UpsertAccumulate(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> setOnInsertColumns, ReadOnlySpan<string> counterColumns);
     string InsertReturning(string column);
     /// <summary>

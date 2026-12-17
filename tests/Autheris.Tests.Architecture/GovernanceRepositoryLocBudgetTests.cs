@@ -18,8 +18,8 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // #1009 4A structural (overlay-free) catalog batch read for container ownership, so a catalog page does not read the dataset
     // catalog overlay once per table (+10 LOC).
     // #1856 extracted the document, doc link, usage and trusted document facades and the discovery artifact members into standalone
-    // stores over IGovernanceDbSession (-228 LOC against main).
-    public const int MaxAllowedLoc = 15_759;
+    // stores over IGovernanceDbSession and replaced the unused IGovernanceSqlDialect.Upsert by UpsertBound (-374 LOC against main).
+    public const int MaxAllowedLoc = 15_613;
 
     [Fact]
     [Trait("Category", "Architecture")]
