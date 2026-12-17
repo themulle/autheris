@@ -693,12 +693,7 @@ internal static partial class DbtEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var caller = ProductAuthorityService.ForRestRoute(
-            security.UserSid,
-            security.HasRole(GatewayRole.DataProductAdmin),
-            security.HasRole(GatewayRole.DataProductSync),
-            security.HasRole(GatewayRole.SecurityAuditor),
-            security);
+        var caller = ProductAuthorityService.ForRestRoute(security.UserSid, Autheris.Application.Security.ControlPlanePrivileges.DataProductRolesOf(security), security);
         if (caller is null)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);

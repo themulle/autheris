@@ -40,6 +40,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Container image (#1865): the image no longer sets the SQLite default
   `Gateway__GovernanceDb__ConnectionString="Data Source=/app/data/governance.db"` (no supported provider accepted it). The governance connection string must be supplied at runtime as before; an image without it
   still fails startup. `IGatewayStatePaths` drops the unused SQLite file and in-memory connection string builder.
+- Control-plane authorization (#1861): named control-plane privileges (`ControlPlanePrivileges`) replace inline role checks in the
+  governance explanation, effective-filter, virtual-filter, data-product, schema-publishing, metric-definition, grant-list, column
+  classification, query-analysis and wildcard CDC subscription paths. The remaining `"GovernanceAdmin"` string comparisons (GDPR
+  disclosure report, lineage impact analysis, GraphQL compliance report, wildcard CDC subscriptions) are gone: a raw role value that the
+  realm role allowlist or the strict role parser rejects no longer grants these views. New architecture ratchets: inline role reads
+  outside `Security/` and raw identity claim reads (`tid`, `iss`, `scp`, `scope`, `azp`) outside the identity pipeline may only fall, and
+  role-name literals in comparisons are banned. `InternalAudienceResolver` reads typed `IdentityFacts` (tenant-bound Entra issuer,
+  realm, audiences, guest marker, subject kind, client id) from one reader instead of parsing token claims itself.
+- Inbound webhooks (#1861): OpenMetadata, dbt Cloud, product sync and virtual-filter config sync use one `InboundWebhookVerifier`
+  (size cap, timestamp window where the wire format signs one, constant-time HMAC-SHA256, replay store; fail closed when the replay
+  store is unavailable). Wire formats are unchanged. Every signature, delivery-header or timestamp failure answers the same 401 problem
+  body (`WEBHOOK_SIGNATURE_OR_FORMAT_INVALID`); the virtual-filter webhook answers 401 instead of 400 for a missing `X-GitHub-Delivery`
+  header. OpenMetadata and dbt Cloud deliveries with a byte-identical body are now also refused by the core replay store within
+  15 minutes (OpenMetadata 400, dbt Cloud 200 "duplicate", as for a replayed event id).
 - Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
   while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance
   schema newer than the binary or not verified since start, DANGER switches outside Development, and a readiness probe that does

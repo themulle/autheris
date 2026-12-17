@@ -81,6 +81,7 @@ public sealed class DbtCloudWebhookTests
         var resolutions = 0;
         var services = new ServiceCollection();
         services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton<Autheris.Application.State.IDistributedClusterStateProvider>(new Autheris.Application.State.InMemoryClusterStateProvider());
         services.AddScoped<IDbtCloudWebhookHandler>(_ =>
         {
             resolutions++;

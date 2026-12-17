@@ -102,12 +102,7 @@ public static partial class ProductEndpoints
 
     /// <summary>The caller of a product route, or null when it must be refused (the sync role is limited to the sync endpoints).</summary>
     private static ProductCaller? CallerOf(SecurityPrincipalContext security) =>
-        ProductAuthorityService.ForRestRoute(
-            security.UserSid,
-            security.HasRole(GatewayRole.DataProductAdmin),
-            security.HasRole(GatewayRole.DataProductSync),
-            security.HasRole(GatewayRole.SecurityAuditor),
-            security);
+        ProductAuthorityService.ForRestRoute(security.UserSid, Autheris.Application.Security.ControlPlanePrivileges.DataProductRolesOf(security), security);
 
     /// <summary>
     /// Parses the routed product id before any caller check or lookup. A malformed id is 400 with a fixed body (the input is never echoed); the audit

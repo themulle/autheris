@@ -198,7 +198,7 @@ public class TableDownstreamConsumersAndGdprTests
             new Sid("S-1-5-21-PRIVACY-OFFICER"),
             [],
             ["GovernanceAdmin"],
-            IsGovernanceAdmin: false);
+            IsGovernanceAdmin: true);
         var gdprService = new GdprDisclosureReportService(_ownershipRepo, _auditRepo, _tableMetadataRepo);
         var report = await gdprService.GetGdprDataDisclosureReportAsync(table, subjectSid: null, timeWindowDays: 365, callerContext: callerContext);
 

@@ -17,17 +17,14 @@ using Autheris.Domain.Security;
 public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionService, IAuditWriter auditWriter) : IOpenApiIngestionUseCase
 {
     private const string DefaultDomain = "external";
-    private static readonly GatewayRoleEvaluator Roles = new();
 
     public bool HasPublishRole(ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return HasRole(user);
+        return MayPublish(user);
     }
 
-    private static bool HasRole(ClaimsPrincipal user) =>
-        Roles.HasGovernanceAdminRole(user) ||
-        Roles.HasAnyRole(user, new[] { GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher });
+    private static bool MayPublish(ClaimsPrincipal user) => ControlPlanePrivileges.MayPublishSchemas(user);
 
     public bool IsAuthorized(ClaimsPrincipal user, string? domain) =>
         TryResolveDomain(user, domain, out _);
@@ -79,7 +76,7 @@ public sealed class OpenApiIngestionUseCase(IOpenApiIngestionService ingestionSe
     private static bool TryResolveDomain(ClaimsPrincipal user, string? domain, out string resolved)
     {
         resolved = string.Empty;
-        if (!HasRole(user))
+        if (!MayPublish(user))
         {
             return false;
         }
