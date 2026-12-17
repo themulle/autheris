@@ -26,6 +26,18 @@ public sealed class UnknownGatewayKeyGuardTests
 
     private static IHostEnvironment Env(string name) => new Security.FakeHostEnvironment(name);
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Removed_postgresql_cdc_section_fails_startup()
+    {
+        // The logical replication service was a stub; a configuration that still enables it must fail the start instead of being ignored.
+        var ex = Should.Throw<InvalidOperationException>(() =>
+            UnknownGatewayKeyGuard.ThrowIfUnknownKeys(Config(("Gateway:PostgreSqlCdc:Enabled", "true"))));
+
+        ex.Message.ShouldContain("Gateway:PostgreSqlCdc");
+        ex.Message.ShouldContain("Gateway:CustomQueryPoller");
+    }
+
     [Theory]
     [Trait("Category", "Security")]
     [InlineData("true")]

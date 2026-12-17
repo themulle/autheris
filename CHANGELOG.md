@@ -22,6 +22,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
+  governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
+  that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a
+  start next to two or more live replicas, are a topology conflict: outside Development the start aborts, or every request except
+  `/health/*` and `/metrics` answers `503 CLUSTER_TOPOLOGY_CONFLICT` (`Retry-After: 30`) until the extra replicas are gone. A failed
+  heartbeat keeps the last verdict. New health component `ClusterTopology`, gauges `autheris_cluster_live_nodes` and
+  `autheris_cluster_topology_conflict` (Prometheus: `autheris_metrics_autheris_cluster_...`). Re-run the app role grant script after the migration so the runtime role can write the table.
 - Key custody and rotation (#1862): `IAsymmetricSigner` abstraction for the audit chain anchor signer and the grant-record signer,
   with the in-process PEM signer as default and an Azure Key Vault / Managed HSM signer (`Azure.Security.KeyVault.Keys`,
   `DefaultAzureCredential`). A versioned key identifier (`https://<vault>.vault.azure.net/keys/<name>/<version>`) in
@@ -50,6 +57,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
+- One topology policy (`ClusterTopology`) replaces the four duplicated `Replicas > 1 || MultiNodeClusterMode` checks (#1854).
+- The catalog change indexer sweeps under the cluster lease `catalog:change-indexer` (one replica per trigger; without the lease when
+  Redis is unreachable), and one replica per interval verifies the audit hash chain and shares the verdict with the others; the shared verdict is authenticated
+  with an HKDF sub-key of the audit HMAC key, and a forged, altered or stale verdict is never adopted (the replica verifies itself) (#1854).
+- Concurrency limits (`DataSources:MaxConcurrentReadsPerUserAndTable`, tier `MaxConcurrentQueries`, `DuckDbOlap:MaxConcurrentQueries`)
+  are documented as per-replica limits; runbook section 12 lists the state that stays per replica (#1854).
 - Control-plane authorization (#1861, continued): the remaining inline role checks of the REST endpoints (`EndpointSecurity.IsGatewayAdmin`
   and its callers, caller-attribute administration, dbt, CDC streaming and stream administration), the GraphQL catalog mutations and the
   configured required-role gates of catalog discovery and governed procedures are named privileges (`ControlPlanePrivileges`,
@@ -127,6 +140,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `System.Net.Http` stays OTLP-only.
 
 ### Changed (breaking)
+- **Breaking for configuration:** the PostgreSQL logical replication CDC service was a registered stub (it logged "not implemented"
+  and stopped) and is removed with `Gateway:PostgreSqlCdc`; any key of that section now fails the start and names
+  `Gateway:CustomQueryPoller` for PostgreSQL change capture (#1854).
 - **Breaking for configuration:** the global inbound-webhook bypass `Gateway:Insecure:danger_bypass_webhook_signature_validation` and
   `Gateway:Insecure:danger_allow_anonymous_webhooks` are replaced by per-webhook flags `Gateway:Insecure:danger_bypass_openmetadata_webhook_signature`
   and `Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature` (#1861). They are DANGER switches (startup fails outside Development)

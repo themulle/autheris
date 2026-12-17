@@ -82,7 +82,7 @@ public sealed class DuckDbOlapOptions
     /// <summary>Maximum total staged rows across all tables in a single OLAP query (default 500,000) (SG-02).</summary>
     public int MaxTotalStagedRows { get; init; } = 500000;
 
-    /// <summary>Maximum concurrent OLAP query executions (default 2) (SG-02).</summary>
+    /// <summary>Maximum concurrent OLAP query executions per replica (default 2) (SG-02).</summary>
     public int MaxConcurrentQueries { get; init; } = 2;
 
     /// <summary>Maximum size of the session-isolated temporary spill directory (default 256MB) (SG-01).</summary>

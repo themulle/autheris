@@ -45,7 +45,6 @@ WebSqlOptions,AllowRecursiveCte,false,False,keep opt-in,SEC-SIMPL-32 default-off
 WebSqlOptions,Enabled,false,False,keep opt-in,R13 / WP-SIMPL-38 default-off opt-in switch,PR 4,src/Autheris.Domain/Options/Protocols/RestApiOptions.cs
 MssqlChangeTrackingOptions,AllowNonSnapshotRead,false,False,module,CDC module option; moves with StreamingCdcOptions in PR 6,PR 6,src/Autheris.Domain/Options/Protocols/StreamingCdcOptions.cs
 MssqlChangeTrackingOptions,Enabled,false,False,module,CDC module option; module presence replaces flag in PR 6,PR 6,src/Autheris.Domain/Options/Protocols/StreamingCdcOptions.cs
-PostgreSqlCdcOptions,Enabled,false,False,module,CDC module option; module presence replaces flag in PR 6,PR 6,src/Autheris.Domain/Options/Protocols/StreamingCdcOptions.cs
 SystemMetricsOptions,Enabled,true,False,keep opt-in,Operational and test seam kill switch (A7.3),PR 5,src/Autheris.Domain/Options/Resilience/DegradedModeOptions.cs
 AuditOptions,VerifyHashChainEnabled,true,False,keep opt-in,SEC-SIMPL-32 audit hash chain verification guard,PR 1,src/Autheris.Domain/Options/Security/AuditLoggingOptions.cs
 AuditRetentionOptions,Enabled,true,False,keep opt-in,SEC-SIMPL-32 audit retention guard,PR 1,src/Autheris.Domain/Options/Security/AuditLoggingOptions.cs

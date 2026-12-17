@@ -104,6 +104,10 @@ internal sealed partial class AuditHmacKeyRing
     public static byte[] DeriveAnchorKey(byte[] auditHmacKey) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, auditHmacKey, 32, info: "Autheris:AuditAnchor:v1"u8.ToArray());
 
+    /// <summary>The HKDF sub-key that authenticates the audit chain verdict shared between replicas (own purpose label).</summary>
+    public static byte[] DeriveVerdictKey(byte[] auditHmacKey) =>
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, auditHmacKey, 32, info: "Autheris:AuditChainVerdict:v1"u8.ToArray());
+
     public static bool IsValidKeyId(string? keyId) => keyId is not null && KeyIdPattern().IsMatch(keyId);
 
     /// <summary>

@@ -169,7 +169,7 @@ internal static class ProductionStartupChecks
             throw new ValidationException("Security violation: Outside Development, TrustedOrigins must contain only HTTPS URLs.");
         }
 
-        if ((options.HighAvailability.MultiNodeClusterMode || options.HighAvailability.Replicas > 1) && !options.Caching.Redis.Enabled)
+        if (ClusterTopology.IsDeclaredMultiNode(options) && !ClusterTopology.HasSharedClusterState(options))
         {
             throw new ValidationException("NF-HA-02 violation: In MultiNodeClusterMode or with more than one replica (PG-6), cluster-wide cache and epoch invalidation requires Caching.Redis.Enabled = true.");
         }

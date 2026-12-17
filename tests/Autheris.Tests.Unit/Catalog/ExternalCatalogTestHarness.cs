@@ -193,7 +193,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             relations);
     }
 
-    public CatalogChangeIndexerHostedService CreateIndexer() =>
+    public CatalogChangeIndexerHostedService CreateIndexer(Autheris.Application.State.IDistributedClusterStateProvider? clusterState = null) =>
         new(
             Tables,
             Consents,
@@ -204,7 +204,8 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
             ChangedSignal,
             eventBus: null,
             Clock,
-            NullLogger<CatalogChangeIndexerHostedService>.Instance);
+            NullLogger<CatalogChangeIndexerHostedService>.Instance,
+            clusterState: clusterState);
 
     public Guid RegisterExternalSystem(string clientId, bool enabled)
     {

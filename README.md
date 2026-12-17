@@ -52,7 +52,7 @@ Optional capabilities outside the core enforcement pipeline are isolated into mo
 | **Lakehouse** | Delta Lake and Apache Iceberg v2 table reads with partition and manifest pruning | `Gateway:Modules:Enabled = ["Lakehouse"]` / `autheris-full` |
 | **dbt** | Streaming `manifest.json` / `catalog.json` ingestion, contract gates, and health circuit breakers | `Gateway:Modules:Enabled = ["Dbt"]` / `autheris-full` |
 | **OpenMetadata** | Catalog metadata and sensitivity classification synchronization from OpenMetadata | `Gateway:Modules:Enabled = ["OpenMetadata"]` / `autheris-full` |
-| **CDC & Event Webhooks** | SQL Server Change Tracking, PostgreSQL logical replication, and outbound event webhooks (consent workflow webhooks stay in core) | `Gateway:Modules:Enabled = ["Cdc"]` / `autheris-full` |
+| **CDC & Event Webhooks** | SQL Server Change Tracking, custom query pollers (any source, PostgreSQL included), and outbound event webhooks (consent workflow webhooks stay in core) | `Gateway:Modules:Enabled = ["Cdc"]` / `autheris-full` |
 | **Lineage** | Downstream lineage impact analysis and OpenLineage export (GDPR Art. 15 report stays in core) | `Gateway:Modules:Enabled = ["Lineage"]` / `autheris-full` |
 
 See the [Simplification Migration Guide](docs/operations/migration-simplification.md) for removed integrations and configuration keys.

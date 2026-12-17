@@ -72,6 +72,8 @@ public static class ApiErrorCodes
     public const string GrantRecordUnavailable = "GRANT_RECORD_UNAVAILABLE";
     /// <summary>The governance database is unreachable; the request failed closed (503, Retry-After). Readiness is unchanged.</summary>
     public const string GovernanceStoreUnavailable = "GOVERNANCE_STORE_UNAVAILABLE";
+    /// <summary>Several replicas run without shared cluster state; every request fails closed (503, Retry-After) until the extra replicas are gone.</summary>
+    public const string ClusterTopologyConflict = "CLUSTER_TOPOLOGY_CONFLICT";
     public const string VirtualFilterInvalid = "VIRTUAL_FILTER_INVALID";
     public const string ManifestProposalStale = "MANIFEST_PROPOSAL_STALE";
     public const string ManifestProposalClosed = "MANIFEST_PROPOSAL_CLOSED";
