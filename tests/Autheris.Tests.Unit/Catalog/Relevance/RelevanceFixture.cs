@@ -12,6 +12,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.AI;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit.Sdk;
 
@@ -36,7 +37,17 @@ internal static class RelevanceNeed
     public const string Embeddings = "embeddings";
     public const string FullIdentifier = "full-identifier";
 
-    public static readonly IReadOnlyList<string> All = [Baseline, FieldWeights, PartialWords, WordForms, Embeddings, FullIdentifier];
+    /// <summary>Issue #1901: tags, domain and owner display names in the <c>TagsAndOwner</c> field.</summary>
+    public const string TagsOwner = "tags-owner";
+
+    /// <summary>Issue #1901: dbt titles of tables and columns.</summary>
+    public const string DisplayName = "display-name";
+
+    /// <summary>Issue #1901: declared search terms of tables and columns.</summary>
+    public const string SearchTerms = "search-terms";
+
+    public static readonly IReadOnlyList<string> All =
+        [Baseline, FieldWeights, PartialWords, WordForms, Embeddings, FullIdentifier, TagsOwner, DisplayName, SearchTerms];
 }
 
 /// <summary>Search modes the relevance set runs in.</summary>
@@ -44,6 +55,9 @@ internal static class RelevanceMode
 {
     public const string Keyword = "keyword";
     public const string Hybrid = "hybrid";
+
+    /// <summary>Issue #1901: keyword mode with the optional German word forms on (off by default).</summary>
+    public const string KeywordWordForms = "keyword-word-forms";
 
     public static readonly IReadOnlyList<string> All = [Keyword, Hybrid];
 }
@@ -68,6 +82,11 @@ internal static class RelevanceFixture
     // Any provider other than None switches the engine to vector search; the generator itself is the deterministic test double.
     private static readonly Lazy<Task<CatalogSearchEngine>> HybridEngine = new(() => BuildEngineAsync(CatalogEmbeddingProvider.Ollama));
 
+    private static readonly Lazy<Task<CatalogSearchEngine>> KeywordWordFormsEngine = new(() =>
+        BuildEngineAsync(CatalogEmbeddingProvider.None, new CatalogSearchVocabulary(germanWordForms: true)));
+
+    private static readonly Lazy<IReadOnlyDictionary<TableIdentifier, IReadOnlyList<string>>> LazyOwners = new(LoadOwners);
+
     public static IReadOnlyList<TableMetadata> Tables => LazyTables.Value;
 
     public static IReadOnlyList<RelevanceCase> Cases => LazyCases.Value;
@@ -79,6 +98,7 @@ internal static class RelevanceFixture
     {
         RelevanceMode.Keyword => KeywordEngine.Value,
         RelevanceMode.Hybrid => HybridEngine.Value,
+        RelevanceMode.KeywordWordForms => KeywordWordFormsEngine.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)
     };
 
@@ -99,12 +119,23 @@ internal static class RelevanceFixture
     private static string PathOf(string fileName) =>
         Path.Combine(AppContext.BaseDirectory, "Catalog", "Relevance", fileName);
 
-    private static async Task<CatalogSearchEngine> BuildEngineAsync(CatalogEmbeddingProvider provider)
+    private static async Task<CatalogSearchEngine> BuildEngineAsync(CatalogEmbeddingProvider provider, CatalogSearchVocabulary? vocabulary = null)
     {
+        var ownership = new InMemoryContainerOwnership();
+        foreach (var (id, owners) in LazyOwners.Value)
+        {
+            foreach (var owner in owners)
+            {
+                ownership.AssignOwner(id, new ContainerOwnerEntry { AdSid = new Sid("S-1-5-21-RELEVANCE-OWNER"), DisplayName = owner });
+            }
+        }
+
         var engine = new CatalogSearchEngine(
             new LocalDeterministicEmbeddingGenerator(),
             Microsoft.Extensions.Options.Options.Create(new CatalogSearchOptions { EmbeddingProvider = provider }),
-            NullLogger<CatalogSearchEngine>.Instance);
+            NullLogger<CatalogSearchEngine>.Instance,
+            ownership: ownership,
+            vocabulary: vocabulary);
         await engine.RebuildIndexAsync(Tables).ConfigureAwait(false);
         return engine;
     }
@@ -116,12 +147,17 @@ internal static class RelevanceFixture
         return file.Cases;
     }
 
-    private static IReadOnlyList<TableMetadata> LoadTables()
-    {
-        var file = JsonSerializer.Deserialize<FixtureFile>(File.ReadAllText(PathOf("catalog-relevance-fixture.json")), Json)
-                   ?? throw new InvalidOperationException("catalog-relevance-fixture.json is empty.");
-        return file.Tables.Select(ToMetadata).ToList();
-    }
+    private static FixtureFile LoadFixture() =>
+        JsonSerializer.Deserialize<FixtureFile>(File.ReadAllText(PathOf("catalog-relevance-fixture.json")), Json)
+        ?? throw new InvalidOperationException("catalog-relevance-fixture.json is empty.");
+
+    private static IReadOnlyList<TableMetadata> LoadTables() => LoadFixture().Tables.Select(ToMetadata).ToList();
+
+    /// <summary>The owner display names of the fixture tables (the container owner a real catalog resolves per table).</summary>
+    private static IReadOnlyDictionary<TableIdentifier, IReadOnlyList<string>> LoadOwners() =>
+        LoadFixture().Tables
+            .Where(t => t.Owners is { Count: > 0 })
+            .ToDictionary(t => ToMetadata(t).Identifier, t => t.Owners!);
 
     private static TableMetadata ToMetadata(FixtureTable t)
     {
@@ -147,13 +183,20 @@ internal static class RelevanceFixture
                     ? LocalizedTexts.Empty
                     : new LocalizedTexts(new Dictionary<string, LocalizedTextEntry> { ["en"] = new(t.En.DisplayName, t.En.Description) }),
                 Tags = t.Tags ?? [],
+                SourceMeta = t.SearchTerms is { Count: > 0 }
+                    ? new Dictionary<string, string> { [CatalogSearchTerms.TableMetaKey] = CatalogSearchTerms.Serialize(t.SearchTerms)! }
+                    : null,
                 IsActive = true
             },
             Columns = t.Columns.Select(c => new TableColumn
             {
                 ColumnName = c.Name,
                 DataType = c.Type,
+                DisplayName = c.DisplayName,
                 Description = c.Description,
+                Meta = c.SearchTerms is { Count: > 0 }
+                    ? new Dictionary<string, string> { [CatalogSearchTerms.MetaKey] = JsonSerializer.Serialize(c.SearchTerms) }
+                    : new Dictionary<string, string>(),
                 Texts = c.En == null
                     ? LocalizedTexts.Empty
                     : new LocalizedTexts(new Dictionary<string, LocalizedTextEntry> { ["en"] = new(null, c.En) })
@@ -172,7 +215,9 @@ internal static class RelevanceFixture
         string? LongDescription,
         FixtureTexts? En,
         IReadOnlyList<string>? Tags,
-        IReadOnlyList<FixtureColumn> Columns);
+        IReadOnlyList<FixtureColumn> Columns,
+        IReadOnlyList<string>? Owners = null,
+        IReadOnlyList<string>? SearchTerms = null);
 
     private sealed record FixtureTexts(string? DisplayName, string? Description);
 
@@ -180,7 +225,9 @@ internal static class RelevanceFixture
         string Name,
         string Type,
         string Description,
-        string? En);
+        string? En,
+        string? DisplayName = null,
+        IReadOnlyList<string>? SearchTerms = null);
 }
 
 /// <summary>
@@ -193,8 +240,11 @@ internal sealed class RelevanceCasesAttribute(string need) : DataAttribute
 {
     public string Need { get; } = need;
 
+    /// <summary>One mode instead of every <see cref="RelevanceMode.All"/> mode (e.g. <see cref="RelevanceMode.KeywordWordForms"/>).</summary>
+    public string? Mode { get; set; }
+
     public override IEnumerable<object[]> GetData(MethodInfo testMethod) =>
         RelevanceFixture.Cases
             .Where(c => c.Needs == Need)
-            .SelectMany(c => RelevanceMode.All.Select(mode => new object[] { c.Id, mode }));
+            .SelectMany(c => (Mode is null ? RelevanceMode.All : [Mode]).Select(mode => new object[] { c.Id, mode }));
 }

@@ -216,6 +216,14 @@ internal static class DiscoveryVisibleTextMatcher
             }
         }
 
+        // Issue #1901: the dataset tags and the declared search terms are table-level text every caller who can discover the table
+        // has with it (no column restriction hides them), and they are indexed: a hit through them is a direct hit. The display name
+        // stays out: it is never a listing search key.
+        foreach (var field in TagAndSearchTermFields(table))
+        {
+            yield return field;
+        }
+
         // Issue #1753: the metrics of a semantic model are model-level text, shown to every caller who can discover the model.
         foreach (var metric in table.SemanticMetrics)
         {
@@ -223,6 +231,19 @@ internal static class DiscoveryVisibleTextMatcher
             {
                 yield return text;
             }
+        }
+    }
+
+    private static IEnumerable<string> TagAndSearchTermFields(TableMetadata table)
+    {
+        foreach (var tag in DiscoveryAccessMapper.ProjectedTags(table))
+        {
+            yield return tag;
+        }
+
+        foreach (var term in CatalogSearchTerms.OfTable(table.Table))
+        {
+            yield return term;
         }
     }
 
@@ -237,7 +258,9 @@ internal static class DiscoveryVisibleTextMatcher
         {
             if (col.DiscoveryHidden) continue;
             if (!string.IsNullOrWhiteSpace(col.ColumnName)) yield return col.ColumnName;
+            if (!string.IsNullOrWhiteSpace(col.DisplayName)) yield return col.DisplayName;
             if (!string.IsNullOrWhiteSpace(col.Description)) yield return col.Description;
+            foreach (var term in CatalogSearchTerms.OfColumn(col)) yield return term;
             if (col.Texts.Entries.Count > 0)
             {
                 foreach (var entry in col.Texts.Entries.Values)
@@ -348,6 +371,11 @@ internal static class DiscoveryVisibleTextMatcher
             yield return tag;
         }
 
+        foreach (var term in CatalogSearchTerms.OfTable(table.Table))
+        {
+            yield return term;
+        }
+
         if (table.Table.Texts is { Entries.Count: > 0 })
         {
             foreach (var entry in table.Table.Texts.Entries.Values)
@@ -404,6 +432,11 @@ internal static class DiscoveryVisibleTextMatcher
                     if (!string.IsNullOrWhiteSpace(entry.Description)) yield return entry.Description;
                 }
             }
+
+            foreach (var term in CatalogSearchTerms.OfColumn(column))
+            {
+                yield return term;
+            }
         }
     }
 
@@ -434,6 +467,11 @@ internal static class DiscoveryVisibleTextMatcher
         foreach (var tag in projected.Tags)
         {
             yield return tag;
+        }
+
+        foreach (var term in CatalogSearchTerms.OfTable(table.Table))
+        {
+            yield return term;
         }
 
         if (table.Table.Texts is { Entries.Count: > 0 })
@@ -491,6 +529,14 @@ internal static class DiscoveryVisibleTextMatcher
                 {
                     if (!string.IsNullOrWhiteSpace(entry.DisplayName)) yield return entry.DisplayName;
                     if (!string.IsNullOrWhiteSpace(entry.Description)) yield return entry.Description;
+                }
+            }
+
+            if (source is not null)
+            {
+                foreach (var term in CatalogSearchTerms.OfColumn(source))
+                {
+                    yield return term;
                 }
             }
         }

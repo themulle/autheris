@@ -720,7 +720,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
 
                     var targetKind = caller.IsGatewayAdmin ? resolvedKind : existingMeta.Table.ObjectKind;
                     var forceDisplayName = caller.UpdateDisplayNames;
-                    var syncedDisplayName = forceDisplayName ? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model);
+                    var manifestTitle = DbtCatalogTitles.ReadDisplayName(model.Meta);
+                    var syncedDisplayName = forceDisplayName ? manifestTitle ?? model.Name : ResolveSyncedDisplayName(existingMeta.Table, model, manifestTitle);
                     if ((forceDisplayName || !string.IsNullOrWhiteSpace(existingMeta.Table.DisplayName)) &&
                         !string.Equals(syncedDisplayName, existingMeta.Table.DisplayName, StringComparison.Ordinal))
                     {
@@ -736,10 +737,13 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         Description = model.Description ?? existingMeta.Table.Description,
                         LongDescription = model.Meta.GetValueOrDefault("long_description") ?? existingMeta.Table.LongDescription,
                         SourceDescription = isSourceNode ? DbtSourceMetaMerger.SanitizeSourceDescription(model.SourceDescription) : existingMeta.Table.SourceDescription,
-                        SourceMeta = DbtObjectKindResolver.MergeMetricViewSemanticSourceMeta(
-                            targetKind,
-                            model.Meta,
-                            isSourceNode ? DbtSourceMetaMerger.BuildDisplaySourceMeta(model.SourceMeta) : existingMeta.Table.SourceMeta),
+                        SourceMeta = DbtCatalogTitles.WithManagedKeys(
+                            DbtObjectKindResolver.MergeMetricViewSemanticSourceMeta(
+                                targetKind,
+                                model.Meta,
+                                isSourceNode ? DbtSourceMetaMerger.BuildDisplaySourceMeta(model.SourceMeta) : existingMeta.Table.SourceMeta),
+                            manifestTitle is not null && string.Equals(syncedDisplayName, manifestTitle, StringComparison.Ordinal) ? manifestTitle : null,
+                            model.Meta),
                         MinGroupSize = newMinGroupSize,
                         NonPersonal = newNonPersonal,
                         RequiredFilterColumns = reqCols,
@@ -792,7 +796,8 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                             matchingCol?.Meta.GetValueOrDefault("long_description") ?? c.LongDescription,
                             colMeta,
                             nextRole,
-                            nextHidden));
+                            nextHidden,
+                            DbtCatalogTitles.SyncColumnDisplayName(c, matchingCol, forceDisplayName)));
                     }
 
                     // A copy of a loaded table keeps every persisted governance field (classifications, mask overrides, keys, ...).
@@ -1604,7 +1609,7 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
                         RejectRuleRemoval(updatedMaskingRules, tableId, col.ColumnName);
                     }
 
-                    var updatedCol = CloneUpdatedColumn(col, colDesc, col.LongDescription, colMeta, col.Role, col.DiscoveryHidden);
+                    var updatedCol = CloneUpdatedColumn(col, colDesc, col.LongDescription, colMeta, col.Role, col.DiscoveryHidden, col.DisplayName);
                     updatedCols.Add(updatedCol);
                     if (newlyFlagged)
                     {
@@ -1793,13 +1798,14 @@ public sealed partial class DbtMetadataIngestionService : IDbtMetadataIngestionS
         string? longDescription,
         IReadOnlyDictionary<string, string> meta,
         MetricViewColumnRole? role,
-        bool discoveryHidden) =>
+        bool discoveryHidden,
+        string? displayName) =>
         new()
         {
             Id = source.Id,
             TableId = source.TableId,
             ColumnName = source.ColumnName,
-            DisplayName = source.DisplayName,
+            DisplayName = displayName,
             DataType = source.DataType,
             Collation = source.Collation,
             LengthSemantics = source.LengthSemantics,

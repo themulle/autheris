@@ -78,6 +78,8 @@ internal static class DbtCatalogTableFactory
             return false;
         }
 
+        // Issue #1901: a title declared in the manifest is the display name; the node name stays the fallback.
+        var title = DbtCatalogTitles.ReadDisplayName(effectiveModel.Meta);
         var table = new Table
         {
             Id = Guid.NewGuid(),
@@ -85,14 +87,17 @@ internal static class DbtCatalogTableFactory
             SourceName = connectionName,
             SchemaName = effectiveModel.Schema,
             TableName = effectiveModel.PhysicalName,
-            DisplayName = effectiveModel.Name,
+            DisplayName = title ?? effectiveModel.Name,
             DbtUniqueId = effectiveModel.UniqueId,
             Description = effectiveModel.Description,
             SourceDescription = isSource ? DbtSourceMetaMerger.SanitizeSourceDescription(effectiveModel.SourceDescription) : null,
-            SourceMeta = DbtObjectKindResolver.MergeMetricViewSemanticSourceMeta(
-                objectKind,
-                effectiveModel.Meta,
-                isSource ? DbtSourceMetaMerger.BuildDisplaySourceMeta(effectiveModel.SourceMeta) : null),
+            SourceMeta = DbtCatalogTitles.WithManagedKeys(
+                DbtObjectKindResolver.MergeMetricViewSemanticSourceMeta(
+                    objectKind,
+                    effectiveModel.Meta,
+                    isSource ? DbtSourceMetaMerger.BuildDisplaySourceMeta(effectiveModel.SourceMeta) : null),
+                title,
+                effectiveModel.Meta),
             IsActive = options.Dbt.ActivateNewTables,
             DataSourceType = DataSourceType.Sql,
             ObjectKind = objectKind,
@@ -113,6 +118,7 @@ internal static class DbtCatalogTableFactory
                 Id = Guid.NewGuid(),
                 TableId = table.Id,
                 ColumnName = column.Name,
+                DisplayName = DbtCatalogTitles.ReadDisplayName(column.Meta),
                 DataType = string.IsNullOrWhiteSpace(column.DataType) ? "string" : column.DataType.Trim(),
                 Description = column.Description,
                 DiscoveryHidden = objectKind == DiscoveryObjectKind.MetricView && role is null,

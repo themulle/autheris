@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Catalog search input (#1901): the `TagsAndOwner` field (weight 5) is filled from the domain, the dataset tags and the display names
+  of the active owners (never e-mail addresses or SIDs; an owner lookup failure indexes without owners). The dbt import takes a title
+  from `meta.display_name` (or `meta.autheris.display_name`) for sources, models and columns; a title set in Autheris is kept unless
+  `updateDisplayNames=true` (#1707, #1717), and column titles rank like column names. `meta.search_terms` (or
+  `meta.autheris.search_terms`) on tables and columns is indexed in a new search field weighted like the display name (column terms
+  like column names, never for callers who cannot see the column text), bounded to 20 sanitized terms. New settings
+  `Gateway:CatalogSearch:Synonyms` and `Gateway:CatalogSearch:StopWords` (default: the former built-in lists) and
+  `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
+  catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
 - Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
   while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance

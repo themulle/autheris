@@ -39,14 +39,36 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
     private static readonly string[] IssueRows =
         ["field-weights", "partial-words", "word-forms", "cross-language", "related-term", "full-identifier"];
 
+    /// <summary>The rows added by #1901 (tags/owner, dbt titles, search terms), each with at least two queries.</summary>
+    private static readonly string[] Issue1901Rows = ["tags-owner", "display-name", "search-terms"];
+
     [Theory]
     [RelevanceCases(RelevanceNeed.Baseline)]
     [RelevanceCases(RelevanceNeed.FieldWeights)]
     [RelevanceCases(RelevanceNeed.PartialWords)]
-    [RelevanceCases(RelevanceNeed.WordForms, Skip = "Needs word forms (stemming); not planned, owner decision Q-SRCH-6 (#624).")]
+    [RelevanceCases(RelevanceNeed.WordForms, Skip = "Needs the German word forms, off by default (#1901); see Case_WithGermanWordForms_ExpectedTablesWithinMaxRank.")]
     [RelevanceCases(RelevanceNeed.Embeddings, Skip = "Needs a multilingual embedding model (#628).")]
     [RelevanceCases(RelevanceNeed.FullIdentifier)]
-    public async Task Case_ExpectedTablesWithinMaxRank(string caseId, string mode)
+    [RelevanceCases(RelevanceNeed.TagsOwner)]
+    [RelevanceCases(RelevanceNeed.DisplayName)]
+    [RelevanceCases(RelevanceNeed.SearchTerms)]
+    public Task Case_ExpectedTablesWithinMaxRank(string caseId, string mode) => AssertCaseAsync(caseId, mode);
+
+    /// <summary>
+    /// Issue #1901: with the optional German word forms on, the word-form cases pass, and every case that passes with the option off
+    /// still passes (keyword mode).
+    /// </summary>
+    [Theory]
+    [RelevanceCases(RelevanceNeed.WordForms, Mode = RelevanceMode.KeywordWordForms)]
+    [RelevanceCases(RelevanceNeed.Baseline, Mode = RelevanceMode.KeywordWordForms)]
+    [RelevanceCases(RelevanceNeed.FieldWeights, Mode = RelevanceMode.KeywordWordForms)]
+    [RelevanceCases(RelevanceNeed.PartialWords, Mode = RelevanceMode.KeywordWordForms)]
+    [RelevanceCases(RelevanceNeed.TagsOwner, Mode = RelevanceMode.KeywordWordForms)]
+    [RelevanceCases(RelevanceNeed.DisplayName, Mode = RelevanceMode.KeywordWordForms)]
+    [RelevanceCases(RelevanceNeed.SearchTerms, Mode = RelevanceMode.KeywordWordForms)]
+    public Task Case_WithGermanWordForms_ExpectedTablesWithinMaxRank(string caseId, string mode) => AssertCaseAsync(caseId, mode);
+
+    private async Task AssertCaseAsync(string caseId, string mode)
     {
         var c = RelevanceFixture.Case(caseId);
 
@@ -86,7 +108,7 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
         foreach (var c in RelevanceFixture.Cases)
         {
             c.Expected.ShouldAllBe(id => known.Contains(id), $"{c.Id} expects a table that is not in the fixture.");
-            foreach (var mode in RelevanceMode.All)
+            foreach (var mode in RelevanceMode.All.Append(RelevanceMode.KeywordWordForms))
             {
                 var ranks = RelevanceFixture.Ranks(c, await RankedIdsAsync(c.Query, mode));
                 var met = ranks.Values.All(r => r != null && r <= c.MaxRank);
@@ -150,7 +172,7 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
     [Fact]
     public void EveryIssueRow_HasAtLeastTwoQueries()
     {
-        foreach (var row in IssueRows)
+        foreach (var row in IssueRows.Concat(Issue1901Rows))
         {
             RelevanceFixture.Cases
                 .Where(c => c.Row == row)
@@ -160,7 +182,7 @@ public sealed class CatalogSearchRelevanceTests(ITestOutputHelper output)
                 .ShouldBeGreaterThanOrEqualTo(2, $"Row '{row}' of #624 needs at least two queries.");
         }
 
-        RelevanceFixture.Cases.Select(c => c.Row).Distinct().ShouldBeSubsetOf(IssueRows.Append(RelevanceNeed.Baseline));
+        RelevanceFixture.Cases.Select(c => c.Row).Distinct().ShouldBeSubsetOf(IssueRows.Concat(Issue1901Rows).Append(RelevanceNeed.Baseline));
     }
 
     /// <summary>

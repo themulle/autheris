@@ -25,7 +25,7 @@ public sealed partial class EnglishOnlySourceRatchetTests(Xunit.Abstractions.ITe
         ["src/Autheris.Api/Extensions/DependencyInjection/StartupChecks/AuthenticationStartupChecks.cs"] = 1,
         ["src/Autheris.Api/Extensions/DependencyInjection/StartupChecks/ProductionStartupChecks.cs"] = 2,
         ["src/Autheris.Application/Catalog/Search/DiacriticNormalizer.cs"] = 7,
-        ["src/Autheris.Application/Catalog/Search/SmartSchemaTokenizer.cs"] = 1,
+        ["src/Autheris.Application/Catalog/Search/CatalogSearchVocabulary.cs"] = 1,
         ["src/Autheris.Application/Mcp/Pruning/SemanticToolPruner.cs"] = 1,
         ["src/Autheris.Domain/Options/ClassificationOptions.cs"] = 10
     };
