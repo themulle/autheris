@@ -57,7 +57,7 @@ Enable the module under `Gateway:Modules:Enabled`. Without it every dbt route an
 | `/api/v1/integrations/dbt/run-results` | `POST` | Receives dbt run results. |
 | `/api/v1/integrations/dbt/health`, `/api/v1/integrations/dbt/health/reset` | `GET`, `POST` | Reads and resets the dbt health state. |
 | `/api/v1/integrations/dbt/semantic-manifest` | `POST` | Imports a dbt semantic manifest and replaces the semantic catalog; `?dryRun=true` (only `true` or `false`) checks it without writing. See [Semantic manifest import](#semantic-manifest-import). Size limit 10 MB. |
-| `/api/v1/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. |
+| `/api/v1/webhooks/dbt-cloud` | `POST` | Core route, anonymous but HMAC-signed (see above). Body limit 2 MB; `404` without the module. Signature failures return the shared webhook `401` problem body; a byte-identical redelivery within 15 minutes is skipped as a duplicate (`200`); an unavailable replay store returns `503`. |
 
 Further limits in `Gateway:Dbt`: `MaxRelationsPerManifest` (default 10000) and `MaxPendingDependsOn` (default 500000).
 

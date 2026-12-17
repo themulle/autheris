@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
+using Autheris.Application.Security;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -44,12 +45,12 @@ public static partial class VirtualFilterEndpoints
         var security = EndpointSecurity.GetSecurityContext(context);
         if (dryRun)
         {
-            if (!security.HasRole(GatewayRole.FilterSync) && !security.HasRole(GatewayRole.FilterAdmin))
+            if (!ControlPlanePrivileges.MayDryRunVirtualFilterSync(security))
             {
                 return Forbidden();
             }
         }
-        else if (!security.HasRole(GatewayRole.FilterSync) || (force && !security.HasRole(GatewayRole.FilterAdmin)))
+        else if (!ControlPlanePrivileges.MayApplyVirtualFilterSync(security, force))
         {
             // Sync requires the FilterSync role; force=true requires both FilterSync and FilterAdmin.
             return Forbidden();
@@ -138,7 +139,7 @@ public static partial class VirtualFilterEndpoints
     {
         var (payload, tooLarge) = await EndpointSecurity.TryReadBodyAsync(
             context.Request,
-            2 * 1024 * 1024,
+            ConfigSyncWebhookMaxBytes,
             "Payload size exceeds maximum allowed size (2 MB).",
             context.RequestAborted).ConfigureAwait(false);
 
@@ -148,11 +149,6 @@ public static partial class VirtualFilterEndpoints
         }
 
         var deliveryId = context.Request.Headers["X-GitHub-Delivery"].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(deliveryId))
-        {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "Header X-GitHub-Delivery is required.");
-        }
-
         var opt = options?.Value?.VirtualFilters ?? new VirtualFilterOptions();
         var secret = !string.IsNullOrWhiteSpace(opt.WebhookSecret)
             ? opt.WebhookSecret
@@ -161,10 +157,18 @@ public static partial class VirtualFilterEndpoints
         var signatureHeader = context.Request.Headers["X-Hub-Signature-256"].FirstOrDefault() ??
                               context.Request.Headers["X-Signature-256"].FirstOrDefault();
 
-        // Timing-safe HMAC verification. Notice: Insecure.danger_bypass_webhook_signature does NOT apply here.
-        if (string.IsNullOrWhiteSpace(secret) || !ValidateHubSignature(payload, signatureHeader, secret))
+        // The shared verifier: delivery id, then the constant-time HMAC. The dangerous signature bypass does NOT apply here.
+        var verification = await WebhookEndpoints.VerifyAsync(
+            context,
+            ConfigSyncWebhookProfile,
+            payload,
+            new InboundWebhookDelivery(signatureHeader, DeliveryId: deliveryId),
+            secret,
+            bypass: false,
+            context.RequestAborted).ConfigureAwait(false);
+        if (!verification.IsVerified)
         {
-            return Results.Unauthorized();
+            return WebhookEndpoints.SignatureRejected();
         }
 
         // Validate Git Ref if configured
@@ -193,7 +197,7 @@ public static partial class VirtualFilterEndpoints
         bool recorded;
         try
         {
-            recorded = await service.RecordWebhookTriggerAsync(bodyHash, deliveryId, DateTimeOffset.UtcNow, context.RequestAborted).ConfigureAwait(false);
+            recorded = await service.RecordWebhookTriggerAsync(bodyHash, deliveryId!, DateTimeOffset.UtcNow, context.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -208,34 +212,19 @@ public static partial class VirtualFilterEndpoints
         }, statusCode: StatusCodes.Status202Accepted);
     }
 
-    private static bool ValidateHubSignature(string payload, string? signatureHeader, string secret)
+    /// <summary>
+    /// GitHub push webhook: body-only HMAC with a required delivery id. Replay is enforced by the persisted body-hash deduplication of the
+    /// administration service right after verification (24 hours, stronger than a delivery-id window), so the verifier's store is not used.
+    /// </summary>
+    internal static readonly InboundWebhookProfile ConfigSyncWebhookProfile = new()
     {
-        if (string.IsNullOrWhiteSpace(signatureHeader) || string.IsNullOrWhiteSpace(secret))
-        {
-            return false;
-        }
+        Name = "config-sync",
+        MaxBodyBytes = ConfigSyncWebhookMaxBytes,
+        RequireDeliveryId = true,
+        UsesReplayStore = false
+    };
 
-        var clean = signatureHeader.Trim();
-        if (clean.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
-        {
-            clean = clean["sha256=".Length..];
-        }
-
-        byte[] expectedBytes;
-        try
-        {
-            expectedBytes = Convert.FromHexString(clean);
-        }
-        catch
-        {
-            return false;
-        }
-
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-        var computed = hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
-
-        return CryptographicOperations.FixedTimeEquals(computed, expectedBytes);
-    }
+    private const int ConfigSyncWebhookMaxBytes = 2 * 1024 * 1024;
 
     private static async Task<VirtualFilterSyncRequest?> ReadSyncRequestAsync(HttpContext context, SecurityPrincipalContext security)
     {

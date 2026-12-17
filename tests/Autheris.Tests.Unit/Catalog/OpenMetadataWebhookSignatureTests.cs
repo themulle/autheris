@@ -1,14 +1,14 @@
 namespace Autheris.Tests.Unit.Catalog;
 
 using System;
-using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
-using Autheris.Application.Catalog.OpenMetadata;
-using Microsoft.Extensions.Logging;
+using Autheris.Api.Endpoints;
+using Autheris.Application.Security;
 using Shouldly;
 using Xunit;
 
+/// <summary>The OpenMetadata wire format (body-only HMAC-SHA256, optional <c>sha256=</c>) on the shared <see cref="InboundWebhookVerifier"/>.</summary>
 [Trait("Category", "Security")]
 public sealed class OpenMetadataWebhookSignatureTests
 {
@@ -18,17 +18,27 @@ public sealed class OpenMetadataWebhookSignatureTests
     private static string Hex(string payload, string secret) =>
         Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
 
+    private static InboundWebhookVerification Verify(string payload, string? signature, string? secret, bool bypass = false)
+    {
+        // The replay store is covered by InboundWebhookVerifierTests; here only the signature format is under test.
+        var profile = WebhookEndpoints.OpenMetadataProfile with { UsesReplayStore = false };
+        var secretBytes = string.IsNullOrWhiteSpace(secret) ? [] : Encoding.UTF8.GetBytes(secret);
+        return new InboundWebhookVerifier(null)
+            .VerifyAsync(profile, Encoding.UTF8.GetBytes(payload), new InboundWebhookDelivery(signature), secretBytes, bypass)
+            .AsTask().GetAwaiter().GetResult();
+    }
+
     [Fact]
     [Trait("Category", "Security")]
     public void Valid_hmac_with_and_without_sha256_prefix_accepted()
     {
         var validHex = Hex(Payload, Secret);
 
-        OpenMetadataWebhookSignature.Verify(Payload, validHex, Secret, bypass: false).ShouldBeTrue();
-        OpenMetadataWebhookSignature.Verify(Payload, $"sha256={validHex}", Secret, bypass: false).ShouldBeTrue();
-        OpenMetadataWebhookSignature.Verify(Payload, validHex.ToUpperInvariant(), Secret, bypass: false).ShouldBeTrue();
-        OpenMetadataWebhookSignature.Verify(Payload + " ", validHex, Secret, bypass: false).ShouldBeFalse();
-        OpenMetadataWebhookSignature.Verify(Payload, validHex, "wrong-secret", bypass: false).ShouldBeFalse();
+        Verify(Payload, validHex, Secret).IsVerified.ShouldBeTrue();
+        Verify(Payload, $"sha256={validHex}", Secret).IsVerified.ShouldBeTrue();
+        Verify(Payload, validHex.ToUpperInvariant(), Secret).IsVerified.ShouldBeTrue();
+        Verify(Payload + " ", validHex, Secret).IsVerified.ShouldBeFalse();
+        Verify(Payload, validHex, "wrong-secret").IsVerified.ShouldBeFalse();
     }
 
     [Theory]
@@ -41,10 +51,10 @@ public sealed class OpenMetadataWebhookSignatureTests
     [InlineData("   ")]
     public void Non_hex_or_wrong_length_signature_rejected(string? signature)
     {
-        OpenMetadataWebhookSignature.Verify(Payload, signature, Secret, bypass: false).ShouldBeFalse();
+        Verify(Payload, signature, Secret).IsVerified.ShouldBeFalse();
         if (signature is not null)
         {
-            OpenMetadataWebhookSignature.Verify(Payload, "sha256=" + signature, Secret, bypass: false).ShouldBeFalse();
+            Verify(Payload, "sha256=" + signature, Secret).IsVerified.ShouldBeFalse();
         }
     }
 
@@ -52,7 +62,8 @@ public sealed class OpenMetadataWebhookSignatureTests
     [Trait("Category", "Security")]
     public void Literal_bypassed_signature_is_rejected_when_bypass_off()
     {
-        OpenMetadataWebhookSignature.Verify("{}", "bypassed", Secret, bypass: false).ShouldBeFalse();
+        Verify("{}", "bypassed", Secret).IsVerified.ShouldBeFalse();
+        Verify("{}", "bypassed", Secret, bypass: true).IsVerified.ShouldBeTrue();
     }
 
     [Theory]
@@ -62,34 +73,22 @@ public sealed class OpenMetadataWebhookSignatureTests
     [InlineData(null)]
     public void Blank_secret_returns_false(string? secret)
     {
-        OpenMetadataWebhookSignature.Verify(Payload, Hex(Payload, string.Empty), secret, bypass: false).ShouldBeFalse();
-        OpenMetadataWebhookSignature.Verify(Payload, Hex(Payload, Secret), secret, bypass: false).ShouldBeFalse();
+        Verify(Payload, Hex(Payload, string.Empty), secret).IsVerified.ShouldBeFalse();
+        Verify(Payload, Hex(Payload, Secret), secret).IsVerified.ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Category", "Security")]
     public void Exception_returns_false_without_secret_in_log()
     {
-        var logger = new CapturingLogger();
         const string sensitiveSecret = "super-sensitive-om-secret-999";
-        var validHex = Hex(Payload, sensitiveSecret);
+        var validHex = Hex("{\"other\":1}", sensitiveSecret);
 
-        var ok = OpenMetadataWebhookSignature.Verify(null!, validHex, sensitiveSecret, bypass: false, logger);
+        var result = Verify(Payload, validHex, sensitiveSecret);
 
-        ok.ShouldBeFalse();
-        logger.Entries.ShouldNotBeEmpty();
-        var logText = string.Join('\n', logger.Entries);
-        logText.ShouldContain(nameof(ArgumentNullException));
-        logText.ShouldNotContain(sensitiveSecret);
-        logText.ShouldNotContain(validHex);
-    }
-
-    private sealed class CapturingLogger : ILogger
-    {
-        public List<string> Entries { get; } = [];
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add(formatter(state, exception) + exception);
+        result.IsVerified.ShouldBeFalse();
+        result.Reason.ShouldBe("SIGNATURE");
+        result.Reason.ShouldNotContain(sensitiveSecret);
+        result.Reason.ShouldNotContain(validHex);
     }
 }

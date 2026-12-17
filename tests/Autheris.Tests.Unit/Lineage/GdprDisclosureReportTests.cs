@@ -28,7 +28,7 @@ public sealed class GdprDisclosureReportTests
         new Sid("S-1-5-21-privacy-admin"),
         [],
         ["GovernanceAdmin"],
-        IsGovernanceAdmin: false);
+        IsGovernanceAdmin: true);
 
     private static AuditLogEntry Read(Sid actor, string decision = "ALLOW") => new()
     {
