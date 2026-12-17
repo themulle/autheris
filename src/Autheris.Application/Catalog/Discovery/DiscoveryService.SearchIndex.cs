@@ -392,7 +392,7 @@ public sealed partial class DiscoveryService
         }
 
         var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
-        var decisions = await _decisionPoint!.DecideManyAsync(
+        var decisions = await _decisionPoint.DecideManyAsync(
             subject, undecidedTables, AccessOperation.Discover, AccessTransport.Discovery, ct).ConfigureAwait(false);
         if (decisions is null || decisions.Count != undecidedTables.Count)
         {

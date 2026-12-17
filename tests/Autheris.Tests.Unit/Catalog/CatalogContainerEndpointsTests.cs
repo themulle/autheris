@@ -31,7 +31,7 @@ public sealed class CatalogContainerEndpointsTests
             Provider = new ContainerVisibilitySnapshotProvider(Domains, Grants, Consents, new FakeGovernanceCapabilities(), Epochs);
         }
 
-        public ContainerCatalogService Service(int maxPageSize = 500) => new(Provider, maxPageSize: maxPageSize);
+        public ContainerCatalogService Service(int maxPageSize = 500) => new(Provider, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(), maxPageSize: maxPageSize);
 
         public void Dispose()
         {

@@ -24,7 +24,7 @@ public sealed class Inf10RedisRevocationKeepLongestTests
         var db = Substitute.For<IDatabase>();
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         multiplexer.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
-        var store = new RedisTokenRevocationService(multiplexer, Options.Create(new GatewayOptions()), NullLogger<RedisTokenRevocationService>.Instance);
+        var store = new RedisTokenRevocationService(multiplexer, Options.Create(new CachingOptions()), NullLogger<RedisTokenRevocationService>.Instance);
 
         await store.RevokeAsync("S-1-5-21-INF10", DateTimeOffset.UtcNow.AddMinutes(15));
 

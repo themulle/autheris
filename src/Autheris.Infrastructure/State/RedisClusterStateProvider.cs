@@ -25,7 +25,7 @@ public sealed class RedisClusterStateProvider : IDistributedClusterStateProvider
 
     public RedisClusterStateProvider(
         IConnectionMultiplexer multiplexer,
-        IOptions<GatewayOptions> options,
+        IOptions<CachingOptions> options,
         ILogger<RedisClusterStateProvider> logger,
         TimeProvider? timeProvider = null)
     {
@@ -34,7 +34,7 @@ public sealed class RedisClusterStateProvider : IDistributedClusterStateProvider
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         ArgumentNullException.ThrowIfNull(options);
 
-        var instance = options.Value.Caching.Redis.InstanceName;
+        var instance = options.Value.Redis.InstanceName;
         if (string.IsNullOrWhiteSpace(instance))
         {
             instance = "Autheris:";

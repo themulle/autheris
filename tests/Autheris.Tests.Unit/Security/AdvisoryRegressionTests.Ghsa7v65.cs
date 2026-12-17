@@ -222,7 +222,7 @@ public sealed partial class AdvisoryRegressionTests
             roleResolver,
             [roleProvider],
             options,
-            scimCorrelator: new ScimIdentityCorrelator(scimStore),
+            scimCorrelator: new ScimIdentityCorrelator(scimStore, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter()),
             scimGroupStore: scimStore,
             scimProvisioningStore: scimStore,
             roleCache: cache);
@@ -328,7 +328,7 @@ public sealed partial class AdvisoryRegressionTests
             roleResolver,
             [roleProvider],
             options,
-            scimCorrelator: new ScimIdentityCorrelator(scimStore),
+            scimCorrelator: new ScimIdentityCorrelator(scimStore, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter()),
             scimGroupStore: scimStore,
             scimProvisioningStore: scimStore,
             roleCache: cache);

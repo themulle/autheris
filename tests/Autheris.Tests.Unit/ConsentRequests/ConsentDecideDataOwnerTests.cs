@@ -17,7 +17,7 @@ public sealed class ConsentDecideDataOwnerTests
 
     private static async Task<bool> EvaluateAsync(ClaimsPrincipal user)
     {
-        var handler = new ExternalSystemRequirementHandler(Guard);
+        var handler = new ExternalSystemRequirementHandler(Guard, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.ConsentRequests.IConsentDecisionDenialRecorder>());
         var requirement = new ExternalSystemRequirement(ExternalSystemOperation.ConsentDecide);
         var ctx = new AuthorizationHandlerContext([requirement], user, resource: null);
         await handler.HandleAsync(ctx);

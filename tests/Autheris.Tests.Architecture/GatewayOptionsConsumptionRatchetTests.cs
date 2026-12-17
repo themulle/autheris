@@ -13,7 +13,7 @@ namespace Autheris.Tests.Architecture;
 public sealed class GatewayOptionsConsumptionRatchetTests
 {
     private const int MaxGatewayOptionsFileLines = 300;
-    private const int MaxOptionsWrapperConsumerTypes = 210;
+    private const int MaxOptionsWrapperConsumerTypes = 192;
 
     private static readonly Assembly[] ProductionAssemblies =
     [

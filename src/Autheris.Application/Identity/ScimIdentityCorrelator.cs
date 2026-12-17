@@ -37,8 +37,8 @@ public interface IScimIdentityCorrelator
 
 public sealed class ScimIdentityCorrelator(
     IScimUserStore userStore,
-    IScimProvisioningStore? provisioningStore = null,
-    IAuditWriter? auditWriter = null) : IScimIdentityCorrelator
+    IAuditWriter auditWriter,
+    IScimProvisioningStore? provisioningStore = null) : IScimIdentityCorrelator
 {
     private static readonly string[] ObjectSidClaimTypes =
     [
@@ -80,7 +80,7 @@ public sealed class ScimIdentityCorrelator(
 
     private readonly IScimUserStore _userStore = userStore ?? throw new ArgumentNullException(nameof(userStore));
     private readonly IScimProvisioningStore? _provisioningStore = provisioningStore;
-    private readonly IAuditWriter? _auditWriter = auditWriter;
+    private readonly IAuditWriter _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
 
     public async ValueTask<CorrelationResult> CorrelateAsync(
         ClaimsPrincipal normalized,

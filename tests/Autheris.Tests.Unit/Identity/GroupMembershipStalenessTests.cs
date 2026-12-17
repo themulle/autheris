@@ -95,7 +95,7 @@ public sealed class GroupMembershipStalenessTests
             [],
             options,
             timeProvider: time,
-            scimCorrelator: new ScimIdentityCorrelator(store, store),
+            scimCorrelator: new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store),
             scimGroupStore: store,
             scimProvisioningStore: store,
             syncStateTracker: new ScimSyncStateTracker(store, time),

@@ -17,7 +17,7 @@ internal static class CatalogVisibilityTestFactory
 {
     public static CatalogVisibilityService Create(
         ITableMetadataRepository? tables,
-        IConsentRepository? consents,
+        IConsentRepository consents,
         GatewayOptions? options = null,
         ILogger<CatalogVisibilityService>? logger = null)
         => new(

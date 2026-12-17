@@ -25,14 +25,14 @@ public sealed class ProfileAssignmentApplier(
     IAccessProfileRepository profileRepository,
     ITableMetadataRepository metadataRepository,
     IGrantWriter grantWriter,
-    IConsentExtrasWriter? extrasWriter = null,
+    IConsentExtrasWriter extrasWriter,
     IProfileAssignmentStore? assignmentStore = null,
     IProfileGrantMaterializer? materializer = null) : IGrantEffectApplier
 {
     private readonly IAccessProfileRepository _profileRepository = profileRepository ?? throw new ArgumentNullException(nameof(profileRepository));
     private readonly ITableMetadataRepository _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
     private readonly IGrantWriter _grantWriter = grantWriter ?? throw new ArgumentNullException(nameof(grantWriter));
-    private readonly IConsentExtrasWriter? _extrasWriter = extrasWriter;
+    private readonly IConsentExtrasWriter _extrasWriter = extrasWriter ?? throw new ArgumentNullException(nameof(extrasWriter));
     private readonly IProfileAssignmentStore? _assignmentStore = assignmentStore;
     private readonly IProfileGrantMaterializer? _materializer = materializer;
 
@@ -183,7 +183,7 @@ public sealed class ProfileAssignmentApplier(
                 await _assignmentStore.IncrementTableEpochInTransactionAsync(transaction.Transaction, tableIdentifier, ct).ConfigureAwait(false);
             }
 
-            if (_extrasWriter is not null && consent.WriteRules.Count > 0)
+            if (consent.WriteRules.Count > 0)
             {
                 await _extrasWriter.PersistDataGrantExtrasAsync(transaction, consent, ct).ConfigureAwait(false);
             }

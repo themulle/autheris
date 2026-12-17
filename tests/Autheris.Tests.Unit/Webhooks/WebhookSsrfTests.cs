@@ -50,12 +50,12 @@ public sealed class WebhookSsrfTests
         var clientFactory = new StubHttpClientFactory(() => new HttpClient(redirectHandler, disposeHandler: false));
 
         var dispatcher = new GovernanceNotificationDispatcher(
+            audit,
             Options.Create(new GovernanceNotificationOptions
             {
                 Webhook = new GovernanceNotificationWebhookSettings { Url = "https://hooks.example.com/dg" }
             }),
-            clientFactory,
-            audit);
+            clientFactory);
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
             "SELF_GRANT", "entra", "user:it", "Test redirect rejection.", DateTimeOffset.UtcNow));
@@ -76,12 +76,12 @@ public sealed class WebhookSsrfTests
             return new HttpClient(new OkInnerHandler(), disposeHandler: false);
         });
         var dispatcher = new GovernanceNotificationDispatcher(
+            audit,
             Options.Create(new GovernanceNotificationOptions
             {
                 Webhook = new GovernanceNotificationWebhookSettings { Url = "http://hooks.example.com/insecure" }
             }),
-            clientFactory,
-            audit);
+            clientFactory);
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
             "SELF_GRANT", "entra", "user:it", "HTTP must fail.", DateTimeOffset.UtcNow));

@@ -4,10 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using Autheris.Api.Configuration;
 using Autheris.Api.Extensions;
-using Autheris.Api.Extensions.DependencyInjection;
-using Autheris.Domain.Options;
 using Autheris.Tests.Unit.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -64,6 +61,12 @@ public sealed class CompositionDescriptorSnapshotTests
         environment.ContentRootPath.Returns(System.IO.Path.GetTempPath());
 
         var configuration = new ConfigurationManager();
+        // the host refuses to start without a supported governance provider; the connection string never connects
+        configuration.AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+        {
+            ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
+            ["Gateway:GovernanceDb:ConnectionString"] = Autheris.Tests.Common.Governance.GovernanceTestConnectionStrings.NonConnectingPostgreSql,
+        });
         if (production)
         {
             configuration.AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
@@ -73,20 +76,10 @@ public sealed class CompositionDescriptorSnapshotTests
             });
         }
 
-        // The sequence of Program.cs (lines 52-69); keep it in step with the composition root.
+        // The production composition entry point (Program.cs calls the same method), including the configuration guards and modules.
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
-        var devReport = DevConfiguration.Apply(configuration, environment);
-        services.AddSingleton(devReport);
-        services.AddGatewayTelemetry(configuration);
-        services.AddDataSourceHierarchicalConfiguration(configuration);
-        var gatewayOptions = services.AddGatewayOptions(configuration, environment);
-        services.AddGatewayInfrastructure(gatewayOptions, environment, configuration);
-        services.AddGatewayAuth(gatewayOptions, environment);
-        var demoDataEnabled = DemoDataSwitch.Resolve(gatewayOptions, environment.EnvironmentName);
-        services.AddSingleton<IDemoDataSwitch>(new DemoDataSwitch(demoDataEnabled));
-        services.AddGatewayGraphQL(gatewayOptions);
-        services.AddAsyncJobsAndDatasourceTesting(configuration);
+        services.AddAutherisGateway(configuration, environment);
 
         var kept = WithoutTestAuthRegistration(services);
         var text = new StringBuilder();

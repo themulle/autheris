@@ -55,7 +55,7 @@ public class RedisTokenRevocationFailClosedTests
             }
         };
         return new RedisTokenRevocationService(
-            multiplexer, Options.Create(options), NullLogger<RedisTokenRevocationService>.Instance);
+            multiplexer, Options.Create(options.Caching), NullLogger<RedisTokenRevocationService>.Instance);
     }
 
     [Fact]

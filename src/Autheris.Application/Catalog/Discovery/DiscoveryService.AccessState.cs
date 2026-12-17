@@ -71,7 +71,7 @@ public sealed partial class DiscoveryService
         if (undecided is not null)
         {
             // Issue #1047: the filter only needs the allow bit; page items are decided in full by ResolveObjectsBatchAsync.
-            var allowed = await _decisionPoint!.DecideAllowedManyAsync(subject, undecided, ct).ConfigureAwait(false);
+            var allowed = await _decisionPoint.DecideAllowedManyAsync(subject, undecided, ct).ConfigureAwait(false);
             if (allowed.Count != undecided.Count)
             {
                 throw new InvalidOperationException("AccessDecisionPoint returned mismatched decision count.");
@@ -161,7 +161,7 @@ public sealed partial class DiscoveryService
         var subjects = caller.Principal!.GetAllUserSids();
         subjects.Add(subject.UserSid);
         subjects.UnionWith(subject.GroupSids);
-        return ReadGrantCandidates.LoadAsync(_consentRepository!, subjects, _timeProvider.GetUtcNow(), _grantLimits, ct);
+        return ReadGrantCandidates.LoadAsync(_consentRepository, subjects, _timeProvider.GetUtcNow(), _grantLimits, ct);
     }
 
     /// <summary>
@@ -214,7 +214,7 @@ public sealed partial class DiscoveryService
             HashSet<TableIdentifier>? transientOmissions = null;
             if (undecided.Count > 0)
             {
-                var decisions = await _decisionPoint!.DecideAllowedManyWithTransientAsync(subject, undecided, ct).ConfigureAwait(false);
+                var decisions = await _decisionPoint.DecideAllowedManyWithTransientAsync(subject, undecided, ct).ConfigureAwait(false);
                 if (decisions.Count != undecided.Count)
                 {
                     throw new InvalidOperationException("AccessDecisionPoint returned mismatched decision count.");
@@ -388,7 +388,7 @@ public sealed partial class DiscoveryService
         var subject = SecurityPrincipalContext.FromPrincipal(caller.Principal!);
 
         // Issue #1047: the read and the write capabilities of the page (canonical PDP path, zero data reads) share one batch read.
-        var decisionsTask = _decisionPoint!.DecideOperationsManyAsync(
+        var decisionsTask = _decisionPoint.DecideOperationsManyAsync(
             subject, uncachedTables, [AccessOperation.Discover, AccessOperation.Insert, AccessOperation.Update, AccessOperation.Delete], AccessTransport.Discovery, ct).AsTask();
 
         var pendingTask = LoadPendingRequestTablesAsync(sid, ct);

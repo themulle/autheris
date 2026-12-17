@@ -104,6 +104,7 @@ public sealed class CatalogVisibilityCompositionTests
                 Options.Create(options),
                 new Autheris.Application.Services.ConsentResolutionService(),
                 sp.GetRequiredService<IConsentRepository>()));
+        services.AddSingleton<Autheris.Application.Audit.IAuditWriter>(new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
         services.AddAutherisCatalog();
         services.AddGraphQLServer().AddQueryType<Query>();
 

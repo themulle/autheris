@@ -261,7 +261,7 @@ public sealed class TotpReplayTests
 
         var redisProvider = new RedisClusterStateProvider(
             mux,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<RedisClusterStateProvider>.Instance);
         var redisStore = new ClusterTotpSecretStore(redisProvider);
 

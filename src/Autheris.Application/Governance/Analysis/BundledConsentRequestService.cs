@@ -36,7 +36,7 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
     private readonly IConsentRepository _consentRepository;
     private readonly IContainerOwnership? _dataOwnershipRepository;
     private readonly IGrantValidityPolicy _grantValidityPolicy;
-    private readonly IConsentMaterializationGuard? _materializationGuard;
+    private readonly IConsentMaterializationGuard _materializationGuard;
     private readonly IOptions<GatewayOptions>? _gatewayOptions;
     private readonly IIdentitySubjectResolver? _subjectResolver;
     private readonly TimeProvider _timeProvider;
@@ -46,8 +46,8 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
     public BundledConsentRequestService(
         ITableMetadataRepository metadataRepository,
         IConsentRepository consentRepository,
+        IConsentMaterializationGuard materializationGuard,
         IContainerOwnership? dataOwnershipRepository = null,
-        IConsentMaterializationGuard? materializationGuard = null,
         IGrantValidityPolicy? grantValidityPolicy = null,
         IOptions<GatewayOptions>? gatewayOptions = null,
         IIdentitySubjectResolver? subjectResolver = null,
@@ -57,7 +57,7 @@ public sealed class BundledConsentRequestService : IBundledConsentRequestService
     {
         _engine = engine;
         _policyProvider = policyProvider;
-        _materializationGuard = materializationGuard;
+        _materializationGuard = materializationGuard ?? throw new ArgumentNullException(nameof(materializationGuard));
         _grantValidityPolicy = grantValidityPolicy ?? GrantValidityPolicy.CreateDefault();
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));

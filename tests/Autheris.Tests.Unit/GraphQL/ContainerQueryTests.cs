@@ -30,7 +30,7 @@ public sealed class ContainerQueryTests : IDisposable
         _epochs = new GovernanceEpochProvider(_domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
         _provider = new ContainerVisibilitySnapshotProvider(
             _domains, new FakeCatalogGrantRepository(), new Autheris.Tests.Unit.Governance.FakeConsentRepository(), new FakeGovernanceCapabilities(), _epochs);
-        _service = new ContainerCatalogService(_provider, maxPageSize: 2);
+        _service = new ContainerCatalogService(_provider, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(), maxPageSize: 2);
     }
 
     public void Dispose()

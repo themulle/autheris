@@ -37,7 +37,7 @@ public sealed class RedisRevocationConversionSecurityTests
         var redis = new FakeRedis();
         var service = new RedisTokenRevocationService(
             redis.Multiplexer,
-            Microsoft.Extensions.Options.Options.Create(new GatewayOptions()),
+            Microsoft.Extensions.Options.Options.Create(new CachingOptions()),
             NullLogger<RedisTokenRevocationService>.Instance);
 
         var revokedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
@@ -83,7 +83,7 @@ public sealed class RedisRevocationConversionSecurityTests
         var redis = new FakeRedis();
         var service = new RedisTokenRevocationService(
             redis.Multiplexer,
-            Microsoft.Extensions.Options.Options.Create(new GatewayOptions()),
+            Microsoft.Extensions.Options.Options.Create(new CachingOptions()),
             NullLogger<RedisTokenRevocationService>.Instance);
         var revokedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         redis.Set(LegacyKey(service, "CONTOSO", FreshSubject), revokedAt, TimeSpan.FromMinutes(30));

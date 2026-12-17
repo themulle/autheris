@@ -220,11 +220,11 @@ public sealed class ProfileAssignmentTests
             }
 
             var writer = new GrantWriter(this, Signer, Clock);
-            var router = new ConsentWorkflowRouter(this, configRepository: this, adminRepository: this, timeProvider: Clock);
+            var router = new ConsentWorkflowRouter(this, adminRepository: this, timeProvider: Clock);
             var grantPolicy = new GrantPolicy();
             var validityPolicy = GrantValidityPolicy.CreateDefault();
             Materializer = new ProfileGrantMaterializer(writer, this, Clock);
-            Maintenance = new ProfileAssignmentMaintenanceService(this, this, Materializer, grantPolicy);
+            Maintenance = new ProfileAssignmentMaintenanceService(this, this, Materializer, grantPolicy, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>());
         }
 
         private List<ConsentWorkflowRoute> Routes { get; } = [];

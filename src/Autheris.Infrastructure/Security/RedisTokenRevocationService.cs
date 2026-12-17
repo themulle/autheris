@@ -1,3 +1,4 @@
+using Autheris.Domain.Options;
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.Extensions.Hosting;
@@ -34,7 +35,7 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
 
     public RedisTokenRevocationService(
         IConnectionMultiplexer multiplexer,
-        IOptions<GatewayOptions> options,
+        IOptions<CachingOptions> options,
         ILogger<RedisTokenRevocationService> logger,
         TimeProvider? timeProvider = null)
     {
@@ -43,9 +44,9 @@ public sealed class RedisTokenRevocationService : ITokenRevocationService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _local = new InMemoryTokenRevocationService(_timeProvider);
-        _grace = TimeSpan.FromSeconds(Math.Max(0, options.Value.Caching.Redis.RevocationLookupGraceSeconds));
+        _grace = TimeSpan.FromSeconds(Math.Max(0, options.Value.Redis.RevocationLookupGraceSeconds));
 
-        var instance = options.Value.Caching.Redis.InstanceName;
+        var instance = options.Value.Redis.InstanceName;
         if (string.IsNullOrWhiteSpace(instance))
         {
             instance = "Autheris:";

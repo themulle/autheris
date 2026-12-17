@@ -327,7 +327,7 @@ public sealed class DiscoveryWriteStateTests
             new InMemoryTableRepo(tables),
             pdp ?? CreateRealPdp(consents),
             consents,
-            approvals,
+            approvals ?? Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>(),
             ownership,
             artifactStore: null,
             auditWriter: new NullAuditWriter(),

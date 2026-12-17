@@ -135,7 +135,7 @@ public sealed class RedisRateLimiterService : IRateLimiterService
 
     public RedisRateLimiterService(
         IConnectionMultiplexer multiplexer,
-        IOptions<GatewayOptions> options,
+        IOptions<CachingOptions> options,
         ILogger<RedisRateLimiterService> logger,
         TimeProvider? timeProvider = null)
     {
@@ -143,7 +143,7 @@ public sealed class RedisRateLimiterService : IRateLimiterService
         _multiplexer = multiplexer;
         _db = multiplexer.GetDatabase();
         _logger = logger;
-        _prefix = options.Value.Caching.Redis.InstanceName;
+        _prefix = options.Value.Redis.InstanceName;
         if (!_prefix.EndsWith(':', StringComparison.Ordinal))
         {
             _prefix += ":";

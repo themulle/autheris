@@ -36,9 +36,9 @@ public sealed class GovernanceNotificationDispatcherTests
         });
         var audit = new InMemoryAuditWriter();
         var dispatcher = new GovernanceNotificationDispatcher(
+            audit,
             Options.Create(new GovernanceNotificationOptions { Webhook = new GovernanceNotificationWebhookSettings { Url = "" } }),
-            httpFactory,
-            audit);
+            httpFactory);
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(
             "SELF_GRANT", "entra", "user:it", "IT admin self-grant.", Now));
@@ -59,9 +59,9 @@ public sealed class GovernanceNotificationDispatcherTests
         var clientFactory = new StubHttpClientFactory(() => new HttpClient(handler, disposeHandler: false));
 
         var dispatcher = new GovernanceNotificationDispatcher(
+            audit,
             Options.Create(new GovernanceNotificationOptions { Webhook = new GovernanceNotificationWebhookSettings { Url = secretUrl } }),
             clientFactory,
-            audit,
             logger: logger,
             timeProvider: new FakeTimeProvider(Now));
 

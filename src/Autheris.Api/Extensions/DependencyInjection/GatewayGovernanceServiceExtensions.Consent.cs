@@ -204,9 +204,9 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<Autheris.Application.Webhooks.WebhookRetryPolicy>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.ConsentEventsOptions>>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.ConsentRequests.Events.ConsentWebhookDispatcherHostedService>>(),
+            sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
             sp.GetService<Autheris.Application.Webhooks.IWebhookSecretProtector>(),
             sp.GetService<TimeProvider>(),
-            sp.GetService<Autheris.Application.Audit.IAuditWriter>(),
             allowPlaintextSecret: IsDevelopmentHost(sp)));
         services.AddHostedService<Autheris.Application.Governance.Grants.GrantExpiryHostedService>();
         services.AddHostedService<Autheris.Application.Policy.RowScopes.PatternCoverageMonitor>();

@@ -23,12 +23,12 @@ public sealed class RedisEventBus : IEventBus, IEventBusDeliveryFailures, IDispo
 
     public RedisEventBus(
         IConnectionMultiplexer multiplexer,
-        IOptions<GatewayOptions> options,
+        IOptions<CachingOptions> options,
         ILogger<RedisEventBus> logger)
     {
         _multiplexer = multiplexer;
         _logger = logger;
-        _prefix = options.Value.Caching.Redis.InstanceName;
+        _prefix = options.Value.Redis.InstanceName;
         if (!_prefix.EndsWith(':', StringComparison.Ordinal))
         {
             _prefix += ":";

@@ -88,7 +88,7 @@ public sealed class ConsentGrantWriterPersistenceTests
         var tx = NullFake.Create<IGovernanceTransaction>((m, _) =>
             m.Name == "get_" + nameof(IGovernanceTransaction.Transaction) ? rawTx : NullFake.UseDefault);
 
-        var applier = new DataGrantApplier(writer, metadataRepository: null);
+        var applier = new DataGrantApplier(writer, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>(), metadataRepository: null);
         await applier.ApplyAsync(tx, new ApprovedPermission(request, new Sid("owner"), ApproverCapacity.DataOwner, SelfGrant: false, Now, Now, Now.AddDays(30)));
 
         captured.ShouldNotBeNull();

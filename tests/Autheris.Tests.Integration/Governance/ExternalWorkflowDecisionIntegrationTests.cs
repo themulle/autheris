@@ -68,7 +68,7 @@ public sealed class ExternalWorkflowDecisionIntegrationTests(GovernancePostgresF
             timeProvider: new FakeTimeProvider(now),
             allowPlaintextSecret: true);
         var service = new ExternalDecisionService(
-            engine, guard, store.ConsentApprovals, store.ConsentWorkflowConfig, new ConsentWorkflowRouter(store.AuditLogs, store.ConsentWorkflowConfig, store.ConsentWorkflowAdmin));
+            engine, guard, store.ConsentApprovals, store.ConsentWorkflowConfig, new ConsentWorkflowRouter(store.AuditLogs, store.ConsentWorkflowAdmin));
 
         var envelope = new ExternalDecisionEnvelope(
             request.Id, request.Version <= 0 ? 1 : request.Version, systemId, "SNOW-CHG-FORGED", true,

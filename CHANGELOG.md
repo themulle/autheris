@@ -219,6 +219,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cluster-state outage; with it an approved ticket can be redeemed once on each replica while the outage lasts.
 
 ### Internal
+- Architecture (#1858): `Program` and every host-shaped test compose the gateway through one entry point,
+  `AddAutherisGateway` (configuration guards, options, infrastructure, authentication, GraphQL, jobs and modules), so the DI snapshot
+  and scope validation certify the production graph. Security-relevant constructor dependencies (`IAccessDecisionPoint`, `IAuditWriter`,
+  `IConsent*`) are required in 18 more services (a missing registration now fails start-up instead of skipping the check or the
+  audit); an architecture test bans new optional ones and ratchets all other optional interface constructor parameters. New
+  shrink-only ratchets for type size summed across partial files and for method size. The Redis services read
+  `IOptions<CachingOptions>` instead of the whole `GatewayOptions` (ceiling 210 to 192).
 - Governance persistence decomposition, first slice (#1856), no behaviour change: the aggregated governance repository interfaces lost
   their 21 default members that threw `NotSupportedException` at run time (discovery artifact members removed in favour of
   `IDiscoveryArtifactStore`, the dataset settings members moved to the new `IDatasetSettingsRepository`, the remaining ones are

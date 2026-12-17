@@ -287,7 +287,7 @@ string applicationId, string attributeName, IReadOnlyList<string> values, string
             domains.Add($"c{i}", CatalogVisibilityMode.Open);
         }
 
-        var service = new ContainerCatalogService(provider);
+        var service = new ContainerCatalogService(provider, InertDependency.Of<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>());
         var scenario = new Scenario(
             async (_, query) =>
             {

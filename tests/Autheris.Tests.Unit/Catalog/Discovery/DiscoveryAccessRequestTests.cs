@@ -52,7 +52,7 @@ public sealed class DiscoveryAccessRequestTests
         new(DiscoveryObjectKind.Table, "sales", "dbo", "orders", null, null, "NORMAL", [], [], DiscoveryAccessState.None, null, columns, null, false, hidden);
 
     private DiscoveryAccessRequestService Service(CatalogDiscoverySettings? settings = null) =>
-        new(_discovery, _consents, Options.Create(new GatewayOptions { }), _approvals,
+        new(_discovery, _consents, Options.Create(new GatewayOptions { }), _approvals, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             Options.Create(new CatalogDiscoveryOptions { Discovery = settings ?? new CatalogDiscoverySettings() }));
 
     private static CatalogCaller Caller(string sid = "S-1") =>
@@ -165,7 +165,7 @@ public sealed class DiscoveryAccessRequestTests
         await audit.RecordBestEffortAsync(Arg.Do<AuditLogEntry>(captured.Add), Arg.Any<CancellationToken>());
         var service = new DiscoveryAccessRequestService(
             _discovery, _consents, Options.Create(new GatewayOptions { }), _approvals,
-            Options.Create(new CatalogDiscoveryOptions()), audit);
+            audit, Options.Create(new CatalogDiscoveryOptions()));
 
         Discovered(null);
         await Should.ThrowAsync<ConsentRequestException>(() => service.RequestAsync(Request(), Caller()));

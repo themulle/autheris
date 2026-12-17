@@ -579,6 +579,7 @@ public sealed partial class ProcedureProductCatalogTests
             consents,
             gatewayOptions,
             new FakeDiscoveryApprovalRepository(),
+            new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             Options.Create(new CatalogDiscoveryOptions()));
 
         var caller = DiscoveryTestBuilder.Caller(MakeUser(RegularUserSid));
