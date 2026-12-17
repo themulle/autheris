@@ -1,0 +1,5 @@
+{
+  "ops": [
+    {"op": "addColumn", "table": "AUDIT_LOG_ENTRIES", "column": {"name": "key_id", "type": "NVARCHAR", "family": "string", "nullable": true}}
+  ]
+}

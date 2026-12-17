@@ -3,6 +3,8 @@ namespace Autheris.Api.Extensions.DependencyInjection;
 using System.Text;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Grants.Records;
+using Autheris.Application.Security.Signing;
+using Autheris.Infrastructure.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
@@ -11,25 +13,34 @@ public sealed class GrantRecordKeyStartupCheck(IGrantRecordSigner signer, IHostE
     public Task StartAsync(CancellationToken cancellationToken) { if (!IsDevOrTest(environment)) signer.EnsureSigningKeyAvailable(); return Task.CompletedTask; }
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public static EcdsaGrantRecordSigner CreateSigner(IConfiguration configuration, IKeyVaultSecretProvider? secretProvider, IHostEnvironment environment)
+    public static EcdsaGrantRecordSigner CreateSigner(
+        IConfiguration configuration, IKeyVaultSecretProvider? secretProvider, IHostEnvironment environment, Func<string, IAsymmetricSigner>? keyVaultSignerFactory = null)
     {
         var settings = new GrantRecordSigningSettings();
         configuration.GetSection(GrantRecordSigningSettings.SectionName).Bind(settings);
+        var previousKeyPems = settings.PreviousPublicKeys
+            .Where(k => !string.IsNullOrWhiteSpace(k.KeyId) && !string.IsNullOrWhiteSpace(k.PublicKeyPem))
+            .ToDictionary(k => k.KeyId, k => k.PublicKeyPem, StringComparer.Ordinal);
+
+        // A Key Vault key reference signs remotely: the private key never enters the process, so no key material is loaded here.
+        if (AzureKeyVaultAsymmetricSigner.IsKeyReference(settings.SigningKeyVaultRef))
+        {
+            AzureKeyVaultAsymmetricSigner.ParseKeyReference(settings.SigningKeyVaultRef);
+            var remote = (keyVaultSignerFactory ?? (r => AzureKeyVaultAsymmetricSigner.Create(r)))(settings.SigningKeyVaultRef);
+            return EcdsaGrantRecordSigner.FromSigner(remote, settings.KeyId, previousKeyPems);
+        }
+
         var keyMaterial = !string.IsNullOrWhiteSpace(settings.SigningKeyVaultRef) && secretProvider is not null
             ? Encoding.UTF8.GetString(secretProvider.GetSecretBytes(settings.SigningKeyVaultRef))
             : settings.SigningKey;
 
-        var previousKeys = settings.PreviousPublicKeys
-            .Where(k => !string.IsNullOrWhiteSpace(k.KeyId) && !string.IsNullOrWhiteSpace(k.PublicKeyPem))
-            .ToDictionary(k => k.KeyId, k => k.PublicKeyPem, StringComparer.Ordinal);
-
         ValidateAuditKeySeparation(keyMaterial, configuration, secretProvider);
         if (string.IsNullOrWhiteSpace(keyMaterial))
             return IsDevOrTest(environment)
-                ? EcdsaGrantRecordSigner.CreateEphemeral(settings.KeyId, previousKeys)
+                ? EcdsaGrantRecordSigner.CreateEphemeral(settings.KeyId, previousKeyPems)
                 : EcdsaGrantRecordSigner.Unavailable("No grant record ECDSA signing key configured outside Development/Test.");
 
-        return EcdsaGrantRecordSigner.FromPem(keyMaterial, settings.KeyId, previousKeys);
+        return EcdsaGrantRecordSigner.FromPem(keyMaterial, settings.KeyId, previousKeyPems);
     }
 
     private static bool IsDevOrTest(IHostEnvironment env) =>

@@ -258,14 +258,17 @@ Tests: `ModuleBoundaryArchitectureTests`, `ModuleBoundaryTests`, `ModuleParityTe
 
 | Key | Purpose | Custody |
 |---|---|---|
-| Audit HMAC key (`GovernanceDb:AuditHmacKeyVaultRef`) | Hash chain of the audit log; derived keys for the chain anchor and WebSQL page tokens | Secret reference, at least 32 bytes outside Development |
-| Anchor signer (`Audit:ChainAnchorSignerKeyVaultRef`, `Audit:ChainAnchorVerifyKeyVaultRef`) | Asymmetric signature of the chain anchor (`AsymmetricAuditAnchorSigner`) | Key Vault or a custom `IAuditAnchorSigner`; a signer never replaces a persistent anchor store |
+| Audit HMAC key (`GovernanceDb:AuditHmacKeyVaultRef`, `AuditHmacKeyId`, `AuditHmacRetiredKeyVaultRefs`) | Hash chain of the audit log; derived keys for the chain anchor and WebSQL page tokens | Secret reference in the process environment, at least 32 bytes outside Development. Entries record their key id and verify with the key that id names (an unknown id fails), so the key rotates without breaking older entries |
+| Anchor signer (`Audit:ChainAnchorSignerKeyVaultRef`, `Audit:ChainAnchorVerifyKeyVaultRef`) | Asymmetric signature of the chain anchor (`AsymmetricAuditAnchorSigner`) | Separate trust domain only with a versioned Azure Key Vault / Managed HSM key identifier (remote sign, the private key never enters the process) or a custom `IAuditAnchorSigner`; any other reference is a PEM loaded into the process next to the HMAC key. A signer never replaces a persistent anchor store |
+| Grant-record signer (`Governance:GrantRecords:SigningKeyVaultRef`) | ES256 signatures of the grant ledger, verified by key id | Same choice as the anchor signer: a versioned Key Vault EC P-256 key signs remotely, any other reference is a PEM in process |
 | Masking HMAC key (`HmacSecretKeyVaultRef`) | HMAC pseudonymisation | At least 32 bytes outside Development |
 | Data Protection key ring | Discovery and product cursors, TOTP secrets, notification webhook URLs, Basic-auth session cookies | Shared directory (`Gateway:DataProtection:KeyDirectory`) required with more than one replica; key files encrypted with an RSA certificate outside Development; checked at startup |
 | `cdc-webhook-kek`, `datasource-secret-kek` | Encryption of webhook secrets and stored data source secrets (AES-256-GCM, bound to the subscription or reference) | Secret provider, at least 32 bytes, the same key on all replicas |
 | Shared secrets (ForwardAuth, SCIM, inbound webhooks) | Authenticity of proxies, provisioning clients and senders | Secret references, minimum lengths enforced at startup |
 
-Cursor and page tokens are MAC-protected and bound to the caller and request they were issued for. Key provisioning and rotation are described in the [operations runbook](../operations-runbook.md) (sections 4.ai and 10).
+The secret provider resolves references from configuration, environment variables and files under `/run/secrets`; an `https://<vault>.vault.azure.net/secrets/<name>` reference is mapped to the name `<name>` and is not fetched from Azure. Until the anchor and grant-record signers are configured with Key Vault keys, every key above shares the custody of the process environment: an attacker who controls it holds the HMAC key and the anchor key together and can forge both the chain and its anchor (E-11 then rests on the operator keeping the anchor key out of that environment).
+
+Cursor and page tokens are MAC-protected and bound to the caller and request they were issued for. Key provisioning and rotation are described in the [operations runbook](../operations-runbook.md) (sections 4.ab1, 4.ai and 10).
 
 ### 10.2 Audit trail
 
