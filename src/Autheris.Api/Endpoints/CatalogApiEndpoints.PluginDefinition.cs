@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// #1930: <c>PUT /api/v1/catalog/datasets/{datasetId}/definition</c> with <c>kind: "plugin"</c> declares an HTTP plugin table (plugin name,
 /// columns, primary key, operation arguments, expected rows). <c>?dryRun=true</c> validates without writing. The plugin must be loaded
-/// (SEC-1930-1); a Git-managed table is never overwritten and an update keeps the governance ratchet (SEC-1930-8).
+///; a Git-managed table is never overwritten and an update keeps the governance ratchet.
 /// </summary>
 public static partial class CatalogApiEndpoints
 {
@@ -118,12 +118,10 @@ public static partial class CatalogApiEndpoints
 
     private static PluginTableSpec ToSpec(CatalogDatasetDefinitionRequest request, string pluginName)
     {
-        var primaryKey = new List<string>();
-        foreach (var item in request.PrimaryKey ?? [])
-        {
-            // a key column that does not parse keeps its raw text and is refused by the definition rules.
-            primaryKey.Add(KeyColumnSpec.TryParse(item, out var column, out _) ? column : item ?? string.Empty);
-        }
+        // a key column that does not parse keeps its raw text and is refused by the definition rules.
+        var primaryKey = (request.PrimaryKey ?? [])
+            .Select(item => KeyColumnSpec.TryParse(item, out var column, out _) ? column : item ?? string.Empty)
+            .ToList();
 
         return new PluginTableSpec(
             pluginName,
@@ -183,7 +181,7 @@ public static partial class CatalogApiEndpoints
 /// <summary>#1930: the plugin member of a <c>kind: "plugin"</c> dataset definition.</summary>
 public sealed record CatalogDatasetPluginDefinition(
     string Name,
-    System.Collections.Generic.IReadOnlyList<CatalogDatasetPluginArgument>? Arguments = null,
+    System.Collections.Generic.IReadOnlyList<CatalogDatasetPluginArgument> Arguments,
     int? ExpectedRows = null,
     int? MaxConcurrentCalls = null,
     int? TimeoutSeconds = null);

@@ -58,7 +58,7 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor
             OperationName: context.Metadata.Identifier.ToString(),
             Metadata: context.Metadata,
             Principal: context.Principal,
-            // #1930 (SEC-1930-3): a declared plugin table hands only its declared, validated arguments to the plugin.
+            // #1930: a declared plugin table hands only its declared, validated arguments to the plugin.
             Arguments: PluginTableArguments.Bind(context.Metadata, context.Arguments),
             HttpClientFactory: new SsrfProtectedHttpClientFactory(_httpClientFactory),
             RequestHeaders: context.RequestHeaders

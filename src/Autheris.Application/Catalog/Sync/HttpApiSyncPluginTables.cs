@@ -9,7 +9,7 @@ using Autheris.Domain.Model;
 
 /// <summary>
 /// #1930: HTTP plugin tables declared with <c>kind: plugin</c>. They are Git-managed exactly like declarative HTTP tables (create, update,
-/// unchanged, deactivate, retire, drift, governance ratchet, plan hash); the plugin must be loaded on plan and apply (SEC-1930-1).
+/// unchanged, deactivate, retire, drift, governance ratchet, plan hash); the plugin must be loaded on plan and apply.
 /// </summary>
 internal static class HttpApiSyncPluginTables
 {

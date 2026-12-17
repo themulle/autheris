@@ -175,7 +175,7 @@ internal sealed record ParsedHttpApiEntry(
     string OpenApiJson,
     IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? Tables = null,
     bool RemoveAll = false,
-    IReadOnlyList<ParsedPluginTable>? PluginTables = null)
+    List<ParsedPluginTable>? PluginTables = null)
 {
     /// <summary>#1930: a <c>kind: plugin</c> declaration (no OpenAPI specification, no transport settings).</summary>
     public bool IsPlugin => PluginTables is not null;

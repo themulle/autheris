@@ -29,11 +29,22 @@ using Microsoft.Extensions.Options;
 public sealed partial class HttpApiSyncService(
     ITableMetadataRepository metadataRepository,
     IAuditWriter audit,
+    Autheris.Application.Plugins.IPluginManager pluginManager,
     IOptions<GatewayOptions>? options = null,
     ICatalogWriteScopeFactory? catalogWriteScopes = null,
-    TimeProvider? timeProvider = null,
-    Autheris.Application.Plugins.IPluginManager? pluginManager = null)
+    TimeProvider? timeProvider = null)
 {
+    /// <summary>A sync service without loaded plugins: every <c>kind: plugin</c> declaration is rejected (#1930, fail closed).</summary>
+    public HttpApiSyncService(
+        ITableMetadataRepository metadataRepository,
+        IAuditWriter audit,
+        IOptions<GatewayOptions>? options = null,
+        ICatalogWriteScopeFactory? catalogWriteScopes = null,
+        TimeProvider? timeProvider = null)
+        : this(metadataRepository, audit, Autheris.Application.Plugins.NoPluginManager.Instance, options, catalogWriteScopes, timeProvider)
+    {
+    }
+
     public const string ManagedDocumentationSource = "HttpApiGitSync";
     public const string ManagedByMetaKey = "managed_by";
     public const string ManagedByMetaValue = "git_http_api_sync";
@@ -55,7 +66,7 @@ public sealed partial class HttpApiSyncService(
     private readonly IOptions<GatewayOptions>? _options = options;
     private readonly ICatalogWriteScopeFactory? _catalogWriteScopes = catalogWriteScopes;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly Autheris.Application.Plugins.IPluginManager? _pluginManager = pluginManager;
+    private readonly Autheris.Application.Plugins.IPluginManager _pluginManager = pluginManager ?? throw new ArgumentNullException(nameof(pluginManager));
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();

@@ -19,8 +19,8 @@ public sealed record PluginTableArgumentSpec(string Name, string Type = "string"
 public sealed record PluginTableSpec(
     string PluginName,
     IReadOnlyList<PluginTableColumnSpec> Columns,
-    IReadOnlyList<PluginTableArgumentSpec>? Arguments = null,
-    IReadOnlyList<string>? PrimaryKey = null,
+    IReadOnlyList<PluginTableArgumentSpec> Arguments,
+    IReadOnlyList<string> PrimaryKey,
     int? ExpectedRows = null,
     int? MaxConcurrentCalls = null,
     int? TimeoutSeconds = null);
@@ -61,9 +61,6 @@ public static partial class PluginTableDefinition
     private static readonly HashSet<string> ArgumentTypeSet = new(ArgumentTypes, StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ColumnTypeSet = new(ColumnTypes, StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]{0,62}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
-    private static partial Regex IdentifierRegex();
-
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex PluginNameRegex();
 
@@ -71,7 +68,8 @@ public static partial class PluginTableDefinition
     public static bool IsValidPluginName(string? name) => !string.IsNullOrEmpty(name) && PluginNameRegex().IsMatch(name);
 
     /// <summary>Whether a column or argument name is well formed (<c>^[A-Za-z_][A-Za-z0-9_]{0,62}$</c>).</summary>
-    public static bool IsValidIdentifier(string? name) => !string.IsNullOrEmpty(name) && IdentifierRegex().IsMatch(name);
+    public static bool IsValidIdentifier(string? name) =>
+        Autheris.Domain.Common.SqlIdentifierGuard.IsValidIdentifier(name, maxLength: 63);
 
     /// <summary>
     /// Validates <paramref name="spec"/> and builds the stored form. <paramref name="isPluginLoaded"/> answers whether a data source

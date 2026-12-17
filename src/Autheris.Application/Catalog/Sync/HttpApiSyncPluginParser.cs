@@ -182,7 +182,7 @@ internal static class HttpApiSyncPluginParser
             plugin,
             columns,
             arguments,
-            ReadScalarSequence(table, "primaryKey", tableName, index),
+            ReadScalarSequence(table, "primaryKey", tableName, index) ?? [],
             HttpApiSyncFileParser.ReadOptionalInt(table, "expectedRows", index),
             HttpApiSyncFileParser.ReadOptionalInt(table, "maxConcurrentCalls", index),
             HttpApiSyncFileParser.ReadOptionalInt(table, "timeoutSeconds", index));

@@ -9,7 +9,7 @@ using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 
 /// <summary>
-/// #1930 (SEC-1930-3): the arguments a declared HTTP plugin table hands to its plugin. Only declared arguments pass; values are scalar,
+/// #1930: the arguments a declared HTTP plugin table hands to its plugin. Only declared arguments pass; values are scalar,
 /// typed, at most <see cref="MaxValueLength"/> characters and free of control characters; a list is accepted only for an
 /// <c>array</c> argument and holds at most <see cref="HttpEndpointParameterRules.MaxRepeatedValues"/> values; a missing required
 /// argument fails before the plugin is called. Messages name the argument, never its value.

@@ -1,7 +1,7 @@
 # #1858: methods over 150 lines (src/ and modules/). Format: Type.Member(parameter types)|ceiling. Ceilings may only fall.
 Autheris.Api.Endpoints.ArrowExportEndpoints.HandleArrowExportAsync(HttpContext,IArrowExportService,IGovernedSqlExecutionService?,IGovernedTableReadPlanner,CancellationToken)|217
 Autheris.Api.Endpoints.CatalogApiEndpoints.MapCatalogEndpoints(IEndpointRouteBuilder)|152
-Autheris.Api.Endpoints.CatalogApiEndpoints.PutDatasetDefinitionHandler(string,CatalogDatasetDefinitionRequest?,Autheris.Application.Common.Interfaces.ITableMetadataRepository,Autheris.Application.Audit.IAuditWriter,IOptions<GatewayOptions>,HttpContext,CancellationToken)|266
+Autheris.Api.Endpoints.CatalogApiEndpoints.PutDatasetDefinitionHandler(string,CatalogDatasetDefinitionRequest?,Autheris.Application.Common.Interfaces.ITableMetadataRepository,Autheris.Application.Audit.IAuditWriter,IOptions<GatewayOptions>,HttpContext,CancellationToken)|240
 Autheris.Api.Endpoints.ConsentApiEndpoints.DecideRequestAsync(Guid,ConsentDecisionBody?,HttpContext,IPermissionRequestEngine,IConsentApprovalRepository,IConsentWorkflowConfigRepository,IExternalDecisionService?,IIdempotencyStore?,IRateLimiterService?,IOptions<GovernanceOptions>?,IConsentDecisionDenialRecorder?,TimeProvider?,CancellationToken)|192
 Autheris.Api.Endpoints.ConsentWorkflowAdminEndpoints.UpsertExternalSystemAsync(Guid,UpsertExternalSystemRequest?,HttpContext,IConsentWorkflowAdminRepository,IConsentWorkflowConfigRepository,IHostEnvironment,TimeProvider?,CancellationToken)|157
 Autheris.Api.Endpoints.DatasetDataEndpoints.ExecuteAndStreamQueryAsync(TableIdentifier,string?,string?,string?,HttpContext,IGovernedDataQueryService,ILogger,CancellationToken,int?,int?,bool)|151
@@ -51,7 +51,7 @@ Autheris.Application.Catalog.Services.DatasourceTestingService.TestHttpDatasourc
 Autheris.Application.Catalog.Services.OpenApiIngestionService.IngestOpenApiJsonAsync(string,string,string?,DatasourceAuthDto?,bool,OpenApiIngestionHttpOptions?,CancellationToken)|409
 Autheris.Application.Catalog.Services.OpenApiOperationSchemaResolver.Resolve(JsonElement,string,string?)|244
 Autheris.Application.Catalog.Sync.HttpApiSyncFileParser.ParseAuth(YamlMappingNode,string,int,OutboundEgressOptions?)|166
-Autheris.Application.Catalog.Sync.HttpApiSyncService.BuildCoreAsync(HttpApiSyncRequest,bool,CancellationToken)|331
+Autheris.Application.Catalog.Sync.HttpApiSyncService.BuildCoreAsync(HttpApiSyncRequest,bool,CancellationToken)|313
 Autheris.Application.Common.Serialization.ArrowExportService.BuildColumnArray(IReadOnlyList<IReadOnlyDictionary<string,object?>>,string,ColumnKind)|151
 Autheris.Application.Compliance.GdprDisclosureReportService.GetGdprDataDisclosureReportAsync(TableIdentifier?,Sid?,int,CallerSecurityContext?,CancellationToken)|171
 Autheris.Application.ConsentRequests.ProfileAssignments.ProfileGrantMaterializer.MaterializeApprovedAsync(DbTransaction,ConsentRequest,ProfileAssignmentRequestContext,IReadOnlyList<ProfileAssignmentItemRow>,IReadOnlyList<TableMetadata>,Sid,IReadOnlyList<Sid>,DateTimeOffset,DateTimeOffset,string?,IReadOnlyList<WriteRule>?,IReadOnlyList<int>?,IReadOnlyList<string>?,CancellationToken)|183
