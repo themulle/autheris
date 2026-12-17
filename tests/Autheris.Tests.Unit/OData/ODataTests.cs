@@ -813,7 +813,7 @@ public sealed class ODataTests
         execService.LastPageRequest!.RequestHeaders.ShouldBe(headers);
     }
 
-    // ---- OData-Härtung (docs/plans/rls-subquery-in-strategy.md, O1-O12) ----
+    // ---- OData-Härtung (O1-O12) ----
 
     private sealed class FakeSqlException(int number, string message) : System.Data.Common.DbException(message)
     {

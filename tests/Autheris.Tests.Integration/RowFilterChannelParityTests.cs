@@ -29,7 +29,7 @@ using Xunit;
 using Autheris.Tests.Integration.Governance;
 
 /// <summary>
-/// Virtual filters, phase 0 (docs/plans/2026-10-08-umsetzungsplan-virtuelle-filter.md): the same correlated consent row
+/// Virtual filters, phase 0: the same correlated consent row
 /// filter (the "David case": only rows of clients whose crane is not delivered yet) must yield the same rows in every
 /// transport. Real consents (no consent bypass), real SQLite data. The expected set is computed directly in SQLite.
 /// Run: dotnet test tests/Autheris.Tests.Integration --filter "FullyQualifiedName~RowFilterChannelParityTests"

@@ -27,8 +27,7 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Tests for OData hardening findings O1, O6, O7 and API-15 according to
-/// docs/plans/rls-subquery-in-strategy.md and docs/plans/security-review-2026-10-07.md.
+/// Tests for the OData hardening findings O1, O6, O7 and API-15.
 /// </summary>
 public sealed class ODataHardeningTests
 {

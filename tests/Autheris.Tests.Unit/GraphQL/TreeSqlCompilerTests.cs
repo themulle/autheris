@@ -9,7 +9,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.GraphQL;
 
 /// <summary>
-/// G2/G4 (docs/plans/rls-subquery-in-strategy.md): pure compilation, rejection and dialect-shape unit tests for
+/// G2/G4: pure compilation, rejection and dialect-shape unit tests for
 /// <see cref="TreeSqlCompiler"/>. Database execution tests run against PostgreSQL in <c>TreeSqlCompilerIntegrationTests</c>.
 /// </summary>
 public sealed class TreeSqlCompilerTests

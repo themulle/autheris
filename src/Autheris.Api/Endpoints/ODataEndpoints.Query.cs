@@ -288,7 +288,7 @@ public static partial class ODataEndpoints
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// O3/O4 (docs/plans/rls-subquery-in-strategy.md): a system query option is either applied or rejected. Ignoring
+    /// O3/O4: a system query option is either applied or rejected. Ignoring
     /// $filter would hand the client unfiltered rows it believes to be filtered. Custom options (without '$') pass.
     /// </summary>
     internal static IResult? ValidateSystemQueryOptions(IQueryCollection query)

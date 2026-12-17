@@ -22,7 +22,7 @@ public sealed class AstCompilerOracleFixture : IAsyncLifetime
     public const string AppUser = "AUTH_APP";
     public const string AppPassword = "App_Password_2026";
 
-    // Pinned by digest (WP-F5, SEC-ADG-24, CR-ADG-08 d). Update together with the digest recorded in docs/plans (implementation log).
+    // Pinned by digest (WP-F5, SEC-ADG-24, CR-ADG-08 d). Update the digest deliberately.
     public const string Image = TestImages.Oracle;
 
     private readonly OracleContainer _container = new OracleBuilder(Image)

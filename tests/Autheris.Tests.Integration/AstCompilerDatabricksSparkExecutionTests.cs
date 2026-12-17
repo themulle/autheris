@@ -29,7 +29,7 @@ using Xunit;
 /// </summary>
 public class SparkProxyFixture : IAsyncLifetime, IDisposable
 {
-    // Pinned by digest (SEC-ADG-24). Update together with the digest recorded in docs/plans (implementation log).
+    // Pinned by digest (SEC-ADG-24). Update the digest deliberately.
     public const string Image = TestImages.Spark;
 
     private Process? _process;

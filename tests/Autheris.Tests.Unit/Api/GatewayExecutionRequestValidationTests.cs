@@ -16,7 +16,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Api;
 
 /// <summary>
-/// O1/O2/O13 and O10 (docs/plans/rls-subquery-in-strategy.md, OData-Härtung): requested columns are validated against the
+/// O1/O2/O13 and O10 (OData-Härtung): requested columns are validated against the
 /// catalog and the access decision instead of being dropped silently, and concurrent reads per user and table are bounded.
 /// </summary>
 public sealed class GatewayExecutionRequestValidationTests

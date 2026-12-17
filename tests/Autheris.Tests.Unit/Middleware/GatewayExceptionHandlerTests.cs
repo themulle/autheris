@@ -10,7 +10,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Middleware;
 
 /// <summary>
-/// O9 (docs/plans/rls-subquery-in-strategy.md, OData-Härtung): unhandled exceptions never reach the developer exception
+/// O9 (OData-Härtung): unhandled exceptions never reach the developer exception
 /// page. Every endpoint answers with application/problem+json, without exception text, stack trace or SQL error.
 /// </summary>
 public sealed class GatewayExceptionHandlerTests

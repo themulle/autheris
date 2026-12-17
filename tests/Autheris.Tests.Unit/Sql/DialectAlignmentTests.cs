@@ -17,7 +17,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Sql;
 
 /// <summary>
-/// D-1 (docs/plans/rls-subquery-in-strategy.md): the catalog dialect decides quoting and row filter syntax, the
+/// D-1: the catalog dialect decides quoting and row filter syntax, the
 /// connection provider decides the backend. Both must agree, and an unknown dialect never falls back silently.
 /// </summary>
 public sealed class DialectAlignmentTests

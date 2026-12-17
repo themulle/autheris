@@ -85,6 +85,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Documentation
 - `f-sql-02-governed-stored-procedures.md`: valid Databricks write example, required keys per mode (`mode: write` needs `schema` and
   `product_owner`), table resolution including mappings, pending reasons.
+- Docs match the system (#1863): the threat model is rebuilt per trust boundary and channel (identity realms, the decision point and
+  its enforcement points, MCP, SCIM, Arrow, webhooks in and out, modules and plugins, key custody, outbound credentials, Databricks
+  on-behalf-of and Unity Catalog provisioning) and names the security architecture tests per boundary. The channel coverage matrix
+  names the query paths outside the AST engine and shows that procedures, OLAP and change detection apply the scope limits; a new
+  architecture test keeps it consistent with the code. arc42 gets a query pipeline view, building blocks from the project graph and
+  corrected layering statements; ADR-002, ADR-006, ADR-017 and ADR-020 get alignment addenda (node-local statement and job state).
+  `DuckDbOlap:MaxConcurrentQueries` defaults to 2 in the configuration guide, as in code.
+- Removed the stale static GraphQL schema (docs/schema) and OData OpenAPI file (docs/openapi): the GraphQL SDL
+  (`/graphql?sdl`) and the OData `$metadata`/`$openapi` documents are generated per catalog and caller by the running gateway. An
+  architecture test keeps static contract files out of `docs/` and retired plan documents out of code comments.
 ### Fixed
 - Declared table relations no longer depend on the GraphQL catalog schema (#1902): with `Gateway:GraphQL:SchemaPartitioning`
   (`NoCatalogTables`, `ByConsentScope`, `ByPermissionTier`) the MCP tools `search_catalog` (`includeJoins`, `join_relations`) and

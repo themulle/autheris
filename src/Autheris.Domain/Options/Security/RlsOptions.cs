@@ -4,7 +4,7 @@ using Autheris.Domain.Model;
 
 namespace Autheris.Domain.Options;
 
-/// <summary>Virtual filters (docs/plans/2026-10-08-virtuelle-filter.md).</summary>
+/// <summary>Virtual filters.</summary>
 public sealed class VirtualFilterOptions
 {
     /// <summary>

@@ -26,8 +26,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Security;
 
 /// <summary>
-/// Comprehensive verification tests for Findings AU-01 through AU-19 in accordance with
-/// docs/plans/plan-audit-architektur-haertung.md.
+/// Comprehensive verification tests for the audit architecture hardening findings AU-01 through AU-19.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class AuditArchitectureHardeningAu01To19Tests : IDisposable
