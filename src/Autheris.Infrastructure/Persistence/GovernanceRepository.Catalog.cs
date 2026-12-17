@@ -263,7 +263,7 @@ public partial class GovernanceRepository
         return unparseable;
     }
 
-    public Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
+    public Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
         => CatalogDeltaQueryHelper.GetTablesChangedSinceAsync(this, sinceVersion, ct);
 
     public Task<IReadOnlyList<TableMetadata>> GetTablesAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken ct = default)
@@ -449,33 +449,6 @@ public partial class GovernanceRepository
         CancellationToken ct = default) =>
         WriteCatalogSettingsAsync(table, (conn, tx) =>
             DatasetCatalogStore.SetDiscoveryFlagsAsync(conn, tx, KeyDialect, table, discoveryHidden, samplesDisabled, hiddenColumns, actor, ct, tightenOnly), ct);
-
-    public Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.GetAsync(c, null, KeyDialect, tableId, ct), ct);
-
-    public Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, ArtifactProvenance provenance, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.GetAsync(c, null, KeyDialect, tableId, provenance, ct), ct);
-
-    public Task<IReadOnlyList<DiscoveryArtifacts>> GetAllDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.GetAllAsync(c, null, KeyDialect, tableId, ct), ct);
-
-    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DiscoveryArtifacts>>> GetAllDiscoveryArtifactsBatchAsync(IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.GetAllForTablesAsync(c, null, KeyDialect, tableIds, ct), ct);
-
-    public Task<bool> UpsertDiscoveryArtifactsAsync(DiscoveryArtifacts artifacts, Sid actor, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.UpsertAsync(c, null, KeyDialect, artifacts, actor, ct), ct);
-
-    public Task<bool> DeleteDiscoveryArtifactsAsync(Guid tableId, Sid actor, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.DeleteAsync(c, null, KeyDialect, tableId, actor, ct), ct);
-
-    public Task<bool> DeleteDiscoveryArtifactsAsync(Guid tableId, ArtifactProvenance provenance, Sid actor, CancellationToken ct = default) =>
-        WithConnAsync(c => DiscoveryArtifactStore.DeleteAsync(c, null, KeyDialect, tableId, provenance, actor, ct), ct);
-
-    private async Task<T> WithConnAsync<T>(Func<DbConnection, Task<T>> action, CancellationToken ct)
-    {
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await action(conn).ConfigureAwait(false);
-    }
 
     private async Task<DatasetCatalogChange?> WriteCatalogSettingsAsync(
         TableIdentifier table, Func<DbConnection, DbTransaction, Task<DatasetCatalogChange?>> write, CancellationToken ct)

@@ -74,64 +74,25 @@ public sealed class PostgreSqlGovernanceDialect : IGovernanceSqlDialect
         return ex is PostgresException pg && (pg.IsTransient || pg.SqlState is "40001" or "40P01" or "08000" or "08003" or "08006");
     }
 
-    public string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns)
+    public string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns)
     {
-        if (keyColumns.IsEmpty)
-        {
-            throw new ArgumentException("Key columns cannot be empty for upsert.", nameof(keyColumns));
-        }
-
-        string tableName = Quote(table.ToSqlName());
+        GovernanceUpsertSql.Validate(columns);
         var sb = new StringBuilder();
-        sb.Append("INSERT INTO ").Append(tableName).Append(" (");
-
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append(Quote(keyColumns[i]));
-        }
-
-        for (int i = 0; i < valueColumns.Length; i++)
-        {
-            sb.Append(", ").Append(Quote(valueColumns[i]));
-        }
-
+        sb.Append("INSERT INTO ").Append(table.ToSqlName().ToLowerInvariant()).Append(" (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Name, ", ");
         sb.Append(") VALUES (");
-
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append('@').Append(keyColumns[i]);
-        }
-
-        for (int i = 0; i < valueColumns.Length; i++)
-        {
-            sb.Append(", @").Append(valueColumns[i]);
-        }
-
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Parameter, ", ");
         sb.Append(") ON CONFLICT (");
-
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append(Quote(keyColumns[i]));
-        }
-
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => c.Name, ", ");
         sb.Append(')');
-
-        if (valueColumns.IsEmpty)
+        if (GovernanceUpsertSql.HasUpdates(columns))
         {
-            sb.Append(" DO NOTHING");
+            sb.Append(" DO UPDATE SET ");
+            GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Update, static c => c.Name + " = EXCLUDED." + c.Name, ", ");
         }
         else
         {
-            sb.Append(" DO UPDATE SET ");
-            for (int i = 0; i < valueColumns.Length; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                string col = Quote(valueColumns[i]);
-                sb.Append(col).Append(" = EXCLUDED.").Append(col);
-            }
+            sb.Append(" DO NOTHING");
         }
 
         return sb.ToString();

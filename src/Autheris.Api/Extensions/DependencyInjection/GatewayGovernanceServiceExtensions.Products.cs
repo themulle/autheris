@@ -21,7 +21,7 @@ public static partial class GatewayGovernanceServiceExtensions
     {
         services.AddSingleton<IProductCatalogColumns>(sp => new ProductCatalogColumns(sp.GetRequiredService<ITableMetadataRepository>()));
         // the catalog object is persisted by the governance store; a host without it keeps products unpersisted (fail closed)
-        services.AddSingleton<IOnDemandProductStore>(sp => new Autheris.Infrastructure.Persistence.Products.OnDemandProductStore(sp.GetRequiredService<Autheris.Infrastructure.Persistence.GovernanceRepository>()));
+        services.AddSingleton<IOnDemandProductStore>(sp => new Autheris.Infrastructure.Persistence.Products.OnDemandProductStore(sp.GetRequiredService<Autheris.Infrastructure.Persistence.IGovernanceDbSession>()));
         services.AddSingleton<IProductCatalogObjectWriter>(sp => new Autheris.Infrastructure.Persistence.Products.ProductCatalogObjectWriter(sp.GetRequiredService<Autheris.Infrastructure.Persistence.GovernanceRepository>()));
         services.AddSingleton<IProductCatalogStore>(sp => new ProductCatalogStore(
             sp.GetRequiredService<IProductCatalogObjectWriter>(),

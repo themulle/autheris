@@ -295,6 +295,8 @@ public sealed class GovernedAggregationServiceSecurityTests
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) =>
             Task.FromResult(true);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
     private static readonly TableIdentifier ProductTableId = new("products", "t_abc", "sales__orders");
 

@@ -221,7 +221,7 @@ public abstract class CatalogIntegrityContractBase
     public Task DiscoveryArtifact_Upsert_ReplacesTheArtifactOfItsProvenance() => WithDatabaseAsync(async (_, repo, conn) =>
     {
         var table = await repo.UpsertTableMetadataAsync(Metadata(Guid.NewGuid(), Domain, "sales", "artifacts"));
-        var store = new DiscoveryArtifactStore(repo);
+        var store = new DiscoveryArtifactStore((IGovernanceDbSession)repo);
         var actor = new Sid("S-1-5-21-W2");
         DiscoveryArtifacts Artifact(char sha) =>
             new(table.Table.Id, "[]", null, new string(sha, 64), actor.Value, DateTimeOffset.UtcNow, 1, ArtifactProvenance.Upload);

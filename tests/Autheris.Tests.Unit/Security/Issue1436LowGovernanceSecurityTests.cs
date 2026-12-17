@@ -370,6 +370,9 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
         public virtual Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) =>
             Task.CompletedTask;
+
+        public virtual Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public virtual Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class TrackingWritableConsentRepo : StubConsentRepositoryBase
@@ -404,10 +407,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
     private sealed class DeprovisioningConsentRepoFake(IReadOnlyList<Consent> activeGrants, Func<Guid, bool> revokeResult)
         : StubConsentRepositoryBase, IConsentRepository
     {
-        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
+        public override Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) =>
             Task.FromResult(true ? activeGrants : Array.Empty<Consent>());
 
-        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) =>
+        public override Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) =>
             Task.FromResult(revokeResult(consentId));
     }
 
@@ -421,6 +424,10 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<DecisionCasResult> TryDecideAsync(Guid requestId, int expectedVersion, Func<IGovernanceTransaction, ConsentRequest, Task<PermissionDecisionRecord>> decideInTransaction, Func<IGovernanceTransaction, PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<GrantRef>>> applyEffect, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class UnmaskApprovalRepoFake()
@@ -598,6 +605,9 @@ public sealed partial class Issue1436ConsentAndClassificationSecurityTests
             };
             return new DecisionCasResult(DecisionCasOutcome.Applied, Current, grants);
         }
+
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class StubWebhookHttpHandler(HttpStatusCode status) : HttpMessageHandler

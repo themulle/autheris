@@ -470,6 +470,8 @@ public sealed class ProductSyncWebhookTests
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default)
             => throw new NotSupportedException();
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class PermissiveProvider(IServiceProvider inner) : IServiceProvider, IServiceProviderIsService

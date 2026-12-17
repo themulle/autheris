@@ -17,7 +17,7 @@ namespace Autheris.Infrastructure.Persistence;
 /// PostgreSQL and SQL Server persistence for table write policies (<c>table_write_policies</c>, issue #1154).
 /// </summary>
 public sealed class TableWritePolicyStore(
-    GovernanceRepository repository,
+    IGovernanceDbSession repository,
     IGovernanceSqlDialect dialect,
     TimeProvider? timeProvider = null) : ITableWritePolicyRepository
 {
@@ -30,25 +30,26 @@ public sealed class TableWritePolicyStore(
     private const string ListPgSql = "SELECT " + SelectColumns + " FROM table_write_policies ORDER BY table_id";
     private const string ListSsSql = "SELECT " + SelectColumns + " FROM dbo.TABLE_WRITE_POLICIES ORDER BY table_id";
 
-    private const string UpsertPgSql =
-        "INSERT INTO table_write_policies (" + SelectColumns + ") VALUES (@tableId, @mode, @allowedOps, @writableCols, @requirePk, @requireRowFilter, @maxRows, @stampedCols, @updatedBy, @updatedAt) " +
-        "ON CONFLICT (table_id) DO UPDATE SET mode = EXCLUDED.mode, allowed_operations_json = EXCLUDED.allowed_operations_json, writable_columns_json = EXCLUDED.writable_columns_json, " +
-        "require_pk_predicate = EXCLUDED.require_pk_predicate, require_row_filter = EXCLUDED.require_row_filter, max_rows_per_statement = EXCLUDED.max_rows_per_statement, " +
-        "server_stamped_columns_json = EXCLUDED.server_stamped_columns_json, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at";
-
-    private const string UpsertSsSql =
-        "MERGE dbo.TABLE_WRITE_POLICIES WITH (HOLDLOCK) AS target USING (VALUES (@tableId)) AS source (table_id) " +
-        "ON target.table_id = source.table_id " +
-        "WHEN MATCHED THEN UPDATE SET mode = @mode, allowed_operations_json = @allowedOps, writable_columns_json = @writableCols, " +
-        "require_pk_predicate = @requirePk, require_row_filter = @requireRowFilter, max_rows_per_statement = @maxRows, " +
-        "server_stamped_columns_json = @stampedCols, updated_by = @updatedBy, updated_at = @updatedAt " +
-        "WHEN NOT MATCHED THEN INSERT (" + SelectColumns + ") VALUES (@tableId, @mode, @allowedOps, @writableCols, @requirePk, @requireRowFilter, @maxRows, @stampedCols, @updatedBy, @updatedAt);";
+    private static readonly GovernanceUpsertColumn[] UpsertColumns =
+    [
+        GovernanceUpsertColumn.Key("table_id", "@tableId"),
+        new("mode", "@mode"),
+        new("allowed_operations_json", "@allowedOps"),
+        new("writable_columns_json", "@writableCols"),
+        new("require_pk_predicate", "@requirePk"),
+        new("require_row_filter", "@requireRowFilter"),
+        new("max_rows_per_statement", "@maxRows"),
+        new("server_stamped_columns_json", "@stampedCols"),
+        new("updated_by", "@updatedBy"),
+        new("updated_at", "@updatedAt"),
+    ];
 
     private const string DeletePgSql = "DELETE FROM table_write_policies WHERE table_id = @tableId";
     private const string DeleteSsSql = "DELETE FROM dbo.TABLE_WRITE_POLICIES WHERE table_id = @tableId";
 
-    private readonly GovernanceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IGovernanceDbSession _repository = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
+    private readonly string _upsertSql = (dialect ?? throw new ArgumentNullException(nameof(dialect))).UpsertBound(GovernanceTable.TableWritePolicies, UpsertColumns);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
@@ -91,7 +92,7 @@ public sealed class TableWritePolicyStore(
 
         await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = IsSqlServer ? UpsertSsSql : UpsertPgSql;
+        cmd.CommandText = _upsertSql;
         cmd.AddBound("@tableId", normalized.TableId.ToString("D"));
         cmd.AddBound("@mode", PersistedVocabularies.TableWriteMode.ToStored(normalized.Mode));
         cmd.AddBound("@allowedOps", JsonSerializer.Serialize(normalized.AllowedOperations.Select(PersistedVocabularies.WriteOperation.ToStored).ToArray()));

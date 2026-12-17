@@ -72,86 +72,27 @@ public sealed class SqlServerGovernanceDialect : IGovernanceSqlDialect
         return ex is SqlException s && (s.IsTransient || s.Number is 1205 or -2 or 40613 or 40197 or 40501 or 49918 or 49919 or 49920);
     }
 
-    public string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns)
+    public string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns)
     {
-        if (keyColumns.IsEmpty)
-        {
-            throw new ArgumentException("Key columns cannot be empty for upsert.", nameof(keyColumns));
-        }
-
-        string tableName = Quote(table.ToSqlName());
+        GovernanceUpsertSql.Validate(columns);
         var sb = new StringBuilder();
-        sb.Append("MERGE INTO ").Append(tableName).Append(" WITH (HOLDLOCK) AS target USING (VALUES (");
-
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append('@').Append(keyColumns[i]);
-        }
-
-        for (int i = 0; i < valueColumns.Length; i++)
-        {
-            sb.Append(", @").Append(valueColumns[i]);
-        }
-
+        sb.Append("MERGE dbo.").Append(table.ToSqlName()).Append(" WITH (HOLDLOCK) AS target USING (VALUES (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => c.Parameter, ", ");
         sb.Append(")) AS source (");
-
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append(Quote(keyColumns[i]));
-        }
-
-        for (int i = 0; i < valueColumns.Length; i++)
-        {
-            sb.Append(", ").Append(Quote(valueColumns[i]));
-        }
-
-        sb.Append(") ON (");
-
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(" AND ");
-            string col = Quote(keyColumns[i]);
-            sb.Append("target.").Append(col).Append(" = source.").Append(col);
-        }
-
-        sb.Append(')');
-
-        if (!valueColumns.IsEmpty)
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => c.Name, ", ");
+        sb.Append(") ON ");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => "target." + c.Name + " = source." + c.Name, " AND ");
+        if (GovernanceUpsertSql.HasUpdates(columns))
         {
             sb.Append(" WHEN MATCHED THEN UPDATE SET ");
-            for (int i = 0; i < valueColumns.Length; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                string col = Quote(valueColumns[i]);
-                sb.Append("target.").Append(col).Append(" = source.").Append(col);
-            }
+            GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Update, static c => c.Name + " = " + c.Parameter, ", ");
         }
 
         sb.Append(" WHEN NOT MATCHED THEN INSERT (");
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append(Quote(keyColumns[i]));
-        }
-        for (int i = 0; i < valueColumns.Length; i++)
-        {
-            sb.Append(", ").Append(Quote(valueColumns[i]));
-        }
-
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Name, ", ");
         sb.Append(") VALUES (");
-        for (int i = 0; i < keyColumns.Length; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            sb.Append("source.").Append(Quote(keyColumns[i]));
-        }
-        for (int i = 0; i < valueColumns.Length; i++)
-        {
-            sb.Append(", source.").Append(Quote(valueColumns[i]));
-        }
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Parameter, ", ");
         sb.Append(");");
-
         return sb.ToString();
     }
 

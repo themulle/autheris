@@ -15,7 +15,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 /// (<c>procedure_definitions</c> / <c>dbo.PROCEDURE_DEFINITIONS</c>).
 /// </summary>
 public sealed class ProcedureDefinitionStore(
-    GovernanceRepository repository,
+    IGovernanceDbSession repository,
     IGovernanceSqlDialect dialect) : IProcedureDefinitionRepository
 {
     private const string Columns =
@@ -35,29 +35,23 @@ public sealed class ProcedureDefinitionStore(
     private const string SsListActiveSql =
         "SELECT " + Columns + " FROM " + SsTable + " WHERE state = @state ORDER BY name";
 
-    private const string PgUpsertSql =
-        "INSERT INTO " + PgTable + " (" + Columns + ") " +
-        "VALUES (@name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
-        "@procedureName, @dataSource, @origin, @state, @commitSha, @createdAt, @updatedAt) " +
-        "ON CONFLICT (name) DO UPDATE SET " +
-        "yaml_content = EXCLUDED.yaml_content, yaml_hash = EXCLUDED.yaml_hash, ddl_hash = EXCLUDED.ddl_hash, " +
-        "product_schema = EXCLUDED.product_schema, product_name = EXCLUDED.product_name, " +
-        "procedure_name = EXCLUDED.procedure_name, data_source = EXCLUDED.data_source, " +
-        "origin = EXCLUDED.origin, state = EXCLUDED.state, commit_sha = EXCLUDED.commit_sha, " +
-        "updated_at = EXCLUDED.updated_at";
-
-    private const string SsUpsertSql =
-        "MERGE " + SsTable + " WITH (HOLDLOCK) AS target " +
-        "USING (VALUES (@name)) AS source (name) " +
-        "ON target.name = source.name " +
-        "WHEN MATCHED THEN UPDATE SET " +
-        "yaml_content = @yamlContent, yaml_hash = @yamlHash, ddl_hash = @ddlHash, " +
-        "product_schema = @productSchema, product_name = @productName, " +
-        "procedure_name = @procedureName, data_source = @dataSource, " +
-        "origin = @origin, state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
-        "WHEN NOT MATCHED THEN INSERT (" + Columns + ") " +
-        "VALUES (@name, @yamlContent, @yamlHash, @ddlHash, @productSchema, @productName, " +
-        "@procedureName, @dataSource, @origin, @state, @commitSha, @createdAt, @updatedAt);";
+    // name is the key; created_at is written on insert only.
+    private static readonly GovernanceUpsertColumn[] UpsertColumns =
+    [
+        GovernanceUpsertColumn.Key("name", "@name"),
+        new("yaml_content", "@yamlContent"),
+        new("yaml_hash", "@yamlHash"),
+        new("ddl_hash", "@ddlHash"),
+        new("product_schema", "@productSchema"),
+        new("product_name", "@productName"),
+        new("procedure_name", "@procedureName"),
+        new("data_source", "@dataSource"),
+        new("origin", "@origin"),
+        new("state", "@state"),
+        new("commit_sha", "@commitSha"),
+        GovernanceUpsertColumn.InsertOnly("created_at", "@createdAt"),
+        new("updated_at", "@updatedAt"),
+    ];
 
     private const string PgDeactivateSql =
         "UPDATE " + PgTable + " SET state = @state, commit_sha = @commitSha, updated_at = @updatedAt " +
@@ -73,8 +67,9 @@ public sealed class ProcedureDefinitionStore(
     private const string SsDeleteSql =
         "DELETE FROM " + SsTable + " WHERE name = @name";
 
-    private readonly GovernanceRepository _repo = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IGovernanceDbSession _repo = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
+    private readonly string _upsertSql = (dialect ?? throw new ArgumentNullException(nameof(dialect))).UpsertBound(GovernanceTable.ProcedureDefinitions, UpsertColumns);
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
 
@@ -82,7 +77,7 @@ public sealed class ProcedureDefinitionStore(
     {
         var normalizedName = Normalize(name);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsGetSql : PgGetSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, IsSqlServer ? SsGetSql : PgGetSql);
         cmd.AddBound("@name", normalizedName);
         await using var reader = await _repo.ExecuteReaderAsync(cmd, "Governance.Procedures.Get", ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRow(reader) : null;
@@ -91,7 +86,7 @@ public sealed class ProcedureDefinitionStore(
     public async Task<IReadOnlyList<SyncedProcedureDefinition>> ListActiveAsync(CancellationToken ct = default)
     {
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsListActiveSql : PgListActiveSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, IsSqlServer ? SsListActiveSql : PgListActiveSql);
         cmd.AddBound("@state", SyncedProcedureStates.Active);
         var items = new List<SyncedProcedureDefinition>();
         await using var reader = await _repo.ExecuteReaderAsync(cmd, "Governance.Procedures.ListActive", ct).ConfigureAwait(false);
@@ -107,7 +102,7 @@ public sealed class ProcedureDefinitionStore(
     {
         ArgumentNullException.ThrowIfNull(definition);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsUpsertSql : PgUpsertSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, _upsertSql);
         BindUpsert(cmd, definition);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -120,7 +115,7 @@ public sealed class ProcedureDefinitionStore(
         CancellationToken ct = default)
     {
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsDeactivateSql : PgDeactivateSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, IsSqlServer ? SsDeactivateSql : PgDeactivateSql);
         cmd.AddBound("@state", SyncedProcedureStates.Retired);
         cmd.AddBound("@commitSha", commitSha);
         cmd.AddBound("@updatedAt", updatedAt.ToUniversalTime(), DbType.DateTimeOffset);
@@ -133,7 +128,7 @@ public sealed class ProcedureDefinitionStore(
     {
         var normalizedName = Normalize(name);
         await using var conn = await _repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = _repo.CreateProductCommand(conn, null, IsSqlServer ? SsDeleteSql : PgDeleteSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, IsSqlServer ? SsDeleteSql : PgDeleteSql);
         cmd.AddBound("@name", normalizedName);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }

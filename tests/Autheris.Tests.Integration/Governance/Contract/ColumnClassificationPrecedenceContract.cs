@@ -422,9 +422,9 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
 
     private async Task<string> SettingsETagAsync(TableIdentifier id)
     {
-        var snapshot = (await Store.TableMetadata.GetDatasetSettingsAsync(id, false))!;
+        var snapshot = (await Store.DatasetSettings.GetDatasetSettingsAsync(id, false))!;
         return Autheris.Application.Governance.Services.DatasetSettingsETag.Compute(
-            snapshot with { Protection = await Store.TableMetadata.GetTableProtectionAsync(id) });
+            snapshot with { Protection = await Store.DatasetSettings.GetTableProtectionAsync(id) });
     }
 
     [RequiresContainerRuntimeFact]
@@ -455,7 +455,7 @@ public abstract class ColumnClassificationPrecedenceContract : GovernanceContrac
         var epoch = await epochs.GetEpochAsync();
         var audited = 0;
 
-        var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+        var result = await Store.DatasetSettings.ApplyDatasetSettingsWithProtectionAsync(
             new DatasetSettingsWrite(id, new Sid("S-1-5-21-1001-10"), AddTags: ["dry"]) { DryRun = true, AllowUnhide = true },
             new DatasetProtectionPart(TableWrite(tableId, ClassificationSource.Admin, ProtectionClass.Internal, dryRun: true), (_, _) => { audited++; return Task.CompletedTask; }));
 

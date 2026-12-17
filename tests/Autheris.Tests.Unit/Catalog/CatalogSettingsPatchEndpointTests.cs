@@ -32,7 +32,7 @@ public sealed class CatalogSettingsPatchEndpointTests
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
 
     private readonly RecordingService _service = new();
-    private readonly ITableMetadataRepository _tables = Substitute.For<ITableMetadataRepository>();
+    private readonly IDatasetSettingsRepository _tables = Substitute.For<IDatasetSettingsRepository>();
     private readonly Owners _owners = new();
     private readonly InMemoryAuditWriter _audit = new();
     private readonly CountingBus _bus = new();

@@ -178,6 +178,9 @@ public sealed class GovernancePolicyEndToEndIntegrationTests
             ConsentRevocationAuthority authority,
             IReadOnlyList<AuditLogEntry>? auditEntries = null,
             CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class StubCatalogProvider(ITableCatalog catalog) : IGovernedCatalogProvider

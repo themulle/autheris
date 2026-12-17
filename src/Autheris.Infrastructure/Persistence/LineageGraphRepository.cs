@@ -20,7 +20,7 @@ namespace Autheris.Infrastructure.Persistence;
 /// deletes the nodes and inserts the new ones. Every node is validated before anything is written, so an oversized node rejects the whole
 /// replace and the persisted graph stays as it was.
 /// </summary>
-public sealed class LineageGraphRepository(GovernanceRepository repository, IGovernanceSqlDialect dialect, TimeProvider? timeProvider = null) : ILineageGraphRepository
+public sealed class LineageGraphRepository(IGovernanceDbSession repository, IGovernanceSqlDialect dialect, TimeProvider? timeProvider = null) : ILineageGraphRepository
 {
     internal const int MaxNodeIdLength = 512;
     internal const int MaxNameLength = 512;
@@ -45,7 +45,7 @@ public sealed class LineageGraphRepository(GovernanceRepository repository, IGov
         "UPDATE dbo.LINEAGE_GRAPH_STATE SET version = version + 1, updated_at = @now WHERE id = 1 " +
         "ELSE INSERT INTO dbo.LINEAGE_GRAPH_STATE (id, version, updated_at) VALUES (1, 1, @now);";
 
-    private readonly GovernanceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IGovernanceDbSession _repository = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 

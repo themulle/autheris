@@ -56,8 +56,9 @@ public sealed class SqlServerTrustedDocumentAdminApiTests : IAsyncLifetime
         if (!_available) return;
         await using var repository = NewRepository();
         var options = Options.Create(new GatewayOptions());
-        using var registry = new TrustedDocumentAppRegistry(repository, options);
-        var service = new TrustedDocumentAdministrationService(repository, registry, new AuditWriter(repository, NullLogger<AuditWriter>.Instance), options);
+        var trustedDocuments = new GovernanceTrustedDocumentRepository(repository);
+        using var registry = new TrustedDocumentAppRegistry(trustedDocuments, options);
+        var service = new TrustedDocumentAdministrationService(trustedDocuments, registry, new AuditWriter(repository, NullLogger<AuditWriter>.Instance), options);
         var actor = new TrustedDocumentActor("S-1-5-21-281", "trusted-documents:write");
         var app = new AppIdentity("shop", "1.0");
 

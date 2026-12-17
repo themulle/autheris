@@ -172,10 +172,10 @@ public sealed class LakehousePhysicalLocationIndexTests
             return Task.FromResult(new CatalogVersion(1, _version));
         }
 
-        public Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
         {
             DeltaCalls++;
-            return Task.FromResult<IReadOnlyList<TableIdentifier>>(_dirty.ToList());
+            return Task.FromResult<IReadOnlyList<TableIdentifier>?>(_dirty.ToList());
         }
 
         public Task<IReadOnlyList<TableMetadata>> GetTablesAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken ct = default) =>

@@ -89,4 +89,7 @@ public sealed class InMemoryConsentRepository : IConsentRepository
 
     private static NotSupportedException Unsupported() =>
         new($"{nameof(InMemoryConsentRepository)} only simulates subject reads and lookup by id.");
+
+    public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
 }

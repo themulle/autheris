@@ -1,4 +1,4 @@
-namespace Autheris.Infrastructure.Persistence;
+namespace Autheris.Infrastructure.Usage;
 
 using System;
 using System.Collections.Generic;
@@ -7,41 +7,47 @@ using System.Threading.Tasks;
 using Autheris.Application.Usage;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Infrastructure.Usage;
+using Autheris.Infrastructure.Persistence;
 
-public partial class GovernanceRepository : IUsageRepository
+/// <summary>
+/// Usage accounting in the governance database. A standalone store over <see cref="IGovernanceDbSession"/>, registered directly on
+/// <see cref="IUsageRepository"/>.
+/// </summary>
+public sealed class GovernanceUsageRepository(IGovernanceDbSession session) : IUsageRepository
 {
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     public Task AccumulateAsync(UsageGenerationSnapshot snapshot, CancellationToken ct = default) =>
-        UsageStore.AccumulateAsync(this, snapshot, ct);
+        UsageStore.AccumulateAsync(_session, snapshot, ct);
 
     public Task<UsageReportPage> QueryAsync(UsageReportQuery query, CancellationToken ct = default) =>
-        UsageStore.QueryAsync(this, query, ct);
+        UsageStore.QueryAsync(_session, query, ct);
 
     public Task<int> PurgeAsync(DateOnly cutoffExclusive, int batchSize = 10_000, CancellationToken ct = default) =>
-        UsageStore.PurgeAsync(this, cutoffExclusive, batchSize, ct);
+        UsageStore.PurgeAsync(_session, cutoffExclusive, batchSize, ct);
 
     public Task<int> EraseUserAsync(string userKey, CancellationToken ct = default) =>
-        UsageStore.EraseUserAsync(this, userKey, ct);
+        UsageStore.EraseUserAsync(_session, userKey, ct);
 
     public Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(
         DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
-        UsageStore.GetTariffsAsync(this, fromUtc, toUtc, ct);
+        UsageStore.GetTariffsAsync(_session, fromUtc, toUtc, ct);
 
     public Task<UsageTariffVersion> AddTariffVersionAsync(UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct = default) =>
-        UsageStore.AddTariffVersionAsync(this, tariff, expectedLatestVersion, ct);
+        UsageStore.AddTariffVersionAsync(_session, tariff, expectedLatestVersion, ct);
 
     public Task<UsageGrantRefRecord?> GetGrantRefAsync(string grantId, CancellationToken ct = default) =>
-        UsageStore.GetGrantRefAsync(this, grantId, ct);
+        UsageStore.GetGrantRefAsync(_session, grantId, ct);
 
     public Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(
         TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-        UsageStore.QueryConsumerAppDailyAsync(this, tableId, fromUtc, toUtc, ct);
+        UsageStore.QueryConsumerAppDailyAsync(_session, tableId, fromUtc, toUtc, ct);
 
     public Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(
         TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct = default) =>
-        UsageStore.QueryDistinctActorCountsAsync(this, tableId, fromUtc, toUtc, ct);
+        UsageStore.QueryDistinctActorCountsAsync(_session, tableId, fromUtc, toUtc, ct);
 
     public Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
         DateOnly fromUtc, DateOnly toUtc, CancellationToken ct = default) =>
-        UsageStore.GetQuotaSnapshotAsync(this, fromUtc, toUtc, ct);
+        UsageStore.GetQuotaSnapshotAsync(_session, fromUtc, toUtc, ct);
 }

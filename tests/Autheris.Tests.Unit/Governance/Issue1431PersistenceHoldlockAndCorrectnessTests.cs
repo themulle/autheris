@@ -161,7 +161,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         await using var repo = new GovernanceRepository(dialect);
 
         var thrown = await Should.ThrowAsync<FakeNonUniqueDbException>(() =>
-            repo.ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
+            new GovernanceTrustedDocumentRepository(repo).ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
 
         thrown.ShouldBeSameAs(expected);
     }
@@ -185,7 +185,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         await using var repo = new GovernanceRepository(dialect);
 
         var thrown = await Should.ThrowAsync<FakeNonUniqueDbException>(() =>
-            repo.ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
+            new GovernanceTrustedDocumentRepository(repo).ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
 
         thrown.ShouldBeSameAs(expected);
     }
@@ -211,7 +211,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         await using var appRepo = new GovernanceRepository(new FakeUniqueDialect(appInsertConn));
 
         await Should.ThrowAsync<TrustedDocumentConcurrentChangeException>(() =>
-            appRepo.ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
+            new GovernanceTrustedDocumentRepository(appRepo).ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
 
         using var versionInsertConn = new FakeTrustedDocDbConnection(
             onNonQuery: sql =>
@@ -226,7 +226,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         await using var versionRepo = new GovernanceRepository(new FakeUniqueDialect(versionInsertConn));
 
         await Should.ThrowAsync<TrustedDocumentConcurrentChangeException>(() =>
-            versionRepo.ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
+            new GovernanceTrustedDocumentRepository(versionRepo).ReplaceTrustedDocumentVersionAsync("shop", "1.0.0", ["https://app.example.com"], [SampleHash], 5, T0));
     }
 
     private sealed class FakeNonUniqueDbException(string message) : DbException(message);
@@ -235,8 +235,8 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
 
     private sealed class FakeUniqueDialect(DbConnection connection) : IGovernanceSqlDialect
     {
-        public string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns) => string.Empty;
         public string UpsertAccumulate(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> setOnInsertColumns, ReadOnlySpan<string> counterColumns) => string.Empty;
+        public string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns) => string.Empty;
         public string InsertReturning(string column) => string.Empty;
         public string LockRowsForUpdate => string.Empty;
         public string UtcNow => string.Empty;

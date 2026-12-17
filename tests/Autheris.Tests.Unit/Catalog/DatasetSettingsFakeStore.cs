@@ -8,7 +8,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
 /// <summary>
-/// In-memory stand-in of the atomic dataset settings store behind <see cref="ITableMetadataRepository"/>: the same observable semantics
+/// In-memory stand-in of the atomic dataset settings store behind <see cref="IDatasetSettingsRepository"/>: the same observable semantics
 /// as the SQL store (entity tag compare, unhide refusal, column check, all-or-nothing write, dry run) without a database.
 /// </summary>
 internal sealed class DatasetSettingsFakeStore
@@ -49,14 +49,14 @@ internal sealed class DatasetSettingsFakeStore
     public string ETag => DatasetSettingsETag.Compute(State);
 
     /// <summary>Wires the two store methods of <paramref name="repository"/> to this store.</summary>
-    public DatasetSettingsFakeStore Install(ITableMetadataRepository repository)
+    public DatasetSettingsFakeStore Install(IDatasetSettingsRepository repository)
     {
         InstallAll(repository, this);
         return this;
     }
 
     /// <summary>Wires the store methods to several tables, routed by identifier.</summary>
-    public static void InstallAll(ITableMetadataRepository repository, params DatasetSettingsFakeStore[] stores)
+    public static void InstallAll(IDatasetSettingsRepository repository, params DatasetSettingsFakeStore[] stores)
     {
         repository.GetDatasetSettingsAsync(Arg.Any<TableIdentifier>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult(stores.FirstOrDefault(x => x._table.Equals(ci.Arg<TableIdentifier>()))?.Read(ci.Arg<TableIdentifier>(), ci.ArgAt<bool>(1))));
@@ -64,7 +64,7 @@ internal sealed class DatasetSettingsFakeStore
             .Returns(ci => Task.FromResult(stores.FirstOrDefault(x => x._table.Equals(ci.Arg<DatasetSettingsWrite>().Table))?.Apply(ci.Arg<DatasetSettingsWrite>())));
     }
 
-    public static void Fail(ITableMetadataRepository repository, Exception exception)
+    public static void Fail(IDatasetSettingsRepository repository, Exception exception)
     {
         repository.GetDatasetSettingsAsync(Arg.Any<TableIdentifier>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(exception);
     }

@@ -25,7 +25,7 @@ public sealed class DatasetCatalogPrivacyEditTests
 {
     private static readonly TableIdentifier Orders = new("sales", "dbo", "orders");
 
-    private readonly ITableMetadataRepository _tables = Substitute.For<ITableMetadataRepository>();
+    private readonly IDatasetSettingsRepository _tables = Substitute.For<IDatasetSettingsRepository>();
     private readonly IContainerOwnership _owners = Substitute.For<IContainerOwnership>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly DatasetSettingsFakeStore _store = new(Orders);

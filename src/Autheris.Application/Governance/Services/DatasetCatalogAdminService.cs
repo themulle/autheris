@@ -35,7 +35,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     // Used for the ownership lookup when the identifier does not parse or resolve, so every non-admin call costs the same.
     private static readonly TableIdentifier ProbePlaceholder = new("catalog", "probe", "placeholder");
 
-    private readonly ITableMetadataRepository _tables;
+    private readonly IDatasetSettingsRepository _tables;
     private readonly IContainerOwnership? _owners;
     private readonly IAuditWriter _audit;
     private readonly IOptionsMonitor<GatewayOptions> _options;
@@ -56,7 +56,7 @@ public sealed partial class DatasetCatalogAdminService : IDatasetCatalogAdminSer
     }
 
     public DatasetCatalogAdminService(
-        ITableMetadataRepository tables,
+        IDatasetSettingsRepository tables,
         IContainerOwnership? owners,
         IAuditWriter audit,
         IOptionsMonitor<GatewayOptions> options,
