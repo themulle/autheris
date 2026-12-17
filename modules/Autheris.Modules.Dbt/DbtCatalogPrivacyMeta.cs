@@ -448,7 +448,7 @@ internal static class DbtCatalogPrivacyMeta
 
         if (prefixedTags is { Count: > 0 })
         {
-            var (tagCodes, tagUnknown) = IngestionClassificationMapper.MapOpenMetadataTags(
+            var (tagCodes, tagUnknown) = IngestionClassificationMapper.MapCatalogTags(
                 prefixedTags,
                 Art9TagNames,
                 gdprPiiTags is { Count: > 0 } ? gdprPiiTags : PiiTagNames,

@@ -15,7 +15,7 @@ public sealed class DeletedFeaturesArchitectureTests
         typeof(Autheris.Domain.Options.GatewayOptions).Assembly,
         typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-        typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly,
+        typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly,
         typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
         typeof(Program).Assembly
     ];
@@ -199,7 +199,7 @@ public sealed class DeletedFeaturesArchitectureTests
         var filterText = RepositoryScan.ReadText("src/Autheris.Api/Middleware/ErrorSanitizingFilter.cs");
         filterText.ShouldNotContain("PRIVACY_BUDGET_EXHAUSTED");
 
-        var graphQlAssembly = typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly;
+        var graphQlAssembly = typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly;
         foreach (var typeName in new[]
         {
             "Autheris.GraphQL.Catalog.AutherisTypedAggregationResult",

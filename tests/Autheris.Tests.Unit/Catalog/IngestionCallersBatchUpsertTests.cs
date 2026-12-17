@@ -11,9 +11,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog;
-using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.Models;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
@@ -22,9 +19,7 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Extensions.DataCatalog;
 using Autheris.Modules.Dbt;
-using Autheris.Modules.OpenMetadata;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Tests.Common;
 using Autheris.Tests.Unit.Dbt;
@@ -100,15 +95,6 @@ internal sealed class CountingBatchTableMetadataRepository : ITableMetadataRepos
 
 public sealed class IngestionCallersBatchUpsertTests
 {
-    private sealed class FakeDataCatalogClient(IReadOnlyList<CatalogTableAsset> assets) : IDataCatalogClient
-    {
-        public DataCatalogProviderType ProviderType => DataCatalogProviderType.OpenMetadata;
-        public Task<IReadOnlyList<CatalogTableAsset>> GetTablesAsync(string? filter = null, CancellationToken ct = default) =>
-            Task.FromResult(assets);
-        public Task<CatalogTableAsset?> GetTableAsync(TableIdentifier table, CancellationToken ct = default) =>
-            Task.FromResult(assets.FirstOrDefault(a => a.Identifier.Equals(table)));
-    }
-
     private sealed class NoopAuditWriter : IAuditWriter
     {
         public Task RecordRequiredAsync(AuditLogEntry entry, CancellationToken ct = default) => Task.CompletedTask;
@@ -265,79 +251,5 @@ public sealed class IngestionCallersBatchUpsertTests
         repo.BatchCalls.ShouldBe(1);
         repo.SingleCalls.ShouldBe(0);
         repo.BatchSizes.ShouldBe([3]);
-    }
-
-    [Fact]
-    public async Task OpenMetadataSyncService_UpsertsAllTablesInSingleBatch()
-    {
-        var repo = new CountingBatchTableMetadataRepository();
-        var omTables = Enumerable.Range(0, 3).Select(i => new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = $"table_{i}",
-            FullyQualifiedName = $"svc.corp.dbo.table_{i}",
-            Service = new OpenMetadataEntityReference { Name = "svc" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "dbo" },
-            Columns = [new OpenMetadataColumn { Name = "id", DataType = "INT" }]
-        }).ToList();
-
-        var options = Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions { Enabled = true}
-        });
-        var service = new OpenMetadataSyncService(
-            new FakeOpenMetadataClient(omTables),
-            repo,
-            new FakeConsentRepository(),
-            new NoopPolicyEpochRepository(),
-            options,
-            NullLogger<OpenMetadataSyncService>.Instance);
-
-        var result = await service.SyncPermissionsAsync(dryRun: false);
-
-        result.Success.ShouldBeTrue();
-        result.SyncedTables.ShouldBe(3);
-        repo.BatchCalls.ShouldBe(1);
-        repo.SingleCalls.ShouldBe(0);
-        repo.BatchSizes.ShouldBe([3]);
-    }
-
-    [Fact]
-    public async Task DataCatalogSyncService_UpsertsAllTablesInSingleBatch_AndInvalidatesAllEpochs()
-    {
-        var repo = new CountingBatchTableMetadataRepository();
-        var epochs = new FakeEpochValidationService();
-        var tables = new[]
-        {
-            new TableIdentifier("sales", "dbo", "orders"),
-            new TableIdentifier("sales", "dbo", "customers"),
-            new TableIdentifier("sales", "dbo", "invoices")
-        };
-        var assets = tables.Select(id => new CatalogTableAsset
-        {
-            Identifier = id,
-            SourceType = "PostgreSql",
-            Columns = [new CatalogColumnAsset { ColumnName = "id", DataType = "int" }]
-        }).ToList();
-
-        var service = new DataCatalogSyncService(
-            new FakeDataCatalogClient(assets),
-            repo,
-            epochs,
-            Options.Create(new GatewayOptions()),
-            new NoopAuditWriter(),
-            NullLogger<DataCatalogSyncService>.Instance);
-
-        var result = await service.SyncCatalogAsync(dryRun: false);
-
-        result.Success.ShouldBeTrue();
-        result.SyncedTablesCount.ShouldBe(3);
-        repo.BatchCalls.ShouldBe(1);
-        repo.SingleCalls.ShouldBe(0);
-        repo.BatchSizes.ShouldBe([3]);
-        foreach (var id in tables)
-        {
-            (await epochs.GetCurrentEpochAsync(id)).ShouldBe(2L);
-        }
     }
 }

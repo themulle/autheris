@@ -23,7 +23,7 @@ public sealed class ColumnClassificationWritePathTests
     /// <summary>The Application-internal helper that builds the ingestion caller for the two ingestion modules.</summary>
     private static readonly string[] AllowedTypes = [CallerType, WriterType];
 
-    private static readonly string[] AllowedAssemblies = ["Autheris.Modules.Dbt", "Autheris.Modules.OpenMetadata"];
+    private static readonly string[] AllowedAssemblies = ["Autheris.Modules.Dbt"];
 
     [Fact]
     public void ColumnWrites_OnlyThroughColumnClassificationStore()
@@ -102,7 +102,7 @@ public sealed class ColumnClassificationWritePathTests
             }
         }
 
-        violations.Distinct().ShouldBeEmpty("only the dbt and OpenMetadata modules may build the ingestion caller");
+        violations.Distinct().ShouldBeEmpty("only the dbt module may build the ingestion caller");
     }
 
     private static bool IsIngestionEntry(MethodReference method) =>

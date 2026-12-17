@@ -17,7 +17,6 @@ public sealed partial class SidAndTenantComparisonArchitectureTests
     [
         "src/Autheris.Application/Runtime/Jobs/Services/AsyncQueryJobManager.cs",
         "src/Autheris.Application/Usage/UsageQuotaService.cs",
-        "modules/Autheris.Modules.OpenMetadata/OpenMetadataSyncService.cs",
         "modules/Autheris.Modules.Events/Application/Webhooks/WebhookSubscriptionResolver.cs",
         "src/Autheris.Domain/Options/WebhooksOptions.cs"
     ];

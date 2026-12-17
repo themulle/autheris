@@ -42,9 +42,7 @@ src/Autheris.Application/Sql/Endpoints/  @themulle
 # Subsystem 8: Catalog & Classification
 # subsystem: catalog | primary: @themulle | backup: vacant
 src/Autheris.Application/Catalog/  @themulle
-src/Autheris.Application/Catalog/OpenMetadata/  @themulle
 src/Autheris.Application/Lineage/  @themulle
-src/Autheris.Extensions/DataCatalog/  @themulle
 
 # Subsystem 9: Governance persistence
 # subsystem: governance | primary: @themulle | backup: vacant
@@ -147,8 +145,6 @@ modules/Autheris.Modules.Lakehouse/         @themulle
 modules/Autheris.Modules.Lakehouse.Tests/   @themulle
 modules/Autheris.Modules.Lineage/           @themulle
 modules/Autheris.Modules.Lineage.Tests/     @themulle
-modules/Autheris.Modules.OpenMetadata/      @themulle
-modules/Autheris.Modules.OpenMetadata.Tests/ @themulle
 src/Autheris.Modules.Abstractions/        @themulle
 
 # Security (SEC-SIMPL-71)

@@ -63,10 +63,6 @@ type Query {
 
 type Mutation {
   reloadSchema: Boolean! @cost(weight: "10")
-  syncOpenMetadata(dryRun: Boolean! = false): OpenMetadataSyncPayload!
-    @cost(weight: "10")
-  syncDataCatalog(dryRun: Boolean! = false): DataCatalogSyncPayload!
-    @cost(weight: "10")
   setConsentDescription(consentId: UUID!, description: String): ConsentDto!
     @cost(weight: "10")
   requestTableAccess(
@@ -212,15 +208,6 @@ type ContainerTile {
   accessState: String!
 }
 
-type DataCatalogSyncPayload {
-  success: Boolean!
-  syncedTablesCount: Int!
-  syncedColumnsCount: Int!
-  maskedColumnsCount: Int!
-  art9ProtectedTablesCount: Int!
-  warnings: [String!]!
-}
-
 type DecisionTraceEntry {
   order: Int!
   mechanism: DecisionTraceMechanism!
@@ -361,14 +348,6 @@ type MyActiveConsentsPage {
   items: [ConsentDto!]!
   nextCursor: String
   groupsTruncated: Boolean!
-}
-
-type OpenMetadataSyncPayload {
-  success: Boolean!
-  syncedTables: Int!
-  syncedConsents: Int!
-  syncedMaskingRules: Int!
-  warnings: [String!]!
 }
 
 type RejectionBreakdown {

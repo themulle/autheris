@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 public interface IAutherisModule
 {
     /// <summary>
-    /// Stable lowercase identifier for this module (e.g., <c>lakehouse</c>, <c>dbt</c>, <c>openmetadata</c>, <c>cdc</c>).
+    /// Stable lowercase identifier for this module (e.g., <c>lakehouse</c>, <c>dbt</c>, <c>cdc</c>).
     /// </summary>
     string Id { get; }
 

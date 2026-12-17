@@ -6,9 +6,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.Models;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Governance.Grants;
 using Autheris.Application.State;
@@ -16,7 +14,6 @@ using Autheris.Application.Streaming.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Streaming.Producers;
-using Autheris.Extensions.DataCatalog;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -111,100 +108,6 @@ public sealed class BackgroundServiceLockTests
     }
 
     private static IOptionsMonitor<GatewayOptions> Monitor(GatewayOptions options) => new StaticOptionsMonitor<GatewayOptions>(options);
-
-    private static (OpenMetadataSyncBackgroundService Service, IOpenMetadataSyncService Sync, CallCounter Syncs) CreateOpenMetadata(
-        IDistributedClusterStateProvider clusterState, FakeTimeProvider time)
-    {
-        var syncService = Substitute.For<IOpenMetadataSyncService>();
-        syncService.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new OpenMetadataSyncResult(0, 0, 0, Array.Empty<TableIdentifier>(), Array.Empty<string>(), true)));
-        var syncs = new CallCounter();
-        syncService.When(x => x.SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())).Do(_ => syncs.Hit());
-        var services = new ServiceCollection();
-        services.AddSingleton(syncService);
-        services.AddScoped<OpenMetadataSyncJob>();
-        services.AddLogging();
-        var sp = services.BuildServiceProvider();
-        var options = new GatewayOptions { OpenMetadata = new OpenMetadataOptions { Enabled = true, SyncIntervalMinutes = 1 } };
-        var service = new OpenMetadataSyncBackgroundService(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            Monitor(options),
-            clusterState,
-            NullLogger<OpenMetadataSyncBackgroundService>.Instance,
-            time);
-        return (service, syncService, syncs);
-    }
-
-    [Fact]
-    public async Task OpenMetadataSyncBackgroundService_WhenLockAcquired_ExecutesSync()
-    {
-        var time = new TrackingTimeProvider();
-        var attempts = new CallCounter();
-        var (service, sync, syncs) = CreateOpenMetadata(ClusterState("openmetadata:sync", acquired: true, attempts), time);
-
-        await RunUntilAsync(service, time, () => Volatile.Read(ref syncs.Count) >= 1, "sync must run once the lock is acquired");
-
-        await sync.Received().SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task OpenMetadataSyncBackgroundService_WhenLockBusy_SkipsSync()
-    {
-        var time = new TrackingTimeProvider();
-        var attempts = new CallCounter();
-        var (service, sync, syncs) = CreateOpenMetadata(ClusterState("openmetadata:sync", acquired: false, attempts), time);
-
-        await RunUntilAsync(service, time, () => Volatile.Read(ref attempts.Count) >= 2, "two attempts prove the skip branch of the first cycle completed");
-
-        await sync.DidNotReceive().SyncPermissionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
-    }
-
-    private static (DataCatalogSyncBackgroundService Service, IDataCatalogSyncService Sync, CallCounter Syncs) CreateDataCatalog(
-        IDistributedClusterStateProvider clusterState, FakeTimeProvider time)
-    {
-        var syncService = Substitute.For<IDataCatalogSyncService>();
-        syncService.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new CatalogSyncResult(0, 0, 0, 0, Array.Empty<TableIdentifier>(), Array.Empty<string>(), true)));
-        var syncs = new CallCounter();
-        syncService.When(x => x.SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())).Do(_ => syncs.Hit());
-        var services = new ServiceCollection();
-        services.AddSingleton(syncService);
-        services.AddScoped<DataCatalogSyncJob>();
-        services.AddLogging();
-        var sp = services.BuildServiceProvider();
-        var options = new GatewayOptions { Catalog = new DataCatalogOptions { Enabled = true, SyncIntervalMinutes = 1 } };
-        var service = new DataCatalogSyncBackgroundService(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            Monitor(options),
-            clusterState,
-            NullLogger<DataCatalogSyncBackgroundService>.Instance,
-            time);
-        return (service, syncService, syncs);
-    }
-
-    [Fact]
-    public async Task DataCatalogSyncBackgroundService_WhenLockAcquired_ExecutesSync()
-    {
-        var time = new TrackingTimeProvider();
-        var attempts = new CallCounter();
-        var (service, sync, syncs) = CreateDataCatalog(ClusterState("datacatalog:sync", acquired: true, attempts), time);
-
-        await RunUntilAsync(service, time, () => Volatile.Read(ref syncs.Count) >= 1, "sync must run once the lock is acquired");
-
-        await sync.Received().SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task DataCatalogSyncBackgroundService_WhenLockBusy_SkipsSync()
-    {
-        var time = new TrackingTimeProvider();
-        var attempts = new CallCounter();
-        var (service, sync, syncs) = CreateDataCatalog(ClusterState("datacatalog:sync", acquired: false, attempts), time);
-
-        await RunUntilAsync(service, time, () => Volatile.Read(ref attempts.Count) >= 2, "two attempts prove the skip branch of the first cycle completed");
-
-        await sync.DidNotReceive().SyncCatalogAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
-    }
 
     [Fact]
     public async Task GrantExpiryHostedService_WhenLockBusy_SkipsSweep()

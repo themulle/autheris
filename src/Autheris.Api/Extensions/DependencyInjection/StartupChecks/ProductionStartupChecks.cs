@@ -138,13 +138,6 @@ internal static class ProductionStartupChecks
             throw new ValidationException("NF-SEC-03 violation: Outside Development, HmacSecretKeyVaultRef must be a valid Key Vault secret reference.");
         }
 
-        if (!options.IsInsecureTransportAllowed && options.OpenMetadata.Enabled &&
-            Uri.TryCreate(options.OpenMetadata.ServerUrl, UriKind.Absolute, out var omUri) &&
-            !string.Equals(omUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ValidationException("Security violation: Outside Development, OpenMetadata.ServerUrl must use HTTPS.");
-        }
-
         if (options.AreUntrustedCertificatesAllowed)
         {
             throw new ValidationException("Security violation: danger_allow_untrusted_certificates may be true ONLY in the Development environment.");

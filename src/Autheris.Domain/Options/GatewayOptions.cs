@@ -17,7 +17,6 @@ public sealed class GatewayOptions
     [Required] public DataMaskingOptions DataMasking { get; init; } = new();
     [Required] public AuditOptions Audit { get; init; } = new();
     [Required] public ReverseProxyOptions ReverseProxy { get; init; } = new();
-    [Required] public OpenMetadataOptions OpenMetadata { get; init; } = new();
     [Required] public PluginsOptions Plugins { get; init; } = new();
     [Required] public SqlDataSourceOptions DataSources { get; init; } = new();
     [Required] public DataCatalogOptions Catalog { get; init; } = new();
@@ -104,8 +103,6 @@ public sealed class GatewayOptions
 
     public bool IsCrossSourceEnabled => CrossSource.Enabled || WebSql.CrossSource.Enabled;
 
-    // SEC H-19: Consents created automatically from OpenMetadata policies bypass the approval workflow (reported as WARN).
-    public bool IsOpenMetadataAutoCreateConsentsEnabled => OpenMetadata.AutoCreateConsents;
 
     // SEC E-01: an active egress allowlist exempts internal targets from the private-address SSRF check (reported as WARN).
     public bool IsEgressAllowlistActive =>
@@ -187,7 +184,6 @@ public sealed class GatewayOptions
         if (IsRateLimitingDisabled) list.Add("DANGER:warn_disable_rate_limiting");
         if (AreUnsignedS3RequestsAllowed) list.Add("DANGER:warn_allow_unsigned_s3_requests");
         if (IsWebhookTimestampToleranceIgnored) list.Add("DANGER:warn_ignore_webhook_timestamp_tolerance");
-        if (IsOpenMetadataAutoCreateConsentsEnabled) list.Add("DANGER:openmetadata_auto_create_consents (OpenMetadata.AutoCreateConsents)");
         // SQ-15: DML without an affected-rows limit (WebSql.MaxAffectedRows <= 0 means unlimited)
         if (IsWebSqlDmlAllowed && WebSql.MaxAffectedRows <= 0) list.Add(DangerPrefix + "websql_unlimited_affected_rows (WebSql.MaxAffectedRows = 0 with DML enabled)");
 

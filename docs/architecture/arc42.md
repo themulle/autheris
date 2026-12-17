@@ -58,8 +58,8 @@ flowchart TD
 The Gateway mediates all queries to enterprise data stores. The caller's identity (SID and group SIDs) is authenticated at the transport or ingress layer, mapped against active consents in the governance database, and combined into a resolved access policy for the requested target entity.
 
 ### 3.2 Technical Context
-- Inbound: HTTP/HTTPS GraphQL queries, mutations, Basic Auth login (`/api/v1/auth/login`), OpenMetadata webhooks, and health probes.
-- Outbound: Direct parameterized SQL queries with RLS pushdown against target databases (`ISqlConnectionFactory`), OpenMetadata REST API, and Redis Pub/Sub.
+- Inbound: HTTP/HTTPS GraphQL queries, mutations, Basic Auth login (`/api/v1/auth/login`), dbt Cloud webhooks, and health probes.
+- Outbound: Direct parameterized SQL queries with RLS pushdown against target databases (`ISqlConnectionFactory`) and Redis Pub/Sub.
 
 ---
 
@@ -173,7 +173,7 @@ Configures Hot Chocolate schema, dynamic query resolvers, mutations, REST Data A
 ### 5.6 Optional Modules (`Autheris.Extensions` / Module Packages)
 Capabilities outside the core access-enforcement pipeline are packaged as optional modules enabled via `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image):
 - **Lakehouse (`Lakehouse`)**: Delta Lake and Apache Iceberg v2 connectors and metadata pruning.
-- **dbt & OpenMetadata (`Dbt`, `OpenMetadata`)**: Streaming dbt artifact ingestion, model contracts, and OpenMetadata catalog synchronization.
+- **dbt (`Dbt`)**: Streaming dbt artifact ingestion and model contracts.
 - **Events (`events`)**: CDC event delivery and event webhooks (the CDC stream and consent workflow webhooks remain in core).
 - **Lineage (`lineage`)**: OpenLineage export (lineage impact analysis and GDPR Art. 15 disclosure reporting remain in core).
 
@@ -248,7 +248,7 @@ sequenceDiagram
 - **Enterprise Basic Auth**: Salted PBKDF2 (`$pbkdf2$...`) enforced in production; plaintext and unsalted SHA-256 strictly rejected outside Development; dummy-PBKDF2 iteration parity to thwart username enumeration timing attacks.
 - **SSRF Defense for REST Data Sources**: Destination hostname DNS resolution checking against RFC 1918 private IP subnets, loopback, link-local, and cloud metadata endpoints; hop-by-hop HTTP redirect re-validation (`AllowAutoRedirect = false`).
 - **Tamper-Evident HMAC-SHA256 Audit Hash Chain**: Transactional audit logging chained with keyed `HMACSHA256` and verified via `CryptographicOperations.FixedTimeEquals`.
-- **Webhook Replay Defense**: OpenMetadata webhook ingestion (`/api/v1/webhooks/openmetadata`) verifies HMAC-SHA256 signatures, deduplicates event IDs, and enforces a 5-minute replay window on timestamps fail-closed.
+- **Webhook Replay Defense**: dbt Cloud webhook ingestion (`/api/v1/webhooks/dbt-cloud`) verifies HMAC-SHA256 signatures, deduplicates event IDs, and enforces a 5-minute replay window on timestamps fail-closed.
 - Dual-layer rate limiting: Pre-Auth by Client IP, Post-Auth by User SID using Token Bucket algorithms. Redis rate limiter fails over automatically to local in-memory token bucket if Redis is degraded.
 - AST query depth and complexity limits to defend against denial-of-service GraphQL queries.
 
@@ -258,7 +258,6 @@ sequenceDiagram
 - Sanitized responses return standardized domain codes: `FORBIDDEN`, `UNAUTHENTICATED`, `NOT_FOUND`, `INVALID_REQUEST`.
 
 ### 8.4 Enterprise Data Catalog Federation & Lineage Analysis
-- **OpenMetadata Catalog Integration**: `IDataCatalogClient` integration synchronizing metadata, descriptions, and classifications from **OpenMetadata** into local governance storage.
 - **Automated GDPR Art. 9 & PII Tagging**: Automatic detection of special categories of data under GDPR Art. 9 (health, biometrics, genetics, religious, political) enforcing `HIGH` sensitivity, mandatory four-eyes approval (`RequiresFourEyes = true`), and `REDACT` masking.
 - **Static & Operational Lineage Traversal**: Iterative BFS graph traversal over BI Dashboards, ETL Pipelines, and External Services combined with cryptographic audit log correlation to assess breaking change blast radius before schema modifications.
 - **GDPR Art. 15 Right of Access Reporting**: Aggregates all disclosed recipients, access timestamps, purposes, and masking rules over up to 365 days.
@@ -296,7 +295,7 @@ sequenceDiagram
 - **In-Process C# Middlewares**: High-performance `.dll` / NuGet middlewares plugged into ASP.NET Core DI pipeline with direct AST access, zero IPC latency, and zero-copy `ReadOnlySpan<T>`.
 
 ### 8.12 Data Governance and MCP
-- **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows. Every classification code and column protection row records its provenance (`ADMIN`/`OWNER` manual, `PROPOSAL`, `INGESTION`); a write of lower rank never overrides a manual decision, and metadata ingestion (dbt, OpenMetadata) only fills columns without a manual or proposal row.
+- **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows. Every classification code and column protection row records its provenance (`ADMIN`/`OWNER` manual, `PROPOSAL`, `INGESTION`); a write of lower rank never overrides a manual decision, and metadata ingestion (dbt) only fills columns without a manual or proposal row.
 - **Enterprise Model Context Protocol (MCP)**: AI agents access catalog metadata, schema definitions, and governed datasets exclusively through typed MCP tools (`search_catalog`, `describe_dataset`, `query_dataset`). All agent tool invocations are checked against row-level security and column masking before query compilation.
 - **Offline & Air-Gapped Operation**: In-memory catalog discovery and local rule evaluation operate without outbound internet access, ensuring sensitive schema metadata never leaves the perimeter.
 - **Tamper-Evident Audit Trails**: All agent interactions, governance changes, and schema discovery operations are recorded in HMAC-SHA256 hash-chained audit logs.

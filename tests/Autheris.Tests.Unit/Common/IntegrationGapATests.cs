@@ -23,7 +23,6 @@ using Autheris.Domain.Connectors;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Extensions.DataCatalog;
 using Autheris.Infrastructure.Connectors;
 using Autheris.Infrastructure.Security;
 using Microsoft.Extensions.Configuration;
@@ -70,16 +69,6 @@ public sealed class IntegrationGapATests
     // =========================================================================
     // GAP04: Insecure opt-ins are reported (DANGER/WARN semantics, see BypassSemanticsAndDmlGuardrailTests)
     // =========================================================================
-
-    [Fact]
-    public void GAP04_OpenMetadataAutoCreateConsents_IsReportedAsDanger()
-    {
-        var options = new GatewayOptions { OpenMetadata = new OpenMetadataOptions { AutoCreateConsents = true } };
-
-        options.HasAnySecurityBypassActive.ShouldBeTrue();
-        options.HasAnyDangerBypassActive.ShouldBeTrue();
-        options.GetActiveDangerBypasses().ShouldContain(o => o.StartsWith("DANGER:openmetadata_auto_create_consents", StringComparison.Ordinal));
-    }
 
     [Fact]
     public void GAP04_ProductionWarnings_AndRegularDml_DoNotAbortStartup()

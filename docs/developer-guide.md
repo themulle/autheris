@@ -11,10 +11,9 @@ This guide helps engineers run the gateway locally with a single PostgreSQL depe
 5. [Insecure Modes (Security Relaxations)](#5-insecure-modes-security-relaxations)
 6. [Architecture Guidelines & Quality Gates](#6-architecture-guidelines--quality-gates)
 7. [Adding New Queries and Dynamic Tables](#7-adding-new-queries-and-dynamic-tables)
-8. [Testing Data Catalog Synchronization](#8-testing-data-catalog-synchronization)
-9. [Testing Lineage & GDPR Disclosure Queries](#9-testing-lineage--gdpr-disclosure-queries)
-10. [Authorization model](#10-authorization-model)
-11. [Testing In-Memory OLAP & Arrow Export](#11-testing-in-memory-olap--arrow-export-f-data-03--f-data-04)
+8. [Testing Lineage & GDPR Disclosure Queries](#8-testing-lineage--gdpr-disclosure-queries)
+9. [Authorization model](#9-authorization-model)
+10. [Testing In-Memory OLAP & Arrow Export](#10-testing-in-memory-olap--arrow-export-f-data-03--f-data-04)
 
 ---
 
@@ -300,31 +299,7 @@ Autheris provides its own decoupled semantic schema grounding for AI agents via 
 
 ---
 
-## 8. Testing Data Catalog Synchronization
-
-You can test Data Catalog synchronization against OpenMetadata locally:
-
-```graphql
-# Administrative Mutation (requires GovernanceAdmin or GatewayAdmin)
-mutation RunCatalogSync {
-  syncDataCatalog(dryRun: true) {
-    success
-    syncedTablesCount
-    syncedColumnsCount
-    maskedColumnsCount
-    art9ProtectedTablesCount
-    warnings
-  }
-}
-```
-
-In unit tests, mock `IDataCatalogClient` and assert that `DataCatalogSyncService` properly maps tags:
-- `GdprArticle9Tags` -> Enforces `Table.Sensitivity = "HIGH"`, `RequiresFourEyes = true`, and `MaskingRule = REDACT`.
-- `TagToMaskingRuleMap` -> Maps tags (e.g. `PII.Email`) to `MASK_EMAIL` or `HMAC_SHA256`.
-
----
-
-## 9. Testing Lineage & GDPR Disclosure Queries
+## 8. Testing Lineage & GDPR Disclosure Queries
 
 To analyze downstream dependencies before schema changes or produce GDPR Art. 15 reports:
 
@@ -367,13 +342,13 @@ query GetGdprDisclosure {
 
 ---
 
-## 10. Authorization model
+## 9. Authorization model
 
 Data access (ADR-020) is granted only by grant records (consents), column rules and virtual filters.
 
 ---
 
-## 11. Testing In-Memory OLAP & Arrow Export (`F-DATA-03` / `F-DATA-04`)
+## 10. Testing In-Memory OLAP & Arrow Export (`F-DATA-03` / `F-DATA-04`)
 
 Test fast vector analytical queries and Arrow IPC endpoints:
 

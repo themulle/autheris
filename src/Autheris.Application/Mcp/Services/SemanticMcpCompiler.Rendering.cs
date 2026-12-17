@@ -183,7 +183,7 @@ public sealed partial class SemanticMcpCompiler
 
         if (hasMeta)
         {
-            sb.AppendLine("## dbt / OpenMetadata Meta");
+            sb.AppendLine("## dbt Meta");
             sb.AppendLine("```json");
             sb.AppendLine(JsonSerializer.Serialize(docMeta, CachedIndentedOptions));
             sb.AppendLine("```");

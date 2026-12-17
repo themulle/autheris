@@ -154,7 +154,7 @@ services:
       start_period: 2s
 
   # ----------------------------------------------------------------------------
-  # 3e. Mock Extensions (OpenMetadata, ServiceNow, Jira, and dbt Provider)
+  # 3e. Mock Extensions (ServiceNow, Jira, and dbt Provider)
   # ----------------------------------------------------------------------------
   mock-extensions:
     build:
@@ -221,7 +221,6 @@ services:
       Gateway__Authentication__ForwardAuth__SharedSecret: "${FORWARD_AUTH_SHARED_SECRET:?set FORWARD_AUTH_SHARED_SECRET in .env (see .env.example)}"
       Gateway__Lakehouse__Storage__S3AccessKey: "${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env (see .env.example)}"
       Gateway__Lakehouse__Storage__S3SecretKey: "${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (see .env.example)}"
-      Gateway__OpenMetadata__WebhookSecret: "${OPENMETADATA_WEBHOOK_SECRET:?set OPENMETADATA_WEBHOOK_SECRET in .env (see .env.example)}"
       DOTNET_RUNNING_IN_CONTAINER: "true"
       # Governance store: PostgreSQL (the only supported governance providers are PostgreSql and SqlServer).
       Gateway__GovernanceDb__Provider: PostgreSql
@@ -233,8 +232,6 @@ services:
       Gateway__Caching__Redis__Configuration: "redis:6379,password=${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (see .env.example)},abortConnect=false"
       # Extension feature flags toggled per scenario
       Gateway__Lakehouse__Enabled: "${ENABLE_LAKEHOUSE:-true}"
-      Gateway__OpenMetadata__Enabled: "${ENABLE_ENTERPRISE:-true}"
-      Gateway__Catalog__Enabled: "${ENABLE_ENTERPRISE:-true}"
     volumes:
       # SR-D-08: pinned SQL Server certificate (ServerCertificate in the crm connection string).
       - ./certs/sqlserver.crt:/certs/sqlserver.crt:ro,z

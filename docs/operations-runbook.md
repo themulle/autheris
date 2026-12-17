@@ -120,7 +120,7 @@ The shared cluster state (`IDistributedClusterStateProvider`) distinguishes "key
 - A read of a missing key returns no value. An infrastructure failure (connection loss, timeout, Redis error) throws `ClusterStateUnavailableException` for reads, writes, deletes, event publishing and lock acquisition. A `null` lock lease only ever means "lock busy". Counters return `null` and budgets return `StoreUnavailable` when the store cannot be reached.
 - Consumers decide explicitly: TOTP secret reads and TOTP replay consumption fail closed (a valid code is rejected while the store is down), MCP session reads and HitL ticket reads treat the remote entry as not found, HitL locks honour `HitLStepUp:FailClosedOnClusterPartition`, federation nonce replay checks reject requests when the topology is cluster-wide. Background singletons (catalog sync, CDC, ITSM) skip the cycle.
 - Every store failure increments `autheris_cluster_state_failure_total{operation}`; failed event handlers increment `autheris_cluster_state_handler_failure_total`. Alert on a sustained rate of the first.
-- Cluster singletons (catalog sync, OpenMetadata sync, MSSQL change tracking) run under renewed, fenced leases (`TryAcquireLeaseAsync`). A replica that cannot confirm its lease for two thirds of the TTL cancels its job. Watch `autheris_scheduled_job_last_success_timestamp_seconds{job}`, `autheris_scheduled_job_skipped_total{job,reason}` and `autheris_cluster_lease_lost_total{reason}` (see F-OPS-02).
+- Cluster singletons (MSSQL change tracking, grant expiry) run under renewed, fenced leases (`TryAcquireLeaseAsync`). A replica that cannot confirm its lease for two thirds of the TTL cancels its job. Watch `autheris_scheduled_job_last_success_timestamp_seconds{job}`, `autheris_scheduled_job_skipped_total{job,reason}` and `autheris_cluster_lease_lost_total{reason}` (see F-OPS-02).
 - Multi-replica deployments require an external Redis with AOF persistence; without it a store restart drops leases and fence counters.
 - Multi-replica deployments require `Caching:Redis:Enabled = true`. Outside Development, startup fails closed if multi-node mode or more than 1 replica is configured without external Redis.
 
@@ -359,7 +359,6 @@ The gateway runs `DataCatalogSyncBackgroundService` periodically (configurable v
   kubectl logs -l app=gql-gateway -n data-governance | grep "DataCatalogSync"
   ```
 - Alerts to monitor:
-  - `Failed to fetch tables from Data Catalog`: Indicates connectivity or credential issues to OpenMetadata.
   - `Sync already in progress`: Indicates previous sync cycle exceeded interval; increase `SyncIntervalMinutes`.
 
 ### 5.2 Manual / On-Demand Catalog Sync
@@ -656,7 +655,6 @@ Autheris has one governance domain per deployment: there is no tenant dimension 
    | `Gateway:WebSql:{TenantDataSourceAllowlist,TenantDataSourceAllowlistMode}` | `Gateway:DataSources:Allowlist` |
    | `Gateway:Webhooks:Subscriptions:*:{TenantId,IsClusterWide}` | `Gateway:Webhooks:Subscriptions:*:IncludePlatformEvents` for platform events |
    | `Gateway:Catalog:SharedTables` | none; every cataloged table is in scope |
-   | `Gateway:OpenMetadata:{DefaultTenantId,ServiceDatabaseToTenantMap}` | none |
    | `Gateway:UsageAccounting:Quotas:*:Tenant`, `Gateway:UsageAccounting:InitialTariffs:*:TenantId` | quota scope `Global`; a tariff applies to the whole domain |
    | `Gateway:CustomQueryPoller:Pollers:*:{TenantColumn,OwnerTenantId}` | none |
    | `Gateway:Telemetry:IncludeTenant`, `Gateway:Telemetry:Metrics:IncludeTenant` | none; telemetry carries no tenant attribute |

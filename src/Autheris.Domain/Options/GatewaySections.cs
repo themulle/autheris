@@ -85,7 +85,6 @@ public static class GatewaySections
     public const string CdcStream = "Gateway:CdcStream";
 
     // Integrations
-    public const string OpenMetadata = "Gateway:OpenMetadata";
     public const string Catalog = "Gateway:Catalog";
     public const string CatalogSearch = "Gateway:Catalog:Search";
     public const string Dbt = "Gateway:Dbt";

@@ -14,7 +14,7 @@ using Autheris.Domain.Security;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// The one write seam for consents (129 A-9): GraphQL, REST admin, OpenMetadata sync and declarative apply all call
+/// The one write seam for consents (129 A-9): GraphQL, REST admin and declarative apply all call
 /// <see cref="CreateConsentAsync"/> or <see cref="ReplaceConsentsAsync"/> on <see cref="IConsentRepository"/>; this decorator checks the
 /// registry rules before the inner repository stores anything. Everything else is forwarded unchanged.
 /// </summary>

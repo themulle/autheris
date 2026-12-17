@@ -18,9 +18,9 @@ public sealed partial class OptionsBudgetTests(ITestOutputHelper output)
     internal const int TargetEnabledFlags = 40;
     internal const int TargetUndocumentedProperties = 0;
 
-    private const int CeilingOptionsClasses = 161; // tenant removal (#1851) dropped 3 options classes; owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
-    private const int CeilingSettableProperties = 930; // tenant removal (#1851): -29; owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
-    private const int CeilingEnabledFlags = 51;
+    private const int CeilingOptionsClasses = 160; // OpenMetadata removal: -1 OpenMetadataOptions; tenant removal (#1851) dropped 3 options classes; owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
+    private const int CeilingSettableProperties = 912; // OpenMetadata removal: -18 (OpenMetadataOptions plus the Catalog sync and tag members); tenant removal (#1851): -29; owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
+    private const int CeilingEnabledFlags = 49; // OpenMetadata removal: -2 (Gateway:OpenMetadata:Enabled, Gateway:Catalog:Enabled)
     private const int CeilingUndocumentedProperties = 146;
 
     [GeneratedRegex(@"\bclass\s+(\w+Options)\b")]

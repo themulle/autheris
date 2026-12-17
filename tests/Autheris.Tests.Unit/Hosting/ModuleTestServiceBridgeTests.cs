@@ -1,17 +1,17 @@
 namespace Autheris.Tests.Unit.Hosting;
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Hosting;
+using Autheris.Domain.Common;
+using Autheris.Domain.Model;
 using Autheris.Infrastructure.Modules.Trust;
-using Autheris.Modules.OpenMetadata;
+using Autheris.Modules.Dbt;
 using Autheris.Tests.Integration.Modules;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -19,25 +19,25 @@ using Xunit;
 
 public sealed class ModuleTestServiceBridgeTests
 {
-    private static Assembly LoadIsolatedOpenMetadataAssembly()
+    private static Assembly LoadIsolatedModuleAssembly()
     {
-        var location = typeof(IOpenMetadataClient).Assembly.Location;
+        var location = typeof(IDbtExposurePublisher).Assembly.Location;
         var dllBytes = File.ReadAllBytes(location);
         var fileName = Path.GetFileName(location);
         var manifest = new ModuleManifest(
             Schema: 1,
-            Id: "openmetadata",
+            Id: "dbt",
             Version: "1.0.0",
             HostVersion: ModuleLoader.ResolveHostVersion(),
             AbstractionsVersion: "1.0.0",
             EntryAssembly: fileName,
-            EntryType: typeof(OpenMetadataModule).FullName!,
+            EntryType: typeof(DbtModule).FullName!,
             Files: [new ModuleManifestFile(fileName, IntegrityHashHelper.ComputeSha256HexLower(dllBytes))],
             KeyId: "test",
             Signature: string.Empty);
 
         var verifiedImage = new VerifiedModuleImage(
-            "openmetadata",
+            "dbt",
             Path.GetDirectoryName(location)!,
             manifest,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { [fileName] = dllBytes });
@@ -49,127 +49,102 @@ public sealed class ModuleTestServiceBridgeTests
     [Fact]
     public async Task ReplaceModuleService_BridgesCallsAcrossMultipleIsolatedModuleLoadContexts()
     {
-        var fake = new RecordingClient();
+        var fake = new RecordingExposurePublisher();
 
         // First isolated ALC
-        var asm1 = LoadIsolatedOpenMetadataAssembly();
-        var clientType1 = asm1.GetType(typeof(IOpenMetadataClient).FullName!, throwOnError: true)!;
-        clientType1.ShouldNotBe(typeof(IOpenMetadataClient));
+        var asm1 = LoadIsolatedModuleAssembly();
+        var publisherType1 = asm1.GetType(typeof(IDbtExposurePublisher).FullName!, throwOnError: true)!;
+        publisherType1.ShouldNotBe(typeof(IDbtExposurePublisher));
 
         var services1 = new ServiceCollection();
-        services1.AddSingleton(clientType1, new object());
-        services1.ReplaceModuleService<IOpenMetadataClient>(fake);
+        services1.AddSingleton(publisherType1, new object());
+        services1.ReplaceModuleService<IDbtExposurePublisher>(fake);
         using var provider1 = services1.BuildServiceProvider();
-        var bridged1 = provider1.GetRequiredService(clientType1);
+        var bridged1 = provider1.GetRequiredService(publisherType1);
 
         // Second isolated ALC in the same process (simulates multiple integration test hosts)
-        var asm2 = LoadIsolatedOpenMetadataAssembly();
-        var clientType2 = asm2.GetType(typeof(IOpenMetadataClient).FullName!, throwOnError: true)!;
-        clientType2.ShouldNotBe(typeof(IOpenMetadataClient));
-        clientType2.ShouldNotBe(clientType1);
+        var asm2 = LoadIsolatedModuleAssembly();
+        var publisherType2 = asm2.GetType(typeof(IDbtExposurePublisher).FullName!, throwOnError: true)!;
+        publisherType2.ShouldNotBe(typeof(IDbtExposurePublisher));
+        publisherType2.ShouldNotBe(publisherType1);
 
         var services2 = new ServiceCollection();
-        services2.AddSingleton(clientType2, new object());
-        services2.ReplaceModuleService<IOpenMetadataClient>(fake);
+        services2.AddSingleton(publisherType2, new object());
+        services2.ReplaceModuleService<IDbtExposurePublisher>(fake);
         using var provider2 = services2.BuildServiceProvider();
-        var bridged2 = provider2.GetRequiredService(clientType2);
+        var bridged2 = provider2.GetRequiredService(publisherType2);
 
-        // Invoke GetTableByFqnAsync and GetTablesAsync on both bridged instances
-        var getTable1 = clientType1.GetMethod(nameof(IOpenMetadataClient.GetTableByFqnAsync))!;
-        var task1 = (Task)getTable1.Invoke(bridged1, ["svc.db.sch.first", CancellationToken.None])!;
+        // Invoke the bridged method on both instances; each call must reach the single host-side fake.
+        var generate1 = publisherType1.GetMethod(nameof(IDbtExposurePublisher.GenerateExposuresYamlAsync))!;
+        var task1 = (Task)generate1.Invoke(bridged1, [CancellationToken.None])!;
         await task1;
-        var table1 = task1.GetType().GetProperty("Result")!.GetValue(task1);
-        table1.ShouldNotBeNull();
-        clientType1.Assembly.GetType(typeof(OpenMetadataTable).FullName!)!
-            .GetProperty(nameof(OpenMetadataTable.FullyQualifiedName))!
-            .GetValue(table1)
-            .ShouldBe("svc.db.sch.first");
+        task1.GetType().GetProperty("Result")!.GetValue(task1).ShouldBe("exposures: 1");
 
-        var getTables2 = clientType2.GetMethod(nameof(IOpenMetadataClient.GetTablesAsync))!;
-        var task2 = (Task)getTables2.Invoke(bridged2, [null, CancellationToken.None])!;
+        var generate2 = publisherType2.GetMethod(nameof(IDbtExposurePublisher.GenerateExposuresYamlAsync))!;
+        var task2 = (Task)generate2.Invoke(bridged2, [CancellationToken.None])!;
         await task2;
-        var list2 = task2.GetType().GetProperty("Result")!.GetValue(task2) as System.Collections.IEnumerable;
-        list2.ShouldNotBeNull();
-        list2.Cast<object>().Count().ShouldBe(1);
+        task2.GetType().GetProperty("Result")!.GetValue(task2).ShouldBe("exposures: 2");
 
-        fake.RequestedFqns.ShouldBe(["svc.db.sch.first"]);
+        fake.Calls.ShouldBe(2);
     }
 
     [Fact]
-    public async Task ReplaceModuleService_BridgesNSubstituteMockAndNullResultsAcrossLoadContext()
+    public async Task ReplaceModuleService_BridgesNSubstituteMockAndEmptyResultsAcrossLoadContext()
     {
-        var mock = NSubstitute.Substitute.For<IOpenMetadataClient>();
-        NSubstitute.SubstituteExtensions.Returns(
-            mock.GetTableByFqnAsync("svc.db.sch.missing", NSubstitute.Arg.Any<CancellationToken>()),
-            Task.FromResult<OpenMetadataTable?>(null));
-        NSubstitute.SubstituteExtensions.Returns(
-            mock.GetTablesAsync(NSubstitute.Arg.Any<string?>(), NSubstitute.Arg.Any<CancellationToken>()),
-            Task.FromResult<IReadOnlyList<OpenMetadataTable>>(
-            [
-                new OpenMetadataTable
-                {
-                    Id = Guid.NewGuid(),
-                    Name = "orders",
-                    FullyQualifiedName = "svc.db.sch.orders",
-                    Columns = [new OpenMetadataColumn { Name = "email", DataType = "VARCHAR" }],
-                    Tags = [new OpenMetadataTag { TagFQN = "PII.Sensitive" }]
-                }
-            ]));
+        var proposal = new DbtMetadataProposal(
+            Guid.NewGuid(),
+            new TableIdentifier("crm", "public", "orders"),
+            "email",
+            "MASK_EMAIL",
+            "HIGH",
+            null,
+            "pii",
+            DbtProposalStatus.PendingReview,
+            DateTimeOffset.UnixEpoch);
 
-        var asm = LoadIsolatedOpenMetadataAssembly();
-        var clientType = asm.GetType(typeof(IOpenMetadataClient).FullName!, throwOnError: true)!;
+        var mock = NSubstitute.Substitute.For<IDbtMetadataIngestionService>();
+        NSubstitute.SubstituteExtensions.Returns(
+            mock.GetPendingProposalsAsync(null, NSubstitute.Arg.Any<CancellationToken>()),
+            Task.FromResult<IReadOnlyList<DbtMetadataProposal>>([proposal]));
+        NSubstitute.SubstituteExtensions.Returns(
+            mock.GetPendingProposalsAsync(NSubstitute.Arg.Is<TableIdentifier?>(t => t != null), NSubstitute.Arg.Any<CancellationToken>()),
+            Task.FromResult<IReadOnlyList<DbtMetadataProposal>>([]));
+
+        var asm = LoadIsolatedModuleAssembly();
+        var serviceType = asm.GetType(typeof(IDbtMetadataIngestionService).FullName!, throwOnError: true)!;
         var services = new ServiceCollection();
-        services.AddSingleton(clientType, new object());
+        services.AddSingleton(serviceType, new object());
         services.ReplaceModuleService(mock);
 
         using var provider = services.BuildServiceProvider();
-        var bridged = provider.GetRequiredService(clientType);
+        var bridged = provider.GetRequiredService(serviceType);
 
-        var missingTask = (Task)clientType.GetMethod(nameof(IOpenMetadataClient.GetTableByFqnAsync))!
-            .Invoke(bridged, ["svc.db.sch.missing", CancellationToken.None])!;
-        await missingTask;
-        missingTask.GetType().GetProperty("Result")!.GetValue(missingTask).ShouldBeNull();
+        var method = serviceType.GetMethod(
+            nameof(IDbtMetadataIngestionService.GetPendingProposalsAsync),
+            [typeof(TableIdentifier?), typeof(CancellationToken)])!;
 
-        var tablesTask = (Task)clientType.GetMethod(nameof(IOpenMetadataClient.GetTablesAsync))!
-            .Invoke(bridged, [null, CancellationToken.None])!;
-        await tablesTask;
-        var list = (tablesTask.GetType().GetProperty("Result")!.GetValue(tablesTask) as System.Collections.IEnumerable)!
+        var allTask = (Task)method.Invoke(bridged, [null, CancellationToken.None])!;
+        await allTask;
+        var all = (allTask.GetType().GetProperty("Result")!.GetValue(allTask) as System.Collections.IEnumerable)!
             .Cast<object>()
             .ToList();
-        list.Count.ShouldBe(1);
-        clientType.Assembly.GetType(typeof(OpenMetadataTable).FullName!)!
-            .GetProperty(nameof(OpenMetadataTable.FullyQualifiedName))!
-            .GetValue(list[0])
-            .ShouldBe("svc.db.sch.orders");
+        all.Count.ShouldBe(1);
+
+        var emptyTask = (Task)method.Invoke(bridged, [new TableIdentifier("crm", "public", "other"), CancellationToken.None])!;
+        await emptyTask;
+        (emptyTask.GetType().GetProperty("Result")!.GetValue(emptyTask) as System.Collections.IEnumerable)!
+            .Cast<object>()
+            .ShouldBeEmpty();
     }
 
-    private sealed class RecordingClient : IOpenMetadataClient
+    private sealed class RecordingExposurePublisher : IDbtExposurePublisher
     {
-        public List<string> RequestedFqns { get; } = [];
+        public int Calls { get; private set; }
 
-        public Task<IReadOnlyList<OpenMetadataTable>> GetTablesAsync(string? service = null, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<OpenMetadataTable>>(
-            [
-                new OpenMetadataTable { Id = Guid.NewGuid(), Name = "t1", FullyQualifiedName = "svc.db.sch.t1" }
-            ]);
-
-        public Task<OpenMetadataTable?> GetTableByFqnAsync(string fqn, CancellationToken ct = default)
+        public Task<string> GenerateExposuresYamlAsync(CancellationToken ct = default)
         {
-            RequestedFqns.Add(fqn);
-            return Task.FromResult<OpenMetadataTable?>(
-                new OpenMetadataTable { Id = Guid.NewGuid(), Name = "first", FullyQualifiedName = fqn });
+            Calls++;
+            return Task.FromResult($"exposures: {Calls}");
         }
-
-        public Task<IReadOnlyList<OpenMetadataPolicy>> GetPoliciesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<OpenMetadataPolicy>>([]);
-
-        public Task<IReadOnlyList<OpenMetadataRole>> GetRolesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<OpenMetadataRole>>([]);
-
-        public Task<IReadOnlyList<OpenMetadataTeam>> GetTeamsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<OpenMetadataTeam>>([]);
-
-        public Task<IReadOnlyList<OpenMetadataUser>> GetUsersAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<OpenMetadataUser>>([]);
     }
 }

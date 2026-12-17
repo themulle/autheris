@@ -48,7 +48,7 @@ curl -X PUT "$AUTHERIS/api/v1/catalog/datasets/shop.main.orders/definition" \
 
 Expected: HTTP 200 with `"status":"SAVED"` and `"datasetId":"shop.main.orders"`. The `dataSource` must equal the first part of the dataset id and must be a configured connection, otherwise the call answers HTTP 400.
 
-Other ways to fill the catalog are the dbt and OpenMetadata modules. This page uses the plain catalog route because it needs no module and no external tool.
+Another way to fill the catalog is the dbt module. This page uses the plain catalog route because it needs no module and no external tool.
 
 A catalog push alone grants nothing. Access still requires an open domain, a consent request and a different approver, as the next steps show.
 

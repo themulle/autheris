@@ -166,7 +166,6 @@ public sealed class UnknownGatewayKeyGuardTests
             ("Gateway:AsyncJobs:ScratchDirectory", "/tmp"),
             ("Gateway:Startup:Warmup:Enabled", "true"),
             ("Gateway:Startup:ColdPathTiming:Enabled", "true"),
-            ("Gateway:Catalog:Enabled", "true"),
             ("Gateway:Telemetry:Otlp:Endpoint", "https://collector"),
             ("Gateway:DataSources:Connections:anyName:ConnectionString", "x"));
 
@@ -343,18 +342,12 @@ public sealed class UnknownGatewayKeyGuardTests
 
     private static readonly string[] ExpectedFreeFormSubtrees =
     [
-        "Gateway:Catalog:TagToMaskingRuleMap",
         "Gateway:Classification:LevelProtectionClasses",
         "Gateway:Classification:Workflow:Profiles:OwnerResolution:RuleBasedMappings",
         "Gateway:Dbt:DatabaseMappings",
         "Gateway:Federation:FieldClassifications",
         // Field-to-column names of a governed subgraph type: a field without an entry maps to the same-named column or is redacted.
         "Gateway:Federation:TypeMappings:Fields",
-        "Gateway:OpenMetadata:RoleToGatewayRoleMap",
-        "Gateway:OpenMetadata:ServiceDatabaseToDomainMap",
-        "Gateway:OpenMetadata:TagToMaskingRuleMap",
-        "Gateway:OpenMetadata:TeamToGroupSidMap",
-        "Gateway:OpenMetadata:UserToUserSidMap",
         "Gateway:Plugins:TrustedPluginHashes",
         "Gateway:RateLimiting:ClientTiers:ApiKeys",
         "Gateway:RateLimiting:ClientTiers:RoleTierMappings",

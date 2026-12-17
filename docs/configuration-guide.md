@@ -658,54 +658,6 @@ Protects against IP spoofing behind load balancers (K8s Ingress, F5, Envoy, NGIN
 
 ---
 
-### 2.10 `OpenMetadata` (Governance Catalog Synchronization & Webhooks)
-
-Automatic synchronization of schema metadata, classification tags (`PII.*`) and ownership from OpenMetadata via the `openmetadata` runtime module (`Gateway:Modules:Enabled`). Without the `openmetadata` module, any configuration under `Gateway:OpenMetadata` (or `Gateway:Catalog:Enabled: true`) fails startup, `/api/v1/webhooks/openmetadata` returns `404` before reading headers or the body, and `syncOpenMetadata` / `syncDataCatalog` return `UNAVAILABLE`.
-
-| Property | Type | Range | Default | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `Enabled` | `bool` | `true \| false` | `false` | Enables the OpenMetadata sync background worker. |
-| `ServerUrl` | `string` | URL | `"http://localhost:8585/api/v1"` | Base URL of the OpenMetadata REST API. |
-| `AuthToken` | `string` | JWT / token | `""` | Bearer token for the OpenMetadata API. |
-| `WebhookSecret` | `string` | Secret | `""` | HMAC-SHA256 secret for validating incoming webhooks at `/api/v1/webhooks/openmetadata`. |
-| `ServiceFilter` | `string` | Service name | `""` | Filters tables to a specific data service. |
-| `SyncIntervalMinutes` | `int` | `1 .. 1440` | `30` | Background polling interval. |
-| `TagToMaskingRuleMap` | `Map` | Tag -> MaskingType | *See below* | Mapping of OpenMetadata classification tags to masking rules. |
-| `TeamToGroupSidMap` | `Map` | Team -> SID | `{}` | Translation of OpenMetadata teams to Active Directory group SIDs. Keys need the prefix `id:` (valid GUID), `fqn:` or `name:`; values must be valid SIDs (`S-1-...`). A key without a prefix, an invalid GUID, an empty or invalid value, and two keys for the same team make startup fail (the message names the option path and entry position, never a SID value). |
-| `UserToUserSidMap` | `Map` | User -> SID | `{}` | Translation of OpenMetadata user names to Windows user SIDs. |
-
-```json
-"OpenMetadata": {
-  "Enabled": true,
-  "ServerUrl": "https://openmetadata.corp.local/api/v1",
-  "AuthToken": "eyJhbGciOi...",
-  "WebhookSecret": "<GENERATE_STRONG_SECRET>", // openssl rand -base64 32
-  "ServiceFilter": "enterprise_dw",
-  "SyncIntervalMinutes": 30,
-  "TagToMaskingRuleMap": {
-    "PII.Sensitive": "REDACT",
-    "PII.Email": "MASK_EMAIL",
-    "PII.Pseudonym": "HMAC_SHA256",
-    "PersonalData.Personal": "REDACT"
-  },
-  "TeamToGroupSidMap": {
-    "name:FinanceAnalytics": "S-1-5-21-5001",
-    "fqn:Org.DataScienceTeam": "S-1-5-21-5002"
-  },
-  "UserToUserSidMap": {
-    "john.doe": "S-1-5-21-1001"
-  }
-}
-```
-
-> [!IMPORTANT]
-> **Webhook replay protection (`/api/v1/webhooks/openmetadata`)**:
-> - Configure OpenMetadata webhook subscriptions with `authType: bearer` and `secretKey` matching `Gateway:OpenMetadata:WebhookSecret`.
-> - Incoming webhooks require a valid HMAC-SHA256 signature in the `X-OpenMetadata-Signature` header (fallback `X-OM-Signature`), verified via `CryptographicOperations.FixedTimeEquals`. Missing/invalid signatures or a blank `WebhookSecret` return `HTTP 401` before body parsing; without the `openmetadata` module, the route returns `HTTP 404` before reading headers or body.
-> - Verified webhook payloads must contain `id` (unique GUID/ID) and `timestamp` (Unix milliseconds). Payloads missing required fields, already processed IDs (deduplication), or timestamps outside the 5-minute sliding window are rejected fail-closed (`HTTP 400`).
-
----
-
 ### 2.11 `Plugins` (Isolated C# Connectors)
 
 Manages dynamic C# extensions (`IHttpDataSourcePlugin`) in isolated `AssemblyLoadContext` instances.
@@ -742,21 +694,19 @@ Declarative HTTP data sources (`DeclarativeHttpDataSourceExecutor`) are subject 
 
 ---
 
-### 2.13 `Catalog` (Enterprise Data Catalog Integration & GDPR Classification)
+### 2.13 `Catalog` (Catalog Visibility & GDPR Classification)
 
-Enables the central connection to **OpenMetadata** for automated mirroring of metadata and sensitivity classifications.
+Governs catalog visibility, documentation precedence and the tag vocabulary used by metadata ingestion. There is no
+connection to an external data catalog any more (see [ADR-010](adr/ADR-010-data-catalog-abstraction-and-sensitivity-classification.md));
+metadata is maintained through the Catalog API, GraphQL/REST administration or the dbt module.
 
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `Enabled` | `bool` | `true \| false` | `false` | Enables the data catalog integration. |
-| `Provider` | `string` | `OpenMetadata` | `"OpenMetadata"` | Active data catalog provider. |
-| `SyncIntervalMinutes` | `int` | `1 .. 1440` | `60` | Synchronization interval of the background service in minutes. |
-| `TagToMaskingRuleMap` | `Dictionary<string, string>` | Key-value pairs | *(default map)* | Maps catalog tags to masking rules (`REDACT`, `MASK_EMAIL`, `HMAC_SHA256`). |
-| `GdprArticle9Tags` | `List<string>` | Tag names | *(Art. 9 tags)* | Tags for special categories (health, biometrics, genetics, religion). Enforces `HIGH`, four-eyes and `REDACT`. |
-| `PiiTags` | `List<string>` | Tag names | *(PII tags)* | Tags for personal data. |
+| `MaxTagsPerDataset` | `int` | `1 .. 256` | `32` | Maximum number of catalog tags per dataset across all sources. |
+| `DocumentationSourcePrecedence` | `List<string>` | Source names | *(see defaults)* | Precedence of documentation sources; a lower-ranked source never overwrites a higher-ranked description. |
 
 > [!NOTE]
-> **GraphQL catalog and `syncOpenMetadata`**: The administrator view of the GraphQL `catalog` covers every catalogued table for `GatewayAdmin` and `GovernanceAdmin`. `accessStatus` is computed from the caller's consents. `syncOpenMetadata` is available to `GatewayAdmin` and `GovernanceAdmin`; it returns warnings as stable codes with counts (for example `OM_TABLE_MAP_FAILED: 3`) and failures as the error code `SYNC_FAILED` without detail text. Full details are written to the server log. The removed keys `Catalog:SharedTables`, `OpenMetadata:DefaultTenantId` and `OpenMetadata:ServiceDatabaseToTenantMap` fail the start.
+> **GraphQL catalog**: The administrator view of the GraphQL `catalog` covers every catalogued table for `GatewayAdmin` and `GovernanceAdmin`. `accessStatus` is computed from the caller's consents. The removed key `Catalog:SharedTables` fails the start.
 
 > [!NOTE]
 > **`AllowAuthenticatedCatalogDiscovery` is deprecated and has no effect.** Every non-administrator (GraphQL, REST, MCP) sees only the tables and columns its consents allow; the flag no longer widens the catalog. A start-up warning is logged when it is set.
@@ -775,18 +725,8 @@ The `Gateway:OpenSchema` and `Gateway:Catalog:OpenSchema` keys were removed (OD-
 
 ```json
 "Catalog": {
-  "Enabled": true,
-  "Provider": "OpenMetadata",
-  "SyncIntervalMinutes": 60,
-  "TagToMaskingRuleMap": {
-    "PII.Sensitive": "REDACT",
-    "PII.Email": "MASK_EMAIL",
-    "PII.Pseudonym": "HMAC_SHA256"
-  },
-  "GdprArticle9Tags": [
-    "GDPR.Article9", "Art9", "HealthData", "Biometric", "Genetic",
-    "ReligiousBelief", "TradeUnionMembership", "SexLife", "PoliticalOpinion"
-  ]
+  "MaxTagsPerDataset": 32,
+  "AllowAuthenticatedCatalogDiscovery": false
 }
 ```
 
@@ -801,13 +741,13 @@ For quick PoCs, integration tests, external webhook systems or third-party conne
 
 > [!CAUTION]
 > **Production & Staging Warning (DANGER Switches)**:
-> All `danger_`-prefixed switches, as well as flags reclassified as `DANGER:` (such as `warn_allow_unmasked_ai_access`, `warn_mock_external_systems_if_unreachable`, `warn_auto_approve_access_requests`, `warn_disable_rate_limiting`, `warn_allow_unsigned_s3_requests`, `warn_ignore_webhook_timestamp_tolerance`, `OpenMetadata.AutoCreateConsents`, and `WebSql.MaxAffectedRows <= 0` with DML enabled), **strictly abort application startup outside of the `Development` environment** (`ValidationException` fail-fast).
+> All `danger_`-prefixed switches, as well as flags reclassified as `DANGER:` (such as `warn_allow_unmasked_ai_access`, `warn_mock_external_systems_if_unreachable`, `warn_auto_approve_access_requests`, `warn_disable_rate_limiting`, `warn_allow_unsigned_s3_requests`, `warn_ignore_webhook_timestamp_tolerance`, and `WebSql.MaxAffectedRows <= 0` with DML enabled), **strictly abort application startup outside of the `Development` environment** (`ValidationException` fail-fast).
 
 | Property | Type | Default | Security level | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `danger_allow_anonymous_access` | `bool` | `false` | **CRITICAL** | Allows GraphQL queries without any authentication (anonymous user). |
 | `danger_bypass_consent_checks` | `bool` | `false` | **CRITICAL** | Bypasses the zero-trust consent check (`ALLOW` for all tables). |
-| `danger_bypass_webhook_signature_validation` | `bool` | `false` | **CRITICAL** | Skips HMAC digest verification for incoming webhooks while still requiring a non-empty signature header (`X-OpenMetadata-Signature` / `X-OM-Signature`). |
+| `danger_bypass_webhook_signature_validation` | `bool` | `false` | **CRITICAL** | Skips HMAC digest verification for incoming webhooks while still requiring a non-empty signature header (`X-Dbt-Signature` / `X-Hub-Signature-256`). |
 | `danger_allow_untrusted_certificates` | `bool` | `false` | **CRITICAL** | Accepts self-signed or expired SSL/TLS certificates on outgoing HTTP calls. |
 | `danger_allow_anonymous_webhooks` | `bool` | `false` | **CRITICAL** | Accepts incoming webhook payloads without an auth token or secret. |
 | `warn_allow_all_cors_origins` | `bool` | `false` | **WARN** | Sets `Access-Control-Allow-Origin: *` and disables the CSRF preflight. |
@@ -1177,12 +1117,6 @@ Gateway__GraphQL__EnableBananaCakePop=false
 Gateway__GraphQL__TrustedOrigins__0=https://bi.corp.local
 Gateway__GraphQL__TrustedOrigins__1=https://portal.corp.local
 
-# OpenMetadata (runtime module)
-Gateway__Modules__Enabled__0=openmetadata
-Gateway__OpenMetadata__Enabled=true
-Gateway__OpenMetadata__ServerUrl=https://openmetadata.corp.local/api/v1
-Gateway__OpenMetadata__AuthToken=eyJhbGciOi...
-Gateway__OpenMetadata__WebhookSecret=<GENERATE_STRONG_SECRET> # openssl rand -base64 32
 ```
 
 ### 3.2 Example Kubernetes Deployment & ConfigMap

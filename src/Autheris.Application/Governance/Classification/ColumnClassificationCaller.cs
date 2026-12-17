@@ -77,7 +77,7 @@ public sealed class ColumnClassificationCaller
     }
 
     /// <summary>
-    /// Metadata ingestion (dbt, OpenMetadata): lowest rank, global scope, removes only its own rows, skips authorization. The actor is a
+    /// Metadata ingestion (dbt): lowest rank, global scope, removes only its own rows, skips authorization. The actor is a
     /// constant <c>system:</c> identity chosen by the sync, never derived from request data.
     /// </summary>
     internal static ColumnClassificationCaller Ingestion(string systemActor)

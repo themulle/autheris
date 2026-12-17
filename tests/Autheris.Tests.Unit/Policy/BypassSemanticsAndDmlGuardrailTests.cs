@@ -210,20 +210,6 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
     }
 
     [Fact]
-    public void SEM_AutoCreateConsents_IsDanger_AndBlockedInProduction()
-    {
-        var options = new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions { AutoCreateConsents = true },
-            DataMasking = ProdMasking()
-        };
-
-        options.GetActiveDangerBypasses().ShouldHaveSingleItem().ShouldBe("DANGER:openmetadata_auto_create_consents (OpenMetadata.AutoCreateConsents)");
-        Should.Throw<ValidationException>(() =>
-            GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env(Environments.Production), NoEnvironmentVariables));
-    }
-
-    [Fact]
     public void SEM_DbtWebhookSignatureBypass_IsDanger_AndBlockedInProduction()
     {
         var options = new GatewayOptions

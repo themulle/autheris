@@ -12,7 +12,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// Public contract the metadata ingestion modules (dbt, OpenMetadata) use to write column classifications. The implementation always
+/// Public contract the metadata ingestion modules (dbt) use to write column classifications. The implementation always
 /// writes as the lowest-ranked automated writer and rejects any actor that is not a <c>system:</c> identity.
 /// </summary>
 public interface IIngestionColumnWriter

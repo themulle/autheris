@@ -8,7 +8,7 @@ This document describes how optional integrations are packaged and loaded next t
 
 | Part | Location | Purpose |
 | :--- | :--- | :--- |
-| `Autheris.Extensions` | [`src/Autheris.Extensions`](../../src/Autheris.Extensions) | Data catalog sync orchestration (`DataCatalogSyncService`, `DataCatalogSyncBackgroundService`), the OpenMetadata background sync registration, and the shared `BoundedHttpContent` helper for bounded outbound reads. |
+| `Autheris.Extensions` | [`src/Autheris.Extensions`](../../src/Autheris.Extensions) | The shared `SsrfProtectionHandler` registration for outbound module HTTP clients and the `BoundedHttpContent` helper for bounded outbound reads. |
 | Runtime modules | [`modules/`](../../modules) | Optional features implementing `IAutherisModule` ([`src/Autheris.Modules.Abstractions`](../../src/Autheris.Modules.Abstractions/IAutherisModule.cs)). |
 
 Registration of the extension services is a single call:
@@ -17,7 +17,7 @@ Registration of the extension services is a single call:
 services.AddGatewayExtensions(gatewayOptions, hostEnvironment);
 ```
 
-[`ExtensionsServiceCollectionExtensions.cs`](../../src/Autheris.Extensions/ExtensionsServiceCollectionExtensions.cs) registers the shared `SsrfProtectionHandler` for outbound HTTP clients, the OpenMetadata sync job and background service when `Gateway:OpenMetadata:Enabled` is `true`, and the data catalog integration. The catalog background sync is only registered when `Gateway:Catalog:Enabled` is `true`. Every `Add*Integration` method is idempotent (`ExtensionRegistration.TryBegin`).
+[`ExtensionsServiceCollectionExtensions.cs`](../../src/Autheris.Extensions/ExtensionsServiceCollectionExtensions.cs) registers the shared `SsrfProtectionHandler` for outbound HTTP clients. Every `Add*Integration` method is idempotent (`ExtensionRegistration.TryBegin`).
 
 ## 2. Runtime modules
 
@@ -27,7 +27,6 @@ Modules are signed assemblies loaded from `Gateway:Modules:Path` according to th
 | :--- | :--- | :--- | :--- |
 | `dbt` | [`modules/Autheris.Modules.Dbt`](../../modules/Autheris.Modules.Dbt) | `Gateway:Dbt` | [dbt integration](dbt-integration-guide.md) |
 | `lakehouse` | [`modules/Autheris.Modules.Lakehouse`](../../modules/Autheris.Modules.Lakehouse) | `Gateway:Lakehouse` | [Lakehouse](lakehouse-connector-guide.md) |
-| `openmetadata` | [`modules/Autheris.Modules.OpenMetadata`](../../modules/Autheris.Modules.OpenMetadata) | `Gateway:OpenMetadata` | [Data catalog](data-catalog-guide.md) |
 | `lineage` | [`modules/Autheris.Modules.Lineage`](../../modules/Autheris.Modules.Lineage) | see module | none |
 | `events` | [`modules/Autheris.Modules.Events`](../../modules/Autheris.Modules.Events) | see module | none |
 

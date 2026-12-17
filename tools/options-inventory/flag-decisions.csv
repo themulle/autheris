@@ -17,9 +17,7 @@ GatewayOptions,AllowInsecureWarnFlagsInProduction,false,False,keep opt-in,SEC-SI
 IndividualGrantOptions,AllowCustomerPrivileged,,False,keep opt-in,SEC-SIMPL-32 individual grant privilege guard,PR 1,src/Autheris.Domain/Options/IndividualGrantOptions.cs
 IndividualGrantOptions,AllowCustomerUnmasked,,False,keep opt-in,SEC-SIMPL-32 individual grant unmasked data guard,PR 1,src/Autheris.Domain/Options/IndividualGrantOptions.cs
 DataCatalogOptions,AllowAuthenticatedCatalogDiscovery,false,True,keep opt-in,SEC-SIMPL-32 / R13 default-off authenticated catalog discovery,PR 2,src/Autheris.Domain/Options/Integrations/DataCatalogOptions.cs
-DataCatalogOptions,Enabled,false,False,keep opt-in,R13 default-off opt-in switch of kept feature,PR 2,src/Autheris.Domain/Options/Integrations/DataCatalogOptions.cs
 DbtOptions,Enabled,true,False,module,dbt module option; module presence replaces flag in PR 6,PR 6,src/Autheris.Domain/Options/Integrations/DataCatalogOptions.cs
-OpenMetadataOptions,Enabled,,False,module,OpenMetadata module option; module presence replaces flag in PR 6,PR 6,src/Autheris.Domain/Options/Integrations/OpenMetadataOptions.cs
 OtlpOptions,AllowInsecureTransport,,False,keep opt-in,SEC-SIMPL-32 TLS transport downgrade guard,PR 5,src/Autheris.Domain/Options/Observability/TelemetryOptions.cs
 PropagationOptions,Enabled,true,False,unconditional,Default-on telemetry propagation; remove flag and make unconditional,PR 5,src/Autheris.Domain/Options/Observability/TelemetryOptions.cs
 RedactionOptions,AllowStatementText,,False,keep opt-in,SEC-SIMPL-32 statement text redaction opt-in guard,PR 5,src/Autheris.Domain/Options/Observability/TelemetryOptions.cs

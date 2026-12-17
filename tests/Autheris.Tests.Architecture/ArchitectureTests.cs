@@ -86,7 +86,7 @@ public class ArchitectureTests
             typeof(Autheris.Domain.Common.Sid).Assembly,
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-            typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly
+            typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly
         };
 
         foreach (var assembly in coreAssemblies)
@@ -120,10 +120,7 @@ public class ArchitectureTests
         // are implemented exclusively in Autheris.Extensions.
         var connectorInterfaces = new[]
         {
-            typeof(Autheris.Application.Catalog.Interfaces.IDataCatalogClient),
-            typeof(Autheris.Application.Catalog.Interfaces.IDataCatalogSyncService),
-            typeof(Autheris.Application.Lineage.IOpenLineageClient),
-            typeof(Autheris.Modules.OpenMetadata.IOpenMetadataClient)
+            typeof(Autheris.Application.Lineage.IOpenLineageClient)
         };
 
         var coreAssemblies = new[]
@@ -131,7 +128,7 @@ public class ArchitectureTests
             typeof(Autheris.Domain.Common.Sid).Assembly,
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-            typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly
+            typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly
         };
 
         var violations = coreAssemblies
@@ -158,7 +155,7 @@ public class ArchitectureTests
     [Fact]
     public void GraphQl_ShouldNotHaveDependencyOnInfrastructureOrApi()
     {
-        var result = Types.InAssembly(typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly)
+        var result = Types.InAssembly(typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly)
             .ShouldNot()
             .HaveDependencyOnAny(InfrastructureNamespace, ApiNamespace)
             .GetResult();

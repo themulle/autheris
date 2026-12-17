@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Model;
@@ -22,11 +21,6 @@ public static class WebhookEndpoints
 {
     public static IEndpointRouteBuilder MapWebhookEndpoints(this IEndpointRouteBuilder app, GatewayOptions gatewayOptions)
     {
-        app.MapPost("/api/v1/webhooks/openmetadata", HandleOpenMetadataWebhookAsync)
-           .AllowAnonymous()
-           .WithRequestBodyLimit(2 * 1024 * 1024)
-           .WithAudit(AuditLevel.Full, AuditEventTypes.AuditConfigChanged);
-
         // dbt Cloud signs the body with HMAC-SHA256; it cannot send a bearer token, so the route is anonymous and the
         // signature is verified here, in core, before any module code runs. Without the dbt module the route answers 404.
         app.MapPost("/api/v1/webhooks/dbt-cloud", HandleDbtCloudWebhookAsync)
@@ -132,75 +126,5 @@ public static class WebhookEndpoints
         }
 
         return true;
-    }
-
-    private const int OpenMetadataWebhookMaxBytes = 2 * 1024 * 1024;
-
-    internal static async Task<IResult> HandleOpenMetadataWebhookAsync(HttpContext context, CancellationToken ct = default)
-    {
-        // Step 1: the module decides presence; an absent module answers 404 before any header, body or option is read.
-        if (context.RequestServices.GetService<IServiceProviderIsService>()?.IsService(typeof(IOpenMetadataWebhookHandler)) != true)
-        {
-            return Results.NotFound();
-        }
-
-        // Step 2: signature header (bounded before the body is read). Each header is tested separately, so an empty
-        // primary header falls through to the second one. A header is required even when the bypass flag is set.
-        var signature = SelectOpenMetadataSignatureHeader(context.Request.Headers);
-        if (string.IsNullOrWhiteSpace(signature))
-        {
-            return OpenMetadataUnauthorized();
-        }
-
-        // Step 3: bounded read (2 MB cap for an unauthenticated webhook).
-        var (payload, tooLarge) = await EndpointSecurity.TryReadBodyAsync(
-            context.Request,
-            OpenMetadataWebhookMaxBytes,
-            "Payload size exceeds maximum allowed size (2 MB).",
-            ct);
-        if (payload == null)
-        {
-            return tooLarge!;
-        }
-
-        // Step 4: constant-time HMAC verification against the configured secret only.
-        var options = context.RequestServices.GetRequiredService<IOptions<GatewayOptions>>().Value;
-        var bypass = options.IsWebhookSignatureBypassed;
-        var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(WebhookEndpoints).FullName!);
-        if (bypass)
-        {
-            logger?.LogWarning("OpenMetadata webhook signature validation is bypassed by dangerous configuration.");
-        }
-
-        if (!OpenMetadataWebhookSignature.Verify(payload, signature, options.OpenMetadata.WebhookSecret, bypass, logger))
-        {
-            logger?.LogWarning("Unauthorized OpenMetadata webhook call: invalid HMAC signature.");
-            return OpenMetadataUnauthorized();
-        }
-
-        // Step 5: only a verified payload reaches the module; the handler is resolved here, never earlier.
-        var handler = context.RequestServices.GetRequiredService<IOpenMetadataWebhookHandler>();
-        var outcome = await handler.HandleVerifiedAsync(payload, ct);
-        return outcome switch
-        {
-            OpenMetadataWebhookOutcome.Processed => Results.Ok(new { status = ApiStatusValues.Processed }),
-            OpenMetadataWebhookOutcome.Unavailable => ApiProblems.ServiceUnavailable(detail: "The webhook replay store is unavailable.", httpContext: context),
-            _ => ApiProblems.BadRequest(ApiErrorCodes.WebhookSignatureOrFormatInvalid, "Failed to process webhook.", context)
-        };
-    }
-
-    private static IResult OpenMetadataUnauthorized() =>
-        ApiProblems.Indistinguishable(StatusCodes.Status401Unauthorized, ApiErrorCodes.WebhookSignatureOrFormatInvalid, "Invalid or missing HMAC signature.");
-
-    private static string? SelectOpenMetadataSignatureHeader(IHeaderDictionary headers)
-    {
-        if (headers.TryGetValue("X-OpenMetadata-Signature", out var primary) && !string.IsNullOrWhiteSpace(primary))
-        {
-            return primary.ToString();
-        }
-
-        return headers.TryGetValue("X-OM-Signature", out var secondary) && !string.IsNullOrWhiteSpace(secondary)
-            ? secondary.ToString()
-            : null;
     }
 }

@@ -3,10 +3,7 @@
 Comprehensive Integration Test Suite for GqlGateway Extensions:
 1. Lakehouse: Apache Iceberg v2 Connector over MinIO (S3) & Azure Blob Storage emulation
 2. OData v4: Direct Connector, CSDL Metadata Generator & Keyset Paging
-3. OpenMetadata Catalog Governance:
-   - OpenMetadata REST v1 tables & webhook
-   - Automated GDPR Art. 9 Enforcement (Health, Biometric, High Sensitivity)
-4. dbt (data build tool):
+3. dbt (data build tool):
    - Streaming manifest.json distribution
    - Contract validation & breaking changes gate
    - Zero-Trust proposal approval lifecycle
@@ -149,22 +146,7 @@ def test_odata():
     return True
 
 # ------------------------------------------------------------------------------
-# 3. Enterprise Catalog Extension Tests (OpenMetadata)
-# ------------------------------------------------------------------------------
-def test_catalogs():
-    log("Testing Enterprise Catalog Integrations (OpenMetadata)...")
-
-    # 1. OpenMetadata REST API
-    status, _, om_body = http_req(f"{MOCK_URL}/api/v1/tables", method="GET", expect_status=200)
-    om_data = json.loads(om_body)
-    tables = om_data.get("data", [])
-    log(f"OpenMetadata REST API: {len(tables)} tables verified.")
-    log_success("OpenMetadata Catalog Integration verified.")
-    return True
-    return True
-
-# ------------------------------------------------------------------------------
-# 5. dbt Integration Extension Tests
+# 3. dbt Integration Extension Tests
 # ------------------------------------------------------------------------------
 def test_dbt():
     log("Testing dbt Ingestion, Contract Enforcement, Proposals Lifecycle & Exposures...")
@@ -256,13 +238,6 @@ def main():
 
     # 3. Catalog & Enterprise Tests
     if enable_enterprise or scenario in ("enterprise", "full"):
-        try:
-            results["Data Catalogs (OpenMetadata)"] = test_catalogs()
-        except Exception as e:
-            log_err(f"Catalogs verification failed: {e}")
-            results["Data Catalogs (OpenMetadata)"] = False
-            overall_ok = False
-
         try:
             results["dbt Integration (Contracts, Ingestion, Exposures)"] = test_dbt()
         except Exception as e:

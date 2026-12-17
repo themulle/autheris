@@ -57,7 +57,6 @@ ProductionTransport_Introspection [Production]: ValidationException: Security vi
 ProductionTransport_AllCors [Production]: ValidationException: Security violation (API-16): Outside Development, warn_allow_all_cors_origins may be active only with an explicit opt-in (AllowInsecureWarnFlagsInProduction = true).
 ProductionTransport_McpDeveloperCors [Production]: ValidationException: Security violation: Mcp.EnableDeveloperCors is strictly prohibited outside Development and cannot be bypassed.
 ProductionTransport_HmacReferenceMissing [Production]: ValidationException: NF-SEC-03 violation: Outside Development, HmacSecretKeyVaultRef must be a valid Key Vault secret reference.
-ProductionTransport_OpenMetadataPlainHttp [Production]: ValidationException: Security violation: Outside Development, OpenMetadata.ServerUrl must use HTTPS.
 ProductionTransport_DataSourceWithoutTls [Production]: ValidationException: Sicherheitsverletzung: DataSources:Connections:pg: PostgreSQL connections must use 'SSL Mode=VerifyFull' outside Development.
 ProductionTransport_WildcardOrigin [Production]: ValidationException: Security violation: TrustedOrigins '*' (wildcard CORS) is prohibited outside the Development environment for security reasons (CSRF protection).
 ProductionTransport_PlainHttpOrigin [Production]: ValidationException: Security violation: Outside Development, TrustedOrigins must contain only HTTPS URLs.

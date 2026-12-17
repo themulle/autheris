@@ -7,8 +7,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Analytics;
-using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.Models;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Sql.Tree;
@@ -46,8 +44,6 @@ public sealed partial class AdvisoryRegressionTests
         var aggregation = new RecordingAggregationService();
         var metrics = new RecordingMetricQueryService();
         var approvalRepo = new RecordingConsentApprovalRepo();
-        var catalogClient = new StubDataCatalogClient();
-        var catalogSync = new RecordingCatalogSyncService();
 
         var table = Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.DefaultTable();
         var metadataRepo = new InMemoryTableMetadataRepository(table);
@@ -64,8 +60,6 @@ public sealed partial class AdvisoryRegressionTests
         services.AddSingleton<ISemanticMetricQueryService>(metrics);
         services.AddSingleton<IConsentApprovalRepository>(approvalRepo);
         services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec);
-        services.AddSingleton<IDataCatalogClient>(catalogClient);
-        services.AddSingleton<IDataCatalogSyncService>(catalogSync);
         services.AddSingleton<IHttpContextAccessor>(accessor);
         services.AddSingleton(Options.Create(new GatewayOptions()));
         services.AddSingleton(Options.Create(new AnalyticsOptions()));
@@ -109,14 +103,6 @@ public sealed partial class AdvisoryRegressionTests
             .Build());
         Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.Errors(reqRes).ShouldBeEmpty();
         approvalRepo.RequesterLookups.ShouldBe([(new Sid("S-1-5-21-MCP-APP"), (string?)null)]);
-
-        // 4. Mutation.* resolver rejects non-admin GlobalState principal despite HttpContext.User holding GovernanceAdmin.
-        var mutRes = await executor.ExecuteAsync(OperationRequestBuilder.New()
-            .SetDocument("mutation { syncDataCatalog { success } }")
-            .AddGlobalState(nameof(ClaimsPrincipal), mcpAppPrincipal)
-            .Build());
-        Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.Errors(mutRes).ShouldContain(e => e.Code == "FORBIDDEN");
-        catalogSync.SyncCallCount.ShouldBe(0);
     }
 
     private sealed class RecordingAggregationService : IGovernedAggregationService
@@ -163,20 +149,6 @@ public sealed partial class AdvisoryRegressionTests
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
-    }
-
-    private sealed class RecordingCatalogSyncService : IDataCatalogSyncService
-    {
-        public int SyncCallCount { get; private set; }
-
-        public Task<CatalogSyncResult> SyncCatalogAsync(bool dryRun = false, CancellationToken ct = default)
-        {
-            SyncCallCount++;
-            throw new NotSupportedException();
-        }
-
-        public Task<TableMetadata?> EnrichOrReferenceTableAsync(TableIdentifier table, CancellationToken ct = default)
-            => throw new NotSupportedException();
     }
 
     private sealed class NoOpTreeQueryService : IGovernedTreeQueryService

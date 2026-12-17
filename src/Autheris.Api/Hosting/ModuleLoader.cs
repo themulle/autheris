@@ -239,7 +239,6 @@ public sealed class ModuleLoader
         if (enabledIds.Count == 0)
         {
             ModuleSecurityGuards.VerifyFinalModuleOwnedPorts(services, []);
-            ModuleSecurityGuards.VerifyCatalogClientWhenEnabled(services, configuration);
             return new ModuleLoadResult([]);
         }
 
@@ -463,7 +462,6 @@ public sealed class ModuleLoader
         }
 
         ModuleSecurityGuards.VerifyFinalModuleOwnedPorts(services, loadedModules.Select(m => m.Id).ToList());
-        ModuleSecurityGuards.VerifyCatalogClientWhenEnabled(services, configuration);
         services.AddSingleton(new ModuleLoadResult(loadedModules));
         return new ModuleLoadResult(loadedModules);
     }
@@ -876,7 +874,6 @@ public sealed class ModuleLoader
         }
 
         ModuleSecurityGuards.VerifyFinalModuleOwnedPorts(services, loadedModules.Select(m => m.Id).ToList());
-        ModuleSecurityGuards.VerifyCatalogClientWhenEnabled(services, configuration);
         result = new ModuleLoadResult(loadedModules);
         services.AddSingleton(result);
         return true;

@@ -3,24 +3,11 @@ using Autheris.Domain.Model;
 
 namespace Autheris.Domain.Options;
 
-/// <summary>External data catalog synchronization and tag-mapping options (<c>Gateway:Catalog</c>).</summary>
+/// <summary>Governance catalog visibility and tag-mapping options (<c>Gateway:Catalog</c>).</summary>
 public sealed class DataCatalogOptions
 {
-    /// <summary>Enables external data catalog synchronization.</summary>
-    public bool Enabled { get; init; } = false;
-
     /// <summary>Limits of the in-memory catalog caches (<c>Gateway:Catalog:Cache</c>).</summary>
     public CatalogCacheOptions Cache { get; init; } = new();
-
-    /// <summary>External catalog provider implementation to synchronize with.</summary>
-    public DataCatalogProviderType Provider { get; init; } = DataCatalogProviderType.OpenMetadata;
-    [Range(1, 1440)] public int SyncIntervalMinutes { get; init; } = 60;
-
-    /// <summary>
-    /// EXT-7: When true, tables newly discovered in the catalog are automatically marked as Active = true.
-    /// Default: false (tables remain inactive until approved by a Data Steward).
-    /// </summary>
-    public bool ActivateNewTables { get; init; } = false;
 
     /// <summary>
     /// When true, all authenticated users can view the complete metadata catalog
@@ -46,33 +33,6 @@ public sealed class DataCatalogOptions
         "Default"
     ];
 
-    /// <summary>Mapping from external catalog tag names to gateway masking rule identifiers.</summary>
-    public Dictionary<string, string> TagToMaskingRuleMap { get; init; } = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["PII.Sensitive"] = "REDACT",
-        ["PII.Email"] = "MASK_EMAIL",
-        ["PII.Pseudonym"] = "HMAC_SHA256",
-        ["PersonalData.Personal"] = "REDACT",
-        ["Classification.PII"] = "REDACT",
-        ["Classification.Email"] = "MASK_EMAIL",
-        ["Confidential"] = "REDACT",
-        ["Restricted"] = "REDACT"
-    };
-
-    /// <summary>Catalog tag names recognized as GDPR Article 9 special-category personal data.</summary>
-    public List<string> GdprArticle9Tags { get; init; } =
-    [
-        "GDPR.Article9", "GDPR.Art9", "Art9", "HealthData", "Biometric",
-        "Genetic", "ReligiousBelief", "TradeUnionMembership", "SexLife",
-        "SexualOrientation", "PoliticalOpinion", "SpecialCategoryData"
-    ];
-
-    /// <summary>Catalog tag names recognized as general personally identifiable information (PII).</summary>
-    public List<string> PiiTags { get; init; } =
-    [
-        "PII", "PersonalData", "Classification.PII", "Email", "Phone",
-        "SSN", "NationalId", "CreditCard", "Confidential"
-    ];
 }
 
 /// <summary>dbt Cloud/manifest integration options (<c>Gateway:Dbt</c>).</summary>

@@ -7,7 +7,7 @@ using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Issue #94 (D-8): the one place where ingestion paths (data catalog sync, OpenMetadata, dbt, OpenAPI) turn a declared
+/// Issue #94 (D-8): the one place where ingestion paths (dbt, OpenAPI) turn a declared
 /// primary key / unique constraint of an untrusted source into a table definition. The definition is validated with the
 /// <see cref="TableKeyDefinitionValidator"/> and requested for replacement only when the source actually declares keys; an invalid
 /// definition is dropped as a whole while the table itself is still ingested (stored definition kept, flag false).
@@ -277,7 +277,7 @@ public static class CatalogKeyDefinitionImport
         return TryApply(metadata, collector.PrimaryKey, collector.Indexes, logger, source, out failureRule, collector.PrimaryKeyDirections);
     }
 
-    /// <summary>Name of the n-th (1-based) unnamed unique constraint of a source, e.g. OpenMetadata <c>UNIQUE</c> or dbt <c>unique</c>.</summary>
+    /// <summary>Name of the n-th (1-based) unnamed unique constraint of a source, e.g. dbt <c>unique</c>.</summary>
     public static string UniqueIndexName(int oneBasedPosition) => $"uq_{oneBasedPosition}";
 
     /// <summary>Name of the n-th (1-based) unnamed non-unique index of a source.</summary>

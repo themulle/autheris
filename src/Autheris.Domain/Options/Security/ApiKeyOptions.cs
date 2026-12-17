@@ -33,14 +33,14 @@ public sealed class InsecureGettingStartedOptions
     public bool danger_allow_insecure_transport { get; init; } = false;
 
     /// <summary>
-    /// [DANGER] Bypasses HMAC-SHA256 signature verification for incoming webhooks (OpenMetadata, etc.).
+    /// [DANGER] Bypasses HMAC-SHA256 signature verification for incoming webhooks (dbt Cloud, etc.).
     /// Webhooks without a signature or with an invalid signature are accepted.
     /// </summary>
     public bool danger_bypass_webhook_signature_validation { get; init; } = false;
 
     /// <summary>
     /// [DANGER] Accepts self-signed, invalid, or untrusted SSL/TLS certificates
-    /// on outbound connections to external systems (ServiceNow, Jira, OpenMetadata, APIs).
+    /// on outbound connections to external systems (ServiceNow, Jira, APIs).
     /// </summary>
     public bool danger_allow_untrusted_certificates { get; init; } = false;
 
