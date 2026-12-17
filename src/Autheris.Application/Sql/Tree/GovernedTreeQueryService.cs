@@ -460,8 +460,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var compiled = TreeSqlCompiler.Compile(primaryRootNode, treeAccess, dialect, _options.IsColumnMaskingDisabled);
 
         // 4. Bounded concurrency per user and root table, then one round trip.
-        await AuditStatementAsync(compiled, dialect, rootAccess, sameSourceTables, "tree", ct).ConfigureAwait(false);
         using var lease = await AcquireReadSlotAsync(memo, rootAccess, ct).ConfigureAwait(false);
+        await AuditStatementAsync(compiled, dialect, rootAccess, sameSourceTables, "tree", ct).ConfigureAwait(false);
         var stmtSw = System.Diagnostics.Stopwatch.StartNew();
         var statsBox = new UsageStatsBox();
         var json = await RunAsync(compiled, connOptions, dialect, sourceName, rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);

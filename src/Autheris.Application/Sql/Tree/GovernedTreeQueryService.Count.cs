@@ -109,8 +109,8 @@ public sealed partial class GovernedTreeQueryService
 
         var compiled = TreeSqlCompiler.CompileCount(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
 
-        await AuditStatementAsync(compiled, dialect, access, [root.Table], "tree_count", ct).ConfigureAwait(false);
         using var lease = await AcquireReadSlotAsync(memo, access, ct).ConfigureAwait(false);
+        await AuditStatementAsync(compiled, dialect, access, [root.Table], "tree_count", ct).ConfigureAwait(false);
         var text = await RunAsync(compiled, connOptions, dialect, sourceName, access.UserSid.Value, purpose: null, ct).ConfigureAwait(false);
         if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count < 0)
         {
