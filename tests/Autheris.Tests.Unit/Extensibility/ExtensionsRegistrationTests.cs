@@ -198,7 +198,6 @@ public sealed class ExtensionsRegistrationTests
     {
         var disabled = CreateServices(new GatewayOptions());
         HostedServiceCount<DataCatalogSyncBackgroundService>(disabled).ShouldBe(0);
-        HostedServiceCount<OpenMetadataSyncBackgroundService>(disabled).ShouldBe(0);
         HostedServiceCount<CdcProducerService>(disabled).ShouldBe(0);
 
         var enabled = CreateServices(new GatewayOptions
@@ -208,8 +207,10 @@ public sealed class ExtensionsRegistrationTests
             MssqlChangeTracking = new MssqlChangeTrackingOptions { Enabled = true }
         });
         HostedServiceCount<DataCatalogSyncBackgroundService>(enabled).ShouldBe(1);
-        HostedServiceCount<OpenMetadataSyncBackgroundService>(enabled).ShouldBe(1);
         HostedServiceCount<CdcProducerService>(enabled).ShouldBe(1);
+
+        // The OpenMetadata scheduler is module work: the core never registers it, even when the feature is enabled.
+        HostedServiceCount<OpenMetadataSyncBackgroundService>(enabled).ShouldBe(0);
     }
 
     [Fact]

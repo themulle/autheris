@@ -89,6 +89,31 @@ public sealed class OpenMetadataModuleContractTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void OpenMetadata_module_registers_its_sync_scheduler_only_when_enabled()
+    {
+        var enabled = new ServiceCollection();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:OpenMetadata:Enabled"] = "true" })
+            .Build();
+        new OpenMetadataModule().ConfigureServices(enabled, config, new TestHostContext());
+
+        var hosted = enabled.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
+        hosted.Count.ShouldBe(1);
+        hosted[0].ImplementationType.ShouldBe(typeof(OpenMetadataSyncBackgroundService));
+        hosted[0].ImplementationType!.Assembly.ShouldBe(typeof(OpenMetadataModule).Assembly);
+        enabled.Count(d => d.ServiceType == typeof(OpenMetadataSyncJob)).ShouldBe(1);
+
+        var disabled = new ServiceCollection();
+        var disabledConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:OpenMetadata:Enabled"] = "false" })
+            .Build();
+        new OpenMetadataModule().ConfigureServices(disabled, disabledConfig, new TestHostContext());
+        disabled.Where(d => d.ServiceType == typeof(IHostedService)).ShouldBeEmpty();
+        disabled.Any(d => d.ServiceType == typeof(OpenMetadataSyncJob)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void OpenMetadata_module_registers_only_its_typed_http_client()
     {
         var services = new ServiceCollection();
