@@ -13,7 +13,7 @@ using Xunit.Abstractions;
 /// gone). The gate asserts 0 <c>ast-looser-*</c>, 0 oracle
 /// violations on the AST path (M-2), and that every <c>ast-stricter</c>/<c>ast-error</c> is listed in <c>accepted-differences.json</c>.
 /// </summary>
-public abstract class DifferentialGateBase<TDatabase>(DifferentialFixture<TDatabase> fixture, ITestOutputHelper output)
+public abstract partial class DifferentialGateBase<TDatabase>(DifferentialFixture<TDatabase> fixture, ITestOutputHelper output)
     where TDatabase : GateDatabase, new()
 {
     protected DifferentialFixture<TDatabase> Fixture { get; } = fixture;
