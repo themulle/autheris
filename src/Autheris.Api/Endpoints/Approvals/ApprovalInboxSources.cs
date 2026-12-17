@@ -100,7 +100,7 @@ internal sealed class HitLInboxSource : IApprovalInboxSource
     public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
     {
         var services = context.RequestServices;
-        if (!services.GetRequiredService<IOptions<GatewayOptions>>().Value.HitLStepUp.Enabled || !EndpointSecurity.IsRequestApprover(context))
+        if (!services.GetRequiredService<IOptions<GatewayOptions>>().Value.HitLStepUp.Enabled || !Autheris.Api.Security.GatewayPolicies.IsRequestApprover(context))
         {
             return InboxSourceResult.Empty;
         }
@@ -154,7 +154,7 @@ internal sealed class ClassificationInboxSource : IApprovalInboxSource
         var domains = services.GetService<IGovernanceDomainRepository>();
         var tables = services.GetService<ITableMetadataRepository>();
 
-        var isGovernance = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) || EndpointSecurity.IsGatewayAdmin(context.User);
+        var isGovernance = GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin) || Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User);
         var callerSid = context.User.GetUserSid()?.Value;
         var proposals = (await store.GetPendingProposalsAsync(null, null, ct).ConfigureAwait(false))
             // Outside Data Governance a caller can only decide proposals of which they are the data owner, so other rows never reach the DB-backed resolution.
@@ -231,7 +231,7 @@ internal sealed class DbtInboxSource : IApprovalInboxSource
 
     public async Task<InboxSourceResult> ListAsync(HttpContext context, int cap, CancellationToken ct)
     {
-        if (!EndpointSecurity.IsGatewayAdmin(context.User) ||
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User) ||
             context.RequestServices.GetService<IDbtProposalRepository>() is not { } repository)
         {
             return InboxSourceResult.Empty;

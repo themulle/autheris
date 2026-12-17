@@ -332,19 +332,50 @@ public sealed class DbtCloudWebhookEndpointTests
         replay.Handler.Calls.ShouldBe(0);
     }
 
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("Test")]
+    public async Task Signature_bypass_flag_has_no_effect_outside_development(string environment)
+    {
+        var h = Create(bypass: true, environment: environment);
+        h.Context.Request.Headers["X-Dbt-Signature"] = "not-a-valid-signature";
+
+        var (status, body) = await InvokeAsync(h);
+
+        status.ShouldBe(StatusCodes.Status401Unauthorized);
+        body.ShouldContain("WEBHOOK_SIGNATURE_OR_FORMAT_INVALID");
+        h.Handler.Calls.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task The_openmetadata_bypass_flag_does_not_bypass_the_dbt_cloud_signature()
+    {
+        var h = Create(bypass: false, otherWebhookBypass: true);
+        h.Context.Request.Headers["X-Dbt-Signature"] = "not-a-valid-signature";
+
+        (await InvokeAsync(h)).Status.ShouldBe(StatusCodes.Status401Unauthorized);
+        h.Handler.Calls.ShouldBe(0);
+    }
+
     private static Harness Create(
         string? body = null,
         string? secret = Secret,
         bool bypass = false,
         bool register = true,
         byte[]? rawBody = null,
-        Autheris.Application.State.IDistributedClusterStateProvider? replayStore = null)
+        Autheris.Application.State.IDistributedClusterStateProvider? replayStore = null,
+        string environment = "Development",
+        bool otherWebhookBypass = false)
     {
         var handler = new RecordingHandler();
         var logs = new CapturingLoggerFactory();
         var resolutions = 0;
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(logs);
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = environment });
         services.AddSingleton(replayStore ?? new Autheris.Application.State.InMemoryClusterStateProvider());
         if (register)
         {
@@ -356,7 +387,11 @@ public sealed class DbtCloudWebhookEndpointTests
             services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(new GatewayOptions
             {
                 Dbt = new DbtOptions { WebhookSecret = secret ?? string.Empty },
-                Insecure = new InsecureGettingStartedOptions { danger_bypass_webhook_signature_validation = bypass },
+                Insecure = new InsecureGettingStartedOptions
+                {
+                    danger_bypass_dbt_cloud_webhook_signature = bypass,
+                    danger_bypass_openmetadata_webhook_signature = otherWebhookBypass
+                },
             }));
         }
 

@@ -16,13 +16,13 @@ public sealed class DatasetTagImportService : IDatasetTagImportService
 {
     private static readonly Sid ImportActor = new("system:dbt-import");
 
-    private readonly ITableMetadataRepository _tables;
+    private readonly IDatasetSettingsRepository _tables;
     private readonly IAuditWriter _audit;
     private readonly IOptionsMonitor<GatewayOptions> _options;
     private readonly ILogger<DatasetTagImportService> _logger;
 
     public DatasetTagImportService(
-        ITableMetadataRepository tables, IAuditWriter audit, IOptionsMonitor<GatewayOptions> options, ILogger<DatasetTagImportService> logger)
+        IDatasetSettingsRepository tables, IAuditWriter audit, IOptionsMonitor<GatewayOptions> options, ILogger<DatasetTagImportService> logger)
     {
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));

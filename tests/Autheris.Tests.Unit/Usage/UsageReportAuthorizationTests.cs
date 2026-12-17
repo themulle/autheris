@@ -492,5 +492,8 @@ public sealed class UsageReportAuthorizationTests
         public Task<Autheris.Application.Governance.Paging.ConsentPage> GetConsentPageAsync(Autheris.Application.Governance.Paging.ConsentPageQuery q, CancellationToken ct = default) =>
             Task.FromResult(new Autheris.Application.Governance.Paging.ConsentPage([], null));
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> rev, IReadOnlyList<Consent> cr, Sid act, string rsn, ConsentRevocationAuthority a, IReadOnlyList<AuditLogEntry>? au = null, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

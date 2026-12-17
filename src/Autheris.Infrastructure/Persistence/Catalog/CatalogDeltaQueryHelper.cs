@@ -21,7 +21,7 @@ internal static class CatalogDeltaQueryHelper
 {
     internal const int MaxIdentifiersPerChunk = 500;
 
-    internal static async Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(
+    internal static async Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(
         GovernanceRepository repo,
         long sinceVersion,
         CancellationToken ct)

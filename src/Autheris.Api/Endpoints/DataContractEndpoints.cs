@@ -49,7 +49,7 @@ public static class DataContractEndpoints
             return dryRunError!;
         }
 
-        var isPrivileged = EndpointSecurity.IsGatewayAdmin(context.User);
+        var isPrivileged = Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User);
         if (!isPrivileged)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);

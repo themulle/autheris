@@ -358,7 +358,7 @@ public static class DocIngestionEndpoints
             IUniversalDocStore docStore,
             CancellationToken ct) =>
         {
-            if (!EndpointSecurity.IsGatewayAdmin(httpContext.User))
+            if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(httpContext.User))
             {
                 return DocEndpointAccess.Forbidden("Synchronizing the documentation index requires the GatewayAdmin role.");
             }
@@ -425,7 +425,7 @@ public static class DocIngestionEndpoints
 internal static class DocEndpointAccess
 {
     public static DocCaller BuildCaller(HttpContext httpContext, string? authorSid) => new(
-        IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
+        IsGatewayAdmin: Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(httpContext.User),
         IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
         AuthorSid: authorSid,
         HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,
@@ -477,7 +477,7 @@ internal static class DocEndpointAccess
         try
         {
             var caller = new DocCaller(
-                IsGatewayAdmin: EndpointSecurity.IsGatewayAdmin(httpContext.User),
+                IsGatewayAdmin: Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(httpContext.User),
                 IsGovernanceAdmin: GatewayPolicies.HasRequestRole(httpContext, GatewayRole.GovernanceAdmin),
                 AuthorSid: EndpointSecurity.GetCallerIdentity(httpContext),
                 HasSession: httpContext.User.Identity?.IsAuthenticated ?? false,

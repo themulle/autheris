@@ -245,4 +245,32 @@ public sealed class IdentityPipelineTests
 
         result.FindAll("autheris:realm").Select(c => c.Value).ShouldBe(["test-realm"]);
     }
+
+    [Fact]
+    public async Task The_pipeline_stamps_the_identity_facts_once_and_strips_an_inbound_stamp()
+    {
+        const string tenant = "11111111-2222-3333-4444-555555555555";
+        var pipeline = TestIdentityPipeline.Create(Registry());
+        var forged = new Claim(
+            Autheris.Application.Security.IdentityFactsReader.ClaimType,
+            """{"tenant":"99999999-2222-3333-4444-555555555555","iss":"https://login.microsoftonline.com/99999999-2222-3333-4444-555555555555/v2.0"}""",
+            ClaimValueTypes.String,
+            IdentityClaimIssuers.Pipeline);
+        var raw = Raw("Bearer", new Claim("tid", tenant), new Claim("iss", $"https://login.microsoftonline.com/{tenant}/v2.0"), new Claim("aud", "api://gw"), forged);
+
+        var result = await pipeline.ProcessAsync(raw, "Bearer", null, CancellationToken.None);
+
+        result.Identity!.IsAuthenticated.ShouldBeTrue();
+        var stamp = result.FindAll(Autheris.Application.Security.IdentityFactsReader.ClaimType).ShouldHaveSingleItem();
+        stamp.Issuer.ShouldBe(IdentityClaimIssuers.Pipeline);
+        var facts = Autheris.Application.Security.IdentityFactsReader.ReadStamped(result.Claims)!;
+        facts.TenantBoundEntraTenantId.ShouldBe(Guid.Parse(tenant));
+        facts.Audiences.ShouldBe(["api://gw"]);
+        facts.PipelineRealmKind.ShouldBe(IdentityRealmKind.EntraWorkforce);
+
+        // An already processed principal is returned unchanged: the facts are not derived again.
+        var again = await pipeline.ProcessAsync(result, "Bearer", null, CancellationToken.None);
+        again.ShouldBeSameAs(result);
+        again.FindAll(Autheris.Application.Security.IdentityFactsReader.ClaimType).ShouldHaveSingleItem();
+    }
 }

@@ -234,6 +234,9 @@ public sealed class DeclarativeConsentApplyPruneSecurityTests
             RowFilters = c.RowFilters,
             Description = c.Description
         };
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class StubOwnershipRepository(Func<TableIdentifier, Sid, bool> isApprover) : IContainerOwnership

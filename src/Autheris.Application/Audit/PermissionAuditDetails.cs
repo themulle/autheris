@@ -58,7 +58,7 @@ public sealed record PermissionAuditDetails(
             }
 
             if (claimList.Any(c => string.Equals(c.Type, "roles", StringComparison.OrdinalIgnoreCase) && string.Equals(c.Value, "AppRole", StringComparison.Ordinal))
-                && !claimList.Any(c => string.Equals(c.Type, "scp", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Type, "http://schemas.microsoft.com/identity/claims/scope", StringComparison.OrdinalIgnoreCase)))
+                && !claimList.Any(c => Autheris.Domain.Security.TokenAccessScope.IsDelegatedScopeClaimType(c.Type)))
             {
                 return PermissionAuditActorKind.ServicePrincipal;
             }

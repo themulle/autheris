@@ -106,11 +106,11 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void C05_ApproverRole_IsRequired()
     {
-        EndpointSecurity.IsApprover(CreateContext(["Developer"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["DataSteward"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["ClusterAdmin"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["GovernanceAdmin"]).User).ShouldBeTrue();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["Developer"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["DataSteward"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["ClusterAdmin"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["GovernanceAdmin"]).User).ShouldBeTrue();
     }
 
     [Fact]
@@ -279,12 +279,12 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void M11_GlobalAdminActions_RequireGovernanceOrClusterAdmin()
     {
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
         // SEC M-11 / SEC-SIMPL-87 (OD-9): GovernanceAdmin is never a GatewayAdmin
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGatewayAdmin(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     // =========================================================================
@@ -383,6 +383,9 @@ public class RestMcpHitlAndWebhookSecurityTests
         public Task<ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct = default) => Task.FromResult(_requests.FirstOrDefault(r => r.Id == requestId));
         public Task<IReadOnlyList<ConsentRequest>> GetPendingRequestsForApproverAsync(Sid approverSid, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Autheris.Application.Governance.Requests.DecisionCasResult> TryDecideAsync(Guid requestId, int expectedVersion, Func<Autheris.Application.Governance.Requests.IGovernanceTransaction, ConsentRequest, Task<Autheris.Application.Governance.Requests.PermissionDecisionRecord>> decideInTransaction, Func<Autheris.Application.Governance.Requests.IGovernanceTransaction, Autheris.Application.Governance.Requests.PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<Autheris.Application.Governance.Requests.GrantRef>>> applyEffect, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     // =========================================================================

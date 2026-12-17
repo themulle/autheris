@@ -11,76 +11,71 @@ using Autheris.Infrastructure.Persistence.Dialects;
 namespace Autheris.Infrastructure.Persistence;
 
 /// <summary>
-/// Heartbeat rows of the gateway replicas (<c>cluster_nodes</c>, governance step 0006). Every instant is database time
-/// (<c>CURRENT_TIMESTAMP</c> on PostgreSQL, <c>SYSDATETIMEOFFSET()</c> on SQL Server), so node clocks never take part in the liveness
-/// decision. The upsert keeps the start time of the first heartbeat; rows of replicas gone for <see cref="PruneAfterSeconds"/> are removed.
+/// Heartbeat rows of the gateway replicas (<c>cluster_nodes</c>, governance step 0006). Every instant comes from the database clock
+/// (the dialect <see cref="IGovernanceSqlDialect.UtcNow"/>, read once per heartbeat and bound to the statements), so node clocks never take
+/// part in the liveness decision. The statements are the same on both engines. The own row is updated, or inserted on the first
+/// heartbeat (only this process writes it, so the two steps cannot race); the start time of the first heartbeat is kept. Rows of
+/// replicas gone for <see cref="PruneAfterSeconds"/> are removed.
 /// </summary>
 public sealed class ClusterNodeStore(IGovernanceSqlDialect dialect) : IClusterNodeRegistry
 {
     /// <summary>Rows not refreshed for this long are deleted on the next heartbeat of any replica.</summary>
     internal const int PruneAfterSeconds = 600;
 
-    internal const string UpsertPgSql =
-        "INSERT INTO cluster_nodes (node_id, node_name, started_at, last_seen_at, shared_state) " +
-        "VALUES (@nodeId, @nodeName, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, @sharedState) " +
-        "ON CONFLICT (node_id) DO UPDATE SET last_seen_at = CURRENT_TIMESTAMP, node_name = EXCLUDED.node_name, shared_state = EXCLUDED.shared_state";
+    internal const string UpdateSql =
+        "UPDATE cluster_nodes SET last_seen_at = @now, node_name = @nodeName, shared_state = @sharedState WHERE node_id = @nodeId";
 
-    internal const string UpsertSsSql =
-        "MERGE cluster_nodes WITH (HOLDLOCK) AS target USING (VALUES (@nodeId)) AS source (node_id) ON target.node_id = source.node_id " +
-        "WHEN MATCHED THEN UPDATE SET last_seen_at = SYSDATETIMEOFFSET(), node_name = @nodeName, shared_state = @sharedState " +
-        "WHEN NOT MATCHED THEN INSERT (node_id, node_name, started_at, last_seen_at, shared_state) " +
-        "VALUES (@nodeId, @nodeName, SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), @sharedState);";
+    internal const string InsertSql =
+        "INSERT INTO cluster_nodes (node_id, node_name, started_at, last_seen_at, shared_state) VALUES (@nodeId, @nodeName, @now, @now, @sharedState)";
 
-    internal const string PrunePgSql =
-        "DELETE FROM cluster_nodes WHERE last_seen_at < CURRENT_TIMESTAMP - (@pruneSeconds * INTERVAL '1 second')";
+    internal const string PruneSql = "DELETE FROM cluster_nodes WHERE last_seen_at < @pruneBefore";
 
-    internal const string PruneSsSql =
-        "DELETE FROM cluster_nodes WHERE last_seen_at < DATEADD(second, -@pruneSeconds, SYSDATETIMEOFFSET())";
-
-    internal const string LivePgSql =
-        "SELECT node_id, node_name, started_at, last_seen_at, shared_state FROM cluster_nodes " +
-        "WHERE node_id = @nodeId OR last_seen_at >= CURRENT_TIMESTAMP - (@livenessSeconds * INTERVAL '1 second')";
-
-    internal const string LiveSsSql =
-        "SELECT node_id, node_name, started_at, last_seen_at, shared_state FROM cluster_nodes " +
-        "WHERE node_id = @nodeId OR last_seen_at >= DATEADD(second, -@livenessSeconds, SYSDATETIMEOFFSET())";
+    internal const string LiveSql =
+        "SELECT node_id, node_name, started_at, last_seen_at, shared_state FROM cluster_nodes WHERE node_id = @nodeId OR last_seen_at >= @liveSince";
 
     internal const string DeleteSql = "DELETE FROM cluster_nodes WHERE node_id = @nodeId";
 
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
-    private bool SqlServer => _dialect is not PostgreSqlGovernanceDialect;
-
     public async Task<ClusterMembership> HeartbeatAsync(ClusterNodeIdentity self, TimeSpan liveness, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(self);
-        var livenessSeconds = (int)Math.Ceiling(liveness.TotalSeconds);
         await using var conn = _dialect.CreateConnection();
         await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
 
-        await using (var upsert = conn.CreateCommand())
+        DateTimeOffset now;
+        await using (var clock = conn.CreateGovernanceCommand(null, SelectUtcNowSql()))
         {
-            upsert.CommandText = SqlServer ? UpsertSsSql : UpsertPgSql;
-            upsert.AddBound("@nodeId", self.NodeId, DbType.String);
-            upsert.AddBound("@nodeName", self.NodeName, DbType.String);
-            upsert.AddBound("@sharedState", self.SharedState, DbType.Boolean);
-            await upsert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            now = UtcTimestamp.FromScalar(await clock.ExecuteScalarAsync(ct).ConfigureAwait(false))
+                ?? throw new InvalidOperationException("The governance database returned no current time.");
         }
 
-        await using (var prune = conn.CreateCommand())
+        int updated;
+        await using (var update = conn.CreateGovernanceCommand(null, UpdateSql))
         {
-            prune.CommandText = SqlServer ? PruneSsSql : PrunePgSql;
-            prune.AddBound("@pruneSeconds", PruneAfterSeconds, DbType.Int32);
+            BindIdentity(update, self, now);
+            updated = await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        if (updated == 0)
+        {
+            await using var insert = conn.CreateGovernanceCommand(null, InsertSql);
+            BindIdentity(insert, self, now);
+            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await using (var prune = conn.CreateGovernanceCommand(null, PruneSql))
+        {
+            prune.AddBoundTimestamp("@pruneBefore", now - TimeSpan.FromSeconds(PruneAfterSeconds));
             await prune.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         ClusterNodeHeartbeat? own = null;
         var peers = new List<ClusterNodeHeartbeat>();
-        await using (var read = conn.CreateCommand())
+        await using (var read = conn.CreateGovernanceCommand(null, LiveSql))
         {
-            read.CommandText = SqlServer ? LiveSsSql : LivePgSql;
             read.AddBound("@nodeId", self.NodeId, DbType.String);
-            read.AddBound("@livenessSeconds", livenessSeconds, DbType.Int32);
+            read.AddBoundTimestamp("@liveSince", now - liveness);
             await using var reader = await read.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -112,9 +107,19 @@ public sealed class ClusterNodeStore(IGovernanceSqlDialect dialect) : IClusterNo
         ArgumentException.ThrowIfNullOrEmpty(nodeId);
         await using var conn = _dialect.CreateConnection();
         await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = DeleteSql;
+        await using var cmd = conn.CreateGovernanceCommand(null, DeleteSql);
         cmd.AddBound("@nodeId", nodeId, DbType.String);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the database clock: the dialect's UTC-now fragment is a constant of the engine, never caller input.</summary>
+    private string SelectUtcNowSql() => "SELECT " + _dialect.UtcNow;
+
+    private static void BindIdentity(DbCommand command, ClusterNodeIdentity self, DateTimeOffset now)
+    {
+        command.AddBound("@nodeId", self.NodeId, DbType.String);
+        command.AddBound("@nodeName", self.NodeName, DbType.String);
+        command.AddBoundTimestamp("@now", now);
+        command.AddBound("@sharedState", self.SharedState, DbType.Boolean);
     }
 }

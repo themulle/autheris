@@ -234,6 +234,9 @@ public sealed class AuditChainIntegrityMonitorLeaseTests
             string? targetTable = null, Sid? actorSid = null, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Array.Empty<AuditLogEntry>());
 
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(
+            Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default)
         {
             Calls++;

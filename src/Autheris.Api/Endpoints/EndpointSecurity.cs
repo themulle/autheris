@@ -34,30 +34,6 @@ internal static class EndpointSecurity
         return SecurityContextFactory.CreateFromHttpContext(context);
     }
 
-    /// <summary>SEC M-1 / M-4: GatewayAdmin role check (never through ForwardAuth, prefixed role values grant nothing).</summary>
-    public static bool IsGatewayAdmin(ClaimsPrincipal? principal)
-        => Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-
-    /// <summary>GovernanceAdmin that is not a GatewayAdmin.</summary>
-    public static bool IsGovernanceAdminOnly(ClaimsPrincipal? principal)
-        => principal != null
-           && !IsGatewayAdmin(principal)
-           && GatewayPolicies.HasRole(principal, GatewayRole.GovernanceAdmin);
-
-    /// <summary>GovernanceAdmin that is not a GatewayAdmin, evaluated on the request's security context.</summary>
-    public static bool IsRequestGovernanceAdminOnly(HttpContext context)
-        => context != null
-           && !IsGatewayAdmin(context.User)
-           && GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
-
-    /// <summary>Approver role check (GovernanceAdmin).</summary>
-    public static bool IsApprover(ClaimsPrincipal? principal)
-        => GatewayPolicies.HasRole(principal, GatewayRole.GovernanceAdmin);
-
-    /// <summary>Approver role check (GovernanceAdmin), evaluated on the request's security context.</summary>
-    public static bool IsRequestApprover(HttpContext context)
-        => GatewayPolicies.HasRequestRole(context, GatewayRole.GovernanceAdmin);
-
     /// <summary>
     /// Canonical caller identity from HttpContext using SecurityPrincipalContext if authenticated,
     /// falling back to the principal's claims.
@@ -208,7 +184,7 @@ internal static class EndpointSecurity
     public static IResult? ValidateBucketScope(HttpContext context, string scope, string supportedScope, string forbiddenDetail)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!IsGatewayAdmin(context.User))
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User))
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, forbiddenDetail, context);
         }

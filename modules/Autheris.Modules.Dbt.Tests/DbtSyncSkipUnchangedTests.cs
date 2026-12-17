@@ -53,7 +53,7 @@ public sealed class DbtSyncSkipUnchangedTests
         public int TableEpochBumps { get; private set; }
         public int CatalogChangedEvents { get; private set; }
 
-        public ITableMetadataRepository Repo { get; } = Substitute.For<ITableMetadataRepository>();
+        public IDatasetSettingsRepository Repo { get; } = Substitute.For<IDatasetSettingsRepository>();
         public IDiscoveryArtifactStore ArtifactStore { get; } = Substitute.For<IDiscoveryArtifactStore>();
         public IAuditWriter AuditWriter { get; } = Substitute.For<IAuditWriter>();
         public IGoldenQueryRepository GoldenQueryRepo { get; } = Substitute.For<IGoldenQueryRepository>();

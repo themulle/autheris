@@ -13,7 +13,7 @@ using Xunit;
 namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
-/// Engine-agnostic contract suite for <c>ITableMetadataRepository</c>, <c>ICatalogVersionFlusher</c>, <c>IPolicyEpochRepository</c>, <c>ICatalogChangeStore</c> and <c>IGovernanceRetentionStore</c> (catalog change feed retention; the manifest proposal purge is covered by <c>ManifestProposalContract</c>).
+/// Engine-agnostic contract suite for <c>ITableMetadataRepository</c>, <c>IDatasetSettingsRepository</c> (dataset tags, privacy and discovery settings), <c>ICatalogVersionFlusher</c>, <c>IPolicyEpochRepository</c>, <c>ICatalogChangeStore</c> and <c>IGovernanceRetentionStore</c> (catalog change feed retention; the manifest proposal purge is covered by <c>ManifestProposalContract</c>).
 /// </summary>
 public abstract partial class CatalogContract : GovernanceContractBase
 {
@@ -105,13 +105,13 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var tableB = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("isolated_b"));
         var epochBBefore = await Store.PolicyEpochs.GetTableEpochAsync(tableB.Identifier);
 
-        _ = await Store.TableMetadata.ReplaceDatasetTagsAsync(tableA.Identifier, ["finance", "governed"], DatasetTagSource.Admin, AdminSid);
+        _ = await Store.DatasetSettings.ReplaceDatasetTagsAsync(tableA.Identifier, ["finance", "governed"], DatasetTagSource.Admin, AdminSid);
         _ = await Store.TableMetadata.ReplaceTableKeyDefinitionAsync(
             tableA.Identifier,
             ["id", "tenant_code"],
             [new TableIndexDefinition("ix_email", ["email"], false)]);
 
-        var settingsB = await Store.TableMetadata.GetDatasetCatalogSettingsAsync(tableB.Identifier);
+        var settingsB = await Store.DatasetSettings.GetDatasetCatalogSettingsAsync(tableB.Identifier);
         settingsB.Should().NotBeNull();
         settingsB!.Tags.Should().BeEmpty();
 
@@ -227,8 +227,8 @@ public abstract partial class CatalogContract : GovernanceContractBase
 
         (await Store.TableMetadata.GetActiveTableIdentifierAsync(table.Identifier)).Should().BeNull();
         (await Store.TableMetadata.GetActiveTableIdentifierByIdAsync(table.Table.Id)).Should().BeNull();
-        (await Store.TableMetadata.GetDatasetCatalogSettingsAsync(table.Identifier)).Should().BeNull();
-        (await Store.TableMetadata.ReplaceDatasetTagsAsync(table.Identifier, ["tag1"], DatasetTagSource.Admin, AdminSid)).Should().BeNull();
+        (await Store.DatasetSettings.GetDatasetCatalogSettingsAsync(table.Identifier)).Should().BeNull();
+        (await Store.DatasetSettings.ReplaceDatasetTagsAsync(table.Identifier, ["tag1"], DatasetTagSource.Admin, AdminSid)).Should().BeNull();
     }
 
     [RequiresContainerRuntimeFact]
@@ -271,21 +271,21 @@ public abstract partial class CatalogContract : GovernanceContractBase
 
         var table = await Store.TableMetadata.UpsertTableMetadataAsync(BuildTable("tag_ownership"));
 
-        _ = await Store.TableMetadata.ReplaceDatasetTagsAsync(table.Identifier, ["pii", "shared"], DatasetTagSource.Admin, AdminSid);
-        _ = await Store.TableMetadata.ReplaceDatasetTagsAsync(table.Identifier, ["shared", "dbt-only"], DatasetTagSource.Dbt, AdminSid);
+        _ = await Store.DatasetSettings.ReplaceDatasetTagsAsync(table.Identifier, ["pii", "shared"], DatasetTagSource.Admin, AdminSid);
+        _ = await Store.DatasetSettings.ReplaceDatasetTagsAsync(table.Identifier, ["shared", "dbt-only"], DatasetTagSource.Dbt, AdminSid);
 
-        var settings = await Store.TableMetadata.GetDatasetCatalogSettingsAsync(table.Identifier);
+        var settings = await Store.DatasetSettings.GetDatasetCatalogSettingsAsync(table.Identifier);
         settings!.Tags.Select(t => t.Tag).Should().BeEquivalentTo(["dbt-only", "pii", "shared"]);
         settings.Tags.Single(t => t.Tag == "shared").Source.Should().Be(DatasetTagSource.Admin);
         settings.Tags.Single(t => t.Tag == "dbt-only").Source.Should().Be(DatasetTagSource.Dbt);
 
-        _ = await Store.TableMetadata.ReplaceDatasetTagsAsync(table.Identifier, [], DatasetTagSource.Dbt, AdminSid);
-        var afterDbtClear = await Store.TableMetadata.GetDatasetCatalogSettingsAsync(table.Identifier);
+        _ = await Store.DatasetSettings.ReplaceDatasetTagsAsync(table.Identifier, [], DatasetTagSource.Dbt, AdminSid);
+        var afterDbtClear = await Store.DatasetSettings.GetDatasetCatalogSettingsAsync(table.Identifier);
         afterDbtClear!.Tags.Select(t => t.Tag).Should().BeEquivalentTo(["pii", "shared"]);
 
         _ = await Store.TableMetadata.UpsertTableMetadataAsync(table);
 
-        var afterReingest = await Store.TableMetadata.GetDatasetCatalogSettingsAsync(table.Identifier);
+        var afterReingest = await Store.DatasetSettings.GetDatasetCatalogSettingsAsync(table.Identifier);
         afterReingest!.Tags.Select(t => t.Tag).Should().BeEquivalentTo(["pii", "shared"]);
     }
 
@@ -434,7 +434,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         new(id, AdminSid, State: state, Keys: keys, RequiredFilters: filters, AddTags: addTags) { AllowUnhide = true };
 
     private async Task<DatasetSettingsSnapshot> SettingsOfAsync(TableIdentifier id, bool includeInactive = false) =>
-        (await Store.TableMetadata.GetDatasetSettingsAsync(id, includeInactive))!;
+        (await Store.DatasetSettings.GetDatasetSettingsAsync(id, includeInactive))!;
 
     private async Task<(TableIdentifier Id, Guid TableId)> SeedProtectedTableAsync(string name)
     {
@@ -458,7 +458,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync();
         var audited = 0;
 
-        var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+        var result = await Store.DatasetSettings.ApplyDatasetSettingsWithProtectionAsync(
             SettingsWrite(id, addTags: ["fold"]),
             ProtectionPart(tableId, Autheris.Domain.Security.ProtectionClass.Internal, (_, _) => { audited++; return Task.CompletedTask; }));
 
@@ -480,7 +480,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection_rollback");
         var epochBefore = await Store.Services.GetRequiredService<Autheris.Application.Governance.Caching.IGovernanceEpochStore>().GetEpochAsync();
 
-        var act = () => Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+        var act = () => Store.DatasetSettings.ApplyDatasetSettingsWithProtectionAsync(
             SettingsWrite(id, addTags: ["fold"]),
             ProtectionPart(tableId, Autheris.Domain.Security.ProtectionClass.Internal, (_, _) => throw new InvalidOperationException("audit unavailable")));
 
@@ -498,7 +498,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var (id, tableId) = await SeedProtectedTableAsync("settings_with_protection_refused");
 
-        var result = await Store.TableMetadata.ApplyDatasetSettingsWithProtectionAsync(
+        var result = await Store.DatasetSettings.ApplyDatasetSettingsWithProtectionAsync(
             SettingsWrite(id, addTags: ["fold"]) with { ExpectedETags = ["\"stale\""] },
             ProtectionPart(tableId, Autheris.Domain.Security.ProtectionClass.Internal));
 
@@ -517,7 +517,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var before = await SettingsOfAsync(id);
 
         // The state and the filter statements run before the key replacement; the invalid key must undo both.
-        var act = () => Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(
+        var act = () => Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(
             id, "deprecated", new DatasetKeyEdit(["no_such_column"], []), new DatasetRequiredFilters(["email"], []), ["pii"]));
         await act.Should().ThrowAsync<TableDefinitionException>();
 
@@ -539,7 +539,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
 
         // A duplicate index name fails inside the key replacement, after the earlier statements.
         var duplicate = new DatasetKeyEdit(["id"], [new TableIndexDefinition("ix_dup", ["email"], false), new TableIndexDefinition("ix_dup", ["tenant_code"], false)]);
-        var act = () => Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(
+        var act = () => Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(
             id, "quarantined", duplicate, new DatasetRequiredFilters(["email"], [["id", "tenant_code"]])));
         await act.Should().ThrowAsync<TableDefinitionException>();
 
@@ -557,10 +557,10 @@ public abstract partial class CatalogContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var id = await SeedSettingsTableAsync("settings_stale");
-        var first = await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["one"]));
+        var first = await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["one"]));
         first!.Status.Should().Be(DatasetSettingsWriteStatus.Written);
 
-        var stale = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+        var stale = await Store.DatasetSettings.ApplyDatasetSettingsAsync(
             SettingsWrite(id, "deprecated", filters: new DatasetRequiredFilters(["email"], [])) with { ExpectedETags = [first.BeforeETag] });
 
         stale!.Status.Should().Be(DatasetSettingsWriteStatus.PreconditionFailed);
@@ -568,7 +568,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         after.State.Should().Be("active");
         after.RequiredFilters.IsEmpty.Should().BeTrue();
 
-        var current = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+        var current = await Store.DatasetSettings.ApplyDatasetSettingsAsync(
             SettingsWrite(id, "deprecated") with { ExpectedETags = [first.AfterETag] });
         current!.Status.Should().Be(DatasetSettingsWriteStatus.Written);
         current.StateChanged.Should().BeTrue();
@@ -584,9 +584,9 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var readTag = Autheris.Application.Governance.Services.DatasetSettingsETag.Compute(read);
 
         // Another writer changes the settings between the GET and the PATCH.
-        (await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["other-writer"])))!.Changed.Should().BeTrue();
+        (await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["other-writer"])))!.Changed.Should().BeTrue();
 
-        var patch = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+        var patch = await Store.DatasetSettings.ApplyDatasetSettingsAsync(
             SettingsWrite(id, "deprecated") with { ExpectedETags = [readTag] });
 
         patch!.Status.Should().Be(DatasetSettingsWriteStatus.PreconditionFailed);
@@ -602,7 +602,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var epochBefore = await Store.PolicyEpochs.GetTableEpochAsync(id);
 
         var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(i =>
-            Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["tag" + i]))));
+            Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, addTags: ["tag" + i]))));
 
         results.Should().OnlyContain(r => r!.Status == DatasetSettingsWriteStatus.Written && r.TagsChanged);
         // One serial chain: every write started from the state the previous one committed, so no update was lost.
@@ -618,7 +618,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var id = await SeedSettingsTableAsync("settings_dry");
 
-        var dry = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+        var dry = await Store.DatasetSettings.ApplyDatasetSettingsAsync(
             SettingsWrite(id, "deprecated", new DatasetKeyEdit(["id", "tenant_code"], []), new DatasetRequiredFilters(["email"], []), ["pii"]) with { DryRun = true });
 
         dry!.Status.Should().Be(DatasetSettingsWriteStatus.Written);
@@ -643,14 +643,14 @@ public abstract partial class CatalogContract : GovernanceContractBase
         var epochBefore = await Store.PolicyEpochs.GetTableEpochAsync(id);
         var versionBefore = await Store.TableMetadata.GetCatalogVersionAsync();
 
-        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, "quarantined", filters: new DatasetRequiredFilters(["email"], []), addTags: ["x"]) with { DryRun = true });
+        await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, "quarantined", filters: new DatasetRequiredFilters(["email"], []), addTags: ["x"]) with { DryRun = true });
 
         (await Store.PolicyEpochs.GetTableEpochAsync(id)).Should().Be(epochBefore);
         (await Store.TableMetadata.GetCatalogVersionAsync()).Should().Be(versionBefore);
         (await Store.TableMetadata.GetActiveTableIdentifierAsync(id)).Should().NotBeNull();
 
         // The real write bumps both once.
-        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], []), addTags: ["x"]));
+        await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], []), addTags: ["x"]));
         (await Store.PolicyEpochs.GetTableEpochAsync(id)).Should().BeGreaterThan(epochBefore);
         (await Store.TableMetadata.GetCatalogVersionAsync()).Should().NotBe(versionBefore);
     }
@@ -661,7 +661,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var id = await SeedSettingsTableAsync("settings_groups");
 
-        var applied = await Store.TableMetadata.ApplyDatasetSettingsAsync(
+        var applied = await Store.DatasetSettings.ApplyDatasetSettingsAsync(
             SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], [["id", "tenant_code"], ["email"]])));
         applied!.RequiredFiltersChanged.Should().BeTrue();
 
@@ -681,12 +681,12 @@ public abstract partial class CatalogContract : GovernanceContractBase
         (await Store.TableMetadata.GetTableMetadataAsync(id))!.RequiredFilterColumns.ToArray().Should().BeEmpty();
 
         // No explicit cache reset: the commit itself must make the very next read on this node see the new filter.
-        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], [["id"]])));
+        await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: new DatasetRequiredFilters(["email"], [["id"]])));
         var tightened = await Store.TableMetadata.GetTableMetadataAsync(id);
         tightened!.RequiredFilterColumns.ToArray().Should().Equal("email");
         tightened.RequiredFilterColumnGroups.ToArray().Should().HaveCount(1);
 
-        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: DatasetRequiredFilters.None));
+        await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, filters: DatasetRequiredFilters.None));
         var loosened = await Store.TableMetadata.GetTableMetadataAsync(id);
         loosened!.RequiredFilterColumns.ToArray().Should().BeEmpty();
         loosened.RequiredFilterColumnGroups.ToArray().Should().BeEmpty();
@@ -729,7 +729,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         // The administrator can still see the flag and repair the definition through the settings write.
         var settings = await SettingsOfAsync(table.Identifier);
         settings.RequiredFiltersUnavailable.Should().BeTrue();
-        await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(table.Identifier, filters: new DatasetRequiredFilters(["email"], [])));
+        await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(table.Identifier, filters: new DatasetRequiredFilters(["email"], [])));
         (await Store.TableMetadata.GetTableMetadataAsync(table.Identifier))!.RequiredFilterColumns.ToArray().Should().Equal("email");
     }
 
@@ -739,13 +739,13 @@ public abstract partial class CatalogContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
         var id = await SeedSettingsTableAsync("settings_reactivate");
 
-        (await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, "quarantined")))!.StateChanged.Should().BeTrue();
+        (await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, "quarantined")))!.StateChanged.Should().BeTrue();
         (await Store.TableMetadata.GetActiveTableIdentifierAsync(id)).Should().BeNull();
-        (await Store.TableMetadata.GetDatasetSettingsAsync(id, includeInactive: false)).Should().BeNull();
+        (await Store.DatasetSettings.GetDatasetSettingsAsync(id, includeInactive: false)).Should().BeNull();
         (await SettingsOfAsync(id, includeInactive: true)).State.Should().Be("quarantined");
-        (await Store.TableMetadata.ApplyDatasetSettingsAsync(new DatasetSettingsWrite(id, AdminSid, State: "active"))).Should().BeNull();
+        (await Store.DatasetSettings.ApplyDatasetSettingsAsync(new DatasetSettingsWrite(id, AdminSid, State: "active"))).Should().BeNull();
 
-        var reactivated = await Store.TableMetadata.ApplyDatasetSettingsAsync(SettingsWrite(id, "active") with { IncludeInactive = true });
+        var reactivated = await Store.DatasetSettings.ApplyDatasetSettingsAsync(SettingsWrite(id, "active") with { IncludeInactive = true });
 
         reactivated!.StateChanged.Should().BeTrue();
         (await Store.TableMetadata.GetActiveTableIdentifierAsync(id)).Should().Be(id);

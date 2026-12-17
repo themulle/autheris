@@ -2,41 +2,52 @@ namespace Autheris.Infrastructure.Persistence;
 
 using System.Data.Common;
 using Autheris.Application.Catalog.Discovery;
-using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
 
+/// <summary>
+/// Discovery artifacts (samples, profiles, golden queries) per table and provenance. A standalone store over
+/// <see cref="IGovernanceDbSession"/>, registered directly on <see cref="IDiscoveryArtifactStore"/>.
+/// </summary>
 public sealed class DiscoveryArtifactStore : IDiscoveryArtifactStore
 {
-    private readonly IGovernanceRepository _repository;
+    private readonly IGovernanceDbSession _session;
+    private readonly KeyDefinitionDialect _dialect;
 
-    public DiscoveryArtifactStore(IGovernanceRepository repository)
+    public DiscoveryArtifactStore(IGovernanceDbSession session)
     {
-        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        _dialect = CatalogKeyDefinitionStore.For(session.Dialect);
     }
 
     public Task<DiscoveryArtifacts?> GetAsync(Guid tableId, CancellationToken ct = default) =>
-        _repository.GetDiscoveryArtifactsAsync(tableId, ct);
+        WithConnAsync(c => GetAsync(c, null, _dialect, tableId, ct), ct);
 
     public Task<DiscoveryArtifacts?> GetAsync(Guid tableId, ArtifactProvenance provenance, CancellationToken ct = default) =>
-        _repository.GetDiscoveryArtifactsAsync(tableId, provenance, ct);
+        WithConnAsync(c => GetAsync(c, null, _dialect, tableId, provenance, ct), ct);
 
     public Task<IReadOnlyList<DiscoveryArtifacts>> GetAllAsync(Guid tableId, CancellationToken ct = default) =>
-        _repository.GetAllDiscoveryArtifactsAsync(tableId, ct);
+        WithConnAsync(c => GetAllAsync(c, null, _dialect, tableId, ct), ct);
 
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DiscoveryArtifacts>>> GetAllForTablesAsync(
         IReadOnlyCollection<Guid> tableIds,
         CancellationToken ct = default) =>
-        _repository.GetAllDiscoveryArtifactsBatchAsync(tableIds, ct);
+        WithConnAsync(c => GetAllForTablesAsync(c, null, _dialect, tableIds, ct), ct);
 
     public Task<bool> UpsertAsync(DiscoveryArtifacts artifacts, Sid actor, CancellationToken ct = default) =>
-        _repository.UpsertDiscoveryArtifactsAsync(artifacts, actor, ct);
+        WithConnAsync(c => UpsertAsync(c, null, _dialect, artifacts, actor, ct), ct);
 
     public Task<bool> DeleteAsync(Guid tableId, Sid actor, CancellationToken ct = default) =>
-        _repository.DeleteDiscoveryArtifactsAsync(tableId, actor, ct);
+        WithConnAsync(c => DeleteAsync(c, null, _dialect, tableId, actor, ct), ct);
 
     public Task<bool> DeleteAsync(Guid tableId, ArtifactProvenance provenance, Sid actor, CancellationToken ct = default) =>
-        _repository.DeleteDiscoveryArtifactsAsync(tableId, provenance, actor, ct);
+        WithConnAsync(c => DeleteAsync(c, null, _dialect, tableId, provenance, actor, ct), ct);
+
+    private async Task<T> WithConnAsync<T>(Func<DbConnection, Task<T>> action, CancellationToken ct)
+    {
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await action(conn).ConfigureAwait(false);
+    }
 
     internal static async Task<DiscoveryArtifacts?> GetAsync(DbConnection conn, DbTransaction? tx, KeyDefinitionDialect dialect, Guid tableId, CancellationToken ct = default)
     {

@@ -690,11 +690,11 @@ public sealed class CatalogSearchWarmupServiceTests
             }
         }
 
-        public Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
         {
             lock (_gate)
             {
-                return Task.FromResult<IReadOnlyList<TableIdentifier>>(
+                return Task.FromResult<IReadOnlyList<TableIdentifier>?>(
                     _tables.Values.Where(v => v.ChangeVersion > sinceVersion).Select(v => v.Meta.Identifier).ToList());
             }
         }

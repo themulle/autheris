@@ -807,18 +807,20 @@ For quick PoCs, integration tests, external webhook systems or third-party conne
 | :--- | :--- | :--- | :--- | :--- |
 | `danger_allow_anonymous_access` | `bool` | `false` | **CRITICAL** | Allows GraphQL queries without any authentication (anonymous user). |
 | `danger_bypass_consent_checks` | `bool` | `false` | **CRITICAL** | Bypasses the zero-trust consent check (`ALLOW` for all tables). |
-| `danger_bypass_webhook_signature_validation` | `bool` | `false` | **CRITICAL** | Skips HMAC digest verification for incoming webhooks while still requiring a non-empty signature header (`X-OpenMetadata-Signature` / `X-OM-Signature`). |
+| `danger_bypass_openmetadata_webhook_signature` | `bool` | `false` | **CRITICAL** | Development only: skips the HMAC digest check of the OpenMetadata webhook while still requiring a non-empty signature header (`X-OpenMetadata-Signature` / `X-OM-Signature`); size cap, replay store and payload timestamp still apply. Ignored outside Development. |
+| `danger_bypass_dbt_cloud_webhook_signature` | `bool` | `false` | **CRITICAL** | Development only: skips the HMAC digest check of the dbt Cloud webhook while still requiring a signature header; size cap and replay store still apply. Ignored outside Development. |
 | `danger_allow_untrusted_certificates` | `bool` | `false` | **CRITICAL** | Accepts self-signed or expired SSL/TLS certificates on outgoing HTTP calls. |
-| `danger_allow_anonymous_webhooks` | `bool` | `false` | **CRITICAL** | Accepts incoming webhook payloads without an auth token or secret. |
 | `warn_allow_all_cors_origins` | `bool` | `false` | **WARN** | Sets `Access-Control-Allow-Origin: *` and disables the CSRF preflight. |
 | `warn_disable_rate_limiting` | `bool` | `false` | **WARN** | Disables IP- and SID-based rate limiting (no `429 Too Many Requests`). |
 | `warn_relaxed_query_limits` | `bool` | `false` | **WARN** | Disables AST depth and complexity limits for deeply nested queries. |
+
+There is no global webhook bypass: the former `danger_bypass_webhook_signature_validation` and `danger_allow_anonymous_webhooks` keys fail startup when present. Product sync and virtual-filter config sync webhooks have no bypass at all.
 
 ```json
 "Insecure": {
   "warn_allow_all_cors_origins": true,
   "warn_disable_rate_limiting": true,
-  "danger_bypass_webhook_signature_validation": false,
+  "danger_bypass_openmetadata_webhook_signature": false,
   "danger_allow_untrusted_certificates": false
 }
 ```

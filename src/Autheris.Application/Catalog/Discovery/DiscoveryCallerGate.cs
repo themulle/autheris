@@ -57,7 +57,7 @@ public static class DiscoveryCallerGate
         settings = discoveryOptions.Discovery ?? new CatalogDiscoverySettings();
         var (requiredRoles, requiredScopes) = ResolveRequirements(settings);
 
-        if (requiredRoles.Count > 0 && !HasAnyRole(principal, requiredRoles))
+        if (requiredRoles.Count > 0 && !Autheris.Application.Security.ControlPlanePrivileges.HoldsAnyConfiguredRole(principal, requiredRoles))
         {
             GatewayDiagnostics.ForbiddenRequestsCounter.Add(1);
             throw new DiscoveryStatusException(
@@ -173,32 +173,12 @@ public static class DiscoveryCallerGate
         return (settings.RequiredRoles ?? [], settings.RequiredScopes ?? []);
     }
 
-    private static bool HasAnyRole(ClaimsPrincipal principal, IReadOnlyList<string> requiredRoles)
-    {
-        var callerRoles = principal.GetUserRoles();
-        foreach (var req in requiredRoles)
-        {
-            if (string.IsNullOrWhiteSpace(req))
-            {
-                continue;
-            }
-
-            if (callerRoles.Contains(req, StringComparer.OrdinalIgnoreCase) || principal.IsInRole(req))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static bool HasAnyScope(ClaimsPrincipal principal, IReadOnlyList<string> requiredScopes)
     {
         var tokenScopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var claim in principal.Claims)
         {
-            if (!string.Equals(claim.Type, "scope", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(claim.Type, "scp", StringComparison.OrdinalIgnoreCase))
+            if (!Autheris.Domain.Security.TokenAccessScope.IsJwtScopeClaimType(claim.Type))
             {
                 continue;
             }

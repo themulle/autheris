@@ -185,7 +185,7 @@ public static partial class CatalogApiEndpoints
         [Microsoft.AspNetCore.Mvc.FromServices] Autheris.Application.Common.Interfaces.ITableRelationRepository relationRepo,
         CancellationToken ct)
     {
-        if (!EndpointSecurity.IsGatewayAdmin(context.User))
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User))
         {
             return ApiProblems.Forbidden(httpContext: context);
         }

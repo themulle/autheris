@@ -176,7 +176,7 @@ public sealed class CatalogFacetsSecurityIntegrationTests : IClassFixture<Catalo
         });
 
         // The dataset catalog overlay is authoritative for discovery visibility, so hide the base through it.
-        (await repo.SetDatasetDiscoveryAsync(HiddenBase, true, null, null, owner)).ShouldNotBeNull();
+        (await ((IDatasetSettingsRepository)repo).SetDatasetDiscoveryAsync(HiddenBase, true, null, null, owner)).ShouldNotBeNull();
 
         var definition = $"SELECT id FROM {HiddenBase}";
         var product = new DataProduct(

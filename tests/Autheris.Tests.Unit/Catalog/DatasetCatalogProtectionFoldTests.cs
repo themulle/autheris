@@ -35,7 +35,7 @@ public sealed class DatasetCatalogProtectionFoldTests
     private static readonly Guid DomainId = Guid.NewGuid();
     private static readonly DateTimeOffset T0 = new(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
 
-    private readonly ITableMetadataRepository _tables;
+    private readonly IDatasetSettingsRepository _tables;
     private readonly List<string> _tableCalls = [];
     private Func<DatasetSettingsWrite, DatasetProtectionPart, Task<DatasetSettingsProtectionResult>>? _combined;
     private ObjectProtection? _tableProtection;
@@ -78,21 +78,21 @@ public sealed class DatasetCatalogProtectionFoldTests
             _domains, domainTables, NullFake.Create<IConsentRepository>(), _protectionAudit, caps, policy,
             timeProvider: new FakeTimeProvider(T0), columnStore: new LegacyRepositoryTableStore(_domains));
 
-        _tables = NullFake.Create<ITableMetadataRepository>((m, args) =>
+        _tables = NullFake.Create<IDatasetSettingsRepository>((m, args) =>
         {
             _tableCalls.Add(m.Name);
             return m.Name switch
             {
-                nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
+                nameof(IDatasetSettingsRepository.GetActiveTableIdentifierAsync) =>
                     Task.FromResult(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : (TableIdentifier?)null),
-                nameof(ITableMetadataRepository.GetTableProtectionAsync) =>
+                nameof(IDatasetSettingsRepository.GetTableProtectionAsync) =>
                     Task.FromResult(_tableProtection),
-                nameof(ITableMetadataRepository.GetTableMetadataAsync) => Task.FromResult<TableMetadata?>(metadata),
-                nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
+                nameof(IDatasetSettingsRepository.GetTableMetadataAsync) => Task.FromResult<TableMetadata?>(metadata),
+                nameof(IDatasetSettingsRepository.GetDatasetSettingsAsync) =>
                     Task.FromResult(_store.Read((TableIdentifier)args![0]!, (bool)args[1]!)),
-                nameof(ITableMetadataRepository.ApplyDatasetSettingsAsync) =>
+                nameof(IDatasetSettingsRepository.ApplyDatasetSettingsAsync) =>
                     Task.FromResult(_store.Apply((DatasetSettingsWrite)args![0]!)),
-                nameof(ITableMetadataRepository.ApplyDatasetSettingsWithProtectionAsync) =>
+                nameof(IDatasetSettingsRepository.ApplyDatasetSettingsWithProtectionAsync) =>
                     _combined!((DatasetSettingsWrite)args![0]!, (DatasetProtectionPart)args[1]!),
                 _ => NullFake.UseDefault
             };
@@ -173,8 +173,8 @@ public sealed class DatasetCatalogProtectionFoldTests
         var result = await _service.ApplyAsync(principal, "sales.dbo.orders", LowerSecret(context), "admin", default);
 
         result.Outcome.ShouldBe(DatasetCatalogOutcome.Forbidden);
-        _tableCalls.ShouldNotContain(nameof(ITableMetadataRepository.ApplyDatasetSettingsWithProtectionAsync));
-        _tableCalls.ShouldNotContain(nameof(ITableMetadataRepository.ApplyDatasetSettingsAsync));
+        _tableCalls.ShouldNotContain(nameof(IDatasetSettingsRepository.ApplyDatasetSettingsWithProtectionAsync));
+        _tableCalls.ShouldNotContain(nameof(IDatasetSettingsRepository.ApplyDatasetSettingsAsync));
         _protectionAudit.Entries.ShouldBeEmpty();
     }
 

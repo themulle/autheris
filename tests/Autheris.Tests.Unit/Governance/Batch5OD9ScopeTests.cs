@@ -26,8 +26,8 @@ public sealed class Batch5OD9ScopeTests
     {
         var principal = Principal("GovernanceAdmin");
 
-        EndpointSecurity.IsGatewayAdmin(principal).ShouldBeFalse();
-        EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeTrue();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(principal).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsGovernanceAdminOnly(principal).ShouldBeTrue();
     }
 
     [Theory]
@@ -37,15 +37,15 @@ public sealed class Batch5OD9ScopeTests
     {
         var principal = Principal(role);
 
-        EndpointSecurity.IsGatewayAdmin(principal).ShouldBeTrue();
-        EndpointSecurity.IsGovernanceAdminOnly(principal).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(principal).ShouldBeTrue();
+        Autheris.Api.Security.GatewayPolicies.IsGovernanceAdminOnly(principal).ShouldBeFalse();
     }
 
     [Fact]
     public void Null_principal_is_not_global()
     {
-        EndpointSecurity.IsGatewayAdmin(null).ShouldBeFalse();
-        EndpointSecurity.IsGovernanceAdminOnly(null).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(null).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsGovernanceAdminOnly(null).ShouldBeFalse();
     }
 
     public static TheoryData<string> GlobalOnlySites() =>
@@ -78,7 +78,7 @@ public sealed class Batch5OD9ScopeTests
             "SimulationSunsettingRules" => IsForbidden(await GovernanceEndpoints.RegisterSunsettingRuleAsync(
                 null, Substitute.For<ISchemaSunsettingService>(), context)),
             // The remaining sites branch directly on the shared predicate (lambda handlers or non-privileged scope).
-            _ => !EndpointSecurity.IsGatewayAdmin(context.User)
+            _ => !Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User)
         };
 
         denied.ShouldBeTrue(site);

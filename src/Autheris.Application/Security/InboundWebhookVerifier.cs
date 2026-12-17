@@ -42,8 +42,11 @@ public sealed record InboundWebhookProfile
 
     public InboundWebhookMacInput MacInput { get; init; } = InboundWebhookMacInput.Body;
 
-    /// <summary>Allowed clock skew of a signed timestamp (<see cref="InboundWebhookMacInput.TimestampDotBody"/> only), both directions.</summary>
-    public TimeSpan TimestampWindow { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// Allowed clock skew of a signed timestamp, both directions: the timestamp header of <see cref="InboundWebhookMacInput.TimestampDotBody"/>,
+    /// or the event time inside a signed payload (<see cref="InboundWebhookVerifier.IsPayloadTimestampWithinWindow"/>).
+    /// </summary>
+    public TimeSpan TimestampWindow { get; init; } = InboundWebhookVerifier.DefaultTimestampWindow;
 
     /// <summary>When true a delivery without a delivery id is refused (401).</summary>
     public bool RequireDeliveryId { get; init; }
@@ -94,6 +97,9 @@ public readonly record struct InboundWebhookVerification(InboundWebhookOutcome O
 /// </summary>
 public sealed class InboundWebhookVerifier(IDistributedClusterStateProvider? replayStore, TimeProvider? timeProvider = null)
 {
+    /// <summary>The default timestamp window of every inbound webhook (5 minutes, both directions).</summary>
+    public static readonly TimeSpan DefaultTimestampWindow = TimeSpan.FromMinutes(5);
+
     private const string Sha256Prefix = "sha256=";
     private const int Sha256HexLength = 64;
     private const long MaxUnixSeconds = 253402300799;
@@ -156,6 +162,39 @@ public sealed class InboundWebhookVerifier(IDistributedClusterStateProvider? rep
         return profile.UsesReplayStore
             ? await CheckReplayAsync(profile, body, deliveryId, ct).ConfigureAwait(false)
             : new(InboundWebhookOutcome.Verified, "OK");
+    }
+
+    /// <summary>
+    /// The event time a signed payload carries (OpenMetadata <c>timestamp</c>), checked after verification against the profile's
+    /// <see cref="InboundWebhookProfile.TimestampWindow"/> in both directions. Values above 10^10 are Unix milliseconds, others Unix seconds;
+    /// a value outside the representable range is outside the window.
+    /// </summary>
+    public static bool IsPayloadTimestampWithinWindow(InboundWebhookProfile profile, long payloadTimestamp, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        const long MaxUnixMilliseconds = MaxUnixSeconds * 1000;
+        DateTimeOffset eventTime;
+        if (payloadTimestamp > 10_000_000_000L)
+        {
+            if (payloadTimestamp > MaxUnixMilliseconds)
+            {
+                return false;
+            }
+
+            eventTime = DateTimeOffset.FromUnixTimeMilliseconds(payloadTimestamp);
+        }
+        else
+        {
+            if (payloadTimestamp < 0)
+            {
+                return false;
+            }
+
+            eventTime = DateTimeOffset.FromUnixTimeSeconds(payloadTimestamp);
+        }
+
+        var age = now - eventTime;
+        return age <= profile.TimestampWindow && age >= -profile.TimestampWindow;
     }
 
     /// <summary>Computes the signature value (<c>sha256=</c> + lowercase hex) a sender presents for <paramref name="body"/>.</summary>
