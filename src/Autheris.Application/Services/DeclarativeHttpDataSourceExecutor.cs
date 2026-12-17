@@ -485,7 +485,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
         var response = await SendWithRedirectProtectionAsync(client, initialRequest, descriptor, context, ct);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized &&
-            descriptor.AuthMode == HttpAuthMode.OAuth2ClientCredentials)
+            descriptor.AuthMode is HttpAuthMode.OAuth2ClientCredentials or HttpAuthMode.OAuth2Password)
         {
             response.Dispose();
             using var retryRequest = requestFactory();
@@ -783,6 +783,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 break;
 
             case HttpAuthMode.OAuth2ClientCredentials:
+            case HttpAuthMode.OAuth2Password:
                 if (_oauth2TokenProvider == null)
                 {
                     throw new InvalidOperationException("OAuth2 token provider is not configured for declarative HTTP data sources.");

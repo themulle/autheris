@@ -210,10 +210,37 @@ The ingestion endpoint has no dedicated options section. Calls to ingested upstr
 - `ClientCredentials`: sends a vaulted static bearer token (`type: "http", scheme: "bearer"` or legacy `type: "oauth2"` without `tokenUrl`/`clientId`).
 - `ForwardBearerToken`: forwards the caller's bearer token (blocked for `ForwardAuth` identities and cross-source federation).
 - `OAuth2ClientCredentials`: acquires short-lived OAuth2 access tokens from `OAuth2.TokenUrl` using `grant_type=client_credentials` (`type: "oauth2"` with `tokenUrl` and `clientId`, or `type: "oauth2_client_credentials"`), with client authentication via HTTP Basic (`ClientSecretBasic`, default) or form body (`ClientSecretPost`, `scheme: "client_secret_post"`).
+- `OAuth2Password`: acquires access tokens with the OAuth2 resource owner password credentials grant (`grant_type=password`) for a technical user (Git sync `auth.type: oauth2_password` only, see section 5.3). The grant is deprecated in OAuth 2.1; use it only for upstream APIs that offer no other flow. Client credentials remain the recommended flow, and the mode is opt-in per source.
 
 ### 5.2 OAuth2 Token Acquisition, Caching & Security Rules
 
 - **Credentials & Secret Namespace:** Only `TokenUrl`, `ClientId`, optional `Scope`, `ClientAuthMethod`, and `ExpirySkewSeconds` (default 60s) are stored on `HttpEndpointDescriptor.OAuth2`. The `client_secret` is vaulted exclusively in `IKeyVaultSecretProvider` under the server-managed datasource namespace `datasource:{domain}:` (`DatasourceSecretRefPolicy`) and never appears in descriptors, logs, audit records, or error messages (`SecretScrubber`).
 - **Token Cache & Retry:** Access tokens are cached in memory per data source until `expires_in - ExpirySkewSeconds` with single-flight refresh (concurrent reads on a cold cache issue one token request), one forced refresh and retry on upstream HTTP `401` (failing closed on a second `401`), and exponential back-off on token endpoint failures.
 - **Egress & SSRF Enforcement:** `TokenUrl` must be an absolute `https://` URL without user info or URI fragment, redirects (`3xx`) on token requests are rejected, and every call passes `EgressUrlPolicy` and `SsrfProtectionHandler`. The token host must either match the upstream data source host or be explicitly listed in `Gateway:Egress:TrustedInternalHosts` with `"OAuth2TokenEndpoints"` in `Gateway:Egress:TrustedIntegrations`.
-- **Cross-Source Federation:** `OAuth2ClientCredentials` is not included in the default `Gateway:WebSql:CrossSource:AllowedHttpAuthModes` list (`None`, `StaticApiKey`, `ClientCredentials`) and must be explicitly listed before federated WebSQL queries may read an OAuth2-authenticated HTTP source.
+- **Cross-Source Federation:** `OAuth2ClientCredentials` and `OAuth2Password` are not included in the default `Gateway:WebSql:CrossSource:AllowedHttpAuthModes` list (`None`, `StaticApiKey`, `ClientCredentials`) and must be explicitly listed before federated WebSQL queries may read an OAuth2-authenticated HTTP source.
+
+### 5.3 OAuth2 Password Grant (`oauth2_password`) in Git Sync
+
+A Git-synced `*.api.yaml` selects the password grant with `auth.type: oauth2_password`. Only non-secret settings are part of the definition:
+
+```yaml
+sourceName: crm
+domain: acme
+baseUrl: https://crm.example.com
+auth:
+  type: oauth2_password
+  secretRef: datasource:acme:_gitsync:crm:idp
+oauth2:
+  tokenUrl: https://crm.example.com/realms/x/protocol/openid-connect/token
+  clientId: crm-client
+  username: technical-user                 # not secret
+  clientAuthMethod: client_secret_post     # client_secret_basic (default) | client_secret_post | none
+  scope: crm.read                          # optional
+  expirySkewSeconds: 60                    # optional
+```
+
+- **Secrets:** `secretRef` names the user password. The client secret of a confidential client is read from the same namespace under the key `<key>-client-secret` (here `datasource:acme:_gitsync:crm:idp-client-secret`, mounted at `/run/secrets/autheris-datasource/acme/crm/idp-client-secret`); with `clientAuthMethod: none` (public client) only `client_id` is sent and no client secret is read. Because Git-sync keys have at most 64 characters, the key of a confidential client's `secretRef` has at most 50. Both references follow the Git-sync namespace rules (`datasource:{domain}:_gitsync:{sourceName}:`).
+- **Validation (plan and apply):** plaintext `password`, `clientSecret` / `client_secret`, `refreshToken` or any other secret field anywhere in the file is rejected with `PLAINTEXT_SECRET_FORBIDDEN`; a missing `secretRef` with `SECRET_REF_REQUIRED`; a missing `tokenUrl`, `clientId` or `username`, an unknown `clientAuthMethod`, a disallowed token URL (section 5.2), and `username` on any other auth type with `OAUTH2_INVALID`; a reference outside the source's namespace or a key too long for the derived client secret key with `SECRET_REF_INVALID`. `clientAuthMethod: none` is accepted only for `oauth2_password`. A secret file that is missing at runtime fails closed at token acquisition; no token request is sent without the configured credentials.
+- **Token request:** `grant_type=password`, `username`, `password` and the optional `scope`, with client authentication via HTTP Basic, form body (`client_id`, `client_secret`) or `client_id` only. The token is sent upstream as `Authorization: Bearer`.
+- **Refresh tokens:** a `refresh_token` returned by the IdP is kept in memory next to the cached access token (never persisted, logged or audited). When the access token expires (or the upstream answers `401`), the gateway first sends `grant_type=refresh_token`; without a new refresh token in the answer the previous one is kept. If the IdP rejects the refresh, the cache entry is dropped and the password grant runs exactly once; if that fails too, the error enters the token endpoint back-off of section 5.2. Egress checks and the redirect ban apply to refresh requests as well.
+- **Cache isolation:** cache entries are keyed by data source, auth mode, token URL, client ID, username, secret reference, scope and client authentication method.

@@ -51,6 +51,19 @@ public static class DatasourceSecretRefPolicy
         return $"{DomainPrefix(domain)}{GitSyncSegment}:{sourceName}:";
     }
 
+    /// <summary>Suffix of the client secret key that belongs to an OAuth2 password-grant reference (the reference itself holds the user password).</summary>
+    public const string PasswordGrantClientSecretSuffix = "-client-secret";
+
+    /// <summary>
+    /// Builds the client secret reference of an OAuth2 password-grant source: <c>&lt;secretRef&gt;-client-secret</c> in the same namespace.
+    /// Only a suffix is appended, so the derived reference stays inside the namespace of <paramref name="passwordSecretRef"/>.
+    /// </summary>
+    public static string PasswordGrantClientSecretRef(string passwordSecretRef)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordSecretRef);
+        return passwordSecretRef.Trim() + PasswordGrantClientSecretSuffix;
+    }
+
     /// <summary>Maximum length of a persisted secret reference (bounded by the primary-key size of the secret store).</summary>
     public const int MaxRefLength = 450;
 
