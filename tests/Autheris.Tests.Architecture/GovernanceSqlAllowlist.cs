@@ -25,6 +25,8 @@ internal static class GovernanceSqlAllowlist
         [("PostgreSqlGovernanceDialect.cs", "UpsertAccumulate")] = "identifiers pass GovernanceSqlInput.Identifier (SEC-SIMPL-21) before being appended",
         [("SqlServerGovernanceDialect.cs", "Upsert")] = "identifiers pass GovernanceSqlInput.Identifier (SEC-SIMPL-21) before being appended",
         [("SqlServerGovernanceDialect.cs", "UpsertAccumulate")] = "identifiers pass GovernanceSqlInput.Identifier (SEC-SIMPL-21) before being appended",
+        [("PostgreSqlGovernanceDialect.cs", "UpsertBound")] = "#1856: table names come from the closed GovernanceTable allowlist; columns and parameter names pass GovernanceSqlInput.Identifier before being appended",
+        [("SqlServerGovernanceDialect.cs", "UpsertBound")] = "#1856: table names come from the closed GovernanceTable allowlist; columns and parameter names pass GovernanceSqlInput.Identifier before being appended",
         [("SqlServerGovernanceDialect.cs", "LimitWithoutOrder")] = "appends a validated positive int",
     };
 }

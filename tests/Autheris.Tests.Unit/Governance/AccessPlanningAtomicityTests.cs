@@ -230,5 +230,8 @@ public sealed class AccessPlanningAtomicityTests
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
         public Task LoadDescriptionsAsync(IReadOnlyCollection<Consent> consents, CancellationToken ct = default) => Task.CompletedTask;
         public Task<bool> UpdateConsentDescriptionWithAuditAsync(Guid consentId, string? description, AuditLogEntry audit, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

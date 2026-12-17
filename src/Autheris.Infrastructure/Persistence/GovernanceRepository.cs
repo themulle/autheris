@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 /// Persists and queries governance metadata across supported engines using <see cref="IGovernanceSqlDialect"/>.
 /// Enforces safe parameterization and confidentiality in logging.
 /// </summary>
-public partial class GovernanceRepository : IGovernanceRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider, IColumnCatalogVersionWriter
+public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider, IColumnCatalogVersionWriter, IGovernanceDbSession
 {
     private readonly IIndividualGrantLimits _grantLimits;
     internal long MetadataCacheTtlTicks { get; }
@@ -167,6 +167,18 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     }
 
     internal IGovernanceSqlDialect Dialect => _dialect;
+
+    IGovernanceSqlDialect IGovernanceDbSession.Dialect => _dialect;
+
+    Task<DbDataReader> IGovernanceDbSession.ExecuteReaderAsync(DbCommand command, string fragmentId, CancellationToken ct) => ExecuteReaderAsync(command, fragmentId, ct);
+
+    Task<int> IGovernanceDbSession.ExecuteNonQueryAsync(DbCommand command, string fragmentId, CancellationToken ct) => ExecuteNonQueryAsync(command, fragmentId, ct);
+
+    Task<object?> IGovernanceDbSession.ExecuteScalarAsync(DbCommand command, string fragmentId, CancellationToken ct) => ExecuteScalarAsync(command, fragmentId, ct);
+
+    Task IGovernanceDbSession.CommitTransactionAsync(DbTransaction tx, CancellationToken ct) => CommitTransactionAsync(tx, ct);
+
+    Task IGovernanceDbSession.RollbackTransactionAsync(DbTransaction tx, CancellationToken ct) => RollbackTransactionAsync(tx, ct);
 
     internal IGovernanceWriteInvalidator WriteInvalidator => _writeInvalidator;
 

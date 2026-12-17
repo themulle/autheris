@@ -155,6 +155,30 @@ public sealed class SqlServerGovernanceDialect : IGovernanceSqlDialect
         return sb.ToString();
     }
 
+    public string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns)
+    {
+        GovernanceUpsertSql.Validate(columns);
+        var sb = new StringBuilder();
+        sb.Append("MERGE dbo.").Append(table.ToSqlName()).Append(" WITH (HOLDLOCK) AS target USING (VALUES (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => c.Parameter, ", ");
+        sb.Append(")) AS source (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => c.Name, ", ");
+        sb.Append(") ON ");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => "target." + c.Name + " = source." + c.Name, " AND ");
+        if (GovernanceUpsertSql.HasUpdates(columns))
+        {
+            sb.Append(" WHEN MATCHED THEN UPDATE SET ");
+            GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Update, static c => c.Name + " = " + c.Parameter, ", ");
+        }
+
+        sb.Append(" WHEN NOT MATCHED THEN INSERT (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Name, ", ");
+        sb.Append(") VALUES (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Parameter, ", ");
+        sb.Append(");");
+        return sb.ToString();
+    }
+
     public string UpsertAccumulate(
         GovernanceTable table,
         ReadOnlySpan<string> keyColumns,

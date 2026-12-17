@@ -239,7 +239,7 @@ public sealed class CatalogChannelParityTests : IClassFixture<CatalogChannelPari
             idsByTable[id] = (await repo.GetTableMetadataAsync(id))!.Table.Id;
         }
 
-        await repo.ChangeDatasetTagsAsync(SummaryT, ["finance"], [], admin);
+        await ((IDatasetSettingsRepository)repo).ChangeDatasetTagsAsync(SummaryT, ["finance"], [], admin);
 
         if (openTables.Length > 0)
         {

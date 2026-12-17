@@ -32,6 +32,10 @@ internal static class CatalogKeyDefinitionStore
         true,
         "SELECT id FROM dbo.TABLES WITH (UPDLOCK, ROWLOCK) WHERE LOWER(source_name) = LOWER(@domain) AND LOWER(schema_name) = LOWER(@schema) AND LOWER(table_name) = LOWER(@table)");
 
+    /// <summary>The key-definition SQL variant of the governance database engine.</summary>
+    internal static KeyDefinitionDialect For(Dialects.IGovernanceSqlDialect dialect) =>
+        dialect is Dialects.PostgreSqlGovernanceDialect ? PostgreSql : SqlServer;
+
     internal readonly record struct PrimaryKeyRow(int Ordinal, string ColumnId, bool Descending = false);
 
     /// <summary>

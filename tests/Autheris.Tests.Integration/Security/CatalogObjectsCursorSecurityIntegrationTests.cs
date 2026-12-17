@@ -223,7 +223,7 @@ public sealed class CatalogObjectsCursorSecurityIntegrationTests : IClassFixture
             foreach (var hiddenName in new[] { "hidden_secret_a", "hidden_secret_b" })
             {
                 var hiddenId = new TableIdentifier("dom_cursor", "main", hiddenName);
-                var settings = await repo.GetDatasetCatalogSettingsAsync(hiddenId, strict: true);
+                var settings = await ((IDatasetSettingsRepository)repo).GetDatasetCatalogSettingsAsync(hiddenId, strict: true);
                 settings.ShouldNotBeNull();
                 settings!.DiscoveryHidden.ShouldBeTrue();
 

@@ -356,7 +356,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         public Task<IReadOnlyList<TableRelation>> GetAllRelationsAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>());
 
-        public Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
         {
             GetTablesChangedSinceCallCount++;
             if (ThrowOnGetTablesChangedSince)
@@ -364,13 +364,13 @@ public sealed class CatalogSnapshotDeltaReloadTests
                 throw new InvalidOperationException("Simulated delta read failure.");
             }
 
-            IReadOnlyList<TableIdentifier> changed = _changeVersions
+            IReadOnlyList<TableIdentifier>? changed = _changeVersions
                 .Where(kv => kv.Value > sinceVersion)
                 .Select(kv => kv.Key)
                 .ToList();
 
             OnGetTablesChangedSince?.Invoke();
-            return Task.FromResult(changed);
+            return Task.FromResult<IReadOnlyList<TableIdentifier>?>(changed);
         }
 
         public Task<IReadOnlyList<TableMetadata>> GetTablesAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken ct = default)

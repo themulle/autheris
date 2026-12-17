@@ -418,4 +418,11 @@ internal sealed class InMemoryConsentStore(
             ValidFrom = c.ValidFrom, ValidTo = c.ValidTo, IsRevoked = true, RevokedAt = revokedAt,
             RevokeReason = reason, GrantSource = c.GrantSource, GrantRecordSeq = c.GrantRecordSeq
         };
+
+    public Task<AuditLogPage> QueryAuditLogPageAsync(AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
 }

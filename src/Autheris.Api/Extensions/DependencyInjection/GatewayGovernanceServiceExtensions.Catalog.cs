@@ -37,7 +37,7 @@ public static partial class GatewayGovernanceServiceExtensions
     {
         // Issue #111: the only writer of dataset tags and discovery flags (REST, manifest and MCP admin tool).
         services.AddSingleton<IDatasetTagImportService, DatasetTagImportService>();
-        services.AddSingleton<Autheris.Application.Catalog.Discovery.IDiscoveryArtifactStore>(sp => new DiscoveryArtifactStore(sp.GetRequiredService<Autheris.Application.Common.Interfaces.IGovernanceRepository>()));
+        services.AddSingleton<Autheris.Application.Catalog.Discovery.IDiscoveryArtifactStore>(sp => new DiscoveryArtifactStore(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddHostedService<CatalogGovernanceHostedService>();
         services.AddSingleton<Autheris.Application.Governance.Ownership.IContainerOwnership>(sp =>
             new Autheris.Application.Governance.Ownership.ContainerOwnership(
@@ -47,7 +47,7 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<Autheris.Application.Identity.IIdentityRealmRegistry>(),
                 sp.GetService<Autheris.Application.Products.IDataProductRepository>()));
         services.AddSingleton<IDatasetCatalogAdminService>(sp => new DatasetCatalogAdminService(
-            sp.GetRequiredService<Autheris.Application.Common.Interfaces.ITableMetadataRepository>(),
+            sp.GetRequiredService<Autheris.Application.Common.Interfaces.IDatasetSettingsRepository>(),
             sp.GetService<Autheris.Application.Governance.Ownership.IContainerOwnership>(),
             sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<GatewayOptions>>(),

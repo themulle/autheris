@@ -6,14 +6,20 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 
 /// <summary>
-/// Engine-specific SQL fragment and connection provider for the unified governance repository.
-/// Has exactly the 11 divergence members mandated by the architecture spec.
+/// Engine-specific SQL fragment and connection provider for the governance stores. Engine-specific SQL belongs here, not in
+/// <c>is PostgreSqlGovernanceDialect</c> branches of the stores (#1856 ratchet).
 /// </summary>
 public interface IGovernanceSqlDialect
 {
     string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns);
     string UpsertAccumulate(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> setOnInsertColumns, ReadOnlySpan<string> counterColumns);
     string InsertReturning(string column);
+    /// <summary>
+    /// A single-row upsert keyed on the <see cref="GovernanceUpsertRole.Key"/> columns, with every value bound to the named parameters:
+    /// PostgreSQL <c>INSERT ... ON CONFLICT (keys) DO UPDATE SET col = EXCLUDED.col</c> (<c>DO NOTHING</c> without update columns),
+    /// SQL Server <c>MERGE dbo.TABLE WITH (HOLDLOCK)</c> on the key parameters. Insert-only columns keep their stored value on a match.
+    /// </summary>
+    string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns);
     string LockRowsForUpdate { get; }
     string UtcNow { get; }
     string JsonValue(string column, string path);

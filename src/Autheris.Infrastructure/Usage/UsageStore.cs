@@ -41,7 +41,7 @@ internal static class UsageStore
     private static readonly string[] GrantRefKeys = ["grant_id"];
     private static readonly string[] GrantRefCols = ["valid_from", "valid_until", "first_seen", "last_seen"];
 
-    public static async Task AccumulateAsync(GovernanceRepository repo, UsageGenerationSnapshot snapshot, CancellationToken ct)
+    public static async Task AccumulateAsync(IGovernanceDbSession repo, UsageGenerationSnapshot snapshot, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.Series.Count == 0 && snapshot.GrantSeries.Count == 0
@@ -70,7 +70,7 @@ internal static class UsageStore
         }
     }
 
-    public static async Task<UsageReportPage> QueryAsync(GovernanceRepository repo, UsageReportQuery query, CancellationToken ct)
+    public static async Task<UsageReportPage> QueryAsync(IGovernanceDbSession repo, UsageReportQuery query, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
         if (query.Limit <= 0) throw new ArgumentOutOfRangeException(nameof(query), "Limit must be positive.");
@@ -131,7 +131,7 @@ internal static class UsageStore
     }
 
     private static async Task<UsageReportPage> QueryBreakdownAsync(
-        GovernanceRepository repo, DbCommand cmd, string fromSql, StringBuilder where,
+        IGovernanceDbSession repo, DbCommand cmd, string fromSql, StringBuilder where,
         string dimCol, string alias, bool isGrant, UsageGroupBy groupBy, int pageSize, CancellationToken ct)
     {
         const int breakdownRowLimit = 50_000;
@@ -189,7 +189,7 @@ internal static class UsageStore
         return new UsageReportPage(rows, null);
     }
 
-    public static async Task<int> PurgeAsync(GovernanceRepository repo, DateOnly cutoffExclusive, int batchSize, CancellationToken ct)
+    public static async Task<int> PurgeAsync(IGovernanceDbSession repo, DateOnly cutoffExclusive, int batchSize, CancellationToken ct)
     {
         if (batchSize <= 0) throw new ArgumentOutOfRangeException(nameof(batchSize), "Batch size must be positive.");
         int effectiveBatch = Math.Min(batchSize, MaxPurgeBatch);
@@ -227,7 +227,7 @@ internal static class UsageStore
         }
     }
 
-    public static async Task<int> EraseUserAsync(GovernanceRepository repo, string userKey, CancellationToken ct)
+    public static async Task<int> EraseUserAsync(IGovernanceDbSession repo, string userKey, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userKey);
         if (string.Equals(userKey, "erased", StringComparison.Ordinal)) return 0;
@@ -280,7 +280,7 @@ internal static class UsageStore
     }
 
     public static async Task<IReadOnlyList<UsageTariffVersion>> GetTariffsAsync(
-        GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
+        IGovernanceDbSession repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
@@ -307,7 +307,7 @@ internal static class UsageStore
         return list;
     }
 
-    public static async Task<UsageTariffVersion> AddTariffVersionAsync(GovernanceRepository repo, UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct)
+    public static async Task<UsageTariffVersion> AddTariffVersionAsync(IGovernanceDbSession repo, UsageTariffVersion tariff, int? expectedLatestVersion, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tariff);
         ArgumentException.ThrowIfNullOrWhiteSpace(tariff.DataSource);
@@ -392,7 +392,7 @@ internal static class UsageStore
         throw new InvalidOperationException("Failed to add tariff version due to repeated concurrent conflicts.");
     }
 
-    public static async Task<UsageGrantRefRecord?> GetGrantRefAsync(GovernanceRepository repo, string grantId, CancellationToken ct)
+    public static async Task<UsageGrantRefRecord?> GetGrantRefAsync(IGovernanceDbSession repo, string grantId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(grantId);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -406,7 +406,7 @@ internal static class UsageStore
     }
 
     public static async Task<IReadOnlyList<ConsumerAppDailySummary>> QueryConsumerAppDailyAsync(
-        GovernanceRepository repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
+        IGovernanceDbSession repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {
         var fromDay = DateOnly.FromDateTime(fromUtc.UtcDateTime);
         var toDay = DateOnly.FromDateTime(toUtc.UtcDateTime);
@@ -456,7 +456,7 @@ internal static class UsageStore
     }
 
     public static async Task<IReadOnlyDictionary<string, int>> QueryDistinctActorCountsAsync(
-        GovernanceRepository repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
+        IGovernanceDbSession repo, TableIdentifier tableId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
@@ -471,7 +471,7 @@ internal static class UsageStore
         return counts;
     }
 
-    private static async Task UpsertGroupSetsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, UsageGenerationSnapshot snapshot, DateOnly utcToday, CancellationToken ct)
+    private static async Task UpsertGroupSetsAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, UsageGenerationSnapshot snapshot, DateOnly utcToday, CancellationToken ct)
     {
         if (snapshot.GroupSets.Count == 0) return;
         var earliest = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
@@ -504,7 +504,7 @@ internal static class UsageStore
         }
     }
 
-    private static async Task UpsertGrantRefsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, UsageGenerationSnapshot snapshot, DateOnly utcToday, CancellationToken ct)
+    private static async Task UpsertGrantRefsAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, UsageGenerationSnapshot snapshot, DateOnly utcToday, CancellationToken ct)
     {
         if (snapshot.GrantRefs.Count == 0) return;
         var ranges = new Dictionary<string, (DateOnly First, DateOnly Last)>(StringComparer.Ordinal);
@@ -553,7 +553,7 @@ internal static class UsageStore
         }
     }
 
-    private static async Task UpsertSeriesEntriesAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, IReadOnlyList<(UsageSeriesKey Key, UsageSeriesCounters Counters)> entries, CancellationToken ct)
+    private static async Task UpsertSeriesEntriesAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, IReadOnlyList<(UsageSeriesKey Key, UsageSeriesCounters Counters)> entries, CancellationToken ct)
     {
         if (entries.Count == 0) return;
         int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 28);
@@ -591,7 +591,7 @@ internal static class UsageStore
         }
     }
 
-    private static async Task UpsertGrantSeriesAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, IReadOnlyDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> grantSeries, CancellationToken ct)
+    private static async Task UpsertGrantSeriesAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, IReadOnlyDictionary<UsageGrantSeriesKey, UsageGrantSeriesCounters> grantSeries, CancellationToken ct)
     {
         if (grantSeries.Count == 0) return;
         var entries = new List<(UsageGrantSeriesKey Key, UsageGrantSeriesCounters Counters)>(grantSeries.Count);
@@ -620,7 +620,7 @@ internal static class UsageStore
         }
     }
 
-    private static async Task<int> PurgeTableAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, string ssTable, string pgTable, DateOnly cutoff, int batchSize, CancellationToken ct)
+    private static async Task<int> PurgeTableAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, string ssTable, string pgTable, DateOnly cutoff, int batchSize, CancellationToken ct)
     {
         int total = 0;
         while (true)
@@ -754,7 +754,7 @@ internal static class UsageStore
     };
 
     public static async Task<UsageQuotaTenantSnapshot> GetQuotaSnapshotAsync(
-        GovernanceRepository repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
+        IGovernanceDbSession repo, DateOnly fromUtc, DateOnly toUtc, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         var series = new List<UsageQuotaSeriesEntry>();

@@ -501,5 +501,11 @@ public sealed class ProfileAssignmentTests
             public new Task CommitAsync(CancellationToken ct = default) { fx.CommitCount++; fx.CallLog.Add("commit"); return Task.CompletedTask; }
             public new Task RollbackAsync(CancellationToken ct = default) { Rollback(); return Task.CompletedTask; }
         }
+
+        public Task<AuditLogPage> QueryAuditLogPageAsync(AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<DecisionCasResult> TryDecideAsync(Guid requestId, int expectedVersion, Func<IGovernanceTransaction, ConsentRequest, Task<PermissionDecisionRecord>> decideInTransaction, Func<IGovernanceTransaction, PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<GrantRef>>> applyEffect, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

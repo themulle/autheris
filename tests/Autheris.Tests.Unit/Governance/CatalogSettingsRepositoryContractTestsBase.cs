@@ -16,6 +16,8 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
     private static readonly Sid Admin = new("S-1-5-21-admin");
 
     protected IGovernanceRepository Repo { get; private set; } = null!;
+
+    protected IDatasetSettingsRepository Settings => (IDatasetSettingsRepository)Repo;
     protected bool Available { get; private set; }
 
     /// <summary>A repository on a fresh database; fresh state.</summary>
@@ -70,7 +72,7 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
 
-        var change = await Repo.ReplaceDatasetTagsAsync(id, ["finance", "pii"], DatasetTagSource.Admin, Admin);
+        var change = await Settings.ReplaceDatasetTagsAsync(id, ["finance", "pii"], DatasetTagSource.Admin, Admin);
 
         change.ShouldNotBeNull();
         change.Changed.ShouldBeTrue();
@@ -97,16 +99,16 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.ReplaceDatasetTagsAsync(id, ["owner-set", "shared"], DatasetTagSource.Admin, Admin);
-        await Repo.ReplaceDatasetTagsAsync(id, ["shared", "dbt-one", "dbt-two"], DatasetTagSource.Dbt, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["owner-set", "shared"], DatasetTagSource.Admin, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["shared", "dbt-one", "dbt-two"], DatasetTagSource.Dbt, Admin);
 
-        var afterFirst = (await Repo.GetDatasetCatalogSettingsAsync(id))!;
+        var afterFirst = (await Settings.GetDatasetCatalogSettingsAsync(id))!;
         afterFirst.Tags.Single(t => t.Tag == "shared").Source.ShouldBe(DatasetTagSource.Admin);
         afterFirst.Tags.Single(t => t.Tag == "dbt-one").Source.ShouldBe(DatasetTagSource.Dbt);
 
-        await Repo.ReplaceDatasetTagsAsync(id, ["dbt-two"], DatasetTagSource.Dbt, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["dbt-two"], DatasetTagSource.Dbt, Admin);
 
-        var afterSecond = (await Repo.GetDatasetCatalogSettingsAsync(id))!;
+        var afterSecond = (await Settings.GetDatasetCatalogSettingsAsync(id))!;
         TagNames(afterSecond).ShouldBe(["dbt-two", "owner-set", "shared"]);
         afterSecond.Tags.Single(t => t.Tag == "owner-set").Source.ShouldBe(DatasetTagSource.Admin);
         afterSecond.Tags.Single(t => t.Tag == "shared").Source.ShouldBe(DatasetTagSource.Admin);
@@ -119,18 +121,18 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.ReplaceDatasetTagsAsync(id, ["from-dbt", "also-dbt"], DatasetTagSource.Dbt, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["from-dbt", "also-dbt"], DatasetTagSource.Dbt, Admin);
 
-        await Repo.ReplaceDatasetTagsAsync(id, ["from-dbt", "mine"], DatasetTagSource.Admin, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["from-dbt", "mine"], DatasetTagSource.Admin, Admin);
 
-        var settings = (await Repo.GetDatasetCatalogSettingsAsync(id))!;
+        var settings = (await Settings.GetDatasetCatalogSettingsAsync(id))!;
         TagNames(settings).ShouldBe(["also-dbt", "from-dbt", "mine"]);
         settings.Tags.Single(t => t.Tag == "from-dbt").Source.ShouldBe(DatasetTagSource.Admin);
         settings.Tags.Single(t => t.Tag == "also-dbt").Source.ShouldBe(DatasetTagSource.Dbt);
 
         // A later dbt run that no longer lists the tag does not remove the admin-owned row.
-        await Repo.ReplaceDatasetTagsAsync(id, [], DatasetTagSource.Dbt, Admin);
-        TagNames((await Repo.GetDatasetCatalogSettingsAsync(id))!).ShouldBe(["from-dbt", "mine"]);
+        await Settings.ReplaceDatasetTagsAsync(id, [], DatasetTagSource.Dbt, Admin);
+        TagNames((await Settings.GetDatasetCatalogSettingsAsync(id))!).ShouldBe(["from-dbt", "mine"]);
     }
 
     [Fact]
@@ -140,17 +142,17 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.ReplaceDatasetTagsAsync(id, ["dbt-tag"], DatasetTagSource.Dbt, Admin);
-        await Repo.ReplaceDatasetTagsAsync(id, ["a", "b"], DatasetTagSource.Admin, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["dbt-tag"], DatasetTagSource.Dbt, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["a", "b"], DatasetTagSource.Admin, Admin);
 
-        var change = await Repo.ChangeDatasetTagsAsync(id, ["c"], ["a", "dbt-tag"], Admin);
+        var change = await Settings.ChangeDatasetTagsAsync(id, ["c"], ["a", "dbt-tag"], Admin);
 
         change.ShouldNotBeNull();
         change.Changed.ShouldBeTrue();
         TagNames(change.After).ShouldBe(["b", "c", "dbt-tag"]);
         change.After.Tags.Single(t => t.Tag == "dbt-tag").Source.ShouldBe(DatasetTagSource.Dbt);
 
-        var noop = await Repo.ChangeDatasetTagsAsync(id, ["c"], ["not-there"], Admin);
+        var noop = await Settings.ChangeDatasetTagsAsync(id, ["c"], ["not-there"], Admin);
         noop!.Changed.ShouldBeFalse();
     }
 
@@ -163,10 +165,10 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
 
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ReplaceDatasetTagsAsync(id, ["ok", "Not Valid"], DatasetTagSource.Admin, Admin));
-        await Should.ThrowAsync<ArgumentException>(() => Repo.ChangeDatasetTagsAsync(id, ["UPPER"], [], Admin));
+        await Should.ThrowAsync<ArgumentException>(() => Settings.ReplaceDatasetTagsAsync(id, ["ok", "Not Valid"], DatasetTagSource.Admin, Admin));
+        await Should.ThrowAsync<ArgumentException>(() => Settings.ChangeDatasetTagsAsync(id, ["UPPER"], [], Admin));
 
-        (await Repo.GetDatasetCatalogSettingsAsync(id))!.Tags.ShouldBeEmpty();
+        (await Settings.GetDatasetCatalogSettingsAsync(id))!.Tags.ShouldBeEmpty();
     }
 
 
@@ -185,8 +187,8 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
         var reader = (await CreateAdditionalRepositoryAsync())!; // created before the drop: a new instance would fail its shape check
         await ExecuteRawAsync("DROP TABLE TABLE_CATALOG_SETTINGS");
 
-        await Should.ThrowAsync<Exception>(() => reader.GetDatasetCatalogSettingsAsync(id, strict: true));
-        var lenient = await reader.GetDatasetCatalogSettingsAsync(id, strict: false);
+        await Should.ThrowAsync<Exception>(() => ((IDatasetSettingsRepository)reader).GetDatasetCatalogSettingsAsync(id, strict: true));
+        var lenient = await ((IDatasetSettingsRepository)reader).GetDatasetCatalogSettingsAsync(id, strict: false);
         lenient.ShouldNotBeNull();
         lenient.Tags.ShouldBeEmpty();
     }
@@ -202,10 +204,10 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         foreach (var id in new[] { unknown, inactive })
         {
-            (await Repo.GetDatasetCatalogSettingsAsync(id)).ShouldBeNull();
-            (await Repo.ReplaceDatasetTagsAsync(id, ["a"], DatasetTagSource.Admin, Admin)).ShouldBeNull();
-            (await Repo.ChangeDatasetTagsAsync(id, ["a"], [], Admin)).ShouldBeNull();
-            (await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin)).ShouldBeNull();
+            (await Settings.GetDatasetCatalogSettingsAsync(id)).ShouldBeNull();
+            (await Settings.ReplaceDatasetTagsAsync(id, ["a"], DatasetTagSource.Admin, Admin)).ShouldBeNull();
+            (await Settings.ChangeDatasetTagsAsync(id, ["a"], [], Admin)).ShouldBeNull();
+            (await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin)).ShouldBeNull();
         }
     }
 
@@ -216,11 +218,11 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.ReplaceDatasetTagsAsync(id, ["x", "y"], DatasetTagSource.Admin, Admin);
-        await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["x", "y"], DatasetTagSource.Admin, Admin);
+        await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin);
 
-        (await Repo.ReplaceDatasetTagsAsync(id, ["y", "x"], DatasetTagSource.Admin, Admin))!.Changed.ShouldBeFalse();
-        (await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin))!.Changed.ShouldBeFalse();
+        (await Settings.ReplaceDatasetTagsAsync(id, ["y", "x"], DatasetTagSource.Admin, Admin))!.Changed.ShouldBeFalse();
+        (await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin))!.Changed.ShouldBeFalse();
     }
 
     [Fact]
@@ -231,17 +233,17 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.SetDatasetDiscoveryAsync(id, true, true, ["customer_id"], Admin);
+        await Settings.SetDatasetDiscoveryAsync(id, true, true, ["customer_id"], Admin);
 
         // A stale owner write (explicit false flags, a replacement list without the stored column) keeps every stored protection.
-        var owner = await Repo.SetDatasetDiscoveryAsync(id, false, false, ["Name"], new Sid("S-1-5-21-owner"), tightenOnly: true);
+        var owner = await Settings.SetDatasetDiscoveryAsync(id, false, false, ["Name"], new Sid("S-1-5-21-owner"), tightenOnly: true);
         owner.ShouldNotBeNull();
         owner.After.DiscoveryHidden.ShouldBeTrue();
         owner.After.SamplesDisabled.ShouldBeTrue();
         owner.After.HiddenColumns!.Select(c => c.ToUpperInvariant()).Order(StringComparer.Ordinal).ShouldBe(["CUSTOMER_ID", "NAME"]);
 
         // Without the flag (administrator) the same write loosens.
-        var admin = await Repo.SetDatasetDiscoveryAsync(id, false, false, ["Name"], Admin);
+        var admin = await Settings.SetDatasetDiscoveryAsync(id, false, false, ["Name"], Admin);
         admin!.After.DiscoveryHidden.ShouldBeFalse();
         admin.After.SamplesDisabled.ShouldBeFalse();
         admin.After.HiddenColumns.ShouldBe(["Name"]);
@@ -254,8 +256,8 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.ReplaceDatasetTagsAsync(id, ["keep-me"], DatasetTagSource.Admin, Admin);
-        await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["keep-me"], DatasetTagSource.Admin, Admin);
+        await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin);
 
         // Re-ingestion: the same table identifier is upserted again, with a different description and a "Tags" literal that must be ignored.
         var existing = (await Repo.GetTableMetadataAsync(id))!;
@@ -267,7 +269,7 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
         var after = (await Repo.GetTableMetadataAsync(id))!;
         after.CatalogTags.ShouldBe(["keep-me"]);
         after.Table.Tags.ShouldBeEmpty();
-        TagNames((await Repo.GetDatasetCatalogSettingsAsync(id))!).ShouldBe(["keep-me"]);
+        TagNames((await Settings.GetDatasetCatalogSettingsAsync(id))!).ShouldBe(["keep-me"]);
     }
 
     [Fact]
@@ -280,8 +282,8 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
         var replica = (await CreateAdditionalRepositoryAsync())!;
         var warm = (await replica.GetTableMetadataAsync(id))!; // structural entry cached on the replica
 
-        await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin);
-        await Repo.ReplaceDatasetTagsAsync(id, ["fresh"], DatasetTagSource.Admin, Admin);
+        await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin);
+        await Settings.ReplaceDatasetTagsAsync(id, ["fresh"], DatasetTagSource.Admin, Admin);
 
         var listed = (await FromAllAsync(replica, id))!; // GetAllTablesAsync with a warm cache
         listed.CatalogTags.ShouldBe(["fresh"]);
@@ -297,9 +299,9 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
         var healthy = NewTable("healthy");
         var brokenMeta = await UpsertTableAsync(Repo, broken);
         await UpsertTableAsync(Repo, healthy);
-        await Repo.SetDatasetPrivacyAsync(broken, 3, null, Admin);
-        await Repo.SetDatasetPrivacyAsync(healthy, 3, null, Admin);
-        await Repo.ReplaceDatasetTagsAsync(healthy, ["good"], DatasetTagSource.Admin, Admin);
+        await Settings.SetDatasetPrivacyAsync(broken, 3, null, Admin);
+        await Settings.SetDatasetPrivacyAsync(healthy, 3, null, Admin);
+        await Settings.ReplaceDatasetTagsAsync(healthy, ["good"], DatasetTagSource.Admin, Admin);
         await ExecuteRawAsync(
             $"INSERT INTO TABLE_TAGS (table_id, tag, source, created_by, created_at) VALUES ('{brokenMeta.Table.Id}', 'Bad Tag!', 'admin', 'x', '2026-01-01T00:00:00.0000000+00:00')");
         var reader = (await CreateAdditionalRepositoryAsync())!;
@@ -320,7 +322,7 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         await UpsertTableAsync(Repo, id);
-        await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin);
+        await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin);
         var reader = (await CreateAdditionalRepositoryAsync())!; // created before the drop: a new instance would fail its shape check
         await ExecuteRawAsync("DROP TABLE TABLE_TAGS");
 
@@ -338,11 +340,11 @@ public abstract class CatalogSettingsRepositoryContractTestsBase : IAsyncLifetim
 
         var id = NewTable();
         var meta = await UpsertTableAsync(Repo, id);
-        await Repo.SetDatasetPrivacyAsync(id, 3, null, Admin);
+        await Settings.SetDatasetPrivacyAsync(id, 3, null, Admin);
         await ExecuteRawAsync(
             $"INSERT INTO TABLE_TAGS (table_id, tag, source, created_by, created_at) VALUES ('{meta.Table.Id}', 'Bad Tag!', 'admin', 'x', '2026-01-01T00:00:00.0000000+00:00')");
         var reader = (await CreateAdditionalRepositoryAsync())!;
 
-        await Should.ThrowAsync<Exception>(() => reader.GetDatasetCatalogSettingsAsync(id, strict: true));
+        await Should.ThrowAsync<Exception>(() => ((IDatasetSettingsRepository)reader).GetDatasetCatalogSettingsAsync(id, strict: true));
     }
 }

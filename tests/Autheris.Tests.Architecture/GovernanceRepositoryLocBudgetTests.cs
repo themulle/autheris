@@ -17,7 +17,9 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // GovernanceRepository.ConsentSystemRevocation partial (+149 LOC).
     // #1009 4A structural (overlay-free) catalog batch read for container ownership, so a catalog page does not read the dataset
     // catalog overlay once per table (+10 LOC).
-    public const int MaxAllowedLoc = 16_040;
+    // #1856 extracted the document, doc link, usage and trusted document facades and the discovery artifact members into standalone
+    // stores over IGovernanceDbSession (-228 LOC against main).
+    public const int MaxAllowedLoc = 15_759;
 
     [Fact]
     [Trait("Category", "Architecture")]

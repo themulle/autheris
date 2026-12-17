@@ -259,6 +259,12 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
         try
         {
             var changed = await _governanceRepo.GetTablesChangedSinceAsync(_lastLoadedVersion, ct).ConfigureAwait(false);
+            if (changed is null)
+            {
+                // The repository keeps no change feed: only a full reload is correct.
+                return false;
+            }
+
             if (changed.Count == 0 && dbVersion.StructureVersion > current.Version.StructureVersion)
             {
                 _logger?.LogInformation(

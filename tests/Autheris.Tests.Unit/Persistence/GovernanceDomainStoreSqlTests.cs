@@ -579,6 +579,7 @@ public sealed partial class GovernanceDomainStoreSqlTests
         public bool UniqueViolation { get; set; }
         public string Upsert(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> valueColumns) => string.Empty;
         public string UpsertAccumulate(GovernanceTable table, ReadOnlySpan<string> keyColumns, ReadOnlySpan<string> setOnInsertColumns, ReadOnlySpan<string> counterColumns) => string.Empty;
+        public string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns) => string.Empty;
         public string InsertReturning(string column) => string.Empty;
         public string LockRowsForUpdate => string.Empty;
         public string UtcNow => string.Empty;

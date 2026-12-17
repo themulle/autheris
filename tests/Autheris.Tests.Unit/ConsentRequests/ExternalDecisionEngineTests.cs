@@ -363,6 +363,9 @@ public sealed class ExternalDecisionEngineTests
             Current = updated;
             return new DecisionCasResult(DecisionCasOutcome.Applied, updated, grants);
         }
+
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class MapResolver(Dictionary<string, SecurityPrincipalContext> map) : IExternalApproverResolver

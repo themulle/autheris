@@ -137,6 +137,30 @@ public sealed class PostgreSqlGovernanceDialect : IGovernanceSqlDialect
         return sb.ToString();
     }
 
+    public string UpsertBound(GovernanceTable table, ReadOnlySpan<GovernanceUpsertColumn> columns)
+    {
+        GovernanceUpsertSql.Validate(columns);
+        var sb = new StringBuilder();
+        sb.Append("INSERT INTO ").Append(table.ToSqlName().ToLowerInvariant()).Append(" (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Name, ", ");
+        sb.Append(") VALUES (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static _ => true, static c => c.Parameter, ", ");
+        sb.Append(") ON CONFLICT (");
+        GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Key, static c => c.Name, ", ");
+        sb.Append(')');
+        if (GovernanceUpsertSql.HasUpdates(columns))
+        {
+            sb.Append(" DO UPDATE SET ");
+            GovernanceUpsertSql.AppendJoined(sb, columns, static r => r == GovernanceUpsertRole.Update, static c => c.Name + " = EXCLUDED." + c.Name, ", ");
+        }
+        else
+        {
+            sb.Append(" DO NOTHING");
+        }
+
+        return sb.ToString();
+    }
+
     public string UpsertAccumulate(
         GovernanceTable table,
         ReadOnlySpan<string> keyColumns,

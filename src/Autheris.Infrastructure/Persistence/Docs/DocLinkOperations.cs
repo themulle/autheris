@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Docs.Interfaces;
 using Autheris.Domain.Model;
 
-/// <summary>Doc-link persistence for <see cref="GovernanceRepository"/>.</summary>
+/// <summary>Doc-link persistence over the governance database session.</summary>
 internal static class DocLinkOperations
 {
     private const string Columns = "link_id, source_kind, app_id, category, doc_id, target_kind, target_domain, target_schema, target_name, target_column, created_by, created_at_utc";
@@ -25,7 +25,7 @@ internal static class DocLinkOperations
     internal const string DeleteDeletedOfficialDocSql = DeleteDeletedDocWhere + "DOC_TENANT_DOCUMENTS" + ActiveCounterpartWhere;
     internal const string DeleteDeletedUserDocSql = DeleteDeletedDocWhere + "DOC_OFFICIAL_DOCUMENTS" + ActiveCounterpartWhere;
 
-    public static async Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(GovernanceRepository repo, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct)
+    public static async Task<IReadOnlyList<DocLinkRecord>> ListForTargetsAsync(IGovernanceDbSession repo, IReadOnlyList<DocLinkTarget> targets, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(targets);
         if (targets.Count == 0) return [];
@@ -39,7 +39,7 @@ internal static class DocLinkOperations
 
         sql.Append(") ORDER BY target_domain, target_schema, target_name, target_column, link_id");
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateDocCommand(conn, null, sql.ToString());
+        await using var cmd = conn.CreateGovernanceCommand(null, sql.ToString());
         for (var i = 0; i < targets.Count; i++)
         {
             cmd.AddBound($"@d{i}", targets[i].Domain);
@@ -50,15 +50,15 @@ internal static class DocLinkOperations
         return await ReadAsync(repo, cmd, "Governance.DocLinks.ListForTargets", ct).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<DocLinkRecord>> ListForSourceAsync(GovernanceRepository repo, DocLinkSource source, CancellationToken ct)
+    public static async Task<IReadOnlyList<DocLinkRecord>> ListForSourceAsync(IGovernanceDbSession repo, DocLinkSource source, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateDocCommand(conn, null, ListSourceSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, ListSourceSql);
         BindSource(cmd, source);
         return await ReadAsync(repo, cmd, "Governance.DocLinks.ListForSource", ct).ConfigureAwait(false);
     }
 
-    public static Task ReplaceForSourceAsync(GovernanceRepository repo, DocLinkSource source, IReadOnlyList<DocLinkTarget> targets, string actor, CancellationToken ct)
+    public static Task ReplaceForSourceAsync(IGovernanceDbSession repo, DocLinkSource source, IReadOnlyList<DocLinkTarget> targets, string actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(targets);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
@@ -70,7 +70,7 @@ internal static class DocLinkOperations
             await DeleteSourceAsync(repo, conn, tx, source, ct).ConfigureAwait(false);
             foreach (var t in distinct)
             {
-                await using var cmd = repo.CreateDocCommand(conn, tx, InsertSql);
+                await using var cmd = conn.CreateGovernanceCommand(tx, InsertSql);
                 BindSource(cmd, source);
                 cmd.AddBound("@link_id", Guid.NewGuid(), DbType.Guid);
                 cmd.AddBound("@target_kind", PersistedVocabularies.DocLinkTargetKind.ToStored(t.Kind));
@@ -88,7 +88,7 @@ internal static class DocLinkOperations
         }, ct);
     }
 
-    public static Task<int> DeleteForSourceAsync(GovernanceRepository repo, DocLinkSource source, CancellationToken ct)
+    public static Task<int> DeleteForSourceAsync(IGovernanceDbSession repo, DocLinkSource source, CancellationToken ct)
     {
         return DocumentStoreOperations.RunInTxAsync(repo, async (conn, tx) => (true, await DeleteSourceAsync(repo, conn, tx, source, ct).ConfigureAwait(false)), ct);
     }
@@ -97,23 +97,23 @@ internal static class DocLinkOperations
     /// Removes the links of a just-deleted document in the delete transaction. A link source names a document by application,
     /// category and id only, so the links stay while the document of the other kind (official or user-authored) with the same key is active.
     /// </summary>
-    public static async Task DeleteForDeletedDocumentAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocKey key, CancellationToken ct)
+    public static async Task DeleteForDeletedDocumentAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, DocKey key, CancellationToken ct)
     {
-        await using var cmd = repo.CreateDocCommand(conn, tx, key.IsUserContent ? DeleteDeletedUserDocSql : DeleteDeletedOfficialDocSql);
+        await using var cmd = conn.CreateGovernanceCommand(tx, key.IsUserContent ? DeleteDeletedUserDocSql : DeleteDeletedOfficialDocSql);
         cmd.AddBound("@app_id", key.AppId);
         cmd.AddBound("@category", PersistedVocabularies.DocCategory.ToStored(key.Category));
         cmd.AddBound("@doc_id", key.DocId);
         await repo.ExecuteNonQueryAsync(cmd, "Governance.DocLinks.DeleteForDocument", ct).ConfigureAwait(false);
     }
 
-    private static async Task<int> DeleteSourceAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DocLinkSource source, CancellationToken ct)
+    private static async Task<int> DeleteSourceAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, DocLinkSource source, CancellationToken ct)
     {
-        await using var cmd = repo.CreateDocCommand(conn, tx, DeleteSourceSql);
+        await using var cmd = conn.CreateGovernanceCommand(tx, DeleteSourceSql);
         BindSource(cmd, source);
         return await repo.ExecuteNonQueryAsync(cmd, "Governance.DocLinks.DeleteSource", ct).ConfigureAwait(false);
     }
 
-    private static async Task<IReadOnlyList<DocLinkRecord>> ReadAsync(GovernanceRepository repo, DbCommand cmd, string id, CancellationToken ct)
+    private static async Task<IReadOnlyList<DocLinkRecord>> ReadAsync(IGovernanceDbSession repo, DbCommand cmd, string id, CancellationToken ct)
     {
         var rows = new List<DocLinkRecord>();
         await using var r = await repo.ExecuteReaderAsync(cmd, id, ct).ConfigureAwait(false);
