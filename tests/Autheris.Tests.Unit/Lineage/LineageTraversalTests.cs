@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Lineage;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Lineage;
 using Autheris.Tests.Common;
@@ -61,8 +62,8 @@ public class LineageTraversalTests
         var callerContext = new CallerSecurityContext(
             new Sid("S-1-5-21-USER-1"),
             [],
-            ["GovernanceAdmin"], // SEC M-15: Auswirkungsanalyse nur für Owner/GovernanceAdmin/PrivacyAdmin
-            IsGovernanceAdmin: false);
+            ["GovernanceAdmin"], // SEC M-15: impact analysis only for owner/GovernanceAdmin/PrivacyAdmin
+            IsGovernanceAdmin: true);
 
         var report = await _sut.CalculateConsentRevocationImpactAsync(
             consentId,
@@ -74,7 +75,7 @@ public class LineageTraversalTests
     }
 
     [Fact]
-    public async Task Traverse_WhenCallerIsNonAdmin_MasksOwnerEmailToNull()
+    public async Task Traverse_WhenCallerHoldsOnlyAnUntypedGovernanceAdminRoleValue_IsForbidden()
     {
         var rootId = "sales.dbo.orders";
         var orders = new LineageNode(rootId, "orders", LineageNodeType.Table, ["dash_1"], "Sales Team", "sales@corp.local");
@@ -98,22 +99,14 @@ public class LineageTraversalTests
         _ownershipRepo.IsAuthorizedApproverForTableAsync(consent.TableIdentifier, Arg.Any<Sid>(), Arg.Any<CancellationToken>())
             .Returns(false);
 
+        // A raw role value without the typed GovernanceAdmin decision of the channel (realm role allowlist) grants nothing.
         var analystContext = new CallerSecurityContext(
             new Sid("S-1-5-21-ANALYST"),
             [],
-            ["GovernanceAdmin"], // SEC M-15: Zugriff erlaubt, E-Mail bleibt maskiert (kein Owner/GovernanceAdmin)
+            ["GovernanceAdmin"],
             IsGovernanceAdmin: false);
 
-        var report = await _sut.CalculateConsentRevocationImpactAsync(
-            consentId,
-            analystContext);
-
-        report.Severity.ShouldBe("HIGH");
-        report.AffectedDownstreamCount.ShouldBe(1);
-
-        var affectedDash = report.AffectedEntities.ShouldHaveSingleItem();
-        affectedDash.OwnerTeam.ShouldBe("BI Team");
-        affectedDash.OwnerEmail.ShouldBeNull(); // Zero-Trust Masked!
+        await Should.ThrowAsync<GatewayForbiddenException>(() => _sut.CalculateConsentRevocationImpactAsync(consentId, analystContext));
     }
 
     [Fact]
@@ -181,7 +174,7 @@ public class LineageTraversalTests
 
         var report = await _sut.CalculateConsentRevocationImpactAsync(
             consentId,
-            new CallerSecurityContext(new Sid("S-1-5-21-USER"), [], ["GovernanceAdmin"], false));
+            new CallerSecurityContext(new Sid("S-1-5-21-USER"), [], ["GovernanceAdmin"], true));
 
         report.ContainsCycles.ShouldBeFalse("A converging diamond DAG must NOT be flagged as a cycle!");
         report.AffectedDownstreamCount.ShouldBe(3); // model_a, model_b, target_dash
@@ -235,7 +228,7 @@ public class LineageTraversalTests
             new Sid("S-1-5-21-PERF-USER"),
             [],
             ["GovernanceAdmin"],
-            IsGovernanceAdmin: false);
+            IsGovernanceAdmin: true);
 
         // Warmup
         await _sut.CalculateConsentRevocationImpactAsync(consentId, callerContext);

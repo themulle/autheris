@@ -158,8 +158,7 @@ public static partial class VirtualFilterEndpoints
     };
 
     private static bool CanRead(SecurityPrincipalContext security) =>
-        security.HasRole(GatewayRole.FilterAdmin) || security.HasRole(GatewayRole.FilterSync) ||
-        security.HasRole(GatewayRole.GovernanceAdmin) || security.HasRole(GatewayRole.SecurityAuditor);
+        Autheris.Application.Security.ControlPlanePrivileges.MayReadVirtualFilters(security);
 
     private static async Task<IResult> ExecuteAsync(
         HttpContext context,

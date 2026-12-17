@@ -783,10 +783,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     /// roles never qualify as GatewayAdmin). Roles are read through the role evaluator, so the realm role allowlist applies.
     /// </summary>
     internal static bool IsAdminPrincipal(ClaimsPrincipal principal) =>
-        SimulationRoleEvaluator.HasRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin) ||
-        Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-
-    private static readonly Autheris.Application.Security.GatewayRoleEvaluator SimulationRoleEvaluator = new();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGlobalGovernanceAdministrator(principal);
 
     /// <summary>
     /// True when the principal may evaluate queries for a target principal: an administrator (<see cref="IsAdminPrincipal"/>) or a holder
@@ -850,7 +847,7 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
         foreach (var part in trimmed.Split(':'))
         {
             var name = part.Trim();
-            if (string.Equals(name, "GovernanceAdmin", StringComparison.OrdinalIgnoreCase) ||
+            if (string.Equals(name, nameof(Autheris.Domain.Security.GatewayRole.GovernanceAdmin), StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(name, "admin", StringComparison.OrdinalIgnoreCase) ||
                 Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdminRole(name))
             {
@@ -938,11 +935,8 @@ public sealed partial class QueryAnalysisService : IQueryAnalysisService
     private static ClaimsPrincipal CreateScopeQuotaPrincipal(ClaimsPrincipal source, string targetScope)
     {
         var claims = source.Claims
-            .Where(c =>
-                !string.Equals(c.Type, "scp", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(c.Type, "scope", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(c.Type, "http://schemas.microsoft.com/identity/claims/scope", StringComparison.OrdinalIgnoreCase))
-            .Append(new Claim("scp", targetScope));
+            .Where(c => !TokenAccessScope.IsScopeClaimType(c.Type))
+            .Append(new Claim(TokenAccessScope.DelegatedScopeClaimType, targetScope));
 
         return CreatePrincipalFromClaims(claims, source.Identity?.AuthenticationType ?? "TargetScopeAnalysis");
     }

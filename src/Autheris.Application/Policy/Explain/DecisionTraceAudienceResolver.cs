@@ -32,7 +32,7 @@ public sealed class DecisionTraceAudienceResolver(IContainerOwnership owners) : 
             return DecisionTraceAudience.Self;
         }
 
-        if (caller.HasRole(GatewayRole.GovernanceAdmin) || caller.HasRole(GatewayRole.SecurityAuditor))
+        if (Autheris.Application.Security.ControlPlanePrivileges.MayReadGovernanceExplanations(caller))
         {
             return DecisionTraceAudience.Administrator;
         }

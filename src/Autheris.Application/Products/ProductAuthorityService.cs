@@ -83,6 +83,9 @@ public sealed class ProductAuthorityService(
     /// The caller of a REST route, or null when the principal holds the sync role: that identity may only call the sync endpoints
     /// and is never accepted on an administration route, even when it would also own objects.
     /// </summary>
+    public static ProductCaller? ForRestRoute(Sid sid, Autheris.Application.Security.DataProductRoles roles, SecurityPrincipalContext? principalContext = null) =>
+        ForRestRoute(sid, roles.IsProductAdmin, roles.IsProductSync, roles.IsSecurityAuditor, principalContext);
+
     public static ProductCaller? ForRestRoute(
         Sid sid,
         bool isDataProductAdmin,

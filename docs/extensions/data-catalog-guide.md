@@ -55,7 +55,7 @@ Configuration is located in `appsettings.json` under `Gateway:Catalog` and `Gate
 
 ### Webhook Subscription Configuration
 
-Configure OpenMetadata webhook subscriptions to send `POST /api/v1/webhooks/openmetadata` with `authType: bearer` and `secretKey` set to `Gateway:OpenMetadata:WebhookSecret`. OpenMetadata computes an HMAC-SHA256 signature and delivers it in `X-OpenMetadata-Signature` (or `X-OM-Signature`). Without the `openmetadata` module, the route answers `404` before reading headers or body; missing or invalid signatures (or a blank `WebhookSecret`) return `401`; malformed payloads after signature verification return `400`.
+Configure OpenMetadata webhook subscriptions to send `POST /api/v1/webhooks/openmetadata` with `authType: bearer` and `secretKey` set to `Gateway:OpenMetadata:WebhookSecret`. OpenMetadata computes an HMAC-SHA256 signature and delivers it in `X-OpenMetadata-Signature` (or `X-OM-Signature`). Without the `openmetadata` module, the route answers `404` before reading headers or body; missing or invalid signatures (or a blank `WebhookSecret`) return the shared webhook `401` problem body (`WEBHOOK_SIGNATURE_OR_FORMAT_INVALID`); malformed payloads after signature verification and a byte-identical redelivery within 15 minutes (shared inbound-webhook replay store) return `400`; an unavailable replay store returns `503`.
 
 ---
 

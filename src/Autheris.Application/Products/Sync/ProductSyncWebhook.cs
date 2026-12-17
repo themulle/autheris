@@ -1,7 +1,6 @@
 namespace Autheris.Application.Products.Sync;
 
 using System;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Security;
 using Autheris.Application.State;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -19,8 +19,9 @@ public enum ProductSyncWebhookStatus { Accepted, Duplicate, BadRequest, TooLarge
 public sealed record ProductSyncWebhookDelivery(string? Timestamp, string? DeliveryId, string? Signature);
 
 /// <summary>
-/// The signed webhook of the Git synchronisation. A delivery is verified before its body is parsed: size cap, timestamp window,
-/// HMAC-SHA256 over <c>timestamp "." raw body</c> compared in constant time with the webhook secret, then a replay cache on the delivery id. An accepted delivery only records the trigger (audited); the
+/// The signed webhook of the Git synchronisation. A delivery is verified by <see cref="InboundWebhookVerifier"/> before its body is parsed:
+/// size cap, timestamp window, HMAC-SHA256 over <c>timestamp "." raw body</c> compared in constant time with the webhook secret, then a
+/// replay cache on the delivery id. An accepted delivery only records the trigger (audited); the
 /// repository state itself arrives through the plan and apply routes of the sync identity.
 /// </summary>
 public sealed class ProductSyncWebhookService(
@@ -39,62 +40,74 @@ public sealed class ProductSyncWebhookService(
     private static readonly Sid WebhookActorSid = new("system:product-sync-webhook");
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly InboundWebhookVerifier _verifier = new(state, timeProvider);
 
     /// <summary>The secret reference of the webhook secret in the secret store.</summary>
     public static string SecretRef() => WebhookSecretRef;
 
     /// <summary>Computes the signature header value a sender must present.</summary>
-    public static string Sign(ReadOnlySpan<byte> secret, string timestamp, ReadOnlySpan<byte> body)
+    public static string Sign(ReadOnlySpan<byte> secret, string timestamp, ReadOnlySpan<byte> body) =>
+        InboundWebhookVerifier.Sign(secret, body, timestamp);
+
+    /// <summary>The verification rules of this webhook: signed timestamp, required delivery id and a replay window covering the timestamp window.</summary>
+    public static readonly InboundWebhookProfile Profile = new()
     {
-        using var hmac = new HMACSHA256(secret.ToArray());
-        hmac.TransformBlock(Encoding.ASCII.GetBytes(timestamp + "."), 0, timestamp.Length + 1, null, 0);
-        var buffer = body.ToArray();
-        hmac.TransformFinalBlock(buffer, 0, buffer.Length);
-        return "sha256=" + Convert.ToHexStringLower(hmac.Hash!);
-    }
+        Name = "product-sync",
+        MaxBodyBytes = MaxBodyBytes,
+        MacInput = InboundWebhookMacInput.TimestampDotBody,
+        TimestampWindow = TimestampWindow,
+        RequireDeliveryId = true,
+        MaxDeliveryIdLength = MaxDeliveryIdLength,
+        RequireSha256Prefix = true,
+        ReplayWindow = TimestampWindow * 2 + TimeSpan.FromMinutes(1),
+        ReplayKeyPrefix = ReplayKeyPrefix
+    };
 
     public async Task<ProductSyncWebhookStatus> HandleAsync(
 ReadOnlyMemory<byte> body, ProductSyncWebhookDelivery delivery, CancellationToken ct = default)
     {
-        if (body.Length > MaxBodyBytes)
+        byte[] secret;
+        try
         {
-            return await RejectAsync(ProductSyncWebhookStatus.TooLarge, "TOO_LARGE", ct).ConfigureAwait(false);
+            secret = secrets?.GetSecretBytes(SecretRef()) ?? [];
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            secret = [];
         }
 
-        if (!TryVerify(body.Span, delivery, out var reason))
+        InboundWebhookVerification verification;
+        try
         {
-            return await RejectAsync(ProductSyncWebhookStatus.Unauthorized, reason, ct).ConfigureAwait(false);
+            verification = await _verifier.VerifyAsync(
+                Profile,
+                body,
+                new InboundWebhookDelivery(delivery.Signature, Timestamp: delivery.Timestamp, DeliveryId: delivery.DeliveryId),
+                secret,
+                bypassSignature: false,
+                ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+        }
+
+        switch (verification.Outcome)
+        {
+            case InboundWebhookOutcome.TooLarge:
+                return await RejectAsync(ProductSyncWebhookStatus.TooLarge, verification.Reason, ct).ConfigureAwait(false);
+            case InboundWebhookOutcome.Unauthorized:
+                return await RejectAsync(ProductSyncWebhookStatus.Unauthorized, verification.Reason, ct).ConfigureAwait(false);
+            case InboundWebhookOutcome.Duplicate:
+                return await RejectAsync(ProductSyncWebhookStatus.Duplicate, verification.Reason, ct).ConfigureAwait(false);
+            case InboundWebhookOutcome.Unavailable:
+                return ProductSyncWebhookStatus.Unavailable;
         }
 
         // Only a verified body is parsed.
         if (!TryParseBody(body.Span, out var commit))
         {
             return ProductSyncWebhookStatus.BadRequest;
-        }
-
-        if (state is null)
-        {
-            return ProductSyncWebhookStatus.Unavailable;
-        }
-
-        long? seen;
-        try
-        {
-            seen = await state.IncrementAsync(ReplayKeyPrefix + delivery.DeliveryId, 1, TimestampWindow * 2 + TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);
-        }
-        catch (ClusterStateUnavailableException)
-        {
-            return ProductSyncWebhookStatus.Unavailable;
-        }
-
-        if (seen is null)
-        {
-            return ProductSyncWebhookStatus.Unavailable;
-        }
-
-        if (seen > 1)
-        {
-            return await RejectAsync(ProductSyncWebhookStatus.Duplicate, "REPLAY", ct).ConfigureAwait(false);
         }
 
         await audit.RecordRequiredAsync(new AuditLogEntry
@@ -107,54 +120,6 @@ ReadOnlyMemory<byte> body, ProductSyncWebhookDelivery delivery, CancellationToke
             OccurredAt = _time.GetUtcNow()
         }, ct).ConfigureAwait(false);
         return ProductSyncWebhookStatus.Accepted;
-    }
-
-    private bool TryVerify(ReadOnlySpan<byte> body, ProductSyncWebhookDelivery delivery, out string reason)
-    {
-        reason = "SIGNATURE";
-        if (string.IsNullOrWhiteSpace(delivery.DeliveryId) || delivery.DeliveryId.Length > MaxDeliveryIdLength ||
-            !long.TryParse(delivery.Timestamp, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
-        {
-            reason = "HEADERS";
-            return false;
-        }
-
-        var age = _time.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(seconds, 0, 253402300799));
-        if (age > TimestampWindow || age < -TimestampWindow)
-        {
-            reason = "TIMESTAMP";
-            return false;
-        }
-
-        byte[] secret;
-        try
-        {
-            secret = secrets?.GetSecretBytes(SecretRef()) ?? [];
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            secret = [];
-        }
-
-        if (secret.Length == 0 || delivery.Signature is not { Length: > 7 } header || !header.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        try
-        {
-            var presented = Convert.FromHexString(header["sha256=".Length..]);
-            var expected = Convert.FromHexString(Sign(secret, delivery.Timestamp!, body)["sha256=".Length..]);
-            return CryptographicOperations.FixedTimeEquals(presented, expected);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(secret);
-        }
     }
 
     /// <summary>Parses a verified body: false when it is not a bounded JSON object; the commit id is hex only and bounded, otherwise null.</summary>

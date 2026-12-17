@@ -484,10 +484,7 @@ public sealed class Subscription
         IServiceProvider services,
         ClaimsPrincipal principal)
     {
-        var roles = principal.GetUserRoles();
-        bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
-        bool isGatewayAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-        if (!isGovAdmin && !isGatewayAdmin)
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGlobalGovernanceAdministrator(principal))
         {
             return false;
         }

@@ -77,6 +77,7 @@ public sealed class WebhookPreAuthBufferingTests
     {
         var services = new ServiceCollection();
         services.AddScoped<IOpenMetadataWebhookHandler>(_ => handler);
+        services.AddSingleton<Autheris.Application.State.IDistributedClusterStateProvider>(new Autheris.Application.State.InMemoryClusterStateProvider());
         services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(new GatewayOptions
         {
             OpenMetadata = new OpenMetadataOptions { WebhookSecret = TestWebhookSecret }
@@ -88,6 +89,7 @@ public sealed class WebhookPreAuthBufferingTests
     {
         var services = new ServiceCollection();
         services.AddScoped<IDbtCloudWebhookHandler>(_ => handler);
+        services.AddSingleton<Autheris.Application.State.IDistributedClusterStateProvider>(new Autheris.Application.State.InMemoryClusterStateProvider());
         services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(new GatewayOptions
         {
             Dbt = new DbtOptions { WebhookSecret = TestWebhookSecret }

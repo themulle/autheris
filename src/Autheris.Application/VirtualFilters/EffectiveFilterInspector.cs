@@ -24,7 +24,7 @@ public sealed class EffectiveFilterInspector(
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(query);
 
-        if (!caller.HasRole(GatewayRole.FilterAdmin) && !caller.HasRole(GatewayRole.GovernanceAdmin) && !caller.HasRole(GatewayRole.SecurityAuditor))
+        if (!Autheris.Application.Security.ControlPlanePrivileges.MayInspectEffectiveFilters(caller))
         {
             await audit.RecordRequiredAsync(new AuditLogEntry
             {
