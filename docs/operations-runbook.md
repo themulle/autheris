@@ -367,6 +367,15 @@ Required audit writes (administrative changes, security events, denials and allo
 - **Anchor failures:** when the anchor of a batch with a Tier-A entry cannot be persisted, the rows are committed but the callers get `503` (`AuditUnavailableException`). Check the anchor store (file path, WORM directory, anchor signer) and `autheris_audit_write_failed_total{tier="required"}`. The next successful batch anchors the tail; chain verification (section 4.2) stays valid.
 - **Back-pressure:** when the governance database is slow, pending entries fill the channel and callers wait instead of losing entries. Watch governance DB latency and connection pool usage before raising replica counts.
 
+### 4.aj.1 Audit chain lock and audited-write capacity
+
+All replicas append to one hash chain, serialized by one database lock (`pg_advisory_xact_lock` on PostgreSQL, `sp_getapplock` on SQL Server).
+
+- **Synchronous appends** that do not go through `AuditGroupCommitSink` (direct repository writes of Tier-A events) are group-committed per replica. Concurrent callers share one lock acquisition, one tail read and one commit.
+- **Governance transactions with audit entries** (consent and request decisions, revocations, expiry, workflow administration, profile assignments, UC provisioning, virtual filters) append their entries at the commit. The chain lock is the last lock of the transaction and covers only the append and the commit, not the business work.
+- **Capacity:** the cluster-wide ceiling for audited governance transactions is about one commit per chain-lock hold. It does not grow with the replica count. Measure it on your hardware with `benchmarks/load/run_audit_append.sh` (see `benchmarks/protocol/README.md`, section 4.7). On a shared 8-core development host it was about 120 to 150 transactions/s on PostgreSQL and 60 to 90 on SQL Server. Group-committed synchronous appends reached about 2,200 to 2,700 entries/s (PostgreSQL) and 1,000 to 1,500 (SQL Server) with 24 concurrent writers.
+- **Signals:** rising audited-write latency with flat throughput as replicas are added means the chain lock is the bottleneck. Scale the governance database (commit latency), not the replica count.
+
 ### 4.ak Individual grant expiry and clamped grants
 
 Individual grants are time-bound ([F-GOV-22](features/f-gov-22-time-bound-individual-grants.md)). Existing individual grants with no or an over-long expiry are clamped at read time, and grants older than the class maximum become inactive immediately after an upgrade.

@@ -285,6 +285,24 @@ Needs Docker (set `CONTAINER_ENGINE=docker`; the benchmark network and port bind
 
 ---
 
+### 4.7 Audited-Write Benchmark (`benchmarks/load/run_audit_append.sh`)
+Measures audited-write throughput and latency directly against the governance store (no HTTP layer) on PostgreSQL and SQL Server, for N concurrent writers on R replicas that share one database. Every replica is its own `GovernanceRepository` (own process-wide append lock and connection pool), so the database audit-chain lock is the only serialization point between replicas.
+
+#### Scenarios
+* `tier-a`: every operation is one synchronous Tier-A append (`RecordAuditEventAsync`). Concurrent appends of one replica are group-committed: one chain-lock acquisition and one commit per batch.
+* `enrolled`: every operation is a governance transaction that enlists its audit entry first, then does `--business-ms` of further work inside the transaction, then commits through `CommitTransactionAsync`. The entry is appended right before the commit, so the chain lock does not cover the business work.
+
+#### Metrics and validity
+One CSV line per run: `engine,scenario,replicas,writers,business_ms,ops,ops_per_s,p50_ms,p95_ms,p99_ms,max_ms,errors,chain`. Latency is the client-side duration of one operation. A one-second warm-up precedes every run. After every run the chain is checked: `chain=valid` needs a gap-free and duplicate-free `seq` and a successful full hash-chain verification by a fresh repository (`GAP` or `INVALID` otherwise).
+
+#### Running
+* Starts a fresh PostgreSQL and SQL Server container with the pinned test images and removes them afterwards (`CONTAINER_CLI` selects `podman` or `docker`). Alternatively `AUTHERIS_BENCH_POSTGRES` and `AUTHERIS_BENCH_SQLSERVER` point at existing servers whose login may create databases. Each run uses a fresh database that is dropped afterwards.
+  ```bash
+  bash benchmarks/load/run_audit_append.sh --engine both --scenario both --replicas 1,3 --writers 1,8,24 --business-ms 0,20 --seconds 10
+  ```
+* In a pasta-networked dev container set `BENCH_BIND=0.0.0.0 BENCH_DB_HOST=169.254.1.2`. `BENCH_DLL` runs a prebuilt `Autheris.Benchmarks.dll`, for example one built from the base commit for a before/after comparison on the same containers.
+* Keep the writers per replica times the replicas below the PostgreSQL `max_connections` (default 100).
+
 ## 5. Result File JSON Schema
 
 All measurement outputs conform to the following schema:

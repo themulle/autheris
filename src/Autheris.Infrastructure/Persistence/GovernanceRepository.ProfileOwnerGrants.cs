@@ -40,6 +40,7 @@ public partial class GovernanceRepository : IProfileAssignmentStore
             if (!_completed)
             {
                 try { await tx.RollbackAsync().ConfigureAwait(false); } catch { }
+                repo.OnTransactionRolledBack(tx);
             }
 
             await tx.DisposeAsync().ConfigureAwait(false);
@@ -304,7 +305,7 @@ WHERE c.profile_assignment_id = @assignmentId
 
     Task IProfileAssignmentStore.RecordAuditInTransactionAsync(
         DbTransaction transaction, AuditLogEntry entry, CancellationToken ct) =>
-        RecordAuditEventAsync(entry, transaction, ct);
+        EnlistAuditEventAsync(entry, transaction, ct);
 
     async Task IProfileAssignmentStore.ApplyRequestStepAndStatusInTransactionAsync(
         DbTransaction transaction, ConsentRequest req, string? newStatus, Sid approverSid,

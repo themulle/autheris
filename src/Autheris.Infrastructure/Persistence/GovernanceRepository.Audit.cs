@@ -47,12 +47,6 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     private int _isDisposed;
     private readonly ConcurrentDictionary<DbTransaction, AuditTxPendingState> _pendingAuditTxStates = new();
 
-    internal sealed class AuditTxPendingState
-    {
-        public required long LastSeq { get; set; }
-        public required string LastHash { get; set; }
-    }
-
     private void InitializeAuditFields(
         IOptions<GatewayOptions>? options,
         IAuditChainAnchorStore? auditAnchorStore,
@@ -222,7 +216,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             return;
         }
 
-        var (freshHash, freshSeq) = ReadAuditTail(null);
+        var (freshHash, freshSeq) = ReadAuditTailAtStartup();
         if (freshHash != null && freshSeq > Interlocked.Read(ref _lastAuditSeq))
         {
             _lastAuditHash = freshHash;
@@ -280,25 +274,13 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
         if (isTierA || _options?.Audit?.SynchronousQueryAudit == true)
         {
-            await EnterAuditLockAsync(ct).ConfigureAwait(false);
-            try
+            await AppendGroupedAsync(admitted, isTierA ? violation : null, ct).ConfigureAwait(false);
+            if (!ReferenceEquals(admitted, entry))
             {
-                await RecordAuditEventInternalAsync(admitted, ct).ConfigureAwait(false);
-                if (!ReferenceEquals(admitted, entry))
-                {
-                    entry.PrevHash = admitted.PrevHash;
-                    entry.EntryHash = admitted.EntryHash;
-                }
+                entry.PrevHash = admitted.PrevHash;
+                entry.EntryHash = admitted.EntryHash;
+            }
 
-                if (violation != null && isTierA && ViolationPolicy != AuditChainViolationPolicy.AlertOnly)
-                {
-                    await EmitChainFaultEventOnceAsync(admitted, violation, ct).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                _auditLock.Release();
-            }
             return;
         }
 
@@ -548,7 +530,13 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     public void OnTransactionCommitted(DbTransaction tx)
     {
         Exception? anchorFailure = null;
-        if (_pendingAuditTxStates.TryRemove(tx, out var state))
+        Exception? deferredFailure = null;
+        if (_pendingAuditTxStates.TryRemove(tx, out var state) && state.Deferred is { Count: > 0 } unflushed)
+        {
+            deferredFailure = AppendUnflushedOutOfBand(unflushed);
+        }
+
+        if (state is { ChainLocked: true })
         {
             lock (_pendingAuditTxStates)
             {
@@ -582,6 +570,11 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
                     anchorFailure = ex;
                 }
             }
+        }
+
+        if (deferredFailure != null)
+        {
+            throw deferredFailure;
         }
 
         if (anchorFailure != null)
@@ -631,16 +624,15 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     {
         var conn = existingTx.Connection!;
 
-        if (!_pendingAuditTxStates.TryGetValue(existingTx, out var pendingState))
+        var pendingState = _pendingAuditTxStates.GetOrAdd(existingTx, static _ => new AuditTxPendingState());
+        if (!pendingState.ChainLocked)
         {
             await AuditSqlCore.AcquireAuditChainLockAsync(conn, existingTx, _dialect, ct).ConfigureAwait(false);
 
-            var (dbTailHash, dbTailSeq) = ReadAuditTail(existingTx);
-            pendingState = _pendingAuditTxStates.GetOrAdd(existingTx, _ => new AuditTxPendingState
-            {
-                LastSeq = dbTailSeq,
-                LastHash = dbTailHash ?? AuditSqlCore.AuditGenesisHash
-            });
+            var (dbTailHash, dbTailSeq) = await ReadAuditTailAsync(existingTx, ct).ConfigureAwait(false);
+            pendingState.LastSeq = dbTailSeq;
+            pendingState.LastHash = dbTailHash ?? AuditSqlCore.AuditGenesisHash;
+            pendingState.ChainLocked = true;
         }
 
         long lastSequence = pendingState.LastSeq;
@@ -662,7 +654,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
         await AuditSqlCore.AcquireAuditChainLockAsync(conn, tx, _dialect, ct).ConfigureAwait(false);
 
-        var (dbTailHash, dbTailSeq) = ReadAuditTail(tx);
+        var (dbTailHash, dbTailSeq) = await ReadAuditTailAsync(tx, ct).ConfigureAwait(false);
         var effectiveDbHash = dbTailHash ?? AuditSqlCore.AuditGenesisHash;
         long knownSeq;
         string knownHash;
@@ -877,27 +869,18 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     /// <inheritdoc />
     public long LegacyVerifiedThroughSequence => Interlocked.Read(ref _legacyVerifiedThroughSeq);
 
-    private (string? Hash, long Sequence) ReadAuditTail(DbTransaction? tx)
+    /// <summary>The startup tail read of <see cref="InitializeAuditChainAnchor"/> on its own connection (no chain lock is held).</summary>
+    private (string? Hash, long Sequence) ReadAuditTailAtStartup()
     {
-        var conn = tx?.Connection ?? _dialect.CreateConnection();
-        bool ownsConn = tx == null;
-        if (ownsConn && conn.State != System.Data.ConnectionState.Open)
-        {
-            conn.Open();
-        }
-        try
-        {
-            var tailSql = IsPostgreSql ? AuditSql.SelectTailPg : AuditSql.SelectTailSs;
-            return AuditSqlCore.ReadAuditTail(conn, tx, tailSql, AuditSql.SelectCount);
-        }
-        finally
-        {
-            if (ownsConn)
-            {
-                conn.Dispose();
-            }
-        }
+        using var conn = _dialect.CreateConnection();
+        conn.Open();
+        var tailSql = IsPostgreSql ? AuditSql.SelectTailPg : AuditSql.SelectTailSs;
+        return AuditSqlCore.ReadAuditTail(conn, null, tailSql, AuditSql.SelectCount);
     }
+
+    /// <summary>The tail read under the chain lock, on the transaction's connection and fully asynchronous.</summary>
+    private Task<(string? Hash, long Sequence)> ReadAuditTailAsync(DbTransaction tx, CancellationToken ct) =>
+        AuditSqlCore.ReadAuditTailAsync(tx.Connection!, tx, IsPostgreSql ? AuditSql.SelectTailPg : AuditSql.SelectTailSs, AuditSql.SelectCount, ct);
 
     private string ComputeAuditEntryHash(long? sequence, string id, string prevHash, DateTimeOffset occurredAt, string? eventType, string? actorSid, string? targetTable, string? targetColumn, string? decision, string? traceId, string? detailsJson) =>
         AuditSqlCore.ComputeAuditEntryHash(_auditHmacKey, sequence, id, prevHash, occurredAt, eventType, actorSid, targetTable, targetColumn, decision, traceId, detailsJson);

@@ -58,6 +58,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Container image (#1865): the image no longer sets the SQLite default
   `Gateway__GovernanceDb__ConnectionString="Data Source=/app/data/governance.db"` (no supported provider accepted it). The governance connection string must be supplied at runtime as before; an image without it
   still fails startup. `IGatewayStatePaths` drops the unused SQLite file and in-memory connection string builder.
+- Audited governance writes serialize for a shorter time (#1855). Concurrent synchronous (Tier-A) audit appends of one replica are
+  group-committed: the caller that holds the append lock writes every queued entry as one chained batch, with one chain-lock
+  acquisition and one commit, and completes all callers of the batch. Every governance-store transaction with audit entries (consent and
+  request decisions, revocations, expiry, workflow administration, profile assignments, UC provisioning, virtual filters) now
+  takes the cluster-wide audit-chain lock right before its commit instead of at its first audit write. The lock no longer covers
+  the rest of the transaction and is always the last lock taken. The tail read under the lock is asynchronous. The chain stays strictly ordered, gap-free and verifiable on PostgreSQL
+  and SQL Server. The audit-failure policy is unchanged: a failed append fails every caller of its batch or refuses the commit. A
+  transaction that commits without appending its deferred entries gets them appended separately and is reported as not acknowledged.
+  New benchmark `benchmarks/load/run_audit_append.sh` (`Autheris.Benchmarks audit-append`). On the reference run, PostgreSQL
+  synchronous appends rose from about 120 to about 2,200 ops/s with 24 writers on one replica.
 - Control-plane authorization (#1861): named control-plane privileges (`ControlPlanePrivileges`) replace inline role checks in the
   governance explanation, effective-filter, virtual-filter, data-product, schema-publishing, metric-definition, grant-list, column
   classification, query-analysis and wildcard CDC subscription paths. The remaining `"GovernanceAdmin"` string comparisons (GDPR

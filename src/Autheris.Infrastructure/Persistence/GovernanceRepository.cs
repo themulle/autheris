@@ -364,8 +364,13 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         _logger?.LogError("Execution failed for {FragmentId} after {ElapsedMs}ms ({ExceptionType}, code {ErrorCode})", fragmentId, elapsedMs, ex.GetType().Name, code);
     }
 
+    /// <summary>
+    /// Commits a governance transaction: appends its deferred audit entries first (the chain lock is taken here, as the last lock of
+    /// the transaction), then commits and runs the commit bookkeeping.
+    /// </summary>
     internal async Task CommitTransactionAsync(DbTransaction tx, CancellationToken ct)
     {
+        await FlushDeferredAuditAsync(tx, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         NotifyTransactionCommitted(tx);
     }

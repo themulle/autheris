@@ -104,7 +104,7 @@ public partial class GovernanceRepository
             return;
         }
 
-        var (tailHash, tailSeq) = ReadAuditTail(tx);
+        var (tailHash, tailSeq) = await ReadAuditTailAsync(tx, ct).ConfigureAwait(false);
         var heads = AuditChainRebase.GenesisHeads(rebase.Heads, tailSeq, tailHash ?? AuditSqlCore.AuditGenesisHash);
         var genesis = new AuditLogEntry
         {
