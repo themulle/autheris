@@ -106,11 +106,11 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void C05_ApproverRole_IsRequired()
     {
-        EndpointSecurity.IsApprover(CreateContext(["Developer"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["DataSteward"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["ClusterAdmin"]).User).ShouldBeFalse();
-        EndpointSecurity.IsApprover(CreateContext(["GovernanceAdmin"]).User).ShouldBeTrue();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["Developer"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["DataSteward"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["ClusterAdmin"]).User).ShouldBeFalse();
+        Autheris.Api.Security.GatewayPolicies.IsApprover(CreateContext(["GovernanceAdmin"]).User).ShouldBeTrue();
     }
 
     [Fact]
@@ -279,12 +279,12 @@ public class RestMcpHitlAndWebhookSecurityTests
     [Fact]
     public void M11_GlobalAdminActions_RequireGovernanceOrClusterAdmin()
     {
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["DataOwner"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["DataOwner"]).User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["SchemaAdmin"]).User).ShouldBeFalse();
         // SEC M-11 / SEC-SIMPL-87 (OD-9): GovernanceAdmin is never a GatewayAdmin
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
-        EndpointSecurity.IsGatewayAdmin(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
-        EndpointSecurity.IsGatewayAdmin(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["GovernanceAdmin"]).User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Role, "GovernanceAdmin")], "Test"))).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(CreateContext(["ClusterAdmin"]).User).ShouldBeTrue();
     }
 
     // =========================================================================

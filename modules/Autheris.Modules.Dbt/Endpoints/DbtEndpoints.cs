@@ -27,7 +27,6 @@ using Microsoft.Extensions.Logging;
 
 internal static partial class DbtEndpoints
 {
-    private static readonly GatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
 
     private static readonly JsonSerializerOptions DecisionJsonOptions = new()
     {
@@ -164,7 +163,7 @@ internal static partial class DbtEndpoints
             // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
             // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
             var isPrivileged = requestContext.IsGlobalGovernanceAdmin(context.User) ||
-                               RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
+                               Autheris.Application.Security.ControlPlanePrivileges.IsDbtAdministrator(context.User);
             if (!isPrivileged)
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -412,7 +411,7 @@ internal static partial class DbtEndpoints
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
-            IsGatewayAdmin: GatewayAdminPolicy.IsGatewayAdmin(context.User),
+            IsGatewayAdministrator: Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User),
             IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User));
 
         var maxManifestBytes = DbtPayloadStreamHelper.ResolveMaxManifestBytes(context);
@@ -500,11 +499,8 @@ internal static partial class DbtEndpoints
 
         // Review E-7: this endpoint changes global state (metadata, quarantine); a DataOwner role is not enough because
         // it carries no table ownership here. Only global governance administrators or the dedicated DbtAdmin role.
-        var isGatewayAdmin = GatewayAdminPolicy.IsGatewayAdmin(context.User);
-        var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
-                           isGatewayAdmin ||
-                           RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
-        if (!isPrivileged)
+        var isGatewayAdmin = Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User);
+        if (!Autheris.Application.Security.ControlPlanePrivileges.MayRunDbtImports(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -579,9 +575,9 @@ internal static partial class DbtEndpoints
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(security.UserSid, IsSync: false, context.User?.GetUserIdentifiers()),
-            IsGatewayAdmin: isGatewayAdmin,
+            IsGatewayAdministrator: isGatewayAdmin,
             IsGovernanceAdmin: requestContext.IsGlobalGovernanceAdmin(context.User),
-            IsDataOwner: RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin),
+            IsDataOwner: Autheris.Application.Security.ControlPlanePrivileges.HoldsGovernanceAdminRole(context.User),
             RebindOrphaned: rebindOrphaned,
             UpdateDisplayNames: updateDisplayNames,
             DeactivateOrphaned: deactivateOrphaned);
@@ -669,10 +665,7 @@ internal static partial class DbtEndpoints
         IModuleRequestContext requestContext,
         [FromServices] IDbtSemanticManifestIngestionService ingestionService)
     {
-        var isPrivileged = RoleEvaluator.HasRole(context.User, GatewayRole.GovernanceAdmin) ||
-                           GatewayAdminPolicy.IsGatewayAdmin(context.User) ||
-                           RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
-        if (!isPrivileged)
+        if (!Autheris.Application.Security.ControlPlanePrivileges.MayRunDbtImports(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

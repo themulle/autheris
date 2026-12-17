@@ -158,7 +158,7 @@ public sealed class DbtUniqueIdRebindTests
         string sid = "S-1-5-21-TEST") =>
         new(
             new VirtualFilterActor(new Sid(sid), IsSync: false),
-            IsGatewayAdmin: isGatewayAdmin,
+            IsGatewayAdministrator: isGatewayAdmin,
             IsGovernanceAdmin: isGovernanceAdmin,
             RebindOrphaned: rebindOrphaned);
 
@@ -711,7 +711,7 @@ public sealed class DbtUniqueIdRebindTests
         ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         recording.Calls.ShouldBe(1);
         recording.LastCaller.ShouldNotBeNull();
-        recording.LastCaller.IsGatewayAdmin.ShouldBeTrue();
+        recording.LastCaller.IsGatewayAdministrator.ShouldBeTrue();
         recording.LastCaller.RebindOrphaned.ShouldBeTrue();
         recording.LastDryRun.ShouldBeTrue();
 

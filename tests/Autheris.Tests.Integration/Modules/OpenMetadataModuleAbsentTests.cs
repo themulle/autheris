@@ -55,7 +55,7 @@ public sealed class OpenMetadataModuleAbsentTests(OpenMetadataModuleAbsentTests.
 
     [Theory]
     [Trait("Category", "Security")]
-    [InlineData("OpenMetadata:danger_bypass_webhook_signature_validation", "Insecure:danger_bypass_webhook_signature_validation")]
+    [InlineData("OpenMetadata:danger_bypass_webhook_signature_validation", "Insecure:danger_bypass_openmetadata_webhook_signature")]
     [InlineData("OpenMetadata:warn_ignore_webhook_timestamp_tolerance", "Insecure:warn_ignore_webhook_timestamp_tolerance")]
     [InlineData("OpenMetadata:danger_allow_untrusted_certificates", "Insecure:danger_allow_untrusted_certificates")]
     public void Legacy_insecure_switches_fail_fast_without_module(string legacyKey, string expectedReplacement)

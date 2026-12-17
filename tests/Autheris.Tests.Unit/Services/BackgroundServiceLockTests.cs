@@ -16,6 +16,7 @@ using Autheris.Application.Streaming.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Streaming.Producers;
+using Autheris.Modules.OpenMetadata;
 using Autheris.Extensions.DataCatalog;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

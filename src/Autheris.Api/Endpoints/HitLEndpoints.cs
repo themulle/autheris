@@ -74,7 +74,7 @@ public static class HitLEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "HitL step-up approval is disabled.");
         }
 
-        if (!EndpointSecurity.IsRequestApprover(context) || string.IsNullOrWhiteSpace(ticketId))
+        if (!Autheris.Api.Security.GatewayPolicies.IsRequestApprover(context) || string.IsNullOrWhiteSpace(ticketId))
         {
             return ApiProblems.Forbidden(ApiErrorCodes.AccessDenied, "Access to this resource is denied by gateway security policy.", context);
         }
@@ -163,7 +163,7 @@ public static class HitLEndpoints
         string approvalId,
         HitLApproverContext approver)
     {
-        if (EndpointSecurity.IsGatewayAdmin(context.User))
+        if (Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User))
         {
             return null;
         }
@@ -191,7 +191,7 @@ public static class HitLEndpoints
         HitLApproverContext approver,
         CancellationToken ct)
     {
-        if (EndpointSecurity.IsGatewayAdmin(context.User))
+        if (Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User))
         {
             return true;
         }

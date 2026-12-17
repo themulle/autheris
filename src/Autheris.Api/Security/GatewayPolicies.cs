@@ -136,6 +136,26 @@ public static class GatewayPolicies
         return (TryGetSecurityContext(context, out var security) && security.HasRole(role)) || HasRole(context.User, role);
     }
 
+    /// <summary>Named privilege: a governance administrator that is not the gateway administrator.</summary>
+    public static bool IsGovernanceAdminOnly(ClaimsPrincipal? principal)
+        => principal != null
+           && !GatewayAdminPolicy.IsGatewayAdmin(principal)
+           && HasRole(principal, GatewayRole.GovernanceAdmin);
+
+    /// <summary>Named privilege: a governance administrator that is not the gateway administrator, evaluated on the request's security context.</summary>
+    public static bool IsRequestGovernanceAdminOnly(HttpContext context)
+        => context != null
+           && !GatewayAdminPolicy.IsGatewayAdmin(context.User)
+           && HasRequestRole(context, GatewayRole.GovernanceAdmin);
+
+    /// <summary>Named privilege: approver of human-in-the-loop tickets and step-up approvals (governance administrator).</summary>
+    public static bool IsApprover(ClaimsPrincipal? principal)
+        => HasRole(principal, GatewayRole.GovernanceAdmin);
+
+    /// <summary>Named privilege: approver (governance administrator), evaluated on the request's security context.</summary>
+    public static bool IsRequestApprover(HttpContext context)
+        => HasRequestRole(context, GatewayRole.GovernanceAdmin);
+
     /// <summary>Checks whether the principal satisfies any of the strongly-typed GatewayRoles.</summary>
     public static bool HasAnyRole(ClaimsPrincipal? principal, IEnumerable<GatewayRole> roles)
     {

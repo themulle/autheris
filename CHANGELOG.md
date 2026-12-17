@@ -50,6 +50,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
+- Control-plane authorization (#1861, continued): the remaining inline role checks of the REST endpoints (`EndpointSecurity.IsGatewayAdmin`
+  and its callers, caller-attribute administration, dbt, CDC streaming and stream administration), the GraphQL catalog mutations and the
+  configured required-role gates of catalog discovery and governed procedures are named privileges (`ControlPlanePrivileges`,
+  `GatewayPolicies`, `GraphQlCallerPrincipal`) with unchanged semantics; the inline-role-check ratchet is lowered. The identity
+  pipeline now derives the typed identity facts once per request and stamps them on the principal (pipeline-issued claim
+  `autheris:identity_facts`, inbound copies stripped); `IdentityFactsReader` reads only the stamp, without a raw-claim fallback (a
+  principal without a stamp is never internal through Entra tenant binding), and MCP sessions carry the stamped facts. Scope-claim
+  type checks outside the identity pipeline use `TokenAccessScope`; the raw-claim ratchet is lowered. The OpenMetadata webhook rejects
+  a payload `timestamp` outside the verifier window (5 minutes) with the same 401 as a bad signature.
+- Module contract and extension cleanup (#1857): modules are in-tree and versioned in lockstep with the host (ADR-021). The loader keeps
+  the exact `hostVersion` match and no longer compares the manifest's `abstractionsVersion`, which stays in the signed manifest as an
+  informational field; signature, keyring, revocation and file-hash checks are unchanged. The OpenMetadata permission sync scheduler
+  moved from core (`Autheris.Application`/`Autheris.Extensions`) into the `openmetadata` module, which registers it while
+  `Gateway:OpenMetadata:Enabled` is true (same lease, schedule and keys). `PluginManager` and `AuthPluginHost` share one trust gate
+  (`TrustedPluginDirectory`): both sort candidates, skip signed module directories and reject an unparsable `manifest.json` with a
+  `SecurityException`. The unused `Autheris.Extensions.Governance.IGovernanceWorkflowHook` alias and `ICatalogLookup` were removed.
+  The vendor-namespace ratchet matches any namespace segment, and the project-edge ratchet scans `modules/` and rejects stale lines.
 - Release modules are built and signed once per tag (#1865): `release.yml` (job `module-package`) is the only job that builds the
   modules and holds the module signing key. The `autheris-full` image build no longer rebuilds or re-signs them; it downloads
   `Autheris-modules-<version>.tar.gz` from the release of the tag, checks its checksum and entries, verifies every module against the
@@ -110,6 +127,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `System.Net.Http` stays OTLP-only.
 
 ### Changed (breaking)
+- **Breaking for configuration:** the global inbound-webhook bypass `Gateway:Insecure:danger_bypass_webhook_signature_validation` and
+  `Gateway:Insecure:danger_allow_anonymous_webhooks` are replaced by per-webhook flags `Gateway:Insecure:danger_bypass_openmetadata_webhook_signature`
+  and `Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature` (#1861). They are DANGER switches (startup fails outside Development)
+  and the webhook endpoints honour them only in the Development host environment. The removed keys fail startup when present, whatever
+  their value; `Gateway:OpenMetadata:` / `Gateway:Dbt:danger_bypass_webhook_signature_validation` now name the per-webhook flag.
 - **Breaking for dashboards and alerts:** the Grafana dashboard `gqlgateway-dashboard.json` in `deploy/containers/monitoring/dashboards`
   ("GqlGateway Benchmark Dashboard", uid `gqlgateway-bench`) is replaced by `autheris-dashboard.json` ("Autheris Gateway", uid
   `autheris-gateway`), which queries only exported series (the old one queried `gqlgateway_*`, `http_requests_received_total` and the

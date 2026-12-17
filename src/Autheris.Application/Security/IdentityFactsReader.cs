@@ -3,7 +3,10 @@ namespace Autheris.Application.Security;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Autheris.Application.Catalog.External;
 using Autheris.Application.Mcp.Services;
 using Autheris.Domain.Common;
@@ -11,12 +14,17 @@ using Autheris.Domain.Identity;
 using Autheris.Domain.Security;
 
 /// <summary>
-/// The one place where policy-relevant identity facts are read from raw token claims (<c>tid</c>, <c>iss</c>, <c>aud</c>, <c>azp</c>,
-/// <c>appid</c>, <c>acct</c>, <c>idp</c>, <c>idtyp</c>, <c>gty</c>, scopes). Policy code outside the security layer reads the resulting
-/// <see cref="IdentityFacts"/> only. Pipeline-issued markers (realm kind, subject kind) take precedence over token claims.
+/// The one place where policy-relevant identity facts are derived from raw token claims (<c>tid</c>, <c>iss</c>, <c>aud</c>, <c>azp</c>,
+/// <c>appid</c>, <c>acct</c>, <c>idp</c>, <c>idtyp</c>, <c>gty</c>, scopes). The identity pipeline derives them once per request
+/// (<see cref="FromClaims"/>) and stamps them on the principal as one pipeline-issued claim (<see cref="CreateStamp"/>); policy code reads
+/// only the stamp (<see cref="Read(SecurityPrincipalContext)"/>). There is no raw-claim fallback: a principal without a valid stamp has
+/// <see cref="IdentityFacts.Unverified"/> facts.
 /// </summary>
 public static class IdentityFactsReader
 {
+    /// <summary>Claim type of the stamped facts. Only a claim with the pipeline issuer counts; the pipeline strips inbound claims of this type.</summary>
+    public const string ClaimType = "autheris:identity_facts";
+
     private const string TenantIdUri = "http://schemas.microsoft.com/identity/claims/tenantid";
     private const string IdentityProviderUri = "http://schemas.microsoft.com/identity/claims/identityprovider";
 
@@ -28,16 +36,81 @@ public static class IdentityFactsReader
         "login.partner.microsoftonline.cn"
     ];
 
-    /// <summary>Reads the facts of <paramref name="subject"/> from the union of its claims and its principal's claims.</summary>
+    // A stamp is parsed once per claim instance (a request principal is read by several policy decisions).
+    private static readonly ConditionalWeakTable<Claim, IdentityFacts> ParsedStamps = new();
+
+    /// <summary>
+    /// The stamped facts of <paramref name="subject"/> (from its claims or its principal). Without a pipeline-issued stamp, or with two
+    /// different stamps or a malformed one, the result is <see cref="IdentityFacts.Unverified"/> (fail closed).
+    /// </summary>
     public static IdentityFacts Read(SecurityPrincipalContext subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
-        var claims = CollectClaims(subject);
-        return Read(claims, subject.Principal);
+        IEnumerable<Claim>? claims = subject.Claims is null
+            ? subject.Principal?.Claims
+            : subject.Principal is null ? subject.Claims : subject.Claims.Concat(subject.Principal.Claims);
+        return ReadStamped(claims) ?? IdentityFacts.Unverified;
     }
 
-    /// <summary>Reads the facts from <paramref name="claims"/>; <paramref name="principal"/> feeds the app-only predicate when present.</summary>
-    public static IdentityFacts Read(IReadOnlyList<Claim> claims, ClaimsPrincipal? principal = null)
+    /// <summary>
+    /// The stamped facts among <paramref name="claims"/>: null when no pipeline-issued stamp is present; <see cref="IdentityFacts.Unverified"/>
+    /// when two stamps differ or a stamp is malformed.
+    /// </summary>
+    public static IdentityFacts? ReadStamped(IEnumerable<Claim>? claims)
+    {
+        if (claims is null)
+        {
+            return null;
+        }
+
+        Claim? stamp = null;
+        foreach (var claim in claims)
+        {
+            if (!string.Equals(claim.Type, ClaimType, StringComparison.Ordinal) ||
+                !string.Equals(claim.Issuer, IdentityClaimIssuers.Pipeline, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (stamp is null)
+            {
+                stamp = claim;
+            }
+            else if (!string.Equals(stamp.Value, claim.Value, StringComparison.Ordinal))
+            {
+                return IdentityFacts.Unverified;
+            }
+        }
+
+        return stamp is null ? null : ParsedStamps.GetValue(stamp, static c => Deserialize(c.Value));
+    }
+
+    /// <summary>The pipeline-issued stamp claim carrying <paramref name="facts"/>.</summary>
+    public static Claim CreateStamp(IdentityFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        var wire = new FactsWire
+        {
+            RealmId = facts.RealmId,
+            RealmKind = facts.PipelineRealmKind?.ToString(),
+            Issuer = facts.Issuer,
+            Tenant = facts.TenantBoundEntraTenantId,
+            Audiences = [.. facts.Audiences],
+            IsGuest = facts.IsGuest,
+            ServicePrincipal = facts.SubjectKind == IdentitySubjectKind.ServicePrincipal,
+            ClientId = facts.ClientId,
+            ConflictingClientIds = facts.HasConflictingClientIds,
+            AccountType = facts.AccountType,
+            Scopes = [.. facts.Scopes.Order(StringComparer.Ordinal)]
+        };
+        return new Claim(ClaimType, JsonSerializer.Serialize(wire, WireJsonOptions), ClaimValueTypes.String, IdentityClaimIssuers.Pipeline);
+    }
+
+    /// <summary>
+    /// Derives the facts from raw token claims. Called by the identity pipeline (and tests) only; policy code reads the stamp.
+    /// <paramref name="principal"/> feeds the app-only predicate when present.
+    /// </summary>
+    public static IdentityFacts FromClaims(IReadOnlyList<Claim> claims, ClaimsPrincipal? principal = null)
     {
         ArgumentNullException.ThrowIfNull(claims);
         var issuer = FindSingleClaimValue(claims, "iss");
@@ -61,34 +134,65 @@ public static class IdentityFactsReader
         };
     }
 
-    private static List<Claim> CollectClaims(SecurityPrincipalContext subject)
+    private static readonly JsonSerializerOptions WireJsonOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    private static IdentityFacts Deserialize(string value)
     {
-        if (subject.Claims is null && subject.Principal is null)
+        FactsWire? wire;
+        try
         {
-            return [];
+            wire = JsonSerializer.Deserialize<FactsWire>(value, WireJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return IdentityFacts.Unverified;
         }
 
-        if (subject.Claims is null)
+        if (wire is null)
         {
-            return [.. subject.Principal!.Claims];
+            return IdentityFacts.Unverified;
         }
 
-        if (subject.Principal is null)
+        IdentityRealmKind? realmKind = null;
+        if (wire.RealmKind is not null)
         {
-            return [.. subject.Claims];
-        }
-
-        var seen = new HashSet<(string Type, string Value, string Issuer)>();
-        var merged = new List<Claim>();
-        foreach (var c in subject.Claims.Concat(subject.Principal.Claims))
-        {
-            if (seen.Add((c.Type, c.Value, c.Issuer)))
+            if (!Enum.TryParse<IdentityRealmKind>(wire.RealmKind, ignoreCase: false, out var parsed) || !Enum.IsDefined(parsed))
             {
-                merged.Add(c);
+                return IdentityFacts.Unverified;
             }
+
+            realmKind = parsed;
         }
 
-        return merged;
+        return new IdentityFacts
+        {
+            RealmId = wire.RealmId,
+            PipelineRealmKind = realmKind,
+            Issuer = wire.Issuer,
+            TenantBoundEntraTenantId = wire.Tenant is { } tenant && tenant != Guid.Empty ? tenant : null,
+            Audiences = wire.Audiences?.Where(a => !string.IsNullOrWhiteSpace(a)).ToList() ?? [],
+            IsGuest = wire.IsGuest,
+            SubjectKind = wire.ServicePrincipal ? IdentitySubjectKind.ServicePrincipal : IdentitySubjectKind.User,
+            ClientId = wire.ClientId,
+            HasConflictingClientIds = wire.ConflictingClientIds,
+            AccountType = wire.AccountType,
+            Scopes = new HashSet<string>(wire.Scopes?.Where(s => !string.IsNullOrWhiteSpace(s)) ?? [], StringComparer.Ordinal)
+        };
+    }
+
+    private sealed class FactsWire
+    {
+        [JsonPropertyName("realm")] public string? RealmId { get; init; }
+        [JsonPropertyName("realm_kind")] public string? RealmKind { get; init; }
+        [JsonPropertyName("iss")] public string? Issuer { get; init; }
+        [JsonPropertyName("tenant")] public Guid? Tenant { get; init; }
+        [JsonPropertyName("aud")] public string[]? Audiences { get; init; }
+        [JsonPropertyName("guest")] public bool IsGuest { get; init; }
+        [JsonPropertyName("sp")] public bool ServicePrincipal { get; init; }
+        [JsonPropertyName("client_id")] public string? ClientId { get; init; }
+        [JsonPropertyName("client_conflict")] public bool ConflictingClientIds { get; init; }
+        [JsonPropertyName("acct")] public string? AccountType { get; init; }
+        [JsonPropertyName("scopes")] public string[]? Scopes { get; init; }
     }
 
     private static IdentityRealmKind? ReadPipelineRealmKind(IReadOnlyList<Claim> claims)

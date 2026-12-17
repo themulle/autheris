@@ -96,7 +96,7 @@ internal static partial class DbtEndpoints
         out bool isGlobalAdmin)
     {
         isGlobalAdmin = requestContext.IsGlobalGovernanceAdmin(context.User);
-        var isDbtAdmin = RoleEvaluator.HasRole(context.User, GatewayRole.DbtAdmin);
+        var isDbtAdmin = Autheris.Application.Security.ControlPlanePrivileges.IsDbtAdministrator(context.User);
         return isGlobalAdmin || isDbtAdmin;
     }
 

@@ -59,7 +59,7 @@ public static class TokenRevocationEndpoints
 
         // Review E-8: only a GatewayAdmin revokes every token of the subject. Other administrators write the non-admin key, which
         // never matches a GatewayAdmin token.
-        bool isGatewayAdmin = EndpointSecurity.IsGatewayAdmin(context.User);
+        bool isGatewayAdmin = Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User);
         string revocationKey = isGatewayAdmin
             ? request.SubjectOrJti
             : TokenRevocationKeys.NonAdminScoped(request.SubjectOrJti);

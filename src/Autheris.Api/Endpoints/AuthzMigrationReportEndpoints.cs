@@ -28,7 +28,7 @@ public static class AuthzMigrationReportEndpoints
 
     internal static async Task<IResult> GetAsync(HttpContext context, IAccessProfileRepository repository, CancellationToken ct)
     {
-        if (!EndpointSecurity.IsGatewayAdmin(context.User))
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

@@ -112,7 +112,7 @@ public sealed class DbtLegacyProtectionPrefixEndpointTests
         explicitTrue.Audit.ShouldBe(absent.Audit);
         explicitFalse.Audit.ShouldBe(absent.Audit);
         explicitTrue.Caller.ShouldNotBeNull();
-        explicitTrue.Caller.IsGatewayAdmin.ShouldBe(absent.Caller!.IsGatewayAdmin);
+        explicitTrue.Caller.IsGatewayAdministrator.ShouldBe(absent.Caller!.IsGatewayAdministrator);
         explicitFalse.Caller!.RebindOrphaned.ShouldBe(absent.Caller.RebindOrphaned);
     }
 

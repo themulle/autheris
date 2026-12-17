@@ -1,6 +1,6 @@
 # ARCH-MNT-01: snapshot of the current csproj ProjectReference graph. Format: from->to (project names).
 # Test, simulation and tool projects may reference src; src must never reference them. New edges need review.
-<referencing project>-><referenced project>
+# Scan roots: src, modules, tests, tools, benchmarks. Line format: <referencing project>-><referenced project>; the baseline must match exactly.
 Autheris.Api->Autheris.Application
 Autheris.Api->Autheris.Domain
 Autheris.Api->Autheris.Extensions
@@ -25,11 +25,54 @@ Autheris.Modules.Abstractions->Autheris.Domain
 Autheris.Modules.Dbt->Autheris.Application
 Autheris.Modules.Dbt->Autheris.Domain
 Autheris.Modules.Dbt->Autheris.Modules.Abstractions
+Autheris.Modules.Dbt.Tests->Autheris.Api
+Autheris.Modules.Dbt.Tests->Autheris.Application
+Autheris.Modules.Dbt.Tests->Autheris.Domain
+Autheris.Modules.Dbt.Tests->Autheris.Infrastructure
+Autheris.Modules.Dbt.Tests->Autheris.Modules.Abstractions
 Autheris.Modules.Dbt.Tests->Autheris.Modules.Dbt
+Autheris.Modules.Dbt.Tests->Autheris.Tests.Common
+Autheris.Modules.Events->Autheris.Application
+Autheris.Modules.Events->Autheris.Domain
+Autheris.Modules.Events->Autheris.Modules.Abstractions
+Autheris.Modules.Events.Tests->Autheris.Api
+Autheris.Modules.Events.Tests->Autheris.Application
+Autheris.Modules.Events.Tests->Autheris.Domain
+Autheris.Modules.Events.Tests->Autheris.Infrastructure
+Autheris.Modules.Events.Tests->Autheris.Modules.Abstractions
+Autheris.Modules.Events.Tests->Autheris.Modules.Events
+Autheris.Modules.Events.Tests->Autheris.Tests.Common
+Autheris.Modules.Lakehouse->Autheris.Application
+Autheris.Modules.Lakehouse->Autheris.Domain
+Autheris.Modules.Lakehouse->Autheris.Modules.Abstractions
+Autheris.Modules.Lakehouse.Tests->Autheris.Api
+Autheris.Modules.Lakehouse.Tests->Autheris.Application
+Autheris.Modules.Lakehouse.Tests->Autheris.Domain
+Autheris.Modules.Lakehouse.Tests->Autheris.Infrastructure
+Autheris.Modules.Lakehouse.Tests->Autheris.Modules.Abstractions
+Autheris.Modules.Lakehouse.Tests->Autheris.Modules.Lakehouse
+Autheris.Modules.Lakehouse.Tests->Autheris.Tests.Common
+Autheris.Modules.Lineage->Autheris.Application
+Autheris.Modules.Lineage->Autheris.Domain
+Autheris.Modules.Lineage->Autheris.Modules.Abstractions
+Autheris.Modules.Lineage.Tests->Autheris.Api
+Autheris.Modules.Lineage.Tests->Autheris.Application
+Autheris.Modules.Lineage.Tests->Autheris.Domain
+Autheris.Modules.Lineage.Tests->Autheris.Infrastructure
+Autheris.Modules.Lineage.Tests->Autheris.Modules.Abstractions
+Autheris.Modules.Lineage.Tests->Autheris.Modules.Lineage
+Autheris.Modules.Lineage.Tests->Autheris.Tests.Common
 Autheris.Modules.OpenMetadata->Autheris.Application
 Autheris.Modules.OpenMetadata->Autheris.Domain
 Autheris.Modules.OpenMetadata->Autheris.Modules.Abstractions
+Autheris.Modules.OpenMetadata.Tests->Autheris.Api
+Autheris.Modules.OpenMetadata.Tests->Autheris.Application
+Autheris.Modules.OpenMetadata.Tests->Autheris.Domain
+Autheris.Modules.OpenMetadata.Tests->Autheris.Extensions
+Autheris.Modules.OpenMetadata.Tests->Autheris.Infrastructure
+Autheris.Modules.OpenMetadata.Tests->Autheris.Modules.Abstractions
 Autheris.Modules.OpenMetadata.Tests->Autheris.Modules.OpenMetadata
+Autheris.Modules.OpenMetadata.Tests->Autheris.Tests.Common
 Autheris.Sim.ApiHost->Autheris.Api
 Autheris.Tests.Architecture->Autheris.Api
 Autheris.Tests.Architecture->Autheris.Application

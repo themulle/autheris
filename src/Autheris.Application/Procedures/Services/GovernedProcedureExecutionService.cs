@@ -415,7 +415,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
             }
 
             var userSid = sidNullable ?? new Sid("anonymous");
-            if (definition.RequiredRoles.Count > 0 && !HasAnyRole(user, definition.RequiredRoles))
+            if (definition.RequiredRoles.Count > 0 && !Autheris.Application.Security.ControlPlanePrivileges.HoldsAnyConfiguredRole(user, definition.RequiredRoles))
             {
                 return ProcedureVisibility.Hidden("role");
             }
@@ -537,12 +537,6 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
     }
 
     private static int? DbErrorNumber(DbException ex) => ex.GetType().GetProperty("Number")?.GetValue(ex) as int?;
-
-    private static bool HasAnyRole(ClaimsPrincipal user, IReadOnlyList<string> roles)
-    {
-        var claimRoles = user.GetUserRoles();
-        return roles.Any(r => !string.IsNullOrWhiteSpace(r) && (user.IsInRole(r) || claimRoles.Contains(r)));
-    }
 
     private const string InvalidLimitMessage = "Invalid 'limit'.";
 

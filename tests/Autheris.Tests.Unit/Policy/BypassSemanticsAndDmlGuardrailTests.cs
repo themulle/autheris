@@ -223,19 +223,28 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
             GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env(Environments.Production), NoEnvironmentVariables));
     }
 
-    [Fact]
-    public void SEM_DbtWebhookSignatureBypass_IsDanger_AndBlockedInProduction()
+    [Theory]
+    [InlineData(true, false, "DANGER:danger_bypass_openmetadata_webhook_signature")]
+    [InlineData(false, true, "DANGER:danger_bypass_dbt_cloud_webhook_signature")]
+    public void SEM_DbtWebhookSignatureBypass_IsDanger_AndBlockedInProduction(bool openMetadata, bool dbtCloud, string entry)
     {
         var options = new GatewayOptions
         {
-            Insecure = new InsecureGettingStartedOptions { danger_bypass_webhook_signature_validation = true },
+            Insecure = new InsecureGettingStartedOptions
+            {
+                danger_bypass_openmetadata_webhook_signature = openMetadata,
+                danger_bypass_dbt_cloud_webhook_signature = dbtCloud
+            },
             DataMasking = ProdMasking()
         };
 
-        options.IsWebhookSignatureBypassed.ShouldBeTrue();
-        options.GetActiveDangerBypasses().ShouldContain(b => b.StartsWith("DANGER:danger_bypass_webhook_signature_validation", StringComparison.Ordinal));
+        options.IsOpenMetadataWebhookSignatureBypassed.ShouldBe(openMetadata);
+        options.IsDbtCloudWebhookSignatureBypassed.ShouldBe(dbtCloud);
+        options.GetActiveDangerBypasses().ShouldHaveSingleItem().ShouldBe(entry);
         Should.Throw<ValidationException>(() =>
             GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env(Environments.Production), NoEnvironmentVariables));
+        Should.Throw<ValidationException>(() =>
+            GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env("Test"), NoEnvironmentVariables));
     }
 
     [Fact]

@@ -100,7 +100,7 @@ public sealed partial class DbtMetadataIngestionService
 
         // Intended: taking over an entry nobody declares is a privileged operation, so it is limited to a gateway administrator who asked for it.
         // Proposal 2: Orphaned entry takeover (GatewayAdmin only, single manifest node per physical table).
-        if (context.Caller.IsGatewayAdmin &&
+        if (context.Caller.IsGatewayAdministrator &&
             context.Caller.RebindOrphaned &&
             context.PhysicalTableCounts.GetValueOrDefault(tableId) == 1)
         {
@@ -173,7 +173,7 @@ public sealed partial class DbtMetadataIngestionService
             {
                 action = "dbt_rebind_orphaned_requested",
                 rebindOrphaned = true,
-                isGatewayAdmin = caller.IsGatewayAdmin
+                isGatewayAdmin = caller.IsGatewayAdministrator
             })
         };
 

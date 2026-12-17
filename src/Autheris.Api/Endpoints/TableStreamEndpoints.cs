@@ -843,7 +843,7 @@ public static class TableStreamEndpoints
             return true;
         }
 
-        if (EndpointSecurity.IsGatewayAdmin(httpContext.User))
+        if (Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(httpContext.User))
         {
             return true;
         }

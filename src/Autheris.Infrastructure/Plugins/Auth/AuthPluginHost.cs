@@ -119,87 +119,27 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     public int LoadPluginsFromDirectory(string directoryPath)
     {
-        if (string.IsNullOrWhiteSpace(directoryPath))
+        var directory = TrustedPluginDirectory.Open(
+            directoryPath,
+            _options.Value.Plugins,
+            TrustedPluginDirectory.IsDevelopment(_serviceProvider),
+            _logger,
+            "auth plugin");
+        if (directory is null)
         {
             return 0;
-        }
-
-        var fullDirectoryPath = Path.GetFullPath(directoryPath);
-        if (!Directory.Exists(fullDirectoryPath))
-        {
-            _logger.LogInformation("Auth plugin directory '{Directory}' does not exist. Skipping plugin discovery.", fullDirectoryPath);
-            return 0;
-        }
-
-        var rawDllFiles = Directory.GetFiles(fullDirectoryPath, "*.dll", SearchOption.AllDirectories);
-        var dllFiles = new List<string>(rawDllFiles.Length);
-        foreach (var candidateDll in rawDllFiles)
-        {
-            if (IntegrityHashHelper.ContainsModuleManifestInHierarchy(fullDirectoryPath, candidateDll))
-            {
-                _logger.LogWarning("Skipping signed module assembly '{DllPath}' during auth plugin discovery.", candidateDll);
-                continue;
-            }
-
-            dllFiles.Add(candidateDll);
-        }
-
-        if (dllFiles.Count == 0)
-        {
-            return 0;
-        }
-
-        var env = _serviceProvider?.GetService(typeof(Microsoft.Extensions.Hosting.IHostEnvironment)) as Microsoft.Extensions.Hosting.IHostEnvironment;
-        bool isDev = string.Equals(env?.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase);
-        var configuredHashes = _options.Value.Plugins.TrustedPluginHashes;
-
-        var manifestPath = Path.Combine(fullDirectoryPath, "manifest.json");
-        Dictionary<string, string>? manifest = File.Exists(manifestPath) ? LoadManifestFailClosed(manifestPath) : null;
-
-        PluginTrustList? trustList = null;
-        if (configuredHashes != null && configuredHashes.Count > 0)
-        {
-            trustList = new PluginTrustList(fullDirectoryPath, configuredHashes);
-            if (manifest != null)
-            {
-                trustList.EnsureManifestConsistent(manifest);
-            }
-        }
-        else if (_options.Value.Plugins.RequireIntegrityManifest || !isDev)
-        {
-            throw new SecurityException(
-                $"Security error: No trusted hashes (Plugins:TrustedPluginHashes) are configured for plugin directory '{fullDirectoryPath}'. manifest.json is not accepted as a trust anchor.");
-        }
-        else if (manifest != null)
-        {
-            _logger.LogWarning("Plugins:TrustedPluginHashes is empty; verifying plugins against the local manifest.json (Development only).");
-            trustList = new PluginTrustList(fullDirectoryPath, manifest);
-        }
-        else
-        {
-            _logger.LogWarning("Loading plugins from '{Directory}' WITHOUT integrity verification (Development only).", fullDirectoryPath);
         }
 
         int loadedCount = 0;
 
-        foreach (var dllFile in dllFiles)
+        foreach (var dllFile in directory.AssemblyFiles)
         {
-            var fullDllPath = Path.GetFullPath(dllFile);
-            var relativePath = Path.GetRelativePath(fullDirectoryPath, fullDllPath);
-            if (relativePath.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
-            {
-                _logger.LogWarning("Skipping plugin DLL outside configured directory: '{DllPath}'", dllFile);
-                continue;
-            }
-
             // SEC M-27 / Hash and load the SAME bytes (zero TOCTOU window)
-            var verifiedBytes = trustList != null
-                ? trustList.ReadVerifiedBytes(fullDllPath)
-                : File.ReadAllBytes(fullDllPath);
+            var verifiedBytes = directory.ReadVerifiedAssembly(dllFile);
 
             try
             {
-                var alc = new PluginAssemblyLoadContext(fullDllPath, trustList);
+                var alc = new PluginAssemblyLoadContext(dllFile, directory.TrustList);
                 Assembly assembly;
                 using (var assemblyStream = new MemoryStream(verifiedBytes, writable: false))
                 {
@@ -482,17 +422,6 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
     /// EXT-18: same manifest formats as the data-source plugin host (including <c>{"plugins":[{file,sha256}]}</c>); a manifest that
     /// cannot be parsed is fatal (fail closed) instead of silently skipping the integrity check.
     /// </summary>
-    private static Dictionary<string, string> LoadManifestFailClosed(string manifestPath)
-    {
-        try
-        {
-            return PluginManager.LoadManifest(manifestPath);
-        }
-        catch (Exception ex) when (ex is not SecurityException)
-        {
-            throw new SecurityException($"Security error: the plugin manifest '{manifestPath}' could not be parsed ({ex.GetType().Name}).", ex);
-        }
-    }
 
     public void Dispose()
     {

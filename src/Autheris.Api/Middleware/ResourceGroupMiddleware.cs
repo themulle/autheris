@@ -222,9 +222,7 @@ public sealed class ResourceGroupMiddleware
         ResourceGroupTier? leastPrivileged = null;
         foreach (var claim in principal.Claims)
         {
-            if (!string.Equals(claim.Type, "scp", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(claim.Type, "http://schemas.microsoft.com/identity/claims/scope", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(claim.Type, "scope", StringComparison.OrdinalIgnoreCase))
+            if (!TokenAccessScope.IsScopeClaimType(claim.Type))
             {
                 continue;
             }
