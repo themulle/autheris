@@ -44,7 +44,6 @@ public sealed class GatewayOptions
     [Required] public InsecureGettingStartedOptions Insecure { get; init; } = new();
     [Required] public DevOptions Dev { get; init; } = new();
     [Required] public MssqlChangeTrackingOptions MssqlChangeTracking { get; init; } = new();
-    [Required] public PostgreSqlCdcOptions PostgreSqlCdc { get; init; } = new();
     [Required] public CdcStreamOptions CdcStream { get; init; } = new();
     [Required] public SchemaContractsOptions SchemaContracts { get; init; } = new();
     [Required] public IncrementalDeliveryOptions IncrementalDelivery { get; init; } = new();

@@ -4,7 +4,13 @@ namespace Autheris.Domain.Options;
 
 public sealed class HighAvailabilityOptions
 {
+    /// <summary>
+    /// Declares a multi-node deployment: start-up then requires Redis and a shared Data Protection key ring. The runtime peer detection
+    /// (heartbeat rows in the governance database) does not depend on it.
+    /// </summary>
     public bool MultiNodeClusterMode { get; init; } = false;
+
+    /// <summary>Declared replica count; above 1 it has the same effect as <see cref="MultiNodeClusterMode"/>.</summary>
     public int Replicas { get; init; } = 1;
     [Range(1, 30)] public int DrainDelaySeconds { get; init; } = 5;
     [Range(5, 120)] public int QueryTimeoutSeconds { get; init; } = 30;

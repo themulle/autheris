@@ -1,5 +1,6 @@
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Cluster;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence;
@@ -26,6 +27,7 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
     private readonly ICatalogDirtyFlag? _catalogDirtyFlag;
     private readonly GovernanceSchemaVersionReadinessCheck? _schemaReadinessCheck;
     private readonly DataSourceReadinessCheck? _dataSourceReadiness;
+    private readonly ClusterPeerState? _clusterPeers;
 
     public GatewayHealthCheckService(
         IOptions<GatewayOptions> options,
@@ -40,8 +42,10 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
         TimeProvider? timeProvider = null,
         ICatalogDirtyFlag? catalogDirtyFlag = null,
         GovernanceSchemaVersionReadinessCheck? schemaReadinessCheck = null,
-        DataSourceReadinessCheck? dataSourceReadiness = null)
+        DataSourceReadinessCheck? dataSourceReadiness = null,
+        ClusterPeerState? clusterPeers = null)
     {
+        _clusterPeers = clusterPeers;
         _dataSourceReadiness = dataSourceReadiness;
         _catalogDirtyFlag = catalogDirtyFlag;
         _schemaReadinessCheck = schemaReadinessCheck;
@@ -254,6 +258,13 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
                 "CatalogVersionSync", true, "degraded: catalog version bump pending repair (see gateway logs)."));
         }
 
+        // Runtime peer detection: several replicas without shared cluster state fail requests closed (503 CLUSTER_TOPOLOGY_CONFLICT)
+        // outside Development; readiness is unchanged because the condition is not pod-local. Fixed texts only (no node names or counts).
+        if (ClusterTopologyComponent() is { } topology)
+        {
+            components.Add(topology);
+        }
+
         // Data sources: a failing source (the default one included) is degraded; its requests get a typed 503.
         if (_dataSourceReadiness is not null)
         {
@@ -263,6 +274,32 @@ public sealed class GatewayHealthCheckService : IGatewayHealthCheckService
                 components.Add(readiness.Component);
             }
         }
+    }
+
+    private HealthCheckComponentResult? ClusterTopologyComponent()
+    {
+        if (_clusterPeers is null)
+        {
+            return null;
+        }
+
+        var status = _clusterPeers.Status;
+        if (status == ClusterTopologyStatus.Conflict)
+        {
+            return new HealthCheckComponentResult(
+                "ClusterTopology",
+                false,
+                _clusterPeers.Enforced
+                    ? "Several replicas run without shared cluster state; requests fail closed (see gateway logs)."
+                    : "Several replicas run without shared cluster state (Development: not enforced, see gateway logs).");
+        }
+
+        if (!_clusterPeers.DetectionAvailable)
+        {
+            return new HealthCheckComponentResult("ClusterTopology", false, "Cluster peer detection unavailable (see gateway logs).");
+        }
+
+        return new HealthCheckComponentResult("ClusterTopology", true, "Cluster peer detection active.");
     }
 
     private HealthCheckComponentResult? AuditChainComponent()

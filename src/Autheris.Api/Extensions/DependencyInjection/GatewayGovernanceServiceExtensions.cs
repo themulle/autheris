@@ -31,6 +31,7 @@ using Autheris.Infrastructure.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Autheris.Infrastructure.Streaming;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 public static partial class GatewayGovernanceServiceExtensions
 {
@@ -224,6 +225,12 @@ public static partial class GatewayGovernanceServiceExtensions
 
         // Committed policy and domain governance epochs for the database reconciliation of cached decisions.
         services.AddSingleton<IPolicyEpochChangeReader>(sp => new PolicyEpochStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+
+        // Runtime peer detection (#1854): every replica keeps a heartbeat row in the governance database; several replicas without shared
+        // cluster state abort the start or fail requests closed outside Development.
+        services.TryAddSingleton<Autheris.Application.Runtime.Cluster.ClusterPeerState>();
+        services.AddSingleton<Autheris.Application.Runtime.Cluster.IClusterNodeRegistry>(sp => new ClusterNodeStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        services.AddHostedService<Autheris.Application.Runtime.Cluster.ClusterPeerDetectionService>();
 
         // durable, fenced CDC watermarks live in the governance database (the extension registers no store).
         services.AddSingleton<IMssqlWatermarkStore, GovernanceDbMssqlWatermarkStore>();

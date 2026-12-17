@@ -64,7 +64,8 @@ public static class UnknownGatewayKeyGuard
     private static readonly (string Prefix, string Message)[] RemovedModuleSections =
     [
         (GatewayConfigurationSchema.Root + ":CdcWebhooks", "Gateway:CdcWebhooks (removed; moved to Gateway:Events:CdcWebhooks, provided by the events module)"),
-        (GatewayConfigurationSchema.Root + ":Catalog:OpenLineage", "Gateway:Catalog:OpenLineage (removed; moved to Gateway:Lineage, provided by the lineage module)")
+        (GatewayConfigurationSchema.Root + ":Catalog:OpenLineage", "Gateway:Catalog:OpenLineage (removed; moved to Gateway:Lineage, provided by the lineage module)"),
+        (GatewayConfigurationSchema.Root + ":PostgreSqlCdc", "Gateway:PostgreSqlCdc (removed; the logical replication stub is gone, use Gateway:CustomQueryPoller)")
     ];
 
     private const string SingleDomain = "removed; Autheris has a single governance domain";

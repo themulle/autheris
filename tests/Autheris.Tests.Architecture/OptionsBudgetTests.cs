@@ -18,10 +18,10 @@ public sealed partial class OptionsBudgetTests(ITestOutputHelper output)
     internal const int TargetEnabledFlags = 40;
     internal const int TargetUndocumentedProperties = 0;
 
-    private const int CeilingOptionsClasses = 161; // tenant removal (#1851) dropped 3 options classes; owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
-    private const int CeilingSettableProperties = 935; // #1862: audit HMAC key rotation +2 GovernanceDb AuditHmacKeyId/AuditHmacRetiredKeyVaultRefs (owner-approved per-issue rule); #1901: catalog search vocabulary (owner-approved 2026-12-16): +3 CatalogSearch Synonyms/StopWords/GermanWordForms; tenant removal (#1851): -29; owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
-    private const int CeilingEnabledFlags = 51;
-    private const int CeilingUndocumentedProperties = 146;
+    private const int CeilingOptionsClasses = 160; // #1854: -1 PostgreSqlCdcOptions (logical replication stub removed); tenant removal (#1851) dropped 3 options classes; owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
+    private const int CeilingSettableProperties = 928; // #1854: -7 PostgreSqlCdc (logical replication stub removed); #1862: audit HMAC key rotation +2 GovernanceDb AuditHmacKeyId/AuditHmacRetiredKeyVaultRefs (owner-approved per-issue rule); #1901: catalog search vocabulary (owner-approved 2026-12-16): +3 CatalogSearch Synonyms/StopWords/GermanWordForms; tenant removal (#1851): -29; owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
+    private const int CeilingEnabledFlags = 50; // #1854: -1 PostgreSqlCdc:Enabled
+    private const int CeilingUndocumentedProperties = 137; // #1854: PostgreSqlCdc removed, HighAvailability Replicas/MultiNodeClusterMode documented
 
     [GeneratedRegex(@"\bclass\s+(\w+Options)\b")]
     private static partial Regex OptionsClassDeclaration();

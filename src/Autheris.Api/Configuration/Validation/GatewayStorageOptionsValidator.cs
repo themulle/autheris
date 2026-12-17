@@ -26,14 +26,14 @@ public sealed class GatewayStorageOptionsValidator : IValidateOptions<GatewayOpt
         ArgumentNullException.ThrowIfNull(opts);
 
         var failures = new List<string>();
-        var isMultiNode = opts.HighAvailability.MultiNodeClusterMode || opts.HighAvailability.Replicas > 1;
+        var isMultiNode = ClusterTopology.IsDeclaredMultiNode(opts);
 
         if (!GatewayStartupValidator.IsSupportedGovernanceDbProvider(opts.GovernanceDb.Provider))
         {
             failures.Add("The GovernanceDb provider supports only 'PostgreSql' or 'SqlServer'.");
         }
 
-        if (!_environment.IsDevelopment() && isMultiNode && !opts.Caching.Redis.Enabled)
+        if (!_environment.IsDevelopment() && isMultiNode && !ClusterTopology.HasSharedClusterState(opts))
         {
             failures.Add("NF-HA-02 / SEC-SIMPL-34 violation: In MultiNodeClusterMode or with more than one replica (PG-6), cluster-wide shared state requires Caching.Redis.Enabled = true. Per-process fallbacks weaken security in multi-node deployments. Affected consumers: token revocation, replay cache, rate limit, subject lockout cache, and identity/policy invalidation event bus (OD-27 deprovisioning).");
         }

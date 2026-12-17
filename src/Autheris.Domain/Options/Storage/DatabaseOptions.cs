@@ -6,7 +6,7 @@ public sealed class SqlDataSourceOptions
 {
 
     /// <summary>
-    /// O10: Maximum number of concurrent table reads (OData, GraphQL, MCP, kernel) per user and table. Further
+    /// O10: Maximum number of concurrent table reads (OData, GraphQL, MCP, kernel) per user and table on each replica. Further
     /// requests get 429 with Retry-After instead of occupying another database worker and pool connection.
     /// 0 disables the limit.
     /// </summary>
