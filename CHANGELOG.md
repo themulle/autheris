@@ -32,6 +32,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
+- Release modules are built and signed once per tag (#1865): `release.yml` (job `module-package`) is the only job that builds the
+  modules and holds the module signing key. The `autheris-full` image build no longer rebuilds or re-signs them; it downloads
+  `Autheris-modules-<version>.tar.gz` from the release of the tag, checks its checksum and entries, verifies every module against the
+  release public key embedded in the host and the signed version against the tag, and ships the modules unchanged, so the release
+  archive and the full image carry byte-identical modules. The full image job no longer uses the `module-release` environment.
+- Container image (#1865): the image no longer sets the SQLite default
+  `Gateway__GovernanceDb__ConnectionString="Data Source=/app/data/governance.db"` (no supported provider accepted it). The governance connection string must be supplied at runtime as before; an image without it
+  still fails startup. `IGatewayStatePaths` drops the unused SQLite file and in-memory connection string builder.
 - Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
   while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance
   schema newer than the binary or not verified since start, DANGER switches outside Development, and a readiness probe that does

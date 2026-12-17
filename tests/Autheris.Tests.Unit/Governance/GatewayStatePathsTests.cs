@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Autheris.Tests.Unit.Governance;
 
-/// <summary>WP-ARC-B-13: one state directory for the governance database and the audit anchor; no in-memory database outside Development/Test.</summary>
+/// <summary>WP-ARC-B-13: one state directory for local gateway state such as the audit anchor; no governance connection string is derived from it.</summary>
 [Trait("Category", "Security")]
 public sealed class GatewayStatePathsTests
 {
@@ -32,7 +32,6 @@ public sealed class GatewayStatePathsTests
         var paths = Paths("Production", "./some/state");
 
         paths.StateDirectory.ShouldBe(Path.GetFullPath("./some/state"));
-        paths.GovernanceDatabaseFile.ShouldBe(Path.Combine(Path.GetFullPath("./some/state"), "governance.db"));
     }
 
     [Fact]
@@ -48,35 +47,14 @@ public sealed class GatewayStatePathsTests
     }
 
     [Fact]
-    public void ExplicitConnectionString_Wins()
+    public void StatePaths_NeverBuildAGovernanceConnectionString()
     {
-        var paths = Paths("Production");
-
-        paths.ResolveGovernanceConnectionString("Data Source=/data/custom.db").ShouldBe("Data Source=/data/custom.db");
-        Paths("Development").ResolveGovernanceConnectionString("Data Source=/data/custom.db").ShouldBe("Data Source=/data/custom.db");
-    }
-
-    [Theory]
-    [InlineData("Development")]
-    [InlineData("Test")]
-    public void DevelopmentAndTest_NoConnectionString_UsesMemory(string environment)
-    {
-        var connectionString = Paths(environment).ResolveGovernanceConnectionString(null);
-
-        connectionString.ShouldContain("Mode=Memory");
-        connectionString.ShouldContain("Cache=Shared");
-        Paths(environment).ResolveGovernanceConnectionString("  ").ShouldNotBe(connectionString, "each memory database gets its own name");
-    }
-
-    [Theory]
-    [InlineData("Production")]
-    [InlineData("Staging")]
-    public void Production_NoConnectionString_UsesStateFile(string environment)
-    {
-        var paths = Paths(environment, "./state-x");
-
-        paths.ResolveGovernanceConnectionString(null).ShouldBe($"Data Source={paths.GovernanceDatabaseFile}");
-        paths.ResolveGovernanceConnectionString("").ShouldBe($"Data Source={paths.GovernanceDatabaseFile}");
+        // The governance store is PostgreSQL or SQL Server with an explicit connection string; the former SQLite file and
+        // in-memory connection string builders must not come back.
+        var members = typeof(IGatewayStatePaths).GetMembers().Select(m => m.Name).ToArray();
+        members.ShouldBe(["get_StateDirectory", "StateDirectory"], ignoreOrder: true);
+        typeof(GatewayStatePaths).GetMembers().ShouldAllBe(m =>
+            !m.Name.Contains("Governance", StringComparison.Ordinal) && !m.Name.Contains("ConnectionString", StringComparison.Ordinal));
     }
 
     [Fact]
