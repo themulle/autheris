@@ -22,6 +22,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Key custody and rotation (#1862): `IAsymmetricSigner` abstraction for the audit chain anchor signer and the grant-record signer,
+  with the in-process PEM signer as default and an Azure Key Vault / Managed HSM signer (`Azure.Security.KeyVault.Keys`,
+  `DefaultAzureCredential`). A versioned key identifier (`https://<vault>.vault.azure.net/keys/<name>/<version>`) in
+  `Audit:ChainAnchorSignerKeyVaultRef` or `Gateway:Governance:GrantRecords:SigningKeyVaultRef` signs remotely (only the SHA-256 digest
+  leaves the process, the private key never enters it); unversioned or non-Azure key references fail the startup. Audit entries record
+  the id of their HMAC key (`GovernanceDb:AuditHmacKeyId`, new nullable column `AUDIT_LOG_ENTRIES.key_id`, governance schema step
+  `0005`); verification selects the key by id, retired keys stay verifiable through `GovernanceDb:AuditHmacRetiredKeyVaultRefs`
+  (`legacy` names the key of entries without id), and an unknown key id is a chain violation. Rotation runbook in
+  `docs/operations-runbook.md` (4.ab1); the threat model now states that the anchor key is in a separate trust domain only with a
+  Key Vault key.
 - OAuth2 password grant for declarative HTTP/REST data sources (#1915): Git sync `auth.type: oauth2_password` with non-secret
   `tokenUrl`, `clientId`, `username`, `clientAuthMethod` (`client_secret_basic`, `client_secret_post`, or `none` for a public
   client) and optional `scope`. `secretRef` holds the user password, `<key>-client-secret` in the same namespace the client

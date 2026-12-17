@@ -350,6 +350,8 @@ public sealed class UnknownGatewayKeyGuardTests
         "Gateway:Federation:FieldClassifications",
         // Field-to-column names of a governed subgraph type: a field without an entry maps to the same-named column or is redacted.
         "Gateway:Federation:TypeMappings:Fields",
+        // Retired audit HMAC keys (#1862): key id to secret reference; every id is validated by the key ring at startup (fail closed).
+        "Gateway:GovernanceDb:AuditHmacRetiredKeyVaultRefs",
         "Gateway:OpenMetadata:RoleToGatewayRoleMap",
         "Gateway:OpenMetadata:ServiceDatabaseToDomainMap",
         "Gateway:OpenMetadata:TagToMaskingRuleMap",

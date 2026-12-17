@@ -113,7 +113,11 @@ internal static class AuditSqlCore
         return new AuditChainAnchor(sequence, entryHash, updatedAt, ComputeAnchorSignature(anchorKey, sequence, entryHash, updatedAt));
     }
 
-    public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, byte[] anchorKey, ILogger? logger, out bool invalid)
+    public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, byte[] anchorKey, ILogger? logger, out bool invalid) =>
+        TryLoadVerifiedAnchor(store, [anchorKey], logger, out invalid);
+
+    /// <summary>Loads the anchor and accepts it when its HMAC verifies with one of <paramref name="anchorKeys"/> (active key first).</summary>
+    public static AuditChainAnchor? TryLoadVerifiedAnchor(IAuditChainAnchorStore? store, IReadOnlyList<byte[]> anchorKeys, ILogger? logger, out bool invalid)
     {
         invalid = false;
         AuditChainAnchor? anchor;
@@ -137,8 +141,13 @@ internal static class AuditSqlCore
             return null;
         }
 
-        var expected = ComputeAnchorSignature(anchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt);
-        if (!FixedTimeEqualsString(expected, anchor.Signature))
+        var verified = false;
+        foreach (var anchorKey in anchorKeys)
+        {
+            verified |= FixedTimeEqualsString(ComputeAnchorSignature(anchorKey, anchor.Sequence, anchor.EntryHash, anchor.UpdatedAt), anchor.Signature);
+        }
+
+        if (!verified)
         {
             logger?.LogCritical("External audit chain anchor signature INVALID at sequence {Sequence}.", anchor.Sequence);
             invalid = true;
@@ -148,7 +157,11 @@ internal static class AuditSqlCore
         return anchor;
     }
 
-    public static AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(IAuditChainAnchorStore? store, byte[]? hmacKey, ILogger? logger, out bool invalid)
+    public static AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(IAuditChainAnchorStore? store, byte[]? hmacKey, ILogger? logger, out bool invalid) =>
+        TryLoadVerifiedPurgeCheckpoint(store, [hmacKey], logger, out invalid);
+
+    /// <summary>Loads the purge checkpoint and accepts it when its HMAC verifies with one of <paramref name="hmacKeys"/> (active key first).</summary>
+    public static AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(IAuditChainAnchorStore? store, IReadOnlyList<byte[]?> hmacKeys, ILogger? logger, out bool invalid)
     {
         invalid = false;
         AuditPurgeCheckpoint? checkpoint;
@@ -171,7 +184,7 @@ internal static class AuditSqlCore
             return null;
         }
 
-        if (!AuditChainEngine.VerifyPurgeCheckpointSignature(hmacKey, checkpoint))
+        if (!hmacKeys.Any(k => AuditChainEngine.VerifyPurgeCheckpointSignature(k, checkpoint)))
         {
             logger?.LogCritical("External audit purge checkpoint signature INVALID at sequence {Sequence}.", checkpoint.FirstSurvivingSequence);
             invalid = true;
@@ -523,17 +536,34 @@ internal static class AuditSqlCore
         return (hash, count);
     }
 
+    public static Task<AuditChainVerificationResult> VerifyAuditRowsAsync(
+        DbDataReader reader,
+        AuditPurgeCheckpoint? checkpoint,
+        AuditChainAnchor? anchor,
+        long knownSeq,
+        string knownHash,
+        byte[] hmacKey,
+        Action<string> flagViolation,
+        CancellationToken ct,
+        AuditChainRebaseState? rebase = null) =>
+        VerifyAuditRowsAsync(reader, checkpoint, anchor, knownSeq, knownHash, AuditHmacKeyRing.Single(hmacKey), flagViolation, ct, rebase);
+
+    /// <summary>
+    /// Verifies the chain rows (columns as <c>SelectVerifyScan</c>; an optional 13th column <c>key_id</c>). Each entry hash is checked with the
+    /// key its key id names; no key id uses the legacy key and an unknown key id is a chain violation (fail closed).
+    /// </summary>
     public static async Task<AuditChainVerificationResult> VerifyAuditRowsAsync(
         DbDataReader reader,
         AuditPurgeCheckpoint? checkpoint,
         AuditChainAnchor? anchor,
         long knownSeq,
         string knownHash,
-        byte[]? hmacKey,
+        AuditHmacKeyRing keys,
         Action<string> flagViolation,
         CancellationToken ct,
         AuditChainRebaseState? rebase = null)
     {
+        bool hasKeyIdColumn = reader.FieldCount > 12 && string.Equals(reader.GetName(12), "key_id", StringComparison.OrdinalIgnoreCase);
         var expectedPrevHash = checkpoint != null ? checkpoint.SurvivingPrevHash : AuditGenesisHash;
         long position = checkpoint != null ? checkpoint.FirstSurvivingSequence - 1 : 0;
         string? hashAtKnownSeq = null;
@@ -574,6 +604,7 @@ internal static class AuditSqlCore
             var prevHash = reader.GetString(9);
             var entryHash = reader.GetString(10);
             long? sequence = reader.IsDBNull(11) ? null : reader.GetInt64(11);
+            string? keyId = hasKeyIdColumn && !reader.IsDBNull(12) ? reader.GetString(12) : null;
 
             // SEC H-17: every row carries a gap-free sequence number equal to its ordinal position.
             if (!sequence.HasValue)
@@ -607,7 +638,7 @@ internal static class AuditSqlCore
                 if (scannedBefore || position - 1 <= legacyThroughSeq)
                 {
                     expectedPrevHash = AuditChainRebase.ComputeGenesisPrevHash(
-                        hmacKey, AuditChainRebase.GenesisHeads(rebase.Heads, position - 1, expectedPrevHash));
+                        keys.LegacyKey, AuditChainRebase.GenesisHeads(rebase.Heads, position - 1, expectedPrevHash));
                 }
 
                 genesisSeen = true;
@@ -629,6 +660,12 @@ internal static class AuditSqlCore
             }
             else
             {
+                if (!keys.TryResolve(keyId, out var hmacKey))
+                {
+                    flagViolation($"Unknown audit HMAC key id at position {position} (id {id}). Investigate tampering or a missing retired key.");
+                    return new AuditChainVerificationResult(false, position, expectedPrevHash);
+                }
+
                 var computedHash = ComputeAuditEntryHash(
                     hmacKey,
                     sequence,
@@ -778,6 +815,7 @@ internal static class AuditSqlCore
                 cmd.AddBound(string.Concat("@prev", k), r.PrevHash, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@hash", k), r.EntryHash, System.Data.DbType.String);
                 cmd.AddBound(string.Concat("@seq", k), r.Seq, System.Data.DbType.Int64);
+                cmd.AddBound(string.Concat("@kid", k), (object?)r.KeyId ?? DBNull.Value, System.Data.DbType.String);
             }
 
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

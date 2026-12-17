@@ -110,16 +110,17 @@ public sealed class AuditOptions
     public string[] ChainAnchorMirrorPaths { get; init; } = [];
 
     /// <summary>
-    /// SEC E-11: Key Vault reference of the PEM encoded (PKCS#8) ECDSA/RSA PRIVATE key that signs every anchor
-    /// (use a KMS/HSM backed secret provider; a custom <c>IAuditAnchorSigner</c> registered in DI takes precedence).
-    /// Empty = anchors only carry the HMAC signature. The signer only signs the anchors of a store; it never replaces
+    /// SEC E-11: Key that signs every anchor. An Azure Key Vault or Managed HSM key identifier with version
+    /// (<c>https://&lt;vault&gt;.vault.azure.net/keys/&lt;name&gt;/&lt;version&gt;</c>, EC P-256 or RSA) signs remotely and the private
+    /// key never enters the process; any other value is a secret reference of a PEM (PKCS#8) ECDSA/RSA private key loaded into the
+    /// process. A custom <c>IAuditAnchorSigner</c> registered in DI takes precedence. Empty = anchors only carry the HMAC signature. The signer only signs the anchors of a store; it never replaces
     /// <c>ChainAnchorPath</c> or <c>ChainAnchorWormDirectory</c>.
     /// </summary>
     public string ChainAnchorSignerKeyVaultRef { get; init; } = string.Empty;
 
     /// <summary>
     /// SEC E-11: Optional Key Vault reference of the PEM encoded PUBLIC key used to verify anchors (verify-only
-    /// replicas). Empty = the public key is derived from the signing key.
+    /// replicas). Empty = the public key is derived from the signing key. Ignored for a Key Vault key (its public key is read from the vault).
     /// </summary>
     public string ChainAnchorVerifyKeyVaultRef { get; init; } = string.Empty;
 

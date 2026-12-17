@@ -12,7 +12,7 @@ internal static class AuditBatchInsertSql
     internal const int MaxRowsPerStatement = 100;
 
     private static readonly string[] ParameterNames =
-        ["id", "occ", "event", "actor", "target", "col", "dec", "trace", "det", "prev", "hash", "seq"];
+        ["id", "occ", "event", "actor", "target", "col", "dec", "trace", "det", "prev", "hash", "seq", "kid"];
 
     internal static string Build(int rows, string table = "AUDIT_LOG_ENTRIES")
     {
@@ -22,7 +22,7 @@ internal static class AuditBatchInsertSql
         }
 
         var sb = new StringBuilder(128 + rows * 96);
-        sb.Append("INSERT INTO ").Append(table).Append(" (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq) VALUES ");
+        sb.Append("INSERT INTO ").Append(table).Append(" (id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq, key_id) VALUES ");
         for (int r = 0; r < rows; r++)
         {
             if (r > 0)
@@ -61,7 +61,8 @@ internal readonly record struct AuditInsertRow(
     string? DetailsJson,
     string PrevHash,
     string EntryHash,
-    long Seq);
+    long Seq,
+    string? KeyId = null);
 
 /// <summary>Turns the (size + 1) rows read for a keyset page into the page and its continuation sequence.</summary>
 internal static class AuditPageSlicer

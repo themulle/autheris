@@ -117,7 +117,7 @@ public partial class GovernanceRepository
         };
 
         long lastSequence = tailSeq;
-        string lastEntryHash = AuditChainRebase.ComputeGenesisPrevHash(_auditHmacKey, heads);
+        string lastEntryHash = AuditChainRebase.ComputeGenesisPrevHash(_auditKeyRing.LegacyKey, heads);
         var rows = BuildChainedRows([genesis], ref lastSequence, ref lastEntryHash);
         await AuditSqlCore.InsertAuditRowsAsync(conn, tx, _dialect, rows, ct).ConfigureAwait(false);
 

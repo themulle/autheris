@@ -1,0 +1,5 @@
+{
+  "ops": [
+    {"op": "addColumn", "table": "audit_log_entries", "column": {"name": "key_id", "type": "CHARACTER VARYING(64)", "family": "string", "nullable": true}}
+  ]
+}
