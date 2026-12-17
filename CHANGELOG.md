@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Declarative HTTP tables (#1924): wire names for query parameters (`x-autheris-query-name`, `tables.<t>.queryNames`, automatic for
+  `name[]` / `name[key]`), repeated values for array parameters (`WHERE devices IN (...)` sends `devices[]=a&devices[]=b`, at most 100),
+  constant query parameters (single-value `enum`, `x-autheris-fixed-query`, `tables.<t>.fixedQuery`), `x-autheris-complete-response` /
+  `tables.<t>.completeResponse`, `x-autheris-expected-rows` / `tables.<t>.expectedRows`, native HTTP Basic authentication
+  (`auth.type: basic` with `username` + password secret, or a `user:password` secret), and a dry-run warning when an operation path
+  repeats the `baseUrl` path.
 - Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
   governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
   that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a
@@ -57,6 +63,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
+- Declarative HTTP tables (#1924): a non-success upstream status answers `HTTP_UPSTREAM_ERROR` (502, message with the numeric status
+  only) instead of `INTERNAL_ERROR`. A WebSQL statement that reads exactly one HTTP table is priced at, and delivers at most, the
+  table's row bound (`expectedRows`, else `maxPages * defaultPageSize` of a paginated table) instead of the installation row limit.
 - Query enforcement convergence, first slice (#1859):
   - GraphQL tree statements now run under the overall statement deadline of the data source profile (`QueryTimeoutSeconds`, as
     for WebSQL; a deadline hit is a timeout) and write a fail-closed `GRAPHQL_TREE_STATEMENT` audit record with the keyed compiled-statement
@@ -146,6 +155,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Helm: the readiness probe sets `timeoutSeconds: 6` (the gateway limits its own check to 5 s) and the liveness probe
   `timeoutSeconds: 3`.
 ### Fixed
+- Declarative HTTP tables (#1924): a query parameter with an array-style name (`devices[]`) is no longer dropped silently when the
+  request URL is built (the upstream then answered 400 and the caller saw `INTERNAL_ERROR`); it is sent under its wire name, and a
+  required parameter that can never be sent fails before any request (`HTTP_REQUIRED_ARGUMENT_MISSING`) or rejects the Git-sync commit
+  (`FIELD_INVALID`). The connection test now targets `baseUrl` + path like the runtime (the `baseUrl` path was dropped).
 - Shipped alerts and dashboard query metrics that `/metrics` exports (#1852). The four PrometheusRule alerts selected series that
   never existed on the Prometheus path (`http_requests_total`, `http_request_duration_seconds_bucket`, `autheris_cluster_state_connected`,
   and `autheris_audit_dead_letter_total` without the meter prefix the exporter adds), so none of them could fire. `/metrics` now exports

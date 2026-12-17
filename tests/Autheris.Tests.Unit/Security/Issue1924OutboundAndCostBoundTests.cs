@@ -76,20 +76,20 @@ public sealed class Issue1924OutboundAndCostBoundTests
     [InlineData(25, null, 25L)]
     [InlineData(null, 5, 500L)]
     [InlineData(null, null, null)]
-    public void RowBound_FromExpectedRowsOrPages(int? expectedRows, int? maxPages, long? bound)
+    public async System.Threading.Tasks.Task RowBound_FromExpectedRowsOrPages(int? expectedRows, int? maxPages, long? bound)
     {
         var table = HttpTable(expectedRows, maxPages);
-        var metadata = FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory()).GetAwaiter().GetResult();
+        var metadata = await FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory());
 
         HttpTableRowBound.For(metadata, [table]).ShouldBe(bound);
     }
 
     [Fact]
-    public void RowBound_IsPricedAndEnforcedAlike_AndNeverRaisesTheLimit()
+    public async System.Threading.Tasks.Task RowBound_IsPricedAndEnforcedAlike_AndNeverRaisesTheLimit()
     {
         var options = new GatewayOptions();
         var webSql = new WebSqlOptions();
-        var metadata = FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory()).GetAwaiter().GetResult();
+        var metadata = await FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory());
         var unbounded = SqlRowLimit.For(webSql);
         var bounded = HttpTableRowBound.Apply(unbounded, HttpTableRowBound.For(metadata, [HttpTable(25, null)]));
 
@@ -104,12 +104,12 @@ public sealed class Issue1924OutboundAndCostBoundTests
     }
 
     [Fact]
-    public void RowBound_DoesNotApplyToJoinsOrSqlTables()
+    public async System.Threading.Tasks.Task RowBound_DoesNotApplyToJoinsOrSqlTables()
     {
-        var join = FastSqlEngine.Default.AnalyzeAsync("SELECT a.id FROM jobs.api.lookup a JOIN src.md.crane c ON a.id = c.id".AsMemory()).GetAwaiter().GetResult();
+        var join = await FastSqlEngine.Default.AnalyzeAsync("SELECT a.id FROM jobs.api.lookup a JOIN src.md.crane c ON a.id = c.id".AsMemory());
         HttpTableRowBound.For(join, [HttpTable(25, null), HttpTable(25, null)]).ShouldBeNull();
 
-        var single = FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory()).GetAwaiter().GetResult();
+        var single = await FastSqlEngine.Default.AnalyzeAsync("SELECT id FROM jobs.api.lookup".AsMemory());
         var sqlTable = HttpTable(25, null);
         sqlTable = sqlTable with { Table = sqlTable.Table with { DataSourceType = DataSourceType.Sql } };
         HttpTableRowBound.For(single, [sqlTable]).ShouldBeNull();
