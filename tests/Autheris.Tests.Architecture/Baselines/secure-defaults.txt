@@ -46,7 +46,6 @@ Gateway:Insecure:danger_bypass_consent_checks=False
 Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature=False
 Gateway:Insecure:danger_bypass_lakehouse_auth=False
 Gateway:Insecure:danger_bypass_mcp_auth=False
-Gateway:Insecure:danger_bypass_openmetadata_webhook_signature=False
 Gateway:Insecure:danger_disable_column_masking=False
 Gateway:Insecure:warn_allow_all_cors_origins=False
 Gateway:Insecure:warn_allow_unmasked_ai_access=False

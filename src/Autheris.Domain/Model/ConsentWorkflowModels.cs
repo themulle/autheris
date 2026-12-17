@@ -40,7 +40,10 @@ public enum ConsentGrantSource
     AccessPlan = 5,
     SelfGrant = 6,
 
-    /// <summary>A consent the OpenMetadata sync creates and reconciles; it carries no consent request id.</summary>
+    /// <summary>
+    /// Legacy: consents the removed OpenMetadata sync created; they carry no consent request id. Nothing writes this
+    /// value any more, but stored rows and the migration-0003 CHECK constraints still use it, so it must stay readable.
+    /// </summary>
     OpenMetadataSync = 7
 }
 

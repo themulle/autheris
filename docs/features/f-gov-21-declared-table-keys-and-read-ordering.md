@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-Primary keys and indexes are part of the **table definition** that Autheris keeps in its governance catalog. They are declared by the caller (an administrator, a catalog sync, dbt, OpenMetadata or an ingested OpenAPI document), validated fail-closed, persisted in the governance store and used for two things:
+Primary keys and indexes are part of the **table definition** that Autheris keeps in its governance catalog. They are declared by the caller (an administrator, dbt or an ingested OpenAPI document), validated fail-closed, persisted in the governance store and used for two things:
 
 - **Row identity** reported to catalog consumers (OData CSDL `<Key>`, dynamic OpenAPI, catalog discovery, catalog search, MCP dataset catalog).
 - **Deterministic default read ordering** for paged reads (REST data API, OData, GraphQL, cross-source reads).
@@ -44,7 +44,7 @@ A persisted definition is validated again when it is read, with the full rule se
 - `GetTableMetadataAsync` throws `TableMetadataUnavailableException` (the message contains only the table id). The table is **unavailable**, never treated as absent and never served with a partial key.
 - `GetAllTablesAsync` leaves the table out and logs a Warning with the table id and the rule (no values).
 - Read paths answer as for an unknown table on every transport: `TableMetadataUnavailableException` is a `TableNotFoundException`, so REST, WebSQL, OData, GraphQL, MCP and CDC give the same status, body and message as for a table that does not exist (no distinguishing detail).
-- Write and ingestion paths (data catalog sync, OpenMetadata sync and webhook, dbt ingestion, OpenAPI ingestion) skip that table with a warning and never upsert it as a new table, so stored masking rules are preserved.
+- Write and ingestion paths (dbt ingestion, OpenAPI ingestion) skip that table with a warning and never upsert it as a new table, so stored masking rules are preserved.
 
 To repair such a table, replace the definition with the admin endpoint (section 4.1): it resolves the dataset from its catalog row without loading the stored definition, so an invalid stored definition does not block the repair. Alternatively correct or delete the rows in the three definition tables (section 3).
 
@@ -156,8 +156,6 @@ An ingested declaration replaces the **whole** definition (primary key and index
 
 | Source | Declaration read | Mapping |
 | :--- | :--- | :--- |
-| Data catalog sync (`DataCatalogSyncService`, OpenMetadata adapter) | `CatalogTableAsset.PrimaryKeyColumns` (with optional `PrimaryKeyDirections`) and `Indexes` (each with optional `Directions`); when no primary key is given, the columns flagged `CatalogColumnAsset.IsPrimaryKey` (in column order). | Primary key and indexes as declared. |
-| OpenMetadata (`OpenMetadataSyncService`, sync and webhook) | `tableConstraints` of the table (requested with `fields=...,tableConstraints`). | `PRIMARY_KEY` -> primary key; each `UNIQUE` -> unique index `uq_<n>` (1-based by position). |
 | dbt (`DbtArtifactStreamingParser`, `DbtMetadataIngestionService`) | Model-level and column-level `constraints` of type `primary_key` and `unique` (a model-level `columns` entry may end in `ASC` / `DESC`, e.g. `"ts DESC"`; the grammar of `KeyColumnSpec` allows exactly one trailing `ASC` / `DESC` after a plain identifier, any other shape such as `NULLS FIRST`, `COLLATE`, quotes or a second direction drops the whole declaration); data tests `unique`, `unique_combination_of_columns`, and alias `unique_combination` attached to the model. | `primary_key` -> primary key; each unique declaration -> unique index `uq_<n>`. |
 | OpenAPI ingestion (`OpenApiIngestionService`) | Vendor extensions on the schema object: `x-autheris-primary-key` (string array) and `x-autheris-indexes` (array of `{ "name", "columns", "unique", "directions" }`, `unique` optional boolean, `directions` optional), plus `x-autheris-primary-key-directions` next to the key. Directions are arrays of `ASC` / `DESC` strings (case-insensitive) with exactly one entry per column; any other shape drops the whole definition. | As declared. No key is guessed from `required`, `id`, `*_id` or the first property. |
 
@@ -320,4 +318,4 @@ Compared with earlier builds:
 | Domain | `TableMetadata.PrimaryKeyColumns`, `PrimaryKeyDirections`, `Indexes`, `ReplaceKeyDefinition`; `TableIndexDefinition`; `KeyColumnDirection`, `KeyDirections`; `TableKeyDefinitionValidator`, `TableKeyMarkers`, `TableDefinitionException`; `TableMetadataUnavailableException`; `AuditEventTypes.CatalogKeyDefinitionChanged`. |
 | Application | `DefaultReadOrdering`, `TableRowIdentity`, `TableKeyVisibility` (both use the Domain `TableKeyMarkers` parser); `GovernedTableReadPlanner`, `GovernedDataQueryService`; `CatalogKeyDefinitionImport` (shared ingestion import); `OpenApiIngestionService`; `CatalogGovernanceRatchet`. |
 | Infrastructure | `CatalogKeyDefinitionStore` and the `*GovernanceRepository.Catalog.cs` repositories (read, validate, replace); baseline DDL of the three tables. |
-| Api / Extensions | `CatalogApiEndpoints` (`PATCH .../catalog-settings`), `DatasetCatalogAdminService`; `DataCatalogSyncService`, `OpenMetadataSyncService`, `DbtArtifactStreamingParser` / `DbtMetadataIngestionService`; `ODataHandler`, `ODataCsdlGenerator`; `TreeSqlCompiler` (GraphQL). |
+| Api / Extensions | `CatalogApiEndpoints` (`PATCH .../catalog-settings`), `DatasetCatalogAdminService`; `DbtArtifactStreamingParser` / `DbtMetadataIngestionService`; `ODataHandler`, `ODataCsdlGenerator`; `TreeSqlCompiler` (GraphQL). |

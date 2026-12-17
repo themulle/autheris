@@ -125,7 +125,7 @@ The shared cluster state (`IDistributedClusterStateProvider`) distinguishes "key
 - A read of a missing key returns no value. An infrastructure failure (connection loss, timeout, Redis error) throws `ClusterStateUnavailableException` for reads, writes, deletes, event publishing and lock acquisition. A `null` lock lease only ever means "lock busy". Counters return `null` and budgets return `StoreUnavailable` when the store cannot be reached.
 - Consumers decide explicitly: TOTP secret reads and TOTP replay consumption fail closed (a valid code is rejected while the store is down), MCP session reads and HitL ticket reads treat the remote entry as not found, HitL step-up tickets are neither issued, decided nor redeemed while the store is down (`HitLStepUp:FailClosedOnClusterPartition`, default `true`: HTTP `503` `STEP_UP_UNAVAILABLE` with `Retry-After: 5`, MCP error `STEP_UP_UNAVAILABLE`; an approved ticket stays unconsumed and can be redeemed after recovery; setting it to `false` falls back to per-replica state, so a ticket can then be redeemed once per replica), federation nonce replay checks reject requests when the topology is cluster-wide. Background singletons (catalog sync, CDC, ITSM) skip the cycle.
 - Every store failure increments `autheris.redis.failures{autheris.redis.component="cluster_state", autheris.redis.operation}` (Prometheus: `autheris_core_autheris_redis_failures`); alert on a sustained rate. `autheris_cluster_state_connected` (Prometheus: `autheris_core_autheris_cluster_state_connected`) is 0 while the connection is down; the shipped alert `AutherisRedisClusterDisconnected` fires on it (section 14).
-- Cluster singletons (catalog sync, OpenMetadata sync, MSSQL change tracking) run under renewed, fenced leases (`TryAcquireLeaseAsync`). A replica that cannot confirm its lease for two thirds of the TTL cancels its job. Watch `autheris_scheduled_job_last_success_timestamp_seconds{job}`, `autheris_scheduled_job_skipped_total{job,reason}` and `autheris_cluster_lease_lost_total{reason}` (see F-OPS-02).
+- Cluster singletons (MSSQL change tracking) run under renewed, fenced leases (`TryAcquireLeaseAsync`). A replica that cannot confirm its lease for two thirds of the TTL cancels its job. Watch `autheris_scheduled_job_last_success_timestamp_seconds{job}`, `autheris_scheduled_job_skipped_total{job,reason}` and `autheris_cluster_lease_lost_total{reason}` (see F-OPS-02).
 - Multi-replica deployments require an external Redis with AOF persistence; without it a store restart drops leases and fence counters.
 - Multi-replica deployments require `Caching:Redis:Enabled = true`. Outside Development, startup fails closed if multi-node mode or more than 1 replica is configured without external Redis.
 
@@ -409,35 +409,6 @@ A governed aggregation that groups by a column whose type cannot be grouped is r
 
 SIEM rule of thumb: alert on a sudden rise of `AGGREGATE_QUERY` DENY entries that carry `group_key_type_family`, per actor and table.
 
-## 5. Data Catalog Synchronization Operations
-
-### 5.1 Monitoring Background Sync
-The gateway runs `DataCatalogSyncBackgroundService` periodically (configurable via `Gateway:Catalog:SyncIntervalMinutes`, default: 60 minutes).
-- Check health and sync status in logs:
-  ```bash
-  kubectl logs -l app=gql-gateway -n data-governance | grep "DataCatalogSync"
-  ```
-- Alerts to monitor:
-  - `Failed to fetch tables from Data Catalog`: Indicates connectivity or credential issues to OpenMetadata.
-  - `Sync already in progress`: Indicates previous sync cycle exceeded interval; increase `SyncIntervalMinutes`.
-
-### 5.2 Manual / On-Demand Catalog Sync
-Trigger immediate catalog sync via GraphQL mutation without restarting pods:
-```graphql
-mutation ForceCatalogSync {
-  syncDataCatalog(dryRun: false) {
-    success
-    syncedTablesCount
-    syncedColumnsCount
-    maskedColumnsCount
-    art9ProtectedTablesCount
-    warnings
-  }
-}
-```
-
----
-
 ## 6. Pre-Schema-Change Impact Analysis (Downstream Consumers)
 
 ### 6.1 Objective
@@ -710,7 +681,7 @@ The declared topology (`HighAvailability:Replicas`, `HighAvailability:MultiNodeC
 
 ### 12.2 Cluster-wide background work
 
-Periodic jobs that act on shared data run once per cluster under a fenced lease in the cluster state store (with Redis; without Redis the lease is per process and there is only one replica): OpenMetadata and data catalog sync, product schedules and idle drops, Unity Catalog provisioning, CDC stream retention, CDC producers and custom query pollers (one lease per table or poller), the catalog change indexer (one sweep per trigger, lease `catalog:change-indexer`; it sweeps without the lease when Redis is unreachable because the sweep is idempotent and serialized in the database) and the audit chain verification (section 4.x). The audit retention purge also runs under a fenced lease; grant expiry and the pattern coverage monitor take an unfenced cluster lock per run; the governance retention runs on every replica (idempotent deletes); webhook delivery coordinates through database claims on the outbox. The remaining background services are per replica by design (caches, warm-up, health monitoring, flushing the replica's own usage counters).
+Periodic jobs that act on shared data run once per cluster under a fenced lease in the cluster state store (with Redis; without Redis the lease is per process and there is only one replica): product schedules and idle drops, Unity Catalog provisioning, CDC stream retention, CDC producers and custom query pollers (one lease per table or poller), the catalog change indexer (one sweep per trigger, lease `catalog:change-indexer`; it sweeps without the lease when Redis is unreachable because the sweep is idempotent and serialized in the database) and the audit chain verification (section 4.x). The audit retention purge also runs under a fenced lease; grant expiry and the pattern coverage monitor take an unfenced cluster lock per run; the governance retention runs on every replica (idempotent deletes); webhook delivery coordinates through database claims on the outbox. The remaining background services are per replica by design (caches, warm-up, health monitoring, flushing the replica's own usage counters).
 
 ## 13. Upgrading to the single governance domain
 
@@ -732,7 +703,6 @@ Autheris has one governance domain per deployment: there is no tenant dimension 
    | `Gateway:WebSql:{TenantDataSourceAllowlist,TenantDataSourceAllowlistMode}` | `Gateway:DataSources:Allowlist` |
    | `Gateway:Webhooks:Subscriptions:*:{TenantId,IsClusterWide}` | `Gateway:Webhooks:Subscriptions:*:IncludePlatformEvents` for platform events |
    | `Gateway:Catalog:SharedTables` | none; every cataloged table is in scope |
-   | `Gateway:OpenMetadata:{DefaultTenantId,ServiceDatabaseToTenantMap}` | none |
    | `Gateway:UsageAccounting:Quotas:*:Tenant`, `Gateway:UsageAccounting:InitialTariffs:*:TenantId` | quota scope `Global`; a tariff applies to the whole domain |
    | `Gateway:CustomQueryPoller:Pollers:*:{TenantColumn,OwnerTenantId}` | none |
    | `Gateway:Telemetry:IncludeTenant`, `Gateway:Telemetry:Metrics:IncludeTenant` | none; telemetry carries no tenant attribute |

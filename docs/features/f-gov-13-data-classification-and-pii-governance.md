@@ -95,7 +95,7 @@ Sensitivity levels are fully declarative and configurable via `GatewayOptions.Cl
 
 ```mermaid
 flowchart LR
-    GITOPS["1. GitOps & Ingestion<br/>(dbt schema.yml, OpenMetadata)"] --> ENGINE["F-GOV-13 Classification Engine"]
+    GITOPS["1. GitOps & Ingestion<br/>(dbt schema.yml)"] --> ENGINE["F-GOV-13 Classification Engine"]
     REST_API["2. REST Governance API<br/>(/api/v1/governance/..., /api/v1/catalog/columns/...)"] --> ENGINE
     GQL_MUT["3. GraphQL Mutations<br/>(with 4-Eyes SoD Workflow)"] --> ENGINE
     MCP_ADMIN["4. MCP Admin Tools<br/>(admin_classify_table/column)"] --> ENGINE
@@ -106,7 +106,7 @@ flowchart LR
 ```
 
 ### Channel 1: Declarative GitOps & dbt Ingestion (`schema.yml`)
-Data teams can maintain classifications directly within dbt models or OpenMetadata catalogs. The Autheris ingestion layer (`F-DBT-06` and `F-DOC-01`) ingests them losslessly:
+Data teams can maintain classifications directly within dbt models. The Autheris ingestion layer (`F-DBT-06` and `F-DOC-01`) ingests them losslessly:
 
 ```yaml
 # dbt schema.yml

@@ -32,7 +32,6 @@ public sealed class IngestionCallerReachabilityTests
         typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly,
         typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
         typeof(Autheris.Modules.Dbt.DbtMetadataIngestionService).Assembly,
-        typeof(Autheris.Modules.OpenMetadata.OpenMetadataModule).Assembly,
         typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
         typeof(Autheris.Modules.Events.EventsModule).Assembly,
         typeof(Autheris.Modules.Lineage.LineageModule).Assembly

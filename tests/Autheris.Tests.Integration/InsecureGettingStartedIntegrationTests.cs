@@ -34,7 +34,6 @@ public class InsecureGettingStartedIntegrationTests : IClassFixture<InsecureGett
             builder.UseSetting("Gateway:Insecure:danger_allow_anonymous_access", "true");
             builder.UseSetting("Gateway:Insecure:danger_bypass_consent_checks", "true");
             builder.UseSetting("Gateway:Insecure:danger_disable_column_masking", "true");
-            builder.UseSetting("Gateway:Insecure:danger_bypass_openmetadata_webhook_signature", "true");
             builder.UseSetting("Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature", "true");
             builder.UseSetting("Gateway:Insecure:danger_allow_untrusted_certificates", "true");
             builder.UseSetting("Gateway:Insecure:warn_ignore_webhook_timestamp_tolerance", "true");

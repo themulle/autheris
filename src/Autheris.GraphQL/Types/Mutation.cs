@@ -8,25 +8,6 @@ using Autheris.Domain.Security;
 
 namespace Autheris.GraphQL.Types;
 
-public sealed class OpenMetadataSyncPayload
-{
-    public bool Success { get; init; }
-    public int SyncedTables { get; init; }
-    public int SyncedConsents { get; init; }
-    public int SyncedMaskingRules { get; init; }
-    public List<string> Warnings { get; init; } = [];
-}
-
-public sealed class DataCatalogSyncPayload
-{
-    public bool Success { get; init; }
-    public int SyncedTablesCount { get; init; }
-    public int SyncedColumnsCount { get; init; }
-    public int MaskedColumnsCount { get; init; }
-    public int Art9ProtectedTablesCount { get; init; }
-    public List<string> Warnings { get; init; } = [];
-}
-
 public sealed class ConsentRequestPayload
 {
     public Guid RequestId { get; init; }

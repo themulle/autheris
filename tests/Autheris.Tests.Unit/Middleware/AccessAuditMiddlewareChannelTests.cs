@@ -8,7 +8,6 @@ namespace Autheris.Tests.Unit.Middleware;
 public sealed class AccessAuditMiddlewareChannelTests
 {
     [Theory]
-    [InlineData("/api/v1/webhooks/openmetadata")]
     [InlineData("/api/v1/webhooks/dbt-cloud")]
     [InlineData("/API/V1/WEBHOOKS/dbt-cloud")]
     public void V1Webhooks_AreWebhookChannel(string path)

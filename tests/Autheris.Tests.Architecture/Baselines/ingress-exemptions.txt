@@ -105,7 +105,6 @@ route /api/v1/governance/rights/{realmId}/ | governance, consent, ReBAC, FinOps 
 route /api/v1/lifecycle/deprovision | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/lifecycle/locks/{realmId}/{userKey} | governance, consent, ReBAC, FinOps or ext-authz route; no C1..C5 choke point
 route /api/v1/webhooks/dbt-cloud | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
-route /api/v1/webhooks/openmetadata | catalog integration, lineage, schema-registry, webhook or docs route; metadata only
 route /health/live | health probe or metrics; no governed data access
 route /health/ready | health probe or metrics; no governed data access
 route /metrics | health probe or metrics; no governed data access

@@ -292,7 +292,7 @@ public interface IConsentRepository
 
     /// <summary>
     /// SEC E-05 / EX-02: All non-revoked, not yet expired consents of <paramref name="owner"/> (the consents of one origin request, or
-    /// the consents of a sync grant source such as the OpenMetadata sync) – without any subject, role or table filter (used for
+    /// the consents of a sync grant source) – without any subject, role or table filter (used for
     /// reconcile). The default owner is refused.
     /// </summary>
     Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default);

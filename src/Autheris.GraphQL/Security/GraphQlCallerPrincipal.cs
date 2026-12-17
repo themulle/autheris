@@ -203,13 +203,6 @@ public static class GraphQlCallerPrincipal
     /// </summary>
     public static bool MayReloadSchema(ClaimsPrincipal? principal) => GatewayAdminPolicy.IsGatewayAdmin(principal);
 
-    /// <summary>
-    /// Named control-plane decision: may synchronise an external catalog (OpenMetadata, data catalog) into the gateway: the gateway
-    /// administrator (claims-based, never ForwardAuth) or a governance administrator as evaluated by <see cref="HasGatewayRole"/>.
-    /// </summary>
-    public static bool MaySynchronizeCatalogs(ClaimsPrincipal? principal) =>
-        GatewayAdminPolicy.IsGatewayAdmin(principal) || HasGatewayRole(principal, GatewayRole.GovernanceAdmin);
-
     public static bool HasGatewayRole(ClaimsPrincipal? principal, GatewayRole role)
     {
         if (principal?.Identity?.IsAuthenticated != true)

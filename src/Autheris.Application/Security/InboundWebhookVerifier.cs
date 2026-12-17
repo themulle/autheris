@@ -11,7 +11,7 @@ using Autheris.Application.State;
 /// <summary>What the HMAC-SHA256 of an inbound webhook covers.</summary>
 public enum InboundWebhookMacInput
 {
-    /// <summary>The raw body only (OpenMetadata, dbt Cloud, GitHub push). Replay is bounded by the replay store window.</summary>
+    /// <summary>The raw body only (dbt Cloud, GitHub push). Replay is bounded by the replay store window.</summary>
     Body,
 
     /// <summary><c>timestamp "." body</c>: the timestamp is signed, so a captured delivery cannot be replayed after the window.</summary>
@@ -42,10 +42,7 @@ public sealed record InboundWebhookProfile
 
     public InboundWebhookMacInput MacInput { get; init; } = InboundWebhookMacInput.Body;
 
-    /// <summary>
-    /// Allowed clock skew of a signed timestamp, both directions: the timestamp header of <see cref="InboundWebhookMacInput.TimestampDotBody"/>,
-    /// or the event time inside a signed payload (<see cref="InboundWebhookVerifier.IsPayloadTimestampWithinWindow"/>).
-    /// </summary>
+    /// <summary>Allowed clock skew of the signed timestamp header of <see cref="InboundWebhookMacInput.TimestampDotBody"/>, both directions.</summary>
     public TimeSpan TimestampWindow { get; init; } = InboundWebhookVerifier.DefaultTimestampWindow;
 
     /// <summary>When true a delivery without a delivery id is refused (401).</summary>
@@ -91,7 +88,7 @@ public readonly record struct InboundWebhookVerification(InboundWebhookOutcome O
 }
 
 /// <summary>
-/// The one verifier of inbound webhooks (OpenMetadata, dbt Cloud, product sync, virtual-filter config sync). Order: size cap, required
+/// The one verifier of inbound webhooks (dbt Cloud, product sync, virtual-filter config sync). Order: size cap, required
 /// headers and timestamp window, constant-time HMAC-SHA256 with the configured secret, then the replay store. It never parses the body and
 /// never logs the secret, the signature or the body. A missing or unavailable replay store refuses the delivery (fail closed).
 /// </summary>
@@ -162,39 +159,6 @@ public sealed class InboundWebhookVerifier(IDistributedClusterStateProvider? rep
         return profile.UsesReplayStore
             ? await CheckReplayAsync(profile, body, deliveryId, ct).ConfigureAwait(false)
             : new(InboundWebhookOutcome.Verified, "OK");
-    }
-
-    /// <summary>
-    /// The event time a signed payload carries (OpenMetadata <c>timestamp</c>), checked after verification against the profile's
-    /// <see cref="InboundWebhookProfile.TimestampWindow"/> in both directions. Values above 10^10 are Unix milliseconds, others Unix seconds;
-    /// a value outside the representable range is outside the window.
-    /// </summary>
-    public static bool IsPayloadTimestampWithinWindow(InboundWebhookProfile profile, long payloadTimestamp, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        const long MaxUnixMilliseconds = MaxUnixSeconds * 1000;
-        DateTimeOffset eventTime;
-        if (payloadTimestamp > 10_000_000_000L)
-        {
-            if (payloadTimestamp > MaxUnixMilliseconds)
-            {
-                return false;
-            }
-
-            eventTime = DateTimeOffset.FromUnixTimeMilliseconds(payloadTimestamp);
-        }
-        else
-        {
-            if (payloadTimestamp < 0)
-            {
-                return false;
-            }
-
-            eventTime = DateTimeOffset.FromUnixTimeSeconds(payloadTimestamp);
-        }
-
-        var age = now - eventTime;
-        return age <= profile.TimestampWindow && age >= -profile.TimestampWindow;
     }
 
     /// <summary>Computes the signature value (<c>sha256=</c> + lowercase hex) a sender presents for <paramref name="body"/>.</summary>

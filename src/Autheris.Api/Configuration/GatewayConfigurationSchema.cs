@@ -107,7 +107,6 @@ public static class GatewayConfigurationSchema
         {
             [GatewaySections.Lakehouse] = "lakehouse",
             [GatewaySections.Dbt] = "dbt",
-            [GatewaySections.OpenMetadata] = "openmetadata",
             [GatewaySections.Events] = "events",
             [GatewaySections.Lineage] = "lineage",
             [Root + ":AiGateway"] = "ai-gateway",
@@ -126,7 +125,6 @@ public static class GatewayConfigurationSchema
         {
             [GatewaySections.Lakehouse] = "lakehouse",
             [GatewaySections.Dbt] = "dbt",
-            [GatewaySections.OpenMetadata] = "openmetadata",
             [GatewaySections.Events] = "events",
             [GatewaySections.Lineage] = "lineage",
         };

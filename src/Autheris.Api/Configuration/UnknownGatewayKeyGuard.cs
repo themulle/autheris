@@ -68,6 +68,22 @@ public static class UnknownGatewayKeyGuard
         (GatewayConfigurationSchema.Root + ":PostgreSqlCdc", "Gateway:PostgreSqlCdc (removed; the logical replication stub is gone, use Gateway:CustomQueryPoller)")
     ];
 
+    // #1921: the OpenMetadata module and the data catalog synchronization were removed without a successor. Every key of these sections
+    // fails startup with any value (including false or empty), in every environment, whether or not a module is enabled.
+    private const string RemovedCatalogSync = "removed with the OpenMetadata module and the data catalog synchronization; delete the key";
+
+    private static readonly (string Prefix, string Message)[] RemovedCatalogSyncSections =
+    [
+        (GatewayConfigurationSchema.Root + ":OpenMetadata", "Gateway:OpenMetadata (removed with the OpenMetadata module and the data catalog synchronization; delete the section)"),
+        (GatewayConfigurationSchema.Root + ":Catalog:Enabled", $"Gateway:Catalog:Enabled ({RemovedCatalogSync})"),
+        (GatewayConfigurationSchema.Root + ":Catalog:Provider", $"Gateway:Catalog:Provider ({RemovedCatalogSync})"),
+        (GatewayConfigurationSchema.Root + ":Catalog:SyncIntervalMinutes", $"Gateway:Catalog:SyncIntervalMinutes ({RemovedCatalogSync})"),
+        (GatewayConfigurationSchema.Root + ":Catalog:ActivateNewTables", $"Gateway:Catalog:ActivateNewTables ({RemovedCatalogSync})"),
+        (GatewayConfigurationSchema.Root + ":Catalog:TagToMaskingRuleMap", $"Gateway:Catalog:TagToMaskingRuleMap ({RemovedCatalogSync})"),
+        (GatewayConfigurationSchema.Root + ":Catalog:GdprArticle9Tags", $"Gateway:Catalog:GdprArticle9Tags ({RemovedCatalogSync})"),
+        (GatewayConfigurationSchema.Root + ":Catalog:PiiTags", $"Gateway:Catalog:PiiTags ({RemovedCatalogSync})")
+    ];
+
     private const string SingleDomain = "removed; Autheris has a single governance domain";
 
     // Tenancy configuration removed by the single-domain conversion: every matching key fails startup in every environment and names its
@@ -199,7 +215,7 @@ public static class UnknownGatewayKeyGuard
             }
         }
 
-        foreach (var (prefix, message) in RemovedModuleSections)
+        foreach (var (prefix, message) in RemovedModuleSections.Concat(RemovedCatalogSyncSections))
         {
             if (configuration.AsEnumerable().Any(kv =>
                     !string.IsNullOrEmpty(kv.Key) &&
@@ -598,11 +614,6 @@ public static class UnknownGatewayKeyGuard
         if (string.IsNullOrWhiteSpace(moduleId))
         {
             return string.Empty;
-        }
-
-        if (string.Equals(moduleId, "openmetadata", StringComparison.OrdinalIgnoreCase))
-        {
-            return "OpenMetadata";
         }
 
         var parts = moduleId.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries);

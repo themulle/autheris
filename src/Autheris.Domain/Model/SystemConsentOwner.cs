@@ -13,7 +13,7 @@ public readonly record struct SystemConsentOwner
         SyncSource = syncSource;
     }
 
-    /// <summary>The consents created by the OpenMetadata sync (grant source <see cref="ConsentGrantSource.OpenMetadataSync"/>).</summary>
+    /// <summary>Legacy: the consents created by the removed OpenMetadata sync (grant source <see cref="ConsentGrantSource.OpenMetadataSync"/>). Read-only; nothing creates them any more.</summary>
     public static SystemConsentOwner OpenMetadataSync { get; } = new(null, ConsentGrantSource.OpenMetadataSync);
 
     /// <summary>The origin request the owned consents carry, or null for a sync owner.</summary>

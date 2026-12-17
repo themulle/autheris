@@ -521,7 +521,6 @@ Autheris.Domain.Model.TableWritePolicy|2
 Autheris.Domain.Model.TypedFilterNode|2
 Autheris.Domain.Model.WriteRule|1
 Autheris.Domain.Plugins.Auth.PluginRoleEnrichmentResult|2
-Autheris.Extensions.DataCatalog.DataCatalogSyncService|1
 Autheris.Extensions.Lakehouse.Services.DeltaLakeDataSourceExecutor|1
 Autheris.Extensions.Lakehouse.Services.IcebergMetadataReader|2
 Autheris.Extensions.Lakehouse.Services.IcebergRestCatalogFederationService|2
@@ -616,9 +615,6 @@ Autheris.Modules.Lakehouse.Models.DeltaDataFile|3
 Autheris.Modules.Lakehouse.Models.DeltaField|1
 Autheris.Modules.Lakehouse.Models.IcebergDataFile|2
 Autheris.Modules.Lakehouse.Models.IcebergSnapshot|1
-Autheris.Modules.OpenMetadata.OpenMetadataCatalogAdapter|1
-Autheris.Modules.OpenMetadata.OpenMetadataClient|2
-Autheris.Modules.OpenMetadata.OpenMetadataSyncService|5
 TrinoSqlEngine.Analysis.SqlQueryMetadata|4
 TrinoSqlEngine.Ast.Nodes.CommonTableExpression|1
 TrinoSqlEngine.Ast.Nodes.GroupByClause|1

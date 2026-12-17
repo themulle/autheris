@@ -18,7 +18,6 @@ class CiChangesTests(unittest.TestCase):
     def test_deploy_configs_and_policies_run_dotnet(self):
         for path in (
             "deploy/podman-compose.yaml",
-            "deploy/podman-compose.openmetadata.yaml",
             "deploy/policy/kubernetes/kyverno-verify-images.yaml",
             "deploy/policy/podman/policy.json",
             "deploy/security/seccomp-default.json",

@@ -58,8 +58,8 @@ flowchart TD
 The Gateway mediates all queries to enterprise data stores. The caller's identity (SID and group SIDs) is authenticated at the transport or ingress layer, mapped against active consents in the governance database, and combined into a resolved access policy for the requested target entity.
 
 ### 3.2 Technical Context
-- Inbound: HTTP/HTTPS GraphQL queries, mutations, Basic Auth login (`/api/v1/auth/login`), OpenMetadata webhooks, and health probes.
-- Outbound: Direct parameterized SQL queries with RLS pushdown against target databases (`ISqlConnectionFactory`), OpenMetadata REST API, and Redis Pub/Sub.
+- Inbound: HTTP/HTTPS GraphQL queries, mutations, Basic Auth login (`/api/v1/auth/login`), dbt Cloud webhooks, and health probes.
+- Outbound: Direct parameterized SQL queries with RLS pushdown against target databases (`ISqlConnectionFactory`) and Redis Pub/Sub.
 
 ---
 
@@ -99,12 +99,12 @@ flowchart TD
     Api[Autheris.Api<br/>host, endpoints, middleware, MCP HTTP, module host]
     GraphQL[Autheris.GraphQL<br/>Hot Chocolate schema, resolvers, Fusion, subscriptions]
     Infra[Autheris.Infrastructure<br/>persistence, Redis state, connectors, Databricks, plugins, module trust]
-    Ext[Autheris.Extensions<br/>data catalog sync]
+    Ext[Autheris.Extensions<br/>outbound HTTP helpers]
     Abs[Autheris.Modules.Abstractions<br/>module contract]
     App[Autheris.Application<br/>PDP, governed query services, channels, governance]
     Engine[TrinoSqlEngine<br/>in-house SQL parser and compiler]
     Domain[Autheris.Domain<br/>model, options, value objects]
-    Modules[modules/Autheris.Modules.*<br/>Dbt, OpenMetadata, Events, Lakehouse, Lineage]
+    Modules[modules/Autheris.Modules.*<br/>Dbt, Events, Lakehouse, Lineage]
 
     Api --> GraphQL
     Api --> Infra
@@ -148,9 +148,9 @@ Governance persistence over ADO.NET (PostgreSQL and SQL Server), caches and clus
 `Autheris.GraphQL` builds the Hot Chocolate schema from the catalog, its resolvers, cost and quota middleware, Fusion subgraph integration and subscriptions. `Autheris.Api` is the ASP.NET Core host: authentication schemes and middleware order, the HTTP channels (REST data `/api/v1/data`, OData `/odata/v4`, WebSQL `/api/v1/sql`, the Trino client protocol `/v1/statement`, procedures, analytics, OLAP, async jobs, Arrow export, MCP `/mcp`, SCIM, webhooks), the control-plane endpoints, error sanitization, health probes and the module endpoint registrar.
 
 ### 5.6 Modules and extensions
-- **Modules** (`modules/Autheris.Modules.*`) are separately built packages implementing `IAutherisModule` from `Autheris.Modules.Abstractions`: `Dbt`, `OpenMetadata`, `Events` (CDC event delivery), `Lakehouse` (Delta Lake and Iceberg metadata) and `Lineage` (OpenLineage export). They are enabled through `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image), loaded only after their signed manifest and file hashes verify, and may register endpoints only through the module host; they open no data source connections of their own.
-- **Module contract:** modules are in-tree and versioned in lockstep with the host ([ADR-021](../adr/ADR-021-in-tree-lockstep-modules.md)); the loader requires the exact host version, and `abstractionsVersion` is informational. Module-specific background work (for example the OpenMetadata permission sync) is registered by the module.
-- **`Autheris.Extensions`** is a core project, not a module and not a module package: it holds the vendor-neutral data catalog synchronization (`DataCatalogSyncService` over `IDataCatalogClient`, which a module such as `openmetadata` provides) and registers no module services.
+- **Modules** (`modules/Autheris.Modules.*`) are separately built packages implementing `IAutherisModule` from `Autheris.Modules.Abstractions`: `Dbt`, `Events` (CDC event delivery), `Lakehouse` (Delta Lake and Iceberg metadata) and `Lineage` (OpenLineage export). They are enabled through `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image), loaded only after their signed manifest and file hashes verify, and may register endpoints only through the module host; they open no data source connections of their own.
+- **Module contract:** modules are in-tree and versioned in lockstep with the host ([ADR-021](../adr/ADR-021-in-tree-lockstep-modules.md)); the loader requires the exact host version, and `abstractionsVersion` is informational. Module-specific background work is registered by the module.
+- **`Autheris.Extensions`** is a core project, not a module and not a module package: it holds the shared `SsrfProtectionHandler` registration for outbound HTTP clients and the `BoundedHttpContent` helper, and registers no module services.
 - **Plugins** are operator-supplied assemblies (HTTP data source, authentication and action plugins) loaded into a collectible `PluginAssemblyLoadContext`; outside Development every file hash must be listed in `Plugins:TrustedPluginHashes`. `PluginManager` and `AuthPluginHost` share one trust gate (`TrustedPluginDirectory`).
 
 ---
@@ -279,7 +279,7 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 - **Enterprise Basic Auth**: Salted PBKDF2 (`$pbkdf2$...`) enforced in production; plaintext and unsalted SHA-256 strictly rejected outside Development; dummy-PBKDF2 iteration parity to thwart username enumeration timing attacks.
 - **SSRF Defense for REST Data Sources**: Destination hostname DNS resolution checking against RFC 1918 private IP subnets, loopback, link-local, and cloud metadata endpoints; hop-by-hop HTTP redirect re-validation (`AllowAutoRedirect = false`).
 - **Tamper-Evident HMAC-SHA256 Audit Hash Chain**: Transactional audit logging chained with keyed `HMACSHA256` and verified via `CryptographicOperations.FixedTimeEquals`.
-- **Inbound webhooks**: the four anonymous webhook routes (OpenMetadata, dbt Cloud, product sync, virtual-filter sync) verify an HMAC signature in constant time, deduplicate deliveries and cap the body size; the per-route details are in the [threat model](../threat-model/threat-model.md) (TB-6).
+- **Inbound webhooks**: the three anonymous webhook routes (dbt Cloud, product sync, virtual-filter sync) verify an HMAC signature in constant time, deduplicate deliveries and cap the body size; the per-route details are in the [threat model](../threat-model/threat-model.md) (TB-6).
 - Dual-layer rate limiting: Pre-Auth by Client IP, Post-Auth by User SID using Token Bucket algorithms. Redis rate limiter fails over automatically to local in-memory token bucket if Redis is degraded.
 - AST query depth and complexity limits to defend against denial-of-service GraphQL queries.
 
@@ -289,7 +289,6 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 - Sanitized responses return standardized domain codes: `FORBIDDEN`, `UNAUTHENTICATED`, `NOT_FOUND`, `INVALID_REQUEST`.
 
 ### 8.4 Enterprise Data Catalog Federation & Lineage Analysis
-- **OpenMetadata Catalog Integration**: `IDataCatalogClient` integration synchronizing metadata, descriptions, and classifications from **OpenMetadata** into local governance storage.
 - **Automated GDPR Art. 9 & PII Tagging**: Automatic detection of special categories of data under GDPR Art. 9 (health, biometrics, genetics, religious, political) enforcing `HIGH` sensitivity, mandatory four-eyes approval (`RequiresFourEyes = true`), and `REDACT` masking.
 - **Static & Operational Lineage Traversal**: Iterative BFS graph traversal over BI Dashboards, ETL Pipelines, and External Services combined with cryptographic audit log correlation to assess breaking change blast radius before schema modifications.
 - **GDPR Art. 15 Right of Access Reporting**: Aggregates all disclosed recipients, access timestamps, purposes, and masking rules over up to 365 days.
@@ -327,7 +326,7 @@ The per-channel differences are listed in the [channel coverage matrix](../refer
 - **In-process plugins**: operator-supplied assemblies (HTTP data source, authentication and action plugins) run in the gateway process. They load into a collectible `PluginAssemblyLoadContext`; outside Development every file's SHA-256 hash must be listed in `Plugins:TrustedPluginHashes` (a `manifest.json` next to the files is never a trust anchor). Plugin calls run behind an execution bulkhead and reach HTTP targets only through the SSRF-protected client factory. A plugin runs with the gateway's privileges, so the trust list is the security boundary (see the [threat model](../threat-model/threat-model.md)).
 
 ### 8.12 Data Governance and MCP
-- **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows. Every classification code and column protection row records its provenance (`ADMIN`/`OWNER` manual, `PROPOSAL`, `INGESTION`); a write of lower rank never overrides a manual decision, and metadata ingestion (dbt, OpenMetadata) only fills columns without a manual or proposal row.
+- **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows. Every classification code and column protection row records its provenance (`ADMIN`/`OWNER` manual, `PROPOSAL`, `INGESTION`); a write of lower rank never overrides a manual decision, and metadata ingestion (dbt) only fills columns without a manual or proposal row.
 - **Enterprise Model Context Protocol (MCP)**: AI agents access catalog metadata, schema definitions, and governed datasets exclusively through typed MCP tools (`search_catalog`, `describe_dataset`, `query_dataset`). All agent tool invocations are checked against row-level security and column masking before query compilation.
 - **Offline & Air-Gapped Operation**: In-memory catalog discovery and local rule evaluation operate without outbound internet access, ensuring sensitive schema metadata never leaves the perimeter.
 - **Tamper-Evident Audit Trails**: All agent interactions, governance changes, and schema discovery operations are recorded in HMAC-SHA256 hash-chained audit logs.

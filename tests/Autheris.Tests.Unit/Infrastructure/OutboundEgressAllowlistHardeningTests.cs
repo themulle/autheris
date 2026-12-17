@@ -13,7 +13,6 @@ using System.Threading.Tasks;
 using Autheris.Api.Extensions;
 using Autheris.Application.Security;
 using Autheris.Domain.Options;
-using Autheris.Extensions.DataCatalog;
 using Autheris.Extensions.Lakehouse.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -68,7 +67,7 @@ public sealed class OutboundEgressAllowlistHardeningTests
 
     private static (HttpMessageInvoker Invoker, OkHandler Inner) CreateInvoker(
         OutboundEgressOptions egress,
-        string? integration = EgressIntegrations.OpenMetadata,
+        string? integration = EgressIntegrations.Lineage,
         Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null,
         string environment = "Production")
     {
@@ -154,7 +153,7 @@ public sealed class OutboundEgressAllowlistHardeningTests
     public void E01_InvalidEntries_AreIgnoredByTheHandler_DefenseInDepth()
     {
         // Even if the startup validation were bypassed (e.g. options built in code), an over-broad network is not applied.
-        var allowlist = EgressAllowlist.Create(Egress(networks: ["0.0.0.0/0", "::/0", "127.0.0.0/8"]), EgressIntegrations.OpenMetadata);
+        var allowlist = EgressAllowlist.Create(Egress(networks: ["0.0.0.0/0", "::/0", "127.0.0.0/8"]), EgressIntegrations.Lineage);
 
         allowlist.IsEmpty.ShouldBeTrue();
     }
@@ -274,7 +273,7 @@ public sealed class OutboundEgressAllowlistHardeningTests
     {
         var egress = Egress(hosts: ["internal-lb.corp.local"], networks: ["10.0.0.0/8"]);
         var (lakehouse, lakehouseInner) = CreateInvoker(egress, EgressIntegrations.Lakehouse, Resolver("internal-lb.corp.local", "10.1.2.3"));
-        var (om, omInner) = CreateInvoker(egress, EgressIntegrations.OpenMetadata, Resolver("internal-lb.corp.local", "10.1.2.3"));
+        var (om, omInner) = CreateInvoker(egress, EgressIntegrations.Lineage, Resolver("internal-lb.corp.local", "10.1.2.3"));
 
         await Should.ThrowAsync<SecurityException>(async () =>
             await lakehouse.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://10.1.2.3/bucket/key"), CancellationToken.None));
@@ -288,7 +287,7 @@ public sealed class OutboundEgressAllowlistHardeningTests
     [Fact]
     public void E02_Lakehouse_CanNeverBeConfiguredAsTrustedIntegration()
     {
-        var egress = Egress(networks: ["10.0.0.0/8"], integrations: ["Lakehouse", "OpenMetadata"]);
+        var egress = Egress(networks: ["10.0.0.0/8"], integrations: ["Lakehouse", "Lineage"]);
 
         EgressAllowlist.IsIntegrationPermitted(egress, EgressIntegrations.Lakehouse).ShouldBeFalse();
         EgressAllowlist.Create(egress, EgressIntegrations.Lakehouse).IsEmpty.ShouldBeTrue();
@@ -300,7 +299,7 @@ public sealed class OutboundEgressAllowlistHardeningTests
     public async Task E02_IntegrationNotListedInTrustedIntegrations_DoesNotUseAllowlist()
     {
         var egress = Egress(networks: ["10.20.0.0/16"], integrations: ["Lineage"]);
-        var (om, omInner) = CreateInvoker(egress, EgressIntegrations.OpenMetadata);
+        var (om, omInner) = CreateInvoker(egress, EgressIntegrations.OpenApiIngestion);
         var (lineage, lineageInner) = CreateInvoker(egress, EgressIntegrations.Lineage);
 
         await Should.ThrowAsync<SecurityException>(async () =>
@@ -401,19 +400,19 @@ public sealed class OutboundEgressAllowlistHardeningTests
         var egress = Egress(networks: ["10.20.0.0/16"]);
         var candidates = new[] { IPAddress.Parse("::ffff:10.20.1.5") };
 
-        var permitted = SecureOutboundHttp.SelectPermittedAddresses("openmetadata.corp.local", candidates, false, EgressAllowlist.Create(egress, EgressIntegrations.OpenMetadata));
+        var permitted = SecureOutboundHttp.SelectPermittedAddresses("lineage.corp.local", candidates, false, EgressAllowlist.Create(egress, EgressIntegrations.Lineage));
         permitted.Single().ShouldBe(IPAddress.Parse("10.20.1.5"));
 
         Should.Throw<SecurityException>(() =>
             SecureOutboundHttp.SelectPermittedAddresses("lake.corp.local", candidates, false, EgressAllowlist.Create(egress, EgressIntegrations.Lakehouse)));
         Should.Throw<SecurityException>(() =>
-            SecureOutboundHttp.SelectPermittedAddresses("openmetadata.corp.local", [IPAddress.Parse("10.30.0.1")], false, EgressAllowlist.Create(egress, EgressIntegrations.OpenMetadata)));
+            SecureOutboundHttp.SelectPermittedAddresses("lineage.corp.local", [IPAddress.Parse("10.30.0.1")], false, EgressAllowlist.Create(egress, EgressIntegrations.Lineage)));
     }
 
     [Fact]
     public void E03_ConnectDecision_Development_AllowsPrivate_ButNeverMetadataOrLoopback()
     {
-        SecureOutboundHttp.SelectPermittedAddresses("openmetadata", [IPAddress.Parse("172.18.0.4")], true, EgressAllowlist.Empty)
+        SecureOutboundHttp.SelectPermittedAddresses("lineage", [IPAddress.Parse("172.18.0.4")], true, EgressAllowlist.Empty)
             .Single().ShouldBe(IPAddress.Parse("172.18.0.4"));
 
         Should.Throw<SecurityException>(() =>
@@ -489,7 +488,6 @@ public sealed class OutboundEgressAllowlistHardeningTests
         services.AddSingleton(Options.Create(options));
         services.AddGatewayInfrastructure(options);
         Autheris.Modules.Lakehouse.LakehouseServiceCollectionExtensions.AddLakehouseIntegration(services, options);
-        new Autheris.Modules.OpenMetadata.OpenMetadataModule().ConfigureServices(services, config, new StubModuleHostContext());
         Autheris.Modules.Lineage.LineageServiceCollectionExtensions.AddLineageModule(services, config);
         return services.BuildServiceProvider();
     }
@@ -506,7 +504,6 @@ public sealed class OutboundEgressAllowlistHardeningTests
     }
 
     [Theory]
-    [InlineData("IOpenMetadataClient")]
     [InlineData("OpenLineageClient")]
     [InlineData("S3LakehouseStorageProvider")]
     [InlineData("AzureBlobStorageProvider")]
@@ -526,7 +523,7 @@ public sealed class OutboundEgressAllowlistHardeningTests
     {
         var options = new OutboundEgressOptions();
         options.GetEffectiveTrustedIntegrations().ShouldNotContain(EgressIntegrations.OpenApiIngestion);
-        options.GetEffectiveTrustedIntegrations().ShouldBe(["OpenMetadata", "Lineage"]);
+        options.GetEffectiveTrustedIntegrations().ShouldBe(["Lineage"]);
         EgressIntegrations.AllowlistCapable.ShouldContain(EgressIntegrations.OpenApiIngestion);
     }
 

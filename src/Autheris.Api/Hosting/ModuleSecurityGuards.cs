@@ -6,7 +6,6 @@ using System.Linq;
 using System.Reflection;
 using Autheris.Application.Audit;
 using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Plugins;
@@ -230,9 +229,6 @@ internal static class ModuleSecurityGuards
     internal static readonly IReadOnlyList<ModuleOwnedPort> ModuleOwnedPorts =
     [
         new(typeof(IDbtCloudWebhookHandler), "dbt", "Autheris.Modules.Dbt"),
-        new(typeof(IOpenMetadataWebhookHandler), "openmetadata", "Autheris.Modules.OpenMetadata"),
-        new(typeof(IOpenMetadataSyncService), "openmetadata", "Autheris.Modules.OpenMetadata"),
-        new(typeof(IDataCatalogClient), "openmetadata", "Autheris.Modules.OpenMetadata"),
     ];
 
     internal static List<ServiceDescriptor> CaptureModuleOwnedPortDescriptors(IServiceCollection services)
@@ -351,17 +347,6 @@ internal static class ModuleSecurityGuards
             throw new ModuleLoadException(
                 port.ModuleId,
                 $"Module '{port.ModuleId}' registered '{port.ServiceType.FullName}' with an implementation outside '{port.AssemblyName}'.");
-        }
-    }
-
-    internal static void VerifyCatalogClientWhenEnabled(IServiceCollection services, IConfiguration configuration)
-    {
-        if (configuration.GetValue<bool>($"{GatewaySections.Catalog}:Enabled") &&
-            !services.Any(d => d.ServiceType == typeof(IDataCatalogClient)))
-        {
-            throw new ModuleLoadException(
-                "host",
-                "Gateway:Catalog:Enabled requires module 'openmetadata' to provide IDataCatalogClient, but the module is not loaded.");
         }
     }
 

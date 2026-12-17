@@ -33,12 +33,6 @@ public sealed class InsecureGettingStartedOptions
     public bool danger_allow_insecure_transport { get; init; } = false;
 
     /// <summary>
-    /// [DANGER] Development only: skips the HMAC-SHA256 digest check of the OpenMetadata webhook (a signature header is still required;
-    /// size cap, replay store and payload timestamp still apply). Startup fails outside Development when set; outside Development it has no effect.
-    /// </summary>
-    public bool danger_bypass_openmetadata_webhook_signature { get; init; } = false;
-
-    /// <summary>
     /// [DANGER] Development only: skips the HMAC-SHA256 digest check of the dbt Cloud webhook (a signature header is still required;
     /// size cap and replay store still apply). Startup fails outside Development when set; outside Development it has no effect.
     /// </summary>
@@ -46,7 +40,7 @@ public sealed class InsecureGettingStartedOptions
 
     /// <summary>
     /// [DANGER] Accepts self-signed, invalid, or untrusted SSL/TLS certificates
-    /// on outbound connections to external systems (ServiceNow, Jira, OpenMetadata, APIs).
+    /// on outbound connections to external systems (ServiceNow, Jira, APIs).
     /// </summary>
     public bool danger_allow_untrusted_certificates { get; init; } = false;
 

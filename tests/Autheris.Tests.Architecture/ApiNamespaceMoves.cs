@@ -19,13 +19,15 @@ internal static class ApiNamespaceMoves
     /// <summary>
     /// Moves whose target route a later issue removed: the consent grant list moved to <c>/api/v1/consents/grants</c> (#1624) and was then
     /// replaced by the one grant listing <c>GET /api/v1/grants</c> (#1691); the tenant registry administration moved to
-    /// <c>/api/v1/admin/tenant-registry</c> (#1624) and was removed with the tenant dimension (#1851). Neither the old nor the new
+    /// <c>/api/v1/admin/tenant-registry</c> (#1624) and was removed with the tenant dimension (#1851); the OpenMetadata webhook moved to
+    /// <c>/api/v1/webhooks/openmetadata</c> (#1624) and was removed with the OpenMetadata module (#1921). Neither the old nor the new
     /// pattern may be mapped.
     /// </summary>
     internal static readonly string[] RemovedAfterMove =
     [
         "GET /api/v1/consent/grants",
         "POST /api/admin/tenant-registry/{tenantId}/resolve-collision",
+        "POST /api/webhooks/openmetadata",
     ];
 
     internal static readonly IReadOnlyList<(string Old, string New)> Moves =

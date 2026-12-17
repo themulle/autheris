@@ -11,14 +11,13 @@ using Autheris.Domain.Options;
 
 /// <summary>
 /// Well-known integration names used for the per-integration egress allowlist (SEC E-02). Only integrations listed in
-/// <see cref="OutboundEgressOptions.TrustedIntegrations"/> (default: OpenMetadata, Lineage) may use the
+/// <see cref="OutboundEgressOptions.TrustedIntegrations"/> (default: Lineage) may use the
 /// trusted internal hosts/networks. <see cref="Lakehouse"/> never may, because its target URLs come from producer data
 /// (Iceberg manifests).
 /// </summary>
 public static class EgressIntegrations
 {
     public const string OpenApiIngestion = "OpenApiIngestion";
-    public const string OpenMetadata = "OpenMetadata";
     public const string Lineage = "Lineage";
     public const string Lakehouse = "Lakehouse";
     public const string Cdn = "Cdn";
@@ -29,7 +28,7 @@ public static class EgressIntegrations
     public const string OAuth2TokenEndpoints = "OAuth2TokenEndpoints";
 
     /// <summary>Integrations that may be listed in <see cref="OutboundEgressOptions.TrustedIntegrations"/>.</summary>
-    public static IReadOnlyList<string> AllowlistCapable { get; } = [OpenApiIngestion, OpenMetadata, Lineage, Cdn, Webhooks, CatalogEmbeddings, GovernanceNotifications, OAuth2TokenEndpoints];
+    public static IReadOnlyList<string> AllowlistCapable { get; } = [OpenApiIngestion, Lineage, Cdn, Webhooks, CatalogEmbeddings, GovernanceNotifications, OAuth2TokenEndpoints];
 }
 
 /// <summary>

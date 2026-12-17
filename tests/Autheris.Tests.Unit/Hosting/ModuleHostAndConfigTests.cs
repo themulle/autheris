@@ -195,7 +195,7 @@ public sealed class ModuleConfigurationTests
     }
 
     [Fact]
-    public void Modularised_dbt_openmetadata_and_lineage_sections_fail_without_module()
+    public void Modularised_dbt_and_lineage_sections_fail_without_module()
     {
         var emptyResult = ModuleLoader.LoadModules(
             new ServiceCollection(),
@@ -206,7 +206,6 @@ public sealed class ModuleConfigurationTests
         foreach (var (key, value, moduleId) in new[]
         {
             ("Gateway:Dbt:Enabled", "true", "dbt"),
-            ("Gateway:OpenMetadata:Enabled", "true", "openmetadata"),
             ("Gateway:Lineage:Endpoint", "x", "lineage"),
         })
         {

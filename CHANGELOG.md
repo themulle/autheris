@@ -200,6 +200,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `discovery_access_view_cache_total` to `autheris_discovery_access_view_cache_total` (Prometheus:
   `autheris_metrics_autheris_...`). Instrument names now follow one convention enforced by an architecture test, and a second test
   fails when a shipped alert or dashboard selects a series that is not exported (docs/operations-runbook.md, section 14).
+
+### Removed
+- **Breaking:** the OpenMetadata module (`Autheris.Modules.OpenMetadata`) and the generic data catalog provider abstraction it was the
+  last implementation of (`IDataCatalogClient`, `IDataCatalogSyncService`, the periodic catalog sync background service) are removed
+  (#1921, contributed by PhilSchick; ADR-010 amended). Metadata ingestion through dbt, OpenAPI and the Catalog API / GraphQL
+  administration is unchanged.
+  - **API:** the GraphQL mutations `syncOpenMetadata` and `syncDataCatalog` (with their payload types) and the route
+    `POST /api/v1/webhooks/openmetadata` are gone; the dbt Cloud webhook is unchanged.
+  - **Configuration:** `Gateway:OpenMetadata` (every key), the catalog sync members `Gateway:Catalog:Enabled`, `Provider`,
+    `SyncIntervalMinutes`, `ActivateNewTables`, `TagToMaskingRuleMap`, `GdprArticle9Tags` and `PiiTags`, and the DANGER switch
+    `Gateway:Insecure:danger_bypass_openmetadata_webhook_signature` fail startup when present, whatever their value, with a message naming
+    the removed key. `Gateway:OpenMetadata:warn_ignore_webhook_timestamp_tolerance` and
+    `Gateway:OpenMetadata:danger_allow_untrusted_certificates` no longer point at a `Gateway:Insecure` replacement. `openmetadata` is no
+    longer a known module id, and listing the removed egress integration `OpenMetadata` in `Gateway:Egress:TrustedIntegrations` fails
+    validation.
+  - **Data:** consent and grant rows with the grant source `OPENMETADATA_SYNC` stay readable; nothing writes it any more.
+  - **Audit:** the event type `DATA_CATALOG_SYNC` is no longer written.
+
 ### Added
 - Stored procedure table resolution through data source mappings (#1900): `referenced_tables` and `result_table` of a declaration also
   resolve under a `Gateway:Dbt:DatabaseMappings` or `Gateway:WebSql:DataSourceMappings` name that maps to the procedure's own

@@ -504,7 +504,7 @@ public sealed class WebhookDeliveryClientTests
             Webhooks = new WebhooksOptions { RequireSecret = true, DefaultTimeoutSeconds = 5 },
             Egress = new OutboundEgressOptions
             {
-                TrustedIntegrations = [Autheris.Application.Security.EgressIntegrations.OpenMetadata],
+                TrustedIntegrations = [Autheris.Application.Security.EgressIntegrations.Lineage],
                 TrustedInternalNetworks = ["10.0.0.0/8"]
             }
         };

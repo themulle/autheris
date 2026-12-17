@@ -184,7 +184,7 @@ $scenarioInfo = switch ($Scenario) {
             EnableEnterprise = "true"
             EnableSqlServer = "false"
             Profiles = "enterprise"
-            Description = "Enterprise Extensions (OpenMetadata, dbt)"
+            Description = "Enterprise Extensions (dbt)"
         }
     }
     "azure" {
@@ -207,18 +207,6 @@ $scenarioInfo = switch ($Scenario) {
             EnableSqlServer = "true"
             Profiles = "relational"
             Description = "Multi-Engine Relational (Postgres + Azure SQL Edge)"
-        }
-    }
-    "openmetadata-real" {
-        @{
-            RamEstimate = "~4.5 GB"
-            Services = "postgres redis opensearch openmetadata-server gqlgateway-api reverse-proxy"
-            EnableLakehouse = "false"
-            EnableEnterprise = "true"
-            EnableSqlServer = "false"
-            Profiles = ""
-            ExtraComposeFile = "podman-compose.openmetadata.yaml"
-            Description = "Official OpenMetadata Stack (OpenMetadata Server + OpenSearch Cluster)"
         }
     }
     default { # "full"
@@ -311,7 +299,7 @@ try {
     $env:TARGET_PROXY = "http://${targetHost}:${ProxyPort}"
     Write-Success "All services healthy! (Reverse Proxy: ${env:TARGET_PROXY}, Gateway: :${GatewayPort})"
 
-    # 4b. Execute Extension Integration Verification (Lakehouse, OData, OpenMetadata, dbt)
+    # 4b. Execute Extension Integration Verification (Lakehouse, OData, dbt)
     Write-Info "Executing GqlGateway Extensions integration tests (Scenario: '$Scenario')..."
     $pythonCmd = Get-Command "python" -ErrorAction SilentlyContinue
     if ($pythonCmd) {

@@ -149,7 +149,6 @@ Autheris.Application.Usage.UsageAggregator.Record(UsageIdentity,DataSourceTransp
 Autheris.Application.VirtualFilters.MandatoryRowFilterResolver.Resolve(VirtualFilterSnapshot,MandatoryFilterQuery,List<ProfileExplanation>?)|186
 Autheris.Application.VirtualFilters.SqlFilterCompiler.Validate(VirtualFilter,IReadOnlyList<TableMetadata>,IReadOnlyList<string>?,Autheris.Application.Identity.Attributes.CallerAttributeSnapshot?)|189
 Autheris.Domain.Diagnostics.SqlTextScrubber.TryScrub(string?,DatabaseDialect,string)|169
-Autheris.Extensions.DataCatalog.DataCatalogSyncService.SyncCatalogAsync(bool,CancellationToken)|188
 Autheris.Extensions.Lakehouse.Services.DeltaMetadataReader.LoadSnapshotAsync(string,long?,DateTimeOffset?,CancellationToken)|243
 Autheris.GraphQL.Catalog.CatalogGraphQlTypeModule.CheckForCatalogChangesCoreAsync(bool,bool,bool,CancellationToken)|228
 Autheris.GraphQL.Catalog.CatalogGraphQlTypeModule.ResolveRootQueryAsync(IResolverContext,CatalogTableType,CatalogSchemaModel)|200
@@ -194,8 +193,6 @@ Autheris.Modules.Dbt.DbtMetadataIngestionService.IngestManifestStreamAsync(Strea
 Autheris.Modules.Dbt.DbtSemanticManifestIngestionService.CheckMetricViewConsistencyAsync(DbtSemanticManifest,CancellationToken)|174
 Autheris.Modules.Dbt.DbtSemanticManifestIngestionService.ParseMetric(JsonElement,string,List<SemanticImportDiagnostic>)|182
 Autheris.Modules.Dbt.DbtSemanticManifestIngestionService.PlanSemanticModelProductsAsync(DbtSemanticManifest,ProductCaller,IReadOnlyDictionary<string,IReadOnlyList<TableIdentifier>>,IReadOnlySet<string>,CancellationToken)|255
-Autheris.Modules.OpenMetadata.OpenMetadataSyncService.ReconcileConsentsAsync(OpenMetadataOptions,IReadOnlyDictionary<TableIdentifier,TableMetadata>,HashSet<TableIdentifier>,List<string>,bool,CancellationToken)|256
-Autheris.Modules.OpenMetadata.OpenMetadataSyncService.SyncPermissionsAsync(bool,CancellationToken)|172
 TrinoSqlEngine.Ast.Emit.EmittedSqlInvariantChecker.Check(string,TargetSqlDialect,ImmutableArray<BoundParameter>,IReadOnlyList<EmittedRange>,bool,SqlStatementClass,int,DialectCapabilities?)|152
 TrinoSqlEngine.Ast.Generators.AnsiDialectGenerator.FormatMask(ValueStringBuilder,MaskExpression,SqlEmitterContext)|191
 TrinoSqlEngine.Ast.Generators.DatabricksDialectGenerator.FormatMask(ValueStringBuilder,MaskExpression,SqlEmitterContext)|155

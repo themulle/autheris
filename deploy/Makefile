@@ -25,7 +25,6 @@ bench-enterprise:
 	./run-benchmark.sh --scenario enterprise
 
 bench-om-real:
-	./run-benchmark.sh --scenario openmetadata-real
 
 bench-relational:
 	./run-benchmark.sh --scenario relational
@@ -33,9 +32,7 @@ bench-relational:
 bench-full:
 	./run-benchmark.sh --scenario full
 
-# Start real OpenMetadata and OpenSearch stack alongside main infrastructure
 up-om-real:
-	podman compose -f podman-compose.yaml -f podman-compose.openmetadata.yaml up -d postgres opensearch openmetadata-server
 
 # Run extensions verification test directly
 test-ext:

@@ -20,7 +20,7 @@ public sealed class DbtRoleGranteeSkipTests
     [InlineData("role")]
     [InlineData("Role")]
     [InlineData("tenant_role")]
-    public async Task Security_DbtAndOpenMetadata_RoleGrantee_SkippedNeverMapped_Dbt(string granteeType)
+    public async Task Security_Dbt_RoleGrantee_SkippedNeverMapped_Dbt(string granteeType)
     {
         var (service, _) = DbtTests.GovernanceService();
 
