@@ -15,7 +15,7 @@ public static class HttpKeyBinding
     public static HttpEndpointParameter? FindParameter(TableMetadata table, string column)
     {
         ArgumentNullException.ThrowIfNull(table);
-        if (table.Table.DataSourceType != DataSourceType.HttpDeclarative ||
+        if (!HttpEndpointParameterRules.IsOperationTable(table.Table) ||
             table.Table.HttpEndpoint is null ||
             string.IsNullOrWhiteSpace(column))
         {

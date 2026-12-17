@@ -673,7 +673,9 @@ Manages dynamic C# extensions (`IHttpDataSourcePlugin`) in isolated `AssemblyLoa
 ```
 
 Plugin tables route catalog tables to an `IHttpDataSourcePlugin`. They are declared through Git sync (`kind: plugin` in `*.api.yaml`) or
-the Catalog API (`kind: "plugin"`), carry declared operation arguments, and only declared, validated arguments reach the plugin. See
+the Catalog API (`kind: "plugin"`), carry declared operation arguments, and only declared, validated arguments reach the plugin. Every
+plugin call runs in a per-plugin bulkhead with a deadline. Plugin tables join other tables in WebSQL and GraphQL cross-source relations
+only when their plugin is listed in `Gateway:WebSql:CrossSource:AllowedPlugins` (default empty). See
 [F-EXT-02 HTTP plugin tables](features/f-ext-02-http-plugin-tables.md) and the sample plugin in
 [`samples/Autheris.Samples.WeatherPlugin`](../samples/Autheris.Samples.WeatherPlugin/README.md) (project references, packaging,
 SHA-256 for `TrustedPluginHashes`, configuration and the sync declaration).

@@ -147,6 +147,31 @@ public static partial class PluginTableDefinition
         return table.Table.DataSourceType == DataSourceType.HttpPlugin && table.Table.HttpEndpoint is not null;
     }
 
+    /// <summary>
+    /// Whether a plugin table takes part in cross-source federation (WebSQL joins, GraphQL cross-source relations): it has a declared call
+    /// contract and its plugin is listed in <c>WebSql:CrossSource:AllowedPlugins</c> (#1930, default: none).
+    /// </summary>
+    public static bool IsFederated(TableMetadata table, Autheris.Domain.Options.CrossSourceOptions? options) =>
+        IsDeclared(table) && options is not null && options.IsPluginAllowed(ResolvePluginName(table));
+
+    /// <summary>
+    /// A GraphQL cross-source relation to or from a plugin table needs that table to be federated (<see cref="IsFederated"/>); otherwise
+    /// the relation is refused before any read (#1930).
+    /// </summary>
+    public static void EnsureRelationFederated(Autheris.Domain.Options.CrossSourceOptions? options, params TableMetadata[] tables)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        foreach (var table in tables)
+        {
+            if (table.Table.DataSourceType == DataSourceType.HttpPlugin && !IsFederated(table, options))
+            {
+                throw new Autheris.Application.DataSources.Relations.CrossSourceRelationException(
+                    Autheris.Application.DataSources.Relations.CrossSourceRelationErrorCodes.CrossSourceRelationNotEnabled,
+                    $"Relations to the plugin table '{table.Identifier}' are not enabled (WebSql:CrossSource:AllowedPlugins).");
+            }
+        }
+    }
+
     /// <summary>The plugin a plugin table routes to: <see cref="Table.PluginName"/>, else the source name (legacy rows).</summary>
     public static string? ResolvePluginName(TableMetadata table)
     {

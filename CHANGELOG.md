@@ -42,6 +42,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   plugin contract). A declared plugin table hands only its declared, typed and bounded arguments to the plugin. Sample plugin project
   `samples/Autheris.Samples.WeatherPlugin` (references, packaging, SHA-256 for `TrustedPluginHashes`, sync declaration) and reference
   doc F-EXT-02.
+- Joinable HTTP plugin tables (#1930): declared plugin tables whose plugin is listed in the new
+  `Gateway:WebSql:CrossSource:AllowedPlugins` (default empty, fail closed) take part in WebSQL cross-source joins and GraphQL cross-source
+  relations: argument pushdown (`=`, `IN` for `array` arguments), key binding of the governed `Clear` join keys exactly like declarative
+  HTTP tables (#1924; `MaxKeySetKeys` / `MaxKeySetBatches`, `LIMIT_EXCEEDED` before any call, audit without key values) and pricing by
+  `expectedRows` and call count. Declared plugin tables appear in the GraphQL catalog schema with their arguments. Every plugin table
+  call now runs in a per-plugin bulkhead (16 concurrent calls, circuit after abandoned calls) with a deadline (`timeoutSeconds`, default
+  30 s); refused, timed-out or failed calls answer `HTTP_UPSTREAM_ERROR` (503 / 504 / 502) without the plugin's message. OLAP keeps
+  rejecting plugin tables.
 - Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
   governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
   that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a

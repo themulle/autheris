@@ -1,20 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Plugins;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
 namespace Autheris.Infrastructure.Plugins;
 
-public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor
+/// <summary>
+/// Serves <see cref="DataSourceType.HttpPlugin"/> tables. Every call runs in a per-plugin <see cref="PluginExecutionBulkhead"/> (bounded
+/// concurrency, offloaded execution, circuit after abandoned calls) with a deadline: the declared <c>timeoutSeconds</c> of the table, else
+/// <see cref="DefaultTimeout"/> (#1930). A failed, timed-out or refused call surfaces as <see cref="HttpUpstreamException"/> with a fixed
+/// message; the plugin's own exception text never reaches the caller.
+/// </summary>
+public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor, IDisposable
 {
+    /// <summary>Deadline of a call to a plugin table without a declared call contract.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(PluginTableDefinition.DefaultTimeoutSeconds);
+
     private readonly IPluginManager _pluginManager;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<PluginHttpDataSourceExecutor> _logger;
+    private readonly PluginExecutionBulkhead _bulkhead;
+    private readonly TimeProvider _timeProvider;
 
     public DataSourceType SupportedType => DataSourceType.HttpPlugin;
 
@@ -22,22 +35,29 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor
         IPluginManager pluginManager,
         IHttpClientFactory httpClientFactory,
         ILogger<PluginHttpDataSourceExecutor> logger)
+        : this(pluginManager, httpClientFactory, logger, TimeProvider.System, PluginExecutionBulkhead.DefaultMaxConcurrencyPerPlugin)
+    {
+    }
+
+    internal PluginHttpDataSourceExecutor(
+        IPluginManager pluginManager,
+        IHttpClientFactory httpClientFactory,
+        ILogger<PluginHttpDataSourceExecutor> logger,
+        TimeProvider timeProvider,
+        int maxConcurrencyPerPlugin)
     {
         _pluginManager = pluginManager;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _timeProvider = timeProvider;
+        _bulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, PluginExecutionBulkhead.DefaultMaxAbandonedCallsPerPlugin, timeProvider: timeProvider);
     }
 
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ExecuteAsync(
         DataSourceExecutionContext context,
         CancellationToken ct = default)
     {
-        var pluginName = context.Metadata.PluginName;
-        if (string.IsNullOrWhiteSpace(pluginName))
-        {
-            pluginName = context.Metadata.Table.SourceName;
-        }
-
+        var pluginName = PluginTableDefinition.ResolvePluginName(context.Metadata);
         if (string.IsNullOrWhiteSpace(pluginName))
         {
             throw new InvalidOperationException(
@@ -64,8 +84,57 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor
             RequestHeaders: context.RequestHeaders
         );
 
-        return await plugin.ExecuteAsync(pluginContext, ct);
+        var timeout = context.Metadata.Table.HttpEndpoint?.Timeout ?? DefaultTimeout;
+        return await InvokeGuardedAsync(plugin, pluginName, pluginContext, timeout, ct).ConfigureAwait(false);
     }
+
+    private async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> InvokeGuardedAsync(
+        IHttpDataSourcePlugin plugin,
+        string pluginName,
+        PluginExecutionContext pluginContext,
+        TimeSpan timeout,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!_bulkhead.TryEnter(pluginName, out var slot, out var circuitOpen, out var isHalfOpenProbe))
+        {
+            if (circuitOpen)
+            {
+                _logger.LogWarning("HTTP data source plugin '{PluginName}' circuit is open after abandoned calls.", pluginName);
+            }
+            else
+            {
+                _logger.LogWarning("HTTP data source plugin '{PluginName}' exceeded its concurrency bulkhead.", pluginName);
+            }
+
+            throw new HttpUpstreamException(HttpStatusCode.ServiceUnavailable);
+        }
+
+        try
+        {
+            return await _bulkhead.ExecuteOffloadedAsync(
+                slot,
+                timeout,
+                _timeProvider,
+                token => new ValueTask<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(plugin.ExecuteAsync(pluginContext, token)),
+                ct,
+                isHalfOpenProbe: isHalfOpenProbe).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            _logger.LogWarning("HTTP data source plugin '{PluginName}' exceeded its deadline of {Timeout}.", pluginName, timeout);
+            throw new HttpUpstreamException(HttpStatusCode.GatewayTimeout);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not HttpUpstreamException)
+        {
+            // the plugin's message may carry upstream bodies, URLs or argument values: only the status (or 502) is passed on.
+            _logger.LogError(ex, "HTTP data source plugin '{PluginName}' failed.", pluginName);
+            var status = ex is HttpRequestException { StatusCode: { } upstream } && (int)upstream >= 400 ? upstream : HttpStatusCode.BadGateway;
+            throw new HttpUpstreamException(status);
+        }
+    }
+
+    public void Dispose() => _bulkhead.Dispose();
 
     private sealed class SsrfProtectedHttpClientFactory : IHttpClientFactory
     {

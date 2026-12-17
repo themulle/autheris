@@ -19,7 +19,7 @@ public static class HttpTableRowBound
             tables is not { Count: 1 } ||
             metadata.StatementType != SqlStatementType.Select ||
             metadata.ReferencedTables.Count != 1 ||
-            tables[0].Table.DataSourceType != DataSourceType.HttpDeclarative)
+            !HttpEndpointParameterRules.IsOperationTable(tables[0].Table))
         {
             return null;
         }

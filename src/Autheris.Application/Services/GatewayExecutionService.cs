@@ -782,7 +782,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(decision);
 
-        if (table.DataSourceType != DataSourceType.HttpDeclarative)
+        // #1930: declared HTTP plugin tables are read through the same path, by the plugin executor.
+        if (!HttpEndpointParameterRules.IsOperationTable(table.Table))
         {
             throw new GatewayNotImplementedException($"Table '{table.Identifier}' has data source type '{table.DataSourceType}', not HttpDeclarative.");
         }
@@ -796,8 +797,8 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table), ct).ConfigureAwait(false);
         InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(decision);
 
-        var executor = _dataSourceExecutors?.FirstOrDefault(static e => e.SupportedType == DataSourceType.HttpDeclarative)
-            ?? throw new GatewayNotImplementedException($"No executor is registered for DataSourceType '{DataSourceType.HttpDeclarative}'.");
+        var executor = _dataSourceExecutors?.FirstOrDefault(e => e.SupportedType == table.DataSourceType)
+            ?? throw new GatewayNotImplementedException($"No executor is registered for DataSourceType '{table.DataSourceType}'.");
 
         var sourceName = string.IsNullOrWhiteSpace(table.Table.SourceName)
             ? table.Identifier.Domain
