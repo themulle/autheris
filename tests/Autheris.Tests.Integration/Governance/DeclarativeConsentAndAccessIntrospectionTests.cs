@@ -369,7 +369,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             table,
-            [consent],
+            [consent], Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string> { "App.Read" });
 
         // Act 2: Caller with Agent.Read scope -> salary should be hardened to Mask
@@ -378,7 +378,7 @@ public sealed class DeclarativeConsentAndAccessIntrospectionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             table,
-            [consent],
+            [consent], Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string> { "Agent.Read" });
 
         // Assert

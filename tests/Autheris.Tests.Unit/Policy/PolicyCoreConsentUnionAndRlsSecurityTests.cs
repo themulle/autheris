@@ -62,7 +62,7 @@ public sealed class PolicyCoreConsentUnionAndRlsSecurityTests
     }
 
     private static TableAccessDecision Resolve(params Consent[] consents) =>
-        new ConsentResolutionService().ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), HrTable, consents);
+        new ConsentResolutionService().ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), HrTable, consents, Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
     [Fact]
     public void H11_ConsentUnion_ColumnWithoutRule_IsNotClearForRowsOfOtherConsent()

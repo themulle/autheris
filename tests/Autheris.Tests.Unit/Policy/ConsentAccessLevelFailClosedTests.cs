@@ -100,7 +100,7 @@ public class ConsentAccessLevelFailClosedTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            [consent]);
+            [consent], Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.ColumnAccess["salary"].ShouldBe(ColumnAccessLevel.Deny);
@@ -142,7 +142,7 @@ public class ConsentAccessLevelFailClosedTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            [consent]);
+            [consent], Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.ColumnAccess["salary"].ShouldBe(ColumnAccessLevel.Deny);

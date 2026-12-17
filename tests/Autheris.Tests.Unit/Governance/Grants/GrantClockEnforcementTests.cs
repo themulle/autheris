@@ -32,7 +32,7 @@ public sealed class GrantClockEnforcementTests
             IsRevoked = false
         };
 
-        var decision = new ConsentResolutionService().ResolveAccess(user, new HashSet<Sid>(), new HashSet<string>(), table, [expired]);
+        var decision = new ConsentResolutionService().ResolveAccess(user, new HashSet<Sid>(), new HashSet<string>(), table, [expired], Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decision.IsAllowed.ShouldBeFalse();
     }
@@ -54,6 +54,6 @@ public sealed class GrantClockEnforcementTests
             ValidTo = now.AddDays(5)
         };
 
-        new ConsentResolutionService().ResolveAccess(user, new HashSet<Sid>(), new HashSet<string>(), table, [live]).IsAllowed.ShouldBeTrue();
+        new ConsentResolutionService().ResolveAccess(user, new HashSet<Sid>(), new HashSet<string>(), table, [live], Autheris.Domain.Common.DatabaseDialect.SqlServer).IsAllowed.ShouldBeTrue();
     }
 }

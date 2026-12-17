@@ -16,9 +16,9 @@ public sealed class RlsFilterGenerator : IRlsFilterGenerator
         _ = options;
     }
 
-    public string BuildCrossSourceSetFilter(ConsentRowFilter filter, int maxBatchSize = 500, DatabaseDialect dialect = DatabaseDialect.SqlServer)
+    public string BuildCrossSourceSetFilter(ConsentRowFilter filter, DatabaseDialect dialect, int maxBatchSize = 500)
     {
-        return AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, maxBatchSize, dialect);
+        return AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, dialect, maxBatchSize);
     }
 
     public PolicyPredicate BuildCrossSourceSetPredicate(ConsentRowFilter filter, DatabaseDialect dialect, string parameterPrefix = "__gql_rls_")

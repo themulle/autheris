@@ -25,13 +25,13 @@ public class MultiDomainCrossDialectRlsTests
             ValueJson = "[\"C-1\", \"C-2\", \"C-3\", \"C-4\", \"C-5\", \"C-6\", \"C-7\"]"
         };
 
-        var sqlSqlServer = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, maxBatchSize: 3, DatabaseDialect.SqlServer);
+        var sqlSqlServer = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, DatabaseDialect.SqlServer, maxBatchSize: 3);
         sqlSqlServer.ShouldBe("(([customer_id] IN ('C-1', 'C-2', 'C-3')) OR ([customer_id] IN ('C-4', 'C-5', 'C-6')) OR ([customer_id] IN ('C-7')))");
 
-        var sqlDatabricks = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, maxBatchSize: 3, DatabaseDialect.Databricks);
+        var sqlDatabricks = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, DatabaseDialect.Databricks, maxBatchSize: 3);
         sqlDatabricks.ShouldBe("((`customer_id` IN ('C-1', 'C-2', 'C-3')) OR (`customer_id` IN ('C-4', 'C-5', 'C-6')) OR (`customer_id` IN ('C-7')))");
 
-        var sqlPostgres = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, maxBatchSize: 3, DatabaseDialect.PostgreSql);
+        var sqlPostgres = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, DatabaseDialect.PostgreSql, maxBatchSize: 3);
         sqlPostgres.ShouldBe("((\"customer_id\" IN ('C-1', 'C-2', 'C-3')) OR (\"customer_id\" IN ('C-4', 'C-5', 'C-6')) OR (\"customer_id\" IN ('C-7')))");
     }
 
@@ -45,7 +45,7 @@ public class MultiDomainCrossDialectRlsTests
             ValueJson = "[\"O'Connor\", \"L'Aura\", \"NormalName\"]"
         };
 
-        var sql = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, maxBatchSize: 10, DatabaseDialect.SqlServer);
+        var sql = AdvancedRlsFilterGenerator.BuildCrossSourceSetFilter(filter, DatabaseDialect.SqlServer, maxBatchSize: 10);
         sql.ShouldBe("[client_name] IN ('O''Connor', 'L''Aura', 'NormalName')");
     }
 
