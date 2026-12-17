@@ -21,7 +21,6 @@ src/Autheris.Application/Security/HitLStepUpEnforcer.cs|HitLStepUp
 src/Autheris.Application/Services/ConsentResolutionService.cs|RowFilter
 src/Autheris.Application/Sql/Cost/ClientSqlCostMeter.cs|CostQuota
 src/Autheris.Application/Sql/Services/FederatedDuckDbExecutionService.cs|CostQuota
-src/Autheris.Application/Sql/Services/FederatedDuckDbExecutionService.cs|VirtualFilter
 src/Autheris.Application/Sql/Services/GovernedSqlExecutor.Cost.cs|CostQuota
 src/Autheris.Application/Sql/Services/GovernedSqlExecutor.WriteExecution.cs|WriteBudget
 src/Autheris.Application/Sql/Services/GovernedSqlRewriter.MetricView.cs|MinimumGroupSize

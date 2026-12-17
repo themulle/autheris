@@ -298,8 +298,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         {
             if (pdpDecision.RowPolicy is Autheris.Application.Policy.PolicyPredicateRowPolicy pdpTypedPolicy)
             {
-                var rows = new List<IReadOnlyDictionary<string, object?>> { rawPayload };
-                if (Autheris.Application.Services.PolicyPredicateRowEvaluator.Filter(rows, pdpTypedPolicy.Predicate, metadata).Count != 1)
+                if (!Autheris.Application.Services.PolicyPredicateRowEvaluator.Matches(rawPayload, pdpTypedPolicy.Predicate, metadata))
                 {
                     _logger.LogDebug(
                         "Streaming event '{EventId}' filtered out by typed PDP row filter for subscriber '{UserSid}'",
@@ -487,8 +486,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
                 return true;
             }
 
-            var rows = new List<IReadOnlyDictionary<string, object?>> { payload };
-            return Autheris.Application.Services.PolicyPredicateRowEvaluator.Filter(rows, predicate, metadata).Count == 1;
+            return Autheris.Application.Services.PolicyPredicateRowEvaluator.Matches(payload, predicate, metadata);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

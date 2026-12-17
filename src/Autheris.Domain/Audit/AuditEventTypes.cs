@@ -32,6 +32,9 @@ public static class AuditEventTypes
     public const string WebSqlCrossSourceSourceRead = "WEBSQL_CROSS_SOURCE_SOURCE_READ";
     public const string WebSqlCrossSourceSubtreeRead = "WEBSQL_CROSS_SOURCE_SUBTREE_READ";
     public const string CrossSourceRelationResolved = "CROSS_SOURCE_RELATION_RESOLVED";
+
+    /// <summary>A GraphQL tree statement about to execute: tables, dialect, bind count and the keyed compiled-statement digest (no values).</summary>
+    public const string GraphQlTreeStatement = "GRAPHQL_TREE_STATEMENT";
     public const string CrossSourceOptInChanged = "CROSS_SOURCE_OPT_IN_CHANGED";
     public const string WebSqlDmlExecuted = "WEBSQL_DML_EXECUTED";
     public const string WebSqlDmlRejected = "WEBSQL_DML_REJECTED";

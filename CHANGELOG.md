@@ -57,6 +57,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
+- Query enforcement convergence, first slice (#1859):
+  - GraphQL tree statements now run under the overall statement deadline of the data source profile (`QueryTimeoutSeconds`, as
+    for WebSQL; a deadline hit is a timeout) and write a fail-closed `GRAPHQL_TREE_STATEMENT` audit record with the keyed compiled-statement
+    digest (`sql.compiled_digest`, no bound values; `compiledSql` only with `Audit:StoreCompiledSql`) before they execute. Without a usable
+    audit key the statement does not run.
+  - The dialects that offer nested GraphQL relations come from the built-in dialect descriptor (`SupportsTreeCompile`) instead of a second
+    hard-coded list in the tree compiler.
+  - WebSQL single-source and cross-source federation share one read-authorization stage (`GovernedReadAuthorizer`). The rule "Virtual
+    Filters are configured but the caller has no user SID under the consent bypass" now lives in the decision point and denies such reads
+    with `VF_ENFORCEMENT_UNAVAILABLE` on every channel (it held only for federation before). The unused Virtual Filter fallback of
+    federation was removed.
+  - Subscription revalidation decides only through the decision point: without one it ends the stream (no fallback to the table-access
+    resolver), and a wildcard subscription with no table to authorize against is ended too.
+  - The in-memory backend of the row-policy predicate IR reports unsupported predicates explicitly and evaluates single rows without
+    allocation (change detection, cross-source relation rows, streaming, per-cell policies). A differential test evaluates the SQL backend
+    (rendered predicate on DuckDB) and the in-memory backend on the same rows for every policy shape; an architecture ratchet keeps the
+    reads of `IsConsentBypassed` / `IsColumnMaskingDisabled` outside the decision point from growing.
 - One topology policy (`ClusterTopology`) replaces the four duplicated `Replicas > 1 || MultiNodeClusterMode` checks (#1854).
 - The catalog change indexer sweeps under the cluster lease `catalog:change-indexer` (one replica per trigger; without the lease when
   Redis is unreachable), and one replica per interval verifies the audit hash chain and shares the verdict with the others; the shared verdict is authenticated

@@ -88,7 +88,8 @@ public static class InMemoryRowFilterEvaluator
         if (decision.RowPolicy is { } policy)
         {
             return string.Equals(decision.CombinedRowFilterSql, policy.Project().Sql, StringComparison.Ordinal) &&
-                   FilterRows([row], policy, metadata).Count == 1;
+                   policy is PolicyPredicateRowPolicy typed &&
+                   PolicyPredicateRowEvaluator.Matches(row, typed.Predicate, metadata);
         }
 
         return (string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql) || StreamingRowFilterAstEvaluator.Matches(row, decision.CombinedRowFilterSql)) &&

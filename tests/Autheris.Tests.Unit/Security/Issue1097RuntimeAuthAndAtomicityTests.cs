@@ -322,12 +322,28 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
                 ? Task.FromResult<IReadOnlyList<CdcStreamDescriptor>>([activeStream])
                 : NullFake.UseDefault);
 
+        // #1859: revalidation decides through the decision point only (no resolver fallback); the resolver serves the admission.
+        var revalidationPdp = new DelegatingPdp((t, _, _) =>
+        {
+            Interlocked.Increment(ref resolveCalls);
+            return streamAllowed
+                ? TableAccessDecision.Allowed(t, new Dictionary<string, ColumnAccessLevel>(), hasUnconstrainedColumnAllow: true)
+                : TableAccessDecision.Denied(t, "revoked");
+        });
+        var catalog = new InMemoryTableMetadataRepository(new TableMetadata
+        {
+            Identifier = orders,
+            Table = new Table { SourceName = "default", SchemaName = "public", TableName = "orders", IsActive = true }
+        });
+
         var services = new ServiceCollection()
             .AddLogging()
             .AddSingleton(options)
             .AddSingleton(epochProvider)
             .AddSingleton<CdcSubscriptionGovernor>()
             .AddSingleton<ITableAccessResolver>(resolver)
+            .AddSingleton<IAccessDecisionPoint>(revalidationPdp)
+            .AddSingleton<ITableMetadataRepository>(catalog)
             .AddSingleton<IAuditLogRepository>(new InMemoryAuditLogRepository())
             .AddSingleton<Autheris.Application.DataSources.IDataSourceTransportGate>(AllowAllTransportGate.Instance)
             .AddSingleton<ICdcStreamStore>(streamStore)

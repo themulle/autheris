@@ -83,6 +83,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
     private readonly GovernancePolicyFactory? _policyFactory;
     private readonly ISqlSecurityValidator _sqlSecurityValidator;
     private readonly IOptions<GatewayOptions> _options;
+    private readonly Autheris.Application.Policy.Pdp.GovernedReadAuthorizer _readAuthorizer;
     private readonly IConsentResolutionService? _consentResolution;
     private readonly ITableMetadataRepository? _tableRepository;
     private readonly IClientIpResolver? _clientIpResolver;
@@ -160,6 +161,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         _timeZoneState = timeZoneState;
         _typedPolicies = typedPolicies;
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options.Value);
         _consentResolution = consentResolution;
         _tableRepository = tableRepository; _clientIpResolver = clientIpResolver;
         _logger = logger; _consentRepository = consentRepository;
@@ -396,35 +398,15 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         // -------------------------------------------------------------
         // Stage 2: Identity Resolution & Data Source Binding
         // -------------------------------------------------------------
-        bool consentBypassed = _options.Value.IsConsentBypassed;
-        var userSidNullable = user.GetUserSid();
-        if (userSidNullable == null && !consentBypassed)
+        if (!_readAuthorizer.TryResolveSubject(user, out _))
         {
             throw new WebSqlPolicyException("An authenticated user identity is required for WebSQL.");
         }
 
-        var userSid = userSidNullable ?? new Sid("anonymous");
-        var groupSids = user.GetGroupSids();
-        var roles = user.GetUserRoles();
         var clientIp = ResolveClientIp();
 
-        var actionAttribute = new Dictionary<string, object?>
-        {
-            ["gql.action"] = isDml ? "write" : "read",
-            ["action"] = isDml ? "write" : "read"
-        };
-
-        async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList)
-        {
-            var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
-            var req = new Autheris.Application.Policy.Pdp.AccessRequest(
-                secContext,
-                tableMeta,
-                Autheris.Application.Policy.Pdp.AccessOperation.Read,
-                Autheris.Application.Policy.Pdp.AccessTransport.WebSql,
-                Columns: colList);
-            return await _accessDecisionPoint.DecideAsync(req, ct).ConfigureAwait(false);
-        }
+        async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList) =>
+            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, colList, ct).ConfigureAwait(false);
 
         DmlDependencyScan? dependencyScan = null;
 
