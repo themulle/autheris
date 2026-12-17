@@ -73,7 +73,8 @@ internal static partial class HttpApiSyncFileParser
         "tags",
         "defaultPagination",
         "tables",
-        "removeAll"
+        "removeAll",
+        "kind"
     };
 
     private static readonly HashSet<string> AllowedAuthKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -213,6 +214,18 @@ internal static partial class HttpApiSyncFileParser
         var entries = new List<ParsedHttpApiEntry>(apiFiles.Count);
         foreach (var (stem, meta) in apiFiles)
         {
+            // #1930: a kind: plugin declaration has no OpenAPI specification.
+            if (HttpApiSyncPluginParser.TryParsePluginMetadata(meta.File.Content ?? string.Empty, meta.Index, out var pluginEntry))
+            {
+                if (openApiFiles.TryGetValue(stem, out var stray))
+                {
+                    throw new HttpApiSyncRejectedException(HttpApiSyncReasons.UnpairedFile, stray.Index, "A kind: plugin declaration takes no OpenAPI specification.");
+                }
+
+                entries.Add(pluginEntry!);
+                continue;
+            }
+
             if (!openApiFiles.TryGetValue(stem, out var openApi))
             {
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.UnpairedFile, meta.Index, "API metadata file has no matching .openapi.json or .openapi.yaml file.");
@@ -240,23 +253,7 @@ internal static partial class HttpApiSyncFileParser
         RejectPlaintextSecretKeys(root, metaIndex);
         RejectUnknownKeys(root, AllowedRootKeys, metaIndex);
 
-        var sourceName = ReadOptionalString(root, "sourceName", metaIndex)?.Trim().ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(sourceName) || !SourceNameRegex().IsMatch(sourceName))
-        {
-            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, metaIndex, "sourceName must match ^[a-z][a-z0-9_-]{0,62}$.");
-        }
-
-        var domain = ReadOptionalString(root, "domain", metaIndex)?.Trim();
-        if (domain is not null && (string.IsNullOrWhiteSpace(domain) || domain.Contains(':', StringComparison.Ordinal)))
-        {
-            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, metaIndex, "domain is invalid.");
-        }
-
-        var schema = ReadOptionalString(root, "schema", metaIndex)?.Trim().ToLowerInvariant();
-        if (schema is not null && !SchemaNameRegex().IsMatch(schema))
-        {
-            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, metaIndex, "schema must match ^[a-z][a-z0-9_]{0,62}$.");
-        }
+        var (sourceName, domain, schema) = ParseScope(root, metaIndex);
 
         var baseUrl = ReadOptionalString(root, "baseUrl", metaIndex)?.Trim();
         if (string.IsNullOrWhiteSpace(baseUrl) ||
@@ -296,6 +293,30 @@ internal static partial class HttpApiSyncFileParser
             OpenApiJson: openApiJson,
             Tables: tables,
             RemoveAll: removeAll);
+    }
+
+    /// <summary>The ownership scope of a declaration: <c>sourceName</c> (required), <c>domain</c> and <c>schema</c>.</summary>
+    internal static (string SourceName, string? Domain, string? Schema) ParseScope(YamlMappingNode root, int index)
+    {
+        var sourceName = ReadOptionalString(root, "sourceName", index)?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(sourceName) || !SourceNameRegex().IsMatch(sourceName))
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "sourceName must match ^[a-z][a-z0-9_-]{0,62}$.");
+        }
+
+        var domain = ReadOptionalString(root, "domain", index)?.Trim();
+        if (domain is not null && (string.IsNullOrWhiteSpace(domain) || domain.Contains(':', StringComparison.Ordinal)))
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "domain is invalid.");
+        }
+
+        var schema = ReadOptionalString(root, "schema", index)?.Trim().ToLowerInvariant();
+        if (schema is not null && !SchemaNameRegex().IsMatch(schema))
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "schema must match ^[a-z][a-z0-9_]{0,62}$.");
+        }
+
+        return (sourceName, domain, schema);
     }
 
     private static ParsedHttpApiAuth ParseAuth(
@@ -535,7 +556,7 @@ internal static partial class HttpApiSyncFileParser
         }
     }
 
-    private static IReadOnlyList<string> ParseTags(YamlMappingNode root, int index)
+    internal static IReadOnlyList<string> ParseTags(YamlMappingNode root, int index)
     {
         if (!TryGetChild(root, "tags", out var node))
         {
@@ -666,7 +687,7 @@ internal static partial class HttpApiSyncFileParser
     }
 
     /// <summary>Refuses anchors, aliases, tags, multiple documents, and excessive nesting before building any YAML object graph.</summary>
-    private static void ScanYaml(string content, int index, int maxDepth)
+    internal static void ScanYaml(string content, int index, int maxDepth)
     {
         try
         {
@@ -705,7 +726,7 @@ internal static partial class HttpApiSyncFileParser
         }
     }
 
-    private static YamlMappingNode LoadYamlMapping(string content, int index)
+    internal static YamlMappingNode LoadYamlMapping(string content, int index)
     {
         try
         {
@@ -724,7 +745,7 @@ internal static partial class HttpApiSyncFileParser
         }
     }
 
-    private static void RejectPlaintextSecretKeys(YamlNode node, int index)
+    internal static void RejectPlaintextSecretKeys(YamlNode node, int index)
     {
         switch (node)
         {
@@ -771,7 +792,7 @@ internal static partial class HttpApiSyncFileParser
         return sb.ToString();
     }
 
-    private static void RejectUnknownKeys(YamlMappingNode map, HashSet<string> allowed, int index)
+    internal static void RejectUnknownKeys(YamlMappingNode map, HashSet<string> allowed, int index)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (k, _) in map.Children)
@@ -788,7 +809,7 @@ internal static partial class HttpApiSyncFileParser
         }
     }
 
-    private static bool TryGetChild(YamlMappingNode map, string key, out YamlNode value)
+    internal static bool TryGetChild(YamlMappingNode map, string key, out YamlNode value)
     {
         foreach (var (k, v) in map.Children)
         {
@@ -803,7 +824,7 @@ internal static partial class HttpApiSyncFileParser
         return false;
     }
 
-    private static YamlMappingNode? GetOptionalMapping(YamlMappingNode map, string key, int index)
+    internal static YamlMappingNode? GetOptionalMapping(YamlMappingNode map, string key, int index)
     {
         if (!TryGetChild(map, key, out var node))
         {
@@ -819,7 +840,7 @@ internal static partial class HttpApiSyncFileParser
             ?? throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{key} must be a mapping.");
     }
 
-    private static string? ReadOptionalString(YamlMappingNode map, string key, int index)
+    internal static string? ReadOptionalString(YamlMappingNode map, string key, int index)
     {
         if (!TryGetChild(map, key, out var node))
         {
@@ -834,7 +855,7 @@ internal static partial class HttpApiSyncFileParser
         return scalar.Value;
     }
 
-    private static int? ReadOptionalInt(YamlMappingNode map, string key, int index)
+    internal static int? ReadOptionalInt(YamlMappingNode map, string key, int index)
     {
         var raw = ReadOptionalString(map, key, index);
         if (string.IsNullOrWhiteSpace(raw))
@@ -860,7 +881,7 @@ internal static partial class HttpApiSyncFileParser
             : throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{key} must be an integer.");
     }
 
-    private static bool? ReadOptionalBool(YamlMappingNode map, string key, int index)
+    internal static bool? ReadOptionalBool(YamlMappingNode map, string key, int index)
     {
         var raw = ReadOptionalString(map, key, index);
         if (string.IsNullOrWhiteSpace(raw))

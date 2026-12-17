@@ -1,0 +1,24 @@
+# Git sync declaration of the sample plugin table (POST /api/v1/products/sync/apply, see docs/features/f-ext-02-http-plugin-tables.md).
+kind: plugin
+sourceName: weather
+domain: weather
+schema: ext
+plugin: SampleWeatherPlugin
+tags:
+  - weather
+tables:
+  forecast:
+    description: Hourly temperature forecast per city
+    expectedRows: 24
+    maxConcurrentCalls: 4
+    timeoutSeconds: 10
+    primaryKey: [city, hour]
+    columns:
+      - { name: city, type: string, description: City name }
+      - { name: hour, type: integer, description: Hour of the day (0-23) }
+      - { name: temperature, type: number, description: Temperature in degrees Celsius }
+      - { name: reporter, type: string, description: Weather station operator, sensitive: true }
+    arguments:
+      - { name: city, type: string, description: One city }
+      - { name: cities, type: string, array: true, description: Several cities (WHERE city IN (...)) }
+      - { name: days, type: integer, description: Forecast days (1-7) }

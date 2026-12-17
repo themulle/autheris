@@ -34,6 +34,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `DynamicKeySet:MaxKeySetKeys` / `MaxKeySetBatches` (`LIMIT_EXCEEDED` before any request for a required argument). Rows are attributed
   to their requested key; a parameter that is not a column is staged as a join column. The statement price adds
   `requests * QueryCost:CostPerSingleRowLookup` when the driving table has a row hint (dry run and admission alike).
+- HTTP plugin tables (#1930): plugin tables are declared through Git sync (`kind: plugin` in `*.api.yaml`, no OpenAPI file: plugin
+  name, columns with `sensitive` flags, `primaryKey`, `arguments` with `type` / `required` / `array`, `expectedRows`,
+  `maxConcurrentCalls`, `timeoutSeconds`) and through the Catalog API (`PUT /api/v1/catalog/datasets/{id}/definition` with
+  `kind: "plugin"` and `?dryRun=true`). The plugin must be loaded on plan, apply and dry run (`PLUGIN_NOT_LOADED`); Git-managed plugin
+  tables follow the HTTP sync lifecycle (governance ratchet, deactivation, retire, drift `DATA_SOURCE_TYPE_DIFFERS`, plan hash over the
+  plugin contract). A declared plugin table hands only its declared, typed and bounded arguments to the plugin. Sample plugin project
+  `samples/Autheris.Samples.WeatherPlugin` (references, packaging, SHA-256 for `TrustedPluginHashes`, sync declaration) and reference
+  doc F-EXT-02.
 - Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
   governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
   that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a

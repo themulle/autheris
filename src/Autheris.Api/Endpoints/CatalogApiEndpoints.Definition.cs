@@ -64,9 +64,9 @@ public static partial class CatalogApiEndpoints
         }
 
         var kind = request.Kind?.Trim().ToLowerInvariant();
-        if (kind is not ("table" or "view"))
+        if (kind is not ("table" or "view" or PluginDefinitionKind))
         {
-            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The kind must be 'table' or 'view'.", httpContext);
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The kind must be 'table', 'view' or 'plugin'.", httpContext);
         }
 
         if (CatalogSourceNameValidator.IsReserved(tableId.Domain, tableId.Schema, tableId.TableName))
@@ -79,6 +79,12 @@ public static partial class CatalogApiEndpoints
         if (!DataSourceAllowlistGuard.IsAllowed(gatewayOptions.Value, tableId.Domain))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, dataSourceNotConfiguredMessage, httpContext);
+        }
+
+        // #1930: a plugin table needs no SQL connection; dryRun is answered there (and refused for SQL kinds).
+        if (kind == PluginDefinitionKind || httpContext.Request.Query.ContainsKey(DryRunQuery.Name))
+        {
+            return await PutPluginDefinitionAsync(tableId, request, kind, metadataRepository, auditWriter, httpContext, ct).ConfigureAwait(false);
         }
 
         var connectionOptions = SqlDataSourceResolver.ResolveConnectionOptions(gatewayOptions.Value, tableId.Domain);
@@ -149,41 +155,9 @@ public static partial class CatalogApiEndpoints
             }
         }
 
-        var indexDefs = new List<TableIndexDefinition>();
-        if (request.Indexes is { Count: > 0 } idxList)
+        if (!TryParseIndexes(request.Indexes, colNames, out var indexDefs, out var indexError))
         {
-            foreach (var idx in idxList)
-            {
-                if (string.IsNullOrWhiteSpace(idx.Name))
-                {
-                    return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "An index name is required.", httpContext);
-                }
-
-                if (idx.Columns == null || idx.Columns.Count == 0)
-                {
-                    return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "An index must specify at least one column.", httpContext);
-                }
-
-                var idxCols = new List<string>();
-                var idxDirs = new List<KeyColumnDirection>();
-                foreach (var colSpec in idx.Columns)
-                {
-                    if (!KeyColumnSpec.TryParse(colSpec, out var colName, out var dir))
-                    {
-                        return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The index column specification is invalid.", httpContext);
-                    }
-
-                    if (!colNames.Contains(colName))
-                    {
-                        return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "An index column does not exist among the declared columns.", httpContext);
-                    }
-
-                    idxCols.Add(colName);
-                    idxDirs.Add(dir);
-                }
-
-                indexDefs.Add(new TableIndexDefinition(idx.Name, idxCols, idx.Unique, idxDirs));
-            }
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, indexError!, httpContext);
         }
 
         var existing = await metadataRepository.GetTableMetadataAsync(tableId, ct).ConfigureAwait(false);
@@ -293,6 +267,57 @@ public static partial class CatalogApiEndpoints
             status = ApiStatusValues.Saved
         });
     }
+
+    private static bool TryParseIndexes(
+        IReadOnlyList<CatalogDatasetDefinitionIndex>? indexes,
+        HashSet<string> colNames,
+        out List<TableIndexDefinition> indexDefs,
+        out string? error)
+    {
+        indexDefs = new List<TableIndexDefinition>();
+        error = null;
+        if (indexes is { Count: > 0 } idxList)
+        {
+            foreach (var idx in idxList)
+            {
+                if (string.IsNullOrWhiteSpace(idx.Name))
+                {
+                    error = "An index name is required.";
+                    return false;
+                }
+
+                if (idx.Columns == null || idx.Columns.Count == 0)
+                {
+                    error = "An index must specify at least one column.";
+                    return false;
+                }
+
+                var idxCols = new List<string>();
+                var idxDirs = new List<KeyColumnDirection>();
+                foreach (var colSpec in idx.Columns)
+                {
+                    if (!KeyColumnSpec.TryParse(colSpec, out var colName, out var dir))
+                    {
+                        error = "The index column specification is invalid.";
+                        return false;
+                    }
+
+                    if (!colNames.Contains(colName))
+                    {
+                        error = "An index column does not exist among the declared columns.";
+                        return false;
+                    }
+
+                    idxCols.Add(colName);
+                    idxDirs.Add(dir);
+                }
+
+                indexDefs.Add(new TableIndexDefinition(idx.Name, idxCols, idx.Unique, idxDirs));
+            }
+        }
+
+        return true;
+    }
 }
 
 public sealed record CatalogDatasetDefinitionRequest(
@@ -301,14 +326,16 @@ public sealed record CatalogDatasetDefinitionRequest(
     string Kind,
     System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionColumn> Columns,
     System.Collections.Generic.IReadOnlyList<string>? PrimaryKey = null,
-    System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionIndex>? Indexes = null);
+    System.Collections.Generic.IReadOnlyList<CatalogDatasetDefinitionIndex>? Indexes = null,
+    CatalogDatasetPluginDefinition? Plugin = null);
 
 public sealed record CatalogDatasetDefinitionColumn(
     string Name,
     string NativeType,
     string? Collation = null,
     string? LengthSemantics = null,
-    string? Description = null);
+    string? Description = null,
+    bool Sensitive = false);
 
 public sealed record CatalogDatasetDefinitionIndex(
     string Name,

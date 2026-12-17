@@ -30,6 +30,9 @@
 
   <ItemGroup>
     <Compile Include="..\Autheris.Tests.Integration\Modules\ModuleTestServiceBridge.cs" Link="Hosting\ModuleTestServiceBridge.cs" />
+    <!-- #1930: the sample plugin is not part of Autheris.sln; its source is compiled and exercised here (SampleWeatherPluginTests). -->
+    <Compile Include="..\..\samples\Autheris.Samples.WeatherPlugin\*.cs" Link="Plugins\Sample\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\samples\Autheris.Samples.WeatherPlugin\weather.api.yaml" LogicalName="samples.weather.api.yaml" />
   </ItemGroup>
 
   <ItemGroup>
