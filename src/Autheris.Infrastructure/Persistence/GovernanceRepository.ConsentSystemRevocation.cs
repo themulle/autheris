@@ -120,7 +120,7 @@ public partial class GovernanceRepository
             }
 
             await ConsentGrantSqlCore.RecordRevokedGrantAsync(grantWriter, tx, consentId, found.Table, found, revokedBySid, reason, now, ct).ConfigureAwait(false);
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentRevoked,
                 ActorSid = revokedBySid,

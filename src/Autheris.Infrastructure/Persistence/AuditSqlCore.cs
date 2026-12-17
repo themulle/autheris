@@ -37,7 +37,7 @@ internal readonly record struct AuditChainVerificationResult(
 /// This class operates over <see cref="DbConnection"/> and <see cref="DbCommand"/>, and never opens,
 /// commits, rolls back, or disposes connections or transactions.
 /// </summary>
-internal static class AuditSqlCore
+internal static partial class AuditSqlCore
 {
     public const string AuditGenesisHash = "GENESIS_0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -492,37 +492,6 @@ internal static class AuditSqlCore
         return list;
     }
 
-    public static (string? Hash, long Sequence) ReadAuditTail(
-        DbConnection conn,
-        DbTransaction? tx,
-        string tailSql,
-        string countSql)
-    {
-        string? hash = null;
-        long? seq = null;
-
-        using (var cmd = conn.CreateCommand())
-        {
-            cmd.Transaction = tx;
-            cmd.CommandText = tailSql;
-            using var reader = cmd.ExecuteReader();
-            if (reader.Read())
-            {
-                hash = reader.GetString(0);
-                seq = reader.IsDBNull(1) ? null : reader.GetInt64(1);
-            }
-        }
-
-        if (hash == null) return (null, 0);
-        if (seq.HasValue) return (hash, seq.Value);
-
-        using var countCmd = conn.CreateCommand();
-        countCmd.Transaction = tx;
-        countCmd.CommandText = countSql;
-        var count = Convert.ToInt64(countCmd.ExecuteScalar());
-        return (hash, count);
-    }
-
     public static async Task<AuditChainVerificationResult> VerifyAuditRowsAsync(
         DbDataReader reader,
         AuditPurgeCheckpoint? checkpoint,
@@ -883,6 +852,13 @@ internal static class AuditSqlCore
     public static void LogAnchorPersistError(Exception ex, long seq, ILogger? logger)
     {
         logger?.LogError(ex, "Failed to persist external audit chain anchor at seq {Sequence}.", seq);
+    }
+
+    public static void LogDeferredAuditCommittedWithoutFlush(int count, ILogger? logger)
+    {
+        logger?.LogCritical(
+            "A governance transaction committed without appending its {Count} deferred audit entries; they are appended out of band and the change is not acknowledged.",
+            count);
     }
 
     public static void LogChainViolation(string reason, ILogger? logger)

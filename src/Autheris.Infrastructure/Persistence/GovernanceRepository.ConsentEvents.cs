@@ -548,7 +548,7 @@ WHERE id = @id AND is_revoked = 0 AND expiry_notice_stage < @stage";
                 return false;
             }
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.GrantExpiringNoticeSent,
                 ActorSid = new Sid("SYSTEM"),
@@ -696,7 +696,7 @@ WHERE consent_id = @consentId AND record_type = 'EXPIRED'";
 
             await grantWriter.RecordExpiryAsync(tx, consent, input, ct).ConfigureAwait(false);
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.GrantExpired,
                 ActorSid = new Sid("SYSTEM"),
@@ -803,7 +803,7 @@ WHERE id = @id
 
             var nextVersion = (request.Version <= 0 ? 1 : request.Version) + 1;
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentRequestExpired,
                 ActorSid = new Sid("SYSTEM"),

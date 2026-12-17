@@ -141,7 +141,7 @@ VALUES (@scopeKind, @scopeRef, @mode, @externalSystemId, @maxDurationDays,
                 ("@scopeKind", route.ScopeKind.ToSqlString()), ("@scopeRef", route.ScopeRef)).ConfigureAwait(false);
             EnsureVersionAdvancedFrom(expectedRowVersion, storedRouteVersion);
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                 ActorSid = new Sid(route.UpdatedBy),
@@ -189,7 +189,7 @@ WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef";
             var deleted = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
             if (deleted)
             {
-                await RecordAuditEventAsync(new AuditLogEntry
+                await EnlistAuditEventAsync(new AuditLogEntry
                 {
                     EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                     ActorSid = new Sid("SYSTEM"),
@@ -310,7 +310,7 @@ VALUES (@id, @name, @clientId, @webhookUrl, @secret, @enabled, @createdBy, @crea
                 ("@id", system.Id.ToString("D"))).ConfigureAwait(false);
             EnsureVersionAdvancedFrom(expectedRowVersion, storedSystemVersion);
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                 ActorSid = new Sid(system.CreatedBy),
@@ -399,7 +399,7 @@ WHERE id = @id";
                 await disableCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentWorkflowConfigChanged,
                 ActorSid = new Sid(actorSid),
@@ -586,7 +586,7 @@ WHERE id = @id AND status = @expectedStatus";
             reroutedIds.Add(candidate.RequestId);
             rerouted.Add(candidate);
 
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentRequestRerouted,
                 ActorSid = new Sid(actorSid),
@@ -604,7 +604,7 @@ WHERE id = @id AND status = @expectedStatus";
             }, tx, ct).ConfigureAwait(false);
         }
 
-        // The events follow all row updates: the consent event lock is the last lock of the transaction, as in a decision (request
+        // The events follow all row updates: the consent event lock is the last lock before the commit, as in a decision (request
         // row, then the event lock), so a reroute never holds the event lock while it waits for a request row a decider holds.
         foreach (var candidate in rerouted)
         {

@@ -63,7 +63,7 @@ public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IC
                 reason,
                 attribution.ExternalReference,
                 attribution.CorrelationId);
-            await RecordAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
+            await EnlistAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return req;

@@ -21,10 +21,11 @@ public partial class GovernanceRepository : IAccessProfileRepository
             return new AccessProfileStoreScope(connection, connection.DisposeAsync);
         },
         writeInvalidator: _writeInvalidator,
-        auditInTransaction: (entry, tx, ct) => RecordAuditEventAsync(entry, tx, ct),
+        auditInTransaction: EnlistAuditEventAsync,
         transactionCommitted: NotifyTransactionCommitted,
         rollbackTransaction: RollbackTransactionAsync,
-        grantLimits: _grantLimits);
+        grantLimits: _grantLimits,
+        flushAuditBeforeCommit: FlushDeferredAuditAsync);
 
     public Task<IReadOnlyList<AccessProfile>> GetProfilesForSubjectAsync(string subject, CancellationToken ct = default)
     {
