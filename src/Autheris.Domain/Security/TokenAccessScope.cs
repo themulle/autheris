@@ -19,6 +19,9 @@ public static class TokenAccessScope
     /// <summary>Capability scope a token must carry for DML (read from validated claims only); it is not a data scope.</summary>
     public const string WriteScope = "Sql.Write";
 
+    /// <summary>The claim type of delegated scopes in an Entra access token.</summary>
+    public const string DelegatedScopeClaimType = "scp";
+
     private static readonly string[] ScopeClaimTypes =
     [
         "scp",

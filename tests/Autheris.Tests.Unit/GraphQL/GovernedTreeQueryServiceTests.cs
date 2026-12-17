@@ -22,7 +22,7 @@ using BinaryOperator = TrinoSqlEngine.Ast.Nodes.BinaryOperator;
 namespace Autheris.Tests.Unit.GraphQL;
 
 /// <summary>
-/// G2/G3/G5 (docs/plans/rls-subquery-in-strategy.md): unit tests of <see cref="GovernedTreeQueryService"/> covering access
+/// G2/G3/G5: unit tests of <see cref="GovernedTreeQueryService"/> covering access
 /// resolution memoization, fail-closed checks, pseudonymization, response limits and audit recording using an in-memory DB stub.
 /// Real multi-table/composite-join SQL execution tests live in <c>GovernedTreeQueryServiceIntegrationTests</c>.
 /// </summary>

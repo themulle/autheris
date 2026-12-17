@@ -361,19 +361,37 @@ public sealed class OpenMetadataWebhookEndpointTests
         CapturingLoggerFactory Logs,
         Func<int> HandlerResolutions);
 
+    [Fact]
+    public async Task Replayed_signed_body_is_refused_by_the_shared_replay_store_and_never_reaches_the_handler_twice()
+    {
+        var store = new Autheris.Application.State.InMemoryClusterStateProvider();
+        var first = Create(replayStore: store);
+        first.Context.Request.Headers["X-OpenMetadata-Signature"] = Hex(Payload, Secret);
+        var replay = Create(replayStore: store);
+        replay.Context.Request.Headers["X-OpenMetadata-Signature"] = Hex(Payload, Secret);
+
+        (await InvokeAsync(first)).Status.ShouldBe(StatusCodes.Status200OK);
+        (await InvokeAsync(replay)).Status.ShouldBe(StatusCodes.Status400BadRequest);
+
+        first.Handler.Calls.ShouldBe(1);
+        replay.Handler.Calls.ShouldBe(0);
+    }
+
     private static Harness Create(
         string? body = null,
         string? secret = Secret,
         bool bypass = false,
         bool register = true,
         OpenMetadataWebhookOutcome handlerOutcome = OpenMetadataWebhookOutcome.Processed,
-        byte[]? rawBody = null)
+        byte[]? rawBody = null,
+        Autheris.Application.State.IDistributedClusterStateProvider? replayStore = null)
     {
         var handler = new RecordingHandler(handlerOutcome);
         var logs = new CapturingLoggerFactory();
         var resolutions = 0;
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(logs);
+        services.AddSingleton(replayStore ?? new Autheris.Application.State.InMemoryClusterStateProvider());
         if (register)
         {
             services.AddScoped<IOpenMetadataWebhookHandler>(_ =>

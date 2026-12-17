@@ -36,6 +36,9 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     private long _lastAuditSeq;
     private byte[] _auditHmacKey = null!;
     private byte[] _auditAnchorKey = null!;
+    private AuditHmacKeyRing _auditKeyRing = null!;
+    private byte[][] _auditAnchorVerificationKeys = null!;
+    private byte[]?[] _auditPurgeVerificationKeys = null!;
     private IAuditChainAnchorStore? _auditAnchorStore;
     private bool _isDevOrTest;
     private string? _auditChainViolation;
@@ -135,12 +138,10 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         }
 
         _auditHmacKey = key;
-
-        _auditAnchorKey = HKDF.DeriveKey(
-            HashAlgorithmName.SHA256,
-            _auditHmacKey,
-            32,
-            info: "Autheris:AuditAnchor:v1"u8.ToArray());
+        _auditKeyRing = AuditHmacKeyRing.FromOptions(options?.Value?.GovernanceDb, key, secretProvider, _isDevOrTest);
+        _auditPurgeVerificationKeys = [.. _auditKeyRing.VerificationKeys()];
+        _auditAnchorVerificationKeys = [.. _auditKeyRing.VerificationKeys().Select(AuditHmacKeyRing.DeriveAnchorKey)];
+        _auditAnchorKey = _auditAnchorVerificationKeys[0];
 
         // A signing, governance or composite wrapper around in-memory stores still loses the anchor on restart.
         if (!_isDevOrTest && AuditChainAnchorStoreFactory.IsProcessLocalOnly(auditAnchorStore))
@@ -180,7 +181,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         public const string SelectTailPg = "SELECT entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid DESC LIMIT 1";
         public const string SelectTailSs = "SELECT TOP (1) entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid DESC";
         public const string SelectCount = "SELECT COUNT(*) FROM AUDIT_LOG_ENTRIES";
-        public const string SelectVerifyScan = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC";
+        public const string SelectVerifyScan = "SELECT id, occurred_at, event_type, actor_sid, target_table, target_column, decision, trace_id, details_json, prev_hash, entry_hash, seq, key_id FROM AUDIT_LOG_ENTRIES ORDER BY rowid ASC";
     }
 
     internal void InitializeAudit()
@@ -803,7 +804,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             anchor,
             knownSeq,
             knownHash,
-            _auditHmacKey,
+            _auditKeyRing,
             FlagAuditChainViolation,
             ct,
             rebase).ConfigureAwait(false);
@@ -861,6 +862,8 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
     byte[]? IAuditPurgeKeyProvider.GetAuditHmacKey() => _auditHmacKey;
 
+    byte[]? IAuditPurgeKeyProvider.GetLegacyAuditHmacKey() => _auditKeyRing.LegacyKey;
+
     private long _legacyVerifiedThroughSeq;
 
     /// <inheritdoc />
@@ -895,7 +898,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
             var entryHash = ComputeAuditEntryHash(currentSequence, entry.Id.ToString(), currentPrevHash, entry.OccurredAt, entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails);
             entry.PrevHash = currentPrevHash;
             entry.EntryHash = entryHash;
-            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, currentSequence));
+            rows.Add(new AuditInsertRow(entry.Id.ToString(), UtcTimestamp.ToText(entry.OccurredAt), entry.EventType, entry.ActorSid.Value, entry.TargetTable, entry.TargetColumn, entry.Decision, entry.TraceId, redactedDetails, currentPrevHash, entryHash, currentSequence, _auditKeyRing.ActiveKeyId));
             lastEntryHash = entryHash;
         }
 
@@ -906,10 +909,10 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         AuditSqlCore.CreateSignedAnchor(_auditAnchorKey, sequence, entryHash);
 
     private AuditChainAnchor? TryLoadVerifiedAnchor(out bool invalid) =>
-        AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditAnchorKey, _logger, out invalid);
+        AuditSqlCore.TryLoadVerifiedAnchor(_auditAnchorStore, _auditAnchorVerificationKeys, _logger, out invalid);
 
     private AuditPurgeCheckpoint? TryLoadVerifiedPurgeCheckpoint(out bool invalid) =>
-        AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditHmacKey, _logger, out invalid);
+        AuditSqlCore.TryLoadVerifiedPurgeCheckpoint(_auditAnchorStore, _auditPurgeVerificationKeys, _logger, out invalid);
 
     private void FlagAuditChainViolation(string reason)
     {

@@ -76,7 +76,7 @@ public interface IGovernedTreeQueryService
 }
 
 /// <summary>
-/// G2/G3/G5 (docs/plans/rls-subquery-in-strategy.md): governed execution of a GraphQL selection tree.
+/// G2/G3/G5: governed execution of a GraphQL selection tree.
 /// <list type="bullet">
 /// <item>Access per table is resolved once per operation through <see cref="ITableAccessResolver"/>,
 /// the same decision path as OData and the table root field; one audit entry per table and operation.</item>

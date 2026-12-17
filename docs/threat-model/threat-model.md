@@ -1,178 +1,313 @@
-# STRIDE Threat Model & Security Architecture: Autheris Enterprise Gateway
+# STRIDE Threat Model: Autheris Gateway
 
-**Classification:** Public Architecture Documentation  
-**Applicability:** Autheris Gateway Engine  
+**Classification:** Public architecture documentation
+**Scope:** the Autheris gateway (core, optional modules, plugins) as built from this repository, one governance domain per deployment.
+
+This model is organised by trust boundary. Each section names the assets behind the boundary, the threats by STRIDE category (S spoofing, T tampering, R repudiation, I information disclosure, D denial of service, E elevation of privilege), the controls in the code, the residual risk an operator has to handle, and the architecture tests that keep the controls in place. The tests live in `tests/Autheris.Tests.Architecture`; most carry `[Trait("Category", "Security")]`, and `SecurityTraitCoverageTests` keeps that inventory complete. Section 12 lists them per boundary.
+
+Related reference: [arc42](../architecture/arc42.md) (building blocks, query pipeline, degradation model), [channel coverage matrix](../reference/channel-coverage.md), [ADR-020](../adr/ADR-020-unified-authorization-model.md) (one grant model, one decision point), [operations runbook](../operations-runbook.md) (key provisioning, HA checklist).
 
 ---
 
-## 1. System Overview & Trust Boundaries
+## 1. System and Trust Boundaries
 
-Autheris acts as an Enterprise Zero-Trust Data Gateway. It enforces Data-Owner-Consent, row-level security (RLS) pushdown, column-level masking (HMAC pseudonymization / format-preserving / redaction), and identity-bound access decisions across relational databases, vector engines, and GraphQL supergraphs.
-
-```
-[ Unauthenticated Zone / Internet / Client LAN ]
-                    |
-      (TB-1: Network / Ingress Perimeter)
-                    v
-[ Ingress Controller / Reverse Proxy / WAF ]
-                    |
-      (TB-2: Authentication & Token Perimeter)
-                    v
-[ Autheris Gateway: Identity & Policy Enforcement Middleware ]
-                    |
-      (TB-3: Distributed State & Synchronization)
-                    v
-[ Distributed Cache (Redis) / In-Memory Epoch Validation ]
-                    |
-      (TB-4: Data Source Access / Trusted Subsystem)
-                    v
-[ Upstream Data Sources (SQL Server, PostgreSQL, Oracle, Databricks, DuckDB) ]
+```mermaid
+flowchart LR
+    C[Clients: apps, BI tools, browsers] -->|TB-1 edge| E[Ingress / proxy / Envoy]
+    A[AI agents via MCP] -->|TB-1 edge| E
+    IDP[Identity providers, SCIM clients] -.->|TB-2 identity| G
+    E -->|TB-2 identity| G[Autheris gateway]
+    W[Webhook senders: OpenMetadata, dbt Cloud, Git] -->|TB-6 inbound webhooks| G
+    G -->|TB-7 outbound credentials| DS[(Data sources: SQL Server, PostgreSQL, Oracle, Databricks, HTTP)]
+    G -->|TB-7| UC[Databricks Unity Catalog]
+    G -->|TB-7 outbound webhooks| SUB[CDC webhook targets]
+    M[Modules and plugins] -->|TB-8 code trust| G
+    G -->|TB-9 state and keys| ST[(Governance DB, Redis, key ring, audit anchor, secrets)]
 ```
 
----
+Inside the gateway, TB-3 (control plane) and TB-4/TB-5 (data plane, AI agents) separate what an authenticated principal may change from what it may read.
 
-## 2. STRIDE Threat Analysis & Defense Mechanisms
+| Boundary | Between | Main assets |
+|---|---|---|
+| TB-1 Edge | Network and the gateway process | Request integrity, forwarded identity headers, availability |
+| TB-2 Identity | Credentials and the gateway principal | Subject, groups, roles, functional rights |
+| TB-3 Control plane | Authenticated administrators and governance state | Grants, consents, row policies, virtual filters, catalog, configuration |
+| TB-4 Data plane | Authenticated callers and governed data | Rows, columns, masks, row filters per channel |
+| TB-5 AI agents | MCP clients and governed data | Same as TB-4, plus agent output |
+| TB-6 Inbound webhooks | Unauthenticated senders and catalog, product and filter sync | Catalog and governance metadata |
+| TB-7 Outbound | The gateway and external systems | Data source credentials, delegated tokens, Unity Catalog grants, webhook deliveries |
+| TB-8 Code trust | Module and plugin code and the gateway process | Everything the process can reach |
+| TB-9 State and keys | The gateway and its stores | Audit chain, key ring, HMAC keys, KEKs, cache and epoch state |
 
-### 2.1 Spoofing (Identity Spoofing & Impersonation)
-
-* **Threat 1.1: Spoofing of Test Identity Headers (`X-Test-User-Sid`)**
-  * *Attack Vector:* An attacker sends simulated development headers to impersonate privileged data owners or arbitrary security identifiers (SIDs).
-  * *Mitigation:* Strict environment-gated fail-fast startup validation (`ValidateOnStart`). When running in non-development environments (`!IWebHostEnvironment.IsDevelopment()`), any configuration with `EnableTestAuthHandler=true` causes an immediate process startup crash. Test headers are ignored and stripped in Production.
-
-* **Threat 1.2: Ingress & Reverse Proxy Header Spoofing (`X-Forwarded-*`)**
-  * *Attack Vector:* Malicious actors directly send `X-Forwarded-User`, `X-Forwarded-Groups`, or spoofed IP headers to the gateway to forge identities.
-  * *Mitigation:*
-    1. *Proxy Network Validation:* ForwardAuth rejects requests unless the incoming remote IP matches configured `TrustedNetworks` (CIDR allowlist) or `TrustedProxies`.
-    2. *Timing-Neutral Shared Secret:* If configured, `X-Forwarded-Secret` is compared against a Key Vault reference using `CryptographicOperations.FixedTimeEquals` to prevent unauthorized forwarding. Outside Development, the secret is mandatory and must contain at least 32 UTF-8 bytes (minimum 256 bits of entropy, recommended as Base64-encoded string).
-
-* **Threat 1.3: Tenant Header Smuggling (`X-Tenant-ID`)**
-  * *Attack Vector:* A client sends an `X-Tenant-ID` header (or `?tenant=` / `?tenantId=`) hoping that a component still selects a data scope from it.
-  * *Mitigation:* Autheris has one governance domain per deployment and no tenant dimension; no component reads a tenant from a request. A request carrying `X-Tenant-ID` is rejected before authentication with `400 TENANT_HEADER_NOT_SUPPORTED`, and the value is never echoed. Only the Envoy ext_authz check route is exempt, because it forwards the headers of the checked upstream request. The retired query selectors answer `400 INVALID_QUERY`. Removed tenancy configuration keys (for example `Gateway:Authentication:ForwardAuth:TrustUpstreamTenant`) fail startup, so a stale configuration cannot reintroduce a header-derived scope. Realms that must only admit some directories or customers use the admission filter `Authentication:Realms:Realms:<id>:Admission:{ClaimName,AllowedValues}`; a workforce realm and a customer realm configured together need `Authentication:Realms:AllowMixedAudiences=true`.
-
-* **Threat 1.4: Password Brute-Force & User Enumeration (HTTP Basic Auth)**
-  * *Attack Vector:* Attackers mount offline cracking attacks against stored hashes or exploit response-time differentials to enumerate valid usernames.
-  * *Mitigation:*
-    1. *Cryptographic Standards:* Outside Development only PBKDF2-HMAC-SHA256 (`$pbkdf2$<iters>$salt$hash`) with at least 210,000 iterations is accepted at startup validation. Argon2id (`$argon2id$v=19$m=...,t=...,p=...$salt$hash`) is supported for Development only and cannot be used in production. The `hash-password` CLI emits PBKDF2 with 600,000 iterations by default and reads the password from stdin (a password argument still works but warns).
-    2. *Cost Boundaries:* The verifier accepts PBKDF2 iterations between 10,000 and 10,000,000 (the startup validation enforces the 210,000 minimum for configured users); the cost of the dummy verification for unknown users is not capped (A-6).
-    3. *Timing Parity (partial):* Probing nonexistent usernames runs a dummy verification (`ConfigureDummyCost`) to reduce response-time differences. *Known limitation:* a timing oracle remains when users with different hash types are configured (A-7); the oracle is reduced, not eliminated.
-    4. *Kerberos hardening:* With `RequireKerberosOnly` NTLM is rejected (no NTLM header routing, non-Kerberos Negotiate identities refused, NTLM/Kerberos credential persistence disabled). Token revocation by `sub`/`oid` matches both the raw and the JwtBearer-mapped claim names (E-1). The `X-No-Session` opt-out header lives outside the stripped `x-autheris-*` prefix.
-    4b. *Ingress-Aware Sliding Lockout:* Failed attempts are tracked against `(user, clientIp)` resolved via `IClientIpResolver` inspecting trusted ingress headers, preventing lockout of the proxy IP itself. The lockout state is held in process memory: no `IDistributedCache` implementation is registered by default (the Redis integration uses `IConnectionMultiplexer` directly), so with N replicas an attacker gets up to N times the attempt budget unless the ingress sticks clients to a replica or an `IDistributedCache` is registered by the operator (the guard uses it when present). *Known limitation:* the lockout is per (user, IP) and has no global limit per user (A-4/E-13).
-
-* **Threat 1.5: Server-Side Request Forgery (SSRF) via Declarative Connectors**
-  * *Attack Vector:* Attackers configure connector URLs pointing to cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`), Kubernetes API services, or internal microservices.
-  * *Mitigation:* `DeclarativeHttpDataSourceExecutor` performs pre-request DNS resolution and blocks RFC 1918 private subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local addresses, loopback, and metadata endpoints. Automatic redirects are disabled (`AllowAutoRedirect=false`); `SendWithRedirectProtectionAsync` follows at most 3 redirects, re-validates every hop, and refuses cross-origin redirects so that credentials never reach another origin. `ValidateResolvedAsync` fails closed: DNS errors and empty answers reject the request. All integration clients (including `DeclarativeHttp`, which plugins use via `SsrfProtectedHttpClientFactory`) run behind `SsrfProtectionHandler` and a pinned `ConnectCallback` that checks every resolved address.
-  * *Proxy handling (I-1):* the hardened primary handler uses `UseProxy=false` by default, because a connection to a system proxy (`HTTP_PROXY`/`HTTPS_PROXY`) would skip the address rules and let the proxy resolve the target itself. Operators that must egress through a proxy opt in with `Egress:AllowSystemProxy=true`; connections to that proxy are then exempt from the address rules (the target URL is still validated before sending), so the proxy itself must enforce the egress policy.
+Autheris has no tenant dimension: one deployment is one governance domain. A request carrying `X-Tenant-ID` (or `?tenant=`, `?tenantId=`) is rejected before authentication with `400`, and removed tenancy configuration keys fail startup.
 
 ---
 
-### 2.2 Tampering (Data Manipulation & Integrity)
+## 2. TB-1 Edge
 
-* **Threat 2.1: SQL Injection via Dynamic GraphQL Filters**
-  * *Attack Vector:* Injection of SQL clauses into `where: { ... }` or stored procedure arguments.
-  * *Mitigation:* All column names and identifiers are validated against an alphanumeric regex whitelist (`^[a-zA-Z_][a-zA-Z0-9_]*$`) and verified against the registered `TableMetadata`. All filter values and parameter values are parameterized using native ADO.NET parameter binding (`@p0`, `$1`). Dynamic SQL generation in stored procedures requires explicit `@allow-dynamic-sql` annotation and DBA audit review; this check applies to endpoints with catalog validation (`validation: catalog`). *Known limitation:* endpoints with `validation: declared` (contract-first, outside Development only with `ProcedureEndpoints.AllowDeclaredValidation`) are not inspected by the gateway, the DBA review is the only control.
+| | Threat | Control |
+|---|---|---|
+| S | A client sends identity headers that only a trusted proxy may set (`X-Forwarded-User`, `X-Forwarded-Groups`, `X-Autheris-*`). | `EdgeHeaderStrippingMiddleware` removes the gateway's internal headers (`X-Autheris-Principal`, `-Roles`, `-Groups`, `-Decision`, `-Signature` and others) from every request, and in direct mode all ForwardAuth headers. `UntrustedProxyHeaderStrippingMiddleware` drops `X-Forwarded-*` from connections without a peer address. The exported Envoy filter removes every `x-autheris-` request header at the mesh ingress before `ext_authz`; only headers returned by the check reach the upstream. |
+| S | Forwarded client IPs are forged to evade lockout and rate limits. | The client IP is resolved by `IClientIpResolver` from trusted proxies only. |
+| T | Smuggled tenant selectors. | `TenantHeaderRejectionMiddleware` answers `400` and never echoes the value (the Envoy check route is exempt because it forwards the headers of the checked request). |
+| D | Floods before authentication. | A pre-authentication rate limiter per client IP runs before the authentication middleware; webhook, SCIM and upload bodies are size-capped. |
 
-* **Threat 2.2: Audit Trail Tampering**
-  * *Attack Vector:* An attacker with database access alters or deletes records in `AUDIT_LOG_ENTRIES` to cover tracks.
-  * *Mitigation:* Cryptographic **HMAC-SHA256 hash chaining** (`entry_hash = HMACSHA256(secretKey, prev_hash || payload)`). Without access to the isolated Key Vault HMAC secret, subsequent hashes cannot be recalculated. The chain is verified on demand by `VerifyAuditHashChainAsync` (constant-time comparison); a signed anchor of the chain tail (`Audit:ChainAnchorPath`, preferably on a separate/shared volume or WORM storage) detects truncation of the end of the chain. Anchors can additionally be archived append-only in a WORM directory and mirrors (`Audit:ChainAnchorWormDirectory`, `Audit:ChainAnchorMirrorPaths`; the newest copy wins) and signed asymmetrically with a KMS/Key Vault key (`Audit:ChainAnchorSignerKeyVaultRef` or a custom `IAuditAnchorSigner`), so an attacker holding the database and the HMAC key still cannot forge an anchor (E-11). On both engines the table is additionally append-only through triggers (UPDATE/TRUNCATE always rejected; DELETE only inside the definer-rights purge routine `autheris_audit_purge_batch` and only below the latest purge checkpoint, which must match the live chain), writers are serialised with an advisory/application lock, and the signed ledgers `GRANT_RECORDS` and `AUDIT_PURGE_CHECKPOINTS` reject UPDATE/DELETE. The runtime role holds only INSERT/SELECT on the audit table plus EXECUTE on the purge routine (no DELETE), and the schema should be applied with a separate role (`GovernanceDb:MigrationConnectionString`).
-  * *Secret key requirements (R-DEP-2):* The audit HMAC key and DataMasking HMAC master key must be at least 32 UTF-8 bytes long outside Development. Because 32 hexadecimal characters encode only 16 bytes of entropy and are only 32 ASCII bytes, Base64 encoding of at least 32 cryptographically random bytes (256 bits) is required/recommended.
-  * *Known limitation:* `AuditChainIntegrityMonitor` verifies the chain every 24 hours by default. Without a configured anchor store, truncation of the chain tail is not detected across restarts (the gateway logs a warning). A rollback of a single co-located anchor (for example `Audit:ChainAnchorPath` next to the database) is only detected when a WORM directory and/or mirror store is configured, because the newest copy across all stores wins. If the newest WORM anchor file is invalid or not validly signed, the store falls back to the newest valid anchor and logs a critical alert instead of failing permanently.
+Residual risk: TLS termination and network policies belong to the operator. Every `danger_*` switch, including `danger_allow_insecure_transport`, blocks startup outside Development and Test.
 
-* **Threat 2.3: Consent Cache Poisoning & Stale Permissions**
-  * *Attack Vector:* Permissions modified in the catalog are not reflected on active nodes due to cached grants.
-  * *Mitigation:* Two-tier cache invalidation with **Policy Epochs**. Every table policy modification increments an integer epoch in the governance store. Gateway nodes validate the epoch on every query resolution; mismatched epochs trigger local cache eviction. Several replicas require Redis (`Caching.Redis.Enabled`) for cluster-wide invalidation; this is enforced at startup outside Development.
-
-* **Threat 2.4: Code Injection via Dynamic ABAC Rules**
-  * *Attack Vector:* Rule injection via untrusted inputs leading to expression evaluation execution.
-  * *Mitigation:* No runtime rule language is evaluated: access is decided from grant records, column rules and virtual filters, whose predicates go through the typed policy parser; the former rule engine was removed (ADR-020).
-
-* **Threat 2.5: File-level-only lakehouse isolation, anonymous health probe (E-15, R3-4)**
-  * *Mitigation:* Lakehouse scans are governed like every other read: the caller's grants, per-table row filters, virtual filters and column masks apply to the scan, and file pruning only skips data files that cannot match the effective predicate. There is no automatic tenant-column filter; a row restriction of a lakehouse table is expressed as a per-table row filter.
-  * *Mitigation R3-4:* `/health/ready` (anonymous) is served from a 2 s single-flight cache with a 5 s timeout, so its only governance DB read (the schema version, limited to 2 s) runs at most once per interval regardless of request volume. Shared dependencies (governance DB, Redis, audit store, data sources) never fail readiness; their requests fail closed per request (#1853).
-  * *Related (issue #802):* `GET /api/v1/catalog/graphql-schema-status` is not a health probe: its answer reveals when the catalog was written (catalog and governance writes, consent pattern grants), so it requires an authenticated caller. Its body is `status` only. Each answer reads the catalog version from the store with a read that starts after the request arrived; at most four such reads start per second and instance, so the store load stays bounded whatever the request rate.
-  * *Known limitation:* lakehouse row data is still produced by the sample reader; a real Parquet reader must apply the row filters to every returned row, not only to file pruning.
+Tests: `AuthenticationPipelineOrderTests` (stripping and the pre-auth limiter run before authentication), `IngressExemptionsReaderTests`, `ApiRouteContractTests`, `ApiRouteNamespaceTests`.
 
 ---
 
-### 2.3 Repudiation (Audit Integrity)
+## 3. TB-2 Identity
 
-* **Threat 3.1: Untracked Policy Modifications or Access Grants**
-  * *Mitigation:* Mandatory **Four-Eyes Principle (Separation of Duties)** on sensitive mutations. Consents affecting classified or restricted tables require independent approval by an authorized data owner. Under D-4 (ADR-010), high sensitivity applies to tables with sensitivity `CONFIDENTIAL`, `HIGH`, `RESTRICTED`, `SECRET` or unknown values (rank >= 3); `MEDIUM` is not high sensitivity. Governance mutations are recorded in the append-only audit trail; the audit record is written after the mutation in a separate transaction (Tier-A events synchronously, query events asynchronously), so a failure between both leaves a mutation without an audit record (R2-3, *partly open*: no write-ahead intent record for mutations). Query events can be committed synchronously with `Audit:SynchronousQueryAudit=true`; otherwise a hard crash loses at most `Audit:QueryAuditChannelCapacity` (default 5000) in-flight query events. Four-eyes for ITSM-governed requests is enforced by the repository on the approver identity (account), including the second step.
-  * *Known limitation:* login events are not audited (E-10/A-5).
+### 3.1 Realms and schemes
 
----
+Every authenticated request belongs to one realm of `Authentication:Realms`. Realm kinds: `EntraWorkforce`, `EntraExternalId`, `AzureAdB2C`, `Customer`, `GenericOidc`, `Adfs`, `Kerberos`, `ForwardAuth`, `Basic` and `Pat`.
 
-### 2.4 Information Disclosure (Data Leaks & Side Channels)
+| | Threat | Control |
+|---|---|---|
+| S | A token from a foreign issuer or for another audience is accepted. | Issuer, audience, lifetime and signature are always validated (clock skew 2 minutes); an empty issuer or audience list accepts nothing. Signing keys come from HTTPS metadata outside Development or from a bounded static JWKS. `AllowedClientIds` restricts `azp`/`appid`. A workforce and a customer realm configured together fail startup unless `Authentication:Realms:AllowMixedAudiences=true`. |
+| S | A realm admits users from other directories or customers. | `Realms:<id>:Admission:{ClaimName,AllowedValues}`: the principal must carry exactly one value of the claim and it must be listed; otherwise the request is denied without echoing the value. |
+| S | Spoofed proxy identity (ForwardAuth). | The connection peer (never `X-Forwarded-For`) must be a trusted proxy (`TrustedProxies`, `TrustedNetworks`); outside Development the shared secret is mandatory, at least 32 bytes, and compared in constant time. |
+| S | Password guessing and user enumeration (Basic). | Outside Development only PBKDF2-HMAC-SHA256 with at least 210,000 iterations is accepted (the `hash-password` CLI emits 600,000); unknown users run a dummy verification; failed attempts lock `(user, client IP)` out, cluster-wide when Redis or an `IDistributedCache` is available, otherwise per replica. |
+| S | NTLM relay or connection-bound credentials (Kerberos). | `RequireKerberosOnly` rejects non-Kerberos Negotiate identities and credentials are not persisted (`NegotiateHardening`). Inbound Kerberos is experimental. |
+| S | The test authentication handler reaches a production build. | `TestAuthHandler` is compiled only with `-p:AutherisIncludeTestAuth=true`; release builds do not contain it. |
+| S | A revoked token keeps working. | `TokenRevocationMiddleware` answers `401` for revoked tokens (matching raw and mapped `sub`/`oid` claim names) and `503 TOKEN_REVOCATION_UNAVAILABLE` when the revocation store cannot be read. A revocation by an administrator without `GatewayAdmin` never matches a `GatewayAdmin` token. |
 
-* **Threat 4.1: Cross-Principal Data Leaks via Batch Operations**
-  * *Attack Vector:* Batch operations (e.g., ReBAC batch checks) evaluate items for a principal other than the caller and leak permission states.
-  * *Mitigation:* Batch evaluations are decided for the authenticated caller only; decision caches are keyed by the principal and the policy epoch.
+Residual risk: the lockout has no global per-user limit and is per replica without a shared cache; a timing difference remains when users with different hash types are configured; the number of stored revocations is not bounded (they expire with the token lifetime).
 
-* **Threat 4.2: Data Leakage via Regex Masking Failure**
-  * *Attack Vector:* A regex masking pattern fails to match an unexpected input format, causing the sensitive value to pass unmasked.
-  * *Mitigation:* **Fail-closed masking:** If a regex pattern does not match the input value or does not alter the sensitive value, the masking engine falls back to full redaction (`REDACTED`). *Known limitation:* a pattern that only matches part of the value leaves the unmatched remainder in clear text (R4-5); use anchored patterns (`^...$`).
+### 3.2 Identity pipeline, roles and functional rights
 
-* **Threat 4.3: Diagnostic & Stack Trace Leaks in Production**
-  * *Attack Vector:* Unhandled exceptions leak database connection strings, internal table structures, or stack traces.
-  * *Mitigation:* `ErrorSanitizingFilter` intercepts all GraphQL errors. In production, error messages are scrubbed to generic messages (`"An internal error occurred."`) with correlated telemetry request IDs. Stack traces and internal schema hints are omitted for GraphQL. *Known limitation:* the REST stored-procedure endpoints may return driver exception messages (e.g. `ArgumentException`, PostgreSQL `RAISE` texts) to the caller (P-10).
+| | Threat | Control |
+|---|---|---|
+| E | A token or proxy injects pipeline claims (groups, resolved roles, rights, subject kind). | `IdentityPipeline` strips every pipeline-only claim from the inbound principal, normalises claims once (only the pipeline calls `ClaimsNormalizer`) and stamps the subject kind (service principals are marked as such; Windows SID claims are removed for non-Windows realms). A principal without a user key claim is unauthenticated. |
+| E | An identity provider or proxy sends a privileged role. | A gateway role counts only when the realm's `AllowedGatewayRoles` lists it; ForwardAuth never yields `GatewayAdmin`. Role and scope values that are neither an admitted `GatewayRole` nor a functional right from an approved mapping confer nothing, and a prefixed value (`x:Role`) grants nothing. `GenericOidc` subject-role mappings grant privileged roles only with `AllowPrivilegedSubjectRoles`. |
+| E | A role grants data. | Roles govern the control plane only (ADR-020). `GatewayRole`: `GatewayAdmin` (aliases `TenantAdmin`, `PlatformAdmin`, `ClusterAdmin`), `GovernanceAdmin`, `SecurityAuditor`, `SchemaPublisher`, `Consumer`, `FilterAdmin`, `FilterSync`, `CallerAttributeApprover`, `CallerAttributeInspector`, `CatalogArtifactUploader`, `DataProductAdmin`, `DataProductSync`, `DeputySync`, `ConsentReviewer`, `MetricsScraper`, `CdcIngestionService`, `DbtAdmin`. `GatewayAdmin` implies neither `GovernanceAdmin` nor any data access; the roles from `FilterAdmin` on are implied by no other role. |
+| E | Group membership is incomplete, so a deny attached to a group is missed. | When group resolution is incomplete the pipeline clears the groups and marks the principal degraded; the decision point denies degraded principals. |
 
-* **Threat 4.4: Unauthorized Introspection & Schema Scraping**
-  * *Mitigation:* Standard introspection can be disabled via `Gateway:GraphQL:EnableIntrospection=false`. Hot Chocolate semantic introspection is disabled (`EnableSemanticIntrospection = false`) to comply with GraphQL core specification naming rules and prevent non-spec `__SchemaDefinition` types from leaking or breaking GraphQL-JS clients.
+### 3.3 SCIM provisioning (`/scim/v2/{realmId}/...`)
 
----
+SCIM writes users and groups into the group store that the identity pipeline reads (effective groups are token groups plus SCIM groups), so it is an identity boundary of its own.
 
-### 2.5 Denial of Service (Resource Exhaustion)
+| | Threat | Control |
+|---|---|---|
+| S | An attacker provisions themselves into a privileged group. | `ScimAuthenticationHandler`: a per-realm bearer secret (primary and secondary for rotation, at least 32 characters) compared in constant time, plus a source IP allowlist (`Scim:AllowedIpRanges`) that is mandatory outside Development. A realm without SCIM provisioning or secrets rejects every call. |
+| T | Users are matched to the wrong identity. | `RequireCorrelation` (default on); UPN correlation only with `AllowUpnCorrelation`. |
+| D, E | Stale or mass-deleted groups. | A sync older than `MaxSyncAgeMinutes` (default 180) degrades the realm's principals, which denies data access; mass deprovisioning is refused with `429`; requests are size- and rate-limited and SCIM filters are validated. |
 
-* **Threat 5.1: GraphQL Deep Query & Cyclical Query Attacks**
-  * *Attack Vector:* Attackers submit nested cyclical queries (e.g. `user { orders { user { orders ... } } }`) to exhaust server memory and CPU.
-  * *Mitigation:*
-    1. *Execution Depth Limit:* Enforced via `AddMaxExecutionDepthRule(maxDepth)`.
-    2. *Query Cost Analysis:* Dynamic calculation via `QueryCostAnalyzerRule`. Queries exceeding `MaxAllowedCost` or `MaxRootFieldsPerOperation` are rejected during validation before execution. Unpaginated relation lists are assumed to return the default list multiplier (10) rows and multiply their child cost by it, so nested lists grow multiplicatively (M-9).
-    3. *Persisted Queries Allowlist:* In high-security mode (`PersistedQueriesOnly=true`), ad-hoc queries are rejected; only pre-registered SHA-256 operation hashes are executed.
-
-* **Threat 5.2: In-Memory Token Revocation Explosion**
-  * *Attack Vector:* Flooding revocation registries with dummy JTIs exhausts memory.
-  * *Mitigation:* Revocations are stored with a TTL aligned to the token lifetime; lookups use pipelined single-key Redis `GET`s (cluster-safe). A revocation issued by an administrator without `GatewayAdmin` never matches a `GatewayAdmin` token. Revocations written with a tenant scope by an earlier version are converted at startup; old and new versions must not share one Redis.
-  * *Known limitation:* there is no upper bound on the number of stored revocations; the in-memory store only removes expired entries (retention up to 30 days). While Redis is unreachable only locally known revocations are enforced.
+Tests: `IdentityPipelineArchitectureTests`, `AuthenticationSchemeInventoryTests`, `RealmBoundSidArchitectureTests`, `IdentityGroupClaimWriterTests`, `GatewayRoleEnumRatchetTests`, `GatewayAdminRoleCheckArchitectureTests`, `LegacyRoleStringRatchetTests`, `LiteralPrivilegeCheckRatchetTests`, `SubjectRoleImmutabilityArchitectureTests`, `RoleGranteeRemovalRatchetTests`, `ReadOnlyTokenGetRouteTests`, `GraphQlPrincipalResolutionArchitectureTests`, `NoDebugSecuritySeamsArchitectureTests`.
 
 ---
 
-### 2.6 Elevation of Privilege
+## 4. TB-3 Control Plane
 
-* **Threat 6.1: Service Principal & Worker Token Escalation**
-  * *Attack Vector:* A service account intended for background batch queries executes administrative governance mutations.
-  * *Mitigation:* Fine-grained claim scopes and RBAC roles (`GatewayAdmin`, `DataOwner`, `Analyst`, `Auditor`). Mutating operations require explicit role assignments. `GatewayAdmin` is the one platform administrator role (`TenantAdmin`, `PlatformAdmin` and `ClusterAdmin` are accepted as aliases); it does not imply `GovernanceAdmin` or any data access, and a prefixed role value (`x:Role`) grants nothing.
-  * *Known limitation:* CSRF / same-origin checks apply to selected paths only and a missing `Origin` header is accepted (A-9); do not treat them as a general protection of all mutations.
+| | Threat | Control |
+|---|---|---|
+| E | An administrator widens their own access. | Data access comes only from grant records approved by the data owner (or the product owner). Self-approval and repeated approval are refused, decided on the resolved data owner id rather than on string equality. High-sensitivity tables (ADR-010) need two distinct approvers (ADR-008). Functional-right mappings, virtual filters and caller attributes are saved through `SelfWideningGuard`: a writer can never grant or widen access for their own identifiers or groups, and the audit row is written in the same transaction. |
+| R | Governance changes without a trace. | Required audit events are written through `IAuditWriter.RecordRequiredAsync`; a failed required audit fails the operation (TB-9). |
+| I | Policy details leak to callers who may not see them. | `POST /api/v1/authz/explain` and `GET /api/v1/grants` return only what the caller's view allows (self, owner or delegate, auditor, administrator); hidden and unknown objects return one uniform 404, row-filter values of other subjects are never returned, and every call is audited. The generated OpenAPI documents are not filtered per caller and need `GovernanceAdmin`/`GatewayAdmin`; `$metadata` is caller-filtered. Declarative SQL listings show the SQL text only to administrators. |
+| T | Cross-site requests. | Same-origin checks apply to selected cookie-session paths only and a missing `Origin` header is accepted; they are not a general protection of all mutations. Token-authenticated clients do not depend on ambient cookies. |
 
-**Row-filter evaluators (E-5/E-6).** The in-memory evaluators (`GatewayExecutionService.FilterRows`, `StreamingRowFilterAstEvaluator`) do not coerce types: a quoted literal against a numeric column, an unquoted number against a text column and DataTable-only LIKE wildcards (`*`, `[`) make `FilterRows` return no rows; the streaming evaluator treats mixed-type comparisons as UNKNOWN, compares strings ordinally and never parses strings into numbers. Milvus filter values escape the backslash before the quote. `LIKE` patterns in policies are authored by administrators, so their `%`/`_` wildcards are intentional.
+Tests: `ConsentAuthorityArchitectureTests`, `ConsentMaterializationGuardArchitectureTests`, `GrantWriterArchitectureTests`, `GrantKindIsolationArchitectureTests`, `SecretFourEyesArchitectureTests`, `PermissionRequestEngineArchitectureTests`, `JustificationPolicyArchitectureTests`, `GovernanceCapabilityArchitectureTests`, `CallerAttributeArchitectureTests`, `RequiredAuditArchitectureTests`, `AuditDetailsArchitectureTests`, `RejectionDetailsExposureArchitectureTests`.
 
-### Review follow-up: R3-2, C-1 (rest), R4-4 (rest), E-7 (rest)
+---
 
-* **R3-2 (Iceberg raw access):** `LoadTable` and the credential endpoint share one consent guard. It fails closed when the consent services are missing, only accepts active consents of the caller for exactly the requested table, and releases raw metadata only when the effective access is "clear" for the whole table: no row filter, no masked or denied column, no catalog-sensitive column without an explicit clear rule, and no column that the consents leave unmentioned. The credential endpoint runs the same check before it reports that vending is not supported.
-* **C-1 (EnvoyFilter):** the exported `EnvoyFilter` inserts a Lua filter ahead of `ext_authz` that removes every inbound `x-autheris-*` request header at the ingress gateway. Only values returned by the ext_authz service (`allowed_upstream_headers`) reach the upstream. Re-apply the exported filter after upgrading.
-* **R4-4 (four-eyes by owner id):** self-approval and repeated approval are also decided on the resolved `DATA_OWNERS.id` (SID, account or e-mail spellings of the same owner resolve to one id), not only on string equality. Actors that are not registered data owners still fall back to the normalized string comparison.
-* **E-7 (dbt reads):** the read endpoints `exposures`, `proposals` and `health` no longer accept a plain DataOwner role; they need GovernanceAdmin or GatewayAdmin (`health` also accepts Developer). The contract check is part of `sync?dryRun=true` and uses the sync privilege.
+## 5. TB-4 Data Plane
 
-### Review follow-up: SQL-1 (WebSQL dialect lexer differentials)
+### 5.1 One decision point, one enforcement point per channel
 
-* *Attack Vector:* The WebSQL gateway parses with the Trino grammar, where `[` is array syntax and `'...'` is a string. SQL Server lexes `[...]` as a quoted identifier, so text the gateway sees as string content (e.g. `'[' ... ']--'`) could become real SQL on the backend, and a `--` inside it could comment out the appended row-filter and limit clauses (RLS, masking and table allow-list bypass).
-* *Mitigation:* Token option `RejectBracketLexerDifferentials` (`SqlTokenSecurityOptions`), set by `CompileRequestFactory` for SQL Server targets. It rejects `[` / `]` tokens and string, unicode-string and quoted-identifier tokens containing `[`, `]`, `--` or `/*`. PostgreSQL keeps array constructors and subscripts. `UESCAPE` is rejected whenever escaped string literals are rejected. The check runs as the first pass of `ISqlEngine.Compile` (where the target dialect is known), before any SQL reaches the backend. Independently of the token guard, the compiler emits every value as a bind parameter and the emitted-text check rejects stray quotes and comments in the generated SQL ([F-DIALECT-02](../features/f-dialect-02-ast-sql-compiler.md)).
-* *Related (OLAP):* The DuckDB OLAP sandbox validator now follows DuckDB quoting rules (backslash is not an escape) and blocks generator functions followed by whitespace before `(`.
+`IAccessDecisionPoint` (`AccessDecisionPoint`) is the only component that decides data access (ADR-020): preconditions (resolved identity, groups not degraded, active object, transport allowed), then explicit deny, then the union of grants (row scopes ORed, hard row policies ANDed, column state per cell, masks), then default deny. It returns allow or deny, column levels, masks and row filters, and marks transient failures, which fail the request closed. Every channel has an enforcement point that applies the decision:
 
-### Review follow-up: HTTP endpoint authorization (A-1, A-2 and lows)
+| Channel | Enforcement point |
+|---|---|
+| REST table reads and row writes | `GatewayExecutionService`, `GovernedDataQueryService`, `BoundedRowWriteService` |
+| OData `/odata/v4` | `ODataQueryPolicyEnforcer` |
+| GraphQL (fields, selection tree, cost) | `GraphQlDataSecurityMiddleware`, `CostAndQuotaMiddleware` |
+| GraphQL Fusion subgraphs | `SubgraphResultAuthorizer` (transport `Federation`; no role changes what a result reveals) |
+| WebSQL, Trino protocol `/v1/statement`, SQL endpoints | `GovernedSqlRewriter` (read and write grants), `WebSqlStatementManager` |
+| Cross-source reads | `FederatedDuckDbExecutionService` |
+| Procedures | `GovernedProcedureExecutionService` |
+| Analytics and semantic metrics | `GovernedAggregationService`, `SemanticMetricQueryService` |
+| OLAP | `OlapStagingService` with `DefaultCrossDomainAccessResolver` |
+| Async jobs | `AsyncQueryJobManager` (at submit) and the job worker (at run) |
+| Arrow export, stream and bulk | `ArrowExportEndpoints`, `TableStreamEndpoints` (refused when no decision point is registered) |
+| Change detection | `GovernedChangeDetectionService` |
+| GraphQL subscriptions and CDC webhooks | `StreamRlsPolicyEnforcer` (per event and subscriber) |
+| MCP | `AiDataGuardrailService`, `McpToolExecutionHandler` (TB-5) |
+| Envoy ext_authz | `EnvoyExtAuthzService` |
+| Iceberg REST catalog (Lakehouse module) | `IcebergRestCatalogFederationService` |
+| Discovery and catalog search | `DiscoveryService`, `CatalogVisibilityService` |
 
-* **A-1 (CDC ingest):** CDC event ingest is decided by roles only (`GatewayAdmin`, `GovernanceAdmin` or `CdcIngestionService`; `PlatformAdmin` is an alias of `GatewayAdmin`); an event carries no tenant.
-* **A-2 (explain and grants APIs, replaces policy simulation replay):** `POST /api/v1/authz/explain` and `GET /api/v1/grants` (the one grant list) are open to any authenticated user, with different scope: the explain call is open to `GovernanceAdmin` and `SecurityAuditor`, and to an active data owner or delegate of the object, and any other user may explain only for themselves; the grant list returns a person only their own grants and those of their identity-pipeline groups, and an owner, auditor or administrator more, with a response field set that depends on that view. The group set and the view never come from a parameter or header, and a cursor is bound to the caller, filters and view. Hidden and unknown objects return one uniform 404; row-filter predicate values are never returned; every call is audited (`AUTHZ_EXPLAIN`, `AUTHZ_GRANTS_LIST`).
-* **Role name lists:** `GatewayPolicies.HasAnyRole(principal, string[])` matches role names exactly. It no longer maps names to hierarchy levels (an `Analyst` used to satisfy `SchemaPublisherRoles`; `SchemaPublisher`/`PrivacyAdmin` satisfied `SchemaAdminRoles`). The typed `GatewayRole` overload keeps the hierarchy.
-* **Declarative SQL listing:** `GET /api/v1/queries/` returns only name, summary and parameters to ordinary callers; `RawSql`, `DataSource` and `ReferencedTables` are visible to `GovernanceAdmin`/`GatewayAdmin`.
-* **OData errors:** outside Development, missing tables and denied access both answer a generic 403 `ACCESS_DENIED` (no existence oracle, no policy text with SID).
-* **OpenAPI:** the generated spec is not filtered per caller, so `$openapi` (also with `domain`, `schema` and `table` query parameters) requires `GovernanceAdmin`/`GatewayAdmin`, and `/api/v1/openapi` (index and the generated `admin.json`) requires `GatewayAdmin`. Other roles (`DataOwner`, `SchemaAdmin`, `CatalogReader`) use the caller-filtered `$metadata`. The cache keys on the exact domain; domains that are not `[A-Za-z0-9_-]{1,64}` are generated uncached.
-* **Envoy export:** the `EnvoyFilter` now sets `http_service.path_prefix: /api/v1/envoy/check` and the check route is a catch-all over all HTTP methods (the suffix is the original path). Namespace, filter name, host (DNS labels), port (1-65535), path and timeout of the export are validated; invalid values answer 400. Re-apply the exported filter after upgrading.
+The capabilities and remaining differences per channel are in the [channel coverage matrix](../reference/channel-coverage.md).
 
-### Procedure row scope (`row_scope_key`)
+### 5.2 Threats
 
-A consent row filter on a procedure's result table is enforced after the call by a key lookup in the database
-(F-SQL-02, "Row scope"). The lookup runs on the governed read connection (not the EXECUTE-only procedure login), requires
-the key to be the primary key or a unique, unfiltered index (verified per dialect in the database catalog), and with
-catalog validation requires every key column to originate from the same result-table column. *Known limitation:* values
-aggregated over several rows of one key and, in `validation: declared`, the origin of key columns cannot be verified.
+| | Threat | Control |
+|---|---|---|
+| E | A channel reads data without a decision, or decides on its own. | The enforcement points above depend on `IAccessDecisionPoint`; only the decision point constructs `TableAccessPolicy`; every row-returning path is covered. A grant is never derived from a role, a tag or a catalog classification. |
+| T | SQL injection through client SQL, filters or arguments. | Client SQL is parsed into a typed AST by the in-house engine; row filters, virtual filters and masks are AST nodes; every value is a bind parameter, only validated structural integers and keywords are emitted inline, and the emitted text is checked for stray quotes and comments. Identifiers are validated against the catalog. For SQL Server targets, tokens that T-SQL lexes differently (brackets, and comment or bracket sequences inside strings and quoted identifiers) are rejected before compilation. The paths outside the AST engine (selection tree, procedures, bounded writes, OLAP; arc42 §6.3) build parameterised statements from catalog identifiers. |
+| T | Unfiltered or unbounded writes. | DML runs only on the data source's write connection and needs a write grant; the checked DML executor enforces the row-count check, the unfiltered-DML guard and the write protection of policy and masked columns. Procedures with dynamic SQL need an explicit annotation and DBA review; `validation: declared` endpoints (contract-first) are not inspected by the gateway and rely on that review. |
+| I | Masking fails open. | A regex mask that does not match or does not change the value falls back to full redaction. Use anchored patterns: a partial match leaves the unmatched remainder in clear text. HMAC pseudonymisation uses the masking key (TB-9). |
+| I | Errors reveal schema, SQL or existence. | Endpoint responses carry fixed messages and stable codes; missing and denied objects answer alike outside Development; driver exception text stays in the server log. |
+| I | Procedure results escape the row scope. | A consent row filter on a procedure's result table is enforced after the call by a key lookup on the governed read connection; the key must be a primary key or a unique, unfiltered index, verified in the database catalog. Values aggregated over several rows of one key cannot be verified. |
+| I | Raw lakehouse metadata reveals restricted data. | The Iceberg REST catalog releases raw table metadata only when the caller's effective access to the whole table is clear (no row filter and no masked, denied or unconsented column); credential vending is not offered. |
+| D | Expensive queries exhaust a replica. | Per-scope limits (`MaxResultRows`, `MaxConcurrentQueries`, `MaxQueryDurationSeconds`) on every channel, a cost token bucket for client-supplied SQL, GraphQL depth and cost analysis (unpaginated lists counted with a multiplier) with an optional persisted-operations allowlist, statement and session caps for the Trino and WebSQL protocols, async job caps, OLAP concurrency and memory caps. Concurrency counters are per replica, so the cluster-wide limit is the configured value times the replica count. |
+| E | HitL step-up is skipped. | `HitLStepUpEnforcer` requires a single-use approval ticket for step-up tables on every channel, whatever the token scope; tickets stay single use across replicas, and approvals are refused while the cluster state is unreachable. |
 
+Tests: `AuthorizationArchitectureTests` (`Every_Transport_Entry_Depends_On_IAccessDecisionPoint`, `Only_Pdp_Constructs_TableAccessPolicy`, `Subgraph_result_path_is_decided_by_the_decision_point_without_role_exemption`), `ProtectionGateCoverageArchitectureTests`, `TransportGateArchitectureTests`, `TransportGateCoverageTests`, `DecisionTraceCoverageArchitectureTests`, `RowPolicyArchitectureTests`, `RequiredFilterArchitectureTests`, `TagsCarryNoPermissionArchitectureTests`, `ColumnSensitivityDropArchitectureTests`, `DiscoveryArchitectureTests`, `CatalogVisibilityServiceArchitectureTests`, `WholeCatalogReadArchitectureTests`, `OlapEntryPointArchitectureTests`, `ProcedureArchitectureTests`, `ProductArchitectureTests`, `ProductDefinerArchitectureTests`, `CdcRoutesReachNoSourceReaderTests`, `CompilerSeamArchitectureTests`, `CutoverArchitectureTests`, `DmlWriteDecisionArchitectureTests`, `DialectParityGateTests`, `DialectSqlGoldenArchitectureTests`, `NoRawExceptionMessageInEndpointResponsesTests`, `NoNewBareErrorBodiesTests`, `ChannelCoverageDocTests`.
+
+---
+
+## 6. TB-5 AI Agents (MCP)
+
+MCP clients reach governed data through `/mcp` (tools such as `search_catalog`, `describe_dataset`, `query_dataset` and `query_sql`, plus resources and prompts). An agent acts for a user or a service principal; it has no access of its own.
+
+| | Threat | Control |
+|---|---|---|
+| S | Anonymous agents. | `/mcp` requires gateway authentication (with the MCP OAuth scheme and RFC 9728 protected-resource metadata when enabled); anonymous access exists only with `danger_bypass_mcp_auth`, which blocks startup outside Development and Test. |
+| E | An agent reads more than its user. | Every tool call is decided by the decision point through `AiDataGuardrailService` and the governed services (TB-4); `Mcp:MaxResultRows` (default 100) and a token budget per call cap results. |
+| T | Prompt injection through tool arguments or returned data. | `SemanticPromptGuardrail` inspects arguments and prompts before execution and flags results. For agent tokens, `AgentOutputGuardMiddleware` sanitises injection markers and scrubs PII on every data-bearing route; responses it cannot inspect are refused (`406`/`413`), Arrow export is refused for agent tokens, and streams are withheld. |
+| I | Errors reveal internals to the model. | MCP errors carry fixed text and codes. |
+| E | An agent completes a step-up on its own. | Step-up tickets need a human approval (`X-Autheris-HitL-Ticket`); `call_procedure` and `CALL` inside `query_sql` cannot complete a challenge. |
+
+Residual risk: the guardrails reduce, but cannot exclude, instructions hidden in governed data that a model follows; what the agent can see is bounded by the user's grants, not by the guardrail.
+
+Tests: `AgentOutputGuardCoverageTests`, `McpErrorDetailArchitectureTests`, `AuthorizationArchitectureTests` (MCP guardrail entry).
+
+---
+
+## 7. TB-6 Inbound Webhooks
+
+Four routes accept unauthenticated senders; their authenticity rests on a shared secret. Module endpoints can never be anonymous, so the module webhooks are served by core routes.
+
+| Route | Verification |
+|---|---|
+| `POST /api/v1/webhooks/openmetadata` | HMAC-SHA256 over the body (`X-OpenMetadata-Signature`), constant-time compare, one uniform `401`; event-id deduplication (`503` when the store is unavailable); 2 MB cap; `404` without the module. |
+| `POST /api/v1/webhooks/dbt-cloud` | HMAC (`X-Dbt-Signature` or `X-Hub-Signature-256`); timestamp within 5 minutes and event-id deduplication (rejected without the store); 2 MB cap. |
+| `POST /api/v1/products/sync/webhook` | HMAC over `timestamp.body`, timestamp within 5 minutes, delivery-id replay cache, 256 KiB cap, throttled audit of rejections. |
+| `POST /api/v1/governance/virtual-filters/sync/webhook` | `X-Hub-Signature-256` HMAC and a required delivery id; deduplication after verification (`503` without the store); 2 MB cap. |
+
+Threats: S (forged events), T (replayed or altered events), D (large or repeated bodies). Signature checks can be switched off only with `danger_bypass_webhook_signature_validation` or `danger_allow_anonymous_webhooks`, which block startup outside Development and Test; the virtual-filter route ignores them. Webhooks only trigger metadata synchronisation; they never grant data access.
+
+Residual risk: the OpenMetadata signature covers the body only, so replay protection rests on the event-id store. Rotate the shared secrets together with the sender.
+
+Tests: `ModuleBoundaryArchitectureTests` (`Dbt_webhook_handler_referenced_only_by_core_webhook_endpoint`, `OpenMetadata_webhook_handler_referenced_only_by_core_webhook_endpoint`, `Signature_verifier_uses_fixed_time_compare`).
+
+---
+
+## 8. TB-7 Outbound
+
+### 8.1 Data source credentials (trusted subsystem)
+
+The gateway connects to data sources with its own service credentials (ADR-001) and enforces the caller's decision in the statement. Connection secrets are references (`kv://`, `vault://`, `file:`, `datasource:`, Key Vault URLs) resolved by `SecretReferenceResolver`, which fails closed outside Development and never logs values; stored HTTP data source secrets are AES-256-GCM ciphertext under a KEK (`datasource-secret-kek`). Read, write and procedure (EXECUTE) logins are separate connection strings; see [least-privilege source roles](../operations/source-least-privilege-roles.md). Only data sources on `DataSources:Allowlist` are reachable; unknown or empty sources are denied.
+
+Threats: I and E when the gateway login is broader than needed (a compromised gateway reads everything its logins reach), T through DML on a read login. Residual risk: the gateway process holds every source credential; least-privilege source roles and network isolation limit the impact.
+
+### 8.2 Databricks on-behalf-of
+
+With OBO the gateway exchanges the caller's Entra token for a Databricks token (`DatabricksOboTokenProvider`, `jwt-bearer` grant, Azure Databricks scope), so Databricks authorises the user as well. A missing, empty or expired assertion or an unresolvable secret fails the request; there is no fallback to the service principal. The token cache is keyed by a hash of the assertion, so tokens are never shared between callers. Autheris decisions still apply on top.
+
+### 8.3 Unity Catalog provisioning
+
+The provisioning reconciler mirrors active consents into Unity Catalog grants, which makes Databricks a second enforcement plane for direct Databricks access.
+
+| | Threat | Control |
+|---|---|---|
+| E | The provisioning principal grants more than intended. | It changes only `SELECT` on tables and `USE_SCHEMA` on schemas inside a configured, non-empty schema allowlist of one catalog; catalogs are read only. It uses a dedicated OAuth M2M principal whose secret reference differs from every query principal and that holds `MANAGE` on the allowed schemas only. |
+| E | A grant is provisioned where Autheris would restrict access. | Eligibility fails closed: a consent with a deny, a row filter or a classified column is not provisioned, because Unity Catalog cannot express the restriction. |
+| T | Drift or foreign grants. | Drift is reported or, with `DriftMode=Revert` in `Enforce` mode and verified preconditions (no overlapping schemas, no PAT or OBO sources), reverted table by table. Revokes run before grants; a ledger row is written before each grant. |
+| R | Unrecorded changes. | Every grant, failure and drift is audited (`GrantProvisioned`, `GrantProvisioningFailed`, `GrantProvisioningDrift`); `DryRun` plans and audits without changing anything; `Off` still revokes what was applied earlier. |
+| I, T | The permissions client is redirected or flooded. | Fixed API paths, no redirects, bounded responses, strict securable names; one replica runs the reconciler under a cluster lease. |
+
+### 8.4 Outbound HTTP and SSRF
+
+HTTP data sources, plugins, catalog integrations and webhook deliveries go through `SsrfProtectionHandler` and a pinned connect callback: metadata, loopback, link-local, CGNAT and multicast addresses are always blocked, every resolved address is checked, DNS failures reject, redirects are not followed automatically (at most 3 re-validated same-origin hops where redirects are allowed), and HTTPS is required outside Development. Internal hosts are reachable only for trusted integrations (`Egress:TrustedInternalHosts`, `Egress:TrustedInternalNetworks`; never for the Lakehouse module). The system proxy is not used unless `Egress:AllowSystemProxy=true`, in which case the proxy itself must enforce the egress policy.
+
+### 8.5 Outbound CDC webhooks
+
+| | Threat | Control |
+|---|---|---|
+| I | Events leak to a subscriber that may not see them. | Each event is authorised as the subscription creator's frozen principal against the current policy (`StreamRlsPolicyEnforcer`); only the masked result is enqueued and denied events are dropped. The snapshot expires after `CreatorSnapshotMaxAgeDays`. |
+| S, T | Receivers cannot tell genuine deliveries. | Deliveries are signed (`X-Autheris-Signature-256` over `timestamp.body`, with `X-Autheris-Timestamp`); custom headers cannot override signature, forwarding or hop-by-hop headers; with `Webhooks:RequireSecret` unsigned deliveries are dropped. |
+| I | The target URL points inside the network. | The URL is validated at registration and every delivery attempt re-validates the resolved address. |
+| E | Anyone registers a subscription. | Registration needs `GovernanceAdmin` or `GatewayAdmin` and HitL step-up; secrets are 32 to 512 characters outside Development and stored encrypted under `cdc-webhook-kek`. |
+
+Tests: `DataSourceAllowlistArchitectureTests`, `DataSourceMappingResolverArchitectureTests`, `ArchitectureNoSourceMetadataReadsTests`, `WebhookEgressArchitectureTests`, `NoExceptionTextInFederatedLogsTests`.
+
+---
+
+## 9. TB-8 Modules and Plugins
+
+Module and plugin code runs inside the gateway process with its privileges, so the load decision is the boundary.
+
+| | Threat | Control |
+|---|---|---|
+| T, E | A tampered or foreign module is loaded. | `ModuleLoader` loads only the modules named in `Gateway:Modules:Enabled`, verifies the manifest signature (ECDSA P-256 release keyring embedded in the host, revoked key ids honoured), exact host and abstractions versions and the SHA-256 hash of every file, and loads the verified bytes. Unsigned modules are allowed only in Development; module directories are checked for ownership and writability and must not overlap plugin directories. |
+| E | A module reaches data or governance state directly. | Modules reference only `Autheris.Modules.Abstractions`, `Autheris.Domain` and `Autheris.Application`, open no data source connections, get no governance connection from the host context, have no GraphQL extension point and cannot register anonymous endpoints. |
+| T, E | A tampered plugin is loaded. | Outside Development every plugin file must be listed by SHA-256 in `Plugins:TrustedPluginHashes`; a `manifest.json` next to the files is never a trust anchor. The verified bytes are loaded into a collectible `PluginAssemblyLoadContext`; plugin calls run behind a bulkhead and reach HTTP only through the SSRF-protected client factory. |
+
+Residual risk: a signed module or a trusted plugin is trusted code. Protect the module and plugin directories and the configuration that lists trusted hashes like the gateway binary.
+
+Tests: `ModuleBoundaryArchitectureTests`, `ModuleBoundaryTests`, `ModuleParityTests`, `ModuleVolumeReadOnlyTests`, `PackageBoundaryArchitectureTests`, `StreamingProducersModuleIsolationTests`.
+
+---
+
+## 10. TB-9 State and Key Custody
+
+### 10.1 Keys
+
+| Key | Purpose | Custody |
+|---|---|---|
+| Audit HMAC key (`GovernanceDb:AuditHmacKeyVaultRef`, `AuditHmacKeyId`, `AuditHmacRetiredKeyVaultRefs`) | Hash chain of the audit log; derived keys for the chain anchor and WebSQL page tokens | Secret reference in the process environment, at least 32 bytes outside Development. Entries record their key id and verify with the key that id names (an unknown id fails), so the key rotates without breaking older entries |
+| Anchor signer (`Audit:ChainAnchorSignerKeyVaultRef`, `Audit:ChainAnchorVerifyKeyVaultRef`) | Asymmetric signature of the chain anchor (`AsymmetricAuditAnchorSigner`) | Separate trust domain only with a versioned Azure Key Vault / Managed HSM key identifier (remote sign, the private key never enters the process) or a custom `IAuditAnchorSigner`; any other reference is a PEM loaded into the process next to the HMAC key. A signer never replaces a persistent anchor store |
+| Grant-record signer (`Governance:GrantRecords:SigningKeyVaultRef`) | ES256 signatures of the grant ledger, verified by key id | Same choice as the anchor signer: a versioned Key Vault EC P-256 key signs remotely, any other reference is a PEM in process |
+| Masking HMAC key (`HmacSecretKeyVaultRef`) | HMAC pseudonymisation | At least 32 bytes outside Development |
+| Data Protection key ring | Discovery and product cursors, TOTP secrets, notification webhook URLs, Basic-auth session cookies | Shared directory (`Gateway:DataProtection:KeyDirectory`) required with more than one replica; key files encrypted with an RSA certificate outside Development; checked at startup |
+| `cdc-webhook-kek`, `datasource-secret-kek` | Encryption of webhook secrets and stored data source secrets (AES-256-GCM, bound to the subscription or reference) | Secret provider, at least 32 bytes, the same key on all replicas |
+| Shared secrets (ForwardAuth, SCIM, inbound webhooks) | Authenticity of proxies, provisioning clients and senders | Secret references, minimum lengths enforced at startup |
+
+The secret provider resolves references from configuration, environment variables and files under `/run/secrets`; an `https://<vault>.vault.azure.net/secrets/<name>` reference is mapped to the name `<name>` and is not fetched from Azure. Until the anchor and grant-record signers are configured with Key Vault keys, every key above shares the custody of the process environment: an attacker who controls it holds the HMAC key and the anchor key together and can forge both the chain and its anchor (E-11 then rests on the operator keeping the anchor key out of that environment).
+
+Cursor and page tokens are MAC-protected and bound to the caller and request they were issued for. Key provisioning and rotation are described in the [operations runbook](../operations-runbook.md) (sections 4.ab1, 4.ai and 10).
+
+### 10.2 Audit trail
+
+| | Threat | Control |
+|---|---|---|
+| T, R | Audit rows are altered or deleted. | Keyed HMAC-SHA256 hash chain; append-only triggers on both governance engines (UPDATE and TRUNCATE rejected, DELETE only inside the purge routine below a signed checkpoint); the runtime role holds INSERT/SELECT and EXECUTE on the purge routine only, and the schema is applied with a separate migration role (`GovernanceDb:MigrationConnectionString`). |
+| T | The chain tail is truncated. | A signed anchor of the tail lives outside the database on persistent storage, optionally mirrored and in a WORM directory (the newest valid copy wins); the chain is verified periodically and on demand. |
+| R | Events are lost. | Required events are written synchronously in group commits and fail their operation when they cannot be written; query events are asynchronous unless `Audit:SynchronousQueryAudit=true`, so a hard crash can lose up to `Audit:QueryAuditChannelCapacity` query events. Login events are not audited. |
+
+### 10.3 Cluster state and node-local state
+
+Policy epochs, token revocations, step-up tickets and MCP sessions are cluster-wide through Redis; the governance database epoch is the source of truth and every replica reconciles it periodically (ADR-002). When a shared dependency fails, replicas stay ready and each request that needs it fails closed with a typed `503`; no request is served with weaker authorization (arc42 §11). Some state is per replica: Trino and WebSQL statement sessions, async job queues and (without shared scratch) job results, concurrency counters and, without a shared cache, the login lockout (ADR-006). Async result files of all users share the scratch volume and are separated by the job owner check. More than one replica requires Redis and the shared key ring; startup and the Helm chart refuse such a deployment without them when the replica count is declared.
+
+Residual risk: a multi-replica deployment that does not declare its replica count (`Gateway:HighAvailability:Replicas`) runs with per-replica security state.
+
+Tests: `RequiredAuditArchitectureTests`, `NoRuntimeGovernanceDdlArchitectureTests`, `NoSqliteArchitectureTests`, `ShippedGovernanceProviderTests`, `GovernanceMigrationFreezeTests`, `GovernanceWriteInvalidationArchitectureTests`, `CatalogMutatingWritersBumpChangeVersionTests`, `BoundedCacheCallSiteArchitectureTests`, `MutableStaticStateRatchetTests`.
+
+---
+
+## 11. Configuration Hardening
+
+Insecure behaviour is opt-in through `danger_*` switches, and every one of them blocks startup outside Development and Test. The secure defaults are pinned by `SecureDefaultsSnapshotTests`; removed configuration keys fail startup and name their replacement; shipped configuration and Helm values are checked by `ShippedConfigurationKeysTests`, `ConfigReferenceTests`, `HelmValuesTests` and `DeployHygieneTests`.
+
+---
+
+## 12. Security Architecture Tests per Boundary
+
+| Boundary | Test classes in `tests/Autheris.Tests.Architecture` |
+|---|---|
+| TB-1 Edge | `AuthenticationPipelineOrderTests`, `IngressExemptionsReaderTests`, `ApiRouteContractTests`, `ApiRouteNamespaceTests`, `EndpointMetadataPreservationTests` |
+| TB-2 Identity | `IdentityPipelineArchitectureTests`, `AuthenticationSchemeInventoryTests`, `RealmBoundSidArchitectureTests`, `IdentityGroupClaimWriterTests`, `GatewayRoleEnumRatchetTests`, `GatewayAdminRoleCheckArchitectureTests`, `LegacyRoleStringRatchetTests`, `LiteralPrivilegeCheckRatchetTests`, `SubjectRoleImmutabilityArchitectureTests`, `RoleGranteeRemovalRatchetTests`, `ReadOnlyTokenGetRouteTests`, `GraphQlPrincipalResolutionArchitectureTests`, `SidAndTenantComparisonArchitectureTests`, `NoDebugSecuritySeamsArchitectureTests` |
+| TB-3 Control plane | `ConsentAuthorityArchitectureTests`, `ConsentMaterializationGuardArchitectureTests`, `GrantWriterArchitectureTests`, `GrantKindIsolationArchitectureTests`, `SecretFourEyesArchitectureTests`, `PermissionRequestEngineArchitectureTests`, `JustificationPolicyArchitectureTests`, `GovernanceCapabilityArchitectureTests`, `CallerAttributeArchitectureTests`, `ColumnClassificationWritePathTests`, `ProtectionStoreAccessArchitectureTests` |
+| TB-4 Data plane | `AuthorizationArchitectureTests`, `ProtectionGateCoverageArchitectureTests`, `TransportGateArchitectureTests`, `TransportGateCoverageTests`, `DecisionTraceCoverageArchitectureTests`, `RowPolicyArchitectureTests`, `RequiredFilterArchitectureTests`, `RestrictedScopeResolveAccessArchitectureTests`, `TagsCarryNoPermissionArchitectureTests`, `ColumnSensitivityDropArchitectureTests`, `DiscoveryArchitectureTests`, `CatalogVisibilityServiceArchitectureTests`, `WholeCatalogReadArchitectureTests`, `GetAllTablesCallerRatchetTests`, `OlapEntryPointArchitectureTests`, `ProcedureArchitectureTests`, `ProductArchitectureTests`, `ProductDefinerArchitectureTests`, `CdcRoutesReachNoSourceReaderTests`, `CompilerSeamArchitectureTests`, `CutoverArchitectureTests`, `DmlWriteDecisionArchitectureTests`, `DialectParityGateTests`, `DialectSqlGoldenArchitectureTests`, `NoRawExceptionMessageInEndpointResponsesTests`, `NoNewBareErrorBodiesTests`, `NoNewBareStatusResultsTests`, `NoRawJsonErrorWritersTests`, `RejectionDetailsExposureArchitectureTests`, `ChannelCoverageDocTests` |
+| TB-5 AI agents | `AgentOutputGuardCoverageTests`, `McpErrorDetailArchitectureTests` |
+| TB-6 Inbound webhooks | `ModuleBoundaryArchitectureTests` (webhook handlers, fixed-time signature compare) |
+| TB-7 Outbound | `DataSourceAllowlistArchitectureTests`, `DataSourceMappingResolverArchitectureTests`, `ArchitectureNoSourceMetadataReadsTests`, `WebhookEgressArchitectureTests`, `NoExceptionTextInFederatedLogsTests` |
+| TB-8 Code trust | `ModuleBoundaryArchitectureTests`, `ModuleBoundaryTests`, `ModuleParityTests`, `ModuleVolumeReadOnlyTests`, `PackageBoundaryArchitectureTests`, `StreamingProducersModuleIsolationTests` |
+| TB-9 State and keys | `RequiredAuditArchitectureTests`, `AuditDetailsArchitectureTests`, `NoRuntimeGovernanceDdlArchitectureTests`, `NoSqliteArchitectureTests`, `ShippedGovernanceProviderTests`, `GovernanceMigrationFreezeTests`, `GovernanceWriteInvalidationArchitectureTests`, `CatalogMutatingWritersBumpChangeVersionTests`, `BoundedCacheCallSiteArchitectureTests`, `MutableStaticStateRatchetTests` |
+| Configuration | `SecureDefaultsSnapshotTests`, `OptionsAuditTests`, `ShippedConfigurationKeysTests`, `ConfigReferenceTests`, `HelmValuesTests`, `DeployHygieneTests` |
+| Documentation | `DocsAdvisoryMarkerTests` (no advisory details in public docs) |
+
+A change that adds a channel, an ingress route, an outbound integration or a key updates this model and the matching tests in the same pull request.

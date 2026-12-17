@@ -35,7 +35,11 @@ public sealed class GrantRecordSigningSettings
     public const string SectionName = "Gateway:Governance:GrantRecords";
     /// <summary>ECDSA P-256 private key PEM used to sign grant ledger records.</summary>
     public string SigningKey { get; set; } = string.Empty;
-    /// <summary>Key Vault or secret-provider reference resolving the ECDSA P-256 signing key PEM.</summary>
+    /// <summary>
+    /// Signing key reference. An Azure Key Vault or Managed HSM EC P-256 key identifier with version
+    /// (<c>https://&lt;vault&gt;.vault.azure.net/keys/&lt;name&gt;/&lt;version&gt;</c>) signs remotely and the private key never enters the
+    /// process; any other value is a secret-provider reference resolving the ECDSA P-256 signing key PEM.
+    /// </summary>
     public string SigningKeyVaultRef { get; set; } = string.Empty;
     /// <summary>Optional key identifier recorded in signed grant ledger rows; defaults to public key SHA-256 prefix.</summary>
     public string KeyId { get; set; } = string.Empty;

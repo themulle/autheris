@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Audit;
+using Autheris.Application.Security.Signing;
+using Autheris.Infrastructure.Security;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
@@ -697,14 +699,13 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
 }
 
 /// <summary>
-/// SEC E-11: Signer backed by an asymmetric key (ECDSA or RSA) whose PEM is fetched from the Key Vault / KMS
-/// secret provider, never from the governance database. Replace with a remote-KMS implementation of
-/// <see cref="IAuditAnchorSigner"/> when the private key must not leave the HSM.
+/// SEC E-11: Anchor signer over an <see cref="IAsymmetricSigner"/>: an in-process ECDSA or RSA key whose PEM comes from the secret
+/// provider (never from the governance database), or an Azure Key Vault / Managed HSM key whose private part never enters the process.
+/// Signatures are hex encoded.
 /// </summary>
 public sealed class AsymmetricAuditAnchorSigner : IAuditAnchorSigner
 {
-    private readonly string? _privatePem;
-    private readonly string _publicPem;
+    private readonly IAsymmetricSigner _signer;
 
     public AsymmetricAuditAnchorSigner(byte[]? privateKeyPem, byte[]? publicKeyPem = null)
     {
@@ -713,68 +714,38 @@ public sealed class AsymmetricAuditAnchorSigner : IAuditAnchorSigner
             throw new ArgumentException("A private or a public anchor key is required.");
         }
 
-        _privatePem = privateKeyPem is { Length: > 0 } ? Encoding.UTF8.GetString(privateKeyPem) : null;
-        _publicPem = publicKeyPem is { Length: > 0 } ? Encoding.UTF8.GetString(publicKeyPem) : DerivePublic(_privatePem!);
+        _signer = PemAsymmetricSigner.FromPem(
+            privateKeyPem is { Length: > 0 } ? Encoding.UTF8.GetString(privateKeyPem) : null,
+            publicKeyPem is { Length: > 0 } ? Encoding.UTF8.GetString(publicKeyPem) : null);
     }
 
-    private static string DerivePublic(string privatePem)
-    {
-        using var key = FromPem(privatePem);
-        return key switch
-        {
-            ECDsa e => e.ExportSubjectPublicKeyInfoPem(),
-            RSA r => r.ExportSubjectPublicKeyInfoPem(),
-            _ => throw new CryptographicException("Unsupported anchor key type.")
-        };
-    }
+    public AsymmetricAuditAnchorSigner(IAsymmetricSigner signer) => _signer = signer ?? throw new ArgumentNullException(nameof(signer));
 
-    private static AsymmetricAlgorithm FromPem(string pem)
-    {
-        var ec = ECDsa.Create();
-        try
-        {
-            ec.ImportFromPem(pem);
-            return ec;
-        }
-        catch (Exception ex) when (ex is CryptographicException or ArgumentException)
-        {
-            ec.Dispose();
-            var rsa = RSA.Create();
-            rsa.ImportFromPem(pem);
-            return rsa;
-        }
-    }
+    /// <summary>The signer behind this anchor signer.</summary>
+    public IAsymmetricSigner Signer => _signer;
 
     public string Sign(ReadOnlySpan<byte> data)
     {
-        if (_privatePem == null)
+        if (!_signer.CanSign)
         {
             throw new InvalidOperationException("This anchor signer has no private key (verify-only).");
         }
 
-        using var key = FromPem(_privatePem);
-        return key switch
-        {
-            ECDsa e => Convert.ToHexString(e.SignData(data, HashAlgorithmName.SHA256)),
-            RSA r => Convert.ToHexString(r.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pss)),
-            _ => throw new CryptographicException("Unsupported anchor key type.")
-        };
+        return Convert.ToHexString(_signer.SignData(data));
     }
 
     public bool Verify(ReadOnlySpan<byte> data, string signature)
     {
+        if (string.IsNullOrEmpty(signature))
+        {
+            return false;
+        }
+
         try
         {
-            var sig = Convert.FromHexString(signature);
-            using var key = FromPem(_publicPem);
-            return key switch
-            {
-                ECDsa e => e.VerifyData(data, sig, HashAlgorithmName.SHA256),
-                RSA r => r.VerifyData(data, sig, HashAlgorithmName.SHA256, RSASignaturePadding.Pss),
-                _ => false
-            };
+            return _signer.VerifyData(data, Convert.FromHexString(signature));
         }
-        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+        catch (FormatException)
         {
             return false;
         }
@@ -947,11 +918,19 @@ public static class AuditChainAnchorStoreFactory
         return store;
     }
 
-    private static IAuditAnchorSigner? CreateSigner(AuditOptions? options, IKeyVaultSecretProvider? secrets)
+    internal static IAuditAnchorSigner? CreateSigner(AuditOptions? options, IKeyVaultSecretProvider? secrets, Func<string, IAsymmetricSigner>? keyVaultSignerFactory = null)
     {
         if (options == null || string.IsNullOrWhiteSpace(options.ChainAnchorSignerKeyVaultRef))
         {
             return null;
+        }
+
+        // A Key Vault key reference signs remotely (the private key never enters the process); the public key comes from the vault.
+        if (AzureKeyVaultAsymmetricSigner.IsKeyReference(options.ChainAnchorSignerKeyVaultRef))
+        {
+            AzureKeyVaultAsymmetricSigner.ParseKeyReference(options.ChainAnchorSignerKeyVaultRef);
+            var factory = keyVaultSignerFactory ?? (r => AzureKeyVaultAsymmetricSigner.Create(r));
+            return new AsymmetricAuditAnchorSigner(factory(options.ChainAnchorSignerKeyVaultRef));
         }
 
         if (secrets == null)

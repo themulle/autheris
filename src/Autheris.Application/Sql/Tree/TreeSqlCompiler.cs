@@ -10,7 +10,7 @@ using Autheris.Domain.Model;
 namespace Autheris.Application.Sql.Tree;
 
 /// <summary>
-/// G2/G4 (docs/plans/rls-subquery-in-strategy.md): compiles a GraphQL selection tree into ONE statement whose single
+/// G2/G4: compiles a GraphQL selection tree into ONE statement whose single
 /// result value is the finished JSON array (SQL Server <c>FOR JSON PATH</c>, PostgreSQL <c>jsonb_agg</c>).
 /// <para>Every table level reads from its own derived table
 /// <c>(SELECT … FROM table AS autheris_target WHERE (row filter) AND join AND where ORDER BY … LIMIT …)</c>,

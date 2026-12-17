@@ -41,8 +41,7 @@ public sealed partial class Query
 
         bool isGatewayAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(
             Autheris.GraphQL.Security.GraphQlCallerPrincipal.Resolve(resolverContext, httpContextAccessor));
-        bool canAccessForeignReports = isGatewayAdmin || callerContext.Roles.Any(r =>
-            r.Equals("GovernanceAdmin", StringComparison.OrdinalIgnoreCase));
+        bool canAccessForeignReports = isGatewayAdmin || callerContext.IsGovernanceAdmin;
 
         // Effective SID: If subjectSid is omitted, default to callerContext.UserSid unless caller is a privacy officer
         var effectiveSid = sid ?? (canAccessForeignReports ? (Sid?)null : callerContext.UserSid);

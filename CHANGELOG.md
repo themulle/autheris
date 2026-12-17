@@ -22,6 +22,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Key custody and rotation (#1862): `IAsymmetricSigner` abstraction for the audit chain anchor signer and the grant-record signer,
+  with the in-process PEM signer as default and an Azure Key Vault / Managed HSM signer (`Azure.Security.KeyVault.Keys`,
+  `DefaultAzureCredential`). A versioned key identifier (`https://<vault>.vault.azure.net/keys/<name>/<version>`) in
+  `Audit:ChainAnchorSignerKeyVaultRef` or `Gateway:Governance:GrantRecords:SigningKeyVaultRef` signs remotely (only the SHA-256 digest
+  leaves the process, the private key never enters it); unversioned or non-Azure key references fail the startup. Audit entries record
+  the id of their HMAC key (`GovernanceDb:AuditHmacKeyId`, new nullable column `AUDIT_LOG_ENTRIES.key_id`, governance schema step
+  `0005`); verification selects the key by id, retired keys stay verifiable through `GovernanceDb:AuditHmacRetiredKeyVaultRefs`
+  (`legacy` names the key of entries without id), and an unknown key id is a chain violation. Rotation runbook in
+  `docs/operations-runbook.md` (4.ab1); the threat model now states that the anchor key is in a separate trust domain only with a
+  Key Vault key.
 - Catalog search input (#1901): the `TagsAndOwner` field (weight 5) is filled from the domain, the dataset tags and the display names
   of the active owners (never e-mail addresses or SIDs; an owner lookup failure indexes without owners). The dbt import takes a title
   from `meta.display_name` (or `meta.autheris.display_name`) for sources, models and columns; a title set in Autheris is kept unless
@@ -50,6 +60,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   transaction that commits without appending its deferred entries gets them appended separately and is reported as not acknowledged.
   New benchmark `benchmarks/load/run_audit_append.sh` (`Autheris.Benchmarks audit-append`). On the reference run, PostgreSQL
   synchronous appends rose from about 120 to about 2,200 ops/s with 24 writers on one replica.
+- Control-plane authorization (#1861): named control-plane privileges (`ControlPlanePrivileges`) replace inline role checks in the
+  governance explanation, effective-filter, virtual-filter, data-product, schema-publishing, metric-definition, grant-list, column
+  classification, query-analysis and wildcard CDC subscription paths. The remaining `"GovernanceAdmin"` string comparisons (GDPR
+  disclosure report, lineage impact analysis, GraphQL compliance report, wildcard CDC subscriptions) are gone: a raw role value that the
+  realm role allowlist or the strict role parser rejects no longer grants these views. New architecture ratchets: inline role reads
+  outside `Security/` and raw identity claim reads (`tid`, `iss`, `scp`, `scope`, `azp`) outside the identity pipeline may only fall, and
+  role-name literals in comparisons are banned. `InternalAudienceResolver` reads typed `IdentityFacts` (tenant-bound Entra issuer,
+  realm, audiences, guest marker, subject kind, client id) from one reader instead of parsing token claims itself.
+- Inbound webhooks (#1861): OpenMetadata, dbt Cloud, product sync and virtual-filter config sync use one `InboundWebhookVerifier`
+  (size cap, timestamp window where the wire format signs one, constant-time HMAC-SHA256, replay store; fail closed when the replay
+  store is unavailable). Wire formats are unchanged. Every signature, delivery-header or timestamp failure answers the same 401 problem
+  body (`WEBHOOK_SIGNATURE_OR_FORMAT_INVALID`); the virtual-filter webhook answers 401 instead of 400 for a missing `X-GitHub-Delivery`
+  header. OpenMetadata and dbt Cloud deliveries with a byte-identical body are now also refused by the core replay store within
+  15 minutes (OpenMetadata 400, dbt Cloud 200 "duplicate", as for a replayed event id).
 - Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
   while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance
   schema newer than the binary or not verified since start, DANGER switches outside Development, and a readiness probe that does
@@ -103,6 +127,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Documentation
 - `f-sql-02-governed-stored-procedures.md`: valid Databricks write example, required keys per mode (`mode: write` needs `schema` and
   `product_owner`), table resolution including mappings, pending reasons.
+- Docs match the system (#1863): the threat model is rebuilt per trust boundary and channel (identity realms, the decision point and
+  its enforcement points, MCP, SCIM, Arrow, webhooks in and out, modules and plugins, key custody, outbound credentials, Databricks
+  on-behalf-of and Unity Catalog provisioning) and names the security architecture tests per boundary. The channel coverage matrix
+  names the query paths outside the AST engine and shows that procedures, OLAP and change detection apply the scope limits; a new
+  architecture test keeps it consistent with the code. arc42 gets a query pipeline view, building blocks from the project graph and
+  corrected layering statements; ADR-002, ADR-006, ADR-017 and ADR-020 get alignment addenda (node-local statement and job state).
+  `DuckDbOlap:MaxConcurrentQueries` defaults to 2 in the configuration guide, as in code.
+- Removed the stale static GraphQL schema (docs/schema) and OData OpenAPI file (docs/openapi): the GraphQL SDL
+  (`/graphql?sdl`) and the OData `$metadata`/`$openapi` documents are generated per catalog and caller by the running gateway. An
+  architecture test keeps static contract files out of `docs/` and retired plan documents out of code comments.
 ### Fixed
 - Declared table relations no longer depend on the GraphQL catalog schema (#1902): with `Gateway:GraphQL:SchemaPartitioning`
   (`NoCatalogTables`, `ByConsentScope`, `ByPermissionTier`) the MCP tools `search_catalog` (`includeJoins`, `join_relations`) and

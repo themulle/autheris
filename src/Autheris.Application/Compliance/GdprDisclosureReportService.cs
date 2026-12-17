@@ -42,9 +42,8 @@ public sealed class GdprDisclosureReportService : IGdprDisclosureReportService
     /// </summary>
     private async Task<bool> IsAuthorizedForAccessAnalysisAsync(TableIdentifier table, CallerSecurityContext callerContext, CancellationToken ct)
     {
-        if (callerContext.IsGovernanceAdmin ||
-            callerContext.Roles.Any(r =>
-                string.Equals(r, "GovernanceAdmin", StringComparison.OrdinalIgnoreCase)))
+        // The typed flag carries the GovernanceAdmin decision of the authenticating channel (realm role allowlist applied).
+        if (callerContext.IsGovernanceAdmin)
         {
             return true;
         }

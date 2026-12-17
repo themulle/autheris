@@ -2,15 +2,16 @@ namespace Autheris.Application.Governance.Grants.Records;
 
 using System.Security.Cryptography;
 using System.Text;
+using Autheris.Application.Security.Signing;
 
 public sealed class EcdsaGrantRecordSigner : IGrantRecordSigner, IDisposable
 {
-    private readonly ECDsa? _activePrivateKey;
+    private readonly IAsymmetricSigner? _activeSigner;
     private readonly Dictionary<string, ECDsa> _verificationKeys;
     private readonly string? _unavailableReason;
 
-    private EcdsaGrantRecordSigner(ECDsa? activePrivateKey, string activeKeyId, Dictionary<string, ECDsa> verificationKeys, string? unavailableReason) =>
-        (_activePrivateKey, ActiveKeyId, _verificationKeys, _unavailableReason) = (activePrivateKey, activeKeyId, verificationKeys, unavailableReason);
+    private EcdsaGrantRecordSigner(IAsymmetricSigner? activeSigner, string activeKeyId, Dictionary<string, ECDsa> verificationKeys, string? unavailableReason) =>
+        (_activeSigner, ActiveKeyId, _verificationKeys, _unavailableReason) = (activeSigner, activeKeyId, verificationKeys, unavailableReason);
 
     public string ActiveKeyId { get; }
 
@@ -24,15 +25,45 @@ public sealed class EcdsaGrantRecordSigner : IGrantRecordSigner, IDisposable
                     if (!string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(pem)) keys[keyId.Trim()] = ImportKey(pem, false);
             if (string.IsNullOrWhiteSpace(activePrivateKeyPem))
                 return new EcdsaGrantRecordSigner(null, activeKeyId ?? string.Empty, keys, "No grant record signing key configured.");
-            var privateKey = ImportKey(activePrivateKeyPem, true);
-            var resolvedId = !string.IsNullOrWhiteSpace(activeKeyId) ? (activeKeyId.Trim() is var t && t.Length <= 64 ? t : t[..64])
-                : Convert.ToHexStringLower(SHA256.HashData(privateKey.ExportSubjectPublicKeyInfo()))[..16];
+            using var privateKey = ImportKey(activePrivateKeyPem, true);
+            var resolvedId = ResolveKeyId(activeKeyId, privateKey.ExportSubjectPublicKeyInfo());
             keys[resolvedId] = ImportKey(privateKey.ExportSubjectPublicKeyInfoPem(), false);
-            return new EcdsaGrantRecordSigner(privateKey, resolvedId, keys, null);
+            return new EcdsaGrantRecordSigner(PemAsymmetricSigner.FromPem(activePrivateKeyPem, keyId: resolvedId), resolvedId, keys, null);
         }
         catch (InvalidOperationException) { foreach (var k in keys.Values) k.Dispose(); throw; }
         catch (Exception) { foreach (var k in keys.Values) k.Dispose(); return new(null, activeKeyId ?? string.Empty, new(StringComparer.Ordinal), "Invalid grant record ECDSA P-256 signing key."); }
     }
+
+    /// <summary>
+    /// Builds the grant-record signer over an external ES256 signer (for example an Azure Key Vault key whose private part never enters
+    /// the process). Its public key becomes the active verification key; <paramref name="previousPublicKeysPem"/> keep rotated keys verifiable.
+    /// </summary>
+    public static EcdsaGrantRecordSigner FromSigner(IAsymmetricSigner signer, string? activeKeyId = null, IReadOnlyDictionary<string, string>? previousPublicKeysPem = null)
+    {
+        ArgumentNullException.ThrowIfNull(signer);
+        if (signer.Algorithm != AsymmetricSignatureAlgorithm.Es256 || !signer.CanSign)
+            throw new InvalidOperationException("Grant record signing requires an ECDSA P-256 (ES256) signing key.");
+        var keys = new Dictionary<string, ECDsa>(StringComparer.Ordinal);
+        try
+        {
+            if (previousPublicKeysPem is not null)
+                foreach (var (keyId, pem) in previousPublicKeysPem)
+                    if (!string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(pem)) keys[keyId.Trim()] = ImportKey(pem, false);
+            var publicKeyInfo = signer.ExportSubjectPublicKeyInfo();
+            var resolvedId = ResolveKeyId(activeKeyId, publicKeyInfo);
+            var active = ECDsa.Create();
+            if (keys.Remove(resolvedId, out var replaced)) replaced.Dispose();
+            keys[resolvedId] = active;
+            active.ImportSubjectPublicKeyInfo(publicKeyInfo, out _);
+            if (active.KeySize != 256) throw new InvalidOperationException($"Grant record signing requires ECDSA P-256 (got {active.KeySize}-bit key).");
+            return new EcdsaGrantRecordSigner(signer, resolvedId, keys, null);
+        }
+        catch { foreach (var k in keys.Values) k.Dispose(); throw; }
+    }
+
+    private static string ResolveKeyId(string? configuredKeyId, byte[] publicKeyInfo) =>
+        !string.IsNullOrWhiteSpace(configuredKeyId) ? (configuredKeyId.Trim() is var t && t.Length <= 64 ? t : t[..64])
+            : Convert.ToHexStringLower(SHA256.HashData(publicKeyInfo))[..16];
 
     public static EcdsaGrantRecordSigner CreateEphemeral(string? activeKeyId = null, IReadOnlyDictionary<string, string>? previousPublicKeysPem = null)
     {
@@ -53,13 +84,13 @@ public sealed class EcdsaGrantRecordSigner : IGrantRecordSigner, IDisposable
 
     public void EnsureSigningKeyAvailable()
     {
-        if (_activePrivateKey is null) throw new GrantRecordUnavailableException(_unavailableReason ?? "Grant record signing key is unavailable.");
+        if (_activeSigner is null) throw new GrantRecordUnavailableException(_unavailableReason ?? "Grant record signing key is unavailable.");
     }
 
     public GrantSignatureResult Sign(ReadOnlySpan<byte> data)
     {
         EnsureSigningKeyAvailable();
-        try { return new GrantSignatureResult(Convert.ToBase64String(_activePrivateKey!.SignData(data, HashAlgorithmName.SHA256)), ActiveKeyId); }
+        try { return new GrantSignatureResult(Convert.ToBase64String(_activeSigner!.SignData(data)), ActiveKeyId); }
         catch (CryptographicException ex) { throw new GrantRecordUnavailableException("Grant record signing failed (fail-closed).", ex); }
     }
 
@@ -91,7 +122,7 @@ public sealed class EcdsaGrantRecordSigner : IGrantRecordSigner, IDisposable
     private static string ToBase64Url(byte[]? bytes) =>
         bytes is null ? string.Empty : Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    public void Dispose() { _activePrivateKey?.Dispose(); foreach (var k in _verificationKeys.Values) k.Dispose(); _verificationKeys.Clear(); }
+    public void Dispose() { (_activeSigner as IDisposable)?.Dispose(); foreach (var k in _verificationKeys.Values) k.Dispose(); _verificationKeys.Clear(); }
 
     private static ECDsa ImportKey(string pem, bool requirePrivate)
     {

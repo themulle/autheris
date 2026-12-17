@@ -201,7 +201,7 @@ public sealed class ODataEndpointsTests
         );
     }
 
-    // ---- O3/O4 (docs/plans/rls-subquery-in-strategy.md): query options are never ignored silently ----
+    // ---- O3/O4: query options are never ignored silently ----
 
     private static async Task<(int Status, string Body)> InvokeAsync(string queryString, IODataHandler handler)
     {

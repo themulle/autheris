@@ -145,8 +145,7 @@ public sealed class AccessExplanationService(
                 ct).ConfigureAwait(false);
             var resolved = subject.GroupResolutionStatus == Autheris.Domain.Identity.GroupResolutionStatus.Complete;
             var isNonPrivilegedSelf = isSelf
-                && !caller.HasRole(GatewayRole.GovernanceAdmin)
-                && !caller.HasRole(GatewayRole.SecurityAuditor);
+                && !Autheris.Application.Security.ControlPlanePrivileges.MayReadGovernanceExplanations(caller);
 
             if (isNonPrivilegedSelf)
             {
@@ -239,8 +238,7 @@ public sealed class AccessExplanationService(
     }
 
     private async Task<bool> IsPrivilegedAsync(SecurityPrincipalContext caller, TableIdentifier table, CancellationToken ct)
-        => caller.HasRole(GatewayRole.GovernanceAdmin)
-           || caller.HasRole(GatewayRole.SecurityAuditor)
+        => Autheris.Application.Security.ControlPlanePrivileges.MayReadGovernanceExplanations(caller)
            || await owners.IsAuthorizedApproverForTableAsync(table, caller.UserSid, ct).ConfigureAwait(false);
 
     private Task AuditAsync(string eventType, SecurityPrincipalContext caller, string? objectName, string? subjectSid, ExplainOutcome outcome, bool? allowed, CancellationToken ct)
