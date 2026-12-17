@@ -28,7 +28,7 @@ public static class SourceDriftErrors
 }
 
 /// <summary>
-/// O7 (docs/plans/rls-subquery-in-strategy.md): classifies database errors by provider error number (SQL Server
+/// O7: classifies database errors by provider error number (SQL Server
 /// <c>SqlException.Number</c>, read by name so Application stays provider-neutral), SQLSTATE (PostgreSQL) and
 /// <see cref="DbException.IsTransient"/>. The message is only consulted for providers that expose neither.
 /// </summary>

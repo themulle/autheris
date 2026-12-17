@@ -27,7 +27,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Virtual filters (docs/plans/2026-10-08-umsetzungsplan-virtuelle-filter.md, phase 2): administration API.
+/// Virtual filters (phase 2): administration API.
 /// FilterAdmin maintains filters, Data Governance (GovernanceAdmin) alone maintains access profiles (declarative grants, decision D5),
 /// FilterSync applies the state of the file repository (Talos), GovernanceAdmin and SecurityAuditor read.
 /// </summary>

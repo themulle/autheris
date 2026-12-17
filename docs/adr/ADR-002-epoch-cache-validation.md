@@ -25,3 +25,5 @@ We use **epoch-based cache validation**:
 
 ### Negative
 - An additional epoch check on every L1 hit.
+
+> **Addendum 2026-12-17 (#1863):** decisions 1 to 9 describe the implemented behaviour. The database epoch is the source of truth and Redis is the accelerator that every replica compares against on lookup; the database reconciliation of decision 7 (`PolicyEpochDatabaseReconciler`) bounds the time a lost post-commit Redis bump can survive, and decision 9 makes a replica stop confirming cached decisions when that reconciliation is stale. Decision 6 means: a replica that cannot validate an epoch re-evaluates the decision against the governance store, and a request whose decision cannot be made fails closed (`503 GOVERNANCE_STORE_UNAVAILABLE`, see arc42 §11); there is no path that serves a cached decision without validation.

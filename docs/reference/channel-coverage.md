@@ -1,6 +1,6 @@
 # Channel Coverage Matrix
 
-All data-plane channels authorize through one decision point (`IAccessDecisionPoint`), and the SQL they produce is compiled by the same AST engine, which injects row-filter, virtual-filter and masking expressions. Masking, row rules, virtual filters and HitL step-up enforcement apply on every channel; step-up applies to every caller on a step-up table, whatever the token scope. Other capabilities and governance controls differ per channel. This page lists the differences.
+All data-plane channels authorize through one decision point (`IAccessDecisionPoint`). Masking, row rules, virtual filters and HitL step-up enforcement apply on every channel; step-up applies to every caller on a step-up table, whatever the token scope. How the decision reaches the database differs per path. WebSQL, the Trino protocol, SQL endpoints, async jobs, REST table reads, OData, flat GraphQL fields, analytics, Arrow export, streaming and MCP produce SQL through the AST engine (`ISqlEngine.Compile`), which injects the row-filter, virtual-filter and masking expressions. The following paths build their statements elsewhere and enforce the same decision with their own code: the GraphQL selection tree (`TreeSqlCompiler`, nested relations in one statement), procedure calls (`ProcedureInvoker`, row scope checked after the call), bounded row writes (`BoundedWriteSqlBuilder`), OLAP (`OlapStagingService`: governed reads are staged into DuckDB, where the analyzed user SQL runs) and cross-source relations (`CrossSourcePlanner`: each source subtree is compiled by the engine, the join runs in DuckDB). Change detection issues no SQL (it reads change versions), and GraphQL subscriptions filter CDC events in memory per subscriber. Other capabilities and governance controls differ per channel. This page lists the differences; `ChannelCoverageDocTests` checks the matrix shape, the scope-limit row and the paths named here against the code.
 
 Keep this page current: a change that adds, removes or changes a capability or governance control on a channel updates the matrix in the same pull request. The matrix was derived from the channel parity analysis in GitHub issue #1556; the gaps it lists are tracked there.
 
@@ -34,12 +34,12 @@ Legend: **Yes** implemented · **Partial** implemented with restrictions (see no
 | Fixed error messages (no internal text) | Yes | No | Partial | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Truncation signalled | Partial (`hasMore`) | Partial (silent clamp) | Yes | Yes | Partial (last page) | ? | Yes | Yes | No | No | ? | ? | Yes |
 | Minimum group size (k-anonymity) | n/a (row level) | n/a | Yes (aggregates) | Partial (metric views) | n/a | n/a | n/a | Yes | n/a (row level) | n/a | n/a | n/a | Yes (metrics) |
-| Scope limits (`MaxResultRows`, `MaxConcurrentQueries`, `MaxQueryDurationSeconds`) | Yes | Yes | Yes | Yes | Yes | Yes | No | Partial | No | Yes | Yes | Yes | Yes |
+| Scope limits (`MaxResultRows`, `MaxConcurrentQueries`, `MaxQueryDurationSeconds`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Partial | Yes | Yes | Yes | Yes | Yes |
 | Cost quota (bucket) | No | No | Yes | Yes (not `CALL`) | Yes | No | No | No | No | No | No | Own bucket | Partial (`query_sql` only) |
 | Agent output guard | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | n/a (refused) | n/a (withheld) | Yes |
 | `Mcp:MaxResultRows` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | Partial (not `query_graphql`, not `query_metrics`) |
 
-Change detection (`/api/v1/data/.../changes/token` and `.../changes`) does not apply per-scope limits.
+Change detection (`/api/v1/data/.../changes/token` and `.../changes`) applies the per-scope limits. `MaxConcurrentQueries` is counted per replica: with several replicas the effective cluster-wide limit is the configured value times the replica count.
 
 ## Capabilities
 
