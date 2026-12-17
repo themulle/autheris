@@ -139,9 +139,11 @@ public sealed partial class FederatedStagingService
         var plan = req.KeySetPlan!;
         var parameter = HttpKeyBinding.FindParameter(req.Metadata, plan.DrivenKeyColumn);
 
-        // A literal or bound predicate and a Virtual Filter keep their own binding of the argument (SEC-1924-J-5).
+        // A literal or bound predicate keeps its binding of the argument (SEC-1924-J-5), and a table under a Virtual Filter keeps the
+        // Virtual Filter's own key strategy (path lookup, pushdown or skipped read); an argument neither supplies still fails closed.
         if (parameter is null ||
             readConnector is Autheris.Application.Products.ProductConnector ||
+            req.VirtualFilterPlan is not null ||
             sessionArgs.Keys.Any(k => string.Equals(k, parameter.Name, StringComparison.OrdinalIgnoreCase)) ||
             IsBoundByVirtualFilter(pathLookup, parameter.Name))
         {

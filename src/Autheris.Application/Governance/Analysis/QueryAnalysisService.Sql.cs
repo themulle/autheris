@@ -361,12 +361,7 @@ public sealed partial class QueryAnalysisService
                 var drivingName = !string.IsNullOrWhiteSpace(kp.DrivingTable.Target.FullName) ? kp.DrivingTable.Target.FullName : kp.DrivingTable.Target.TableName;
                 var drivenName = !string.IsNullOrWhiteSpace(kp.DrivenTable.Target.FullName) ? kp.DrivenTable.Target.FullName : kp.DrivenTable.Target.TableName;
                 var drivingRows = kp.DrivingTable.Metadata.EffectiveExpectedRows;
-                int? estBatches = kp.BindsHttpArgument
-                    ? (int)Math.Min(int.MaxValue, Autheris.Application.Sql.Cost.HttpKeyBindingCost.RequestBoundFor(
-                        metadata, visibleResolvedTables.ConvertAll(static t => t.Metadata), kp.DrivenTable.Metadata, _gatewayOptions.WebSql?.CrossSource?.DynamicKeySet))
-                    : drivingRows.HasValue
-                        ? Math.Max(1, (int)((drivingRows.Value + 499) / 500))
-                        : null;
+                int? estBatches = Autheris.Application.Sql.Cost.HttpKeyBindingCost.EstimatedBatches(kp, metadata, visibleResolvedTables, _gatewayOptions.WebSql?.CrossSource?.DynamicKeySet);
 
                 outcome.KeySetPushdowns.Add(new AnalyzedKeySetPushdown(
                     DrivingTable: drivingName,
@@ -416,13 +411,7 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        var pricedTables = resolvedTables.ConvertAll(static t => t.Metadata);
-        PriceStatement(
-            outcome,
-            metadata,
-            sqlCost,
-            Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, pricedTables),
-            Autheris.Application.Sql.Cost.HttpKeyBindingCost.RequestBound(metadata, pricedTables, _gatewayOptions.WebSql?.CrossSource?.DynamicKeySet));
+        PriceStatement(outcome, metadata, sqlCost, Autheris.Application.Sql.Cost.HttpStatementPricing.For(metadata, resolvedTables.ConvertAll(static t => t.Metadata), _gatewayOptions));
         outcome.EstimatedRows = metadata.HasExplicitLimit && metadata.ExplicitLimitValue.HasValue
             ? (int)Math.Min((long)int.MaxValue, metadata.ExplicitLimitValue.Value)
             : 1000;

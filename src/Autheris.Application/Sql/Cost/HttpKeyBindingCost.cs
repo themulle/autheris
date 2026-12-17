@@ -2,10 +2,31 @@ namespace Autheris.Application.Sql.Cost;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Autheris.Application.Sql;
 using Autheris.Application.Sql.Federation.KeySet;
+using Autheris.Application.Sql.Services;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using TrinoSqlEngine.Analysis;
+
+/// <summary>
+/// #1924: the HTTP bounds a statement is priced with: the row bound of a single declarative HTTP table and the upstream requests of its
+/// key-bound HTTP joins. The dry-run analysis and the execution admission both price through <see cref="Price"/>.
+/// </summary>
+public readonly record struct HttpStatementPricing(long? RowBound, long KeyRequests)
+{
+    /// <summary>The bounds of <paramref name="metadata"/> over its resolved <paramref name="tables"/>.</summary>
+    public static HttpStatementPricing For(SqlQueryMetadata metadata, IReadOnlyList<TableMetadata> tables, GatewayOptions options) =>
+        new(HttpTableRowBound.For(metadata, tables), HttpKeyBindingCost.RequestBound(metadata, tables, options?.WebSql?.CrossSource?.DynamicKeySet));
+
+    /// <summary>The statement price: the row limit capped at the row bound, plus the request term.</summary>
+    public int Price(SqlQueryMetadata metadata, SqlRowLimit rowLimit, SqlPagePricing? page, IReadOnlyList<WebSqlIndexHint>? indexHints, GatewayOptions options) =>
+        HttpKeyBindingCost.Apply(
+            WebSqlStatementCost.Estimate(metadata, HttpTableRowBound.Apply(rowLimit, RowBound), page, indexHints, options),
+            KeyRequests,
+            options.QueryCost);
+}
 
 /// <summary>
 /// #1924 (WP-7): the upstream requests a statement may issue by binding join keys to the operation argument of a declarative HTTP table.
@@ -59,6 +80,23 @@ public static class HttpKeyBindingCost
         bool batched = HttpKeyBinding.IsBatched(table, parameter);
         long requests = HttpKeyBinding.RequestCount(keys, batched, HttpKeyBinding.BatchSize(options));
         return batched ? Math.Min(requests, Math.Max(0, options.MaxKeySetBatches)) : requests;
+    }
+
+    /// <summary>
+    /// The batch estimate a dry run reports for a key-set plan: the request bound of an HTTP binding, else one batch per 500 expected
+    /// driving rows (#124).
+    /// </summary>
+    public static int? EstimatedBatches(KeySetJoinPlan plan, SqlQueryMetadata metadata, IReadOnlyList<ResolvedSourceTable> tables, DynamicKeySetOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(tables);
+        if (plan.BindsHttpArgument)
+        {
+            return (int)Math.Min(int.MaxValue, RequestBoundFor(metadata, tables.Select(static t => t.Metadata).ToList(), plan.DrivenTable.Metadata, options));
+        }
+
+        var drivingRows = plan.DrivingTable.Metadata.EffectiveExpectedRows;
+        return drivingRows.HasValue ? Math.Max(1, (int)((drivingRows.Value + 499) / 500)) : null;
     }
 
     /// <summary><paramref name="cost"/> plus the request term, saturating at <see cref="int.MaxValue"/>.</summary>
