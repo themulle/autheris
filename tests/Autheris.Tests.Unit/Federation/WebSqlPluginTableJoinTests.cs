@@ -245,6 +245,18 @@ public sealed class WebSqlPluginTableJoinTests
         HttpEndpointParameterRules.IsOperationTable(License(declared: false).Table).ShouldBeFalse();
     }
 
+    [Fact]
+    public void GraphQlRelation_ToAPluginTable_NeedsTheAllowedPlugin()
+    {
+        var allowed = new CrossSourceOptions { AllowedPlugins = [PluginName] };
+
+        Should.NotThrow(() => PluginTableDefinition.EnsureRelationFederated(allowed, Crane, License()));
+        Should.Throw<Autheris.Application.DataSources.Relations.CrossSourceRelationException>(
+            () => PluginTableDefinition.EnsureRelationFederated(new CrossSourceOptions(), Crane, License()));
+        Should.Throw<Autheris.Application.DataSources.Relations.CrossSourceRelationException>(
+            () => PluginTableDefinition.EnsureRelationFederated(allowed, License(declared: false), Crane));
+    }
+
     [Theory]
     [InlineData(ColumnAccessLevel.Mask)]
     [InlineData(ColumnAccessLevel.Deny)]

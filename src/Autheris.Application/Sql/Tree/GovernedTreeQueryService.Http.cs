@@ -54,10 +54,7 @@ public sealed partial class GovernedTreeQueryService
         foreach (var cr in crossSourceRelations)
         {
             var childAccess = resolved[cr.Child.Table];
-
-            // #1930: a plugin table on either side joins only when its plugin is listed in WebSql:CrossSource:AllowedPlugins.
-            EnsurePluginFederated(rootAccess.Metadata);
-            EnsurePluginFederated(childAccess.Metadata);
+            Autheris.Application.Plugins.PluginTableDefinition.EnsureRelationFederated(_options.WebSql?.CrossSource, rootAccess.Metadata, childAccess.Metadata);
 
             foreach (var parentCol in cr.ParentColumns)
             {
@@ -108,17 +105,6 @@ public sealed partial class GovernedTreeQueryService
                     CrossSourceRelationErrorCodes.CrossSourceRelationNotEnabled,
                     $"Relation '{tableRel.RelationName}' between '{root.Table}' and '{cr.Child.Table}' crosses data sources, but AllowCrossDataSource is false.");
             }
-        }
-    }
-
-    private void EnsurePluginFederated(TableMetadata table)
-    {
-        if (table.DataSourceType == DataSourceType.HttpPlugin &&
-            !Autheris.Application.Plugins.PluginTableDefinition.IsFederated(table, _options.WebSql?.CrossSource))
-        {
-            throw new CrossSourceRelationException(
-                CrossSourceRelationErrorCodes.CrossSourceRelationNotEnabled,
-                $"Relations to the plugin table '{table.Identifier}' are not enabled (WebSql:CrossSource:AllowedPlugins).");
         }
     }
 

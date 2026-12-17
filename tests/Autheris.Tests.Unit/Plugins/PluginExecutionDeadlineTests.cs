@@ -102,7 +102,8 @@ public sealed class PluginExecutionDeadlineTests
         {
             Interlocked.Increment(ref _calls);
             Started.TrySetResult();
-            await Task.Delay(TimeSpan.FromSeconds(20), ignoreCancellation ? CancellationToken.None : ct);
+            var never = new TaskCompletionSource();
+            await (ignoreCancellation ? never.Task : never.Task.WaitAsync(ct));
             return [];
         }
     }
