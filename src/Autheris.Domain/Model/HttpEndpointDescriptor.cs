@@ -24,7 +24,14 @@ public enum HttpAuthMode
     /// OAuth2 resource owner password credentials grant (<c>grant_type=password</c>) with a technical user. Deprecated in OAuth 2.1;
     /// client credentials remain the recommended flow, so this mode is opt-in per source.
     /// </summary>
-    OAuth2Password = 5
+    OAuth2Password = 5,
+
+    /// <summary>
+    /// HTTP Basic authentication (RFC 7617) with a gateway-owned credential: the password is resolved from the secret store
+    /// (<see cref="HttpEndpointDescriptor.ApiKeySecretName"/>), the user from <see cref="HttpEndpointDescriptor.BasicUsername"/>
+    /// or, when that is empty, from a secret of the form <c>user:password</c>.
+    /// </summary>
+    Basic = 6
 }
 
 public enum HttpOAuth2ClientAuthMethod
@@ -69,6 +76,10 @@ public sealed class HttpEndpointDescriptor
     public string? ApiKeyHeaderName { get; init; }
     public string? ApiKeySecretName { get; init; }
     public HttpOAuth2Config? OAuth2 { get; init; }
+
+    /// <summary>User of <see cref="HttpAuthMode.Basic"/> (not secret); null when the secret holds <c>user:password</c>.</summary>
+    public string? BasicUsername { get; init; }
+
     public IReadOnlyDictionary<string, string> ForwardHeaders { get; init; } = new Dictionary<string, string>();
 
     // Pushdown Rules
@@ -81,6 +92,12 @@ public sealed class HttpEndpointDescriptor
     public string? JsonRootPath { get; init; } // e.g. "data.items" or null for root
     public string PrimaryKeyField { get; init; } = "id";
     public bool CompleteResponse { get; init; } = false;
+
+    /// <summary>
+    /// Declared upper estimate of the rows one read of this table returns. Bounds the price and the delivered rows of a statement
+    /// that reads only this table (see <see cref="HttpEndpointParameterRules.ResolveRowBound"/>); null when not declared.
+    /// </summary>
+    public int? ExpectedRows { get; init; }
 
     // Pagination Configuration (R-56)
     public HttpPaginationConfig? Pagination { get; init; }
@@ -99,13 +116,18 @@ public enum HttpParameterLocation
 }
 
 /// <summary>Declared path or query argument on a <see cref="HttpEndpointDescriptor"/>.</summary>
+/// <param name="Name">The argument name callers use (SQL column filter, GraphQL and MCP argument).</param>
+/// <param name="WireName">The query parameter name sent upstream (for example <c>devices[]</c>); null sends <paramref name="Name"/>.</param>
+/// <param name="FixedValue">A constant sent on every request; a fixed parameter is never caller-facing and cannot be overridden.</param>
 public sealed record HttpEndpointParameter(
     string Name,
     HttpParameterLocation Location,
     string Type = "string",
     bool Required = false,
     string? Format = null,
-    string? Description = null);
+    string? Description = null,
+    string? WireName = null,
+    string? FixedValue = null);
 
 public enum HttpPaginationStrategy
 {

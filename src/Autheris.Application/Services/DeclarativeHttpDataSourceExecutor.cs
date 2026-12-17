@@ -185,7 +185,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 descriptor,
                 context,
                 ct);
-            response.EnsureSuccessStatusCode();
+            ThrowIfUpstreamFailed(response);
 
             var rawBytes = response.Content.Headers.ContentLength ?? 0;
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -428,7 +428,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             descriptor,
             context,
             effectiveCt);
-        response.EnsureSuccessStatusCode();
+        ThrowIfUpstreamFailed(response);
 
         await using var stream = await response.Content.ReadAsStreamAsync(effectiveCt);
         using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: effectiveCt);
@@ -465,7 +465,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             descriptor,
             context,
             effectiveCt);
-        response.EnsureSuccessStatusCode();
+        ThrowIfUpstreamFailed(response);
 
         await using var stream = await response.Content.ReadAsStreamAsync(effectiveCt);
         using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: effectiveCt);
@@ -494,10 +494,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             if (retryResponse.StatusCode == HttpStatusCode.Unauthorized)
             {
                 retryResponse.Dispose();
-                throw new HttpRequestException(
-                    "Upstream declarative HTTP data source rejected authentication after OAuth2 token refresh (HTTP 401).",
-                    inner: null,
-                    statusCode: HttpStatusCode.Unauthorized);
+                throw new Autheris.Domain.Exceptions.HttpUpstreamException(HttpStatusCode.Unauthorized);
             }
 
             return retryResponse;
@@ -563,6 +560,18 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
             }
 
             return response;
+        }
+    }
+
+    /// <summary>
+    /// #1924: a non-success upstream status fails with <see cref="Autheris.Domain.Exceptions.HttpUpstreamException"/>, which carries the
+    /// numeric status only; the upstream body is never read into an exception or a log entry.
+    /// </summary>
+    internal static void ThrowIfUpstreamFailed(HttpResponseMessage response)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new Autheris.Domain.Exceptions.HttpUpstreamException(response.StatusCode);
         }
     }
 
@@ -780,6 +789,19 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                     var resolvedToken = ResolveSecretValue(descriptor.ApiKeySecretName, requiredDomain);
                     request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", resolvedToken);
                 }
+                break;
+
+            case HttpAuthMode.Basic:
+                // #1924: the credential is resolved per request from the domain secret namespace and never logged or echoed.
+                if (string.IsNullOrWhiteSpace(descriptor.ApiKeySecretName))
+                {
+                    throw new SecurityException("The declarative HTTP API Basic credential is not configured (fail-closed).");
+                }
+
+                var basicSecret = ResolveSecretValue(descriptor.ApiKeySecretName, requiredDomain);
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Basic",
+                    HttpBasicCredential.Encode(descriptor.BasicUsername, basicSecret));
                 break;
 
             case HttpAuthMode.OAuth2ClientCredentials:

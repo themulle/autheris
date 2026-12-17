@@ -351,42 +351,17 @@ internal static partial class HttpApiSyncFileParser
         var authSecretRef = authNode is not null ? ReadOptionalString(authNode, "secretRef", index)?.Trim() : null;
         var oauth2SecretRef = oauth2Node is not null ? ReadOptionalString(oauth2Node, "secretRef", index)?.Trim() : null;
         var secretRef = ResolveSingleSecretRef(authSecretRef, oauth2SecretRef, topSecretRef, index);
+        if (ParseStaticAuth(rawType, authNode, oauth2Node, secretRef, index) is { } staticAuth)
+        {
+            return staticAuth;
+        }
+
         var isPasswordGrant = string.Equals(rawType, "oauth2_password", StringComparison.OrdinalIgnoreCase);
         var username = (oauth2Node is not null ? ReadOptionalString(oauth2Node, "username", index) : null)?.Trim()
             ?? (authNode is not null ? ReadOptionalString(authNode, "username", index) : null)?.Trim();
         if (!isPasswordGrant && username is not null)
         {
-            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "username is only valid with auth.type oauth2_password.");
-        }
-
-        if (string.Equals(rawType, "none", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!string.IsNullOrWhiteSpace(secretRef))
-            {
-                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "secretRef must not be set when auth.type is none.");
-            }
-
-            return new ParsedHttpApiAuth(HttpAuthMode.None, null, null, null);
-        }
-
-        if (string.Equals(rawType, "apiKey", StringComparison.OrdinalIgnoreCase))
-        {
-            ValidateRequiredSecretRef(secretRef, index);
-            var headerName = (authNode is not null ? ReadOptionalString(authNode, "name", index) ?? ReadOptionalString(authNode, "headerName", index) : null)?.Trim();
-            if (string.IsNullOrWhiteSpace(headerName))
-            {
-                headerName = "X-API-KEY";
-            }
-
-            return new ParsedHttpApiAuth(HttpAuthMode.StaticApiKey, headerName, secretRef, null);
-        }
-
-        if (string.Equals(rawType, "bearer", StringComparison.OrdinalIgnoreCase) ||
-            (string.Equals(rawType, "http", StringComparison.OrdinalIgnoreCase) &&
-             string.Equals(authNode is not null ? ReadOptionalString(authNode, "scheme", index)?.Trim() : null, "bearer", StringComparison.OrdinalIgnoreCase)))
-        {
-            ValidateRequiredSecretRef(secretRef, index);
-            return new ParsedHttpApiAuth(HttpAuthMode.ClientCredentials, "Authorization", secretRef, null);
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "username is only valid with auth.type oauth2_password or basic.");
         }
 
         if (isPasswordGrant ||

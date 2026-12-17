@@ -59,36 +59,7 @@ internal static class HttpOperationArgumentPushdownExtractor
 
         foreach (var rawConjunct in conjuncts)
         {
-            var expr = UnwrapParentheses(rawConjunct);
-            if (expr is not BinaryExpression { Operator: BinaryOperator.Equal } eq)
-            {
-                continue;
-            }
-
-            ColumnReference? colRef;
-            Expression valueExpr;
-            if (UnwrapParentheses(eq.Left) is ColumnReference leftCol)
-            {
-                colRef = leftCol;
-                valueExpr = UnwrapParentheses(eq.Right) as Expression ?? eq.Right;
-            }
-            else if (UnwrapParentheses(eq.Right) is ColumnReference rightCol)
-            {
-                colRef = rightCol;
-                valueExpr = UnwrapParentheses(eq.Left) as Expression ?? eq.Left;
-            }
-            else
-            {
-                continue;
-            }
-
-            if (colRef.Name.Parts.Count == 0)
-            {
-                continue;
-            }
-
-            var rawColName = colRef.Name.Parts[^1].Value;
-            if (!paramByName.TryGetValue(rawColName, out var httpParam))
+            if (!TryMatchConjunct(UnwrapParentheses(rawConjunct), paramByName, clientParameters, out var colRef, out var httpParam, out var value, out var replacementNode))
             {
                 continue;
             }
@@ -106,12 +77,7 @@ internal static class HttpOperationArgumentPushdownExtractor
                 continue;
             }
 
-            if (!TryExtractScalarValue(valueExpr, clientParameters, out var scalarValue, out var replacementNode))
-            {
-                continue;
-            }
-
-            extractedArgs.TryAdd(httpParam.Name, scalarValue);
+            extractedArgs.TryAdd(httpParam.Name, value);
 
             if (catalogColumn is null)
             {
@@ -128,6 +94,82 @@ internal static class HttpOperationArgumentPushdownExtractor
         return new HttpOperationArgumentExtractionResult(
             extractedArgs.Count > 0 ? extractedArgs : null,
             nonColumnReplacements.Count > 0 ? nonColumnReplacements : null);
+    }
+
+    /// <summary>
+    /// Matches <c>param = value</c> (either side) for every declared parameter, and <c>param IN (v1, v2, ...)</c> for a repeatable
+    /// (array) query parameter with at most <see cref="HttpEndpointParameterRules.MaxRepeatedValues"/> literal or bound values (#1924).
+    /// The replacement of an IN list is its first value, so the rewritten predicate stays true for a parameter that is not a column.
+    /// </summary>
+    private static bool TryMatchConjunct(
+        SqlNode expr,
+        Dictionary<string, HttpEndpointParameter> paramByName,
+        IReadOnlyDictionary<string, object?>? clientParameters,
+        out ColumnReference colRef,
+        out HttpEndpointParameter httpParam,
+        out object? value,
+        out SqlNode replacementNode)
+    {
+        colRef = null!;
+        httpParam = null!;
+        value = null;
+        replacementNode = null!;
+
+        if (expr is InListExpression { IsNotIn: false, Items.Count: > 0 } inList &&
+            UnwrapParentheses(inList.Operand) is ColumnReference { Name.Parts.Count: > 0 } inCol &&
+            paramByName.TryGetValue(inCol.Name.Parts[^1].Value, out var inParam) &&
+            HttpEndpointParameterRules.IsRepeatable(inParam) &&
+            inList.Items.Count <= HttpEndpointParameterRules.MaxRepeatedValues)
+        {
+            var values = new List<object?>(inList.Items.Count);
+            SqlNode? firstReplacement = null;
+            foreach (var item in inList.Items)
+            {
+                var itemExpr = UnwrapParentheses(item) as Expression ?? item;
+                if (!TryExtractScalarValue(itemExpr, clientParameters, out var itemValue, out var itemReplacement))
+                {
+                    return false;
+                }
+
+                values.Add(itemValue);
+                firstReplacement ??= itemReplacement;
+            }
+
+            colRef = inCol;
+            httpParam = inParam;
+            value = values.ToArray();
+            replacementNode = firstReplacement!;
+            return true;
+        }
+
+        if (expr is not BinaryExpression { Operator: BinaryOperator.Equal } eq)
+        {
+            return false;
+        }
+
+        Expression valueExpr;
+        if (UnwrapParentheses(eq.Left) is ColumnReference leftCol)
+        {
+            colRef = leftCol;
+            valueExpr = UnwrapParentheses(eq.Right) as Expression ?? eq.Right;
+        }
+        else if (UnwrapParentheses(eq.Right) is ColumnReference rightCol)
+        {
+            colRef = rightCol;
+            valueExpr = UnwrapParentheses(eq.Left) as Expression ?? eq.Left;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (colRef.Name.Parts.Count == 0 || !paramByName.TryGetValue(colRef.Name.Parts[^1].Value, out var eqParam))
+        {
+            return false;
+        }
+
+        httpParam = eqParam;
+        return TryExtractScalarValue(valueExpr, clientParameters, out value, out replacementNode);
     }
 
     private static SqlNode UnwrapParentheses(SqlNode node)

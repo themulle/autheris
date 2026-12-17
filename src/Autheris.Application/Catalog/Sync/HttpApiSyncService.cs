@@ -709,6 +709,7 @@ public sealed partial class HttpApiSyncService(
                 }
             }
 
+            HttpApiSyncTableSettings.ThrowIfUnsendable(resolved, tableName, entry.OpenApiFileIndex);
             var effectiveJsonRootPath = tableOverride?.JsonRootPath ?? resolved.JsonRootPath;
             var effectivePagination = tableOverride?.Pagination is not null
                 ? HttpEndpointConfigRules.NormalizeEffectivePagination(tableOverride.Pagination)
@@ -716,6 +717,7 @@ public sealed partial class HttpApiSyncService(
                     ? resolved.Pagination
                     : HttpEndpointConfigRules.NormalizeEffectivePagination(entry.DefaultPagination));
 
+            HttpApiSyncTableSettings.WarnOnRepeatedBasePath(entry, resolved.PathTemplate, includeSuggestions, warnings);
             if (includeSuggestions && effectivePagination is null && resolved.SuggestedPaginationHint is not null)
             {
                 warnings.Add(resolved.SuggestedPaginationHint);
@@ -758,10 +760,13 @@ public sealed partial class HttpApiSyncService(
                         ApiKeyHeaderName = entry.Auth.ApiKeyHeaderName,
                         ApiKeySecretName = entry.Auth.SecretRef,
                         OAuth2 = entry.Auth.OAuth2,
+                        BasicUsername = entry.Auth.BasicUsername,
                         JsonRootPath = effectiveJsonRootPath,
+                        CompleteResponse = tableOverride?.CompleteResponse ?? resolved.Extensions?.CompleteResponse ?? false,
+                        ExpectedRows = tableOverride?.ExpectedRows ?? resolved.Extensions?.ExpectedRows,
                         Pagination = effectivePagination,
                         Parameters = HttpEndpointConfigRules.FilterOperationParameters(
-                            resolved.Parameters,
+                            HttpApiSyncTableSettings.ApplyParameterOverrides(resolved, tableOverride, tableName, entry.SourceName, warnings),
                             resolved.PathTemplate,
                             effectivePagination,
                             apiKeyHeaderName: entry.Auth.ApiKeyHeaderName)
@@ -821,28 +826,7 @@ public sealed partial class HttpApiSyncService(
         var endpoint = incoming.Table.HttpEndpoint;
         if (endpoint is not null && existing.Table.HttpEndpoint is { Id: var existingEndpointId } && existingEndpointId != Guid.Empty)
         {
-            endpoint = new HttpEndpointDescriptor
-            {
-                Id = existingEndpointId,
-                Name = endpoint.Name,
-                BaseUrl = endpoint.BaseUrl,
-                PathTemplate = endpoint.PathTemplate,
-                Method = endpoint.Method,
-                AuthMode = endpoint.AuthMode,
-                ApiKeyHeaderName = endpoint.ApiKeyHeaderName,
-                ApiKeySecretName = endpoint.ApiKeySecretName,
-                OAuth2 = endpoint.OAuth2,
-                ForwardHeaders = endpoint.ForwardHeaders,
-                BatchType = endpoint.BatchType,
-                BatchParamName = endpoint.BatchParamName,
-                MaxConcurrentRequests = endpoint.MaxConcurrentRequests,
-                Timeout = endpoint.Timeout,
-                JsonRootPath = endpoint.JsonRootPath,
-                PrimaryKeyField = endpoint.PrimaryKeyField,
-                CompleteResponse = endpoint.CompleteResponse,
-                Pagination = endpoint.Pagination,
-                Parameters = endpoint.Parameters
-            };
+            endpoint = HttpApiSyncTableSettings.WithId(endpoint, existingEndpointId);
         }
 
         return ratcheted with

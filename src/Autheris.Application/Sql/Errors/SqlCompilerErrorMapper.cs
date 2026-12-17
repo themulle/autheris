@@ -249,6 +249,10 @@ public static class SqlCompilerErrorMapper
         e => e is Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException
             ? new SqlErrorMapping(400, Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing, "A required operation argument is missing.")
             : null,
+        // #1924: a non-success upstream status of a declarative HTTP table; only the numeric status is exposed.
+        e => e is Autheris.Domain.Exceptions.HttpUpstreamException upstream
+            ? new SqlErrorMapping(502, Autheris.Domain.Exceptions.HttpUpstreamException.Code, Autheris.Domain.Exceptions.HttpUpstreamException.FixedMessage(upstream.UpstreamStatus))
+            : null,
         e => e is WebSqlPolicyException { Code: GovernedSqlErrorCodes.InvalidIdentifierQualification } ? Of(400, GovernedSqlErrorCodes.InvalidIdentifierQualification) : null,
         e => e is WebSqlPolicyException { Code: Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode }
             ? new SqlErrorMapping(400, Autheris.Application.Analytics.Semantic.SemanticWebSqlParser.ViewGroupingNotSupportedCode, "view.groupBy and view.aggregates are not supported over semantic layer queries. Specify the desired grain directly in the semantic query GROUP BY.")

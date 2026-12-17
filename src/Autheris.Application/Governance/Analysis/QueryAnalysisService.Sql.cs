@@ -413,7 +413,7 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        PriceStatement(outcome, metadata, sqlCost);
+        PriceStatement(outcome, metadata, sqlCost, Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, resolvedTables.ConvertAll(static t => t.Metadata)));
         outcome.EstimatedRows = metadata.HasExplicitLimit && metadata.ExplicitLimitValue.HasValue
             ? (int)Math.Min((long)int.MaxValue, metadata.ExplicitLimitValue.Value)
             : 1000;

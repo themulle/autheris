@@ -197,6 +197,7 @@ public sealed partial class HttpApiSyncService
                         w.WriteString("jsonRootPath", ep.JsonRootPath ?? string.Empty);
                         w.WriteString("oauth2", ep.OAuth2 is null ? string.Empty : JsonSerializer.Serialize(ep.OAuth2));
                         w.WriteString("pagination", ep.Pagination is null ? string.Empty : JsonSerializer.Serialize(ep.Pagination));
+                        w.WriteString("httpTable", JsonSerializer.Serialize(new { ep.BasicUsername, ep.CompleteResponse, ep.ExpectedRows, ep.Parameters }));
                     }
 
                     w.WriteStartArray("tags");
@@ -301,6 +302,7 @@ public sealed partial class HttpApiSyncService
                string.Equals(left.ApiKeySecretName, right.ApiKeySecretName, StringComparison.Ordinal) &&
                Equals(left.OAuth2, right.OAuth2) &&
                string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
+               HttpApiSyncTableSettings.SettingsEqual(left, right) &&
                Equals(left.Pagination, right.Pagination) &&
                ParametersEqual(left.Parameters, right.Parameters);
     }

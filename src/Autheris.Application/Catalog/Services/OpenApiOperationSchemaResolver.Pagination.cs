@@ -58,7 +58,8 @@ internal static partial class OpenApiOperationSchemaResolver
         string? JsonRootPath,
         bool HasPaginationExtension,
         OpenApiPaginationSuggestionCandidate? SuggestionCandidate,
-        IReadOnlyList<HttpEndpointParameter>? Parameters = null);
+        IReadOnlyList<HttpEndpointParameter>? Parameters = null,
+        OpenApiTableExtensions? Extensions = null);
 
     private static OpenApiGetOperationMetadata ReadGetOperationMetadata(
         JsonElement root,
@@ -87,17 +88,19 @@ internal static partial class OpenApiOperationSchemaResolver
             suggestion = DetectPaginationSuggestion(root, pathItemObj, getOpObj);
         }
 
-        var rawParameters = ExtractOperationParameters(root, pathItemObj, getOpObj, pathStr);
+        var (rawParameters, extensions) = OpenApiOperationParameterReader.Read(root, pathItemObj, getOpObj, pathStr, sourceLabel, warnings);
+
         return new OpenApiGetOperationMetadata(
             PathTemplate: pathStr,
             Pagination: pagination,
             JsonRootPath: jsonRootPath,
             HasPaginationExtension: hasPaginationExtension,
             SuggestionCandidate: suggestion,
-            Parameters: rawParameters);
+            Parameters: rawParameters,
+            Extensions: extensions);
     }
 
-    private static bool TryGetExtensionProperty(
+    internal static bool TryGetExtensionProperty(
         JsonElement getOpObj,
         JsonElement pathItemObj,
         string propertyName,
@@ -507,7 +510,7 @@ internal static partial class OpenApiOperationSchemaResolver
         }
     }
 
-    private static JsonElement ResolveParameterElement(JsonElement root, JsonElement item)
+    internal static JsonElement ResolveParameterElement(JsonElement root, JsonElement item)
     {
         if (!item.TryGetProperty("$ref", out var refProp) || refProp.ValueKind != JsonValueKind.String)
         {

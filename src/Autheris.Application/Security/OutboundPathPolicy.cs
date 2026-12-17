@@ -17,8 +17,9 @@ public static class OutboundPathPolicy
     /// <param name="baseUri">Trusted absolute http(s) base URL.</param>
     /// <param name="path">Untrusted relative path (optionally with query).</param>
     /// <param name="preserveBasePath">
-    /// When true the path is resolved relative to the base path (leading slashes are stripped);
-    /// when false a leading slash is root-relative.
+    /// When true the path is appended to the full base path (leading slashes are stripped, the last base segment is kept, as the
+    /// declarative HTTP runtime builds its request URLs) and the combined path must stay under the base path; when false a leading
+    /// slash is root-relative.
     /// </param>
     /// <param name="allowDotSegments">Whether ".." sequences are tolerated.</param>
     /// <param name="target">The combined URI on success.</param>
@@ -76,11 +77,12 @@ public static class OutboundPathPolicy
         }
 
         var candidate = preserveBasePath ? trimmed : (path.Length > 0 && path[0] == '/' ? path : trimmed);
+        var effectiveBase = preserveBasePath ? WithTrailingSlash(baseUri) : baseUri;
 
         Uri combined;
         try
         {
-            combined = new Uri(baseUri, candidate);
+            combined = new Uri(effectiveBase, candidate);
         }
         catch (UriFormatException)
         {
@@ -97,7 +99,25 @@ public static class OutboundPathPolicy
             return false;
         }
 
+        // #1924: without dot segments a preserved base path is a containment boundary; the combined path never leaves it.
+        if (preserveBasePath && !allowDotSegments && !combined.AbsolutePath.StartsWith(effectiveBase.AbsolutePath, StringComparison.Ordinal))
+        {
+            error = "Combined URI leaves the base path.";
+            return false;
+        }
+
         target = combined;
         return true;
+    }
+
+    private static Uri WithTrailingSlash(Uri baseUri)
+    {
+        var builder = new UriBuilder(baseUri) { Query = string.Empty, Fragment = string.Empty };
+        if (!builder.Path.EndsWith("/", StringComparison.Ordinal))
+        {
+            builder.Path += "/";
+        }
+
+        return builder.Uri;
     }
 }

@@ -133,58 +133,22 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             }
         }
 
-        // 2. Validate & emit declared Query parameters (preserving declared OpenAPI parameter name casing).
+        // 2. Validate & emit declared Query parameters: fixed values first-class, then caller values under their wire names.
         var queryParams = new List<string>();
-        foreach (var param in declaredParams)
+        foreach (var rawParam in declaredParams)
         {
-            if (param.Location != HttpParameterLocation.Query || usedArgs.Contains(param.Name))
+            if (rawParam is null || rawParam.Location != HttpParameterLocation.Query)
             {
                 continue;
             }
 
-            if (!argsLookup.TryGetValue(param.Name, out var rawVal) || rawVal is null)
+            var param = HttpEndpointParameterRules.Normalize(rawParam);
+            if (usedArgs.Contains(param.Name))
             {
-                if (param.Required)
-                {
-                    throw new HttpRequiredArgumentMissingException(
-                        $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' is missing.");
-                }
-
                 continue;
             }
 
-            if (rawVal is IEnumerable<object> && rawVal is not string)
-            {
-                if (param.Required)
-                {
-                    throw new HttpRequiredArgumentMissingException(
-                        $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' must be a scalar value.");
-                }
-
-                continue;
-            }
-
-            if (!IsAllowedArgumentName(param.Name) || IsReservedParameter(param.Name, reservedNames))
-            {
-                _logger.LogWarning("Security: Dropped caller argument '{Argument}' (reserved or malformed parameter name).", param.Name);
-                usedArgs.Add(param.Name);
-                continue;
-            }
-
-            var strVal = FormatArgumentValue(rawVal);
-            if (gatewayQueryArguments?.Contains(param.Name) != true)
-            {
-                ThrowIfUnsafeQueryArgumentValue(param.Name, strVal);
-            }
-
-            if (param.Required && string.IsNullOrWhiteSpace(strVal))
-            {
-                throw new HttpRequiredArgumentMissingException(
-                    $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' cannot be empty.");
-            }
-
-            queryParams.Add($"{Uri.EscapeDataString(param.Name)}={Uri.EscapeDataString(strVal)}");
-            usedArgs.Add(param.Name);
+            DeclarativeHttpQueryParameterEmitter.Emit(param, pathTemplate, argsLookup, usedArgs, name => IsReservedParameter(name, reservedNames), gatewayQueryArguments, queryParams, _logger);
         }
 
         // 3. Query parameters for any additional non-declared caller arguments (preserving existing tests & behavior).

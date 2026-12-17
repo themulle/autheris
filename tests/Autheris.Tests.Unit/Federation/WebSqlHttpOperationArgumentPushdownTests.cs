@@ -35,7 +35,7 @@ using Shouldly;
 using TrinoSqlEngine;
 using Xunit;
 
-public sealed class WebSqlHttpOperationArgumentPushdownTests
+public sealed partial class WebSqlHttpOperationArgumentPushdownTests
 {
 
     private static ClaimsPrincipal Caller() =>

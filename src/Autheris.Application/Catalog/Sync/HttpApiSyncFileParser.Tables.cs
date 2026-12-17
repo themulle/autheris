@@ -11,7 +11,11 @@ internal static partial class HttpApiSyncFileParser
     private static readonly HashSet<string> AllowedTableOverrideKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "pagination",
-        "jsonRootPath"
+        "jsonRootPath",
+        "completeResponse",
+        "expectedRows",
+        "fixedQuery",
+        "queryNames"
     };
 
     private static IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? ParseTableOverrides(
@@ -78,10 +82,72 @@ internal static partial class HttpApiSyncFileParser
                 ? null
                 : ParsePaginationNode(paginationNode, $"tables.{rawTableName}.pagination", index, requireStrategy: true);
 
-            result.Add(rawTableName, new ParsedHttpApiTableOverride(pagination, jsonRootPath));
+            var completeResponse = ReadOptionalBool(tableMapping, "completeResponse", index);
+            var expectedRows = ReadOptionalInt(tableMapping, "expectedRows", index);
+            if (expectedRows is { } rows && (rows < HttpEndpointConfigRules.MinStagedRows || rows > HttpEndpointConfigRules.MaxStagedRows))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.FieldInvalid,
+                    index,
+                    $"tables.{rawTableName}.expectedRows must be between {HttpEndpointConfigRules.MinStagedRows} and {HttpEndpointConfigRules.MaxStagedRows}.");
+            }
+
+            var fixedQuery = ParseStringMap(tableMapping, "fixedQuery", rawTableName, index, HttpEndpointParameterRules.MaxFixedParameters, static (key, value) =>
+                HttpEndpointParameterOverrides.TryValidateFixed(key, value, out var error) ? null : error);
+            var queryNames = ParseStringMap(tableMapping, "queryNames", rawTableName, index, maxEntries: 64, static (key, value) =>
+                HttpEndpointParameterOverrides.TryValidateQueryName(key, value, out var error) ? null : error);
+
+            result.Add(rawTableName, new ParsedHttpApiTableOverride(pagination, jsonRootPath, completeResponse, expectedRows, fixedQuery, queryNames));
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Reads <c>tables.&lt;t&gt;.&lt;key&gt;</c> as a map of scalar strings; every entry is validated by <paramref name="validate"/>
+    /// (null = valid). The detail names the table and the entry key, never the value (#1924).
+    /// </summary>
+    private static Dictionary<string, string>? ParseStringMap(
+        YamlMappingNode tableMapping,
+        string key,
+        string tableName,
+        int index,
+        int maxEntries,
+        Func<string, string, string?> validate)
+    {
+        var node = GetOptionalMapping(tableMapping, key, index);
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node.Children.Count > maxEntries)
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"tables.{tableName}.{key} has more than {maxEntries} entries.");
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (entryKey, entryValue) in node.Children)
+        {
+            var name = (entryKey as YamlScalarNode)?.Value?.Trim();
+            var value = (entryValue as YamlScalarNode)?.Value;
+            var label = OpenApiOperationParameterReader.SanitizeParameterLabel(name);
+            if (string.IsNullOrEmpty(name) || value is null)
+            {
+                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"tables.{tableName}.{key}.{label} must be a scalar.");
+            }
+
+            var error = validate(name, value);
+            if (error is not null || !result.TryAdd(name, value))
+            {
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.FieldInvalid,
+                    index,
+                    $"tables.{tableName}.{key}.{label} is invalid: {error ?? "duplicate entry"}.");
+            }
+        }
+
+        return result.Count > 0 ? result : null;
     }
 
     private static HttpPaginationConfig ParsePaginationNode(

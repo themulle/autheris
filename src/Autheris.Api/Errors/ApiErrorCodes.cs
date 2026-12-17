@@ -60,6 +60,9 @@ public static class ApiErrorCodes
     public const string DbtManifestInvalid = "DBT_MANIFEST_INVALID";
     public const string RequiredFilterColumnMissing = "REQUIRED_FILTER_COLUMN_MISSING";
     public const string HttpRequiredArgumentMissing = "HTTP_REQUIRED_ARGUMENT_MISSING";
+
+    /// <summary>The upstream of a declarative HTTP table answered with a non-success status (502; the message names the numeric status only).</summary>
+    public const string HttpUpstreamError = "HTTP_UPSTREAM_ERROR";
     public const string InvalidSecretRef = "INVALID_SECRET_REF";
     public const string DataContractInvalid = "DATA_CONTRACT_INVALID";
     public const string CatalogReservedSourceName = "CATALOG_RESERVED_SOURCE_NAME";
