@@ -35,6 +35,14 @@ public sealed class OpenMetadataModule : IAutherisModule
         services.TryAddScoped<IOpenMetadataSyncService, OpenMetadataSyncService>();
         services.TryAddScoped<IOpenMetadataWebhookHandler, OpenMetadataSyncService>();
         services.TryAddTransient<IDataCatalogClient, OpenMetadataCatalogAdapter>();
+
+        // The periodic permission sync is module work: registered only while the feature is enabled (the schedule also idles at run
+        // time when it is switched off later).
+        if (moduleConfiguration?.GetSection(GatewaySections.OpenMetadata).GetValue<bool>(nameof(OpenMetadataOptions.Enabled)) == true)
+        {
+            services.TryAddScoped<OpenMetadataSyncJob>();
+            services.AddHostedService<OpenMetadataSyncBackgroundService>();
+        }
     }
 
     public void MapEndpoints(IModuleEndpointRegistrar endpoints)

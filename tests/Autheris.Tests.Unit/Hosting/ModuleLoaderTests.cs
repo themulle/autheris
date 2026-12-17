@@ -319,19 +319,23 @@ public sealed class ModuleLoaderTests : IDisposable
 
     [Fact]
     [Trait("Category", "Security")]
-    public void AbstractionsVersion_mismatch_fails_startup()
+    public void AbstractionsVersion_is_informational_under_the_lockstep_contract()
     {
+        // ADR-021: modules are versioned in lockstep with the host. A differing abstractionsVersion neither loads nor blocks a module on
+        // its own; the exact hostVersion match decides, and the signature still covers the field.
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        CreateSignedSampleModuleDirectory(key, abstractionsVersion: "4.0.0");
-
-        var services = new ServiceCollection();
-        var config = BuildEnabledConfig("sample");
+        CreateSignedSampleModuleDirectory(key, hostVersion: "1.2.0", abstractionsVersion: "4.0.0");
         var env = new FakeHostEnvironment { EnvironmentName = Environments.Production };
 
-        var loader = new ModuleLoader(publicKeyOverride: key, abstractionsVersion: "1.0.0", isDirectoryWritableOverride: _ => false);
-        var ex = Should.Throw<ModuleLoadException>(() => loader.LoadAndConfigureServices(services, config, env));
-        ex.ModuleId.ShouldBe("sample");
-        ex.Reason.ShouldContain("abstractionsVersion");
+        var loaded = new ModuleLoader(publicKeyOverride: key, hostVersion: "1.2.0", isDirectoryWritableOverride: _ => false)
+            .LoadAndConfigureServices(new ServiceCollection(), BuildEnabledConfig("sample"), env);
+        loaded.LoadedModuleIds.ShouldBe(["sample"]);
+
+        var ex = Should.Throw<ModuleLoadException>(() =>
+            new ModuleLoader(publicKeyOverride: key, hostVersion: "1.3.0", isDirectoryWritableOverride: _ => false)
+                .LoadAndConfigureServices(new ServiceCollection(), BuildEnabledConfig("sample"), env));
+        ex.Reason.ShouldContain("hostVersion");
+        ex.Reason.ShouldNotContain("abstractionsVersion");
     }
 
     [Fact]

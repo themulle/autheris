@@ -6,7 +6,8 @@ namespace Autheris.Tests.Architecture;
 /// <summary>
 /// ARCH-MNT-01: freezes the csproj ProjectReference graph. Any new or removed edge must be an explicit,
 /// reviewed change to Baselines/project-edges.txt (a snapshot of the current graph; test, simulation and tool
-/// projects may reference src). Only added edges fail; removed edges are fine.
+/// projects may reference src). The scan covers src, modules, tests, tools and benchmarks; added edges fail, and a baseline
+/// line without a matching edge fails too, so the baseline always matches reality (#1857).
 /// </summary>
 public sealed partial class ProjectReferenceGraphArchitectureTests
 {
@@ -23,6 +24,25 @@ public sealed partial class ProjectReferenceGraphArchitectureTests
         var added = edges.Except(AllowedEdges.Value, StringComparer.Ordinal).ToList();
 
         added.ShouldBeEmpty("New project references must be reviewed and added to Baselines/project-edges.txt:\n" + string.Join("\n", added));
+    }
+
+    [Fact]
+    public void Baseline_HasNoStaleEdges()
+    {
+        var edges = ScanRepository();
+
+        var stale = AllowedEdges.Value.Except(edges, StringComparer.Ordinal).ToList();
+
+        stale.ShouldBeEmpty("Baselines/project-edges.txt lists edges that no csproj declares any more; remove them:\n" + string.Join("\n", stale));
+    }
+
+    [Fact]
+    public void Scanner_CoversModuleProjects()
+    {
+        var edges = ScanRepository();
+
+        edges.ShouldContain("Autheris.Modules.Events->Autheris.Modules.Abstractions");
+        edges.ShouldContain("Autheris.Modules.Lineage.Tests->Autheris.Api");
     }
 
     [Fact]
@@ -86,7 +106,7 @@ public sealed partial class ProjectReferenceGraphArchitectureTests
     {
         var edges = new List<string>();
         var projects = new List<string>();
-        foreach (var root in new[] { "src", "tests", "tools", "benchmarks" })
+        foreach (var root in new[] { "src", "modules", "tests", "tools", "benchmarks" })
         {
             projects.AddRange(RepositoryScan.EnumerateFiles(root, "*.csproj"));
         }
