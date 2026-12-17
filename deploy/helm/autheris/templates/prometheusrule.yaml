@@ -52,7 +52,7 @@ spec:
 
         # Shared dependency degraded (readiness is unchanged by design; affected requests answer typed 503s)
         - alert: AutherisDependencyDegraded
-          expr: min by (component) (autheris_health_component_healthy) == 0
+          expr: min by (component) (autheris_metrics_autheris_health_component_healthy) == 0
           for: 2m
           labels:
             severity: critical
