@@ -14,6 +14,18 @@ public sealed class GovernanceDbOptions
     public string? AuditHmacKeyVaultRef { get; init; }
 
     /// <summary>
+    /// Key id stamped on every new audit entry hashed with the key of <c>AuditHmacKeyVaultRef</c> (1-64 characters of
+    /// <c>A-Z a-z 0-9 . _ -</c>; <c>legacy</c> is reserved). Empty keeps the unversioned layout: entries carry no key id.
+    /// </summary>
+    public string? AuditHmacKeyId { get; init; }
+
+    /// <summary>
+    /// Retired audit HMAC keys that still verify older entries, as key id to secret reference. The id <c>legacy</c> names the key of
+    /// entries written without a key id (default: the active key). An entry whose key id is neither active nor listed fails verification.
+    /// </summary>
+    public Dictionary<string, string> AuditHmacRetiredKeyVaultRefs { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Review PG-7: optional connection string of a separate role that applies the schema (DDL) at startup (PostgreSQL / SQL Server). When set,
     /// the runtime connection string only needs DML rights (INSERT/SELECT on AUDIT_LOG_ENTRIES, no DELETE) plus EXECUTE on the audit purge
     /// routine <c>autheris_audit_purge_batch</c>, so the runtime account cannot alter, truncate or delete from the audit table.
