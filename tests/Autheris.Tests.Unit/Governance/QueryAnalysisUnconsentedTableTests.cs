@@ -87,7 +87,7 @@ public sealed class QueryAnalysisUnconsentedTableTests
     [Fact]
     public async Task BundledRequest_ColumnItem_ForUnconsentedTable_DoesNotValidatePerColumn()
     {
-        var service = new BundledConsentRequestService(Wp0.Tables(Orders()), Wp0.Consents(), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
+        var service = new BundledConsentRequestService(Wp0.Tables(Orders()), Wp0.Consents(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
         var requester = Wp0.User("S-NOBODY");
 
         var real = await service.SubmitBundledRequestAsync(requester,

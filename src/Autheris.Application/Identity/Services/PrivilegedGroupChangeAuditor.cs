@@ -53,16 +53,16 @@ public sealed class PrivilegedGroupChangeAuditor
     private readonly IGovernanceDomainRepository? _domainRepository;
     private readonly IFunctionalRightRepository? _functionalRightRepository;
     private readonly IEmployeeGroupLookup _employeeGroupLookup;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly IGovernanceNotificationDispatcher _notificationDispatcher;
     private readonly HashSet<string> _configuredEmployeeGroupSids;
     private readonly IDataProductRepository? _productRepository;
 
     public PrivilegedGroupChangeAuditor(
+        IAuditWriter auditWriter,
         IGovernanceDomainRepository? domainRepository = null,
         IFunctionalRightRepository? functionalRightRepository = null,
         IEmployeeGroupLookup? employeeGroupLookup = null,
-        IAuditWriter? auditWriter = null,
         IGovernanceNotificationDispatcher? notificationDispatcher = null,
         IEnumerable<string>? configuredEmployeeGroupSids = null,
         IDataProductRepository? productRepository = null)
@@ -70,7 +70,7 @@ public sealed class PrivilegedGroupChangeAuditor
         _domainRepository = domainRepository;
         _functionalRightRepository = functionalRightRepository;
         _employeeGroupLookup = employeeGroupLookup ?? EmptyEmployeeGroupLookup.Instance;
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _notificationDispatcher = notificationDispatcher ?? NoOpGovernanceNotificationDispatcher.Instance;
         _configuredEmployeeGroupSids = configuredEmployeeGroupSids?
             .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -170,7 +170,7 @@ realmId, candidates.ToArray(), ct).ConfigureAwait(false);
         DateTimeOffset occurredAt,
         CancellationToken ct = default)
     {
-        if (!classification.IsPrivileged || _auditWriter is null)
+        if (!classification.IsPrivileged)
         {
             return;
         }

@@ -70,7 +70,7 @@ public sealed partial class DiscoveryService
 
     private async Task<TableAccessDecision?> DecideSemanticModelReadAsync(CatalogCaller caller, TableMetadata table, CancellationToken ct)
     {
-        if (_semanticCatalog is null || _metadataRepository is null || _decisionPoint is null || caller.Principal is null)
+        if (_semanticCatalog is null || _metadataRepository is null || caller.Principal is null)
         {
             return null;
         }

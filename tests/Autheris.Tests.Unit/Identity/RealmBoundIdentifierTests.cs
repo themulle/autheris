@@ -279,7 +279,7 @@ oidcRealmA.Id, new ScimGroup(new string('g', 175), null, "Too Long", null, null,
         var updScimSvc = new ScimService(
             updGroupStore,
             NullFake.Create<IIdentityDeprovisioningService>(),
-            membershipValidator: new ScimGroupMembershipValidator(rightRepo),
+            membershipValidator: new ScimGroupMembershipValidator(new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),rightRepo),
             realmRegistry: new FakeIdentityRealmRegistry(entraUpdRealm));
 
         await Should.ThrowAsync<MassMembershipChangeQuarantineException>(() => updScimSvc.UpdateGroupAsync(

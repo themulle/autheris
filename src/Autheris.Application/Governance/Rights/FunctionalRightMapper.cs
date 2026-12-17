@@ -23,18 +23,18 @@ public sealed class FunctionalRightMapper : IFunctionalRightMapper
 {
     private readonly IFunctionalRightRepository _repository;
     private readonly IIdentityRealmRegistry _realmRegistry;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly TimeProvider _timeProvider;
 
     public FunctionalRightMapper(
         IFunctionalRightRepository repository,
         IIdentityRealmRegistry realmRegistry,
-        IAuditWriter? auditWriter = null,
+        IAuditWriter auditWriter,
         TimeProvider? timeProvider = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _realmRegistry = realmRegistry ?? throw new ArgumentNullException(nameof(realmRegistry));
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -164,11 +164,6 @@ realmId, groupsAndRoles, ct).ConfigureAwait(false);
     // when the audit fails, the change is refused (fail closed).
     private async Task RecordChangeAsync(SingleApprovalWriter writer, string eventType, string? beforeHash, string? afterHash, CancellationToken ct)
     {
-        if (_auditWriter is null)
-        {
-            throw new SingleApprovalRefusedException("AuditFailed", "The functional-right change was refused: no audit writer is available.");
-        }
-
         var entry = SelfWideningGuard.AuditEntry(writer, new SingleApprovalChange(eventType, "FUNCTIONAL_RIGHT_MAPPINGS", beforeHash, afterHash));
         try
         {

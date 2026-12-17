@@ -54,7 +54,7 @@ public sealed class RedisLuaScriptsIntegrationTests
         var prefix = UniquePrefix();
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
 
-        var limiter = new RedisRateLimiterService(mux, RedisOptions(prefix), NullLogger<RedisRateLimiterService>.Instance, clock);
+        var limiter = new RedisRateLimiterService(mux, Options.Create(RedisOptions(prefix).Value.Caching), NullLogger<RedisRateLimiterService>.Instance, clock);
 
         // 1. Pre-auth IP fixed-window script
         var ipOpts = new PreAuthIpRateLimitOptions { PermitLimit = 2, WindowSeconds = 60 };
@@ -69,12 +69,12 @@ public sealed class RedisLuaScriptsIntegrationTests
         (await limiter.CheckPostAuthSidAsync("S-1-5-21-99", sidOpts)).Allowed.ShouldBeTrue();
 
         var aheadClock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 10, TimeSpan.Zero));
-        var aheadLimiter = new RedisRateLimiterService(mux, RedisOptions(prefix), NullLogger<RedisRateLimiterService>.Instance, aheadClock);
+        var aheadLimiter = new RedisRateLimiterService(mux, Options.Create(RedisOptions(prefix).Value.Caching), NullLogger<RedisRateLimiterService>.Instance, aheadClock);
         (await aheadLimiter.CheckPostAuthSidAsync("S-1-5-21-skew", new PostAuthSidRateLimitOptions { TokenBucketCapacity = 10, TokensPerSecond = 1 })).Allowed.ShouldBeTrue();
 
         // Simulate lagging replica clock (5 seconds earlier); last_refill must remain at t+10s, not rewind to t+5s
         var laggingClock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 5, TimeSpan.Zero));
-        var laggingLimiter = new RedisRateLimiterService(mux, RedisOptions(prefix), NullLogger<RedisRateLimiterService>.Instance, laggingClock);
+        var laggingLimiter = new RedisRateLimiterService(mux, Options.Create(RedisOptions(prefix).Value.Caching), NullLogger<RedisRateLimiterService>.Instance, laggingClock);
         (await laggingLimiter.CheckPostAuthSidAsync("S-1-5-21-skew", new PostAuthSidRateLimitOptions { TokenBucketCapacity = 10, TokensPerSecond = 1 })).Allowed.ShouldBeTrue();
 
         var storedLastRefill = (long)await db.HashGetAsync($"{prefix}ratelimit:sid:S-1-5-21-skew", "last_refill");
@@ -106,7 +106,7 @@ public sealed class RedisLuaScriptsIntegrationTests
         await using var mux = await ConnectionMultiplexer.ConnectAsync(connStr);
         var prefix = UniquePrefix();
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
-        var limiter = new RedisRateLimiterService(mux, RedisOptions(prefix), NullLogger<RedisRateLimiterService>.Instance, clock);
+        var limiter = new RedisRateLimiterService(mux, Options.Create(RedisOptions(prefix).Value.Caching), NullLogger<RedisRateLimiterService>.Instance, clock);
         var policy = new ClientQuotaPolicy(ClientTier.Standard, 100, 10, 50, 1.0, true);
         var quota = new Autheris.Application.Common.Quota.QueryCostQuota(new FixedSubjectResolver(policy), limiter, Options.Create(new GatewayOptions()));
         (await limiter.ReserveCostQuotaAsync("trace-subject", 30, policy)).Allowed.ShouldBeTrue();
@@ -172,7 +172,7 @@ public sealed class RedisLuaScriptsIntegrationTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
 
         // 1. RedisClusterStateProvider: budget, distributed lease with monotonic fence, and bounded slots
-        var cluster = new RedisClusterStateProvider(mux, opts, NullLogger<RedisClusterStateProvider>.Instance, clock);
+        var cluster = new RedisClusterStateProvider(mux, Options.Create(opts.Value.Caching), NullLogger<RedisClusterStateProvider>.Instance, clock);
         var (o1, c1) = await cluster.TryConsumeBudgetAsync("b1", 4, 10, TimeSpan.FromMinutes(1));
         o1.ShouldBe(BudgetConsumeOutcome.Consumed);
         c1.ShouldBe(4);
@@ -198,7 +198,7 @@ public sealed class RedisLuaScriptsIntegrationTests
         (await cluster.TryAcquireSlotAsync("slots", "m2", 1, TimeSpan.FromSeconds(30))).ShouldBe(true);
 
         // 2. RedisTokenRevocationService: longest TTL preservation script
-        var revocation = new RedisTokenRevocationService(mux, opts, NullLogger<RedisTokenRevocationService>.Instance, clock);
+        var revocation = new RedisTokenRevocationService(mux, Options.Create(opts.Value.Caching), NullLogger<RedisTokenRevocationService>.Instance, clock);
         await revocation.RevokeAsync("jti-long", clock.GetUtcNow().AddMinutes(60));
         await revocation.RevokeAsync("jti-long", clock.GetUtcNow().AddMinutes(2));
         var revTtl = await db.KeyTimeToLiveAsync(revocation.BuildKey(TokenRevocationKeys.Normalize("jti-long")));

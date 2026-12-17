@@ -48,7 +48,7 @@ public sealed class CatalogVisibilityServiceTests
         };
 
     private static CatalogVisibilityService Svc(
-        ITableMetadataRepository? tables, IConsentRepository? consents,
+        ITableMetadataRepository? tables, IConsentRepository consents,
         GatewayOptions? options = null, ILogger<CatalogVisibilityService>? logger = null)
         => CatalogVisibilityTestFactory.Create(tables, consents, options ?? Opts(), logger);
 
@@ -147,7 +147,8 @@ public sealed class CatalogVisibilityServiceTests
     {
         var consents = Wp0.Consents(Wp0.Allow(T1, "S-USER", "id"));
         (await Svc(null, consents).GetVisibleAsync(Caller(Subject()))).Tables.ShouldBeEmpty();
-        (await Svc(Wp0.Tables(Row(T1)), null).GetVisibleAsync(Caller(Subject()))).Tables.ShouldBeEmpty();
+        // the consent repository is a required dependency (#1858): without it the service cannot be built
+        Should.Throw<ArgumentNullException>(() => new CatalogVisibilityService(Wp0.Tables(Row(T1)), null!, null));
         (await CatalogVisibilityTestFactory.Create(Wp0.Tables(Row(T1)), consents, null).GetVisibleAsync(Caller(Subject()))).Tables.ShouldNotBeEmpty();
         var noOptions = new CatalogVisibilityService(Wp0.Tables(Row(T1)), consents, null);
         (await noOptions.GetVisibleAsync(Caller(Subject()))).Tables.ShouldBeEmpty();

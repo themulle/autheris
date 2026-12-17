@@ -95,7 +95,7 @@ public sealed class RedisIdempotencyStoreTests
             CommandStatus.Unknown);
         var mux = CreateThrowingMultiplexer(failure);
         var logger = new CapturingLogger<RedisIdempotencyStore>();
-        var store = new RedisIdempotencyStore(mux, Options.Create(new GatewayOptions()), logger);
+        var store = new RedisIdempotencyStore(mux, Options.Create(new CachingOptions()), logger);
 
         var thrown = await Should.ThrowAsync<RedisConnectionException>(() =>
             store.SetAsync(SensitiveRawKey, new Payload("ok"), TimeSpan.FromMinutes(5)));
@@ -115,7 +115,7 @@ public sealed class RedisIdempotencyStoreTests
         var failure = new RedisTimeoutException(CommandFlags.None, "Redis timeout", CommandStatus.WaitingToBeSent);
         var mux = CreateThrowingMultiplexer(failure);
         var logger = new CapturingLogger<RedisIdempotencyStore>();
-        var store = new RedisIdempotencyStore(mux, Options.Create(new GatewayOptions()), logger);
+        var store = new RedisIdempotencyStore(mux, Options.Create(new CachingOptions()), logger);
 
         var thrown = await Should.ThrowAsync<RedisTimeoutException>(() =>
             store.RemoveAsync(SensitiveRawKey));
@@ -134,7 +134,7 @@ public sealed class RedisIdempotencyStoreTests
         var failure = new InvalidOperationException("Simulated Redis error");
         var mux = CreateThrowingMultiplexer(failure);
         var logger = new CapturingLogger<RedisIdempotencyStore>();
-        var store = new RedisIdempotencyStore(mux, Options.Create(new GatewayOptions()), logger);
+        var store = new RedisIdempotencyStore(mux, Options.Create(new CachingOptions()), logger);
 
         (await store.GetAsync<Payload>(SensitiveRawKey)).ShouldBeNull();
         (await store.SetIfNotExistsAsync(SensitiveRawKey, new Payload("ok"), TimeSpan.FromMinutes(5))).ShouldBeFalse();

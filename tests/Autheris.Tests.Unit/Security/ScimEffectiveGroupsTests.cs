@@ -56,7 +56,7 @@ public sealed class ScimEffectiveGroupsTests
     {
         var time = new MutableTimeProvider(now);
         var options = Options.Create(new GatewayOptions { Authentication = new AuthenticationOptions() });
-        var correlator = new ScimIdentityCorrelator(store, store);
+        var correlator = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
         var syncTracker = new ScimSyncStateTracker(store, time);
         var scimProvider = new ScimStoreRoleProvider(store);
         var roleResolver = new RoleResolver([scimProvider], new RoleResolverCache(), null, options, store);

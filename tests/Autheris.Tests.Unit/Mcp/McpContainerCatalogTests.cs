@@ -45,7 +45,7 @@ public sealed class McpContainerCatalogTests
         using var provider = new ContainerVisibilitySnapshotProvider(
             domains, grants, new Autheris.Tests.Unit.Governance.FakeConsentRepository(), new FakeGovernanceCapabilities(), epochs);
 
-        var json = await McpContainerCatalog.ListAsync(new ContainerCatalogService(provider), User(), Args("{}"));
+        var json = await McpContainerCatalog.ListAsync(new ContainerCatalogService(provider, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>()), User(), Args("{}"));
 
         using var document = JsonDocument.Parse(json);
         var items = document.RootElement.GetProperty("containers").EnumerateArray().ToList();
@@ -66,7 +66,7 @@ public sealed class McpContainerCatalogTests
         using var epochs = new GovernanceEpochProvider(domains, Options.Create(new GovernanceCacheSettings { EpochPollSeconds = 60 }));
         using var provider = new ContainerVisibilitySnapshotProvider(
             domains, new FakeCatalogGrantRepository(), new Autheris.Tests.Unit.Governance.FakeConsentRepository(), new FakeGovernanceCapabilities(), epochs);
-        var service = new ContainerCatalogService(provider);
+        var service = new ContainerCatalogService(provider, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Common.Interfaces.IConsentApprovalRepository>());
 
         var limited = await McpContainerCatalog.ListAsync(service, User(), Args("""{"limit":1}"""));
         var products = await McpContainerCatalog.ListAsync(service, User(), Args("""{"kind":"dataProduct"}"""));

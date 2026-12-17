@@ -18,7 +18,7 @@ using StackExchange.Redis;
 /// </summary>
 public sealed class RedisConnectionInitializer : IRedisConnectionProvider, IHostedService, IAsyncDisposable, IDisposable
 {
-    private readonly GatewayOptions _options;
+    private readonly CachingOptions _options;
     private readonly IKeyVaultSecretProvider? _secretProvider;
     private readonly IHostEnvironment? _environment;
     private readonly ILogger<RedisConnectionInitializer>? _logger;
@@ -28,7 +28,7 @@ public sealed class RedisConnectionInitializer : IRedisConnectionProvider, IHost
     private bool _disposed;
 
     public RedisConnectionInitializer(
-        IOptions<GatewayOptions> options,
+        IOptions<CachingOptions> options,
         IKeyVaultSecretProvider? secretProvider = null,
         IHostEnvironment? environment = null,
         ILogger<RedisConnectionInitializer>? logger = null,
@@ -45,7 +45,7 @@ public sealed class RedisConnectionInitializer : IRedisConnectionProvider, IHost
     private static async Task<IConnectionMultiplexer> DefaultConnectAsync(ConfigurationOptions cfg, CancellationToken _) =>
         await ConnectionMultiplexer.ConnectAsync(cfg).ConfigureAwait(false);
 
-    public bool IsConfigured => _options.Caching.Redis.Enabled;
+    public bool IsConfigured => _options.Redis.Enabled;
 
     public bool IsConnected => _multiplexer is { IsConnected: true };
 
@@ -120,12 +120,12 @@ public sealed class RedisConnectionInitializer : IRedisConnectionProvider, IHost
 
     private ConfigurationOptions BuildConfigurationOptions()
     {
-        var redisConfig = ConfigurationOptions.Parse(_options.Caching.Redis.Configuration);
-        redisConfig.ConnectTimeout = _options.Caching.Redis.ConnectTimeoutMs;
-        redisConfig.SyncTimeout = _options.Caching.Redis.SyncTimeoutMs;
+        var redisConfig = ConfigurationOptions.Parse(_options.Redis.Configuration);
+        redisConfig.ConnectTimeout = _options.Redis.ConnectTimeoutMs;
+        redisConfig.SyncTimeout = _options.Redis.SyncTimeoutMs;
         redisConfig.AbortOnConnectFail = false;
 
-        return RedisConnectionSecurity.Apply(redisConfig, _options.Caching.Redis, _secretProvider, _environment);
+        return RedisConnectionSecurity.Apply(redisConfig, _options.Redis, _secretProvider, _environment);
     }
 
     public async ValueTask DisposeAsync()

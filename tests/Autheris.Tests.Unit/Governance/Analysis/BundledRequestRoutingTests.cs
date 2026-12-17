@@ -19,7 +19,7 @@ public sealed class BundledRequestRoutingTests
         var tables = Enumerable.Range(1, tableCount)
             .Select(i => Wp0.Table("sales", $"t{i}", $"T{i}", ["id", "secret_col"]))
             .ToArray();
-        return new BundledConsentRequestService(Wp0.Tables(tables), Wp0.Consents(), engine: engine);
+        return new BundledConsentRequestService(Wp0.Tables(tables), Wp0.Consents(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), engine: engine);
     }
 
     private static RequestableConsentItem Item(int i, string? column = null) =>
@@ -65,7 +65,7 @@ public sealed class BundledRequestRoutingTests
         var hidden = Wp0.Table("sales", "t2", "T2", ["id"]);
         hidden = hidden with { Table = hidden.Table with { DiscoveryHidden = true } };
         var engine = new RecordingPermissionRequestEngine();
-        var service = new BundledConsentRequestService(Wp0.Tables(visible, hidden), Wp0.Consents(), engine: engine);
+        var service = new BundledConsentRequestService(Wp0.Tables(visible, hidden), Wp0.Consents(), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), engine: engine);
 
         await Should.ThrowAsync<System.Collections.Generic.KeyNotFoundException>(() => service.SubmitBundledRequestAsync(
             Wp0.User("S-REQ"),

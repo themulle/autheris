@@ -202,7 +202,7 @@ public sealed class IntegrationGapBTests
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         multiplexer.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
 
-        var store = new RedisTokenRevocationService(multiplexer, Options.Create(new GatewayOptions()), NullLogger<RedisTokenRevocationService>.Instance);
+        var store = new RedisTokenRevocationService(multiplexer, Options.Create(new CachingOptions()), NullLogger<RedisTokenRevocationService>.Instance);
 
         (await store.IsRevokedAsync(CreatePrincipal("S-1-5-21-WS-REMOTE", revokedAt.AddMinutes(-10)))).ShouldBeTrue();
         (await store.IsRevokedAsync(CreatePrincipal("S-1-5-21-WS-REMOTE", revokedAt.AddMinutes(10)))).ShouldBeFalse();
@@ -237,7 +237,7 @@ public sealed class IntegrationGapBTests
     {
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         multiplexer.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(_ => throw new InvalidOperationException("redis down"));
-        var store = new RedisTokenRevocationService(multiplexer, Options.Create(new GatewayOptions()), NullLogger<RedisTokenRevocationService>.Instance);
+        var store = new RedisTokenRevocationService(multiplexer, Options.Create(new CachingOptions()), NullLogger<RedisTokenRevocationService>.Instance);
 
         await Should.ThrowAsync<InvalidOperationException>(() => store.RevokeAsync("S-1-5-21-WS-LOCAL", DateTimeOffset.UtcNow.AddHours(1)));
 

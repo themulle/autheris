@@ -18,12 +18,12 @@ namespace Autheris.Application.Governance.Requests;
 /// </summary>
 public sealed class DataGrantApplier(
     IGrantWriter grantWriter,
-    ITableMetadataRepository? metadataRepository = null,
-    IConsentExtrasWriter? extrasWriter = null) : IGrantEffectApplier
+    IConsentExtrasWriter extrasWriter,
+    ITableMetadataRepository? metadataRepository = null) : IGrantEffectApplier
 {
     private readonly IGrantWriter _grantWriter = grantWriter ?? throw new ArgumentNullException(nameof(grantWriter));
     private readonly ITableMetadataRepository? _metadataRepository = metadataRepository;
-    private readonly IConsentExtrasWriter? _extrasWriter = extrasWriter;
+    private readonly IConsentExtrasWriter _extrasWriter = extrasWriter ?? throw new ArgumentNullException(nameof(extrasWriter));
 
     public ConsentRequestKind RequestKind => ConsentRequestKind.Data;
 
@@ -96,7 +96,7 @@ public sealed class DataGrantApplier(
             RecordType: GrantRecordType.Issued);
 
         var signed = await _grantWriter.InsertAndGrantAsync(transaction.Transaction, consent, grantInput, ct).ConfigureAwait(false);
-        if (_extrasWriter is not null && (consent.ColumnRules.Count > 0 || consent.WriteRules.Count > 0))
+        if (consent.ColumnRules.Count > 0 || consent.WriteRules.Count > 0)
         {
             await _extrasWriter.PersistDataGrantExtrasAsync(transaction, consent, ct).ConfigureAwait(false);
         }

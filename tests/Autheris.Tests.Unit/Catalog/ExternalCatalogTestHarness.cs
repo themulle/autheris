@@ -174,6 +174,7 @@ internal sealed partial class ExternalCatalogTestHarness : IAsyncDisposable
         }
 
         services.AddSingleton<ExternalCatalogReader>();
+        services.AddSingleton(Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.ConsentRequests.IConsentDecisionDenialRecorder>());
         services.AddSingleton<IAuthorizationHandler, ExternalSystemRequirementHandler>();
         services.AddAuthorization(options => options.AddGatewayAuthorizationPolicies());
 

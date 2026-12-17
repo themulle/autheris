@@ -163,11 +163,8 @@ public sealed class FunctionalRightMapperTests
         ex.Code.ShouldBe("AuditFailed");
         await _repository.DidNotReceiveWithAnyArgs().CreateMappingAsync(default!, default);
 
-        // Without an audit writer nothing is written either.
-        var unaudited = new FunctionalRightMapper(_repository, _realmRegistry);
-        (await Should.ThrowAsync<SingleApprovalRefusedException>(() =>
-            unaudited.SaveMappingAsync("workforce-entra", "engineers", FunctionalRight.DataExport, "Standard", Writer()))).Code.ShouldBe("AuditFailed");
-        await _repository.DidNotReceiveWithAnyArgs().CreateMappingAsync(default!, default);
+        // Without an audit writer the mapper cannot be built (the dependency is required; a missing registration fails start-up).
+        Should.Throw<ArgumentNullException>(() => new FunctionalRightMapper(_repository, _realmRegistry, null!));
     }
 
     [Theory]

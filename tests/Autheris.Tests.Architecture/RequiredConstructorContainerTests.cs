@@ -51,17 +51,7 @@ public sealed class RequiredConstructorContainerTests
             ["Gateway:State:StateDirectory"] = stateDirectory
         });
 
-        var devReport = DevConfiguration.Apply(builder.Configuration, builder.Environment);
-        builder.Services.AddSingleton(devReport);
-        builder.Services.AddGatewayTelemetry(builder.Configuration);
-        builder.Services.AddDataSourceHierarchicalConfiguration(builder.Configuration);
-        var gatewayOptions = builder.Services.AddGatewayOptions(builder.Configuration, builder.Environment);
-        builder.Services.AddGatewayInfrastructure(gatewayOptions, builder.Environment);
-        builder.Services.AddGatewayAuth(gatewayOptions, builder.Environment);
-        var demoDataEnabled = DemoDataSwitch.Resolve(gatewayOptions, builder.Environment.EnvironmentName);
-        builder.Services.AddSingleton<IDemoDataSwitch>(new DemoDataSwitch(demoDataEnabled));
-        builder.Services.AddGatewayGraphQL(gatewayOptions);
-        builder.Services.AddAsyncJobsAndDatasourceTesting(builder.Configuration);
+        builder.AddAutherisGateway();
         return builder;
     }
 

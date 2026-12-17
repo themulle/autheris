@@ -158,7 +158,7 @@ public sealed class CatalogCallerMigrationBatch1Tests
         var hidden = MakeTable("crm", "dbo", "secrets");
         hidden = hidden with { Table = hidden.Table with { DiscoveryHidden = true } };
         var repo = new RecordingCatalogRepository([visible, hidden]);
-        var service = new BundledConsentRequestService(repo, new StubConsentRepository([]), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
+        var service = new BundledConsentRequestService(repo, new StubConsentRepository([]), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
 
         var ok = await service.SubmitBundledRequestAsync(
             UserWithSid(),

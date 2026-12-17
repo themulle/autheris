@@ -16,18 +16,27 @@ public sealed class ProgramGuardOrderTests
     public void Governance_guard_runs_before_service_registration()
     {
         var program = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Autheris.Api", "Program.cs"));
+        var compositionFile = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Autheris.Api", "Extensions", "GatewayCompositionExtensions.cs"));
 
-        var dev = program.IndexOf("DevConfiguration.Apply(", StringComparison.Ordinal);
-        var guard = program.IndexOf("GovernanceProviderGuard.ThrowIfUnsupported(builder.Configuration, builder.Environment)", StringComparison.Ordinal);
-        var unknownKeys = program.IndexOf("UnknownGatewayKeyGuard.ThrowIfUnknownKeys(", StringComparison.Ordinal);
-        var firstService = program.IndexOf("builder.Services.AddGateway", StringComparison.Ordinal);
+        // Program registers services only through the shared composition entry point
+        var compose = program.IndexOf("builder.AddAutherisGateway(", StringComparison.Ordinal);
+        compose.ShouldBeGreaterThan(-1);
+        program.ShouldNotContain("builder.Services.");
+        program[compose..].ShouldNotContain("builder.Configuration.Add");
+
+        // inside the entry point the guards run before any service registration
+        var composition = compositionFile[compositionFile.IndexOf("this IServiceCollection services,", StringComparison.Ordinal)..];
+        var dev = composition.IndexOf("DevConfiguration.Apply(", StringComparison.Ordinal);
+        var guard = composition.IndexOf("GovernanceProviderGuard.ThrowIfUnsupported(configuration, environment)", StringComparison.Ordinal);
+        var unknownKeys = composition.IndexOf("UnknownGatewayKeyGuard.ThrowIfUnknownKeys(", StringComparison.Ordinal);
+        var firstService = composition.IndexOf("services.AddGateway", StringComparison.Ordinal);
 
         dev.ShouldBeGreaterThan(-1);
         guard.ShouldBeGreaterThan(dev, "the guard must see the configuration after DevConfiguration.Apply");
         unknownKeys.ShouldBeGreaterThan(guard);
         firstService.ShouldBeGreaterThan(guard, "no service registration may read GovernanceDb before the guard");
-
-        program[..guard].ShouldNotContain("builder.Services.");
+        composition[..unknownKeys].ShouldNotContain("services.");
+        composition.ShouldNotContain("configuration.Add");
 
         // the anchor assertion runs unconditionally after Build()
         var build = program.IndexOf("var app = builder.Build();", StringComparison.Ordinal);
@@ -39,9 +48,6 @@ public sealed class ProgramGuardOrderTests
         var previousStatement = program[build..lineStart].TrimEnd().Split('\n')[^1].Trim();
         previousStatement.ShouldNotEndWith("{");
         previousStatement.ShouldNotStartWith("if");
-
-        // no configuration source may be added after the guard call
-        program[guard..].ShouldNotContain("builder.Configuration.Add");
     }
 
     [Fact]

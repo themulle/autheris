@@ -33,7 +33,7 @@ public sealed partial class DiscoveryService
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);
 
-        if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null)
+        if (_metadataRepository is null)
         {
             RecordFailure("Required discovery dependency missing.");
             return new DiscoveryFacets(0, []);
@@ -176,11 +176,6 @@ public sealed partial class DiscoveryService
         DiscoveryFacets facets,
         CancellationToken ct)
     {
-        if (_auditWriter is null)
-        {
-            return;
-        }
-
         var entry = new AuditLogEntry
         {
             OccurredAt = _timeProvider.GetUtcNow(),

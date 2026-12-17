@@ -202,7 +202,7 @@ public sealed partial class AdvisoryRegressionTests
         var muxProxy = Wave2Proxy<IConnectionMultiplexer>.Create((m, _) =>
             m.Name == "GetDatabase" ? dbProxy : null);
 
-        var redis = new RedisClusterStateProvider(muxProxy, Options.Create(new GatewayOptions()), NullLogger<RedisClusterStateProvider>.Instance);
+        var redis = new RedisClusterStateProvider(muxProxy, Options.Create(new CachingOptions()), NullLogger<RedisClusterStateProvider>.Instance);
         await redis.SetAsync("totp:secret:u1", "SEED", TimeSpan.MaxValue);
         await redis.SetAsync("totp:secret:u2", "SEED", TimeSpan.FromMinutes(10));
 
