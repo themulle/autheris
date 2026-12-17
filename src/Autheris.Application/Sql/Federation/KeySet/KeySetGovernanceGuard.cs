@@ -44,6 +44,39 @@ public static class KeySetGovernanceGuard
     }
 
     /// <summary>
+    /// #1924: the driving key is a catalog column that is Clear for the caller, and the bound parameter of the HTTP
+    /// table, when it is also a catalog column, is Clear as well. A parameter that is not a column has no classification of its own: it
+    /// only ever carries the caller's own Clear key value.
+    /// </summary>
+    public static bool IsHttpKeyBindingClear(
+        TableMetadata drivingMeta,
+        TableAccessDecision drivingDecision,
+        string drivingKeyColumn,
+        TableMetadata httpMeta,
+        TableAccessDecision httpDecision,
+        string httpParameter)
+    {
+        ArgumentNullException.ThrowIfNull(drivingMeta);
+        ArgumentNullException.ThrowIfNull(drivingDecision);
+        ArgumentNullException.ThrowIfNull(httpMeta);
+        ArgumentNullException.ThrowIfNull(httpDecision);
+
+        var drivingCol = drivingMeta.GetColumn(drivingKeyColumn);
+        if (drivingCol == null || drivingDecision.GetEffectiveColumnAccess(drivingCol.ColumnName, drivingMeta) != ColumnAccessLevel.Clear)
+        {
+            return false;
+        }
+
+        if (!HttpKeyBinding.IsBindable(httpMeta, httpParameter))
+        {
+            return false;
+        }
+
+        var httpCol = httpMeta.GetColumn(httpParameter);
+        return httpCol == null || httpDecision.GetEffectiveColumnAccess(httpCol.ColumnName, httpMeta) == ColumnAccessLevel.Clear;
+    }
+
+    /// <summary>
     /// Explicit Data-Owner Consent.
     /// Dynamic key import into the target source requires explicit opt-in via AllowKeySetImport == true.
     /// Default is false (fail closed).

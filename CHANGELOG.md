@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tables.<t>.completeResponse`, `x-autheris-expected-rows` / `tables.<t>.expectedRows`, native HTTP Basic authentication
   (`auth.type: basic` with `username` + password secret, or a `user:password` secret), and a dry-run warning when an operation path
   repeats the `baseUrl` path.
+- Cross-source joins on HTTP operation arguments (#1924): a WebSQL join on a declared path or query parameter of a declarative HTTP table
+  (`JOIN dom.api.lookup s ON s.devices = c.serial_number`) binds the governed, `Clear` join keys of the other table as that argument
+  (one request per key, or repeated-value batches for an `array` parameter that is also a response column), bounded by
+  `DynamicKeySet:MaxKeySetKeys` / `MaxKeySetBatches` (`LIMIT_EXCEEDED` before any request for a required argument). Rows are attributed
+  to their requested key; a parameter that is not a column is staged as a join column. The statement price adds
+  `requests * QueryCost:CostPerSingleRowLookup` when the driving table has a row hint (dry run and admission alike).
 - Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
   governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
   that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a

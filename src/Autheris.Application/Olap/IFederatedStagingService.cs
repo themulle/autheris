@@ -11,12 +11,16 @@ using Autheris.Application.Sql.Federation.Parameters;
 using Autheris.Domain.Model;
 using TrinoSqlEngine.Analysis;
 
-/// <summary>Issue #124: Key-set pushdown plan for cross-source equi-join dependency.</summary>
+/// <summary>
+/// Issue #124: Key-set pushdown plan for cross-source equi-join dependency. <see cref="BindsHttpArgument"/> (#1924): the driven table is a
+/// declarative HTTP table and <see cref="DrivenKeyColumn"/> is the operation argument the driving keys are bound to.
+/// </summary>
 public sealed record KeySetPlanInfo(
     string DrivingStagingName,
     TableIdentifier DrivingTableIdentifier,
     string DrivingKeyColumn,
-    string DrivenKeyColumn);
+    string DrivenKeyColumn,
+    bool BindsHttpArgument = false);
 
 public sealed record StagingTableRequest(
     TableAccessTarget Reference,

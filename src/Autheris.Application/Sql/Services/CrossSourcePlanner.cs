@@ -475,7 +475,7 @@ public sealed class CrossSourcePlanner : ICrossSourcePlanner
                         drivingStagingName,
                         plan.DrivingTable.ResolvedIdentifier,
                         plan.DrivingKeyColumn,
-                        plan.DrivenKeyColumn);
+                        plan.DrivenKeyColumn, plan.BindsHttpArgument);
                 }
             }
 

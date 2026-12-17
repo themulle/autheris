@@ -25,7 +25,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TrinoSqlEngine.Ast.Emit;
 
-public sealed class FederatedStagingService : IFederatedStagingService
+public sealed partial class FederatedStagingService : IFederatedStagingService
 {
     private readonly IAutherisConnectorRegistry _connectorRegistry;
     private readonly IColumnMaskingProvider _maskingProvider;
@@ -429,119 +429,20 @@ public sealed class FederatedStagingService : IFederatedStagingService
                 readConnector = lookupConnector;
             }
 
-            bool isKeySetCandidate = req.KeySetPlan != null &&
-                                     connector is not Autheris.Application.Products.ProductConnector &&
-                                     req.Metadata.Table.DataSourceType == DataSourceType.Sql;
-
-            OlapTableSource? drivingSource = null;
-            TableAccessDecision? drivingDecision = null;
-            bool keySetAllowed = false;
-
-            if (isKeySetCandidate)
-            {
-                stagedByStagingName.TryGetValue(req.KeySetPlan!.DrivingStagingName, out drivingSource);
-                if (requestByStagingName.TryGetValue(req.KeySetPlan.DrivingStagingName, out var drivingReq))
-                {
-                    drivingDecision = drivingReq.Decision;
-                }
-
-                var targetSourceName = req.Metadata.Table.SourceName ?? req.Metadata.Identifier.Domain;
-                var targetConn = Autheris.Application.Sql.Services.SqlDataSourceResolver.ResolveConnectionOptions(_gatewayOptions.Value, targetSourceName);
-
-                keySetAllowed = drivingSource != null &&
-                                drivingDecision != null &&
-                                KeySetGovernanceGuard.CanApplyKeySetPushdown(
-                                    drivingSource.Metadata,
-                                    drivingDecision,
-                                    req.KeySetPlan.DrivingKeyColumn,
-                                    req.Metadata,
-                                    req.Decision,
-                                    req.KeySetPlan.DrivenKeyColumn,
-                                    targetConn);
-            }
-
-            IReadOnlyList<object> distinctKeys = Array.Empty<object>();
-            bool keySetApplied = false;
-            int batchesExecuted = 0;
+            var keySet = req.KeySetPlan is { BindsHttpArgument: true } && req.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative
+                ? await ReadHttpKeyBindingAsync(req, readConnector, sessionArgs, pathLookup, rowPolicy, stagedByStagingName, requestByStagingName, user, budget, ct).ConfigureAwait(false)
+                : await ReadSqlKeySetAsync(req, connector, readConnector, sessionArgs, rowPolicy, stagedByStagingName, requestByStagingName, user, budget, ct).ConfigureAwait(false);
+            bool keySetApplied = keySet.Applied;
             IReadOnlyList<IReadOnlyDictionary<string, object?>> rows;
-            bool rlsPushedDown = false;
-            bool inDbMaskingExecuted = false;
+            bool rlsPushedDown = keySet.RlsPushedDown;
+            bool inDbMaskingExecuted = keySet.InDbMaskingExecuted;
             int? rowsBeforeVf = null;
 
-            if (keySetAllowed && drivingSource != null)
+            if (keySetApplied)
             {
-                distinctKeys = KeyBatcher.ExtractDistinctKeys(drivingSource.GovernedRows, req.KeySetPlan!.DrivingKeyColumn);
-                var keySetOpts = _gatewayOptions.Value.WebSql?.CrossSource?.DynamicKeySet ?? new DynamicKeySetOptions();
-                int batchSize = KeyBatcher.ResolveBatchSize(req.Metadata.Dialect, keySetOpts.MaxKeySetBatchSize);
-                int batchCount = distinctKeys.Count == 0 ? 1 : (distinctKeys.Count + batchSize - 1) / batchSize;
-
-                if (KeyBatcher.IsWithinBounds(distinctKeys.Count, batchCount, keySetOpts.MaxKeySetKeys, keySetOpts.MaxKeySetBatches))
-                {
-                    keySetApplied = true;
-                    var batches = distinctKeys.Count == 0 ? [Array.Empty<object>()] : KeyBatcher.CreateBatches(distinctKeys, batchSize);
-                    var combinedRows = new List<IReadOnlyDictionary<string, object?>>();
-
-                    foreach (var batch in batches)
-                    {
-                        var batchFilter = KeySetClauseBuilder.Build(req.KeySetPlan.DrivenKeyColumn, batch, req.PushdownFilter);
-                        var batchSessionArgs = new Dictionary<string, object?>(sessionArgs);
-                        var batchSession = new ConnectorSessionContext(
-                            Principal: user,
-                            AccessDecision: req.Decision,
-                            ProjectedColumns: req.Projection.Count > 0 ? req.Projection : req.Metadata.Columns.Select(c => c.ColumnName).ToList(),
-                            Arguments: batchSessionArgs,
-                            PushdownFilterSql: req.Decision.CombinedRowFilterSql,
-                            Limit: budget.MaxStagedRowsPerTable + 1,
-                            Offset: 0);
-                        batchSession.Items[TableQueryItems.Filter] = batchFilter;
-                        batchSession.Items[Autheris.Application.DataSources.IngressTransportContext.SessionItemKey] = _transportGate.Ingress;
-
-                        GovernedReadResult batchResult;
-                        try
-                        {
-                            batchResult = await GovernedConnectorReader.ReadAsync(
-                                readConnector,
-                                batchSession,
-                                req.Metadata,
-                                rowPolicy,
-                                ct).ConfigureAwait(false);
-                        }
-                        catch (Autheris.Application.DataSources.Connectors.ConnectorRowLimitExceededException ex)
-                        {
-                            _logger.LogWarning("Table {Table} exceeded staging limit of {Limit} rows.", ex.Table, ex.MaxRows);
-                            throw new GatewaySecurityException($"Table '{ex.Table}' exceeds maximum allowed staging rows ({ex.MaxRows}).", "ROW_LIMIT_EXCEEDED");
-                        }
-
-                        batchesExecuted++;
-                        if (batchResult.RlsPushdownExecuted) rlsPushedDown = true;
-                        if (batchResult.InDbMaskingExecuted) inDbMaskingExecuted = true;
-
-                        foreach (var row in batchResult.Rows)
-                        {
-                            combinedRows.Add(row);
-                            if (combinedRows.Count > budget.MaxStagedRowsPerTable)
-                            {
-                                throw new GatewaySecurityException($"Table '{req.Metadata.Identifier}' exceeds maximum allowed staging rows ({budget.MaxStagedRowsPerTable}).", "ROW_LIMIT_EXCEEDED");
-                            }
-                        }
-                    }
-
-                    rows = combinedRows;
-                }
-                else
-                {
-                    _logger.LogInformation("Dynamic key-set pushdown bounds exceeded for {Table} (keys: {KeyCount}, batches: {BatchCount}). Falling back to plain staging.",
-                        req.Metadata.Identifier, distinctKeys.Count, batchCount);
-                    keySetApplied = false;
-                    rows = null!;
-                }
+                rows = keySet.Rows;
             }
             else
-            {
-                rows = null!;
-            }
-
-            if (!keySetApplied)
             {
                 GovernedReadResult readResult;
                 try
@@ -607,8 +508,8 @@ public sealed class FederatedStagingService : IFederatedStagingService
                     ["parameterNames"] = req.ParameterAudit?.ParameterNames ?? (object)Array.Empty<string>(),
                     ["listParameterCounts"] = req.ParameterAudit?.ListParameterCounts ?? (object)new Dictionary<string, int>(),
                     ["keySetFilter"] = keySetApplied,
-                    ["keyCount"] = keySetApplied ? distinctKeys.Count : 0,
-                    ["batchCount"] = keySetApplied ? batchesExecuted : 0,
+                    ["keyCount"] = keySetApplied ? keySet.KeyCount : 0,
+                    ["batchCount"] = keySetApplied ? keySet.Requests : 0,
                     ["targetColumn"] = keySetApplied ? req.KeySetPlan!.DrivenKeyColumn : null
                 };
                 if (vfPlan != null)
@@ -658,7 +559,7 @@ public sealed class FederatedStagingService : IFederatedStagingService
             var stagedSource = new OlapTableSource(
                 Table: req.Metadata.Identifier,
                 GovernedRows: rows,
-                Metadata: req.Metadata,
+                Metadata: keySet.StagedMetadata ?? req.Metadata,
                 StagingTableName: req.StagingName,
                 MaskedColumns: maskedColumns);
 
@@ -722,6 +623,25 @@ public sealed class FederatedStagingService : IFederatedStagingService
         }
 
         return stagedSources;
+    }
+
+    /// <summary>One governed read (row policy, masks, limits) of a key-set request; a row limit overrun is a stable staging error.</summary>
+    private async Task<GovernedReadResult> ReadGovernedAsync(
+        IAutherisConnector connector,
+        ConnectorSessionContext session,
+        TableMetadata metadata,
+        GovernedRowPolicy rowPolicy,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await GovernedConnectorReader.ReadAsync(connector, session, metadata, rowPolicy, ct).ConfigureAwait(false);
+        }
+        catch (ConnectorRowLimitExceededException ex)
+        {
+            _logger.LogWarning("Table {Table} exceeded staging limit of {Limit} rows.", ex.Table, ex.MaxRows);
+            throw new GatewaySecurityException($"Table '{ex.Table}' exceeds maximum allowed staging rows ({ex.MaxRows}).", "ROW_LIMIT_EXCEEDED");
+        }
     }
 
     private static bool IsBoundByVirtualFilter(VirtualFilterPathLookup? pathLookup, string name) =>
@@ -836,6 +756,13 @@ public sealed class FederatedStagingService : IFederatedStagingService
                         }
                     }
                 }
+            }
+
+            // #1924: the dynamic key-set plan binds the join keys of the driving table to this argument (refused bindings fail at staging).
+            if (req.KeySetPlan is { BindsHttpArgument: true } keySetPlan &&
+                string.Equals(keySetPlan.DrivenKeyColumn, paramName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
             }
 
             if (isPath && req.VirtualFilterPlan?.PathLookup is { } pathLookup &&
