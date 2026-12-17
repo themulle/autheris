@@ -59,7 +59,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - One topology policy (`ClusterTopology`) replaces the four duplicated `Replicas > 1 || MultiNodeClusterMode` checks (#1854).
 - The catalog change indexer sweeps under the cluster lease `catalog:change-indexer` (one replica per trigger; without the lease when
-  Redis is unreachable), and one replica per interval verifies the audit hash chain and shares the verdict with the others (#1854).
+  Redis is unreachable), and one replica per interval verifies the audit hash chain and shares the verdict with the others; the shared verdict is authenticated
+  with an HKDF sub-key of the audit HMAC key, and a forged, altered or stale verdict is never adopted (the replica verifies itself) (#1854).
 - Concurrency limits (`DataSources:MaxConcurrentReadsPerUserAndTable`, tier `MaxConcurrentQueries`, `DuckDbOlap:MaxConcurrentQueries`)
   are documented as per-replica limits; runbook section 12 lists the state that stays per replica (#1854).
 - Module contract and extension cleanup (#1857): modules are in-tree and versioned in lockstep with the host (ADR-021). The loader keeps

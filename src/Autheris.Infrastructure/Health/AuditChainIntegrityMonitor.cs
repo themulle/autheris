@@ -16,8 +16,11 @@ namespace Autheris.Infrastructure.Health;
 /// also enqueue a Data Governance notification (a no-op when no webhook is configured; a dispatcher fault never stops the monitor).
 /// With a cluster state provider one replica per interval verifies: the replica that claims the slot <see cref="VerificationSlotKey"/>
 /// runs the full verification and publishes its verdict (<see cref="VerdictKey"/>); the other replicas adopt a verdict that is newer
-/// than their own. A violation stays latched until a newer intact verdict arrives, notifications come only from the verifying replica,
-/// and an unreachable cluster state store makes the replica verify on its own (verification is never skipped for lack of coordination).
+/// than their own. The verdict is authenticated with an HMAC key derived from the audit HMAC key (purpose label
+/// <c>Autheris:AuditChainVerdict:v1</c>) over every field, including the slot id and the verifying node; a verdict with a missing or
+/// invalid MAC, or outside the freshness window, is never adopted and the replica verifies on its own. A violation stays latched until a
+/// newer intact verdict arrives, notifications come only from the verifying replica, and an unreachable cluster state store (or no audit
+/// key) makes the replica verify on its own (verification is never skipped for lack of coordination).
 /// </summary>
 public sealed class AuditChainIntegrityMonitor : BackgroundService
 {
@@ -38,6 +41,10 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
     private readonly TimeProvider _time;
     private readonly IGovernanceNotificationDispatcher _notifications;
     private readonly IDistributedClusterStateProvider? _clusterState;
+    private readonly Autheris.Application.Audit.IAuditPurgeKeyProvider? _keyProvider;
+    private readonly string _nodeId = Guid.NewGuid().ToString("N");
+
+    private static readonly TimeSpan VerdictClockTolerance = TimeSpan.FromMinutes(5);
 
     // Chain state: 0 = not verified yet, 1 = intact, 2 = violated. A violation is latched: only a later run that completes and finds
     // the chain intact clears it. A run that throws never overwrites the chain state (an attacker who can make the verification fail
@@ -56,9 +63,11 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         ILogger<AuditChainIntegrityMonitor> logger,
         TimeProvider? timeProvider = null,
         IGovernanceNotificationDispatcher? notificationDispatcher = null,
-        IDistributedClusterStateProvider? clusterState = null)
+        IDistributedClusterStateProvider? clusterState = null,
+        Autheris.Application.Audit.IAuditPurgeKeyProvider? keyProvider = null)
     {
         _clusterState = clusterState;
+        _keyProvider = keyProvider ?? auditRepository as Autheris.Application.Audit.IAuditPurgeKeyProvider;
         _notifications = notificationDispatcher ?? NoOpGovernanceNotificationDispatcher.Instance;
         _auditRepository = auditRepository;
         _options = options;
@@ -155,22 +164,25 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
     }
 
     /// <summary>
-    /// One scheduled cycle: without a cluster state provider (or when it is unreachable) this replica verifies; otherwise the replica
-    /// that claims the interval slot verifies and publishes, and the others adopt the newest published verdict. Internal as a test seam.
+    /// One scheduled cycle: without a cluster state provider (or when it is unreachable, or no audit HMAC key is available to
+    /// authenticate shared verdicts) this replica verifies; otherwise the replica that claims the interval slot verifies and publishes
+    /// an authenticated verdict, and the others adopt the newest valid one. Internal as a test seam.
     /// </summary>
     internal async Task RunScheduledCycleAsync(TimeSpan interval, CancellationToken ct)
     {
-        if (_clusterState is null)
+        var verdictKey = VerdictKeyMaterial();
+        if (_clusterState is null || verdictKey is null)
         {
             await VerifyNowAsync(ct).ConfigureAwait(false);
             return;
         }
 
+        var slotId = Guid.NewGuid().ToString("N");
         bool claimed;
         try
         {
             var slotTtl = TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(1).Ticks, interval.Ticks * 9 / 10));
-            claimed = await _clusterState.SetIfNotExistsAsync(VerificationSlotKey, _time.GetUtcNow(), slotTtl, ct).ConfigureAwait(false);
+            claimed = await _clusterState.SetIfNotExistsAsync(VerificationSlotKey, slotId, slotTtl, ct).ConfigureAwait(false);
         }
         catch (ClusterStateUnavailableException)
         {
@@ -182,20 +194,23 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         if (claimed)
         {
             await VerifyNowAsync(ct).ConfigureAwait(false);
-            await PublishVerdictAsync(interval, ct).ConfigureAwait(false);
+            await PublishVerdictAsync(interval, slotId, verdictKey, ct).ConfigureAwait(false);
             return;
         }
 
-        await AdoptSharedVerdictAsync(ct).ConfigureAwait(false);
+        await AdoptSharedVerdictAsync(interval, ct).ConfigureAwait(false);
     }
 
-    private async Task PublishVerdictAsync(TimeSpan interval, CancellationToken ct)
+    private async Task PublishVerdictAsync(TimeSpan interval, string slotId, byte[] verdictKey, CancellationToken ct)
     {
-        var verdict = new SharedAuditChainVerdict(
-            Completed: !LastRunFailed,
-            Intact: Volatile.Read(ref _state) == 1,
-            CheckedAt: new DateTimeOffset(Interlocked.Read(ref _lastVerdictUtcTicks), TimeSpan.Zero),
-            LegacyVerifiedThroughSequence: LegacyVerifiedThroughSequence);
+        var verdict = SharedAuditChainVerdict.Sign(
+            verdictKey,
+            completed: !LastRunFailed,
+            intact: Volatile.Read(ref _state) == 1,
+            checkedAt: new DateTimeOffset(Interlocked.Read(ref _lastVerdictUtcTicks), TimeSpan.Zero),
+            legacyVerifiedThroughSequence: LegacyVerifiedThroughSequence,
+            slotId: slotId,
+            nodeId: _nodeId);
         try
         {
             await _clusterState!.SetAsync(VerdictKey, verdict, (interval * 2) + TimeSpan.FromHours(1), ct).ConfigureAwait(false);
@@ -206,13 +221,26 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         }
     }
 
-    /// <summary>Adopts the published verdict when it is newer than the one this replica holds. Internal as a test seam.</summary>
-    internal async Task AdoptSharedVerdictAsync(CancellationToken ct)
+    /// <summary>
+    /// Adopts the published verdict when it is authentic, fresh, belongs to the current slot and is newer than the one this replica
+    /// holds. A verdict without a valid MAC, or one outside the freshness window, is never adopted: this replica verifies on its own
+    /// instead (a writer of the cluster store must not be able to report an intact chain). Internal as a test seam.
+    /// </summary>
+    internal async Task AdoptSharedVerdictAsync(TimeSpan interval, CancellationToken ct)
     {
+        var verdictKey = VerdictKeyMaterial();
+        if (verdictKey is null)
+        {
+            await VerifyNowAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
         SharedAuditChainVerdict? shared;
+        string? currentSlot;
         try
         {
             shared = await _clusterState!.GetAsync<SharedAuditChainVerdict>(VerdictKey, ct).ConfigureAwait(false);
+            currentSlot = await _clusterState.GetAsync<string>(VerificationSlotKey, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -220,9 +248,30 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
             return;
         }
 
-        if (shared is null || shared.CheckedAt.UtcTicks <= Interlocked.Read(ref _lastVerdictUtcTicks))
+        if (shared is null)
         {
+            return; // nothing published yet: the slot holder is verifying
+        }
+
+        if (!shared.HasValidMac(verdictKey))
+        {
+            _logger.LogWarning("The shared audit hash chain verdict failed authentication and is ignored; this replica verifies on its own.");
+            await VerifyNowAsync(ct).ConfigureAwait(false);
             return;
+        }
+
+        var now = _time.GetUtcNow();
+        if (shared.CheckedAt > now + VerdictClockTolerance || shared.CheckedAt < now - (interval + VerdictClockTolerance + TimeSpan.FromHours(1)))
+        {
+            _logger.LogWarning("The shared audit hash chain verdict is stale; this replica verifies on its own.");
+            await VerifyNowAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        if ((currentSlot is not null && !string.Equals(currentSlot, shared.SlotId, StringComparison.Ordinal)) ||
+            shared.CheckedAt.UtcTicks <= Interlocked.Read(ref _lastVerdictUtcTicks))
+        {
+            return; // the verification of the current slot is still running, or this replica already holds the verdict
         }
 
         Interlocked.Exchange(ref _lastVerdictUtcTicks, shared.CheckedAt.UtcTicks);
@@ -246,6 +295,13 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
         {
             _logger.LogCritical("AUDIT HASH CHAIN VIOLATION reported by the verifying replica: the tamper-evident audit log failed verification. Investigate immediately (see operations runbook).");
         }
+    }
+
+    /// <summary>The verdict MAC key (HKDF of the active audit HMAC key, own purpose label), or null when no audit key is available.</summary>
+    private byte[]? VerdictKeyMaterial()
+    {
+        var auditKey = _keyProvider?.GetAuditHmacKey();
+        return auditKey is { Length: > 0 } ? Persistence.AuditHmacKeyRing.DeriveVerdictKey(auditKey) : null;
     }
 
     private async Task NotifyAsync(string eventType, string summary, CancellationToken ct)
@@ -300,5 +356,57 @@ public sealed class AuditChainIntegrityMonitor : BackgroundService
     }
 }
 
-/// <summary>The verdict of one audit hash chain verification, shared through the cluster state store.</summary>
-public sealed record SharedAuditChainVerdict(bool Completed, bool Intact, DateTimeOffset CheckedAt, long LegacyVerifiedThroughSequence);
+/// <summary>
+/// The verdict of one audit hash chain verification, shared through the cluster state store. <see cref="Mac"/> is an HMAC-SHA256 over
+/// every other field with the verdict key, so a writer of the store cannot forge or alter a verdict.
+/// </summary>
+public sealed record SharedAuditChainVerdict(
+    bool Completed,
+    bool Intact,
+    DateTimeOffset CheckedAt,
+    long LegacyVerifiedThroughSequence,
+    string? SlotId,
+    string? NodeId,
+    string? Mac)
+{
+    internal static SharedAuditChainVerdict Sign(
+        byte[] key, bool completed, bool intact, DateTimeOffset checkedAt, long legacyVerifiedThroughSequence, string slotId, string nodeId)
+    {
+        var unsigned = new SharedAuditChainVerdict(completed, intact, checkedAt, legacyVerifiedThroughSequence, slotId, nodeId, null);
+        return unsigned with { Mac = Convert.ToHexStringLower(unsigned.ComputeMac(key)) };
+    }
+
+    internal bool HasValidMac(byte[] key)
+    {
+        if (string.IsNullOrEmpty(Mac) || string.IsNullOrEmpty(SlotId) || string.IsNullOrEmpty(NodeId) || Mac.Length != 64)
+        {
+            return false;
+        }
+
+        byte[] presented;
+        try
+        {
+            presented = Convert.FromHexString(Mac);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(presented, ComputeMac(key));
+    }
+
+    private byte[] ComputeMac(byte[] key)
+    {
+        var canonical = string.Join(
+            '|',
+            "v1",
+            Completed ? "1" : "0",
+            Intact ? "1" : "0",
+            CheckedAt.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            LegacyVerifiedThroughSequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            SlotId ?? string.Empty,
+            NodeId ?? string.Empty);
+        return System.Security.Cryptography.HMACSHA256.HashData(key, System.Text.Encoding.UTF8.GetBytes(canonical));
+    }
+}
