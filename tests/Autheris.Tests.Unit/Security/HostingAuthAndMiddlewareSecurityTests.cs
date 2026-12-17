@@ -162,7 +162,7 @@ public sealed class HostingAuthAndMiddlewareSecurityTests
         var dockerfile = File.ReadAllText(Path.Combine(root!, "Dockerfile"));
         dockerfile.ShouldContain("mkdir -p /app/data && chown -R $APP_UID:$APP_UID /app/data");
         dockerfile.ShouldContain("VOLUME /app/data");
-        dockerfile.ShouldContain("Gateway__GovernanceDb__ConnectionString=\"Data Source=/app/data/governance.db\"");
+        dockerfile.ShouldNotContain("Gateway__GovernanceDb__ConnectionString");
         dockerfile.ShouldContain("Gateway__State__StateDirectory=/app/data");
         dockerfile.ShouldNotContain("Cache=Shared");
 

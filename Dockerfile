@@ -50,14 +50,15 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0 \
     DOTNET_System_Net_Security_UseManagedNtlm=true \
-    Gateway__State__StateDirectory=/app/data \
-    Gateway__GovernanceDb__ConnectionString="Data Source=/app/data/governance.db"
+    Gateway__State__StateDirectory=/app/data
 
 # Official .NET container ports (HTTP)
 EXPOSE 8080
 
-# Create data directory for persistent SQLite governance DB & cache and transfer ownership to non-root user
-# DEP-4: Prevents SQLite Error 14 ('unable to open database file'), since /app is owned by root
+# The governance store is PostgreSQL or SQL Server and its connection string has no image default: it must be supplied at
+# runtime, otherwise startup fails closed.
+# Create the state directory (audit chain anchor, Kerberos credential cache) and transfer ownership to the non-root user,
+# since /app is owned by root (DEP-4).
 # Issue #102: Install GSSAPI, gss-ntlmssp, and Kerberos runtime packages for SQL Server Windows Authentication (NTLM/Kerberos)
 ENV APP_UID=10001
 RUN mkdir -p /app/data && chown -R $APP_UID:$APP_UID /app/data

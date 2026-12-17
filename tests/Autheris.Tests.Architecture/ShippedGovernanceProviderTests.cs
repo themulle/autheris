@@ -46,6 +46,24 @@ public sealed class ShippedGovernanceProviderTests
         compose.Any(l => l.Contains("governance-seed", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("Dockerfile")]
+    [InlineData("deploy/containers/gqlgateway-api/Containerfile")]
+    [InlineData("benchmarks/load/docker/Dockerfile.gql")]
+    public void Shipped_image_sets_no_governance_connection_string_and_no_sqlite_default(string relativePath)
+    {
+        var path = Path.Combine(RepositoryScan.RepoRoot, relativePath);
+        File.Exists(path).ShouldBeTrue(relativePath);
+
+        // The image ships no governance connection string: it is supplied at runtime, or startup fails closed.
+        var image = File.ReadAllText(path);
+        image.ShouldNotContain("GovernanceDb__ConnectionString", customMessage: relativePath);
+        image.ShouldNotContain("GovernanceDb__Provider", customMessage: relativePath);
+        image.ShouldNotContain("Data Source=", Case.Insensitive, relativePath);
+        image.ShouldNotContain("sqlite", Case.Insensitive, relativePath);
+        image.ShouldNotContain(".db\"", customMessage: relativePath);
+    }
+
     private const string BaseCompose = "docker-compose.yml";
     private const string DevCompose = "docker-compose.dev.yml";
 
