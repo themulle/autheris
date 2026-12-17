@@ -18,7 +18,8 @@ public sealed record KeySetJoinPlan(
     ResolvedSourceTable DrivingTable,
     ResolvedSourceTable DrivenTable,
     string DrivingKeyColumn,
-    string DrivenKeyColumn)
+    string DrivenKeyColumn,
+    bool BindsHttpArgument = false)
 {
     public TableIdentifier DrivingTableIdentifier => DrivingTable.ResolvedIdentifier;
     public TableIdentifier DrivenTableIdentifier => DrivenTable.ResolvedIdentifier;
@@ -118,92 +119,17 @@ public static class DynamicKeySetPlanner
 
         foreach (var (t1, c1, t2, c2) in candidateJoins)
         {
-            // Sizing Heuristic (Decision D-1):
-            // 1. Selective Single-Table Filter (#122):
-            // If Table A has pushable equality/range predicates while Table B is unfiltered, Table A is driving.
-            bool t1HasFilters = HasPushableFilters(t1, singleConjunctsMap, decisions, options);
-            bool t2HasFilters = HasPushableFilters(t2, singleConjunctsMap, decisions, options);
+            var plan = TryPlanCandidate(t1, c1, t2, c2, singleConjunctsMap, decisions, options, sides);
 
-            ResolvedSourceTable? driving = null;
-            ResolvedSourceTable? driven = null;
-            string? drivingCol = null;
-            string? drivenCol = null;
-
-            if (t1HasFilters && !t2HasFilters)
+            // Prevent multiple driving sides for the same driven table
+            if (plan != null && drivenTables.Add(plan.DrivenTableIdentifier))
             {
-                driving = t1;
-                drivingCol = c1;
-                driven = t2;
-                drivenCol = c2;
-            }
-            else if (t2HasFilters && !t1HasFilters)
-            {
-                driving = t2;
-                drivingCol = c2;
-                driven = t1;
-                drivenCol = c1;
-            }
-            else
-            {
-                // 2. Catalog Cardinality Hints (expected_rows):
-                // If neither or both have filters, inspect catalog metadata expected_rows.
-                // If A.expected_rows * 10 <= B.expected_rows, Table A is designated driving.
-                var rows1 = t1.Metadata.EffectiveExpectedRows;
-                var rows2 = t2.Metadata.EffectiveExpectedRows;
-
-                if (rows1.HasValue && rows2.HasValue)
-                {
-                    if (rows1.Value * 10 <= rows2.Value)
-                    {
-                        driving = t1;
-                        drivingCol = c1;
-                        driven = t2;
-                        drivenCol = c2;
-                    }
-                    else if (rows2.Value * 10 <= rows1.Value)
-                    {
-                        driving = t2;
-                        drivingCol = c2;
-                        driven = t1;
-                        drivenCol = c1;
-                    }
-                }
-            }
-
-            if (driving != null && driven != null && drivingCol != null && drivenCol != null)
-            {
-                // Driven table must be a SQL data source
-                if (driven.Metadata.Table.DataSourceType != DataSourceType.Sql)
-                {
-                    continue;
-                }
-
-                // SQLA-11: a table that an outer join preserves needs all of its rows; an unidentifiable table is treated as preserved.
-                var drivenLeaf = sides.FindLeaf(driven.Target);
-                if (drivenLeaf is null || sides.IsPreserved(drivenLeaf))
-                {
-                    continue;
-                }
-
-                // Check join keys clear
-                if (decisions.TryGetValue(driving.ResolvedIdentifier, out var drivingDec) &&
-                    decisions.TryGetValue(driven.ResolvedIdentifier, out var drivenDec))
-                {
-                    if (!KeySetGovernanceGuard.AreJoinKeysClear(
-                            driving.Metadata, drivingDec, drivingCol,
-                            driven.Metadata, drivenDec, drivenCol))
-                    {
-                        continue;
-                    }
-                }
-
-                // Prevent multiple driving sides for the same driven table
-                if (drivenTables.Add(driven.ResolvedIdentifier))
-                {
-                    resolvedPlans.Add(new KeySetJoinPlan(driving, driven, drivingCol, drivenCol));
-                }
+                resolvedPlans.Add(plan);
             }
         }
+
+        // #1924: an HTTP binding needs the driving rows before its first request, so its driving table must not be driven itself.
+        resolvedPlans.RemoveAll(p => p.BindsHttpArgument && drivenTables.Contains(p.DrivingTableIdentifier));
 
         // Circular Dependency Guard
         if (HasCircularDependency(resolvedPlans))
@@ -212,6 +138,106 @@ public static class DynamicKeySetPlanner
         }
 
         return resolvedPlans;
+    }
+
+    /// <summary>
+    /// Decides driving and driven side of one cross-source equi-join and checks the governance rules, or returns null. A side whose join
+    /// column is an operation argument of a declarative HTTP table is driven by the other side (#1924): it cannot be read without it.
+    /// </summary>
+    private static KeySetJoinPlan? TryPlanCandidate(
+        ResolvedSourceTable t1,
+        string c1,
+        ResolvedSourceTable t2,
+        string c2,
+        IReadOnlyDictionary<TableIdentifier, List<SingleTableConjunct>> singleConjunctsMap,
+        IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
+        CrossSourceOptions options,
+        OuterJoinSides sides)
+    {
+        bool t1Bindable = IsUnboundHttpArgument(t1, c1, singleConjunctsMap);
+        bool t2Bindable = IsUnboundHttpArgument(t2, c2, singleConjunctsMap);
+        bool? t1Drives = t1Bindable != t2Bindable ? t2Bindable : ChooseBySizing(t1, t2, singleConjunctsMap, decisions, options);
+        if (t1Drives is null)
+        {
+            return null;
+        }
+
+        var (driving, drivingCol, driven, drivenCol) = t1Drives.Value ? (t1, c1, t2, c2) : (t2, c2, t1, c1);
+        bool bindsHttp = driven.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative;
+
+        // Driven table must be a SQL data source, or an HTTP table whose join column is an operation argument (#1924)
+        if (bindsHttp ? !HttpKeyBinding.IsBindable(driven.Metadata, drivenCol) : driven.Metadata.Table.DataSourceType != DataSourceType.Sql)
+        {
+            return null;
+        }
+
+        // SQLA-11: a table that an outer join preserves needs all of its rows; an unidentifiable table is treated as preserved.
+        var drivenLeaf = sides.FindLeaf(driven.Target);
+        if (drivenLeaf is null || sides.IsPreserved(drivenLeaf))
+        {
+            return null;
+        }
+
+        // Check join keys clear (an HTTP binding fails closed without both decisions)
+        bool haveDecisions = decisions.TryGetValue(driving.ResolvedIdentifier, out var drivingDec) &
+                             decisions.TryGetValue(driven.ResolvedIdentifier, out var drivenDec);
+        if (bindsHttp
+                ? !haveDecisions || !KeySetGovernanceGuard.IsHttpKeyBindingClear(driving.Metadata, drivingDec!, drivingCol, driven.Metadata, drivenDec!, drivenCol)
+                : haveDecisions && !KeySetGovernanceGuard.AreJoinKeysClear(driving.Metadata, drivingDec!, drivingCol, driven.Metadata, drivenDec!, drivenCol))
+        {
+            return null;
+        }
+
+        return new KeySetJoinPlan(driving, driven, drivingCol, drivenCol, bindsHttp);
+    }
+
+    /// <summary>
+    /// An operation argument of an HTTP table that no single-table predicate constrains (a literal or bound equality already supplies it,
+    /// and the table may then drive as before).
+    /// </summary>
+    private static bool IsUnboundHttpArgument(
+        ResolvedSourceTable table,
+        string column,
+        IReadOnlyDictionary<TableIdentifier, List<SingleTableConjunct>> singleConjunctsMap) =>
+        HttpKeyBinding.IsBindable(table.Metadata, column) &&
+        !(singleConjunctsMap.TryGetValue(table.ResolvedIdentifier, out var conjuncts) &&
+          conjuncts.Exists(c => c.Columns.Any(col => string.Equals(col, column, StringComparison.OrdinalIgnoreCase))));
+
+    /// <summary>
+    /// Sizing Heuristic (Decision D-1): true when <paramref name="t1"/> drives, false when <paramref name="t2"/> drives, null when undecided.
+    /// 1. Selective Single-Table Filter (#122): a table with pushable predicates drives an unfiltered one.
+    /// 2. Catalog Cardinality Hints (expected_rows): A drives when A.expected_rows * 10 &lt;= B.expected_rows.
+    /// </summary>
+    private static bool? ChooseBySizing(
+        ResolvedSourceTable t1,
+        ResolvedSourceTable t2,
+        IReadOnlyDictionary<TableIdentifier, List<SingleTableConjunct>> singleConjunctsMap,
+        IReadOnlyDictionary<TableIdentifier, TableAccessDecision> decisions,
+        CrossSourceOptions options)
+    {
+        bool t1HasFilters = HasPushableFilters(t1, singleConjunctsMap, decisions, options);
+        bool t2HasFilters = HasPushableFilters(t2, singleConjunctsMap, decisions, options);
+        if (t1HasFilters != t2HasFilters)
+        {
+            return t1HasFilters;
+        }
+
+        var rows1 = t1.Metadata.EffectiveExpectedRows;
+        var rows2 = t2.Metadata.EffectiveExpectedRows;
+        if (rows1.HasValue && rows2.HasValue)
+        {
+            if (rows1.Value * 10 <= rows2.Value)
+            {
+                return true;
+            }
+
+            if (rows2.Value * 10 <= rows1.Value)
+            {
+                return false;
+            }
+        }
+
+        return null;
     }
 
     public static KeySetJoinPlan? PlanSingle(

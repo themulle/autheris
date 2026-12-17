@@ -212,28 +212,31 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     }
 
     /// <summary>
-    /// #1924: the row limit a statement is admitted at; one declarative HTTP table is priced at its row bound (execution enforces the same
-    /// bound after routing). The admission runs before routing, so the single table is resolved here. Resolution failures yield no bound:
-    /// the routing step that follows raises them with its own response, and without a bound the statement keeps the unreduced price.
+    /// #1924: the row limit a statement is admitted at and the upstream requests its HTTP key bindings may issue. One declarative HTTP table
+    /// is priced at its row bound (execution enforces the same bound after routing); a join on an HTTP operation argument adds its request
+    /// bound (WP-7). The admission runs before routing, so the tables are resolved here. Resolution failures yield no bound: the routing step
+    /// that follows raises them with its own response, and without a bound the statement keeps the unreduced price.
     /// </summary>
-    private async Task<SqlRowLimit> AdmissionRowLimitAsync(GovernedSqlQueryRequest request, SqlQueryMetadata metadata, CancellationToken ct)
+    private async Task<(SqlRowLimit RowLimit, long HttpKeyRequests)> AdmissionPricingAsync(GovernedSqlQueryRequest request, SqlQueryMetadata metadata, CancellationToken ct)
     {
         var rowLimit = RequestRowLimit(request);
-        if (metadata.ReferencedTables.Count != 1 || metadata.StatementType != SqlStatementType.Select)
+        if (metadata.StatementType != SqlStatementType.Select ||
+            !(metadata.ReferencedTables.Count == 1 || metadata.JoinColumnReferences is { Count: > 0 }))
         {
-            return rowLimit;
+            return (rowLimit, 0);
         }
 
         try
         {
             var routing = await _router.RouteAsync(metadata, request.DataSourceName, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
-            return Autheris.Application.Sql.Cost.HttpTableRowBound.Apply(
-                rowLimit,
-                Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, routing.Tables.Select(static t => t.Metadata).ToList()));
+            var tables = routing.Tables.Select(static t => t.Metadata).ToList();
+            return (
+                Autheris.Application.Sql.Cost.HttpTableRowBound.Apply(rowLimit, Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, tables)),
+                Autheris.Application.Sql.Cost.HttpKeyBindingCost.RequestBound(metadata, tables, _options.Value.WebSql?.CrossSource?.DynamicKeySet));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return rowLimit;
+            return (rowLimit, 0);
         }
     }
 
@@ -348,10 +351,13 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         bool isMeteredTransport = definer is null && SqlTransports.IsCostMetered(request.Transport);
         if (admission == null && _costQuota != null && !request.PlannedTableRead && isMeteredTransport)
         {
-            var rowLimit = await AdmissionRowLimitAsync(request, metadata, ct).ConfigureAwait(false);
+            var (rowLimit, httpKeyRequests) = await AdmissionPricingAsync(request, metadata, ct).ConfigureAwait(false);
             var webSqlCost = _options.Value.WebSql?.Cost ?? new WebSqlCostOptions();
 
-            int cEst = Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(metadata, rowLimit, page: null, indexHints: null, _options.Value);
+            int cEst = Autheris.Application.Sql.Cost.HttpKeyBindingCost.Apply(
+                Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(metadata, rowLimit, page: null, indexHints: null, _options.Value),
+                httpKeyRequests,
+                _options.Value.QueryCost);
 
             try
             {
