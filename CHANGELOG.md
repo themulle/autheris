@@ -59,6 +59,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   principal without a stamp is never internal through Entra tenant binding), and MCP sessions carry the stamped facts. Scope-claim
   type checks outside the identity pipeline use `TokenAccessScope`; the raw-claim ratchet is lowered. The OpenMetadata webhook rejects
   a payload `timestamp` outside the verifier window (5 minutes) with the same 401 as a bad signature.
+- Module contract and extension cleanup (#1857): modules are in-tree and versioned in lockstep with the host (ADR-021). The loader keeps
+  the exact `hostVersion` match and no longer compares the manifest's `abstractionsVersion`, which stays in the signed manifest as an
+  informational field; signature, keyring, revocation and file-hash checks are unchanged. The OpenMetadata permission sync scheduler
+  moved from core (`Autheris.Application`/`Autheris.Extensions`) into the `openmetadata` module, which registers it while
+  `Gateway:OpenMetadata:Enabled` is true (same lease, schedule and keys). `PluginManager` and `AuthPluginHost` share one trust gate
+  (`TrustedPluginDirectory`): both sort candidates, skip signed module directories and reject an unparsable `manifest.json` with a
+  `SecurityException`. The unused `Autheris.Extensions.Governance.IGovernanceWorkflowHook` alias and `ICatalogLookup` were removed.
+  The vendor-namespace ratchet matches any namespace segment, and the project-edge ratchet scans `modules/` and rejects stale lines.
 - Release modules are built and signed once per tag (#1865): `release.yml` (job `module-package`) is the only job that builds the
   modules and holds the module signing key. The `autheris-full` image build no longer rebuilds or re-signs them; it downloads
   `Autheris-modules-<version>.tar.gz` from the release of the tag, checks its checksum and entries, verifies every module against the

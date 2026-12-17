@@ -222,29 +222,51 @@ public class ArchitectureTests
             $"Migrated endpoints must go through their use case, not a repository: {string.Join(", ", result.FailingTypeNames ?? Array.Empty<string>())}");
     }
 
+    // Namespace segments that name a module vendor or duplicate a core area. A segment matches anywhere in the namespace
+    // (Autheris.Application.Catalog.OpenMetadata as well as Autheris.Application.OpenMetadata).
+    private static readonly string[] ForbiddenApplicationNamespaceSegments = ["Auditing", "DataCatalog", "Dbt", "Lakehouse", "OpenMetadata"];
+
+    // #1857: shrink-only allowlist. Catalog.OpenMetadata holds the host-side contracts the core webhook route, the GraphQL sync mutation
+    // and the module guards use; the scheduler moved into the module. An entry without types fails, so the list can only shrink.
+    private static readonly string[] VendorNamespaceAllowlist = [$"{ApplicationNamespace}.Catalog.OpenMetadata"];
+
     [Fact]
     public void Application_has_no_vendor_named_namespaces()
     {
-        var forbiddenPrefixes = new[]
-        {
-            $"{ApplicationNamespace}.Auditing",
-            $"{ApplicationNamespace}.DataCatalog",
-            $"{ApplicationNamespace}.Dbt",
-            $"{ApplicationNamespace}.OpenMetadata"
-        };
-
-        var violations = typeof(Autheris.Application.Services.ConsentResolutionService).Assembly
+        var namespaces = typeof(Autheris.Application.Services.ConsentResolutionService).Assembly
             .GetTypes()
-            .Where(t => t.Namespace is not null && forbiddenPrefixes.Any(prefix =>
-                t.Namespace.Equals(prefix, StringComparison.Ordinal) ||
-                t.Namespace.StartsWith(prefix + ".", StringComparison.Ordinal)))
-            .Select(t => t.FullName!)
-            .OrderBy(n => n, StringComparer.Ordinal)
+            .Select(t => t.Namespace)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var violations = FindVendorNamedNamespaces(namespaces)
+            .Where(ns => !VendorNamespaceAllowlist.Contains(ns, StringComparer.Ordinal))
             .ToList();
 
         violations.ShouldBeEmpty(
             $"Autheris.Application must not contain types in duplicate or vendor-named namespaces: {string.Join(", ", violations)}");
+
+        var stale = VendorNamespaceAllowlist.Where(ns => !namespaces.Contains(ns, StringComparer.Ordinal)).ToList();
+        stale.ShouldBeEmpty($"Remove stale vendor namespace allowlist entries: {string.Join(", ", stale)}");
     }
+
+    [Theory]
+    [InlineData("Autheris.Application.OpenMetadata", true)]
+    [InlineData("Autheris.Application.Catalog.OpenMetadata", true)]
+    [InlineData("Autheris.Application.Catalog.Dbt.Ingestion", true)]
+    [InlineData("Autheris.Application.Storage.Lakehouse", true)]
+    [InlineData("Autheris.Application.Catalog.Services", false)]
+    [InlineData("Autheris.Application.Catalog.DbtLike", false)]
+    public void Vendor_namespace_ratchet_matches_any_segment(string ns, bool expected)
+    {
+        FindVendorNamedNamespaces([ns]).Any().ShouldBe(expected);
+    }
+
+    private static IEnumerable<string> FindVendorNamedNamespaces(IEnumerable<string> namespaces) =>
+        namespaces
+            .Where(ns => ns.Split('.').Any(segment => ForbiddenApplicationNamespaceSegments.Contains(segment, StringComparer.Ordinal)))
+            .OrderBy(ns => ns, StringComparer.Ordinal);
 
     // WP-SIMPL-11 (SEC-SIMPL-05, 12.1 #7): the SQLite governance family is gone. The pattern is narrowed so that the data-source guards
     // (SqliteExecutionGuard, SqliteProviderExecutionGuard) and data-source readers stay legal.
