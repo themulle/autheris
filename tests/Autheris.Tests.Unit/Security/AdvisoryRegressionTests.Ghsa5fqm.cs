@@ -37,6 +37,7 @@ public sealed partial class AdvisoryRegressionTests
         var svc = new BundledConsentRequestService(
             new InMemoryTableMetadataRepository(orders),
             new InMemoryConsentRepository(),
+            InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(),
             engine: engine);
 
         var personUser = new ClaimsPrincipal(new ClaimsIdentity(

@@ -19,7 +19,7 @@ public sealed class RedisLeaseTests
     private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30);
 
     private static RedisClusterStateProvider CreateProvider(IConnectionMultiplexer mux) =>
-        new(mux, Options.Create(new GatewayOptions()), NullLogger<RedisClusterStateProvider>.Instance);
+        new(mux, Options.Create(new CachingOptions()), NullLogger<RedisClusterStateProvider>.Instance);
 
     private static int GetFreePort()
     {

@@ -72,7 +72,7 @@ public sealed class QueryAnalysisBucketSecurityTests
 
         var redisLimiter = new RedisRateLimiterService(
             multiplexer,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<RedisRateLimiterService>.Instance);
 
         var redisState = await redisLimiter.GetBucketStateAsync(key, policy);
@@ -187,7 +187,7 @@ public sealed class QueryAnalysisBucketSecurityTests
 
         var redisLimiter = new RedisRateLimiterService(
             multiplexer,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<RedisRateLimiterService>.Instance);
 
         // Probe must not throw and must fall back gracefully

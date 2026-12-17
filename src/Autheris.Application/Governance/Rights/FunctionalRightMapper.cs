@@ -164,11 +164,6 @@ realmId, groupsAndRoles, ct).ConfigureAwait(false);
     // when the audit fails, the change is refused (fail closed).
     private async Task RecordChangeAsync(SingleApprovalWriter writer, string eventType, string? beforeHash, string? afterHash, CancellationToken ct)
     {
-        if (_auditWriter is null)
-        {
-            throw new SingleApprovalRefusedException("AuditFailed", "The functional-right change was refused: no audit writer is available.");
-        }
-
         var entry = SelfWideningGuard.AuditEntry(writer, new SingleApprovalChange(eventType, "FUNCTIONAL_RIGHT_MAPPINGS", beforeHash, afterHash));
         try
         {

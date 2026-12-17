@@ -11,37 +11,28 @@ using Microsoft.Extensions.Logging;
 
 namespace Autheris.Api.Extensions;
 
-/// <summary>Inputs of <see cref="GatewayCompositionExtensions.AddAutherisGateway(WebApplicationBuilder, GatewayCompositionOptions?)"/>.</summary>
-public sealed class GatewayCompositionOptions
-{
-    /// <summary>
-    /// Logger factory for the module loader while the container does not exist yet. The caller owns and disposes it; without one the
-    /// module loader logs nothing.
-    /// </summary>
-    public ILoggerFactory? BootstrapLoggerFactory { get; init; }
-}
-
 /// <summary>The values the composition root needs after the services are registered (pipeline, endpoints, startup log).</summary>
 public sealed record GatewayComposition(GatewayOptions Options, DevConfigurationReport DevReport);
 
 /// <summary>
 /// The single composition entry point of the gateway. <c>Program</c> and every host-shaped test (DI snapshot, scope validation,
 /// endpoint inventory) call it, so they certify the same service graph: configuration guards, options, infrastructure,
-/// authentication, GraphQL, async jobs and modules, in this order. Configuration and environment are required.
+/// authentication, GraphQL, async jobs and modules, in this order. Configuration and environment are required; the optional bootstrap
+/// logger factory (owned and disposed by the caller) lets the module loader log before the container exists.
 /// </summary>
 public static class GatewayCompositionExtensions
 {
-    public static GatewayComposition AddAutherisGateway(this WebApplicationBuilder builder, GatewayCompositionOptions? options = null)
+    public static GatewayComposition AddAutherisGateway(this WebApplicationBuilder builder, ILoggerFactory? bootstrapLoggerFactory = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.Services.AddAutherisGateway(builder.Configuration, builder.Environment, options);
+        return builder.Services.AddAutherisGateway(builder.Configuration, builder.Environment, bootstrapLoggerFactory);
     }
 
     public static GatewayComposition AddAutherisGateway(
         this IServiceCollection services,
         ConfigurationManager configuration,
         IHostEnvironment environment,
-        GatewayCompositionOptions? options = null)
+        ILoggerFactory? bootstrapLoggerFactory = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -69,7 +60,7 @@ public static class GatewayCompositionExtensions
         services.AddSingleton<IDemoDataSwitch>(new DemoDataSwitch(demoDataEnabled));
         services.AddGatewayGraphQL(gatewayOptions);
         services.AddAsyncJobsAndDatasourceTesting(configuration);
-        services.AddGatewayModules(configuration, environment, gatewayOptions, options?.BootstrapLoggerFactory);
+        services.AddGatewayModules(configuration, environment, gatewayOptions, bootstrapLoggerFactory);
 
         return new GatewayComposition(gatewayOptions, devReport);
     }

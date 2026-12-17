@@ -2,6 +2,7 @@ namespace Autheris.Tests.Unit.DependencyInjection;
 
 using Autheris.Tests.Common;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Autheris.Api.Configuration;
 using Autheris.Api.Extensions;
@@ -23,6 +24,11 @@ public sealed class TimeProviderCompositionTests
         IHostEnvironment environment = new TestHostEnvironment(Environments.Development);
         environment.ContentRootPath = System.IO.Path.GetTempPath();
         var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
+            ["Gateway:GovernanceDb:ConnectionString"] = Autheris.Tests.Common.Governance.GovernanceTestConnectionStrings.NonConnectingPostgreSql,
+        });
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddAutherisGateway(configuration, environment);

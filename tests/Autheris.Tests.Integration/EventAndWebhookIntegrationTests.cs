@@ -170,6 +170,7 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
             .Returns(_ => new HttpClient(handler, disposeHandler: false));
 
         var dispatcher = new Autheris.Application.Governance.Notifications.GovernanceNotificationDispatcher(
+            audit,
             Microsoft.Extensions.Options.Options.Create(new Domain.Options.GovernanceNotificationOptions
             {
                 Webhook = new Domain.Options.GovernanceNotificationWebhookSettings
@@ -177,8 +178,7 @@ public sealed class EventAndWebhookIntegrationTests : IClassFixture<EventAndWebh
                     Url = "https://hooks.example.com/dg"
                 }
             }),
-            clientFactory,
-            audit);
+            clientFactory);
 
         var ok = await dispatcher.TryDispatchAsync(new Autheris.Application.Governance.Notifications.GovernanceNotificationMessage(
             "SELF_GRANT", "entra", "user:it", "Bounded retry check.", DateTimeOffset.UtcNow));

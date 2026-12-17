@@ -40,7 +40,7 @@ public sealed class PolicyMetamorphicSecurityTests
         // regardless of whether a role claim or a pipeline-issued group SID claim conveys the identifier.
         var repository = Substitute.For<IFunctionalRightRepository>();
         var realmRegistry = Substitute.For<IIdentityRealmRegistry>();
-        var sut = new FunctionalRightMapper(repository, realmRegistry);
+        var sut = new FunctionalRightMapper(repository, realmRegistry, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
 
         const string groupName = "S-1-5-21-1-2-3-1100";
         var expectedRight = FunctionalRight.DataExport;
@@ -79,7 +79,7 @@ public sealed class PolicyMetamorphicSecurityTests
     public async Task M_RIGHT_01b_RawTokenGroupClaimTypes_NeverMapToRights(string claimType)
     {
         var repository = Substitute.For<IFunctionalRightRepository>();
-        var sut = new FunctionalRightMapper(repository, Substitute.For<IIdentityRealmRegistry>());
+        var sut = new FunctionalRightMapper(repository, Substitute.For<IIdentityRealmRegistry>(), new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
         repository.GetApprovedMappingsForGroupsAndRolesAsync(TestRealm, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Task.FromResult<IReadOnlyList<FunctionalRightMapping>>(
                 callInfo.ArgAt<IReadOnlyCollection<string>>(1).Count == 0 ? [] : throw new InvalidOperationException("raw claim reached the mapper")));
@@ -101,7 +101,7 @@ public sealed class PolicyMetamorphicSecurityTests
         // must strictly filter them out fail-closed.
         var repository = Substitute.For<IFunctionalRightRepository>();
         var realmRegistry = Substitute.For<IIdentityRealmRegistry>();
-        var sut = new FunctionalRightMapper(repository, realmRegistry);
+        var sut = new FunctionalRightMapper(repository, realmRegistry, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter());
 
         // The realm allows the Consumer role, so the standard mapping is within its role bounds (a mapping never exceeds them).
         var customerRealm = new IdentityRealm(

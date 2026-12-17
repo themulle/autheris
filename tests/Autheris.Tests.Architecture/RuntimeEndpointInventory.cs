@@ -75,7 +75,7 @@ internal sealed class RuntimeEndpointInventory : IDisposable
         });
 
         using var bootstrapLoggerFactory = LoggerFactory.Create(static _ => { });
-        var (gatewayOptions, _) = builder.AddAutherisGateway(new GatewayCompositionOptions { BootstrapLoggerFactory = bootstrapLoggerFactory });
+        var (gatewayOptions, _) = builder.AddAutherisGateway(bootstrapLoggerFactory);
 
         // The events module services are registered so the module handlers bind their services (the module itself is mapped below).
         builder.Services.AddEventsModule(builder.Configuration);

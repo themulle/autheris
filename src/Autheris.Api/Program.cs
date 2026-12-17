@@ -60,7 +60,7 @@ builder.Host.UseDefaultServiceProvider(options =>
 
 // 3. Composition: configuration guards, Gateway:Dev resolution, options and all service registrations (shared with the host-shaped tests)
 using var bootstrapLoggerFactory = LoggerFactory.Create(b => b.AddConsole());
-var (gatewayOptions, devReport) = builder.AddAutherisGateway(new GatewayCompositionOptions { BootstrapLoggerFactory = bootstrapLoggerFactory });
+var (gatewayOptions, devReport) = builder.AddAutherisGateway(bootstrapLoggerFactory);
 
 // 4. Build and Pipeline Configuration
 var app = builder.Build();

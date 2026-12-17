@@ -69,7 +69,7 @@ public sealed class HostCompositionScopeValidationTests
             });
 
             using var bootstrapLoggerFactory = LoggerFactory.Create(static _ => { });
-            var (gatewayOptions, _) = builder.AddAutherisGateway(new GatewayCompositionOptions { BootstrapLoggerFactory = bootstrapLoggerFactory });
+            var (gatewayOptions, _) = builder.AddAutherisGateway(bootstrapLoggerFactory);
 
             await using var app = builder.Build();
             app.Environment.IsProduction().ShouldBeTrue();

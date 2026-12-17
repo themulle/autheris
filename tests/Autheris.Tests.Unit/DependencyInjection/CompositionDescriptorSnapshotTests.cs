@@ -61,6 +61,12 @@ public sealed class CompositionDescriptorSnapshotTests
         environment.ContentRootPath.Returns(System.IO.Path.GetTempPath());
 
         var configuration = new ConfigurationManager();
+        // the host refuses to start without a supported governance provider; the connection string never connects
+        configuration.AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
+        {
+            ["Gateway:GovernanceDb:Provider"] = "PostgreSql",
+            ["Gateway:GovernanceDb:ConnectionString"] = Autheris.Tests.Common.Governance.GovernanceTestConnectionStrings.NonConnectingPostgreSql,
+        });
         if (production)
         {
             configuration.AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>

@@ -269,7 +269,7 @@ public sealed class AgentOutputGuardCoverageTests
         });
 
         using var bootstrapLoggerFactory = LoggerFactory.Create(static _ => { });
-        var (gatewayOptions, _) = builder.AddAutherisGateway(new GatewayCompositionOptions { BootstrapLoggerFactory = bootstrapLoggerFactory });
+        var (gatewayOptions, _) = builder.AddAutherisGateway(bootstrapLoggerFactory);
         builder.Services.AddEventsModule(builder.Configuration);
 
         using var app = builder.Build();

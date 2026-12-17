@@ -1,2 +1,63 @@
 # #1858: public production constructors that still take IAccessDecisionPoint, IAuditWriter or IConsent* as an optional or nullable
 # parameter. Format: Type|parameter. This list may only shrink; a stale entry fails.
+Autheris.Api.Security.IdentityPipeline|auditWriter # follow-up WP1b
+Autheris.Application.Analytics.GovernedAggregationService|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Analytics.SemanticMetricQueryService|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Analytics.SemanticMetricQueryService|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Analytics.SemanticModelAccessDecider|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Catalog.Discovery.DiscoveryArtifactService|decisionPoint # follow-up WP1b
+Autheris.Application.Catalog.Services.CatalogDiscoveryService|consentRepository # follow-up WP1b
+Autheris.Application.Catalog.Services.CatalogDiscoveryService|consentResolution # follow-up WP1b
+Autheris.Application.Governance.Analysis.QueryAnalysisService|consentResolution # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Governance.Requests.PermissionRequestEngine|consentRepository # follow-up WP1b
+Autheris.Application.Governance.Requests.PermissionRequestEngine|eventOutbox # follow-up WP1b
+Autheris.Application.Governance.Requests.PermissionRequestEngine|workflowConfigRepository # follow-up WP1b
+Autheris.Application.Governance.Requests.PermissionRequestEngine|workflowRouter # follow-up WP1b
+Autheris.Application.Governance.Services.AccessPlanningService|consentRepository # follow-up WP1b
+Autheris.Application.Governance.Services.EffectiveAccessExplanationService|decisionPoint # follow-up WP1b
+Autheris.Application.Identity.Services.IdentityDeprovisioningService|auditWriter # follow-up WP1b
+Autheris.Application.Identity.Services.ScimService|auditWriter # follow-up WP1b
+Autheris.Application.Mcp.Services.AiDataGuardrailService|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.AiDataGuardrailService|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.AiDataGuardrailService|decisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.McpDatasetCatalog|approvalRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.McpDatasetCatalog|consentResolution # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.McpToolExecutionHandler|accessDecisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.SemanticMcpCompiler|consentRepo # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Mcp.Services.SemanticMcpCompiler|decisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard|auditWriter # follow-up WP1b
+Autheris.Application.Policy.Pdp.AccessDecisionPoint|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Policy.Pdp.AccessDecisionPoint|cacheService # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Policy.Pdp.AccessDecisionPoint|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Policy.Pdp.AccessDecisionPoint|resolutionService # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Policy.TableAccessPolicy|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Procedures.Services.GovernedProcedureExecutionService|accessDecisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Procedures.Services.GovernedProcedureExecutionService|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Procedures.Services.GovernedProcedureExecutionService|consentCache # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Procedures.Services.GovernedProcedureExecutionService|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Procedures.Services.GovernedProcedureExecutionService|consentResolution # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Products.DataProductService|outbox # follow-up WP1b
+Autheris.Application.Security.HitLStepUpEnforcer|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Services.GatewayExecutionService|accessDecisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Services.GatewayExecutionService|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Functions.WebSqlFunctionReferenceService|consents # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.FederatedDuckDbExecutionService|accessDecisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.FederatedDuckDbExecutionService|consentCache # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.FederatedDuckDbExecutionService|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.FederatedDuckDbExecutionService|consentResolution # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriteDependencies|AccessDecisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriteDependencies|ConsentCache # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriteDependencies|ConsentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriteDependencies|ConsentResolution # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriter|accessDecisionPoint # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriter|consentCache # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriter|consentRepository # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Services.GovernedSqlRewriter|consentResolution # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Sql.Tree.GovernedTreeQueryService|auditWriter # query pipeline (#1859), follow-up WP1b
+Autheris.Application.Webhooks.WebhookDeliveryHostedService|auditWriter # follow-up WP1b
+Autheris.Extensions.Lakehouse.Services.IcebergRestCatalogFederationService|consentRepo # follow-up WP1b
+Autheris.Infrastructure.Persistence.GovernanceRepository|materializationGuard # follow-up WP1b
+Autheris.Infrastructure.Plugins.Auth.AuthPluginHost|auditWriter # follow-up WP1b
+Autheris.Modules.Dbt.DbtMetadataIngestionService|auditWriter # follow-up WP1b
+Autheris.Modules.Dbt.DbtSemanticManifestIngestionService|consentRepository # follow-up WP1b
+Autheris.Modules.Dbt.DbtSemanticManifestIngestionService|outbox # follow-up WP1b

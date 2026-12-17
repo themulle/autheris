@@ -244,6 +244,7 @@ public sealed class ConsentEventPayloadTests
             retryPolicy,
             Options.Create(new ConsentEventsOptions()),
             NullLogger<ConsentWebhookDispatcherHostedService>.Instance,
+            new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             protector,
             clock);
 
@@ -316,6 +317,7 @@ public sealed class ConsentEventPayloadTests
             retryPolicy,
             Options.Create(new ConsentEventsOptions { MaxAttempts = 12 }),
             NullLogger<ConsentWebhookDispatcherHostedService>.Instance,
+            new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             secretProtector: null,
             timeProvider: clock,
             allowPlaintextSecret: true);

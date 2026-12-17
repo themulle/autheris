@@ -25,12 +25,12 @@ public sealed class WebhookFinalFailureAuditTests
         var clientFactory = new StubHttpClientFactory(() => new HttpClient(new FailingHandler(), disposeHandler: false));
 
         var dispatcher = new GovernanceNotificationDispatcher(
+            audit,
             Options.Create(new GovernanceNotificationOptions
             {
                 Webhook = new GovernanceNotificationWebhookSettings { Url = "https://hooks.example.com/dg/secret-path" }
             }),
             clientFactory,
-            audit,
             timeProvider: new FakeTimeProvider(now));
 
         var ok = await dispatcher.TryDispatchAsync(new GovernanceNotificationMessage(

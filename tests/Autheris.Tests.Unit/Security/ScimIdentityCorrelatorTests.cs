@@ -70,7 +70,7 @@ public sealed class ScimIdentityCorrelatorTests
         var store = new InMemoryCorrelationStore();
         store.Users.Add(User("u-1", objectSid: SidA));
         var audit = new RecordingAuditWriter();
-        var sut = new ScimIdentityCorrelator(store, store, audit);
+        var sut = new ScimIdentityCorrelator(store, audit, store);
 
         var result = await sut.CorrelateAsync(
             Principal(new Claim("onprem_sid", SidA)),
@@ -87,7 +87,7 @@ public sealed class ScimIdentityCorrelatorTests
     {
         var store = new InMemoryCorrelationStore();
         store.Users.Add(User("u-imm", immutableId: ImmutableA));
-        var sut = new ScimIdentityCorrelator(store, store);
+        var sut = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
 
         var result = await sut.CorrelateAsync(
             Principal(new Claim("onPremisesImmutableId", ImmutableA)),
@@ -103,7 +103,7 @@ public sealed class ScimIdentityCorrelatorTests
     {
         var store = new InMemoryCorrelationStore();
         store.Users.Add(User("u-oid", externalId: OidA, entraOid: null));
-        var sut = new ScimIdentityCorrelator(store, store);
+        var sut = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
 
         var result = await sut.CorrelateAsync(
             Principal(new Claim("oid", OidA)),
@@ -119,7 +119,7 @@ public sealed class ScimIdentityCorrelatorTests
     {
         var store = new InMemoryCorrelationStore();
         store.Users.Add(User("u-upn", userName: "alice@example.com", upn: "alice@example.com"));
-        var sut = new ScimIdentityCorrelator(store, store);
+        var sut = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
 
         var disabled = await sut.CorrelateAsync(
             Principal(new Claim("upn", "Alice@Example.com")),
@@ -143,7 +143,7 @@ public sealed class ScimIdentityCorrelatorTests
         store.Users.Add(User("u-1", objectSid: SidA));
         store.Users.Add(User("u-2", entraOid: OidA));
         var audit = new RecordingAuditWriter();
-        var sut = new ScimIdentityCorrelator(store, store, audit);
+        var sut = new ScimIdentityCorrelator(store, audit, store);
 
         var result = await sut.CorrelateAsync(
             Principal(new Claim("onprem_sid", SidA), new Claim("oid", OidA)),
@@ -165,7 +165,7 @@ public sealed class ScimIdentityCorrelatorTests
         store.Users.Add(User("u-1", externalId: OidA));
         store.Users.Add(User("u-2", entraOid: OidA));
         var audit = new RecordingAuditWriter();
-        var sut = new ScimIdentityCorrelator(store, store, audit);
+        var sut = new ScimIdentityCorrelator(store, audit, store);
 
         var result = await sut.CorrelateAsync(
             Principal(new Claim("oid", OidA)),
@@ -183,7 +183,7 @@ public sealed class ScimIdentityCorrelatorTests
         var store = new InMemoryCorrelationStore();
         store.Users.Add(User("u-weaker", entraOid: OidA, upn: "alice@example.com"));
         var audit = new RecordingAuditWriter();
-        var sut = new ScimIdentityCorrelator(store, store, audit);
+        var sut = new ScimIdentityCorrelator(store, audit, store);
 
         var result = await sut.CorrelateAsync(
             Principal(new Claim("onprem_sid", SidB), new Claim("oid", OidA)),
@@ -200,7 +200,7 @@ public sealed class ScimIdentityCorrelatorTests
     public async Task Not_provisioned_is_degraded_when_required()
     {
         var store = new InMemoryCorrelationStore();
-        var correlator = new ScimIdentityCorrelator(store, store);
+        var correlator = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
         var options = Options.Create(new GatewayOptions { Authentication = new AuthenticationOptions() });
         var resolver = new GroupSidResolver(
             null,
@@ -234,7 +234,7 @@ public sealed class ScimIdentityCorrelatorTests
     {
         var store = new InMemoryCorrelationStore();
         store.Users.Add(User("u-off", objectSid: SidA, active: false, deactivatedAt: DateTimeOffset.UtcNow));
-        var correlator = new ScimIdentityCorrelator(store, store);
+        var correlator = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
 
         var corr = await correlator.CorrelateAsync(
             Principal(new Claim("onprem_sid", SidA)),

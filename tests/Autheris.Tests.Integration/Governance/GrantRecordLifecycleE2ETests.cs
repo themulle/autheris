@@ -312,6 +312,7 @@ public sealed class GrantRecordLifecycleE2ETests(GovernancePostgresFixture fixtu
             retryPolicy,
             Options.Create(new ConsentEventsOptions()),
             NullLogger<ConsentWebhookDispatcherHostedService>.Instance,
+            new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             secretProtector: null,
             timeProvider: TimeProvider.System,
             allowPlaintextSecret: true);

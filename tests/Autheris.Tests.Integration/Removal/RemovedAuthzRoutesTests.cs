@@ -49,7 +49,7 @@ public sealed class RemovedAuthzRoutesTests
         });
 
         using var bootstrapLoggerFactory = LoggerFactory.Create(static _ => { });
-        var (gatewayOptions, _) = builder.AddAutherisGateway(new GatewayCompositionOptions { BootstrapLoggerFactory = bootstrapLoggerFactory });
+        var (gatewayOptions, _) = builder.AddAutherisGateway(bootstrapLoggerFactory);
 
         using var app = builder.Build();
         app.UseGatewayPipeline(gatewayOptions);

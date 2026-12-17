@@ -24,7 +24,7 @@ public class RedisClusterStateProviderFailureTests
         multiplexer.GetSubscriber(Arg.Any<object>()).Throws(failure);
         return new RedisClusterStateProvider(
             multiplexer,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<RedisClusterStateProvider>.Instance);
     }
 
