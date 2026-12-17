@@ -22,6 +22,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- OAuth2 password grant for declarative HTTP/REST data sources (#1915): Git sync `auth.type: oauth2_password` with non-secret
+  `tokenUrl`, `clientId`, `username`, `clientAuthMethod` (`client_secret_basic`, `client_secret_post`, or `none` for a public
+  client) and optional `scope`. `secretRef` holds the user password, `<key>-client-secret` in the same namespace the client
+  secret. Tokens use the existing cache, expiry skew, back-off, token URL egress checks and scrubbing; a returned refresh token is
+  used first and a rejected refresh falls back to the password grant once. Plaintext `password`, `clientSecret` or `refreshToken`
+  fields and a missing `secretRef` are rejected in plan and apply. The grant is deprecated in OAuth 2.1 and is opt-in per source;
+  client credentials remain the recommended flow. The connectivity test (`POST /api/v1/catalog/datasources/{id}/test`) covers the
+  new mode, and `CrossSource:AllowedHttpAuthModes` does not include it by default.
 - Catalog search input (#1901): the `TagsAndOwner` field (weight 5) is filled from the domain, the dataset tags and the display names
   of the active owners (never e-mail addresses or SIDs; an owner lookup failure indexes without owners). The dbt import takes a title
   from `meta.display_name` (or `meta.autheris.display_name`) for sources, models and columns; a title set in Autheris is kept unless

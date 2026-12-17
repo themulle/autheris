@@ -103,10 +103,12 @@ curl -X POST "http://localhost:8080/api/v1/catalog/datasources/finance_db/test" 
 
 ## OAuth2 Declarative HTTP Data Sources
 
-For declarative HTTP data sources configured with `HttpAuthMode.OAuth2ClientCredentials`, `POST /api/v1/catalog/datasources/{id}/test` validates the two phases separately:
+For declarative HTTP data sources configured with `HttpAuthMode.OAuth2ClientCredentials` or `HttpAuthMode.OAuth2Password`, `POST /api/v1/catalog/datasources/{id}/test` validates the two phases separately:
 
-1. **Token acquisition (`token_acquisition`):** Forces a fresh OAuth2 client-credentials token request against `OAuth2.TokenUrl` (enforcing HTTPS, no user info, `Gateway:Egress` host allowlist with `OAuth2TokenEndpoints`, SSRF IP checks, no redirects, and datasource secret-namespace rules). If this step fails, the response sets `IsSuccess = false`, `SecretResolutionStatus = "TokenAcquisitionFailed"` (or `"BlockedBySsrfFilter"`), and `ProbeDetails["FailedStep"] = "token_acquisition"` with a scrubbed error message.
+1. **Token acquisition (`token_acquisition`):** Forces a fresh OAuth2 token request against `OAuth2.TokenUrl` (client credentials grant; for `OAuth2Password` a refresh token grant when a refresh token is cached, otherwise or after its rejection the password grant) (enforcing HTTPS, no user info, `Gateway:Egress` host allowlist with `OAuth2TokenEndpoints`, SSRF IP checks, no redirects, and datasource secret-namespace rules). If this step fails, the response sets `IsSuccess = false`, `SecretResolutionStatus = "TokenAcquisitionFailed"` (or `"BlockedBySsrfFilter"`), and `ProbeDetails["FailedStep"] = "token_acquisition"` with a scrubbed error message.
 2. **Upstream probe (`upstream_probe`):** Sends the HTTP `HEAD` probe (falling back to `GET` with `Range: bytes=0-0` on `405 Method Not Allowed`, preserving the `Authorization: Bearer` header). On success `ProbeDetails["TokenAcquisition"] = "Success"` and `AuthHeaderApplied = true`; if the upstream rejects or fails the probe, `ProbeDetails["FailedStep"] = "upstream_probe"` is reported with a scrubbed error message and no token or client secret in logs, diagnostics, or audit records.
+
+For `OAuth2Password` a failed token acquisition reports only the IdP's OAuth2 `error` code (`ProbeDetails["OAuthErrorCode"]`, for example `invalid_grant` after a password change); the IdP's `error_description` and response body, the user password, the client secret and any access or refresh token never appear in the result, logs or audit records. The resource owner password grant is deprecated in OAuth 2.1; client credentials remain the recommended flow.
 
 ## SQL data sources
 

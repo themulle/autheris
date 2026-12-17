@@ -25,8 +25,8 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Application.Services;
 
 /// <summary>
-/// Acquires and caches OAuth2 client-credentials access tokens per data source with
-/// single-flight refresh, failure backoff, and strict outbound egress/secret-namespace enforcement.
+/// Acquires and caches OAuth2 access tokens per data source (client credentials grant, or the opt-in resource owner password grant
+/// with refresh-token reuse) with single-flight refresh, failure backoff, and strict outbound egress/secret-namespace enforcement.
 /// </summary>
 public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, IDisposable
 {
@@ -39,6 +39,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
     private const int MinExpirySkewSeconds = 5;
     private const int MaxExpirySkewSeconds = 300;
     private const int MaxBackoffSeconds = 30;
+    private const int MaxRefreshTokenLength = 16 * 1024;
     private static readonly TimeSpan TokenRequestTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MinForceRefreshInterval = TimeSpan.FromSeconds(5);
 
@@ -66,7 +67,12 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         string AccessToken,
         DateTimeOffset RefreshAfterUtc,
         DateTimeOffset AcquiredAtUtc,
-        DateTimeOffset? LastForcedRefreshUtc = null);
+        DateTimeOffset? LastForcedRefreshUtc = null,
+        string? RefreshToken = null)
+    {
+        // Never render token values, not even in debugger or diagnostic output.
+        public override string ToString() => nameof(CachedTokenEntry);
+    }
     private sealed record RetryCooldownEntry(int ConsecutiveFailures, DateTimeOffset NextRetryAllowedUtc);
 
     [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$", RegexOptions.CultureInvariant)]
@@ -130,9 +136,22 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             throw new SecurityException("Declarative HTTP OAuth2 clientId is missing (fail-closed).");
         }
 
+        var isPasswordGrant = descriptor.AuthMode == HttpAuthMode.OAuth2Password;
         if (string.IsNullOrWhiteSpace(descriptor.ApiKeySecretName))
         {
-            throw new SecurityException("Declarative HTTP OAuth2 client secret reference is missing (fail-closed).");
+            throw new SecurityException(isPasswordGrant
+                ? "Declarative HTTP OAuth2 password reference is missing (fail-closed)."
+                : "Declarative HTTP OAuth2 client secret reference is missing (fail-closed).");
+        }
+
+        if (isPasswordGrant && string.IsNullOrWhiteSpace(oauth2.Username))
+        {
+            throw new SecurityException("Declarative HTTP OAuth2 username is missing (fail-closed).");
+        }
+
+        if (!isPasswordGrant && oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.None)
+        {
+            throw new SecurityException("Declarative HTTP OAuth2 client credentials require client authentication (fail-closed).");
         }
 
         var egressOptions = _gatewayOptions?.Value.Egress;
@@ -183,8 +202,14 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                 var allowlist = EgressAllowlist.Create(egressOptions, EgressIntegrations.OAuth2TokenEndpoints);
                 await _resolvedUrlValidator(tokenUri, allowlist, ct).ConfigureAwait(false);
 
-                var clientSecret = ResolveClientSecret(descriptor.ApiKeySecretName, requiredDomain);
-                var acquired = await RequestTokenAsync(tokenUri, oauth2, clientSecret, ct).ConfigureAwait(false);
+                var acquired = isPasswordGrant
+                    ? await AcquirePasswordGrantTokenAsync(tokenUri, descriptor, oauth2, requiredDomain, cacheKey, current?.RefreshToken, ct).ConfigureAwait(false)
+                    : await RequestTokenAsync(
+                        tokenUri,
+                        oauth2,
+                        [new("grant_type", "client_credentials"), .. ScopeField(oauth2)],
+                        ResolveSecret(descriptor.ApiKeySecretName, requiredDomain, "declarative HTTP OAuth2 client secret"),
+                        ct).ConfigureAwait(false);
                 if (forceRefresh)
                 {
                     acquired = acquired with { LastForcedRefreshUtc = _timeProvider.GetUtcNow() };
@@ -230,26 +255,85 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         }
     }
 
+    /// <summary>
+    /// Password grant: a cached refresh token is tried first; if the token endpoint rejects it (or answers with an unusable payload),
+    /// the cache entry is dropped and the password grant runs exactly once. Security failures (egress, redirect) never fall back.
+    /// </summary>
+    private async Task<CachedTokenEntry> AcquirePasswordGrantTokenAsync(
+        Uri tokenUri,
+        HttpEndpointDescriptor descriptor,
+        HttpOAuth2Config oauth2,
+        string? requiredDomain,
+        string cacheKey,
+        string? refreshToken,
+        CancellationToken ct)
+    {
+        var passwordRef = descriptor.ApiKeySecretName!;
+        var clientSecret = oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.None
+            ? null
+            : ResolveSecret(DatasourceSecretRefPolicy.PasswordGrantClientSecretRef(passwordRef), requiredDomain, "declarative HTTP OAuth2 client secret");
+
+        if (!string.IsNullOrEmpty(refreshToken))
+        {
+            try
+            {
+                var refreshed = await RequestTokenAsync(
+                    tokenUri,
+                    oauth2,
+                    [new("grant_type", "refresh_token"), new("refresh_token", refreshToken)],
+                    clientSecret,
+                    ct).ConfigureAwait(false);
+
+                // RFC 6749 section 6: without a new refresh token the client keeps using the previous one.
+                return refreshed.RefreshToken is null ? refreshed with { RefreshToken = refreshToken } : refreshed;
+            }
+            catch (Exception ex) when (ex is HttpOAuth2TokenException or JsonException)
+            {
+                _cache.TryRemove(cacheKey, out _);
+                _logger.LogInformation(
+                    "Declarative HTTP OAuth2 refresh token was not accepted for endpoint {EndpointName} ({ExceptionType}); falling back to the password grant.",
+                    LogSanitizer.Sanitize(descriptor.Name),
+                    ex.GetType().Name);
+            }
+        }
+
+        var password = ResolveSecret(passwordRef, requiredDomain, "declarative HTTP OAuth2 user password");
+        return await RequestTokenAsync(
+            tokenUri,
+            oauth2,
+            [
+                new("grant_type", "password"),
+                new("username", oauth2.Username!.Trim()),
+                new("password", password),
+                .. ScopeField(oauth2)
+            ],
+            clientSecret,
+            ct).ConfigureAwait(false);
+    }
+
+    private static IEnumerable<KeyValuePair<string, string>> ScopeField(HttpOAuth2Config oauth2) =>
+        string.IsNullOrWhiteSpace(oauth2.Scope) ? [] : [new("scope", oauth2.Scope.Trim())];
+
     private async Task<CachedTokenEntry> RequestTokenAsync(
         Uri tokenUri,
         HttpOAuth2Config oauth2,
-        string clientSecret,
+        List<KeyValuePair<string, string>> formFields,
+        string? clientSecret,
         CancellationToken ct)
     {
-        var formFields = new List<KeyValuePair<string, string>>
+        if (oauth2.ClientAuthMethod != HttpOAuth2ClientAuthMethod.None && string.IsNullOrEmpty(clientSecret))
         {
-            new("grant_type", "client_credentials")
-        };
-
-        if (!string.IsNullOrWhiteSpace(oauth2.Scope))
-        {
-            formFields.Add(new("scope", oauth2.Scope.Trim()));
+            throw new SecurityException("The declarative HTTP OAuth2 client secret could not be resolved (fail-closed).");
         }
 
         if (oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.ClientSecretPost)
         {
             formFields.Add(new("client_id", oauth2.ClientId));
-            formFields.Add(new("client_secret", clientSecret));
+            formFields.Add(new("client_secret", clientSecret!));
+        }
+        else if (oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.None)
+        {
+            formFields.Add(new("client_id", oauth2.ClientId));
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, tokenUri)
@@ -261,7 +345,7 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         if (oauth2.ClientAuthMethod == HttpOAuth2ClientAuthMethod.ClientSecretBasic)
         {
             var encodedCredentials = Convert.ToBase64String(
-                Encoding.UTF8.GetBytes($"{Uri.EscapeDataString(oauth2.ClientId)}:{Uri.EscapeDataString(clientSecret)}"));
+                Encoding.UTF8.GetBytes($"{Uri.EscapeDataString(oauth2.ClientId)}:{Uri.EscapeDataString(clientSecret!)}"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", encodedCredentials);
         }
 
@@ -350,11 +434,21 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
         var skew = Math.Clamp(configuredSkewSeconds, MinExpirySkewSeconds, MaxExpirySkewSeconds);
         var effectiveSkew = Math.Min(skew, expiresInSeconds / 2);
         var effectiveLifetimeSeconds = Math.Max(1, expiresInSeconds - effectiveSkew);
+        string? refreshToken = null;
+        if (doc.RootElement.TryGetProperty("refresh_token", out var refreshProp) && refreshProp.ValueKind == JsonValueKind.String)
+        {
+            refreshToken = refreshProp.GetString()?.Trim();
+            if (string.IsNullOrEmpty(refreshToken) || refreshToken.Length > MaxRefreshTokenLength || refreshToken.Any(char.IsControl))
+            {
+                refreshToken = null;
+            }
+        }
+
         var now = _timeProvider.GetUtcNow();
-        return new CachedTokenEntry(accessToken, now.AddSeconds(effectiveLifetimeSeconds), now);
+        return new CachedTokenEntry(accessToken, now.AddSeconds(effectiveLifetimeSeconds), now, RefreshToken: refreshToken);
     }
 
-    private string ResolveClientSecret(string secretRef, string? requiredDomain)
+    private string ResolveSecret(string secretRef, string? requiredDomain, string purpose)
     {
         if (!string.IsNullOrWhiteSpace(requiredDomain))
         {
@@ -378,8 +472,8 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                    _environment,
                    allowPlaintextInDevelopment: true,
                    _logger,
-                   "declarative HTTP OAuth2 client secret")
-               ?? throw new SecurityException("The declarative HTTP OAuth2 client secret could not be resolved (fail-closed).");
+                   purpose)
+               ?? throw new SecurityException($"The {purpose} could not be resolved (fail-closed).");
     }
 
     private KeyLock AcquireKeyLock(string cacheKey)
@@ -479,8 +573,10 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
             '\0',
             normalizedDomain,
             descriptor.Id.ToString("N"),
+            ((int)descriptor.AuthMode).ToString(CultureInfo.InvariantCulture),
             oauth2.TokenUrl.Trim(),
             oauth2.ClientId.Trim(),
+            oauth2.Username?.Trim() ?? string.Empty,
             descriptor.ApiKeySecretName ?? string.Empty,
             oauth2.Scope?.Trim() ?? string.Empty,
             ((int)oauth2.ClientAuthMethod).ToString(CultureInfo.InvariantCulture));

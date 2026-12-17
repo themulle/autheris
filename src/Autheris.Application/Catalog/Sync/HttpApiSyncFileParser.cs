@@ -32,6 +32,8 @@ internal static partial class HttpApiSyncFileParser
     internal const int MaxApiYamlDepth = 8;
     internal const int MaxOpenApiYamlDepth = 20;
     internal const int MaxTags = 50;
+    private const int MaxOAuth2UsernameLength = 256;
+    private const int MaxSecretKeyLength = 64;
 
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,7}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex PathRegex();
@@ -55,6 +57,7 @@ internal static partial class HttpApiSyncFileParser
         "password",
         "token",
         "accesstoken",
+        "refreshtoken",
         "privatekey"
     };
 
@@ -82,6 +85,7 @@ internal static partial class HttpApiSyncFileParser
         "secretRef",
         "tokenUrl",
         "clientId",
+        "username",
         "scope",
         "expirySkewSeconds",
         "oauth2"
@@ -91,6 +95,7 @@ internal static partial class HttpApiSyncFileParser
     {
         "tokenUrl",
         "clientId",
+        "username",
         "scope",
         "clientAuthMethod",
         "scheme",
@@ -346,6 +351,13 @@ internal static partial class HttpApiSyncFileParser
         var authSecretRef = authNode is not null ? ReadOptionalString(authNode, "secretRef", index)?.Trim() : null;
         var oauth2SecretRef = oauth2Node is not null ? ReadOptionalString(oauth2Node, "secretRef", index)?.Trim() : null;
         var secretRef = ResolveSingleSecretRef(authSecretRef, oauth2SecretRef, topSecretRef, index);
+        var isPasswordGrant = string.Equals(rawType, "oauth2_password", StringComparison.OrdinalIgnoreCase);
+        var username = (oauth2Node is not null ? ReadOptionalString(oauth2Node, "username", index) : null)?.Trim()
+            ?? (authNode is not null ? ReadOptionalString(authNode, "username", index) : null)?.Trim();
+        if (!isPasswordGrant && username is not null)
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "username is only valid with auth.type oauth2_password.");
+        }
 
         if (string.Equals(rawType, "none", StringComparison.OrdinalIgnoreCase))
         {
@@ -377,7 +389,8 @@ internal static partial class HttpApiSyncFileParser
             return new ParsedHttpApiAuth(HttpAuthMode.ClientCredentials, "Authorization", secretRef, null);
         }
 
-        if (string.Equals(rawType, "oauth2", StringComparison.OrdinalIgnoreCase) ||
+        if (isPasswordGrant ||
+            string.Equals(rawType, "oauth2", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(rawType, "oauth2_client_credentials", StringComparison.OrdinalIgnoreCase))
         {
             ValidateRequiredSecretRef(secretRef, index);
@@ -396,7 +409,17 @@ internal static partial class HttpApiSyncFileParser
 
             if (string.IsNullOrWhiteSpace(tokenUrl) || string.IsNullOrWhiteSpace(clientId))
             {
-                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "OAuth2 client credentials authentication requires both tokenUrl and clientId.");
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.OAuth2Invalid,
+                    index,
+                    isPasswordGrant
+                        ? "OAuth2 password authentication requires tokenUrl and clientId."
+                        : "OAuth2 client credentials authentication requires both tokenUrl and clientId.");
+            }
+
+            if (isPasswordGrant && (string.IsNullOrWhiteSpace(username) || username.Length > MaxOAuth2UsernameLength || HasControlCharacter(username)))
+            {
+                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "OAuth2 password authentication requires a username of at most 256 characters without control characters.");
             }
 
             if (skew is < 1 or > 3600)
@@ -413,21 +436,85 @@ internal static partial class HttpApiSyncFileParser
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, SecretScrubber.Redact(ex.Message));
             }
 
-            var clientAuthMethod = string.Equals(authMethodRaw, "client_secret_post", StringComparison.OrdinalIgnoreCase)
-                ? HttpOAuth2ClientAuthMethod.ClientSecretPost
-                : HttpOAuth2ClientAuthMethod.ClientSecretBasic;
+            var clientAuthMethod = isPasswordGrant
+                ? ParsePasswordGrantClientAuthMethod(authMethodRaw, index)
+                : string.Equals(authMethodRaw, "client_secret_post", StringComparison.OrdinalIgnoreCase)
+                    ? HttpOAuth2ClientAuthMethod.ClientSecretPost
+                    : HttpOAuth2ClientAuthMethod.ClientSecretBasic;
+
+            if (isPasswordGrant && clientAuthMethod != HttpOAuth2ClientAuthMethod.None)
+            {
+                ValidatePasswordGrantClientSecretRef(secretRef!, index);
+            }
 
             var oauth2 = new HttpOAuth2Config(
                 TokenUrl: tokenUrl,
                 ClientId: clientId,
                 Scope: string.IsNullOrWhiteSpace(scope) ? null : scope,
                 ClientAuthMethod: clientAuthMethod,
-                ExpirySkewSeconds: skew);
+                ExpirySkewSeconds: skew,
+                Username: isPasswordGrant ? username : null);
 
-            return new ParsedHttpApiAuth(HttpAuthMode.OAuth2ClientCredentials, "Authorization", secretRef, oauth2);
+            return new ParsedHttpApiAuth(
+                isPasswordGrant ? HttpAuthMode.OAuth2Password : HttpAuthMode.OAuth2ClientCredentials,
+                "Authorization",
+                secretRef,
+                oauth2);
         }
 
         throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "Unsupported auth.type.");
+    }
+
+    private static HttpOAuth2ClientAuthMethod ParsePasswordGrantClientAuthMethod(string? raw, int index)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || string.Equals(raw, "client_secret_basic", StringComparison.OrdinalIgnoreCase))
+        {
+            return HttpOAuth2ClientAuthMethod.ClientSecretBasic;
+        }
+
+        if (string.Equals(raw, "client_secret_post", StringComparison.OrdinalIgnoreCase))
+        {
+            return HttpOAuth2ClientAuthMethod.ClientSecretPost;
+        }
+
+        if (string.Equals(raw, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return HttpOAuth2ClientAuthMethod.None;
+        }
+
+        throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "clientAuthMethod must be client_secret_basic, client_secret_post or none.");
+    }
+
+    /// <summary>
+    /// The client secret of a confidential password-grant client lives next to the password under <c>&lt;secretRef&gt;-client-secret</c>;
+    /// the derived reference must itself be a valid datasource reference (it is resolved from a Git-sync key file at most 64 characters long).
+    /// </summary>
+    private static void ValidatePasswordGrantClientSecretRef(string secretRef, int index)
+    {
+        var clientSecretRef = DatasourceSecretRefPolicy.PasswordGrantClientSecretRef(secretRef);
+        var lastSeparator = clientSecretRef.LastIndexOf(':', StringComparison.Ordinal);
+        if (clientSecretRef.Length > DatasourceSecretRefPolicy.MaxRefLength ||
+            lastSeparator < 0 ||
+            clientSecretRef.Length - lastSeparator - 1 > MaxSecretKeyLength)
+        {
+            throw new HttpApiSyncRejectedException(
+                HttpApiSyncReasons.SecretRefInvalid,
+                index,
+                "secretRef key is too long for the derived '-client-secret' key (at most 50 characters).");
+        }
+    }
+
+    private static bool HasControlCharacter(string value)
+    {
+        foreach (var c in value)
+        {
+            if (char.IsControl(c))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? ResolveSingleSecretRef(string? first, string? second, string? third, int index)
