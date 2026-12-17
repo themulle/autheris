@@ -7,7 +7,7 @@ using System.Text;
 /// <summary>
 /// Builds the RFC 7617 Basic credential of a declarative HTTP table (<see cref="Autheris.Domain.Model.HttpAuthMode.Basic"/>).
 /// The user comes from the descriptor, or from the secret when it has the form <c>user:password</c>. Failures carry fixed messages
-/// only: the secret, the pair and the encoded value never appear in an exception or a log entry (SEC-1924-3).
+/// only: the secret, the pair and the encoded value never appear in an exception or a log entry (#1924).
 /// </summary>
 public static class HttpBasicCredential
 {

@@ -20,9 +20,7 @@ internal sealed record ResolvedOpenApiSchema(
     bool HasExplicitPagination = false,
     string? SuggestedPaginationHint = null,
     IReadOnlyList<HttpEndpointParameter>? Parameters = null,
-    bool CompleteResponse = false,
-    int? ExpectedRows = null,
-    IReadOnlyList<string>? UnsendableRequiredParameters = null);
+    OpenApiTableExtensions? Extensions = null);
 
 internal sealed record SkippedOpenApiSchema(
     string SchemaName,
@@ -283,10 +281,7 @@ internal static partial class OpenApiOperationSchemaResolver
                 Pagination: normalizedPagination,
                 HasExplicitPagination: getMeta?.HasPaginationExtension ?? false,
                 SuggestedPaginationHint: FormatPaginationSuggestion(getMeta, schemaName, sourceLabel),
-                Parameters: filteredParameters,
-                CompleteResponse: getMeta?.CompleteResponse ?? false,
-                ExpectedRows: getMeta?.ExpectedRows,
-                UnsendableRequiredParameters: getMeta?.UnsendableRequiredParameters));
+                Parameters: filteredParameters, Extensions: getMeta?.Extensions));
         }
 
         return new OpenApiDocumentResolution(
@@ -621,7 +616,7 @@ internal static partial class OpenApiOperationSchemaResolver
             ? $"Schema '{schemaName}' {detail}"
             : $"Schema '{schemaName}' in source '{sourceLabel}' {detail}";
 
-    private static string FormatWithSource(string? sourceLabel, string message) =>
+    internal static string FormatWithSource(string? sourceLabel, string message) =>
         string.IsNullOrWhiteSpace(sourceLabel)
             ? message
             : $"[source '{sourceLabel}'] {message}";

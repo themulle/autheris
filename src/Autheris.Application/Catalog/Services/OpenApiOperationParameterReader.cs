@@ -6,7 +6,11 @@ using System.Text.Json;
 using Autheris.Application.Services;
 using Autheris.Domain.Model;
 
-internal static partial class OpenApiOperationSchemaResolver
+/// <summary>
+/// Reads the path and query parameters of an OpenAPI GET operation (PathItem and operation level, <c>$ref</c> resolution, OpenAPI 3.x
+/// <c>schema</c> and Swagger 2.0 <c>type</c>/<c>format</c>) for <see cref="OpenApiOperationSchemaResolver"/>.
+/// </summary>
+internal static partial class OpenApiOperationParameterReader
 {
     internal static IReadOnlyList<HttpEndpointParameter> ExtractOperationParameters(
         JsonElement root,
@@ -146,7 +150,7 @@ internal static partial class OpenApiOperationSchemaResolver
                 return default;
             }
 
-            var next = ResolveParameterElement(root, current);
+            var next = OpenApiOperationSchemaResolver.ResolveParameterElement(root, current);
             if (next.ValueKind != JsonValueKind.Object)
             {
                 return default;

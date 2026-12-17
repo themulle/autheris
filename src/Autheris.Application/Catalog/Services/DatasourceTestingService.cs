@@ -224,7 +224,6 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         var relativePath = request.RelativeProbePath ?? endpoint.PathTemplate ?? "/";
         // SR-M-14: fail closed on anything that could re-target the probe (and the vaulted API key) to another
         // scheme/host/port: backslashes, schemes, network-path references, userinfo, control characters, traversal.
-        // #1924: the probe targets baseUrl + path, exactly as the runtime builds request URLs (the base path is kept and never left).
         if (!OutboundPathPolicy.TryBuild(baseUri, relativePath, preserveBasePath: true, allowDotSegments: false, out var probeUri, out var pathError))
         {
             var ssrfError = "Invalid relative probe path. Absolute URLs, backslashes, network-path references and path traversal sequences are rejected.";
@@ -404,33 +403,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                      !string.IsNullOrWhiteSpace(endpoint.ApiKeyHeaderName) &&
                      !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
             {
-                if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
-                {
-                    // Never resolve references outside the datasource namespace (config keys, env vars, files).
-                    secretStatus = "SecretRefRejected";
-                }
-                else if (_secretProvider != null)
-                {
-                    try
-                    {
-                        var bytes = _secretProvider.GetSecretBytes(endpoint.ApiKeySecretName);
-                        if (bytes != null && bytes.Length > 0)
-                        {
-                            var keyStr = Encoding.UTF8.GetString(bytes).Trim();
-                            reqMsg.Headers.TryAddWithoutValidation(endpoint.ApiKeyHeaderName, keyStr);
-                            authApplied = true;
-                            secretStatus = "Resolved";
-                        }
-                        else
-                        {
-                            secretStatus = "SecretEmptyOrNotFound";
-                        }
-                    }
-                    catch
-                    {
-                        secretStatus = "SecretNotFound";
-                    }
-                }
+                (authApplied, secretStatus) = TryApplyStaticApiKey(reqMsg, endpoint);
             }
             else if (endpoint.AuthMode == HttpAuthMode.Basic && !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
             {
@@ -764,9 +737,40 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         await _auditWriter.RecordRequiredAsync(entry, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Applies the vaulted API key of a <see cref="HttpAuthMode.StaticApiKey"/> endpoint to the probe; the status names the outcome only.</summary>
+    private (bool Applied, string Status) TryApplyStaticApiKey(HttpRequestMessage request, HttpEndpointDescriptor endpoint)
+    {
+        if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
+        {
+            // Never resolve references outside the datasource namespace (config keys, env vars, files).
+            return (false, "SecretRefRejected");
+        }
+
+        if (_secretProvider == null)
+        {
+            return (false, "None");
+        }
+
+        try
+        {
+            var bytes = _secretProvider.GetSecretBytes(endpoint.ApiKeySecretName!);
+            if (bytes != null && bytes.Length > 0)
+            {
+                request.Headers.TryAddWithoutValidation(endpoint.ApiKeyHeaderName!, Encoding.UTF8.GetString(bytes).Trim());
+                return (true, "Resolved");
+            }
+
+            return (false, "SecretEmptyOrNotFound");
+        }
+        catch
+        {
+            return (false, "SecretNotFound");
+        }
+    }
+
     /// <summary>
     /// Applies the Basic credential of a <see cref="HttpAuthMode.Basic"/> endpoint to the probe. The status names the outcome only; the
-    /// secret and the encoded credential never reach the result, the audit record or a log entry (SEC-1924-3).
+    /// secret and the encoded credential never reach the result, the audit record or a log entry (#1924).
     /// </summary>
     private (bool Applied, string Status) TryApplyBasicCredential(HttpRequestMessage request, HttpEndpointDescriptor endpoint)
     {

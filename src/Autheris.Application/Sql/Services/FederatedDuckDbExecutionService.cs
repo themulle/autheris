@@ -212,26 +212,33 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     }
 
     /// <summary>
-    /// The HTTP row bound of a single-table statement for its cost admission, which runs before routing. Resolution failures yield no bound:
+    /// #1924: the row limit a statement is admitted at; one declarative HTTP table is priced at its row bound (execution enforces the same
+    /// bound after routing). The admission runs before routing, so the single table is resolved here. Resolution failures yield no bound:
     /// the routing step that follows raises them with its own response, and without a bound the statement keeps the unreduced price.
     /// </summary>
-    private async Task<long?> ResolveHttpRowBoundAsync(SqlQueryMetadata metadata, string? dataSourceName, CancellationToken ct)
+    private async Task<SqlRowLimit> AdmissionRowLimitAsync(GovernedSqlQueryRequest request, SqlQueryMetadata metadata, CancellationToken ct)
     {
+        var rowLimit = RequestRowLimit(request);
         if (metadata.ReferencedTables.Count != 1 || metadata.StatementType != SqlStatementType.Select)
         {
-            return null;
+            return rowLimit;
         }
 
         try
         {
-            var routing = await _router.RouteAsync(metadata, dataSourceName, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
-            return Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, routing.Tables.Select(static t => t.Metadata).ToList());
+            var routing = await _router.RouteAsync(metadata, request.DataSourceName, isDml: false, deferUnsupportedSourceTypes: true, ct).ConfigureAwait(false);
+            return Autheris.Application.Sql.Cost.HttpTableRowBound.Apply(
+                rowLimit,
+                Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, routing.Tables.Select(static t => t.Metadata).ToList()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return null;
+            return rowLimit;
         }
     }
+
+    private SqlRowLimit RequestRowLimit(GovernedSqlQueryRequest request) =>
+        request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions());
 
     private Task<GovernedSqlResult> BufferedAsync(
         GovernedSqlQueryRequest request,
@@ -341,10 +348,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         bool isMeteredTransport = definer is null && SqlTransports.IsCostMetered(request.Transport);
         if (admission == null && _costQuota != null && !request.PlannedTableRead && isMeteredTransport)
         {
-            // #1924: one declarative HTTP table is priced at the rows it can return; execution enforces the same bound below.
-            var rowLimit = Autheris.Application.Sql.Cost.HttpTableRowBound.Apply(
-                request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions()),
-                await ResolveHttpRowBoundAsync(metadata, request.DataSourceName, ct).ConfigureAwait(false));
+            var rowLimit = await AdmissionRowLimitAsync(request, metadata, ct).ConfigureAwait(false);
             var webSqlCost = _options.Value.WebSql?.Cost ?? new WebSqlCostOptions();
 
             int cEst = Autheris.Application.Sql.Cost.WebSqlStatementCost.Estimate(metadata, rowLimit, page: null, indexHints: null, _options.Value);
@@ -492,9 +496,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             int maxResultRows = _options.Value.DuckDbOlap?.MaxResultRows > 0 ? _options.Value.DuckDbOlap.MaxResultRows : 50000;
             // SQLA-08: the same limit as the single-source path (explicit LIMIT, else the WebSQL default), bounded by the OLAP result cap;
             // one probe row beyond it tells a truncated result from an exact-size one.
-            var rowLimit = Autheris.Application.Sql.Cost.HttpTableRowBound.Apply(
-                request.RowLimit ?? SqlRowLimit.For(_options.Value.WebSql ?? new WebSqlOptions()),
-                Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, routing.Tables.Select(static t => t.Metadata).ToList()));
+            var rowLimit = Autheris.Application.Sql.Cost.HttpTableRowBound.Apply(RequestRowLimit(request), Autheris.Application.Sql.Cost.HttpTableRowBound.For(metadata, routing.Tables.Select(static t => t.Metadata).ToList()));
             if (!request.PlannedTableRead && Autheris.Application.Common.Quota.ScopeQueryExecutionGuard.TryGetCurrent(out var activeScope))
             {
                 maxResultRows = activeScope.ClampRows(maxResultRows);

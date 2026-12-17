@@ -351,52 +351,17 @@ internal static partial class HttpApiSyncFileParser
         var authSecretRef = authNode is not null ? ReadOptionalString(authNode, "secretRef", index)?.Trim() : null;
         var oauth2SecretRef = oauth2Node is not null ? ReadOptionalString(oauth2Node, "secretRef", index)?.Trim() : null;
         var secretRef = ResolveSingleSecretRef(authSecretRef, oauth2SecretRef, topSecretRef, index);
+        if (ParseStaticAuth(rawType, authNode, oauth2Node, secretRef, index) is { } staticAuth)
+        {
+            return staticAuth;
+        }
+
         var isPasswordGrant = string.Equals(rawType, "oauth2_password", StringComparison.OrdinalIgnoreCase);
-        var isBasic = string.Equals(rawType, "basic", StringComparison.OrdinalIgnoreCase) ||
-                      (string.Equals(rawType, "http", StringComparison.OrdinalIgnoreCase) &&
-                       string.Equals(authNode is not null ? ReadOptionalString(authNode, "scheme", index)?.Trim() : null, "basic", StringComparison.OrdinalIgnoreCase));
         var username = (oauth2Node is not null ? ReadOptionalString(oauth2Node, "username", index) : null)?.Trim()
             ?? (authNode is not null ? ReadOptionalString(authNode, "username", index) : null)?.Trim();
-        if (!isPasswordGrant && !(isBasic && oauth2Node is null) && username is not null)
+        if (!isPasswordGrant && username is not null)
         {
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.OAuth2Invalid, index, "username is only valid with auth.type oauth2_password or basic.");
-        }
-
-        if (string.Equals(rawType, "none", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!string.IsNullOrWhiteSpace(secretRef))
-            {
-                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "secretRef must not be set when auth.type is none.");
-            }
-
-            return new ParsedHttpApiAuth(HttpAuthMode.None, null, null, null);
-        }
-
-        if (string.Equals(rawType, "apiKey", StringComparison.OrdinalIgnoreCase))
-        {
-            ValidateRequiredSecretRef(secretRef, index);
-            var headerName = (authNode is not null ? ReadOptionalString(authNode, "name", index) ?? ReadOptionalString(authNode, "headerName", index) : null)?.Trim();
-            if (string.IsNullOrWhiteSpace(headerName))
-            {
-                headerName = "X-API-KEY";
-            }
-
-            return new ParsedHttpApiAuth(HttpAuthMode.StaticApiKey, headerName, secretRef, null);
-        }
-
-        if (string.Equals(rawType, "basic", StringComparison.OrdinalIgnoreCase) ||
-            (string.Equals(rawType, "http", StringComparison.OrdinalIgnoreCase) &&
-             string.Equals(authNode is not null ? ReadOptionalString(authNode, "scheme", index)?.Trim() : null, "basic", StringComparison.OrdinalIgnoreCase)))
-        {
-            return ParseBasicAuth(authNode, secretRef, index);
-        }
-
-        if (string.Equals(rawType, "bearer", StringComparison.OrdinalIgnoreCase) ||
-            (string.Equals(rawType, "http", StringComparison.OrdinalIgnoreCase) &&
-             string.Equals(authNode is not null ? ReadOptionalString(authNode, "scheme", index)?.Trim() : null, "bearer", StringComparison.OrdinalIgnoreCase)))
-        {
-            ValidateRequiredSecretRef(secretRef, index);
-            return new ParsedHttpApiAuth(HttpAuthMode.ClientCredentials, "Authorization", secretRef, null);
         }
 
         if (isPasswordGrant ||
@@ -473,25 +438,6 @@ internal static partial class HttpApiSyncFileParser
         }
 
         throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "Unsupported auth.type.");
-    }
-
-    /// <summary>
-    /// <c>auth.type: basic</c>: <c>secretRef</c> holds the password (with <c>auth.username</c>) or <c>user:password</c> (without it).
-    /// The user name is not secret; the password never appears in the file (SEC-1924-3).
-    /// </summary>
-    private static ParsedHttpApiAuth ParseBasicAuth(YamlMappingNode? authNode, string? secretRef, int index)
-    {
-        ValidateRequiredSecretRef(secretRef, index);
-        var username = (authNode is not null ? ReadOptionalString(authNode, "username", index) : null)?.Trim();
-        if (username is not null && !HttpBasicCredential.IsValidUsername(username))
-        {
-            throw new HttpApiSyncRejectedException(
-                HttpApiSyncReasons.FieldInvalid,
-                index,
-                "auth.username must be at most 256 characters without ':' or control characters.");
-        }
-
-        return new ParsedHttpApiAuth(HttpAuthMode.Basic, "Authorization", secretRef, null, string.IsNullOrEmpty(username) ? null : username);
     }
 
     private static HttpOAuth2ClientAuthMethod ParsePasswordGrantClientAuthMethod(string? raw, int index)

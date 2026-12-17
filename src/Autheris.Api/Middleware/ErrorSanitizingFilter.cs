@@ -27,6 +27,14 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
     private static IError MapGatewayOutcome(IError error, string message, string code) =>
         error.WithExtensions(ImmutableDictionary<string, object?>.Empty).WithMessage(message).WithCode(code);
 
+    /// <summary>The fixed code of a declarative HTTP table outcome (missing argument, #1924 upstream status), or null.</summary>
+    private static string? HttpTableOutcome(Exception? exception) => exception switch
+    {
+        Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException => Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing,
+        Autheris.Domain.Exceptions.HttpUpstreamException => Autheris.Domain.Exceptions.HttpUpstreamException.Code,
+        _ => null
+    };
+
     private const int ProductRetryAfterSeconds = 5;
 
     private static readonly HashSet<string> WhitelistedSafeCodes = new(StringComparer.OrdinalIgnoreCase)
@@ -410,15 +418,10 @@ public sealed class ErrorSanitizingFilter : IErrorFilter
             gatewayOutcome = true;
             error = MapGatewayOutcome(error, Autheris.Domain.Exceptions.GatewayPageRangeException.FixedMessage, "INVALID_QUERY_OPTION");
         }
-        else if (error.Exception is Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException)
+        else if (HttpTableOutcome(error.Exception) is { } httpOutcome)
         {
             gatewayOutcome = true;
-            error = MapGatewayOutcome(error, "A required operation argument is missing.", Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing);
-        }
-        else if (error.Exception is Autheris.Domain.Exceptions.HttpUpstreamException)
-        {
-            gatewayOutcome = true;
-            error = MapGatewayOutcome(error, "The upstream HTTP API answered with a non-success status.", Autheris.Domain.Exceptions.HttpUpstreamException.Code);
+            error = MapGatewayOutcome(error, FixedClientMessage(httpOutcome)!, httpOutcome);
         }
         else if (error.Exception is Autheris.Domain.Exceptions.GatewayInvalidQueryException)
         {

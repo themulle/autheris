@@ -99,7 +99,7 @@ public static class OutboundPathPolicy
             return false;
         }
 
-        // SEC-1924-1: without dot segments a preserved base path is a containment boundary; the combined path never leaves it.
+        // #1924: without dot segments a preserved base path is a containment boundary; the combined path never leaves it.
         if (preserveBasePath && !allowDotSegments && !combined.AbsolutePath.StartsWith(effectiveBase.AbsolutePath, StringComparison.Ordinal))
         {
             error = "Combined URI leaves the base path.";

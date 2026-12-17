@@ -197,10 +197,7 @@ public sealed partial class HttpApiSyncService
                         w.WriteString("jsonRootPath", ep.JsonRootPath ?? string.Empty);
                         w.WriteString("oauth2", ep.OAuth2 is null ? string.Empty : JsonSerializer.Serialize(ep.OAuth2));
                         w.WriteString("pagination", ep.Pagination is null ? string.Empty : JsonSerializer.Serialize(ep.Pagination));
-                        w.WriteString("basicUsername", ep.BasicUsername ?? string.Empty);
-                        w.WriteBoolean("completeResponse", ep.CompleteResponse);
-                        w.WriteNumber("expectedRows", ep.ExpectedRows ?? 0);
-                        w.WriteString("parameters", JsonSerializer.Serialize(ep.Parameters ?? []));
+                        w.WriteString("httpTable", JsonSerializer.Serialize(new { ep.BasicUsername, ep.CompleteResponse, ep.ExpectedRows, ep.Parameters }));
                     }
 
                     w.WriteStartArray("tags");
@@ -305,9 +302,7 @@ public sealed partial class HttpApiSyncService
                string.Equals(left.ApiKeySecretName, right.ApiKeySecretName, StringComparison.Ordinal) &&
                Equals(left.OAuth2, right.OAuth2) &&
                string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
-               string.Equals(left.BasicUsername, right.BasicUsername, StringComparison.Ordinal) &&
-               left.CompleteResponse == right.CompleteResponse &&
-               left.ExpectedRows == right.ExpectedRows &&
+               HttpApiSyncTableSettings.SettingsEqual(left, right) &&
                Equals(left.Pagination, right.Pagination) &&
                ParametersEqual(left.Parameters, right.Parameters);
     }

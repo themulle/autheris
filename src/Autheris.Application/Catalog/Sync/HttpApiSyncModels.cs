@@ -157,8 +157,8 @@ internal sealed record ParsedHttpApiTableOverride(
     string? JsonRootPath,
     bool? CompleteResponse = null,
     int? ExpectedRows = null,
-    IReadOnlyDictionary<string, string>? FixedQuery = null,
-    IReadOnlyDictionary<string, string>? QueryNames = null);
+    Dictionary<string, string>? FixedQuery = null,
+    Dictionary<string, string>? QueryNames = null);
 
 /// <summary>Parsed metadata and OpenAPI JSON for one paired API artifact.</summary>
 internal sealed record ParsedHttpApiEntry(

@@ -249,7 +249,7 @@ public static class SqlCompilerErrorMapper
         e => e is Autheris.Domain.Exceptions.HttpRequiredArgumentMissingException
             ? new SqlErrorMapping(400, Autheris.Domain.Exceptions.HttpEndpointErrorCodes.RequiredArgumentMissing, "A required operation argument is missing.")
             : null,
-        // #1924 (SEC-1924-4): a non-success upstream status of a declarative HTTP table; only the numeric status is exposed.
+        // #1924: a non-success upstream status of a declarative HTTP table; only the numeric status is exposed.
         e => e is Autheris.Domain.Exceptions.HttpUpstreamException upstream
             ? new SqlErrorMapping(502, Autheris.Domain.Exceptions.HttpUpstreamException.Code, Autheris.Domain.Exceptions.HttpUpstreamException.FixedMessage(upstream.UpstreamStatus))
             : null,

@@ -47,7 +47,6 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        // #1924: a statement over one declarative HTTP table is priced at the rows that table can return (the same bound execution enforces).
         int cost = WebSqlStatementCost.Estimate(metadata, HttpTableRowBound.Apply(ctx.RowLimit, httpRowBound), page, sqlCost.IndexHints, _gatewayOptions);
         outcome.EstimatedCost = cost;
 

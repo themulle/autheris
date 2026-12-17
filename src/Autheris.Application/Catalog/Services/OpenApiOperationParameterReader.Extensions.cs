@@ -5,25 +5,51 @@ using System.Collections.Generic;
 using System.Text.Json;
 using Autheris.Domain.Model;
 
+/// <summary>#1924 table settings of a GET operation: complete response, expected rows and the required parameters that can never be sent.</summary>
+internal sealed record OpenApiTableExtensions(bool CompleteResponse, int? ExpectedRows, string[] UnsendableRequiredParameters);
+
 /// <summary>
 /// #1924 operation extensions of a declarative HTTP table: <c>x-autheris-complete-response</c>, <c>x-autheris-expected-rows</c>,
 /// <c>x-autheris-fixed-query</c> and the per-parameter <c>x-autheris-query-name</c>, plus the wire-name derivation of bracketed
 /// query parameter names and constant (single-value enum) query parameters. Invalid extensions are ignored with a warning, like the
 /// other resolver extensions; a required parameter that can never be sent is reported so Git sync can reject it.
 /// </summary>
-internal static partial class OpenApiOperationSchemaResolver
+internal static partial class OpenApiOperationParameterReader
 {
     private const string CompleteResponseExtensionKey = "x-autheris-complete-response";
     private const string ExpectedRowsExtensionKey = "x-autheris-expected-rows";
     private const string FixedQueryExtensionKey = "x-autheris-fixed-query";
     private const string QueryNameExtensionKey = "x-autheris-query-name";
 
+    /// <summary>The parameters of one GET operation (with constants applied) and its #1924 table extensions.</summary>
+    internal static (IReadOnlyList<HttpEndpointParameter> Parameters, OpenApiTableExtensions Extensions) Read(
+        JsonElement root,
+        JsonElement pathItemObj,
+        JsonElement getOpObj,
+        string pathStr,
+        string? sourceLabel,
+        List<string> warnings)
+    {
+        var context = new OperationParameterContext(pathStr, sourceLabel, warnings);
+        var parameters = ExtractOperationParameters(root, pathItemObj, getOpObj, pathStr, context);
+        var fixedQuery = ReadFixedQueryExtension(getOpObj, pathItemObj, pathStr, sourceLabel, warnings);
+        if (fixedQuery is { Count: > 0 })
+        {
+            parameters = HttpEndpointParameterOverrides.Apply(parameters, queryNames: null, fixedQuery);
+        }
+
+        return (parameters, new OpenApiTableExtensions(
+            ReadCompleteResponseExtension(getOpObj, pathItemObj, pathStr, sourceLabel, warnings),
+            ReadExpectedRowsExtension(getOpObj, pathItemObj, pathStr, sourceLabel, warnings),
+            [.. context.UnsendableRequired]));
+    }
+
     /// <summary>Collects the warnings and the unsendable required parameters of one GET operation.</summary>
     internal sealed class OperationParameterContext(string pathStr, string? sourceLabel, List<string> warnings)
     {
         public List<string> UnsendableRequired { get; } = [];
 
-        public void Warn(string message) => warnings.Add(FormatWithSource(sourceLabel, $"GET '{pathStr}': {message}"));
+        public void Warn(string message) => warnings.Add(OpenApiOperationSchemaResolver.FormatWithSource(sourceLabel, $"GET '{pathStr}': {message}"));
 
         /// <summary>Reports every query parameter that can never be sent: a required one for rejection, an optional one as a warning.</summary>
         public void FinalizeUnsendable(IReadOnlyList<HttpEndpointParameter> merged)
@@ -149,7 +175,7 @@ internal static partial class OpenApiOperationSchemaResolver
         string? sourceLabel,
         List<string> warnings)
     {
-        if (!TryGetExtensionProperty(getOpObj, pathItemObj, CompleteResponseExtensionKey, out var prop))
+        if (!OpenApiOperationSchemaResolver.TryGetExtensionProperty(getOpObj, pathItemObj, CompleteResponseExtensionKey, out var prop))
         {
             return false;
         }
@@ -159,7 +185,7 @@ internal static partial class OpenApiOperationSchemaResolver
             return prop.ValueKind == JsonValueKind.True;
         }
 
-        warnings.Add(FormatWithSource(sourceLabel, $"GET '{pathStr}': ignored '{CompleteResponseExtensionKey}' because it must be a boolean."));
+        warnings.Add(OpenApiOperationSchemaResolver.FormatWithSource(sourceLabel, $"GET '{pathStr}': ignored '{CompleteResponseExtensionKey}' because it must be a boolean."));
         return false;
     }
 
@@ -170,7 +196,7 @@ internal static partial class OpenApiOperationSchemaResolver
         string? sourceLabel,
         List<string> warnings)
     {
-        if (!TryGetExtensionProperty(getOpObj, pathItemObj, ExpectedRowsExtensionKey, out var prop))
+        if (!OpenApiOperationSchemaResolver.TryGetExtensionProperty(getOpObj, pathItemObj, ExpectedRowsExtensionKey, out var prop))
         {
             return null;
         }
@@ -183,7 +209,7 @@ internal static partial class OpenApiOperationSchemaResolver
             return rows;
         }
 
-        warnings.Add(FormatWithSource(
+        warnings.Add(OpenApiOperationSchemaResolver.FormatWithSource(
             sourceLabel,
             $"GET '{pathStr}': ignored '{ExpectedRowsExtensionKey}' because it must be an integer between {HttpEndpointConfigRules.MinStagedRows} and {HttpEndpointConfigRules.MaxStagedRows}."));
         return null;
@@ -196,14 +222,14 @@ internal static partial class OpenApiOperationSchemaResolver
         string? sourceLabel,
         List<string> warnings)
     {
-        if (!TryGetExtensionProperty(getOpObj, pathItemObj, FixedQueryExtensionKey, out var prop))
+        if (!OpenApiOperationSchemaResolver.TryGetExtensionProperty(getOpObj, pathItemObj, FixedQueryExtensionKey, out var prop))
         {
             return null;
         }
 
         if (prop.ValueKind != JsonValueKind.Object)
         {
-            warnings.Add(FormatWithSource(sourceLabel, $"GET '{pathStr}': ignored '{FixedQueryExtensionKey}' because it must be an object."));
+            warnings.Add(OpenApiOperationSchemaResolver.FormatWithSource(sourceLabel, $"GET '{pathStr}': ignored '{FixedQueryExtensionKey}' because it must be an object."));
             return null;
         }
 
@@ -212,7 +238,7 @@ internal static partial class OpenApiOperationSchemaResolver
         {
             if (result.Count >= HttpEndpointParameterRules.MaxFixedParameters)
             {
-                warnings.Add(FormatWithSource(
+                warnings.Add(OpenApiOperationSchemaResolver.FormatWithSource(
                     sourceLabel,
                     $"GET '{pathStr}': ignored '{FixedQueryExtensionKey}' because it declares more than {HttpEndpointParameterRules.MaxFixedParameters} parameters."));
                 return null;
@@ -221,7 +247,7 @@ internal static partial class OpenApiOperationSchemaResolver
             if (!TryReadScalar(entry.Value, out var value) ||
                 !HttpEndpointParameterOverrides.TryValidateFixed(entry.Name, value, out _))
             {
-                warnings.Add(FormatWithSource(
+                warnings.Add(OpenApiOperationSchemaResolver.FormatWithSource(
                     sourceLabel,
                     $"GET '{pathStr}': ignored '{FixedQueryExtensionKey}' because entry '{SanitizeParameterLabel(entry.Name)}' is invalid."));
                 return null;

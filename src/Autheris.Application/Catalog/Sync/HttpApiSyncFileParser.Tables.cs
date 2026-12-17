@@ -105,9 +105,9 @@ internal static partial class HttpApiSyncFileParser
 
     /// <summary>
     /// Reads <c>tables.&lt;t&gt;.&lt;key&gt;</c> as a map of scalar strings; every entry is validated by <paramref name="validate"/>
-    /// (null = valid). The detail names the table and the entry key, never the value (SEC-1924-2).
+    /// (null = valid). The detail names the table and the entry key, never the value (#1924).
     /// </summary>
-    private static IReadOnlyDictionary<string, string>? ParseStringMap(
+    private static Dictionary<string, string>? ParseStringMap(
         YamlMappingNode tableMapping,
         string key,
         string tableName,
@@ -131,7 +131,7 @@ internal static partial class HttpApiSyncFileParser
         {
             var name = (entryKey as YamlScalarNode)?.Value?.Trim();
             var value = (entryValue as YamlScalarNode)?.Value;
-            var label = OpenApiOperationSchemaResolver.SanitizeParameterLabel(name);
+            var label = OpenApiOperationParameterReader.SanitizeParameterLabel(name);
             if (string.IsNullOrEmpty(name) || value is null)
             {
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"tables.{tableName}.{key}.{label} must be a scalar.");

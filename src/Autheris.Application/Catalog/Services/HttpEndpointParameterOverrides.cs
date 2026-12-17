@@ -8,7 +8,7 @@ using Autheris.Domain.Model;
 /// <summary>
 /// Validates and applies the operator-declared query parameter overrides of a declarative HTTP table (#1924): wire names
 /// (<c>x-autheris-query-name</c>, <c>tables.&lt;t&gt;.queryNames</c>) and fixed values (<c>x-autheris-fixed-query</c>,
-/// <c>tables.&lt;t&gt;.fixedQuery</c>). Shared by OpenAPI ingestion and Git sync so both entry points accept the same input (SEC-1924-2).
+/// <c>tables.&lt;t&gt;.fixedQuery</c>). Shared by OpenAPI ingestion and Git sync so both entry points accept the same input (#1924).
 /// </summary>
 internal static class HttpEndpointParameterOverrides
 {

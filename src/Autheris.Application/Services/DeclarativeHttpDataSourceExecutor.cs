@@ -564,7 +564,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
     }
 
     /// <summary>
-    /// SEC-1924-4: a non-success upstream status fails with <see cref="Autheris.Domain.Exceptions.HttpUpstreamException"/>, which carries the
+    /// #1924: a non-success upstream status fails with <see cref="Autheris.Domain.Exceptions.HttpUpstreamException"/>, which carries the
     /// numeric status only; the upstream body is never read into an exception or a log entry.
     /// </summary>
     internal static void ThrowIfUpstreamFailed(HttpResponseMessage response)
@@ -792,7 +792,7 @@ public sealed partial class DeclarativeHttpDataSourceExecutor : IDataSourceExecu
                 break;
 
             case HttpAuthMode.Basic:
-                // SEC-1924-3: the credential is resolved per request from the domain secret namespace and never logged or echoed.
+                // #1924: the credential is resolved per request from the domain secret namespace and never logged or echoed.
                 if (string.IsNullOrWhiteSpace(descriptor.ApiKeySecretName))
                 {
                     throw new SecurityException("The declarative HTTP API Basic credential is not configured (fail-closed).");
