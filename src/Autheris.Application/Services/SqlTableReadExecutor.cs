@@ -47,6 +47,16 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
     private string FederationTransport(string fallback) =>
         (_ingress is null ? null : SqlTransports.ForIngress(_ingress.Current)) ?? fallback;
 
+    /// <summary>#1860: the typed channel of a planned read: the server-stamped ingress when it carries <paramref name="transport"/>, else the canonical channel of that name.</summary>
+    private IngressChannel? ChannelOf(string transport) =>
+        _ingress is not null && IngressChannels.FromIngress(_ingress.Current) is { } stamped &&
+        string.Equals(IngressChannels.Info(stamped).FederationTransport, transport, StringComparison.OrdinalIgnoreCase)
+            ? stamped
+            : IngressChannels.FromTransportName(transport);
+
+    private GovernedSqlQueryRequest PlannedRead(string sql, IReadOnlyDictionary<string, object?> parameters, string transport, TableMetadata metadata, TableAccessDecision decision) =>
+        PlannedReadRequests.Create(sql, parameters, transport, ChannelOf(transport), metadata, decision);
+
     /// <param name="planner">The shared table-read planner.</param>
     /// <param name="executionService">
     /// Resolved on first use. The governed execution service reaches the federated staging service, which enumerates the
@@ -138,7 +148,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         var service = _executionService();
 
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(planned.Sql, planned.Parameters.Count > 0 ? planned.Parameters : null, Transport: intent.Transport, PlannedTableRead: true),
+            PlannedRead(planned.Sql, planned.Parameters, intent.Transport!, metadata, decision),
             context.Principal,
             ct).ConfigureAwait(false);
 
@@ -229,11 +239,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
             RlsPushdownExecuted: true,
             InDbColumnMaskingExecuted: inDbMaskingExecuted);
 
-        var request = new GovernedSqlQueryRequest(
-            planned.Sql,
-            planned.Parameters.Count > 0 ? planned.Parameters : null,
-            Transport: intent.Transport,
-            PlannedTableRead: true)
+        var request = PlannedRead(planned.Sql, planned.Parameters, intent.Transport!, metadata, decision) with
         {
             OnSourceStats = s => context.Items[SourceExecutionStatsKey] = s
         };
@@ -274,7 +280,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
     {
         var count = _planner.PlanCount(intent, metadata, decision);
         var result = await service.ExecuteQueryBufferedAsync(
-            new GovernedSqlQueryRequest(count.Sql, count.Parameters.Count > 0 ? count.Parameters : null, Transport: intent.Transport, PlannedTableRead: true),
+            PlannedRead(count.Sql, count.Parameters, intent.Transport!, metadata, decision),
             context.Principal,
             ct).ConfigureAwait(false);
 

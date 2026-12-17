@@ -90,7 +90,7 @@ public sealed class SecurityReviewRemediationGovernanceTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             tableId,
-            activeConsents);
+            activeConsents, Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decision.IsAllowed.ShouldBeTrue();
         decision.HasUnconstrainedColumnAllow.ShouldBeFalse();

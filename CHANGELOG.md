@@ -57,6 +57,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
 ### Changed
+- Typed query channel (#1860, first slice): one channel table (`IngressChannels`) now derives the `SqlTransports` names, the
+  decision-point transport, the ingress flag, the cost-metering class and the product-read exemption. `Parquet` is now a valid
+  `WebSql:CrossSource:AllowedTransports` entry (it was missing from the validation list); `ProductLoad` stays unlistable. Governed SQL
+  reads are now decided on the transport of their channel (Trino, MCP, REST, Arrow export, OLAP, ...) instead of always `WebSql`, and
+  REST/OData/GraphQL/MCP table reads on the ingress they arrived on instead of always `Rest`; unknown transports are still judged as
+  `WebSql`. Read decisions do not depend on the transport except for procedures, so no access changes today; a future
+  channel-scoped rule can only deny on a channel where it previously allowed (fail closed). A gateway-planned single-table read
+  passes its decision-point decision to the rewriter instead of being decided a second time. The `WEBSQL_QUERY` audit record carries
+  the new `channel` field.
+- No dialect defaults in the row-filter pipeline (#1860): `IRowFilterSqlBuilder`, `IRlsFilterGenerator` (`BuildCrossSourceSetFilter`
+  now takes the dialect before `maxBatchSize`), `IConsentResolutionService.ResolveAccess` and
+  `IParameterBudgetProvider.CalculateEffectiveChunkSize` require the dialect argument instead of silently defaulting to SQL Server. A new
+  architecture ratchet (`dialect-default-parameters.txt`) keeps new `DatabaseDialect` parameter defaults out of production code.
 - Query enforcement convergence, first slice (#1859):
   - GraphQL tree statements now run under the overall statement deadline of the data source profile (`QueryTimeoutSeconds`, as
     for WebSQL; a deadline hit is a timeout) and write a fail-closed `GRAPHQL_TREE_STATEMENT` audit record with the keyed compiled-statement

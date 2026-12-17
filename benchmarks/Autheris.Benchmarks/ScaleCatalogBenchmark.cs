@@ -320,7 +320,7 @@ public class ScaleCatalogBenchmark
             var activeConsents = _tableConsents.TryGetValue(table, out var clist) ? clist : (IReadOnlyList<Consent>)Array.Empty<Consent>();
 
             swRes.Restart();
-            var decision = _resolutionService.ResolveAccess(user, userGroups, roles, table, activeConsents);
+            var decision = _resolutionService.ResolveAccess(user, userGroups, roles, table, activeConsents, Autheris.Domain.Common.DatabaseDialect.SqlServer);
             swRes.Stop();
             resLatencies[i] = swRes.Elapsed.TotalMicroseconds;
         }

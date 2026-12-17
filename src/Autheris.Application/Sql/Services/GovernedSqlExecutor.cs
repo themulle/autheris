@@ -562,6 +562,7 @@ public sealed partial class GovernedSqlExecutor
                     ["originalSql"] = redactedOriginalSql,
                     ["originalSqlHash"] = originalSqlHash,
                     ["dataSource"] = dsName,
+                    ["channel"] = IngressChannels.AuditName(request),
                     ["virtual_filters"] = rewrite.VirtualFilters
                 };
                 if (admission != null)

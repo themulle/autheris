@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy;
+using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
@@ -555,7 +556,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             secContext,
             metadata,
             Autheris.Application.Policy.Pdp.AccessOperation.Read,
-            Autheris.Application.Policy.Pdp.AccessTransport.Rest,
+            IngressChannels.DecisionTransportOf(_transportGate.Ingress, Autheris.Application.Policy.Pdp.AccessTransport.Rest),
             Columns: requestedFields);
         var decision = await _accessDecisionPoint.DecideAsync(accessRequest, ct).ConfigureAwait(false);
 
@@ -733,7 +734,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             secContext,
             metadata,
             Autheris.Application.Policy.Pdp.AccessOperation.Read,
-            Autheris.Application.Policy.Pdp.AccessTransport.Rest);
+            IngressChannels.DecisionTransportOf(_transportGate.Ingress, Autheris.Application.Policy.Pdp.AccessTransport.Rest));
         var decision = await _accessDecisionPoint.DecideAsync(accessRequest, ct).ConfigureAwait(false);
 
         if (recordAudit)

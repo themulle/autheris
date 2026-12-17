@@ -54,7 +54,7 @@ public sealed class ConsentRowFilterGroupingTests
         new() { ColumnName = column, AccessLevel = level, ApplicableScopes = scopes };
 
     private static TableAccessDecision Resolve(IReadOnlySet<string>? scopes, params Consent[] consents) =>
-        new ConsentResolutionService().ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), HrTable, consents, callerScopes: scopes);
+        new ConsentResolutionService().ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), HrTable, consents, Autheris.Domain.Common.DatabaseDialect.SqlServer, callerScopes: scopes);
 
     [Fact]
     public void DifferentAttributeFilters_AreNotMerged_ColumnOfOneConsentStaysDeniedForTheOther()

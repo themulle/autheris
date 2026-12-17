@@ -203,7 +203,7 @@ public sealed class CrossChannelIntegrationFixesTests
         };
 
         // Act
-        var decision = resolver.ResolveAccess(userSid, new HashSet<Sid>(), new HashSet<string>(), table, [clampedConsent]);
+        var decision = resolver.ResolveAccess(userSid, new HashSet<Sid>(), new HashSet<string>(), table, [clampedConsent], Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         // Assert
         decision.IsAllowed.ShouldBeFalse();

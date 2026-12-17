@@ -406,7 +406,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         var clientIp = ResolveClientIp();
 
         async Task<TableAccessDecision> DecideTableAsync(TableMetadata tableMeta, TableIdentifier resolvedId, List<string> colList) =>
-            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, Autheris.Application.Policy.Pdp.AccessTransport.WebSql, colList, ct).ConfigureAwait(false);
+            await _readAuthorizer.DecideReadAsync(user, clientIp, tableMeta, IngressChannels.DecisionTransportOf(IngressChannels.FromTransportName(transport)), colList, ct).ConfigureAwait(false);
 
         DmlDependencyScan? dependencyScan = null;
 

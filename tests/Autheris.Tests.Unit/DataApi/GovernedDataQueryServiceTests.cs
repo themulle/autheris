@@ -787,4 +787,50 @@ public sealed class GovernedDataQueryServiceTests
         result.Count.ShouldBe(2);
         await _sqlExecutionService.Received(1).ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData("Rest", IngressChannel.Rest)]
+    [InlineData("Mcp", IngressChannel.Mcp)]
+    [Trait("Category", "Security")]
+    public async Task Security_SEC_1860_PlannedRead_CarriesTheChannelAndThePdpDecision_SoTheRewriterDoesNotDecideAgain(string transport, IngressChannel channel)
+    {
+        var metadata = CreateCustomerTableMetadata();
+        _metadataRepo.GetTableMetadataAsync(_customerTable, Arg.Any<CancellationToken>()).Returns(metadata);
+        var decision = TableAccessDecision.Allowed(
+            _customerTable,
+            new Dictionary<string, ColumnAccessLevel>(StringComparer.OrdinalIgnoreCase) { ["id"] = ColumnAccessLevel.Clear, ["name"] = ColumnAccessLevel.Clear },
+            hasUnconstrainedColumnAllow: true) with { EvaluatedByPdp = true };
+        _pdp.DecideAsync(Arg.Any<AccessRequest>(), Arg.Any<CancellationToken>()).Returns(decision);
+        GovernedSqlQueryRequest? captured = null;
+        _sqlExecutionService.ExecuteQueryBufferedAsync(
+                Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
+            .Returns(SqlResult(1));
+
+        await CreateService().ExecuteQueryAsync(
+            new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: 50, Transport: transport), Ctx());
+
+        captured.ShouldNotBeNull();
+        captured.PlannedTableRead.ShouldBeTrue();
+        captured.Channel.ShouldBe(channel);
+        captured.PlannedTableDecisions.ShouldNotBeNull()[_customerTable].ShouldBeSameAs(decision);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Security_SEC_1860_PlannedRead_WithoutPdpProvenance_PassesNoDecision()
+    {
+        AllowAll(CreateCustomerTableMetadata());
+        GovernedSqlQueryRequest? captured = null;
+        _sqlExecutionService.ExecuteQueryBufferedAsync(
+                Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
+                Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
+            .Returns(SqlResult(1));
+
+        await CreateService().ExecuteQueryAsync(
+            new DatasetQueryRequest(_customerTable, SelectColumns: new[] { "id", "name" }, Limit: 50, Transport: "Rest"), Ctx());
+
+        captured.ShouldNotBeNull();
+        captured.PlannedTableDecisions.ShouldBeNull();
+    }
 }

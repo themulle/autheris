@@ -364,8 +364,8 @@ public sealed class PdpPreconditionAndExplainTests
             ]
         };
 
-        var decisionA = sut.ResolveAccess(UserSid, new HashSet<Sid>([GroupSid]), new HashSet<string>(), TableId, [allow1, allow2]);
-        var decisionB = sut.ResolveAccess(UserSid, new HashSet<Sid>([GroupSid]), new HashSet<string>(), TableId, [allow2, allow1]);
+        var decisionA = sut.ResolveAccess(UserSid, new HashSet<Sid>([GroupSid]), new HashSet<string>(), TableId, [allow1, allow2], Autheris.Domain.Common.DatabaseDialect.SqlServer);
+        var decisionB = sut.ResolveAccess(UserSid, new HashSet<Sid>([GroupSid]), new HashSet<string>(), TableId, [allow2, allow1], Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decisionA.IsAllowed.ShouldBeTrue();
         decisionA.Grants.Count.ShouldBe(2);
@@ -378,7 +378,7 @@ public sealed class PdpPreconditionAndExplainTests
         var serialized = JsonSerializer.Serialize(new { decisionA.Reasons, decisionA.Grants });
         serialized.ShouldNotContain(SecretLiteral);
 
-        var noGrant = sut.ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), TableId, []);
+        var noGrant = sut.ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), TableId, [], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         noGrant.IsAllowed.ShouldBeFalse();
         noGrant.Reasons.ShouldContain(r => r.Step == DecisionStep.DefaultDeny && r.Code == "NO_GRANT");
 
@@ -392,7 +392,7 @@ public sealed class PdpPreconditionAndExplainTests
             ValidFrom = DateTimeOffset.UtcNow.AddDays(-1),
             ValidTo = DateTimeOffset.UtcNow.AddDays(1)
         };
-        var denied = sut.ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), TableId, [allow1, hardDeny]);
+        var denied = sut.ResolveAccess(UserSid, new HashSet<Sid>(), new HashSet<string>(), TableId, [allow1, hardDeny], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         denied.IsAllowed.ShouldBeFalse();
         denied.Reasons.ShouldContain(r => r.Step == DecisionStep.ExplicitDeny && r.Code == "GRANT_DENY");
     }
