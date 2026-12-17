@@ -213,7 +213,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
     /// <summary>
     /// #1924: the admission price. One declarative HTTP table is priced at its row bound (execution enforces the same bound after routing)
-    /// and a join on an HTTP operation argument adds its request bound (WP-7). The admission runs before routing, so the tables are resolved
+    /// and a join on an HTTP operation argument adds its request bound. The admission runs before routing, so the tables are resolved
     /// here. Resolution failures yield no bound: the routing step that follows raises them with its own response, and without a bound the
     /// statement keeps the unreduced price.
     /// </summary>

@@ -110,42 +110,6 @@ public sealed class WebSqlHttpKeyBindingTests
         };
     }
 
-    private sealed class Upstream
-    {
-        public ConcurrentQueue<string> Requests { get; } = new();
-
-        /// <summary>Echo the requested device in each row (<c>devices</c> field).</summary>
-        public bool Echo { get; init; }
-
-        /// <summary>Ignore the argument and answer every request with the rows of all devices.</summary>
-        public bool IgnoreArgument { get; init; }
-
-        public HttpResponseMessage Respond(HttpRequestMessage request)
-        {
-            var uri = request.RequestUri!;
-            Requests.Enqueue(Uri.UnescapeDataString(uri.PathAndQuery));
-            var devices = uri.AbsolutePath.StartsWith("/devices/", StringComparison.Ordinal)
-                ? [Uri.UnescapeDataString(uri.AbsolutePath["/devices/".Length..])]
-                : uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(p => p.Split('=', 2))
-                    .Where(p => Uri.UnescapeDataString(p[0]) is "devices[]" or "devices")
-                    .Select(p => Uri.UnescapeDataString(p[1]))
-                    .ToList();
-            if (IgnoreArgument)
-            {
-                devices = ["SN1", "SN2", "SN3"];
-            }
-
-            var rows = devices.Select(d => Echo
-                ? new Dictionary<string, object?> { ["devices"] = d, ["licconversion"] = "L-" + d }
-                : new Dictionary<string, object?> { ["licconversion"] = "L-" + d });
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(JsonSerializer.Serialize(rows), Encoding.UTF8, "application/json")
-            };
-        }
-    }
-
     private static ClaimsPrincipal Caller() =>
         PipelinePrincipals.MarkComplete(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.PrimarySid, "S-1-5-21-USER")], "TestAuth")));
 
@@ -158,8 +122,6 @@ public sealed class WebSqlHttpKeyBindingTests
                 StringComparer.OrdinalIgnoreCase),
             rowFilterSql,
             hasUnconstrainedColumnAllow: true);
-
-    private sealed record Pipeline(CrossSourcePlan Plan, FederatedStagingService Staging, InMemoryAuditLogRepository Audit);
 
     private static Pipeline Build(
         TableMetadata lookup,
@@ -478,6 +440,45 @@ public sealed class WebSqlHttpKeyBindingTests
         entry.DetailsJson.ShouldContain("\"keyCount\":3");
         entry.DetailsJson.ShouldContain("\"batchCount\":3");
         entry.DetailsJson.ShouldNotContain("SN1");
+    }
+
+    private sealed record Pipeline(CrossSourcePlan Plan, FederatedStagingService Staging, InMemoryAuditLogRepository Audit);
+
+
+    private sealed class Upstream
+    {
+        public ConcurrentQueue<string> Requests { get; } = new();
+
+        /// <summary>Echo the requested device in each row (<c>devices</c> field).</summary>
+        public bool Echo { get; init; }
+
+        /// <summary>Ignore the argument and answer every request with the rows of all devices.</summary>
+        public bool IgnoreArgument { get; init; }
+
+        public HttpResponseMessage Respond(HttpRequestMessage request)
+        {
+            var uri = request.RequestUri!;
+            Requests.Enqueue(Uri.UnescapeDataString(uri.PathAndQuery));
+            var devices = uri.AbsolutePath.StartsWith("/devices/", StringComparison.Ordinal)
+                ? [Uri.UnescapeDataString(uri.AbsolutePath["/devices/".Length..])]
+                : uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(p => p.Split('=', 2))
+                    .Where(p => Uri.UnescapeDataString(p[0]) is "devices[]" or "devices")
+                    .Select(p => Uri.UnescapeDataString(p[1]))
+                    .ToList();
+            if (IgnoreArgument)
+            {
+                devices = ["SN1", "SN2", "SN3"];
+            }
+
+            var rows = devices.Select(d => Echo
+                ? new Dictionary<string, object?> { ["devices"] = d, ["licconversion"] = "L-" + d }
+                : new Dictionary<string, object?> { ["licconversion"] = "L-" + d });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(rows), Encoding.UTF8, "application/json")
+            };
+        }
     }
 
     private sealed class DelegateHttpClientFactory(Func<HttpRequestMessage, HttpResponseMessage> handler) : IHttpClientFactory

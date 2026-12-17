@@ -440,7 +440,7 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
 
             if (keySetApplied)
             {
-                rows = keySet.Rows!;
+                rows = keySet.Rows;
             }
             else
             {
@@ -623,6 +623,25 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
         }
 
         return stagedSources;
+    }
+
+    /// <summary>One governed read (row policy, masks, limits) of a key-set request; a row limit overrun is a stable staging error.</summary>
+    private async Task<GovernedReadResult> ReadGovernedAsync(
+        IAutherisConnector connector,
+        ConnectorSessionContext session,
+        TableMetadata metadata,
+        GovernedRowPolicy rowPolicy,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await GovernedConnectorReader.ReadAsync(connector, session, metadata, rowPolicy, ct).ConfigureAwait(false);
+        }
+        catch (ConnectorRowLimitExceededException ex)
+        {
+            _logger.LogWarning("Table {Table} exceeded staging limit of {Limit} rows.", ex.Table, ex.MaxRows);
+            throw new GatewaySecurityException($"Table '{ex.Table}' exceeds maximum allowed staging rows ({ex.MaxRows}).", "ROW_LIMIT_EXCEEDED");
+        }
     }
 
     private static bool IsBoundByVirtualFilter(VirtualFilterPathLookup? pathLookup, string name) =>

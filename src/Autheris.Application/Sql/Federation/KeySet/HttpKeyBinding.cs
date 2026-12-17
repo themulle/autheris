@@ -5,7 +5,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 
 /// <summary>
-/// #1924 (WP-7): binding the join keys of a driving table as the operation argument of a declarative HTTP table. The join column on
+/// #1924: binding the join keys of a driving table as the operation argument of a declarative HTTP table. The join column on
 /// the HTTP side is a declared path or query parameter; the gateway sends one request per distinct key, or IN-list batches of repeated
 /// values when the parameter is repeatable and the response is declared to carry it as a column (so each row can be attributed to its key).
 /// </summary>

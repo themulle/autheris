@@ -29,7 +29,7 @@ public readonly record struct HttpStatementPricing(long? RowBound, long KeyReque
 }
 
 /// <summary>
-/// #1924 (WP-7): the upstream requests a statement may issue by binding join keys to the operation argument of a declarative HTTP table.
+/// #1924: the upstream requests a statement may issue by binding join keys to the operation argument of a declarative HTTP table.
 /// The bound is decided from the statement structure alone (join columns and catalog row hints), so the dry-run analysis and the execution
 /// admission price a statement alike. It only adds cost: <c>requests * QueryCost:CostPerSingleRowLookup</c> on top of the row-limit price.
 /// </summary>

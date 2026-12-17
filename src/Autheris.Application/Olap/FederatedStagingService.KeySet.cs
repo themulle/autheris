@@ -25,14 +25,14 @@ public sealed partial class FederatedStagingService
     /// <summary>The outcome of a key-set read. Not applied: the table is read the plain way.</summary>
     private sealed record KeySetReadOutcome(
         bool Applied,
-        IReadOnlyList<IReadOnlyDictionary<string, object?>>? Rows,
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows,
         int KeyCount,
         int Requests,
         bool RlsPushedDown,
         bool InDbMaskingExecuted,
         TableMetadata? StagedMetadata = null)
     {
-        public static readonly KeySetReadOutcome NotApplied = new(false, null, 0, 0, false, false);
+        public static readonly KeySetReadOutcome NotApplied = new(false, Array.Empty<IReadOnlyDictionary<string, object?>>(), 0, 0, false, false);
     }
 
     private DynamicKeySetOptions KeySetOptions => _gatewayOptions.Value.WebSql?.CrossSource?.DynamicKeySet ?? new DynamicKeySetOptions();
@@ -120,8 +120,8 @@ public sealed partial class FederatedStagingService
     }
 
     /// <summary>
-    /// #1924 (WP-7): binds the governed join keys of the driving table as the operation argument of a declarative HTTP table: one request
-    /// per key, or IN-list batches of repeated values (SEC-1924-J-1..J-5). Each request is a governed read (row policy, masks, limits); each
+    /// #1924: binds the governed join keys of the driving table as the operation argument of a declarative HTTP table: one request
+    /// per key, or IN-list batches of repeated values. Each request is a governed read (row policy, masks, limits); each
     /// row is then attributed to its requested key, so an upstream that ignores the argument cannot add rows of other keys.
     /// </summary>
     private async Task<KeySetReadOutcome> ReadHttpKeyBindingAsync(
@@ -139,7 +139,7 @@ public sealed partial class FederatedStagingService
         var plan = req.KeySetPlan!;
         var parameter = HttpKeyBinding.FindParameter(req.Metadata, plan.DrivenKeyColumn);
 
-        // A literal or bound predicate keeps its binding of the argument (SEC-1924-J-5), and a table under a Virtual Filter keeps the
+        // A literal or bound predicate keeps its binding of the argument, and a table under a Virtual Filter keeps the
         // Virtual Filter's own key strategy (path lookup, pushdown or skipped read); an argument neither supplies still fails closed.
         if (parameter is null ||
             readConnector is Autheris.Application.Products.ProductConnector ||
@@ -156,7 +156,7 @@ public sealed partial class FederatedStagingService
             drivingReq == null ||
             !KeySetGovernanceGuard.IsHttpKeyBindingClear(drivingSource.Metadata, drivingReq.Decision, plan.DrivingKeyColumn, req.Metadata, req.Decision, parameter.Name))
         {
-            // SEC-1924-J-1: a key the caller does not see in clear is never sent; a required argument then fails before any request.
+            // a key the caller does not see in clear is never sent; a required argument then fails before any request.
             _logger.LogWarning("Key binding for HTTP table {Table} refused: the driving key is not available in clear.", req.Metadata.Identifier);
             return RefuseBinding(req, parameter);
         }
@@ -168,7 +168,7 @@ public sealed partial class FederatedStagingService
         long requests = HttpKeyBinding.RequestCount(keys.Count, batched, batchSize);
         if (!HttpKeyBinding.IsWithinBounds(keys.Count, requests, batched, options))
         {
-            // SEC-1924-J-3: no partial read; a required argument fails closed, an optional one falls back to the plain read.
+            // no partial read; a required argument fails closed, an optional one falls back to the plain read.
             _logger.LogWarning("Key binding for HTTP table {Table} exceeds its bounds (keys: {KeyCount}, requests: {Requests}).", req.Metadata.Identifier, keys.Count, requests);
             if (parameter.Required)
             {
@@ -283,7 +283,7 @@ public sealed partial class FederatedStagingService
     }
 
     /// <summary>
-    /// SEC-1924-J-4: keeps the rows of the requested keys only. Per key, a row without the key gets the requested key and a row that
+    /// keeps the rows of the requested keys only. Per key, a row without the key gets the requested key and a row that
     /// echoes another key is dropped; in a batch, a row is kept only when it echoes one of the batch keys.
     /// </summary>
     private static IEnumerable<IReadOnlyDictionary<string, object?>> AttributeRows(
@@ -354,24 +354,6 @@ public sealed partial class FederatedStagingService
             Offset: 0);
         session.Items[Autheris.Application.DataSources.IngressTransportContext.SessionItemKey] = _transportGate.Ingress;
         return session;
-    }
-
-    private async Task<GovernedReadResult> ReadGovernedAsync(
-        IAutherisConnector connector,
-        ConnectorSessionContext session,
-        TableMetadata metadata,
-        GovernedRowPolicy rowPolicy,
-        CancellationToken ct)
-    {
-        try
-        {
-            return await GovernedConnectorReader.ReadAsync(connector, session, metadata, rowPolicy, ct).ConfigureAwait(false);
-        }
-        catch (ConnectorRowLimitExceededException ex)
-        {
-            _logger.LogWarning("Table {Table} exceeded staging limit of {Limit} rows.", ex.Table, ex.MaxRows);
-            throw new GatewaySecurityException($"Table '{ex.Table}' exceeds maximum allowed staging rows ({ex.MaxRows}).", "ROW_LIMIT_EXCEEDED");
-        }
     }
 
     private static void EnsureWithinStagedRows(StagingTableRequest req, int count, FederationBudget budget)

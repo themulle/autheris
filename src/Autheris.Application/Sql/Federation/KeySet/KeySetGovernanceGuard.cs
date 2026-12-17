@@ -44,7 +44,7 @@ public static class KeySetGovernanceGuard
     }
 
     /// <summary>
-    /// #1924 (SEC-1924-J-1/J-2): the driving key is a catalog column that is Clear for the caller, and the bound parameter of the HTTP
+    /// #1924: the driving key is a catalog column that is Clear for the caller, and the bound parameter of the HTTP
     /// table, when it is also a catalog column, is Clear as well. A parameter that is not a column has no classification of its own: it
     /// only ever carries the caller's own Clear key value.
     /// </summary>
