@@ -198,6 +198,43 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         (await CreateRepository(provider, db).VerifyAuditHashChainAsync()).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("PostgreSql")]
+    [InlineData("SqlServer")]
+    public async Task Grouped_and_enlisted_appends_stamp_the_active_key_id_and_verify_by_key_id(string provider)
+    {
+        var db = new FakeAuditStore();
+        var firstInsertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstInsert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int inserts = 0;
+        db.OnAuditInsertAsync = async _ =>
+        {
+            if (Interlocked.Increment(ref inserts) == 1)
+            {
+                firstInsertStarted.TrySetResult();
+                await releaseFirstInsert.Task.ConfigureAwait(false);
+            }
+        };
+        await using var repo = CreateRepository(provider, db, auditKeyId: "k2026");
+
+        var first = repo.RecordAuditEventAsync(CreateTierAEntry("kid-0"));
+        await firstInsertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var grouped = Enumerable.Range(1, 5).Select(i => repo.RecordAuditEventAsync(CreateTierAEntry("kid-" + i))).ToArray();
+        releaseFirstInsert.TrySetResult();
+        await Task.WhenAll(grouped.Append(first)).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await using (var conn = await repo.OpenConnectionAsync())
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await repo.EnlistAuditEventAsync(CreateTierAEntry("kid-enlisted"), tx);
+            await repo.CommitTransactionAsync(tx, CancellationToken.None);
+        }
+
+        db.GetVerifyRows().Count.ShouldBe(7);
+        db.GetVerifyRows().ShouldAllBe(r => r.KeyId == "k2026");
+        (await CreateRepository(provider, db, auditKeyId: "k2026").VerifyAuditHashChainAsync()).ShouldBeTrue();
+    }
+
     private static bool IsChainLock(string command) =>
         command.Contains("pg_advisory_xact_lock", StringComparison.Ordinal) || command.EndsWith("sp_getapplock", StringComparison.Ordinal);
 }

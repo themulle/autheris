@@ -308,7 +308,8 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
     }
 
-    private static GovernanceRepository CreateRepository(string provider, FakeAuditStore db, ILogger? logger = null, bool startAuditProcessor = true)
+    private static GovernanceRepository CreateRepository(
+        string provider, FakeAuditStore db, ILogger? logger = null, bool startAuditProcessor = true, string? auditKeyId = null)
     {
         IGovernanceSqlDialect dialect = provider == "SqlServer"
             ? new SqlServerGovernanceDialect(() => new FakeAuditDbConnection(db, isSqlServer: true))
@@ -316,7 +317,7 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
 
         var repo = new GovernanceRepository(
             dialect,
-            options: Options.Create(new GatewayOptions()),
+            options: Options.Create(new GatewayOptions { GovernanceDb = new GovernanceDbOptions { AuditHmacKeyId = auditKeyId } }),
             logger: logger,
             auditAnchorStore: new InMemoryAuditChainAnchorStore());
         if (startAuditProcessor)
@@ -383,7 +384,8 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
         string? TraceId,
         string? DetailsJson,
         string PrevHash,
-        string EntryHash);
+        string EntryHash,
+        string? KeyId = null);
 
     private sealed class FakeAuditStore
     {
@@ -671,11 +673,11 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
                     .Select(r => new object?[]
                     {
                         r.Id, r.OccurredAt, r.EventType, r.ActorSid, r.TargetTable, r.TargetColumn,
-                        r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq
+                        r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq, r.KeyId
                     })
                     .ToArray();
                 return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(
-                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq"],
+                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq", "key_id"],
                     rows));
             }
 
@@ -700,7 +702,8 @@ public sealed partial class GovernanceRepositoryAuditShutdownTests
                     ToNullableString(dict[$"@trace{k}"]),
                     ToNullableString(dict[$"@det{k}"]),
                     Convert.ToString(dict[$"@prev{k}"])!,
-                    Convert.ToString(dict[$"@hash{k}"])!));
+                    Convert.ToString(dict[$"@hash{k}"])!,
+                    dict.TryGetValue($"@kid{k}", out var kid) ? ToNullableString(kid) : null));
             }
             return list;
         }
