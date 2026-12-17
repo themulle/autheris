@@ -142,10 +142,8 @@ public sealed partial class GovernedTreeQueryServiceTests
         var factory = new CountingFactory(stubReaderJson, onOpen);
         var service = new GovernedTreeQueryService(
             resolver, connectionFactory ?? factory, audit, masking ?? Substitute.For<IColumnMaskingProvider>(), Options.Create(effectiveOptions), gate, logger: logger,
-            auditDigester: digester)
-        {
-            StatementDeadlineOverride = statementDeadline
-        };
+            statementSubstrate: TreeStatementSubstrate.Create(
+                digester ?? new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(Options.Create(effectiveOptions)), deadlineOverride: statementDeadline));
         return new Fixture { Service = service, Resolver = resolver, Audit = audit, Factory = factory };
     }
 

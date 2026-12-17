@@ -154,7 +154,7 @@ public sealed class DatabricksTreeExecutionSparkTests(SparkProxyFixture spark) :
             new ColumnMaskingProvider(),
             opts,
             securedSourceBuilder: securedBuilder,
-            auditDigester: new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(opts, null, new Autheris.Tests.Integration.DevelopmentEnvironment()));
+            statementSubstrate: Autheris.Application.Sql.Tree.TreeStatementSubstrate.Create(new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(opts, null, new Autheris.Tests.Integration.DevelopmentEnvironment())));
         return (service, securedBuilder);
     }
 

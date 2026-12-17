@@ -161,7 +161,7 @@ public sealed partial class GovernedSqlRewriter : ISqlRewritePipeline
         _timeZoneState = timeZoneState;
         _typedPolicies = typedPolicies;
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options);
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options.Value);
         _consentResolution = consentResolution;
         _tableRepository = tableRepository; _clientIpResolver = clientIpResolver;
         _logger = logger; _consentRepository = consentRepository;

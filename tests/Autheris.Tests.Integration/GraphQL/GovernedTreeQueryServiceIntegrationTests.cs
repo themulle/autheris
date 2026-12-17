@@ -91,7 +91,7 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         var audit = new RecordingAuditLogRepository();
         var factory = new CountingNpgsqlFactory(connectionString);
         var service = new GovernedTreeQueryService(resolver, factory, audit, new ColumnMaskingProvider(), Options.Create(options),
-            auditDigester: new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(Options.Create(options), null, new Autheris.Tests.Integration.DevelopmentEnvironment()));
+            statementSubstrate: Autheris.Application.Sql.Tree.TreeStatementSubstrate.Create(new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(Options.Create(options), null, new Autheris.Tests.Integration.DevelopmentEnvironment())));
         return new Fixture { Service = service, Resolver = resolver, Audit = audit, Factory = factory };
     }
 

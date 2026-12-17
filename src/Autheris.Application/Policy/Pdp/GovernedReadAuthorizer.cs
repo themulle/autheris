@@ -11,7 +11,6 @@ using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
-using Microsoft.Extensions.Options;
 
 /// <summary>
 /// The read-authorization stage the governed SQL channels share (single-source rewriter and cross-source federation): the subject identity
@@ -21,9 +20,9 @@ using Microsoft.Extensions.Options;
 public sealed class GovernedReadAuthorizer
 {
     private readonly IAccessDecisionPoint _decisionPoint;
-    private readonly IOptions<GatewayOptions> _options;
+    private readonly GatewayOptions _options;
 
-    public GovernedReadAuthorizer(IAccessDecisionPoint decisionPoint, IOptions<GatewayOptions> options)
+    public GovernedReadAuthorizer(IAccessDecisionPoint decisionPoint, GatewayOptions options)
     {
         _decisionPoint = decisionPoint ?? throw new ArgumentNullException(nameof(decisionPoint));
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -43,14 +42,14 @@ public sealed class GovernedReadAuthorizer
         }
 
         userSid = new Sid("anonymous");
-        return _options.Value.IsConsentBypassed;
+        return _options.IsConsentBypassed;
     }
 
     /// <summary>
     /// True when reads can only be decided with the consent services present (they are not consulted under the consent bypass). A channel
     /// constructed without them denies instead (fail closed).
     /// </summary>
-    public bool RequiresConsentServices => !_options.Value.IsConsentBypassed;
+    public bool RequiresConsentServices => !_options.IsConsentBypassed;
 
     /// <summary>The read decision for <paramref name="table"/> on <paramref name="transport"/>.</summary>
     public ValueTask<TableAccessDecision> DecideReadAsync(

@@ -56,7 +56,7 @@ public sealed partial class GovernedTreeQueryServiceTests
         record.TargetTable.ShouldBe(Authors.ToString());
         using var details = JsonDocument.Parse(record.DetailsJson!);
         details.RootElement.GetProperty("sql.compiled_digest").GetString()!.ShouldMatch("^[0-9A-F]{64}$");
-        details.RootElement.GetProperty("compiler").GetString().ShouldBe(GovernedTreeQueryService.TreeCompilerName);
+        details.RootElement.GetProperty("compiler").GetString().ShouldBe(TreeStatementSubstrate.CompilerName);
         details.RootElement.GetProperty("dialect").GetString().ShouldBe("PostgreSql");
         details.RootElement.GetProperty("bind_count").GetInt32().ShouldBeGreaterThan(0);
         details.RootElement.TryGetProperty("compiledSql", out _).ShouldBeFalse();

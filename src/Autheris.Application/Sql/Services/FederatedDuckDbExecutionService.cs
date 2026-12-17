@@ -118,7 +118,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         _auditDigester = auditDigester ?? new CompiledSqlAuditDigester(options);
         _typedPolicies = typedPolicies;
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options);
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options.Value);
         _auditLogRepository = auditLogRepository ?? throw new ArgumentNullException(nameof(auditLogRepository));
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));

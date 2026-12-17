@@ -60,10 +60,10 @@ public sealed class GovernedReadAuthorizerTests
     {
         var pdp = Pdp(bypass: false, NullMandatoryRowFilterResolver.Instance);
 
-        new GovernedReadAuthorizer(pdp, Options(false)).TryResolveSubject(WithoutSid(), out _).ShouldBeFalse();
-        new GovernedReadAuthorizer(pdp, Options(true)).TryResolveSubject(WithoutSid(), out var anonymous).ShouldBeTrue();
+        new GovernedReadAuthorizer(pdp, Options(false).Value).TryResolveSubject(WithoutSid(), out _).ShouldBeFalse();
+        new GovernedReadAuthorizer(pdp, Options(true).Value).TryResolveSubject(WithoutSid(), out var anonymous).ShouldBeTrue();
         anonymous.Value.ShouldBe("anonymous");
-        new GovernedReadAuthorizer(pdp, Options(false)).TryResolveSubject(WithSid(), out var sid).ShouldBeTrue();
+        new GovernedReadAuthorizer(pdp, Options(false).Value).TryResolveSubject(WithSid(), out var sid).ShouldBeTrue();
         sid.Value.ShouldBe("S-1-5-21-1");
     }
 
@@ -72,8 +72,8 @@ public sealed class GovernedReadAuthorizerTests
     {
         var pdp = Pdp(bypass: false, NullMandatoryRowFilterResolver.Instance);
 
-        new GovernedReadAuthorizer(pdp, Options(false)).RequiresConsentServices.ShouldBeTrue();
-        new GovernedReadAuthorizer(pdp, Options(true)).RequiresConsentServices.ShouldBeFalse();
+        new GovernedReadAuthorizer(pdp, Options(false).Value).RequiresConsentServices.ShouldBeTrue();
+        new GovernedReadAuthorizer(pdp, Options(true).Value).RequiresConsentServices.ShouldBeFalse();
     }
 
     [Theory]
@@ -84,7 +84,7 @@ public sealed class GovernedReadAuthorizerTests
     public async Task Bypass_without_sid_and_active_profiles_is_denied_on_every_transport(AccessTransport transport)
     {
         var filters = new ProfilesResolver(active: true);
-        var authorizer = new GovernedReadAuthorizer(Pdp(bypass: true, filters), Options(true));
+        var authorizer = new GovernedReadAuthorizer(Pdp(bypass: true, filters), Options(true).Value);
 
         var decision = await authorizer.DecideReadAsync(WithoutSid(), null, Orders, transport, ["id"], CancellationToken.None);
 
@@ -97,7 +97,7 @@ public sealed class GovernedReadAuthorizerTests
     [Fact]
     public async Task Bypass_without_sid_and_no_profile_is_not_denied_by_the_rule()
     {
-        var authorizer = new GovernedReadAuthorizer(Pdp(bypass: true, new ProfilesResolver(active: false)), Options(true));
+        var authorizer = new GovernedReadAuthorizer(Pdp(bypass: true, new ProfilesResolver(active: false)), Options(true).Value);
 
         var decision = await authorizer.DecideReadAsync(WithoutSid(), null, Orders, AccessTransport.WebSql, ["id"], CancellationToken.None);
 
@@ -107,7 +107,7 @@ public sealed class GovernedReadAuthorizerTests
     [Fact]
     public async Task A_caller_with_sid_is_not_denied_by_the_rule()
     {
-        var authorizer = new GovernedReadAuthorizer(Pdp(bypass: true, new ProfilesResolver(active: true)), Options(true));
+        var authorizer = new GovernedReadAuthorizer(Pdp(bypass: true, new ProfilesResolver(active: true)), Options(true).Value);
 
         var decision = await authorizer.DecideReadAsync(WithSid(), null, Orders, AccessTransport.WebSql, ["id"], CancellationToken.None);
 
@@ -118,7 +118,7 @@ public sealed class GovernedReadAuthorizerTests
     public async Task The_read_request_carries_operation_transport_and_columns()
     {
         var spy = new SpyPdp();
-        var authorizer = new GovernedReadAuthorizer(spy, Options(false));
+        var authorizer = new GovernedReadAuthorizer(spy, Options(false).Value);
 
         await authorizer.DecideReadAsync(WithSid(), System.Net.IPAddress.Parse("10.0.0.1"), Orders, AccessTransport.Federation, ["id"], CancellationToken.None);
 
