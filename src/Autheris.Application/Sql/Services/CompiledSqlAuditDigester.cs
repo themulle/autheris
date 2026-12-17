@@ -86,6 +86,29 @@ public sealed class CompiledSqlAuditDigester
     }
 
     /// <summary>
+    /// The keyed digest of a statement that a compiler outside the AST pipeline produced (the GraphQL tree compiler): the same key and
+    /// construction as <see cref="Compute"/> over the compiler name, the dialect, the SQL text and the parameter names in ordinal order. Bound
+    /// values are not part of it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No usable audit key outside Development and Test (fail closed).</exception>
+    public string ComputeStatement(string compiler, string dialect, string sql, System.Collections.Generic.IEnumerable<string> parameterNames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(compiler);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dialect);
+        ArgumentNullException.ThrowIfNull(sql);
+        ArgumentNullException.ThrowIfNull(parameterNames);
+        var sb = new StringBuilder(sql.Length + 64);
+        sb.Append(compiler).Append('|').Append(dialect).Append('|').Append(sql).Append('|');
+        int ordinal = 0;
+        foreach (var name in parameterNames)
+        {
+            sb.Append(ordinal++.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(':').Append(name).Append(';');
+        }
+
+        return Convert.ToHexString(HMACSHA256.HashData(Resolved().Digest, Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    /// <summary>
     /// The audit text of a client statement: every literal replaced by <c>@p_redacted</c> (cut to <paramref name="maxLength"/>), and the keyed
     /// hash over the full redacted text. Never a hash over the raw text.
     /// </summary>

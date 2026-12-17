@@ -129,6 +129,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
     private readonly TreeSecuredSourceBuilder? _securedSourceBuilder;
     private readonly IGatewayExecutionService? _executionService;
+    private readonly Autheris.Application.DataSources.IDataSourceOptionsResolver? _dataSourceProfiles;
+    private readonly Autheris.Application.Sql.Services.CompiledSqlAuditDigester _auditDigester;
 
     // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId and user to isolate operations and prevent cross-principal leak.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OperationMemo> _memos = new();
@@ -152,7 +154,10 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
         IGatewayExecutionService? executionService = null,
         IGovernedSqlExecutionService? governedSqlExecution = null,
-        IGovernedTableReadPlanner? readPlanner = null) {
+        IGovernedTableReadPlanner? readPlanner = null,
+        Autheris.Application.DataSources.IDataSourceOptionsResolver? dataSourceProfiles = null,
+        Autheris.Application.Sql.Services.CompiledSqlAuditDigester? auditDigester = null) {
+        _dataSourceProfiles = dataSourceProfiles;
         _productReader = governedSqlExecution is not null && readPlanner is not null
             ? new GovernedTreeProductReader(governedSqlExecution, readPlanner)
             : null;
@@ -165,6 +170,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         _auditWriter = auditWriter ?? new Autheris.Application.Audit.AuditWriter(_auditLog, Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Application.Audit.AuditWriter>.Instance);
         _maskingProvider = maskingProvider ?? throw new ArgumentNullException(nameof(maskingProvider));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _auditDigester = auditDigester ?? new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(options);
         _concurrencyGate = concurrencyGate;
         _logger = logger;
         _sessionInitializer = sessionInitializer ?? new DbSessionContextInitializer();
@@ -454,10 +460,11 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         var compiled = TreeSqlCompiler.Compile(primaryRootNode, treeAccess, dialect, _options.IsColumnMaskingDisabled);
 
         // 4. Bounded concurrency per user and root table, then one round trip.
+        await AuditStatementAsync(compiled, dialect, rootAccess, sameSourceTables, "tree", ct).ConfigureAwait(false);
         using var lease = await AcquireReadSlotAsync(memo, rootAccess, ct).ConfigureAwait(false);
         var stmtSw = System.Diagnostics.Stopwatch.StartNew();
         var statsBox = new UsageStatsBox();
-        var json = await RunAsync(compiled, connOptions, dialect, rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);
+        var json = await RunAsync(compiled, connOptions, dialect, sourceName, rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);
         stmtSw.Stop();
         long measuredRows = 0;
         try
@@ -576,10 +583,33 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         CompiledTreeQuery compiled,
         DataSourceConnectionOptions connOptions,
         DatabaseDialect dialect,
+        string sourceName,
         string? userSid,
         string? purpose,
-        CancellationToken ct,
+        CancellationToken callerCt,
         UsageStatsBox? statsBox = null)
+    {
+        // The same overall statement deadline as GovernedSqlExecutor: it bounds connect, session setup, execution and the read.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(callerCt);
+        deadline.CancelAfter(ResolveStatementDeadline(sourceName));
+        try
+        {
+            return await RunCoreAsync(compiled, connOptions, dialect, userSid, purpose, statsBox, deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (deadline.IsCancellationRequested && !callerCt.IsCancellationRequested)
+        {
+            throw new TimeoutException("The statement exceeded its overall time limit.", ex);
+        }
+    }
+
+    private async Task<string> RunCoreAsync(
+        CompiledTreeQuery compiled,
+        DataSourceConnectionOptions connOptions,
+        DatabaseDialect dialect,
+        string? userSid,
+        string? purpose,
+        UsageStatsBox? statsBox,
+        CancellationToken ct)
     {
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync(connOptions, ct).ConfigureAwait(false);
         DbTransaction? tx = null;

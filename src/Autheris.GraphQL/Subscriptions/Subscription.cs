@@ -471,12 +471,7 @@ public sealed class Subscription
             return false;
         }
 
-        if (services.GetService<ITableAccessResolver>() is { } resolver)
-        {
-            var resolved = await resolver.ResolveTableAccessAsync(principal, tid, null, null, CancellationToken.None).ConfigureAwait(false);
-            return resolved.Decision.IsAllowed;
-        }
-
+        // No decision point, no access: revalidation never falls back to another authorization path (fail closed).
         return false;
     }
 
@@ -519,8 +514,8 @@ public sealed class Subscription
 
         if (targets.Count == 0)
         {
-            return services.GetService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>() != null ||
-                   services.GetService<ITableAccessResolver>() != null;
+            // Nothing to authorize against is not a permit (fail closed); a new admission starts the stream again.
+            return false;
         }
 
         foreach (var target in targets)
