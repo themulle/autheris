@@ -1,0 +1,3 @@
+# #1860: production parameters of type DatabaseDialect with a default value. Format: path|count. Counts may only fall.
+src/Autheris.Application/OData/ODataFilterParser.cs|1
+src/Autheris.Domain/Common/TableIdentifierNormalizer.cs|2

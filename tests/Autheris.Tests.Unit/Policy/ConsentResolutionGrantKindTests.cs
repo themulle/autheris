@@ -37,7 +37,7 @@ public sealed class ConsentResolutionGrantKindTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             Table,
-            [BuildConsent(PermissionGrantKind.Unmask)]);
+            [BuildConsent(PermissionGrantKind.Unmask)], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         unmaskDecision.IsAllowed.ShouldBeFalse();
 
         var catalogDecision = Service.ResolveAccess(
@@ -45,7 +45,7 @@ public sealed class ConsentResolutionGrantKindTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             Table,
-            [BuildConsent(PermissionGrantKind.Catalog)]);
+            [BuildConsent(PermissionGrantKind.Catalog)], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         catalogDecision.IsAllowed.ShouldBeFalse();
 
         var dataDecision = Service.ResolveAccess(
@@ -53,7 +53,7 @@ public sealed class ConsentResolutionGrantKindTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             Table,
-            [BuildConsent(PermissionGrantKind.Data)]);
+            [BuildConsent(PermissionGrantKind.Data)], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         dataDecision.IsAllowed.ShouldBeTrue();
     }
 
@@ -65,7 +65,7 @@ public sealed class ConsentResolutionGrantKindTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             Table,
-            [BuildConsent(PermissionGrantKind.Unknown)]);
+            [BuildConsent(PermissionGrantKind.Unknown)], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         decision.IsAllowed.ShouldBeFalse();
     }
 
@@ -89,7 +89,7 @@ public sealed class ConsentResolutionGrantKindTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             Table,
-            [BuildConsent(parsedKind)]);
+            [BuildConsent(parsedKind)], Autheris.Domain.Common.DatabaseDialect.SqlServer);
         decision.IsAllowed.ShouldBeFalse();
     }
 }

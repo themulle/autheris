@@ -40,7 +40,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string> { _roleAnalyst },
             _testTable,
-            Array.Empty<Consent>()
+            Array.Empty<Consent>(),
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeFalse();
@@ -58,7 +59,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string>(),
             _testTable,
-            new[] { allowConsent, denyConsent }
+            new[] { allowConsent, denyConsent },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeFalse();
@@ -75,7 +77,8 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { allowConsent }
+            new[] { allowConsent },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -107,7 +110,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string>(),
             _testTable,
-            new[] { groupAllow, userAllow }
+            new[] { groupAllow, userAllow },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -153,7 +157,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance, new Sid(_roleAnalyst) },
             new HashSet<string> { _roleAnalyst },
             _testTable,
-            new[] { groupAllow, userAllow, roleDeny }
+            new[] { groupAllow, userAllow, roleDeny },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -209,7 +214,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string>(),
             _testTable,
-            new[] { allowDe, allowAt }
+            new[] { allowDe, allowAt },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -243,7 +249,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string>(),
             _testTable,
-            new[] { filteredAllow, unconstrainedAllow }
+            new[] { filteredAllow, unconstrainedAllow },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -273,7 +280,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string>(),
             _testTable,
-            new[] { allowAll, denyBlocked }
+            new[] { allowAll, denyBlocked },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -313,7 +321,8 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { expiredAllow, revokedAllow }
+            new[] { expiredAllow, revokedAllow },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeFalse();
@@ -358,7 +367,8 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { allowConsent, denyConsent }
+            new[] { allowConsent, denyConsent },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -405,7 +415,8 @@ public class ConsentResolutionTests
             new HashSet<Sid> { _groupFinance },
             new HashSet<string>(),
             _testTable,
-            new[] { allow1, allow2 }
+            new[] { allow1, allow2 },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -442,7 +453,8 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { allow }
+            new[] { allow },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         decision.IsAllowed.ShouldBeTrue();
@@ -479,7 +491,7 @@ public class ConsentResolutionTests
         };
 
         // Issue #1726: a filter that cannot be rendered denies the decision (fail closed) instead of failing the query with an error.
-        var decision = _service.ResolveAccess(_userSid, new HashSet<Sid>(), new HashSet<string>(), _testTable, new[] { allow });
+        var decision = _service.ResolveAccess(_userSid, new HashSet<Sid>(), new HashSet<string>(), _testTable, new[] { allow }, Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decision.IsAllowed.ShouldBeFalse();
         decision.CombinedRowFilterSql.ShouldBeNull();
@@ -518,7 +530,8 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { allowAll, denyUserAttr }
+            new[] { allowAll, denyUserAttr },
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         // Assert: Must NOT generate NOT (1 = 0) which would be TRUE (allow-all).
@@ -583,7 +596,7 @@ public class ConsentResolutionTests
             subjectGroupSids: new HashSet<Sid>(),
             userRoles: new HashSet<string>(),
             table: _testTable,
-            activeConsents: new[] { allowConsent },
+            activeConsents: new[] { allowConsent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             allUserSids: new HashSet<Sid> { entraOid, onpremSid }
         );
 
@@ -603,7 +616,7 @@ public class ConsentResolutionTests
             subjectGroupSids: new HashSet<Sid>(),
             userRoles: new HashSet<string>(),
             table: _testTable,
-            activeConsents: new[] { allowConsent },
+            activeConsents: new[] { allowConsent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             allUserSids: new HashSet<Sid> { entraOid }
         );
 
@@ -627,7 +640,7 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { consent },
+            new[] { consent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string>()
         );
 
@@ -640,7 +653,7 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { consent },
+            new[] { consent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Agent.Read" }
         );
 
@@ -657,7 +670,7 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { consent },
+            new[] { consent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string>(scopes, StringComparer.OrdinalIgnoreCase));
         return decision.GetColumnAccess("salary");
     }
@@ -721,7 +734,7 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { consent },
+            new[] { consent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Agent.Read" }
         );
 
@@ -744,7 +757,7 @@ public class ConsentResolutionTests
             new HashSet<Sid>(),
             new HashSet<string>(),
             _testTable,
-            new[] { consent },
+            new[] { consent }, Autheris.Domain.Common.DatabaseDialect.SqlServer,
             callerScopes: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Agent.Read" }
         );
 

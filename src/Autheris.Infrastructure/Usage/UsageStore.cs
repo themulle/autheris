@@ -24,6 +24,12 @@ internal static class UsageStore
     private const int MaxPageSize = 500;
     private const int MaxPurgeBatch = 10_000;
 
+    /// <summary>
+    /// Parameter budget used to chunk usage upserts. The governance store runs on SQL Server or PostgreSQL; the SQL Server
+    /// budget is the smaller of the two, so it is valid for both engines (explicit instead of a silent default, #1860).
+    /// </summary>
+    private const DatabaseDialect UsageChunkDialect = DatabaseDialect.SqlServer;
+
     private static readonly string[] SeriesKeys = ["day", "series_hash"];
     private static readonly string[] SeriesCols =
         ["user_key", "group_set_id", "billing_group", "transport", "application", "client_id", "data_source", "table_id"];
@@ -486,7 +492,7 @@ internal static class UsageStore
         }
         if (rows.Count == 0) return;
 
-        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 3);
+        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 3, 0, UsageChunkDialect);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGroupSet, GroupSetKeys, GroupSetCols, ReadOnlySpan<string>.Empty);
         for (int i = 0; i < rows.Count; i += chunk)
         {
@@ -556,7 +562,7 @@ internal static class UsageStore
     private static async Task UpsertSeriesEntriesAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, IReadOnlyList<(UsageSeriesKey Key, UsageSeriesCounters Counters)> entries, CancellationToken ct)
     {
         if (entries.Count == 0) return;
-        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 28);
+        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 28, 0, UsageChunkDialect);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageDaily, SeriesKeys, SeriesCols, SeriesCounters);
         for (int i = 0; i < entries.Count; i += chunk)
         {
@@ -596,7 +602,7 @@ internal static class UsageStore
         if (grantSeries.Count == 0) return;
         var entries = new List<(UsageGrantSeriesKey Key, UsageGrantSeriesCounters Counters)>(grantSeries.Count);
         foreach (var kv in grantSeries) entries.Add((kv.Key, kv.Value));
-        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 11);
+        int chunk = repo.Dialect.ParameterBudget.CalculateEffectiveChunkSize(200, 11, 0, UsageChunkDialect);
         string sql = repo.Dialect.UpsertAccumulate(GovernanceTable.UsageGrantDaily, GrantKeys, ReadOnlySpan<string>.Empty, GrantCounters);
         for (int i = 0; i < entries.Count; i += chunk)
         {

@@ -1,0 +1,23 @@
+namespace Autheris.Application.Sql.Services;
+
+using System.Collections.Generic;
+using Autheris.Application.Sql.Interfaces;
+
+/// <summary>The base fields of the <c>WEBSQL_QUERY</c> audit record of a governed read.</summary>
+internal static class GovernedQueryAuditFields
+{
+    /// <summary>The base fields; <c>channel</c> is the typed ingress channel of the request (#1860), <c>Unknown</c> outside the channel table.</summary>
+    public static Dictionary<string, object?> Create(
+        GovernedSqlQueryRequest request,
+        string redactedOriginalSql,
+        string originalSqlHash,
+        string? dataSource,
+        object? virtualFilters) => new()
+        {
+            ["originalSql"] = redactedOriginalSql,
+            ["originalSqlHash"] = originalSqlHash,
+            ["dataSource"] = dataSource,
+            ["channel"] = IngressChannels.AuditName(request),
+            ["virtual_filters"] = virtualFilters
+        };
+}

@@ -44,7 +44,7 @@ public sealed class Issue143ConsumersTests
     /// <summary>Decision of the production resolver (default restricted list) for the kit user.</summary>
     private static TableAccessDecision Resolve(IReadOnlyList<Consent> consents, params string[] scopes) =>
         new ConsentResolutionService().ResolveAccess(
-            new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Orders, consents, callerScopes: Scopes(scopes));
+            new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Orders, consents, Autheris.Domain.Common.DatabaseDialect.SqlServer, callerScopes: Scopes(scopes));
 
     private static IReadOnlyList<Consent> BaseClear() => [Allow(IdClear, GradeClear)];
 

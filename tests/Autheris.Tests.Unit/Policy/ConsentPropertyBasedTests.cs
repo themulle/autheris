@@ -34,7 +34,8 @@ public class ConsentPropertyBasedTests
             new HashSet<Sid> { GroupSid },
             new HashSet<string>(),
             TestTable,
-            denies
+            denies,
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         return !decision.IsAllowed;
@@ -71,7 +72,8 @@ public class ConsentPropertyBasedTests
             new HashSet<Sid> { GroupSid },
             new HashSet<string>(),
             TestTable,
-            allConsents
+            allConsents,
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         return !decision.IsAllowed;
@@ -116,7 +118,8 @@ public class ConsentPropertyBasedTests
             new HashSet<Sid> { GroupSid },
             new HashSet<string>(),
             TestTable,
-            allConsents
+            allConsents,
+            Autheris.Domain.Common.DatabaseDialect.SqlServer
         );
 
         // secret_col MUST NOT be Clear!

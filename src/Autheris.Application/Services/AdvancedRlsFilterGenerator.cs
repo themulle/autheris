@@ -16,7 +16,7 @@ public static class AdvancedRlsFilterGenerator
     public static PolicyPredicate BuildCrossSourceSetPredicate(ConsentRowFilter filter, DatabaseDialect dialect, string parameterPrefix = "__gql_rls_") =>
         AdvancedRlsPredicateBuilder.BuildCrossSourceSet(filter, PolicyParameterNamer.ToTargetDialect(dialect), parameterPrefix);
 
-    public static string BuildCrossSourceSetFilter(ConsentRowFilter filter, int maxBatchSize = 500, DatabaseDialect dialect = DatabaseDialect.SqlServer)
+    public static string BuildCrossSourceSetFilter(ConsentRowFilter filter, DatabaseDialect dialect, int maxBatchSize = 500)
     {
         var col = filter.ColumnName;
         ValidateIdentifier(col, "ColumnName");

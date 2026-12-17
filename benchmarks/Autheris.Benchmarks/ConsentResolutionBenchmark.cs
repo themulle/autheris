@@ -88,6 +88,6 @@ public class ConsentResolutionBenchmark
 
     public TableAccessDecision Run()
     {
-        return _service.ResolveAccess(_userSid, _groupSids, _roles, _table, _consents);
+        return _service.ResolveAccess(_userSid, _groupSids, _roles, _table, _consents, Autheris.Domain.Common.DatabaseDialect.SqlServer);
     }
 }

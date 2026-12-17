@@ -35,7 +35,7 @@ public sealed class ConsentResolutionInvalidRowFilterTests
         new() { ColumnName = "region", Operator = op, ValueType = "string", ValueJson = valueJson, ValueSource = "LITERAL" };
 
     private TableAccessDecision Resolve(params Consent[] consents) =>
-        _service.ResolveAccess(User, new HashSet<Sid>(), new HashSet<string>(), Table, consents);
+        _service.ResolveAccess(User, new HashSet<Sid>(), new HashSet<string>(), Table, consents, Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
     private static void ShouldBeDeniedWithStableCode(TableAccessDecision decision)
     {

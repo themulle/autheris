@@ -33,7 +33,7 @@ public sealed class Issue143RestrictedScopeTests
     private static TableAccessDecision Resolve(
         IReadOnlyList<Consent> consents, string[] scopes, IRestrictedScopePolicy? policy = null, ILogger<ConsentResolutionService>? logger = null) =>
         new ConsentResolutionService(null, policy, logger).ResolveAccess(
-            new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Table, consents, callerScopes: Scopes(scopes));
+            new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Table, consents, Autheris.Domain.Common.DatabaseDialect.SqlServer, callerScopes: Scopes(scopes));
 
     private static ColumnAccessLevel Level(TableAccessDecision d, string column = "grade") => d.GetEffectiveColumnAccess(column, Meta);
 
@@ -354,7 +354,7 @@ public sealed class Issue143RestrictedScopeTests
     {
         var d = new ConsentResolutionService().ResolveAccess(
             new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Table,
-            [Allow(IdClear, Rule("grade", ColumnAccessLevel.Clear))], callerScopes: Scopes(Restricted));
+            [Allow(IdClear, Rule("grade", ColumnAccessLevel.Clear))], Autheris.Domain.Common.DatabaseDialect.SqlServer, callerScopes: Scopes(Restricted));
 
         Level(d).ShouldBe(ColumnAccessLevel.Mask);
     }

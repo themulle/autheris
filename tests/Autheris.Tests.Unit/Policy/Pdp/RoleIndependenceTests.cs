@@ -79,7 +79,7 @@ public sealed class RoleIndependenceTests
             ColumnRules = [new ConsentColumnRule { ColumnName = "id", AccessLevel = ColumnAccessLevel.Clear }]
         };
         Should.Throw<ArgumentOutOfRangeException>(() =>
-            new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(User, NoGroups, Roles, table, [allow, deny]));
+            new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(User, NoGroups, Roles, table, [allow, deny], Autheris.Domain.Common.DatabaseDialect.SqlServer));
 
         // A persisted profile with an unknown grantee type fails the snapshot load; it is never skipped.
         var definition = "{\"GranteeType\":3,\"GranteeSid\":null,\"Scope\":\"a.b.c\",\"Uncovered\":0,\"Bindings\":[]}";

@@ -8,15 +8,15 @@ public sealed record ParameterizedRowFilter(string? Sql, IReadOnlyDictionary<str
 
 public interface IRowFilterSqlBuilder
 {
-    string FormatCondition(ConsentRowFilter filter, DatabaseDialect dialect = DatabaseDialect.SqlServer, bool isDeny = false);
+    string FormatCondition(ConsentRowFilter filter, DatabaseDialect dialect, bool isDeny = false);
 
     string? BuildCombinedRowFilter(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,
-        DatabaseDialect dialect = DatabaseDialect.SqlServer);
+        DatabaseDialect dialect);
 
     ParameterizedRowFilter BuildCombinedRowFilterParameterized(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,
-        DatabaseDialect dialect = DatabaseDialect.SqlServer);
+        DatabaseDialect dialect);
 }

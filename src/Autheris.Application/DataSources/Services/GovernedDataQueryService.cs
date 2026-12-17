@@ -262,7 +262,7 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
         }
 
         // 6. Execution & Routing
-        var queryRequest = new GovernedSqlQueryRequest(planned.Sql, planned.Parameters.Count > 0 ? planned.Parameters : null, Transport: request.Transport, PlannedTableRead: true);
+        var queryRequest = PlannedRead(planned.Sql, planned.Parameters, request.Transport, metadata, decision);
         GovernedSqlResult sqlResult;
 
         if (isCrossSource)

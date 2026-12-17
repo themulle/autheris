@@ -36,7 +36,7 @@ public sealed class RowFilterSqlBuilder : IRowFilterSqlBuilder
     public string? BuildCombinedRowFilter(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,
-        DatabaseDialect dialect = DatabaseDialect.SqlServer)
+        DatabaseDialect dialect)
     {
         // Consents in A: combined with OR. If ANY allow consent has NO row filters, all rows are allowed.
         var hasUnconstrainedAllow = aConsents.Any(c => c.RowFilters.Count == 0);
@@ -109,7 +109,7 @@ public sealed class RowFilterSqlBuilder : IRowFilterSqlBuilder
     public ParameterizedRowFilter BuildCombinedRowFilterParameterized(
         IReadOnlyList<Consent> aConsents,
         IReadOnlyList<Consent> dConsents,
-        DatabaseDialect dialect = DatabaseDialect.SqlServer)
+        DatabaseDialect dialect)
     {
         var target = PolicyParameterNamer.ToTargetDialect(dialect);
         var predicate = _typedBuilder.BuildCombined(aConsents, dConsents, default, target);
@@ -131,7 +131,7 @@ public sealed class RowFilterSqlBuilder : IRowFilterSqlBuilder
     {
         if (filter.FilterType == RowFilterType.CrossSourceSetFilter)
         {
-            return _rlsFilterGenerator.BuildCrossSourceSetFilter(filter, 500, dialect);
+            return _rlsFilterGenerator.BuildCrossSourceSetFilter(filter, dialect, 500);
         }
 
         if (string.Equals(filter.ValueSource, "USER_ATTRIBUTE", StringComparison.OrdinalIgnoreCase))
@@ -257,11 +257,11 @@ public sealed class RowFilterSqlBuilder : IRowFilterSqlBuilder
             : $"({string.Join(" OR ", groupPredicates)})";
     }
 
-    public string FormatCondition(ConsentRowFilter filter, DatabaseDialect dialect = DatabaseDialect.SqlServer, bool isDeny = false)
+    public string FormatCondition(ConsentRowFilter filter, DatabaseDialect dialect, bool isDeny = false)
     {
         if (filter.FilterType == RowFilterType.CrossSourceSetFilter)
         {
-            return _rlsFilterGenerator.BuildCrossSourceSetFilter(filter, 500, dialect);
+            return _rlsFilterGenerator.BuildCrossSourceSetFilter(filter, dialect, 500);
         }
 
         if (string.Equals(filter.ValueSource, "USER_ATTRIBUTE", StringComparison.OrdinalIgnoreCase))
