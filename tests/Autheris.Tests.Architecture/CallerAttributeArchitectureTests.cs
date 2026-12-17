@@ -153,7 +153,6 @@ public sealed partial class CallerAttributeArchitectureTests
             ["src/Autheris.Application/Procedures/Services/GovernedProcedureExecutionService.cs"] = "consent bypass without consent services: text only, so a caller attribute filter denies the table (F-4)",
             ["src/Autheris.Application/Services/InMemoryRowFilterEvaluator.cs"] = "in-memory typed first; a Virtual Filter in memory is refused or denies; the text path rejects markers",
             ["src/Autheris.Application/Sql/Policy/GovernancePolicyFactory.cs"] = "typed/text agreement check of the compile path: the typed predicate is authoritative",
-            ["src/Autheris.Application/Sql/Services/FederatedDuckDbExecutionService.cs"] = "consent bypass without consent services: text only, so a caller attribute filter denies the table (F-4)",
             ["src/Autheris.Application/Sql/SqlSecurityValidator.cs"] = "length limit of the predicate text",
             ["src/Autheris.Application/Streaming/Services/StreamRlsPolicyEnforcer.cs"] = "CDC: an applying Virtual Filter drops the event",
             ["src/Autheris.Application/VirtualFilters/Federation/VirtualFilterFederationPlanner.cs"] = "planner of the gateway-side enforcement: presence check only",

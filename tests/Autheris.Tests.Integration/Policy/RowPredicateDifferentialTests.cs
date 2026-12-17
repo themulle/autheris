@@ -1,4 +1,4 @@
-namespace Autheris.Tests.Unit.Policy;
+namespace Autheris.Tests.Integration.Policy;
 
 using System;
 using System.Collections.Generic;
@@ -23,6 +23,7 @@ using Xunit;
 /// cross-source relation rows, streaming and non-SQL sources). This differential test evaluates both on the same rows for every policy shape
 /// the policy sources produce, on an in-process DuckDB. The in-memory backend must never keep a row the SQL backend excludes, must agree
 /// exactly whenever it reports the shape as enforceable, and the shapes it refuses are pinned so its coverage cannot shrink unnoticed.
+/// It lives here because it opens a database (in-process, no container); unit tests open none.
 /// </summary>
 [Trait("Category", "Security")]
 public sealed class RowPredicateDifferentialTests
@@ -282,10 +283,18 @@ public sealed class RowPredicateDifferentialTests
         }
 
         var ids = new List<long>();
-        using var reader = select.ExecuteReader();
-        while (reader.Read())
+        try
         {
-            ids.Add(reader.GetInt64(0));
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt64(0));
+            }
+        }
+        catch (DuckDBException)
+        {
+            // A statement the database rejects (type mismatch, overflow) fails the request: no row reaches the caller.
+            return [];
         }
 
         return ids;
