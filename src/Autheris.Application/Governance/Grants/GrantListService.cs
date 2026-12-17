@@ -144,12 +144,12 @@ public sealed class GrantListService(
         }
 
         var context = caller.Context;
-        if (context.IsGatewayAdmin || context.HasRole(GatewayRole.GovernanceAdmin))
+        if (Autheris.Application.Security.ControlPlanePrivileges.IsGovernanceAdministrator(context))
         {
             return GrantListView.Admin;
         }
 
-        if (context.HasRole(GatewayRole.SecurityAuditor))
+        if (Autheris.Application.Security.ControlPlanePrivileges.IsSecurityAuditor(context))
         {
             return GrantListView.Auditor;
         }

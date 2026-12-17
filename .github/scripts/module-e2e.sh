@@ -103,11 +103,11 @@ RUN_ENV=(
   -e Gateway__Modules__Path=/app/modules
   -e Gateway__Modules__Enabled__0=lakehouse
   -e Gateway__Modules__Enabled__1=dbt
-  -e Gateway__Modules__Enabled__3=events
-  -e Gateway__Modules__Enabled__4=lineage
+  -e Gateway__Modules__Enabled__2=events
+  -e Gateway__Modules__Enabled__3=lineage
 )
 
-echo "Checking all 5 signed module manifests exist inside container image..."
+echo "Checking all 4 signed module manifests exist inside container image..."
 docker run --rm --entrypoint sh "$IMAGE_REF_LOWER" -c '
   set -eu
   for m in lakehouse dbt events lineage; do

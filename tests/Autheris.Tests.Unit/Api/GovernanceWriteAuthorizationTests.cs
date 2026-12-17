@@ -139,13 +139,13 @@ public sealed class GovernanceWriteAuthorizationTests
 
     private static DatasetCatalogAdminService CatalogService(IGovernanceCapabilities caps, Writes writes)
     {
-        var tables = NullFake.Create<ITableMetadataRepository>((m, args) => m.Name switch
+        var tables = NullFake.Create<IDatasetSettingsRepository>((m, args) => m.Name switch
         {
-            nameof(ITableMetadataRepository.GetActiveTableIdentifierAsync) =>
+            nameof(IDatasetSettingsRepository.GetActiveTableIdentifierAsync) =>
                 Task.FromResult<TableIdentifier?>(((TableIdentifier)args![0]!).Equals(Orders) ? Orders : null),
-            nameof(ITableMetadataRepository.GetDatasetSettingsAsync) =>
+            nameof(IDatasetSettingsRepository.GetDatasetSettingsAsync) =>
                 Task.FromResult<DatasetSettingsSnapshot?>(new DatasetSettingsSnapshot("active", new TableKeyDefinition([], []), DatasetRequiredFilters.None, new DatasetCatalogSettings([]))),
-            nameof(ITableMetadataRepository.ApplyDatasetSettingsAsync) => CountWrite(writes),
+            nameof(IDatasetSettingsRepository.ApplyDatasetSettingsAsync) => CountWrite(writes),
             _ => NullFake.UseDefault
         });
         return new DatasetCatalogAdminService(

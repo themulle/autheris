@@ -18,21 +18,35 @@ public enum HttpAuthMode
     StaticApiKey = 1,
     ClientCredentials = 2,
     ForwardBearerToken = 3, // On-Behalf-Of
-    OAuth2ClientCredentials = 4
+    OAuth2ClientCredentials = 4,
+
+    /// <summary>
+    /// OAuth2 resource owner password credentials grant (<c>grant_type=password</c>) with a technical user. Deprecated in OAuth 2.1;
+    /// client credentials remain the recommended flow, so this mode is opt-in per source.
+    /// </summary>
+    OAuth2Password = 5
 }
 
 public enum HttpOAuth2ClientAuthMethod
 {
     ClientSecretBasic = 0,
-    ClientSecretPost = 1
+    ClientSecretPost = 1,
+
+    /// <summary>Public client: only <c>client_id</c> is sent, no client secret. Valid only for <see cref="HttpAuthMode.OAuth2Password"/>.</summary>
+    None = 2
 }
 
+/// <summary>
+/// Non-secret OAuth2 token settings of a declarative HTTP endpoint. <paramref name="Username"/> is the technical user of the
+/// password grant (<see cref="HttpAuthMode.OAuth2Password"/>); the password and client secret are only referenced through the secret store.
+/// </summary>
 public sealed record HttpOAuth2Config(
     string TokenUrl,
     string ClientId,
     string? Scope = null,
     HttpOAuth2ClientAuthMethod ClientAuthMethod = HttpOAuth2ClientAuthMethod.ClientSecretBasic,
-    int ExpirySkewSeconds = 60);
+    int ExpirySkewSeconds = 60,
+    string? Username = null);
 
 public enum HttpBatchType
 {

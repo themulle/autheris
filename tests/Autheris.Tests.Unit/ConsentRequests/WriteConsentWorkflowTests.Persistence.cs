@@ -63,7 +63,7 @@ public sealed partial class WriteConsentWorkflowTests
             TargetColumns = includeReadAccess ? ["id", "status"] : null
         };
 
-        var applier = new DataGrantApplier(grantWriter, metaRepo, extrasWriter);
+        var applier = new DataGrantApplier(grantWriter, extrasWriter, metaRepo);
         await using var conn = new FakeGovernanceDbConnection(store);
         conn.Open();
 

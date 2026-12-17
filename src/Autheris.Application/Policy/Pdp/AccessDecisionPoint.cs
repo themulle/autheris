@@ -17,6 +17,7 @@ using Autheris.Application.Policy.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Application.VirtualFilters;
+using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
@@ -165,20 +166,17 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
         var table = metadata.Identifier;
         bool consentBypassed = _options.Value.IsConsentBypassed;
 
-        if (subject is null
-            || (!subject.IsAuthenticated && !consentBypassed)
-            || (subject.IsAuthenticated && string.IsNullOrWhiteSpace(subject.UserSid.Value)))
+        if (AccessPreconditions.IsIdentityIncomplete(subject, consentBypassed))
         {
             return PreconditionDenied(table, "IDENTITY_INCOMPLETE", "Identity", null, "Access denied: caller identity is incomplete.");
         }
 
-        var now = _timeProvider.GetUtcNow();
-        if ((subject.IsAuthenticated && subject.GroupResolutionStatus != GroupResolutionStatus.Complete)
-            || (!subject.IsAuthenticated && !consentBypassed && subject.GroupResolutionStatus != GroupResolutionStatus.Complete)
-            || (subject.Principal != null && GroupResolutionClaims.IsMarkedDegraded(subject.Principal))
-            || GroupResolutionClaims.HasAnyDegradedClaim(subject.Claims)
-            || (subject.GroupsExpireAt is { } expiresAt && expiresAt <= now)
-            || (subject.Principal != null && GroupResolutionClaims.IsExpired(subject.Principal, now)))
+        if (await AccessPreconditions.VirtualFiltersUnenforceableAsync(subject, request.Operation, consentBypassed, _mandatoryFilters, ct).ConfigureAwait(false))
+        {
+            return PreconditionDenied(table, VirtualFilterErrorCodes.EnforcementUnavailable, "VirtualFilter", null, AccessPreconditions.VirtualFilterIdentityMessage);
+        }
+
+        if (AccessPreconditions.IsGroupResolutionDegraded(subject, consentBypassed, _timeProvider.GetUtcNow()))
         {
             return PreconditionDenied(table, "GROUPS_DEGRADED", "Identity", null, "identity.groups_unresolved: Group resolution unavailable (fail-closed).") with
             {

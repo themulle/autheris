@@ -7,7 +7,7 @@
 # an offline signature verification against the release public key embedded in the host. Any other value fails the build.
 ARG FLAVOR=core
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS dotnet-base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60 AS dotnet-base
 
 # core: nothing but a flavor marker is added to /app.
 FROM dotnet-base AS modules-core
@@ -50,20 +50,21 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0 \
     DOTNET_System_Net_Security_UseManagedNtlm=true \
-    Gateway__State__StateDirectory=/app/data \
-    Gateway__GovernanceDb__ConnectionString="Data Source=/app/data/governance.db"
+    Gateway__State__StateDirectory=/app/data
 
 # Official .NET container ports (HTTP)
 EXPOSE 8080
 
-# Create data directory for persistent SQLite governance DB & cache and transfer ownership to non-root user
-# DEP-4: Prevents SQLite Error 14 ('unable to open database file'), since /app is owned by root
+# The governance store is PostgreSQL or SQL Server and its connection string has no image default: it must be supplied at
+# runtime, otherwise startup fails closed.
+# Create the state directory (audit chain anchor, Kerberos credential cache) and transfer ownership to the non-root user,
+# since /app is owned by root (DEP-4).
 # Issue #102: Install GSSAPI, gss-ntlmssp, and Kerberos runtime packages for SQL Server Windows Authentication (NTLM/Kerberos)
 ENV APP_UID=10001
 RUN mkdir -p /app/data && chown -R $APP_UID:$APP_UID /app/data
 RUN mkdir -p /app/scratch && chown -R $APP_UID:$APP_UID /app/scratch
 RUN apt-get update \
-    && apt-get --only-upgrade install -y libpcre2-8-0 apt libapt-pkg7.0 libc6 libc-bin perl-base \
+    && apt-get --only-upgrade install -y libpcre2-8-0 apt libapt-pkg7.0 dpkg libc6 libc-bin perl-base \
         openssl libssl3t64 openssl-provider-legacy \
         util-linux bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 login mount \
         passwd login.defs libzstd1 tar libc-gconv-modules-extra \

@@ -331,7 +331,7 @@ public sealed class GraphQlSubscriptionAndFederationSecurityTests
         var table = new TableIdentifier("hr", "dbo", "salaries");
         var graph = new LineageGraphStore();
         graph.UpdateGraph([new LineageNode(table.ToString(), "salaries", LineageNodeType.Table, [], "HR", "hr@corp.local")]);
-        var caller = new CallerSecurityContext(new Sid("S-1-5-21-CALLER"), [], [role], false);
+        var caller = new CallerSecurityContext(new Sid("S-1-5-21-CALLER"), [], [role], IsGovernanceAdmin: role == "GovernanceAdmin");
         var ownership = new InMemoryContainerOwnership();
         if (isOwner)
         {

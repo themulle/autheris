@@ -18,7 +18,7 @@ public interface IGroupDenyInspector
 }
 
 public sealed class GovernanceGroupDenyInspector(
-    IConsentRepository? consentRepository = null,
+    IConsentRepository consentRepository,
     IVirtualFilterRepository? virtualFilterRepository = null,
     ILogger<GovernanceGroupDenyInspector>? logger = null,
     TimeProvider? timeProvider = null,
@@ -39,7 +39,7 @@ public sealed class GovernanceGroupDenyInspector(
             return false;
         }
 
-        if (consentRepository is null || virtualFilterRepository is null)
+        if (virtualFilterRepository is null)
         {
             // Fail closed: cannot verify no group carries a deny policy.
             return true;

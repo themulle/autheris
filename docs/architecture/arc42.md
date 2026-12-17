@@ -65,13 +65,13 @@ The Gateway mediates all queries to enterprise data stores. The caller's identit
 
 ## 4. Solution Strategy
 
-1. **Clean Architecture Separation**: Pure domain core (`Autheris.Domain`) with no external dependencies, application use cases and execution engine (`Autheris.Application`), infrastructure persistence and security handlers (`Autheris.Infrastructure`), Hot Chocolate GraphQL mapping (`Autheris.GraphQL`), and ASP.NET Core API host (`Autheris.Api`).
+1. **Layered projects**: a domain core (`Autheris.Domain`) without project references (its only package is MemoryPack; options classes use DataAnnotations attributes), application use cases and governed query paths (`Autheris.Application`), the in-house SQL engine (`TrinoSqlEngine`), infrastructure persistence, connectors and security handlers (`Autheris.Infrastructure`), Hot Chocolate GraphQL mapping (`Autheris.GraphQL`), and the ASP.NET Core host (`Autheris.Api`). Optional modules build against `Autheris.Modules.Abstractions` (section 5).
 2. **Multi-Protocol Authentication & Ingress Trust**:
    - Traefik Kubernetes ForwardAuth Handler validates proxy IP addresses against CIDR ranges (`TrustedNetworks`) and verifies HMAC pre-shared secrets (`X-Forwarded-Secret`).
    - `EnterpriseClaimsTransformation` maps heterogeneous token claims (Entra ID `oid`, AD FS `primarygroupsid`, etc.) into unified `Sid` value objects.
    - Dynamic Scheme Selector routes requests to ForwardAuth, Bearer, Basic, or Negotiate schemes.
 3. **Real SQL Execution & RLS Pushdown**:
-   - `SqlTableReadExecutor` plans each table read (`IGovernedTableReadPlanner`) and runs it through `IGovernedSqlExecutionService` (AST compiler, dialect binder, `ISqlConnectionFactory`).
+   - `SqlTableReadExecutor` plans each table read (`IGovernedTableReadPlanner`) and runs it through `IGovernedSqlExecutionService` (AST compiler, dialect binder, `ISqlConnectionFactory`). The selection tree, procedures, bounded writes and OLAP use their own statement builders (section 6.3).
    - Row-level security policy and column masks are applied by the compiler inside the statement sent to the database.
 4. **Consent Resolution Engine (F-CONS-07 Truth Table)**:
    - Evaluates direct user consents and all transitive group memberships.
@@ -92,90 +92,66 @@ The Gateway mediates all queries to enterprise data stores. The caller's identit
 
 ## 5. Building Block View
 
+The level-1 view follows the project reference graph that `ProjectReferenceGraphArchitectureTests` pins in `tests/Autheris.Tests.Architecture/Baselines/project-edges.txt`. An arrow means "references".
+
 ```mermaid
-classDiagram
-    direction TB
-    namespace Domain {
-        class IConsentResolutionService {
-            <<interface>>
-            +ResolveConsent(request, consents) ResolvedConsent
-        }
-        class IColumnMaskingProvider {
-            <<interface>>
-            +Mask(value, rule, hmacKey) object
-        }
-        class Table
-        class Consent
-        class PolicyEpoch
-        class AuditLogEntry
-    }
+flowchart TD
+    Api[Autheris.Api<br/>host, endpoints, middleware, MCP HTTP, module host]
+    GraphQL[Autheris.GraphQL<br/>Hot Chocolate schema, resolvers, Fusion, subscriptions]
+    Infra[Autheris.Infrastructure<br/>persistence, Redis state, connectors, Databricks, plugins, module trust]
+    Ext[Autheris.Extensions<br/>outbound HTTP helpers]
+    Abs[Autheris.Modules.Abstractions<br/>module contract]
+    App[Autheris.Application<br/>PDP, governed query services, channels, governance]
+    Engine[TrinoSqlEngine<br/>in-house SQL parser and compiler]
+    Domain[Autheris.Domain<br/>model, options, value objects]
+    Modules[modules/Autheris.Modules.*<br/>Dbt, Events, Lakehouse, Lineage]
 
-    namespace Application {
-        class IGatewayExecutionService {
-            <<interface>>
-            +ExecuteTableQueryAsync(...)
-        }
-        class GatewayExecutionService
-        class IGovernanceRepository {
-            <<interface>>
-            +GetConsentsForUserAsync(...)
-        }
-        class ISqlConnectionFactory {
-            <<interface>>
-            +CreateConnection(sourceName) DbConnection
-        }
-        class SqlTableReadExecutor
-    }
-
-    namespace Infrastructure {
-        class GovernanceRepository
-        class SqlConnectionFactory
-        class ConsentCacheService
-        class RedisEventBus
-        class ForwardAuthAuthenticationHandler
-        class BasicAuthenticationHandler
-        class EnterpriseClaimsTransformation
-    }
-
-    namespace GraphQL {
-        class CatalogGraphQlTypeModule
-        class Query
-        class Mutation
-    }
-
-    IGatewayExecutionService <|.. GatewayExecutionService
-    IGovernanceRepository <|.. GovernanceRepository
-    ISqlConnectionFactory <|.. SqlConnectionFactory
+    Api --> GraphQL
+    Api --> Infra
+    Api --> Ext
+    Api --> Abs
+    Api --> App
+    GraphQL --> App
+    Infra --> App
+    Ext --> App
+    App --> Engine
+    App --> Domain
+    GraphQL --> Domain
+    Infra --> Domain
+    Ext --> Domain
+    Abs --> Domain
+    Modules --> Abs
+    Modules --> App
+    Modules --> Domain
 ```
 
+The modules are not referenced by any `src/` project: the host discovers and loads them at runtime (5.6). `ModuleBoundaryArchitectureTests` keeps them on `Autheris.Modules.Abstractions`, `Autheris.Application` and `Autheris.Domain`.
+
 ### 5.1 Autheris.Domain
-Contains domain models (`Table`, `Consent`, `AuditLogEntry`, `PolicyEpoch`, `DatasourceAuthDto`, `PrincipalResolutionItem`, `AccessPlanTicket`), value objects (`Sid`, `TableIdentifier`, `ColumnAccessLevel`), and pure domain services (`ConsentResolutionService`, `ColumnMaskingProvider`).
+Domain model (`Table`, `Consent`, grant records, `AuditLogEntry`, `PolicyEpoch`, data owners, products), value objects (`Sid`, `TableIdentifier`, `ColumnAccessLevel`) and the typed options classes. It has no project references; its only package is MemoryPack (cache serialization), and the options classes use `System.ComponentModel.DataAnnotations` attributes for validation. The interfaces `IConsentResolutionService` and `IColumnMaskingProvider` are declared here. Besides a few pure helpers (for example the audit anchor signing in `Audit`), it contains no services: consent resolution (`ConsentResolutionService`) and masking (`ColumnMaskingProvider`) live in `Autheris.Application/Services`.
 
 ### 5.2 Autheris.Application
-- Core orchestration and access planning: `IGatewayExecutionService`, `IGovernanceRepository`, `IConsentCacheService`, ``IEventBus`, `ITrafficDrainController`.
-- **Catalog & Ingestion:** `CatalogDiscoveryService`, `OpenApiIngestionService`, `DatasourceOnboardingService`, `IKeyVaultSecretProvider`.
-- **Governed REST Data API:** `GovernedDataQueryService`, `VirtualSystemTablesHostedService` (protocol symmetry across REST, WebSQL, GraphQL, OData).
-- **Two-Factor Authentication & HitL:** `TotpVerificationService` (RFC 6238 TOTP with replay cache), `HitLStepUpService`.
-- **Model Context Protocol (MCP):** `GatewayMcpServer`, dataset tools (`search_catalog`, `describe_dataset`, `query_dataset`, `query_sql`), native resources `autheris://*`, and `AccessPlanningService`.
+Use cases and every governed data path. Main areas (folders):
+- **Policy:** the access decision point (`IAccessDecisionPoint`, `Policy/Pdp`), grant and consent resolution, row policies and virtual filters, masking, HitL step-up.
+- **Query paths:** `Sql` (governed SQL rewriter, executor, selection-tree compiler, statement sessions), `DataSources` (REST table reads, streaming, change detection), `OData`, `Analytics`, `Olap` (DuckDB staging), `Procedures`, `Products`, `Runtime/Jobs` (async jobs), `Streaming` (CDC), `Federation` (cross-source reads and Fusion subgraph result authorization).
+- **Channels without their own project:** `Mcp` (tools, resources, prompts, AI guardrails), `Mesh` (Envoy ext_authz).
+- **Identity:** the identity pipeline (realms, claims normalization, groups, caller attributes).
+- **Governance and catalog:** consent requests, catalog discovery and search, governance store interfaces, Unity Catalog provisioning planning, audit, compliance, lineage, usage, webhooks, plugins contracts (`Plugins`, `Extensibility`).
 
 ### 5.3 TrinoSqlEngine
-Implements high-performance multi-target SQL AST compiler pipeline:
-- `SqlAstBuilder`: ANTLR4-based parser with FAIL-LOUD validation on advanced SQL constructs (`TABLESAMPLE`, `PIVOT`, `MATCH_RECOGNIZE`).
-- `AstSecurityVisitor`: Deep tree injection of RLS predicates and column masking rules.
-- `ISqlDialectGenerator`: Native dialect emitters for governed data sources (SQL Server, PostgreSQL, Oracle, Databricks) and federated staging (DuckDB).
+The in-house SQL engine; the name refers to the Trino SQL grammar it parses (`SqlBase.g4`, ANTLR4), not to a Trino server, which Autheris neither needs nor calls. `FastSqlEngine` implements `ISqlEngine`: it parses into a typed AST, rejects unsupported constructs, applies the governance input (row filters, masks, policy key queries) to AST nodes and emits SQL for the governed dialects (SQL Server, PostgreSQL, Oracle, Databricks) and the DuckDB staging engine, with every value bound as a parameter. It also hosts the Trino client protocol paging helpers.
 
 ### 5.4 Autheris.Infrastructure
-Implements governance persistence using ADO.NET (`GovernanceRepository` for PostgreSQL and SQL Server), in-memory and Redis caching (`ConsentCacheService`), pub/sub event channels (`InProcessChannelEventBus`), policy epoch validation (`EpochValidationService`), and secret reference resolution (`DefaultEnvironmentSecretProvider`).
+Governance persistence over ADO.NET (PostgreSQL and SQL Server), caches and cluster state (Redis, policy epoch validation and reconciliation), data source connectors and connection factories, the Databricks clients (statement execution, on-behalf-of token exchange, Unity Catalog permissions), identity providers and secret resolution, plugin loading (`PluginManager`, `PluginTrustList`) and module trust (`Modules/Trust`: manifest signature and file hash verification), telemetry and rate limiting.
 
-### 5.5 Autheris.GraphQL, Autheris.Api & WebHost
-Configures Hot Chocolate schema, dynamic query resolvers, mutations, REST Data API (`/api/v1/data/*`), OData v4 (`/odata/v4/*`), Trino client protocol (`/v1/statement`), Catalog endpoints (`/api/v1/catalog/*`), TOTP endpoints (`/api/v1/me/2fa/*`), MCP server (`/mcp`), rate-limiting middlewares, error sanitization, and traffic drain lifecycle.
+### 5.5 Autheris.GraphQL and Autheris.Api
+`Autheris.GraphQL` builds the Hot Chocolate schema from the catalog, its resolvers, cost and quota middleware, Fusion subgraph integration and subscriptions. `Autheris.Api` is the ASP.NET Core host: authentication schemes and middleware order, the HTTP channels (REST data `/api/v1/data`, OData `/odata/v4`, WebSQL `/api/v1/sql`, the Trino client protocol `/v1/statement`, procedures, analytics, OLAP, async jobs, Arrow export, MCP `/mcp`, SCIM, webhooks), the control-plane endpoints, error sanitization, health probes and the module endpoint registrar.
 
-### 5.6 Optional Modules (`Autheris.Extensions` / Module Packages)
-Capabilities outside the core access-enforcement pipeline are packaged as optional modules enabled via `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image):
-- **Lakehouse (`Lakehouse`)**: Delta Lake and Apache Iceberg v2 connectors and metadata pruning.
-- **dbt (`Dbt`)**: Streaming dbt artifact ingestion and model contracts.
-- **Events (`events`)**: CDC event delivery and event webhooks (the CDC stream and consent workflow webhooks remain in core).
-- **Lineage (`lineage`)**: OpenLineage export (lineage impact analysis and GDPR Art. 15 disclosure reporting remain in core).
+### 5.6 Modules and extensions
+- **Modules** (`modules/Autheris.Modules.*`) are separately built packages implementing `IAutherisModule` from `Autheris.Modules.Abstractions`: `Dbt`, `Events` (CDC event delivery), `Lakehouse` (Delta Lake and Iceberg metadata) and `Lineage` (OpenLineage export). They are enabled through `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image), loaded only after their signed manifest and file hashes verify, and may register endpoints only through the module host; they open no data source connections of their own.
+- **Module contract:** modules are in-tree and versioned in lockstep with the host ([ADR-021](../adr/ADR-021-in-tree-lockstep-modules.md)); the loader requires the exact host version, and `abstractionsVersion` is informational. Module-specific background work is registered by the module.
+- **`Autheris.Extensions`** is a core project, not a module and not a module package: it holds the shared `SsrfProtectionHandler` registration for outbound HTTP clients and the `BoundedHttpContent` helper, and registers no module services.
+- **Plugins** are operator-supplied assemblies (HTTP data source, authentication and action plugins) loaded into a collectible `PluginAssemblyLoadContext`; outside Development every file hash must be listed in `Plugins:TrustedPluginHashes`. `PluginManager` and `AuthPluginHost` share one trust gate (`TrustedPluginDirectory`).
 
 ---
 
@@ -229,6 +205,61 @@ sequenceDiagram
     Host->>K8s: Process Termination Exit Code 0
 ```
 
+### 6.3 Query Pipeline
+
+Every data-plane request is authenticated by the identity pipeline, limited by the per-scope guard (`IScopeQueryExecutionGuard`: `MaxResultRows`, `MaxConcurrentQueries`, `MaxQueryDurationSeconds`, counted per replica) and decided by `IAccessDecisionPoint`. The SQL that reaches a data source is produced on one of several paths.
+
+```mermaid
+flowchart LR
+    subgraph Channels
+        WS[WebSQL / Trino protocol / SQL endpoints / async jobs]
+        RD[REST / OData / flat GraphQL / analytics / Arrow / stream]
+        MCP[MCP tools]
+        TREE[GraphQL selection tree]
+        PROC[Procedures]
+        WR[Bounded row writes]
+        OLAP[OLAP]
+    end
+    PDP{{IAccessDecisionPoint}}
+    PLAN[GovernedTableReadPlanner]
+    RW[GovernedSqlRewriter<br/>1 analyse and statement policy<br/>2 identity resolution<br/>3 governance resolution<br/>4 rewrite options<br/>5 ISqlEngine.Compile]
+    EXE[GovernedSqlExecutor]
+    FED[FederatedDuckDbExecutionService<br/>CrossSourcePlanner]
+    TSC[TreeSqlCompiler]
+    INV[ProcedureInvoker]
+    BW[BoundedWriteSqlBuilder]
+    STG[OlapStagingService<br/>DuckDB]
+    CF[ISqlConnectionFactory]
+    DB[(Data sources)]
+
+    WS --> RW
+    RD --> PLAN --> RW
+    MCP --> PLAN
+    MCP --> RW
+    RW --> EXE --> CF --> DB
+    RW -. cross-source .-> FED --> DB
+    TREE --> TSC --> CF
+    PROC --> INV --> DB
+    WR --> BW --> CF
+    OLAP --> STG
+    STG -. governed reads .-> PLAN
+    PDP -.-> RW
+    PDP -.-> TSC
+    PDP -.-> INV
+    PDP -.-> BW
+    PDP -.-> STG
+```
+
+- **Main path.** Client SQL (WebSQL, Trino protocol, SQL endpoints, async jobs) and planned table reads (`GovernedTableReadPlanner` for REST, OData, flat GraphQL fields, analytics, Arrow export, streaming and MCP `query_dataset`) go through the five `GovernedSqlRewriter` stages. Stage 3 asks the decision point; stage 5 compiles with `ISqlEngine.Compile`, which injects row filters, virtual filters and masks as typed AST nodes and binds every value. `GovernedSqlExecutor` opens the connection with `ISqlConnectionFactory.CreateOpenConnectionAsync(DataSourceConnectionOptions, CancellationToken)`; DML runs only on the data source's write connection.
+- **Cross-source.** A statement that spans data sources is handed to `FederatedDuckDbExecutionService`: `CrossSourcePlanner` compiles each source subtree with the engine and joins the governed results in DuckDB.
+- **GraphQL selection tree.** `GovernedTreeQueryService` compiles a nested selection into one statement per source with `TreeSqlCompiler` (JSON aggregation per dialect) after deciding every table of the tree.
+- **Procedures.** `GovernedProcedureExecutionService` decides the procedure and its result table, `ProcedureInvoker` calls it on the EXECUTE login, and a consent row scope is enforced afterwards by a key lookup on the governed read connection.
+- **Bounded writes.** `BoundedRowWriteService` checks the write grant and builds parameterized INSERT/UPSERT statements with `BoundedWriteSqlBuilder`.
+- **OLAP.** `OlapStagingService` analyzes the user SQL with the engine, stages the referenced tables through governed reads into an isolated DuckDB database and runs the query there.
+- **No SQL.** Change detection reads change versions; GraphQL subscriptions filter CDC events per subscriber in memory (`StreamRlsPolicyEnforcer`).
+
+The per-channel differences are listed in the [channel coverage matrix](../reference/channel-coverage.md).
+
 ---
 
 ## 7. Deployment View
@@ -248,7 +279,7 @@ sequenceDiagram
 - **Enterprise Basic Auth**: Salted PBKDF2 (`$pbkdf2$...`) enforced in production; plaintext and unsalted SHA-256 strictly rejected outside Development; dummy-PBKDF2 iteration parity to thwart username enumeration timing attacks.
 - **SSRF Defense for REST Data Sources**: Destination hostname DNS resolution checking against RFC 1918 private IP subnets, loopback, link-local, and cloud metadata endpoints; hop-by-hop HTTP redirect re-validation (`AllowAutoRedirect = false`).
 - **Tamper-Evident HMAC-SHA256 Audit Hash Chain**: Transactional audit logging chained with keyed `HMACSHA256` and verified via `CryptographicOperations.FixedTimeEquals`.
-- **Webhook Replay Defense**: dbt Cloud webhook ingestion (`/api/v1/webhooks/dbt-cloud`) verifies HMAC-SHA256 signatures, deduplicates event IDs, and enforces a 5-minute replay window on timestamps fail-closed.
+- **Inbound webhooks**: the three anonymous webhook routes (dbt Cloud, product sync, virtual-filter sync) verify an HMAC signature in constant time, deduplicate deliveries and cap the body size; the per-route details are in the [threat model](../threat-model/threat-model.md) (TB-6).
 - Dual-layer rate limiting: Pre-Auth by Client IP, Post-Auth by User SID using Token Bucket algorithms. Redis rate limiter fails over automatically to local in-memory token bucket if Redis is degraded.
 - AST query depth and complexity limits to defend against denial-of-service GraphQL queries.
 
@@ -292,7 +323,7 @@ sequenceDiagram
 - **Model Contract Breaking-Change CI Gate**: Validates dbt model contracts against active schemas before deployment.
 
 ### 8.11 Enterprise Extensibility Framework
-- **In-Process C# Middlewares**: High-performance `.dll` / NuGet middlewares plugged into ASP.NET Core DI pipeline with direct AST access, zero IPC latency, and zero-copy `ReadOnlySpan<T>`.
+- **In-process plugins**: operator-supplied assemblies (HTTP data source, authentication and action plugins) run in the gateway process. They load into a collectible `PluginAssemblyLoadContext`; outside Development every file's SHA-256 hash must be listed in `Plugins:TrustedPluginHashes` (a `manifest.json` next to the files is never a trust anchor). Plugin calls run behind an execution bulkhead and reach HTTP targets only through the SSRF-protected client factory. A plugin runs with the gateway's privileges, so the trust list is the security boundary (see the [threat model](../threat-model/threat-model.md)).
 
 ### 8.12 Data Governance and MCP
 - **Zero-Assumption Ingestion & Dynamic Sensitivity Classification**: Incoming schemas and documentation are ingested with fail-closed sensitivity tagging. Sensitive classifications (e.g. GDPR Art. 9, PII) trigger automated masking rules and four-eyes approval workflows. Every classification code and column protection row records its provenance (`ADMIN`/`OWNER` manual, `PROPOSAL`, `INGESTION`); a write of lower rank never overrides a manual decision, and metadata ingestion (dbt) only fills columns without a manual or proposal row.
@@ -306,6 +337,7 @@ sequenceDiagram
 - [ADR-001: Trusted Subsystem Pattern](../adr/ADR-001-trusted-subsystem.md)
 - [ADR-002: Multi-Tier Consent Caching with Policy Epochs](../adr/ADR-002-epoch-cache-validation.md)
 - [ADR-003: Dynamic GraphQL Schema from the Table Catalog](../adr/ADR-003-dynamic-object-type-mapping.md)
+- ADR-004 (a GraphQL filter-to-SQL provider) was superseded by the AST compiler of ADR-017 and removed; the number is not reused.
 - [ADR-005: Tamper-Evident HMAC-SHA256 Audit Log Hash Chain](../adr/ADR-005-sha256-hash-chain-audit.md)
 - [ADR-006: Kerberos-Only HA Cluster Traffic Drain](../adr/ADR-006-kerberos-only-ha-cluster.md)
 - [ADR-007: Permissive Union Semantics](../adr/ADR-007-permissive-union-semantics.md)
@@ -317,7 +349,7 @@ sequenceDiagram
 - [ADR-013: Graph Lineage Downstream Impact & GDPR Art. 15 Disclosure](../adr/ADR-013-data-lineage-and-gdpr-art15-disclosure.md)
 - [ADR-014: Enterprise Model Context Protocol & AI Data Guardrails](../adr/ADR-014-enterprise-model-context-protocol-and-ai-data-guardrails.md)
 - [ADR-015: Apache Iceberg Lakehouse Connector & Zero-Trust Enforcement](../adr/ADR-015-apache-iceberg-lakehouse-connector-and-zero-trust-pushdown.md)
-- [ADR-016: Security Findings Remediation & Hardening](../adr/ADR-016-security-findings-remediation.md)
+- [ADR-016: Security Findings Remediation & Hardening](../adr/ADR-016-security-findings-remediation.md) (a record of the hardening decisions taken in one review remediation, not a single design decision)
 - [ADR-017: Multi-Node State, AST Dialect Generator and Role Check Consolidation](../adr/ADR-017-distributed-state-ast-generator-and-rbac.md)
 - [ADR-018: Governed Stored Procedures](../adr/ADR-018-governed-stored-procedures.md)
 - [ADR-019: SQL Engine Build vs. Buy](../adr/ADR-019-sql-engine-build-vs-buy.md)
@@ -335,7 +367,8 @@ sequenceDiagram
 
 ## 11. Risks and Technical Debt
 - **Direct ADO.NET vs ORM**: Handled via typed parameter mapping and whitelisting to maximize performance and avoid ORM impedance mismatches.
-- **Redis High Availability & Resilience**: If Redis fails, gateway automatically falls back to in-memory caching and in-memory rate limiting without dropping client requests or sacrificing protection.
+- **Degradation model (shared dependencies)**: readiness (`/health/ready`) reflects only pod-local conditions: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance schema newer than the binary (or not verified yet), DANGER switches outside Development and a readiness probe that cannot finish within 5 s. Dependencies shared by all replicas (governance database, Redis, audit store, data sources) never fail readiness, because that would remove every replica from the load balancer at once. They are reported as degraded components (`/api/v1/governance/system/health`, gauge `autheris.health.component.healthy`, one log line per state change), and each request that needs them fails closed on its own: `503 GOVERNANCE_STORE_UNAVAILABLE` for the governance database, `503` for the audit store and data sources, `503 TOKEN_REVOCATION_UNAVAILABLE` for revocation lookups. No request is served with weaker authorization. The per-dependency matrix is in the [operations runbook](../operations-runbook.md#4ab-health-probes-and-the-degradation-model). Several replicas without shared cluster state are detected at runtime through heartbeat rows in the governance database and fail closed (start abort or `503 CLUSTER_TOPOLOGY_CONFLICT`, see the runbook, section 12.1).
+- **Redis High Availability & Resilience**: If Redis fails, the gateway falls back to L1 caches with database re-evaluation and to the per-node in-memory rate limiter (reduced budget). Security-relevant lookups that need cluster-wide state fail closed per request (token revocation, cluster-state operations); replicas stay ready.
 
 ---
 

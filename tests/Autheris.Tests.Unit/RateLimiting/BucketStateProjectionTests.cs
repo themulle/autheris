@@ -114,7 +114,7 @@ public sealed class BucketStateProjectionTests
 
         return new RedisRateLimiterService(
             multiplexer,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<RedisRateLimiterService>.Instance,
             clock);
     }

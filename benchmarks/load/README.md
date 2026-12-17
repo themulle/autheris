@@ -57,6 +57,7 @@ benchmarks/load/
   results/                      JSON results and reports
   run_single_host.sh, run_multi_host.sh, run_multi_host.ps1
   run_audit_lock.sh             Audit-chain lock load test for 1..3 replicas (see benchmarks/protocol/README.md, section 4.5)
+  run_audit_append.sh           Audited-write benchmark against PostgreSQL and SQL Server (see benchmarks/protocol/README.md, section 4.7)
 ```
 
 ---

@@ -457,10 +457,10 @@ public sealed partial class McpDatasetCatalog
 
         long graphQlMs = 0;
         McpGraphQlAccess? graphQlAccess = null;
-        if (!isProcedure && !brief && graphQl is not null && (narrowing is null || narrowing.WantsGraphQlBlock))
+        if (!isProcedure && !brief && graphQlMap is not null && (narrowing is null || narrowing.WantsGraphQlBlock))
         {
             var graphQlStart = Stopwatch.GetTimestamp();
-            graphQlAccess = await GraphQlAccessAsync(principal, graphQl, columns, ct, hiddenCols, narrowing).ConfigureAwait(false);
+            graphQlAccess = await GraphQlAccessAsync(principal, id, graphQl, columns, ct, hiddenCols, narrowing).ConfigureAwait(false);
             graphQlMs = (long)Stopwatch.GetElapsedTime(graphQlStart).TotalMilliseconds;
         }
 

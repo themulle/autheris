@@ -1,0 +1,14 @@
+# #1861: raw identity claim names (tid, iss, scp, scope, azp) in claim-reading code per file outside Security/ and Identity/. Format: path|count. Counts may only fall.
+src/Autheris.Api/Endpoints/CallerAttributeAdminEndpoints.cs|1
+src/Autheris.Api/Endpoints/McpEndpoints.cs|1
+src/Autheris.Application/Catalog/External/AppOnlyPrincipal.cs|2
+src/Autheris.Application/Catalog/External/ExternalCatalogCursor.cs|2
+src/Autheris.Application/ConsentRequests/ConsentSubmissionGuards.cs|2
+src/Autheris.Application/ConsentRequests/ExternalDecisionGuard.cs|1
+src/Autheris.Application/Governance/Analysis/QueryAnalysisService.SqlCompileParity.cs|1
+src/Autheris.Application/Governance/ConsentRequests/ConsentDecisionGuard.cs|1
+src/Autheris.Application/Governance/ConsentRequests/SeparationOfDutiesService.cs|1
+src/Autheris.Application/Mcp/Services/McpProtocolHandler.cs|1
+src/Autheris.Application/Services/IdentitySubjectResolver.cs|1
+src/Autheris.Application/State/Caching/Services/ClientTierResolver.cs|1
+src/Autheris.GraphQL/Subscriptions/WebSocketAuthInterceptor.cs|1

@@ -25,49 +25,86 @@ internal static class PolicyPredicateRowEvaluator
     public static List<IReadOnlyDictionary<string, object?>> Filter(
         List<IReadOnlyDictionary<string, object?>> rows,
         PolicyPredicate predicate,
-        TableMetadata metadata)
+        TableMetadata metadata) =>
+        TryFilter(rows, predicate, metadata, out var kept) == RowPredicateOutcome.Enforceable ? kept : [];
+
+    /// <summary>
+    /// The in-memory backend of the predicate IR (the SQL backend is <c>PolicyPredicateRenderer</c>). Returns
+    /// <see cref="RowPredicateOutcome.Unsupported"/> (and no rows) when the predicate contains a node or a value comparison this backend
+    /// does not implement; the caller must then deny every row. A row that lacks a column the predicate reads is dropped individually.
+    /// </summary>
+    public static RowPredicateOutcome TryFilter(
+        List<IReadOnlyDictionary<string, object?>> rows,
+        PolicyPredicate predicate,
+        TableMetadata metadata,
+        out List<IReadOnlyDictionary<string, object?>> kept)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(metadata);
-        if (rows.Count == 0)
-        {
-            return rows;
-        }
-
-        var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var column in metadata.Columns)
-        {
-            columns[column.ColumnName] = column.ColumnName;
-        }
-
-        var context = new Context(predicate, columns);
-        var kept = new List<IReadOnlyDictionary<string, object?>>();
+        kept = [];
+        var context = new Context(predicate, ColumnsOf(metadata));
         try
         {
             Validate(predicate.Expression, context);
             foreach (var row in rows)
             {
-                context.Row = row;
-                try
+                if (Passes(row, context))
                 {
-                    if (Evaluate(predicate.Expression, context) is true)
-                    {
-                        kept.Add(row);
-                    }
-                }
-                catch (MissingColumnException)
-                {
-                    // Fail closed for this row: the predicate cannot be evaluated, so the row must not count as NULL.
+                    kept.Add(row);
                 }
             }
         }
         catch (UnsupportedPredicateException)
         {
-            return [];
+            kept = [];
+            return RowPredicateOutcome.Unsupported;
         }
 
-        return kept;
+        return RowPredicateOutcome.Enforceable;
+    }
+
+    /// <summary>One row (change events, relation rows): true only when the predicate is TRUE for it; an unenforceable predicate is false.</summary>
+    public static bool Matches(IReadOnlyDictionary<string, object?> row, PolicyPredicate predicate, TableMetadata metadata)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(metadata);
+        var context = new Context(predicate, ColumnsOf(metadata));
+        try
+        {
+            Validate(predicate.Expression, context);
+            return Passes(row, context);
+        }
+        catch (UnsupportedPredicateException)
+        {
+            return false;
+        }
+    }
+
+    private static Dictionary<string, string> ColumnsOf(TableMetadata metadata)
+    {
+        var columns = new Dictionary<string, string>(metadata.Columns.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var column in metadata.Columns)
+        {
+            columns[column.ColumnName] = column.ColumnName;
+        }
+
+        return columns;
+    }
+
+    private static bool Passes(IReadOnlyDictionary<string, object?> row, Context context)
+    {
+        context.Row = row;
+        try
+        {
+            return Evaluate(context.Predicate.Expression, context) is true;
+        }
+        catch (MissingColumnException)
+        {
+            // Fail closed for this row: the predicate cannot be evaluated, so the row must not count as NULL.
+            return false;
+        }
     }
 
     private sealed class UnsupportedPredicateException : Exception
@@ -407,4 +444,14 @@ internal static class PolicyPredicateRowEvaluator
             _ => throw new UnsupportedPredicateException()
         };
     }
+}
+
+/// <summary>Whether the in-memory backend could evaluate a predicate (<see cref="PolicyPredicateRowEvaluator.TryFilter"/>).</summary>
+internal enum RowPredicateOutcome
+{
+    /// <summary>Every node and comparison is implemented; the kept rows are exactly the rows for which the predicate is TRUE.</summary>
+    Enforceable,
+
+    /// <summary>The predicate contains something this backend does not implement; no row is kept (fail closed).</summary>
+    Unsupported
 }

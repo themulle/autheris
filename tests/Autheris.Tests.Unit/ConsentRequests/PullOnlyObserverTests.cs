@@ -272,6 +272,7 @@ public sealed class PullOnlyObserverTests
             retryPolicy,
             Options.Create(new ConsentEventsOptions()),
             NullLogger<ConsentWebhookDispatcherHostedService>.Instance,
+            new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(),
             timeProvider: clock);
 
         await dispatcher.RunOnceAsync("worker-1", CancellationToken.None);

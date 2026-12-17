@@ -7,7 +7,7 @@ namespace Autheris.Tests.Architecture;
 /// <summary>
 /// Guardrail preventing regression to case-insensitive (<c>OrdinalIgnoreCase</c> / <c>ToUpperInvariant</c> /
 /// <c>ToLowerInvariant</c>) comparisons for owner SIDs, quota subjects, grantees, and tenant identifiers in job,
-/// usage, webhook, and OpenMetadata paths where non-canonical IDs must preserve <see cref="Autheris.Domain.Common.Sid"/>
+/// usage and webhook paths where non-canonical IDs must preserve <see cref="Autheris.Domain.Common.Sid"/>
 /// and <see cref="Autheris.Domain.Common.TenantId"/> case-sensitive semantics.
 /// </summary>
 [Trait("Category", "Security")]

@@ -67,7 +67,7 @@ public static class GovernancePlanEndpoints
             return ApiProblems.NotFound(ApiErrorCodes.ResourceNotFound, "The plan was not found or has expired.");
         }
 
-        if (!EndpointSecurity.IsGatewayAdmin(context.User))
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User))
         {
             var adminSid = ResolveAdminSid(context);
             if (!string.Equals(plan.AdminSid, adminSid, StringComparison.OrdinalIgnoreCase))

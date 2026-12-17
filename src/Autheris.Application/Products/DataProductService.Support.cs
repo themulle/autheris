@@ -463,7 +463,8 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
 
     /// <summary>
     /// The base objects of a procedure product: the procedure first (its identity), then the result table and the referenced tables of
-    /// its declaration. Only tables the declaration resolves into the procedure's own data source are added; without a declaration (the
+    /// its declaration. Only tables the declaration resolves into the procedure's own data source (or the mapped catalog source the contract
+    /// validation found them under) are added; without a declaration (the
     /// REST path) the procedure is the only base object. The synchronisation has already refused a declaration naming an unregistered table.
     /// </summary>
     private static List<TableIdentifier> ProcedureBaseObjects(TableIdentifier procedure, ProcedureDefinition? declaration)
@@ -478,7 +479,7 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
         foreach (var key in keys)
         {
             if (declaration.TryResolveTable(key, out var table) &&
-                string.Equals(table.Domain, procedure.Domain, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(table.Domain, declaration.TableDomain, StringComparison.OrdinalIgnoreCase) &&
                 !baseObjects.Contains(table))
             {
                 baseObjects.Add(table);

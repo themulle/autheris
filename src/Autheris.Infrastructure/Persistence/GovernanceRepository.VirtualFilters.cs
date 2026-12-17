@@ -41,7 +41,7 @@ public partial class GovernanceRepository : IVirtualFilterRepository
             }
             foreach (var entry in audit)
             {
-                await RecordAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+                await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
             }
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return result;

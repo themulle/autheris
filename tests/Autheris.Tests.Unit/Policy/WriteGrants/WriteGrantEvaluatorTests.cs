@@ -663,6 +663,9 @@ public sealed class WriteGrantEvaluatorTests
             IReadOnlyList<AuditLogEntry>? auditEntries = null,
             CancellationToken ct = default) =>
             throw new NotImplementedException();
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class TestPolicyDependencyIndex(bool isDependency = true) : IRowPolicyDependencyIndex

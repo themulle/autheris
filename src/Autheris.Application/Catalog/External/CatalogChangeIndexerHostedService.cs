@@ -10,6 +10,8 @@ using Autheris.Application.Catalog.Discovery;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Products;
+using Autheris.Application.Runtime.Hosting;
+using Autheris.Application.State;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -21,10 +23,19 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Periodically (every 60 s) and on catalog-change signals hashes the in-scope catalog objects,
 /// updating <c>CATALOG_OBJECT_VERSIONS</c> and appending monotonic rows to <c>CATALOG_CHANGES</c>.
+/// With a cluster state provider every sweep runs under the lease <see cref="LeaseKey"/>, so one replica sweeps per trigger instead of
+/// all of them (the catalog-change signal is broadcast to every replica). A busy lease means another replica sweeps; the periodic tick
+/// bounds the delay for a change it missed. The sweep is idempotent and serialized by a database lock, so an unreachable cluster state
+/// store does not stop it: the replica sweeps without the lease.
 /// </summary>
 public sealed class CatalogChangeIndexerHostedService : BackgroundService
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>Cluster-wide lease of one sweep.</summary>
+    public const string LeaseKey = "catalog:change-indexer";
+
+    private static readonly TimeSpan LeaseTtl = TimeSpan.FromMinutes(2);
 
     private readonly ITableMetadataRepository _metadataRepository;
     private readonly IConsentRepository _consentRepository;
@@ -41,6 +52,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
     private readonly IDataProductRepository? _productRepository;
     private readonly ICatalogVisibilityEvaluator _visibilityEvaluator;
     private readonly Autheris.Application.Catalog.ICatalogSnapshotProvider? _snapshotProvider;
+    private readonly IDistributedClusterStateProvider? _clusterState;
     private IDisposable? _eventSubscription;
 
     public CatalogChangeIndexerHostedService(
@@ -59,8 +71,10 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         IGovernanceDomainRepository? domainRepository = null,
         IDataProductRepository? productRepository = null,
         ICatalogVisibilityEvaluator? visibilityEvaluator = null,
-        Autheris.Application.Catalog.ICatalogSnapshotProvider? snapshotProvider = null)
+        Autheris.Application.Catalog.ICatalogSnapshotProvider? snapshotProvider = null,
+        IDistributedClusterStateProvider? clusterState = null)
     {
+        _clusterState = clusterState;
         _metadataRepository = metadataRepository ?? throw new ArgumentNullException(nameof(metadataRepository));
         _consentRepository = consentRepository ?? throw new ArgumentNullException(nameof(consentRepository));
         _ownershipRepository = ownershipRepository ?? throw new ArgumentNullException(nameof(ownershipRepository));
@@ -110,7 +124,7 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
         {
             try
             {
-                await IndexOnceAsync(stoppingToken).ConfigureAwait(false);
+                await SweepAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -130,6 +144,34 @@ public sealed class CatalogChangeIndexerHostedService : BackgroundService
                 break;
             }
         }
+    }
+
+    /// <summary>One triggered sweep: under the cluster lease when a cluster state provider is registered (see the class remarks).</summary>
+    public async Task<ClusterLeaseOutcome> SweepAsync(CancellationToken ct = default)
+    {
+        if (_clusterState is null)
+        {
+            await IndexOnceAsync(ct).ConfigureAwait(false);
+            return ClusterLeaseOutcome.Ran;
+        }
+
+        var outcome = await ClusterLeaseRunner.TryRunAsync(_clusterState, LeaseKey, LeaseTtl, (_, token) => IndexOnceAsync(token), ct)
+            .ConfigureAwait(false);
+        switch (outcome)
+        {
+            case ClusterLeaseOutcome.StateUnavailable:
+                _logger.LogDebug("Catalog change indexer sweeps without its lease: cluster state unavailable.");
+                await IndexOnceAsync(ct).ConfigureAwait(false);
+                break;
+            case ClusterLeaseOutcome.Busy:
+                _logger.LogDebug("Catalog change indexer sweep skipped: another replica holds the lease.");
+                break;
+            case ClusterLeaseOutcome.LeaseLost:
+                _logger.LogWarning("Catalog change indexer sweep lost its lease; the next trigger sweeps again.");
+                break;
+        }
+
+        return outcome;
     }
 
     public async Task<int> IndexOnceAsync(CancellationToken ct = default)

@@ -1,0 +1,49 @@
+{
+ "ops": [
+  {
+   "op": "addTable",
+   "table": "cluster_nodes",
+   "newTable": {
+    "name": "cluster_nodes",
+    "columns": [
+     {
+      "name": "node_id",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "node_name",
+      "type": "NVARCHAR",
+      "family": "string",
+      "nullable": false
+     },
+     {
+      "name": "started_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "last_seen_at",
+      "type": "DATETIMEOFFSET",
+      "family": "datetime",
+      "nullable": false
+     },
+     {
+      "name": "shared_state",
+      "type": "BIT",
+      "family": "boolean",
+      "nullable": false
+     }
+    ],
+    "primaryKey": [
+     "node_id"
+    ],
+    "indexes": [],
+    "foreignKeys": [],
+    "checks": []
+   }
+  }
+ ]
+}

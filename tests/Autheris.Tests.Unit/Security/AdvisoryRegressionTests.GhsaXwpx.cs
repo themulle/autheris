@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using Autheris.Application.Analytics;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Governance.Writes;
+using Autheris.Application.Security;
 using Autheris.Application.Sql.Tree;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -44,6 +46,7 @@ public sealed partial class AdvisoryRegressionTests
         var aggregation = new RecordingAggregationService();
         var metrics = new RecordingMetricQueryService();
         var approvalRepo = new RecordingConsentApprovalRepo();
+        var writePolicies = new RecordingTableWritePolicyRepository();
 
         var table = Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.DefaultTable();
         var metadataRepo = new InMemoryTableMetadataRepository(table);
@@ -60,6 +63,8 @@ public sealed partial class AdvisoryRegressionTests
         services.AddSingleton<ISemanticMetricQueryService>(metrics);
         services.AddSingleton<IConsentApprovalRepository>(approvalRepo);
         services.AddSingleton<Autheris.Application.Common.Paging.IListCursorCodec>(Autheris.Tests.Unit.GraphQL.ConsentRequestPagesGraphQlTests.Codec);
+        // A GovernanceAdmin-only mutation (not open to the gateway administrator role alone) for step 4.
+        services.AddSingleton(new TableWritePolicyService(writePolicies, metadataRepo, new InMemoryAuditWriter(), new GovernanceCapabilities()));
         services.AddSingleton<IHttpContextAccessor>(accessor);
         services.AddSingleton(Options.Create(new GatewayOptions()));
         services.AddSingleton(Options.Create(new AnalyticsOptions()));
@@ -103,6 +108,42 @@ public sealed partial class AdvisoryRegressionTests
             .Build());
         Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.Errors(reqRes).ShouldBeEmpty();
         approvalRepo.RequesterLookups.ShouldBe([(new Sid("S-1-5-21-MCP-APP"), (string?)null)]);
+
+        // 4. Mutation.* resolver authorizes the GlobalState ClaimsPrincipal, not HttpContext.User: a GovernanceAdmin-only mutation is refused
+        //    for the app-only principal although HttpContext.User holds GovernanceAdmin, and nothing is written.
+        const string setPolicy = "mutation { setTableWritePolicy(input: { dataset: \"sales.dbo.orders\", mode: \"ReadOnly\" }) { mode } }";
+        var mutRes = await executor.ExecuteAsync(OperationRequestBuilder.New()
+            .SetDocument(setPolicy)
+            .AddGlobalState(nameof(ClaimsPrincipal), mcpAppPrincipal)
+            .Build());
+        Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.Errors(mutRes).ShouldContain(e => e.Code == "FORBIDDEN");
+        writePolicies.UpsertCount.ShouldBe(0);
+
+        //    Control: the same mutation succeeds for the HTTP caller itself, so the refusal above comes from the resolved principal.
+        var controlRes = await executor.ExecuteAsync(OperationRequestBuilder.New().SetDocument(setPolicy).Build());
+        Autheris.Tests.Unit.GraphQL.TypedAggregateTestHost.Errors(controlRes).ShouldBeEmpty();
+        writePolicies.UpsertCount.ShouldBe(1);
+        writePolicies.LastUpdatedBy.ShouldBe("S-1-5-21-HTTP");
+    }
+
+    private sealed class RecordingTableWritePolicyRepository : ITableWritePolicyRepository
+    {
+        public int UpsertCount { get; private set; }
+
+        public string? LastUpdatedBy { get; private set; }
+
+        public Task<TableWritePolicy?> GetAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult<TableWritePolicy?>(null);
+
+        public Task<IReadOnlyList<TableWritePolicy>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TableWritePolicy>>([]);
+
+        public Task<TableWritePolicy> UpsertAsync(TableWritePolicy policy, CancellationToken ct = default)
+        {
+            UpsertCount++;
+            LastUpdatedBy = policy.UpdatedBy;
+            return Task.FromResult(policy);
+        }
+
+        public Task<bool> DeleteAsync(Guid tableId, CancellationToken ct = default) => Task.FromResult(false);
     }
 
     private sealed class RecordingAggregationService : IGovernedAggregationService
@@ -149,6 +190,10 @@ public sealed partial class AdvisoryRegressionTests
         public Task<ConsentRequest> RejectConsentRequestAsync(Guid requestId, Sid approverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ActivateConsentAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Autheris.Application.Governance.Requests.DecisionCasResult> TryDecideAsync(Guid requestId, int expectedVersion, Func<Autheris.Application.Governance.Requests.IGovernanceTransaction, ConsentRequest, Task<Autheris.Application.Governance.Requests.PermissionDecisionRecord>> decideInTransaction, Func<Autheris.Application.Governance.Requests.IGovernanceTransaction, Autheris.Application.Governance.Requests.PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<Autheris.Application.Governance.Requests.GrantRef>>> applyEffect, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoOpTreeQueryService : IGovernedTreeQueryService

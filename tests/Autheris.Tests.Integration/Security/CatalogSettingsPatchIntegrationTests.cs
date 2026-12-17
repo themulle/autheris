@@ -60,7 +60,7 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         using var scope = _fixture.Factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-        var settings = await repo.GetDatasetCatalogSettingsAsync(Orders, strict: true, default);
+        var settings = await ((IDatasetSettingsRepository)repo).GetDatasetCatalogSettingsAsync(Orders, strict: true, default);
         settings.ShouldNotBeNull();
         settings.Tags.ShouldContain(t => t.Tag == "pii");
         settings.MinGroupSize.ShouldBe(5);
@@ -93,7 +93,7 @@ public sealed class CatalogSettingsPatchIntegrationTests : IClassFixture<Catalog
     {
         using var scope = _fixture.Factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGovernanceRepository>();
-        return (await repo.GetDatasetCatalogSettingsAsync(Orders, strict: true, default))!;
+        return (await ((IDatasetSettingsRepository)repo).GetDatasetCatalogSettingsAsync(Orders, strict: true, default))!;
     }
 
     public sealed class HostFixture : IDisposable

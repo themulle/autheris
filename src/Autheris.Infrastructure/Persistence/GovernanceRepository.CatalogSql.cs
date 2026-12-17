@@ -22,7 +22,7 @@ public partial class GovernanceRepository
 {
     internal bool IsPostgreSql => _dialect is PostgreSqlGovernanceDialect;
 
-    internal KeyDefinitionDialect KeyDialect => IsPostgreSql ? CatalogKeyDefinitionStore.PostgreSql : CatalogKeyDefinitionStore.SqlServer;
+    internal KeyDefinitionDialect KeyDialect => CatalogKeyDefinitionStore.For(_dialect);
 
     private string SelectTableColumnsSql => IsPostgreSql ? CatalogSql.SelectTableColumnsSqlPg : CatalogSql.SelectTableColumnsSqlSs;
     private string SelectActiveBatchTableColumnsSql => IsPostgreSql ? CatalogSql.SelectActiveBatchTableColumnsSqlPg : CatalogSql.SelectActiveBatchTableColumnsSqlSs;

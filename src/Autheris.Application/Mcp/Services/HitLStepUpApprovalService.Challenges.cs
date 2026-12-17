@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
+using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
@@ -55,7 +56,7 @@ public sealed partial class HitLStepUpApprovalService
                 if (_options.Value.HitLStepUp.FailClosedOnClusterPartition)
                 {
                     _tickets.TryRemove(approvalId, out _);
-                    throw new InvalidOperationException($"Failed to register HitL ticket '{safeApprovalId}' in cluster state (fail-closed policy active).", ex);
+                    throw new HitLStepUpUnavailableException(ex);
                 }
             }
         }
@@ -204,7 +205,8 @@ public sealed partial class HitLStepUpApprovalService
     }
 
     /// <summary>
-    /// Claims the cluster-wide consumed marker. <c>MarkerWritten</c> is true only when this call created the marker,
+    /// Claims the cluster-wide consumed marker. Throws <see cref="HitLStepUpUnavailableException"/> when the cluster state is
+    /// unreachable and <c>FailClosedOnClusterPartition</c> is set. <c>MarkerWritten</c> is true only when this call created the marker,
     /// so a caller that has to undo its claim never removes a marker it did not write.
     /// </summary>
     private async Task<(bool Claimed, bool AlreadyConsumedInCluster, bool MarkerWritten)> TryClaimClusterConsumedCoreAsync(
@@ -228,7 +230,8 @@ public sealed partial class HitLStepUpApprovalService
             _logger.LogWarning(ex, "Cluster consumed-state check failed for HitL ticket '{ApprovalId}'.", SanitizeForLog(approvalId));
             if (_options.Value.HitLStepUp.FailClosedOnClusterPartition)
             {
-                return (false, false, false);
+                // Single use cannot be guaranteed across replicas: refuse without consuming, so the caller can retry later.
+                throw new HitLStepUpUnavailableException(ex);
             }
 
             return (true, false, false);

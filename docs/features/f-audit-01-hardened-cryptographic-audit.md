@@ -12,7 +12,7 @@ The audit subsystem decouples in-memory high-throughput hash chaining from perio
 
 ### 1. Dual-Tier Cryptographic Architecture (AU-02)
 - **Tier A (In-Process High Throughput):** Every query execution, authorization check, and consent decision is chained in-memory using HMAC-SHA256 (`PrevHash -> EntryHash`). Keys are derived via HKDF key separation from root secrets.
-- **Tier B (Asymmetrically Signed WORM Anchoring):** Block anchors are periodically written to the anchor file, optional mirrors and an optional WORM directory, and signed with an ECDSA or RSA private key (`Audit:ChainAnchorSignerKeyVaultRef`, PEM/PKCS#8). The built-in signer (`AsymmetricAuditAnchorSigner`) loads that private key into the gateway process; the key is supplied through an environment variable, configuration or a mounted secret file (see *Secret references* below). No KMS, Key Vault or HSM SDK is built in. To sign through a remote KMS/HSM so that the private key never enters the gateway, register a custom `IAuditAnchorSigner` in DI; it takes precedence over the built-in signer.
+- **Tier B (Asymmetrically Signed WORM Anchoring):** Block anchors are periodically written to the anchor file, optional mirrors and an optional WORM directory, and signed with an ECDSA or RSA key (`Audit:ChainAnchorSignerKeyVaultRef`). When the value is a versioned Azure Key Vault or Managed HSM key identifier (`https://<vault>.vault.azure.net/keys/<name>/<version>`), the built-in signer (`AsymmetricAuditAnchorSigner` over `AzureKeyVaultAsymmetricSigner`) sends only the SHA-256 digest to the Key Vault `sign` operation and the private key never enters the gateway. Any other value is a PEM/PKCS#8 private key that the signer loads into the gateway process from an environment variable, configuration or a mounted secret file (see *Secret references* below). A custom `IAuditAnchorSigner` registered in DI takes precedence over the built-in signer.
 - **Threat model:** the chain and the signed anchors detect tampering by an attacker who can write only to the governance database. An attacker who controls the gateway host or its environment holds both the HMAC chain key and (with the built-in signer) the anchor signing key, and can rewrite and re-sign the history. Only a remote signer whose key stays outside the gateway closes that gap.
 
 ### 2. Production Fail-Closed Default (AU-01 & AU-03)
@@ -38,7 +38,7 @@ The audit subsystem decouples in-memory high-throughput hash chaining from perio
 - `Gateway:Audit:OnChainViolation` selects the reaction. Default: `DenyDataAccess` outside Development/Test, `AlertOnly` in Development/Test.
   - `DenyDataAccess`: query (Tier-B) audit events are refused with an `AuditUnavailableException`, so the data request fails closed. Security and admin (Tier-A) events are still written, carry `chainViolation=true` in their details, and one `AUDIT_PIPELINE_FAULT` event is written per latch.
   - `DenyAll`: every audit event is refused.
-  - `AlertOnly`: the violation is logged and fails readiness only (`FailReadinessOnChainViolation`).
+  - `AlertOnly`: the violation is logged and reported as an unhealthy `AuditChain` health component; it fails readiness only when `FailReadinessOnChainViolation` is set (default `false`, because the audit store is shared by all replicas).
 
 ### 7. Anchor Monotonicity (SR-L-07)
 - Anchor stores never move backwards: the file store (read-compare-write under an in-process lock and an exclusive sibling `<anchor>.lock` file for replicas sharing a path), the in-memory store and all three repositories ignore an anchor with a lower sequence than the stored one. The WORM directory store is append-only and always loads the highest sequence.
@@ -134,6 +134,7 @@ Despite their names, the `*KeyVaultRef` options (`Audit:ChainAnchorSignerKeyVaul
 - `file:/run/secrets/<name>` reads the mounted secret file (only below `/run/secrets`; symlinks must stay inside it).
 - Any other value is looked up as a configuration key and as an environment variable, also in the upper-case form with `:` replaced by `__` and `-` by `_` (for example `audit-hmac-key` -> `AUDIT_HMAC_KEY`).
 - For an `https://<vault>.vault.azure.net/secrets/<name>` value only `<name>` is derived and looked up the same way; the vault is not contacted.
+- Exception: `Audit:ChainAnchorSignerKeyVaultRef` and `Gateway:Governance:GrantRecords:SigningKeyVaultRef` also accept a versioned Key Vault **key** identifier (`https://<vault>.vault.azure.net/keys/<name>/<version>`). Those two signers then call Azure Key Vault (`DefaultAzureCredential`) and hold no private key; all other references, including the audit HMAC key, stay secret names.
 
 Outside Development an unresolvable reference fails startup.
 

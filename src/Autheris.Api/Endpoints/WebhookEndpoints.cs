@@ -3,10 +3,13 @@ namespace Autheris.Api.Endpoints;
 using Autheris.Api.Errors;
 using System;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
 using Autheris.Application.Catalog.Semantic;
+using Autheris.Application.Security;
+using Autheris.Application.State;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
@@ -14,6 +17,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -46,7 +50,7 @@ public static class WebhookEndpoints
         var (signatureHeader, allowPrefix) = SelectDbtCloudSignatureHeader(context.Request.Headers);
         if (string.IsNullOrWhiteSpace(signatureHeader))
         {
-            return DbtCloudUnauthorized();
+            return SignatureRejected();
         }
 
         // Step 3: bounded read (2 MB cap for an unauthenticated webhook).
@@ -60,20 +64,30 @@ public static class WebhookEndpoints
             return tooLarge!;
         }
 
-        // Step 4: constant-time HMAC verification against the configured secret only.
+        // Step 4: the shared verifier (constant-time HMAC against the configured secret only, then the replay store).
         var options = context.RequestServices.GetRequiredService<IOptions<GatewayOptions>>().Value;
-        var bypass = options.IsWebhookSignatureBypassed;
+        var bypass = IsBypassActive(context, options.IsDbtCloudWebhookSignatureBypassed);
+        var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(WebhookEndpoints).FullName!);
         if (bypass)
         {
-            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(WebhookEndpoints).FullName!)
-                .LogWarning("Dbt webhook signature validation is bypassed by dangerous configuration.");
+            logger?.LogWarning("Dbt webhook signature validation is bypassed by dangerous configuration.");
         }
 
-        if (!DbtCloudWebhookSignature.Verify(payload, signatureHeader, options.Dbt.WebhookSecret, bypass, allowPrefix))
+        var verification = await VerifyAsync(
+            context, DbtCloudProfile, payload, new InboundWebhookDelivery(signatureHeader, allowPrefix), options.Dbt.WebhookSecret, bypass, ct);
+        switch (verification.Outcome)
         {
-            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(WebhookEndpoints).FullName!)
-                .LogWarning("Unauthorized dbt Cloud webhook call: invalid HMAC signature.");
-            return DbtCloudUnauthorized();
+            case InboundWebhookOutcome.Unauthorized:
+                logger?.LogWarning("Unauthorized dbt Cloud webhook call: invalid HMAC signature.");
+                return SignatureRejected();
+            case InboundWebhookOutcome.Unavailable:
+                return Results.Json(
+                    new DbtWebhookProcessingResult(false, "Webhook deduplication unavailable.", StoreUnavailable: true),
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            case InboundWebhookOutcome.Duplicate:
+                return Results.Ok(new DbtWebhookProcessingResult(true, "Duplicate delivery skipped."));
+            case InboundWebhookOutcome.TooLarge:
+                return ApiProblems.PayloadTooLarge("Webhook payload exceeds maximum allowed size (2 MB).", context);
         }
 
         // Step 5: only a verified payload reaches the module; the handler is resolved here, never earlier.
@@ -89,9 +103,6 @@ public static class WebhookEndpoints
 
         return Results.Ok(result);
     }
-
-    private static IResult DbtCloudUnauthorized() =>
-        Results.Json(new DbtWebhookProcessingResult(false, "Invalid or missing HMAC signature."), statusCode: StatusCodes.Status401Unauthorized);
 
     private static (string? Value, bool AllowPrefix) SelectDbtCloudSignatureHeader(IHeaderDictionary headers)
     {
@@ -127,4 +138,42 @@ public static class WebhookEndpoints
 
         return true;
     }
+
+    /// <summary>
+    /// A per-webhook signature bypass flag acts only in the Development host environment (startup also fails outside Development while one
+    /// is set). A missing host environment counts as not Development.
+    /// </summary>
+    internal static bool IsBypassActive(HttpContext context, bool flag) =>
+        flag && context.RequestServices?.GetService<IHostEnvironment>()?.IsDevelopment() == true;
+
+    /// <summary>
+    /// The one 401 answer of every inbound webhook: a missing, malformed or wrong signature, a missing delivery header and a stale timestamp are
+    /// indistinguishable to the caller.
+    /// </summary>
+    internal static IResult SignatureRejected() =>
+        ApiProblems.Indistinguishable(StatusCodes.Status401Unauthorized, ApiErrorCodes.WebhookSignatureOrFormatInvalid, "Invalid or missing HMAC signature.");
+
+    /// <summary>Runs the shared verifier with the replay store and clock of the request services.</summary>
+    internal static ValueTask<InboundWebhookVerification> VerifyAsync(
+        HttpContext context,
+        InboundWebhookProfile profile,
+        string payload,
+        InboundWebhookDelivery delivery,
+        string? secret,
+        bool bypass,
+        CancellationToken ct)
+    {
+        var verifier = new InboundWebhookVerifier(
+            context.RequestServices?.GetService<IDistributedClusterStateProvider>(),
+            context.RequestServices?.GetService<TimeProvider>());
+        var secretBytes = string.IsNullOrWhiteSpace(secret) ? [] : Encoding.UTF8.GetBytes(secret);
+        return verifier.VerifyAsync(profile, Encoding.UTF8.GetBytes(payload), delivery, secretBytes, bypass, ct);
+    }
+
+    internal static readonly InboundWebhookProfile DbtCloudProfile = new()
+    {
+        Name = "dbt-cloud",
+        MaxBodyBytes = DbtCloudWebhookMaxBytes,
+        HonoursSignatureBypass = true
+    };
 }

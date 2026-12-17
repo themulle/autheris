@@ -84,6 +84,13 @@ Autheris.Domain.Options.Observability.MetricsOptions.DefaultCardinalityLimit
 Autheris.Domain.Options.Observability.MetricsOptions.TenantCardinalityLimit
 Autheris.Domain.Options.Observability.RedactionOptions.AttributeValueLengthLimit
 Autheris.Domain.Options.ParquetEgressOptions.Enabled
+Autheris.Domain.Options.PostgreSqlCdcOptions.AckIntervalMilliseconds
+Autheris.Domain.Options.PostgreSqlCdcOptions.ConnectionString
+Autheris.Domain.Options.PostgreSqlCdcOptions.Enabled
+Autheris.Domain.Options.PostgreSqlCdcOptions.MaxLagBytes
+Autheris.Domain.Options.PostgreSqlCdcOptions.PublicationName
+Autheris.Domain.Options.PostgreSqlCdcOptions.SlotName
+Autheris.Domain.Options.PostgreSqlCdcOptions.TrackedTables
 Autheris.Domain.Options.PredicatePushdownOptions.Enabled
 Autheris.Domain.Options.PurviewOptions.ClientId
 Autheris.Domain.Options.PurviewOptions.ClientSecret

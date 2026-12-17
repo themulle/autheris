@@ -70,6 +70,10 @@ public static class ApiErrorCodes
     public const string VirtualFilterConflict = "VIRTUAL_FILTER_CONFLICT";
     public const string ResourceLocked = "RESOURCE_LOCKED";
     public const string GrantRecordUnavailable = "GRANT_RECORD_UNAVAILABLE";
+    /// <summary>The governance database is unreachable; the request failed closed (503, Retry-After). Readiness is unchanged.</summary>
+    public const string GovernanceStoreUnavailable = "GOVERNANCE_STORE_UNAVAILABLE";
+    /// <summary>Several replicas run without shared cluster state; every request fails closed (503, Retry-After) until the extra replicas are gone.</summary>
+    public const string ClusterTopologyConflict = "CLUSTER_TOPOLOGY_CONFLICT";
     public const string VirtualFilterInvalid = "VIRTUAL_FILTER_INVALID";
     public const string ManifestProposalStale = "MANIFEST_PROPOSAL_STALE";
     public const string ManifestProposalClosed = "MANIFEST_PROPOSAL_CLOSED";
@@ -154,6 +158,7 @@ public static class ApiErrorCodes
     public const string ZipSlipAttempt = "ZIP_SLIP_ATTEMPT";
     public const string TargetNotWritable = "TARGET_NOT_WRITABLE";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
+    public const string StepUpUnavailable = Autheris.Domain.Exceptions.HitLStepUpUnavailableException.Code;
     public const string InvalidFormat = Autheris.Application.Runtime.Jobs.Services.AsyncQueryJobFormat.InvalidFormatCode;
     public const string AsyncJobResultNodeLocal = Autheris.Application.Runtime.Jobs.Services.AsyncJobResultUnavailableException.Code;
 

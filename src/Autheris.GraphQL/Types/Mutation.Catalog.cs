@@ -35,7 +35,7 @@ public sealed partial class Mutation
         }
 
         // GQL-08: the reload is a gateway-wide side effect, so a GovernanceAdmin may not trigger it.
-        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
+        if (!Autheris.GraphQL.Security.GraphQlCallerPrincipal.MayReloadSchema(principal))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("FORBIDDEN")

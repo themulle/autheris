@@ -98,7 +98,7 @@ public sealed class EffectiveAccessService(
         pageSize = Math.Min(pageSize, EffectiveAccessDefaults.MaxPageSize);
 
         var isSelf = caller.UserSid.Equals(new Sid(sidText));
-        var isAdminOrAuditor = caller.HasRole(GatewayRole.GovernanceAdmin) || caller.HasRole(GatewayRole.SecurityAuditor);
+        var isAdminOrAuditor = Autheris.Application.Security.ControlPlanePrivileges.MayReadGovernanceExplanations(caller);
 
         List<(TableMetadata Target, TableMetadata Raw)> scopedTables;
         try

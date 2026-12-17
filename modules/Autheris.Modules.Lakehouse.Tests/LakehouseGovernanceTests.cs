@@ -586,6 +586,9 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
 
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default)
             => Task.CompletedTask;
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FixedDecisionConsentResolutionService(Dictionary<TableIdentifier, TableAccessDecision> decisions) : IConsentResolutionService
@@ -659,6 +662,8 @@ private sealed class StubDeltaMetadataReader(DeltaSnapshot snapshot) : IDeltaMet
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default)
             => Task.FromResult(true);
+
+        public Task<AuditLogPage> QueryAuditLogPageAsync(AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FixedAccessDecisionPoint(Dictionary<TableIdentifier, TableAccessDecision> decisions) : IAccessDecisionPoint

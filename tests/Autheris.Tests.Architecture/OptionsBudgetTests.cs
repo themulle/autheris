@@ -18,10 +18,10 @@ public sealed partial class OptionsBudgetTests(ITestOutputHelper output)
     internal const int TargetEnabledFlags = 40;
     internal const int TargetUndocumentedProperties = 0;
 
-    private const int CeilingOptionsClasses = 160; // OpenMetadata removal: -1 OpenMetadataOptions; tenant removal (#1851) dropped 3 options classes; owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
-    private const int CeilingSettableProperties = 912; // OpenMetadata removal: -18 (OpenMetadataOptions plus the Catalog sync and tag members); tenant removal (#1851): -29; owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
-    private const int CeilingEnabledFlags = 49; // OpenMetadata removal: -2 (Gateway:OpenMetadata:Enabled, Gateway:Catalog:Enabled)
-    private const int CeilingUndocumentedProperties = 146;
+    private const int CeilingOptionsClasses = 159; // OpenMetadata removal (#1921): -1 OpenMetadataOptions; #1854: -1 PostgreSqlCdcOptions (logical replication stub removed); tenant removal (#1851) dropped 3 options classes; owner default decisions: +1 DataProtectionCertificateOptions (#1780, 2026-12-09), +1 DataProtectionKeyRingOptions (#1735, 2026-12-08)
+    private const int CeilingSettableProperties = 909; // OpenMetadata removal (#1921): -19 (OpenMetadataOptions, the Catalog sync and tag members, Insecure:danger_bypass_openmetadata_webhook_signature); #1854: -7 PostgreSqlCdc (logical replication stub removed); #1862: audit HMAC key rotation +2 GovernanceDb AuditHmacKeyId/AuditHmacRetiredKeyVaultRefs (owner-approved per-issue rule); #1901: catalog search vocabulary (owner-approved 2026-12-16): +3 CatalogSearch Synonyms/StopWords/GermanWordForms; tenant removal (#1851): -29; owner decisions: +1 WindowsAuth:DisableChannelBinding (#1825, 2026-12-11), +5 DataProtection Certificate/DecryptionCertificates/Path/KeyPath/PasswordRef (#1780, 2026-12-09), +1 DataProtection:KeyDirectory (#1735, 2026-12-08), +1 AggregateRowCostWeight (#1572), +1 RowLimits:OData (#1556 C3); previously 950 (#1564 on #1551)
+    private const int CeilingEnabledFlags = 48; // OpenMetadata removal (#1921): -2 (Gateway:OpenMetadata:Enabled, Gateway:Catalog:Enabled); #1854: -1 PostgreSqlCdc:Enabled
+    private const int CeilingUndocumentedProperties = 137; // #1854: PostgreSqlCdc removed, HighAvailability Replicas/MultiNodeClusterMode documented
 
     [GeneratedRegex(@"\bclass\s+(\w+Options)\b")]
     private static partial Regex OptionsClassDeclaration();

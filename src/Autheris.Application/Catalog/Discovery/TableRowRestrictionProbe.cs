@@ -35,7 +35,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
     internal const int MaxConsentPages = 20;
 
     private readonly IVirtualFilterSnapshotProvider? _snapshots;
-    private readonly IConsentRepository? _consents;
+    private readonly IConsentRepository _consents;
     private readonly IAccessProfileRepository? _accessProfiles;
     private readonly TimeProvider _time;
     private readonly Lock _memoLock = new();
@@ -43,12 +43,12 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
 
     public TableRowRestrictionProbe(
         IVirtualFilterSnapshotProvider? snapshots,
-        IConsentRepository? consents,
+        IConsentRepository consents,
         IAccessProfileRepository? accessProfiles = null,
         TimeProvider? time = null)
     {
         _snapshots = snapshots;
-        _consents = consents;
+        _consents = consents ?? throw new ArgumentNullException(nameof(consents));
         _accessProfiles = accessProfiles;
         _time = time ?? TimeProvider.System;
     }
@@ -83,7 +83,7 @@ public sealed class TableRowRestrictionProbe : ITableRowRestrictionProbe
 
     private async ValueTask<bool> EvaluateAsync(TableIdentifier table, CancellationToken ct)
     {
-        if (_snapshots is null || _consents is null)
+        if (_snapshots is null)
         {
             return true;
         }

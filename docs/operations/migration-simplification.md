@@ -31,7 +31,7 @@ The table below lists every capability removed (`DELETE`) or extracted into an o
 | **WORM archive S3/file export** | DELETE | `Gateway:Audit:Worm` (every key, any value) | `Gateway:Audit:Worm was removed; ...` | Core retains HMAC-chained audit logs and signed retention purge checkpoints; export long-term archives via SIEM or DB backup. |
 | **Lakehouse (Delta / Apache Iceberg)** | MODULE | `Gateway:Lakehouse`, `Gateway:Lakehouse:MaxConcurrentFileScans` | `Unknown configuration keys under 'Gateway'` (when module is not loaded) | Enable `Lakehouse` in `Gateway:Modules:Enabled` or deploy the `autheris-full` image (`Autheris.Module.Lakehouse`). |
 | **dbt** | MODULE | `Gateway:Dbt` | `Unknown configuration keys under 'Gateway'` (when module is not loaded) | Enable `Dbt` in `Gateway:Modules:Enabled` or deploy the `autheris-full` image. |
-| **OpenMetadata catalog connector** | DELETE | `Gateway:OpenMetadata`, `Gateway:Catalog:Enabled`, `Gateway:Catalog:Provider`, `Gateway:Catalog:SyncIntervalMinutes`, `Gateway:Catalog:ActivateNewTables`, `Gateway:Catalog:TagToMaskingRuleMap` | `Unknown configuration keys under 'Gateway'` | Removed together with the generic data catalog provider abstraction (`IDataCatalogClient`), the `syncOpenMetadata` and `syncDataCatalog` GraphQL mutations, the route `POST /api/v1/webhooks/openmetadata` and the `openmetadata` module. Push metadata through the Catalog API (`/api/v1/catalog/*`) or the dbt module; see [ADR-010](../adr/ADR-010-data-catalog-abstraction-and-sensitivity-classification.md). The persisted grant source `OPENMETADATA_SYNC` stays readable on existing rows. |
+| **OpenMetadata catalog connector** | DELETE | `Gateway:OpenMetadata` (every key), `Gateway:Catalog:Enabled`, `Gateway:Catalog:Provider`, `Gateway:Catalog:SyncIntervalMinutes`, `Gateway:Catalog:ActivateNewTables`, `Gateway:Catalog:TagToMaskingRuleMap`, `Gateway:Catalog:GdprArticle9Tags`, `Gateway:Catalog:PiiTags` (any value) | `Gateway:OpenMetadata (removed with the OpenMetadata module and the data catalog synchronization; delete the section)` and the same message per removed `Gateway:Catalog` key | Removed together with the generic data catalog provider abstraction (`IDataCatalogClient`), the `syncOpenMetadata` and `syncDataCatalog` GraphQL mutations, the route `POST /api/v1/webhooks/openmetadata` and the `openmetadata` module. Push metadata through the Catalog API (`/api/v1/catalog/*`) or the dbt module; see [ADR-010](../adr/ADR-010-data-catalog-abstraction-and-sensitivity-classification.md). The persisted grant source `OPENMETADATA_SYNC` stays readable on existing rows. |
 | **CDC event delivery and event webhooks** | MODULE `events` | `Gateway:Events:CdcWebhooks` (moved from `Gateway:CdcWebhooks`), `Gateway:Webhooks:Subscriptions` (configured webhooks); routes `/api/v1/cdc/...` (moved from `/modules/events/v1/cdc/...`) | `Configuration section ... requires module events` or the removed-key message naming `Gateway:Events:CdcWebhooks`; `Gateway:Webhooks:Subscriptions` without the module fails startup | Enable `events` in `Gateway:Modules:Enabled` or deploy the `autheris-full` image. The CDC stream, `Gateway:CdcStream`, `Gateway:CustomQueryPoller` and consent workflow webhooks remain in core. |
 | **OpenLineage export** | MODULE `lineage` | `Gateway:Lineage` (`Gateway:Lineage:OpenLineageEndpoint`, `Gateway:Lineage:OpenLineageApiKey`; moved from `Gateway:Catalog:OpenLineageEndpoint`, `Gateway:Catalog:OpenLineageApiKey`, `Gateway:Catalog:OpenLineage`); route `/api/v1/lineage/openlineage/sync` (moved from `/modules/lineage/openlineage/sync`) | `Configuration section ... requires module lineage` or the removed-key message naming `Gateway:Lineage:*` | Enable `lineage` in `Gateway:Modules:Enabled` or deploy the `autheris-full` image (`Autheris.Modules.Lineage`). Lineage impact analysis, the internal lineage graph store, and the GDPR Art. 15 disclosure report remain in core. |
 
@@ -73,18 +73,17 @@ Additional unconsumed or legacy keys removed from options binding (`LegacySwitch
 - `Gateway:GraphQL:warn_relaxed_query_limits` (use `Gateway:Insecure:warn_relaxed_query_limits`)
 - `Gateway:GraphQL:warn_enable_introspection` (use `Gateway:Insecure:warn_enable_introspection`)
 - `Gateway:DataMasking:danger_disable_column_masking` (use `Gateway:Insecure:danger_disable_column_masking`)
-- `Gateway:Itsm:danger_bypass_webhook_signature_validation` (use `Gateway:Insecure:danger_bypass_webhook_signature_validation`)
+- `Gateway:OpenMetadata:danger_bypass_webhook_signature_validation`, `Gateway:OpenMetadata:warn_ignore_webhook_timestamp_tolerance`, `Gateway:OpenMetadata:danger_allow_untrusted_certificates` and `Gateway:Insecure:danger_bypass_openmetadata_webhook_signature` (removed without replacement together with the OpenMetadata module)
+- `Gateway:Itsm:danger_bypass_webhook_signature_validation` (removed without replacement)
 - `Gateway:Itsm:warn_ignore_webhook_timestamp_tolerance` (use `Gateway:Insecure:warn_ignore_webhook_timestamp_tolerance`)
 - `Gateway:Itsm:warn_mock_external_systems_if_unreachable` (use `Gateway:Insecure:warn_mock_external_systems_if_unreachable`)
 - `Gateway:Itsm:danger_allow_untrusted_certificates` (use `Gateway:Insecure:danger_allow_untrusted_certificates`)
-- `Gateway:OpenMetadata:danger_bypass_webhook_signature_validation` (use `Gateway:Insecure:danger_bypass_webhook_signature_validation`)
-- `Gateway:OpenMetadata:warn_ignore_webhook_timestamp_tolerance` (use `Gateway:Insecure:warn_ignore_webhook_timestamp_tolerance`)
-- `Gateway:OpenMetadata:danger_allow_untrusted_certificates` (use `Gateway:Insecure:danger_allow_untrusted_certificates`)
 - `Gateway:Mcp:warn_allow_unmasked_ai_access` (use `Gateway:Insecure:warn_allow_unmasked_ai_access`)
 - `Gateway:Mcp:danger_bypass_mcp_auth` (use `Gateway:Insecure:danger_bypass_mcp_auth`)
 - `Gateway:Lakehouse:warn_allow_unsigned_s3_requests` (use `Gateway:Insecure:warn_allow_unsigned_s3_requests`)
 - `Gateway:Lakehouse:danger_bypass_lakehouse_auth` (use `Gateway:Insecure:danger_bypass_lakehouse_auth`)
-- `Gateway:Dbt:danger_bypass_webhook_signature_validation` (use `Gateway:Insecure:danger_bypass_webhook_signature_validation`)
+- `Gateway:Dbt:danger_bypass_webhook_signature_validation` (use `Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature`)
+- `Gateway:Insecure:danger_bypass_webhook_signature_validation` and `Gateway:Insecure:danger_allow_anonymous_webhooks` (use the per-webhook Development-only flag `Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature`)
 - `Gateway:WebSql:warn_allow_dml` and `Gateway:Insecure:warn_allow_websql_dml` (use `Gateway:WebSql:AllowDml`)
 - `Gateway:WebSql:danger_bypass_sql_governance` and `Gateway:Insecure:danger_bypass_websql_governance` (removed without replacement; every WebSQL statement is governed)
 - `Gateway:Profile` (use `Gateway:Dev:Preset`)
@@ -226,6 +225,8 @@ The architecture tests (`GovernanceMigrationFreezeTests`) and the `governance-im
 ## 5. Installing Signed Release Modules into the Core Image
 
 The `autheris-full` image already ships all 4 signed modules (`lakehouse`, `dbt`, `events`, and `lineage`) under `/app/modules`. For the minimal `core` image, release tags also publish the signed module archive `Autheris-modules-<version>.tar.gz` alongside the container images (containing lightweight module bundles that reuse the host's native libraries such as `libduckdb` and `libonnxruntime`).
+
+Both carry the same build: each release tag builds and signs the modules once (`release.yml`, job `module-package`), and the `autheris-full` image build downloads that archive, verifies its checksum, every module signature against the release public key embedded in the host, and the signed version against the tag, and ships the modules unchanged. The modules under `/app/modules` in `autheris-full` are therefore byte-identical to the archive on the release page.
 
 To run optional modules on top of the core image without switching to `autheris-full`:
 

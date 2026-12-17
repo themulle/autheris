@@ -241,7 +241,7 @@ During early development or when onboarding third-party webhooks (e.g. ServiceNo
   "warn_allow_all_cors_origins": true,
   "warn_disable_rate_limiting": true,
   "danger_allow_untrusted_certificates": true,
-  "danger_bypass_webhook_signature_validation": true
+  "danger_bypass_dbt_cloud_webhook_signature": true
 }
 ```
 

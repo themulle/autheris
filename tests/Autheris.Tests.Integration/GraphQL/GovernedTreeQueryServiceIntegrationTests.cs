@@ -90,7 +90,8 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         var resolver = new RecordingTableAccessResolver(access);
         var audit = new RecordingAuditLogRepository();
         var factory = new CountingNpgsqlFactory(connectionString);
-        var service = new GovernedTreeQueryService(resolver, factory, audit, new ColumnMaskingProvider(), Options.Create(options));
+        var service = new GovernedTreeQueryService(resolver, factory, audit, new ColumnMaskingProvider(), Options.Create(options),
+            statementSubstrate: Autheris.Application.Sql.Tree.TreeStatementSubstrate.Create(new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(Options.Create(options), null, new Autheris.Tests.Integration.DevelopmentEnvironment())));
         return new Fixture { Service = service, Resolver = resolver, Audit = audit, Factory = factory };
     }
 
@@ -192,7 +193,9 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
         fixture.Factory.Opened.ShouldBe(1);
         fixture.Resolver.Calls.Count(t => t == Authors).ShouldBe(1);
         fixture.Resolver.Calls.Count(t => t == Articles).ShouldBe(1);
-        fixture.Audit.Entries.Count.ShouldBe(2);
+        // One table-read record per table plus the statement record of the single round trip (#1859).
+        fixture.Audit.Entries.Count(e => e.EventType != Autheris.Domain.Audit.AuditEventTypes.GraphQlTreeStatement).ShouldBe(2);
+        fixture.Audit.Entries.Count(e => e.EventType == Autheris.Domain.Audit.AuditEventTypes.GraphQlTreeStatement).ShouldBe(1);
         var root = result.RootElement;
         root.GetArrayLength().ShouldBe(2);
         var firstArticles = root[0].GetProperty("articles").EnumerateArray().Select(x => x.GetProperty("title").GetString()).ToList();
@@ -352,6 +355,8 @@ public sealed class GovernedTreeQueryServiceIntegrationTests
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class Fixture

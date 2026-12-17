@@ -37,7 +37,7 @@ public sealed record ContainerTilePage(IReadOnlyList<ContainerTile> Items, strin
 
 public sealed class ContainerCatalogService(
     IContainerVisibilitySnapshotProvider snapshots,
-    IConsentApprovalRepository? approvals = null,
+    IConsentApprovalRepository approvals,
     int maxPageSize = ContainerCatalogService.DefaultMaxPageSize) : IContainerCatalogService
 {
     public const int DefaultMaxPageSize = 500;
@@ -138,7 +138,7 @@ ClaimsPrincipal principal, ContainerKind kind, Guid id, CancellationToken ct = d
     private async ValueTask<IReadOnlySet<ContainerRef>> PendingContainersAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         var result = new HashSet<ContainerRef>();
-        if (approvals is null || principal.GetUserSid() is not { } user)
+        if (principal.GetUserSid() is not { } user)
         {
             return result;
         }

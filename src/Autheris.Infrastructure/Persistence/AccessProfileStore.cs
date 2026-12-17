@@ -41,7 +41,8 @@ internal sealed class AccessProfileStore(
     Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? auditInTransaction = null,
     Action<DbTransaction>? transactionCommitted = null,
     Func<DbTransaction, CancellationToken, Task>? rollbackTransaction = null,
-    IIndividualGrantLimits? grantLimits = null)
+    IIndividualGrantLimits? grantLimits = null,
+    Func<DbTransaction, CancellationToken, Task>? flushAuditBeforeCommit = null)
 {
     private readonly IIndividualGrantLimits _grantLimits = grantLimits ?? IndividualGrantLimits.Unbounded;
     private const int MaxTermsPerStatement = 900;
@@ -51,6 +52,7 @@ internal sealed class AccessProfileStore(
     private readonly Func<AuditLogEntry, DbTransaction, CancellationToken, Task>? _auditInTransaction = auditInTransaction;
     private readonly Action<DbTransaction>? _transactionCommitted = transactionCommitted;
     private readonly Func<DbTransaction, CancellationToken, Task>? _rollbackTransaction = rollbackTransaction;
+    private readonly Func<DbTransaction, CancellationToken, Task>? _flushAuditBeforeCommit = flushAuditBeforeCommit;
 
     private const string ProfileColumns = "p.profile_id, p.name, p.row_scope_json, p.justification, p.created_by, p.created_at, p.valid_to";
     private const int ProfileColumnCount = 7;
@@ -466,6 +468,19 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
             }
 
             await BumpDomainEpochAsync(scope.Connection, tx, ct).ConfigureAwait(false);
+            if (_flushAuditBeforeCommit is not null)
+            {
+                // The enlisted audit entry is appended here, under the audit chain lock taken as the last lock of the transaction.
+                try
+                {
+                    await _flushAuditBeforeCommit(tx, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw new AuditUnavailableException("The decision audit could not be written.", ex);
+                }
+            }
+
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }
         catch

@@ -342,18 +342,15 @@ public static class StreamingCdcEndpoints
         return removed ? Results.NoContent() : Results.NotFound();
     }
 
-    private static readonly IGatewayRoleEvaluator RoleEvaluator = new GatewayRoleEvaluator();
-
     private static bool IsAuthorizedSubscriptionAdmin(ClaimsPrincipal user)
-        => RoleEvaluator.HasAnyRole(user, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin]);
+        => ControlPlanePrivileges.MayAdministerCdcSubscriptions(user);
 
     /// <summary>
     /// SEC H-04: CDC ingestion is decided by roles only. The former substring check ("ADMIN" in SID or user name) promoted
     /// accounts such as "CORP\badminton" to an administrator and has been removed.
     /// </summary>
     internal static bool IsAuthorizedCdcIngestion(ClaimsPrincipal user)
-        => GatewayAdminPolicy.IsGatewayAdmin(user) ||
-           RoleEvaluator.HasAnyRole(user, [GatewayRole.CdcIngestionService, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]);
+        => ControlPlanePrivileges.MayIngestCdc(user);
 }
 
 /// <summary>Redacted subscription representation: no secret (not even the ciphertext) and no creator group list.</summary>

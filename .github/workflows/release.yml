@@ -241,6 +241,8 @@ jobs:
           body_path: dist/RELEASE_NOTES.md
           overwrite_files: false
 
+  # The only job that builds and signs modules: docker-publish.yml (build-and-push-full) downloads this archive from the release,
+  # verifies it and ships it unchanged in the full image.
   module-package:
     name: Pack & Sign Release Modules
     needs: release

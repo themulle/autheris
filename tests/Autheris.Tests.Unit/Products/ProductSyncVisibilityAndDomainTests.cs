@@ -509,7 +509,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         // Regular user without grant can request access to the open procedure; approval routes to the product owner group.
         var capturingConsent = new CapturingConsentRequestService();
         var accessRequests = new DiscoveryAccessRequestService(
-            discovery, capturingConsent, _gatewayOptions, new FakeDiscoveryApprovalRepository(), Options.Create(new CatalogDiscoveryOptions()));
+            discovery, capturingConsent, _gatewayOptions, new FakeDiscoveryApprovalRepository(), new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), Options.Create(new CatalogDiscoveryOptions()));
 
         var userCaller = DiscoveryTestBuilder.Caller(userPrincipal);
         var reqResult = await accessRequests.RequestAsync(

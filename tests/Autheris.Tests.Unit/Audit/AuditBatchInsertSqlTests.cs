@@ -21,13 +21,13 @@ public sealed class AuditBatchInsertSqlTests
     }
 
     [Fact]
-    public void Build_OneRow_HasTwelveNamedParameters()
+    public void Build_OneRow_HasThirteenNamedParameters()
     {
         var sql = Build(1);
 
         sql.ShouldStartWith("INSERT INTO AUDIT_LOG_ENTRIES (id, occurred_at, event_type,");
-        sql.ShouldContain("VALUES (@id0, @occ0, @event0, @actor0, @target0, @col0, @dec0, @trace0, @det0, @prev0, @hash0, @seq0)");
-        sql.Count(c => c == '@').ShouldBe(12);
+        sql.ShouldContain("VALUES (@id0, @occ0, @event0, @actor0, @target0, @col0, @dec0, @trace0, @det0, @prev0, @hash0, @seq0, @kid0)");
+        sql.Count(c => c == '@').ShouldBe(13);
     }
 
     [Fact]
@@ -35,9 +35,9 @@ public sealed class AuditBatchInsertSqlTests
     {
         var sql = Build(100);
 
-        sql.Count(c => c == '@').ShouldBe(1200);
+        sql.Count(c => c == '@').ShouldBe(1300);
         (sql.Count(c => c == '@') < 2100).ShouldBeTrue();
-        sql.ShouldContain("@seq99)");
+        sql.ShouldContain("@kid99)");
     }
 
     [Fact]

@@ -215,7 +215,7 @@ public sealed class GroupResolutionCacheTests
     {
         var capture = new FakeRedis.Capture();
         var mux = FakeRedis.Multiplexer(capture);
-        using var bus = new RedisEventBus(mux, Microsoft.Extensions.Options.Options.Create(new GatewayOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<RedisEventBus>.Instance);
+        using var bus = new RedisEventBus(mux, Microsoft.Extensions.Options.Options.Create(new CachingOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<RedisEventBus>.Instance);
         var node = new RoleResolverCache();
         using var subscriber = new IdentityGroupsChangedSubscriber(node, bus);
         await subscriber.StartAsync(CancellationToken.None);

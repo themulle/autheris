@@ -152,7 +152,7 @@
     <text x="15" y="169" font-size="12" font-weight="600" fill="#e0e7ff">3. Trino-Compatible AST Target Compiler</text>
     <text x="15" y="189" font-size="10" fill="#a5b4fc">ANTLR4 SqlAstBuilder • AstSecurityVisitor RLS Pushdown</text>
     <text x="15" y="205" font-size="10" fill="#a5b4fc">AstSimplificationVisitor: Constant Folding &amp; Tautology Reduction</text>
-    <text x="15" y="221" font-size="10" fill="#a5b4fc">Target Dialects: PostgreSQL, SQL Server (T-SQL), SQLite</text>
+    <text x="15" y="221" font-size="10" fill="#a5b4fc">Target Dialects: PostgreSQL, SQL Server (T-SQL), Oracle, Databricks</text>
 
     <!-- Stage 4 -->
     <rect y="244" width="360" height="96" rx="6" fill="#161b22" stroke="#4338ca"/>
@@ -210,7 +210,7 @@
     <rect width="245" height="125" rx="6" fill="#0d1117" stroke="#30363d"/>
     <text x="15" y="22" font-size="12" font-weight="600" fill="#f0f6fc">SQL Databases</text>
     <text x="15" y="42" font-size="10" fill="#8b949e">• MSSQL / Microsoft SQL Server</text>
-    <text x="15" y="58" font-size="10" fill="#8b949e">• PostgreSQL &amp; SQLite</text>
+    <text x="15" y="58" font-size="10" fill="#8b949e">• PostgreSQL</text>
     <text x="15" y="74" font-size="10" fill="#8b949e">• Oracle &amp; Databricks SQL</text>
     <text x="15" y="90" font-size="10" fill="#8b949e">• Native ADO.NET Connection Pools</text>
     <text x="15" y="106" font-size="10" fill="#8b949e">• Zero-Privilege Stored Procedures</text>

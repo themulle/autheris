@@ -28,7 +28,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
 
     private readonly IOptions<GovernanceNotificationOptions> _options;
     private readonly IHttpClientFactory? _httpClientFactory;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly IAccessPolicySettingsProvider? _policyProvider;
     private readonly INotificationWebhookUrlProtector? _urlProtector;
     private readonly AdaptiveCardPayloadFormatter _formatter;
@@ -36,9 +36,9 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
     private readonly TimeProvider _time;
 
     public GovernanceNotificationDispatcher(
+        IAuditWriter auditWriter,
         IOptions<GovernanceNotificationOptions>? options = null,
         IHttpClientFactory? httpClientFactory = null,
-        IAuditWriter? auditWriter = null,
         IAccessPolicySettingsProvider? policyProvider = null,
         INotificationWebhookUrlProtector? urlProtector = null,
         AdaptiveCardPayloadFormatter? formatter = null,
@@ -47,7 +47,7 @@ public sealed class GovernanceNotificationDispatcher : IGovernanceNotificationDi
     {
         _options = options ?? Options.Create(new GovernanceNotificationOptions());
         _httpClientFactory = httpClientFactory;
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _policyProvider = policyProvider;
         _urlProtector = urlProtector;
         _formatter = formatter ?? new AdaptiveCardPayloadFormatter();

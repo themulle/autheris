@@ -210,7 +210,7 @@ Storage for metadata, grants, delegations, four-eyes approvals and audit logs.
 | `Migrations:StepStatementTimeoutSeconds` | `int` | `10 .. 86400` | `900` | PostgreSQL `statement_timeout` inside one migration step. |
 | `Migrations:RequireLeastPrivilege` | `bool` | `true \| false` | `false` | PostgreSQL / SQL Server: in `Mode=Verify` the runtime login is checked for write access to the migration history and DDL rights. `false` logs `GOVERNANCE_RUNTIME_LOGIN_PRIVILEGED`; `true` fails startup. |
 
-**Schema migrations.** The governance schema is created and evolved by ordered migrations recorded in the table `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`). Repository constructors run no DDL. A hosted service that is registered before every other hosted service runs the migrations once at startup, holding the existing cross-replica lock (PostgreSQL `pg_advisory_lock`, SQL Server `sp_getapplock`, SQLite `BEGIN IMMEDIATE`), and then initializes the store (audit chain tail and anchor verification, optional demo seed, audit processor start). Migration `0001` (`governance_base_v3`) is the frozen base of the complete governance schema (including `WEBHOOK_OUTBOX`, `autheris_cdc_watermarks`, and `CLOUDEVENT_SUBSCRIPTIONS`); every later schema change is a new ordered, forward-only step (`0002`, `0003`, ...) with a checksum over its SQL. `governance_base_v3` is the only supported base: databases created by an earlier build (base `baseline_governance_schema` or `governance_base_v2`) are not upgraded (they fail with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs, also with `AllowNewerSchema`) and must be recreated. Startup fails closed, with a governed error code, when a migration cannot be applied, when the history or a stored checksum differs from the build, when the database is newer than the build (unless `AllowNewerSchema`), when the schema shape drifts, or when the append-only audit trigger or truncate guard is missing or disabled after a step or the run (PostgreSQL, SQL Server).
+**Schema migrations.** The governance schema is created and evolved by ordered migrations recorded in the table `autheris_schema_migrations` (`version`, `name`, `checksum`, `applied_at`, `applied_by`). Repository constructors run no DDL. A hosted service that is registered before every other hosted service runs the migrations once at startup, holding the existing cross-replica lock (PostgreSQL `pg_advisory_lock`, SQL Server `sp_getapplock`), and then initializes the store (audit chain tail and anchor verification, optional demo seed, audit processor start). Migration `0001` (`governance_base_v3`) is the frozen base of the complete governance schema (including `WEBHOOK_OUTBOX`, `autheris_cdc_watermarks`, and `CLOUDEVENT_SUBSCRIPTIONS`); every later schema change is a new ordered, forward-only step (`0002`, `0003`, ...) with a checksum over its SQL. `governance_base_v3` is the only supported base: databases created by an earlier build (base `baseline_governance_schema` or `governance_base_v2`) are not upgraded (they fail with `GOVERNANCE_SCHEMA_UNSUPPORTED_BASE` before any statement runs, also with `AllowNewerSchema`) and must be recreated. Startup fails closed, with a governed error code, when a migration cannot be applied, when the history or a stored checksum differs from the build, when the database is newer than the build (unless `AllowNewerSchema`), when the schema shape drifts, or when the append-only audit trigger or truncate guard is missing or disabled after a step or the run (PostgreSQL, SQL Server).
 
 - `Apply` (default): applies pending migrations automatically at startup. Without `MigrationConnectionString` the runtime login runs the DDL; in `Production` on PostgreSQL / SQL Server this logs `GOVERNANCE_MIGRATION_RUNTIME_DDL` once per start (and records a best-effort audit event after a successful apply). A login without DDL rights fails with `GOVERNANCE_MIGRATION_STEP_FAILED`: set `MigrationConnectionString` or use `--migrate-governance` plus `Mode=Verify`.
 - `Verify`: changes nothing (no DDL, no write, no lock) and fails startup with `GOVERNANCE_SCHEMA_PENDING` while migrations are pending, or when the history, the schema shape or the audit trigger post-conditions do not match the build. Use it for replicas whose schema is migrated by a separate pipeline or init job, and for least-privilege runtime logins.
@@ -747,18 +747,19 @@ For quick PoCs, integration tests, external webhook systems or third-party conne
 | :--- | :--- | :--- | :--- | :--- |
 | `danger_allow_anonymous_access` | `bool` | `false` | **CRITICAL** | Allows GraphQL queries without any authentication (anonymous user). |
 | `danger_bypass_consent_checks` | `bool` | `false` | **CRITICAL** | Bypasses the zero-trust consent check (`ALLOW` for all tables). |
-| `danger_bypass_webhook_signature_validation` | `bool` | `false` | **CRITICAL** | Skips HMAC digest verification for incoming webhooks while still requiring a non-empty signature header (`X-Dbt-Signature` / `X-Hub-Signature-256`). |
+| `danger_bypass_dbt_cloud_webhook_signature` | `bool` | `false` | **CRITICAL** | Development only: skips the HMAC digest check of the dbt Cloud webhook while still requiring a signature header; size cap and replay store still apply. Ignored outside Development. |
 | `danger_allow_untrusted_certificates` | `bool` | `false` | **CRITICAL** | Accepts self-signed or expired SSL/TLS certificates on outgoing HTTP calls. |
-| `danger_allow_anonymous_webhooks` | `bool` | `false` | **CRITICAL** | Accepts incoming webhook payloads without an auth token or secret. |
 | `warn_allow_all_cors_origins` | `bool` | `false` | **WARN** | Sets `Access-Control-Allow-Origin: *` and disables the CSRF preflight. |
 | `warn_disable_rate_limiting` | `bool` | `false` | **WARN** | Disables IP- and SID-based rate limiting (no `429 Too Many Requests`). |
 | `warn_relaxed_query_limits` | `bool` | `false` | **WARN** | Disables AST depth and complexity limits for deeply nested queries. |
+
+There is no global webhook bypass: the former `danger_bypass_webhook_signature_validation` and `danger_allow_anonymous_webhooks` keys fail startup when present. Product sync and virtual-filter config sync webhooks have no bypass at all.
 
 ```json
 "Insecure": {
   "warn_allow_all_cors_origins": true,
   "warn_disable_rate_limiting": true,
-  "danger_bypass_webhook_signature_validation": false,
+  "danger_bypass_dbt_cloud_webhook_signature": false,
   "danger_allow_untrusted_certificates": false
 }
 ```
@@ -841,7 +842,7 @@ The dataset tools `search_catalog`, `describe_dataset`, `query_graphql` and `sam
 | `DuckDbOlap:MaxTotalStagedRows` | `int` | `1 ..` | `500000` | Maximum staged rows across all tables of one request. |
 | `DuckDbOlap:MaxStagedBytesPerTable` | `long` | `1 ..` | `67108864` | Maximum estimated bytes staged from one table (every request). |
 | `DuckDbOlap:MaxTotalStagedBytes` | `long` | `1 ..` | `268435456` | Maximum estimated bytes staged by one request (every request). |
-| `DuckDbOlap:MaxConcurrentQueries` | `int` | `1 .. 64` | `4` | Global cap on concurrent OLAP requests. |
+| `DuckDbOlap:MaxConcurrentQueries` | `int` | `1 .. 64` | `2` | Cap on concurrent OLAP requests per replica. |
 | `DuckDbOlap:MaxSqlLength` | `int` | `1 ..` | `32768` | Maximum length of the client SQL text. |
 | `ArrowExport:Enabled` | `bool` | `true \| false` | `false` | Enables the binary zero-copy Apache Arrow export (`F-DATA-04`). |
 | `ArrowExport:BatchSize` | `int` | `100 .. 100000` | `10000` | Row count per streamed Arrow RecordBatch. |
@@ -1158,14 +1159,19 @@ spec:
             httpGet:
               path: /health/live
               port: 5000
-            initialDelaySeconds: 5
+            initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # pod-local conditions only; shared dependency outages never fail it (operations runbook, degradation model)
           readinessProbe:
             httpGet:
               path: /health/ready
               port: 5000
             initialDelaySeconds: 5
-            periodSeconds: 5
+            periodSeconds: 3
+            timeoutSeconds: 6
+            failureThreshold: 1
           envFrom:
             - configMapRef:
                 name: gql-gateway-config

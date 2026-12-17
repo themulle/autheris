@@ -165,7 +165,6 @@ public sealed class ModuleConfigurationTests
             {
                 ["Gateway:Webhooks:DefaultTimeoutSeconds"] = "5",
                 ["Gateway:CdcStream:RetentionHours"] = "72",
-                ["Gateway:PostgreSqlCdc:Enabled"] = "true",
                 ["Gateway:MssqlChangeTracking:Enabled"] = "true",
             })
             .Build();
@@ -180,7 +179,6 @@ public sealed class ModuleConfigurationTests
     [Theory]
     [InlineData("Gateway:Webhooks")]
     [InlineData("Gateway:CdcStream")]
-    [InlineData("Gateway:PostgreSqlCdc")]
     [InlineData("Gateway:MssqlChangeTracking")]
     public void Cdc_sections_are_host_sections_not_module_claimable(string section)
     {

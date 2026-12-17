@@ -58,7 +58,7 @@ public sealed class ColumnClassificationCaller
     public static ColumnClassificationCaller Manual(SecurityPrincipalContext principal, ClassificationAdminScope scope)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        var source = principal.IsGatewayAdmin || principal.HasRole(GatewayRole.GovernanceAdmin)
+        var source = Autheris.Application.Security.ControlPlanePrivileges.IsGovernanceAdministrator(principal)
             ? ClassificationSource.Admin
             : ClassificationSource.Owner;
         return new ColumnClassificationCaller(ColumnWriterKind.Manual, source, principal.UserSid, principal, scope, ownSourceRemovalsOnly: false);

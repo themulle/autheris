@@ -91,7 +91,7 @@ public partial class GovernanceRepository
         public async Task<Autheris.Domain.Audit.LegacyChainHead?> ReadLegacyChainHeadAsync(CancellationToken ct = default)
         {
             await using var conn = _dialect.CreateConnection();
-            await conn.OpenAsync(ct).ConfigureAwait(false);
+            await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
             var rebase = await ReadAuditChainRebaseAsync(conn, null, _dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
             return rebase?.LegacyGrantHead;
         }
@@ -105,7 +105,7 @@ public partial class GovernanceRepository
         public async Task<GrantRecord?> ReadBySeqAsync(long seq, CancellationToken ct = default)
         {
             await using var conn = _dialect.CreateConnection();
-            await conn.OpenAsync(ct).ConfigureAwait(false);
+            await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = SelectRecordBySeqSql;
             cmd.AddBound("@seq", seq, DbType.Int64);
@@ -123,7 +123,7 @@ public partial class GovernanceRepository
         private async Task<IReadOnlyList<GrantRecord>> ReadRecordListAsync(string sql, Action<DbCommand> bind, CancellationToken ct)
         {
             await using var conn = _dialect.CreateConnection();
-            await conn.OpenAsync(ct).ConfigureAwait(false);
+            await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = sql;
             bind(cmd);

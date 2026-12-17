@@ -237,12 +237,12 @@ public sealed class PerCellColumnPolicy : IPerCellColumnPolicy
             return true;
         }
 
-        return PolicyPredicateRowEvaluator.Filter([payload], sig.Scope, metadata).Count == 1;
+        return PolicyPredicateRowEvaluator.Matches(payload, sig.Scope, metadata);
     }
 
     internal bool TryEvaluateNarrowing(IReadOnlyDictionary<string, object?> payload, TableMetadata metadata) =>
         TypedPolicy.NarrowingPredicate is null ||
-        PolicyPredicateRowEvaluator.Filter([payload], TypedPolicy.NarrowingPredicate, metadata).Count == 1;
+        PolicyPredicateRowEvaluator.Matches(payload, TypedPolicy.NarrowingPredicate, metadata);
 
     internal ColumnAccessLevel ResolveColumnForSignatures(string columnName, IReadOnlyList<int> matchingSignatures)
     {

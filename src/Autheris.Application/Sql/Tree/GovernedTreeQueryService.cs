@@ -76,7 +76,7 @@ public interface IGovernedTreeQueryService
 }
 
 /// <summary>
-/// G2/G3/G5 (docs/plans/rls-subquery-in-strategy.md): governed execution of a GraphQL selection tree.
+/// G2/G3/G5: governed execution of a GraphQL selection tree.
 /// <list type="bullet">
 /// <item>Access per table is resolved once per operation through <see cref="ITableAccessResolver"/>,
 /// the same decision path as OData and the table root field; one audit entry per table and operation.</item>
@@ -129,6 +129,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
     private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
     private readonly TreeSecuredSourceBuilder? _securedSourceBuilder;
     private readonly IGatewayExecutionService? _executionService;
+    private readonly TreeStatementSubstrate _statementSubstrate;
 
     // G3, G4, G7, D7 & R-GQL-3: memo and audit are scoped per operationId and user to isolate operations and prevent cross-principal leak.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OperationMemo> _memos = new();
@@ -152,7 +153,8 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
         IGatewayExecutionService? executionService = null,
         IGovernedSqlExecutionService? governedSqlExecution = null,
-        IGovernedTableReadPlanner? readPlanner = null) {
+        IGovernedTableReadPlanner? readPlanner = null,
+        TreeStatementSubstrate? statementSubstrate = null) {
         _productReader = governedSqlExecution is not null && readPlanner is not null
             ? new GovernedTreeProductReader(governedSqlExecution, readPlanner)
             : null;
@@ -165,6 +167,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         _auditWriter = auditWriter ?? new Autheris.Application.Audit.AuditWriter(_auditLog, Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Application.Audit.AuditWriter>.Instance);
         _maskingProvider = maskingProvider ?? throw new ArgumentNullException(nameof(maskingProvider));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _statementSubstrate = statementSubstrate ?? TreeStatementSubstrate.Create(options);
         _concurrencyGate = concurrencyGate;
         _logger = logger;
         _sessionInitializer = sessionInitializer ?? new DbSessionContextInitializer();
@@ -457,7 +460,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
         using var lease = await AcquireReadSlotAsync(memo, rootAccess, ct).ConfigureAwait(false);
         var stmtSw = System.Diagnostics.Stopwatch.StartNew();
         var statsBox = new UsageStatsBox();
-        var json = await RunAsync(compiled, connOptions, dialect, rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);
+        var json = await RunAsync(compiled, connOptions, dialect, new TreeStatementAudit(rootAccess, sameSourceTables, "tree"), rootAccess.UserSid.Value, purpose: null, ct, statsBox).ConfigureAwait(false);
         stmtSw.Stop();
         long measuredRows = 0;
         try
@@ -572,14 +575,27 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             dataSource: access.Decision.IsAllowed ? null : access.Metadata.Table.SourceName, grants: access.Decision.Grants).ConfigureAwait(false);
     }
 
-    private async Task<string> RunAsync(
+    private Task<string> RunAsync(
+        CompiledTreeQuery compiled,
+        DataSourceConnectionOptions connOptions,
+        DatabaseDialect dialect,
+        TreeStatementAudit audit,
+        string? userSid,
+        string? purpose,
+        CancellationToken ct,
+        UsageStatsBox? statsBox = null) =>
+        _statementSubstrate.RunAsync(
+            compiled, dialect, audit, _auditWriter, _options.Audit.StoreCompiledSql,
+            token => RunCoreAsync(compiled, connOptions, dialect, userSid, purpose, statsBox, token), ct);
+
+    private async Task<string> RunCoreAsync(
         CompiledTreeQuery compiled,
         DataSourceConnectionOptions connOptions,
         DatabaseDialect dialect,
         string? userSid,
         string? purpose,
-        CancellationToken ct,
-        UsageStatsBox? statsBox = null)
+        UsageStatsBox? statsBox,
+        CancellationToken ct)
     {
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync(connOptions, ct).ConfigureAwait(false);
         DbTransaction? tx = null;
@@ -619,7 +635,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             await using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess | CommandBehavior.SingleRow, ct).ConfigureAwait(false))
             {
                 json = await reader.ReadAsync(ct).ConfigureAwait(false) && !await reader.IsDBNullAsync(0, ct).ConfigureAwait(false)
-                    ? await ReadBoundedTextAsync(reader, MaxResponseBytes(), ct).ConfigureAwait(false)
+                    ? await TreeStatementSubstrate.ReadBoundedTextAsync(reader, MaxResponseBytes(), ct).ConfigureAwait(false)
                     : "[]";
             }
             CaptureSourceStats(command, statsBox);
@@ -668,24 +684,6 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 
     private long MaxResponseBytes() =>
         _options.GraphQL?.MaxResponseBytes > 0 ? _options.GraphQL.MaxResponseBytes : 10 * 1024 * 1024;
-
-    /// <summary>O11: reads the JSON text in chunks and stops at the byte limit (UTF-16 estimate, as elsewhere).</summary>
-    private static async Task<string> ReadBoundedTextAsync(DbDataReader reader, long maxBytes, CancellationToken ct)
-    {
-        using var textReader = reader.GetTextReader(0);
-        var builder = new StringBuilder();
-        var buffer = new char[8192];
-        int read;
-        while ((read = await textReader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) > 0)
-        {
-            builder.Append(buffer, 0, read);
-            if (builder.Length * 2L > maxBytes)
-            {
-                throw new GatewaySecurityException($"Response size exceeds the configured limit of {maxBytes} bytes.", "RESPONSE_TOO_LARGE");
-            }
-        }
-        return builder.ToString();
-    }
 
     private void Pseudonymize(JsonNode? node, IReadOnlyList<string> path, int index, string column, MaskingRule rule)
     {

@@ -155,7 +155,7 @@ jobs:
 
       - name: Upload Trivy SARIF
         if: always() && hashFiles('trivy-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-results.sarif
 
@@ -238,11 +238,12 @@ jobs:
           echo "Published digest: ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
 
   build-and-push-full:
-    name: Build, Sign & Push Full Container to GHCR
+    name: Verify & Push Full Container to GHCR
     needs: build-and-push
     if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
-    # Isolate module signing to tagged releases in the dedicated protected environment.
-    environment: module-release
+    # Modules are built and signed once per tag, by release.yml (job module-package, the only job with the module signing key).
+    # This job consumes that signed archive from the GitHub release and verifies it; it neither builds nor signs modules, so it
+    # needs no access to the module-release environment.
     runs-on: ubuntu-latest
     outputs:
       image_digest_full: ${{ steps.push-full.outputs.digest }}
@@ -286,27 +287,63 @@ jobs:
             -p:Version="$VERSION" \
             -o ./dist/publish
 
-      - name: Publish ModuleSigner and Modules
+      - name: Publish module verifier
+        run: dotnet publish tools/Autheris.ModuleSigner/Autheris.ModuleSigner.csproj -c Release --no-restore -o ./dist/tools/module-signer
+
+      # release.yml uploads Autheris-modules-<version>.tar.gz to the release of this tag once its gates and the release job have
+      # passed. Wait for it instead of rebuilding, so the release archive and the full image carry byte-identical modules.
+      - name: Download signed release modules
+        timeout-minutes: 150
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p dist/modules
-          dotnet publish tools/Autheris.ModuleSigner/Autheris.ModuleSigner.csproj -c Release --no-restore -o ./dist/tools/module-signer
-          for csproj in modules/*/*.csproj; do
-            case "$csproj" in
-              *.Tests.csproj) continue ;;
-            esac
-            proj_name="$(basename "$csproj" .csproj)"
-            short_name="${proj_name#Autheris.Modules.}"
-            module_id="$(printf '%s' "$short_name" | tr '[:upper:]' '[:lower:]')"
-            module_out="./dist/modules/${module_id}"
-            dotnet publish "$csproj" \
-              -c Release \
-              --no-restore \
-              -p:Version="$VERSION" \
-              -o "$module_out"
-            # If a module ever ships private native assets, keep only the image platform's runtime (linux-x64).
-            find "$module_out/runtimes" -mindepth 1 -maxdepth 1 ! -name linux-x64 -exec rm -rf {} + 2>/dev/null || true
-            find "$module_out" -type f -size +64M -print >&2
+          set -euo pipefail
+          archive="Autheris-modules-${VERSION}.tar.gz"
+          mkdir -p "$RUNNER_TEMP/release-modules"
+          deadline=$(( $(date +%s) + 8400 ))
+          until gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/release-modules" --clobber \
+              --pattern "$archive" --pattern "$archive.sha256" 2>/dev/null \
+              && [ -s "$RUNNER_TEMP/release-modules/$archive" ] && [ -s "$RUNNER_TEMP/release-modules/$archive.sha256" ]; do
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "Error: release $RELEASE_TAG has no signed module archive $archive (release.yml module-package)." >&2
+              exit 1
+            fi
+            echo "Waiting for $archive on release $RELEASE_TAG ..."
+            sleep 60
           done
+          echo "MODULE_ARCHIVE=$RUNNER_TEMP/release-modules/$archive" >> "$GITHUB_ENV"
+
+      # Fail closed: checksum, archive entries (regular files and directories below ./ only), then every module against the release
+      # public key embedded in the host, and the signed manifest version against this tag (no older signed module set).
+      - name: Verify signed release modules
+        run: |
+          set -euo pipefail
+          HOST_VERSION="${VERSION%%+*}"
+          (cd "$(dirname "$MODULE_ARCHIVE")" && sha256sum -c "$(basename "$MODULE_ARCHIVE").sha256")
+          tar -tvzf "$MODULE_ARCHIVE" > "$RUNNER_TEMP/module-entries.txt"
+          tar -tzf "$MODULE_ARCHIVE" > "$RUNNER_TEMP/module-paths.txt"
+          if grep -v '^[-d]' "$RUNNER_TEMP/module-entries.txt"; then
+            echo "Error: the module archive contains entries that are neither regular files nor directories." >&2
+            exit 1
+          fi
+          if grep -Ev '^\./' "$RUNNER_TEMP/module-paths.txt" || grep -E '(^|/)\.\.(/|$)' "$RUNNER_TEMP/module-paths.txt"; then
+            echo "Error: the module archive contains paths outside ./" >&2
+            exit 1
+          fi
+          rm -rf dist/modules && mkdir -p dist/modules
+          tar -xzf "$MODULE_ARCHIVE" -C dist/modules --no-same-owner --no-same-permissions
+          count=0
+          for module_dir in dist/modules/*/; do
+            [ -d "$module_dir" ] || continue
+            dotnet ./dist/tools/module-signer/Autheris.ModuleSigner.dll verify --pub src/Autheris.Api/Hosting/Keys/module-release-pub.pem --dir "$module_dir"
+            [ "$(jq -r '.version' "$module_dir/module.json")" = "$HOST_VERSION" ] || { echo "Error: $module_dir is not signed for $HOST_VERSION" >&2; exit 1; }
+            [ "$(jq -r '.hostVersion' "$module_dir/module.json")" = "$HOST_VERSION" ] || { echo "Error: $module_dir targets another host version" >&2; exit 1; }
+            count=$((count + 1))
+          done
+          [ "$count" -gt 0 ] || { echo "Error: the signed module archive contains no module." >&2; exit 1; }
+          echo "Verified $count signed release modules from $(basename "$MODULE_ARCHIVE")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify TestAuthHandler is Excluded from Publish Output (SC-04)
         env:
@@ -315,25 +352,6 @@ jobs:
           dotnet test tests/Autheris.Tests.Architecture/Autheris.Tests.Architecture.csproj \
             -c Release --no-restore \
             --filter "FullyQualifiedName~ReleaseBuildExcludesTestAuthTests"
-
-      - name: Sign Modules
-        env:
-          AUTHERIS_MODULE_SIGNING_KEY_PEM: ${{ secrets.AUTHERIS_MODULE_SIGNING_KEY_PEM }}
-        run: |
-          if [ -z "${AUTHERIS_MODULE_SIGNING_KEY_PEM:-}" ]; then
-            echo "Error: AUTHERIS_MODULE_SIGNING_KEY_PEM secret is required in module-release environment." >&2
-            exit 1
-          fi
-          HOST_VERSION="${VERSION%%+*}"
-          for module_out in ./dist/modules/*; do
-            [ -d "$module_out" ] || continue
-            module_id="$(basename "$module_out")"
-            dotnet ./dist/tools/module-signer/Autheris.ModuleSigner.dll \
-              --dir "$module_out" \
-              --id "$module_id" \
-              --version "$HOST_VERSION" \
-              --host-version "$HOST_VERSION"
-          done
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -372,7 +390,7 @@ jobs:
 
       - name: Upload Trivy SARIF
         if: always() && hashFiles('trivy-results-full.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-results-full.sarif
           category: .github/workflows/docker-publish.yml:build-and-push-full
@@ -500,7 +518,7 @@ jobs:
 
       - name: Upload Trivy SARIF
         if: always() && hashFiles('trivy-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-results.sarif
           category: .github/workflows/docker-publish.yml:build-and-push

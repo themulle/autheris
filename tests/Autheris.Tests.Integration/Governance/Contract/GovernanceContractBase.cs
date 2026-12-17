@@ -87,6 +87,7 @@ public sealed class GovernanceTestStore : IAsyncDisposable
     public IGovernanceStoreInitializer StoreInitializer => Services.GetRequiredService<IGovernanceStoreInitializer>();
     public IGovernanceMigrationRunner MigrationRunner => Services.GetRequiredService<IGovernanceMigrationRunner>();
     public ITableMetadataRepository TableMetadata => Services.GetRequiredService<ITableMetadataRepository>();
+    public IDatasetSettingsRepository DatasetSettings => Services.GetRequiredService<IDatasetSettingsRepository>();
     public IConsentRepository Consents => Services.GetRequiredService<IConsentRepository>();
     public IConsentApprovalRepository ConsentApprovals => Services.GetRequiredService<IConsentApprovalRepository>();
     public IConsentDescriptionRepository ConsentDescriptions => Services.GetRequiredService<IConsentDescriptionRepository>();

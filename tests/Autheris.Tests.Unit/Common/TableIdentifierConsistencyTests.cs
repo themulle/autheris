@@ -9,7 +9,6 @@ using Autheris.Application.Events.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Extensions.Lakehouse.Interfaces;
-using Autheris.Infrastructure.Streaming;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -116,21 +115,6 @@ public sealed class TableIdentifierConsistencyTests
         var otherMatches = await store.GetSubscriptionsAsync(otherTid, CdcOperation.Insert);
         otherMatches.Count.ShouldBe(1);
         otherMatches[0].Id.ShouldBe("sub-1");
-    }
-
-    [Fact]
-    public void WalMessageDecoder_RegisterRelation_WithTableIdentifier_Succeeds()
-    {
-        var decoder = new WalMessageDecoder();
-        var tid = new TableIdentifier("postgresql", "public", "payments");
-
-        decoder.RegisterRelation(42, tid, ["id", "amount", "status"]);
-
-        decoder.TryGetRelation(42, out var relation).ShouldBeTrue();
-        relation.ShouldNotBeNull();
-        relation.Schema.ShouldBe("public");
-        relation.TableName.ShouldBe("payments");
-        relation.TableIdentifier.ShouldBe(tid);
     }
 
     [Fact]

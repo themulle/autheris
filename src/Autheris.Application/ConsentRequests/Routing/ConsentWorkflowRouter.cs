@@ -18,8 +18,7 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public sealed class ConsentWorkflowRouter(
     IAuditLogRepository auditRepository,
-    IConsentWorkflowConfigRepository? configRepository = null,
-    IConsentWorkflowAdminRepository? adminRepository = null,
+    IConsentWorkflowAdminRepository adminRepository,
     ILogger<ConsentWorkflowRouter>? logger = null,
     TimeProvider? timeProvider = null,
     IProtectionSnapshotProvider? protectionProvider = null) : IConsentWorkflowRouter
@@ -32,8 +31,7 @@ public sealed class ConsentWorkflowRouter(
     public const int FallbackRequestTimeoutDays = 30;
 
     private readonly IAuditLogRepository _auditRepository = auditRepository ?? throw new ArgumentNullException(nameof(auditRepository));
-    private readonly IConsentWorkflowConfigRepository? _configRepository = configRepository;
-    private readonly IConsentWorkflowAdminRepository? _adminRepository = adminRepository ?? (configRepository as IConsentWorkflowAdminRepository);
+    private readonly IConsentWorkflowAdminRepository _adminRepository = adminRepository ?? throw new ArgumentNullException(nameof(adminRepository));
     private readonly ILogger<ConsentWorkflowRouter>? _logger = logger;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -41,19 +39,8 @@ public sealed class ConsentWorkflowRouter(
         TableIdentifier table,
         CancellationToken ct = default)
     {
-        if (_adminRepository != null)
-        {
-            var inputs = await _adminRepository.GetRoutingInputsForTableAsync(table, ct).ConfigureAwait(false);
-            return await EvaluateAsync(table, inputs.DomainRoutes, ct).ConfigureAwait(false);
-        }
-
-        if (_configRepository != null)
-        {
-            var route = await _configRepository.ResolveWorkflowRouteAsync(table, ct).ConfigureAwait(false);
-            return route is not null ? FromRoute(route) : DefaultInternal();
-        }
-
-        return DefaultInternal();
+        var inputs = await _adminRepository.GetRoutingInputsForTableAsync(table, ct).ConfigureAwait(false);
+        return await EvaluateAsync(table, inputs.DomainRoutes, ct).ConfigureAwait(false);
     }
 
     public async Task<ConsentWorkflowRouteResolution> ResolveForTablesAsync(
@@ -65,26 +52,15 @@ public sealed class ConsentWorkflowRouter(
             return DefaultInternal();
         }
 
-        if (_adminRepository != null)
+        var routes = await _adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
+        var domainRoute = await TryMatchDomainRouteAsync(tables, routes, ct).ConfigureAwait(false);
+        if (domainRoute is not null)
         {
-            var routes = await _adminRepository.ListWorkflowRoutesAsync(ct).ConfigureAwait(false);
-            var domainRoute = await TryMatchDomainRouteAsync(tables, routes, ct).ConfigureAwait(false);
-            if (domainRoute is not null)
-            {
-                return FromRoute(domainRoute);
-            }
-
-            var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
-            return globalRoute is not null ? FromRoute(globalRoute) : DefaultInternal();
+            return FromRoute(domainRoute);
         }
 
-        if (_configRepository != null && tables.Count == 1)
-        {
-            var route = await _configRepository.ResolveWorkflowRouteAsync(tables[0], ct).ConfigureAwait(false);
-            return route is not null ? FromRoute(route) : DefaultInternal();
-        }
-
-        return DefaultInternal();
+        var globalRoute = routes.FirstOrDefault(r => r.ScopeKind == WorkflowRouteScopeKind.Global);
+        return globalRoute is not null ? FromRoute(globalRoute) : DefaultInternal();
     }
 
     private async Task<ConsentWorkflowRouteResolution> EvaluateAsync(

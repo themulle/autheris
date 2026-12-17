@@ -296,7 +296,7 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
             using var reqMsg = new HttpRequestMessage(HttpMethod.Head, probeUri);
 
             // Apply auth
-            if (endpoint.AuthMode == HttpAuthMode.OAuth2ClientCredentials)
+            if (endpoint.AuthMode is HttpAuthMode.OAuth2ClientCredentials or HttpAuthMode.OAuth2Password)
             {
                 if (_oauth2TokenProvider == null)
                 {

@@ -31,6 +31,7 @@ using Autheris.Infrastructure.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Autheris.Infrastructure.Streaming;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 public static partial class GatewayGovernanceServiceExtensions
 {
@@ -173,7 +174,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddScoped<Autheris.Application.Catalog.Visibility.IContainerCatalogService>(sp =>
             new Autheris.Application.Catalog.Visibility.ContainerCatalogService(
                 sp.GetRequiredService<Autheris.Application.Catalog.Visibility.IContainerVisibilitySnapshotProvider>(),
-                sp.GetService<IConsentApprovalRepository>(),
+                sp.GetRequiredService<IConsentApprovalRepository>(),
                 sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value.Governance?.AccessPolicy?.MaxPageSize
                     ?? Autheris.Application.Catalog.Visibility.ContainerCatalogService.DefaultMaxPageSize));
         // Every governance event marks all tables in the node-local invalidation log, so the caches stamped with it (result cache,
@@ -222,8 +223,17 @@ public static partial class GatewayGovernanceServiceExtensions
             throw new InvalidOperationException("Governance provider unsupported (OD-1). See docs/operations/migration-simplification.md.");
         }
 
+        // The connection and transaction seam of the standalone governance stores (readiness gate, audit-aware commit, logged execution).
+        services.AddSingleton<IGovernanceDbSession>(sp => sp.GetRequiredService<GovernanceRepository>());
+
         // Committed policy and domain governance epochs for the database reconciliation of cached decisions.
         services.AddSingleton<IPolicyEpochChangeReader>(sp => new PolicyEpochStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+
+        // Runtime peer detection (#1854): every replica keeps a heartbeat row in the governance database; several replicas without shared
+        // cluster state abort the start or fail requests closed outside Development.
+        services.TryAddSingleton<Autheris.Application.Runtime.Cluster.ClusterPeerState>();
+        services.AddSingleton<Autheris.Application.Runtime.Cluster.IClusterNodeRegistry>(sp => new ClusterNodeStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
+        services.AddHostedService<Autheris.Application.Runtime.Cluster.ClusterPeerDetectionService>();
 
         // durable, fenced CDC watermarks live in the governance database (the extension registers no store).
         services.AddSingleton<IMssqlWatermarkStore, GovernanceDbMssqlWatermarkStore>();
@@ -236,6 +246,7 @@ public static partial class GatewayGovernanceServiceExtensions
             IGovernanceStoreInitializer,
             IGovernanceRepository,
             ITableMetadataRepository,
+            IDatasetSettingsRepository,
             IConsentRepository,
             IAuditLogRepository,
             IPolicyEpochRepository,
@@ -244,7 +255,6 @@ public static partial class GatewayGovernanceServiceExtensions
             IWebhookOutbox,
             IVirtualFilterRepository,
             ICallerAttributeRepository,
-            ITrustedDocumentRepository,
             IAuditChainExportSource,
             IAuditPurgeKeyProvider,
             ICdcWatermarkRepository,
@@ -258,15 +268,12 @@ public static partial class GatewayGovernanceServiceExtensions
             Autheris.Application.Governance.Grants.IGrantExpiryStore,
             IIdentityStoreRepository,
             IFunctionalRightRepository,
-            Autheris.Application.Usage.IUsageRepository,
             Autheris.Application.Catalog.External.ICatalogChangeStore,
             IClassificationRepository,
             Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter,
             Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore,
-            Autheris.Application.Docs.Interfaces.IDocumentRepository,
             Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository,
-            Autheris.Application.Products.IDataProductRepository,
-            Autheris.Application.Docs.Interfaces.IDocLinkRepository
+            Autheris.Application.Products.IDataProductRepository
         where TMigrationRunner : class, IGovernanceMigrationRunner
     {
         services.AddSingleton<TRepository>();
@@ -274,6 +281,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IGovernanceMigrationRunner, TMigrationRunner>();
         services.AddSingleton<IGovernanceRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<ITableMetadataRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IDatasetSettingsRepository>(sp => sp.GetRequiredService<TRepository>());
         // 129 (A-9): the one write seam for consents checks caller attribute filters against the registry; reads pass through.
         // GOV-12: one materialisation guard (A-10 + registry rules) shared by this write seam, the approval materialisation in the
         // governance repositories and the request creation services. The registry and the table repository are resolved lazily because
@@ -299,7 +307,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IWebhookOutbox>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IVirtualFilterRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<ICallerAttributeRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<ITrustedDocumentRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<ITrustedDocumentRepository>(sp => new GovernanceTrustedDocumentRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // every engine persists access profiles; the in-memory repository is a test double only.
         services.AddSingleton<IAccessProfileRepository>(sp => (IAccessProfileRepository)sp.GetRequiredService<TRepository>());
         services.AddSingleton<IIdentityStoreRepository>(sp => (IIdentityStoreRepository)sp.GetRequiredService<TRepository>());
@@ -313,10 +321,11 @@ public static partial class GatewayGovernanceServiceExtensions
         }
 
         services.AddSingleton<IClassificationRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocumentRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton(sp => new Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocumentRepository>(sp => sp.GetRequiredService<Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore>());
         services.AddSingleton<Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Products.IDataProductRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocLinkRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocLinkRepository>(sp => sp.GetRequiredService<Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore>());
         services.AddSingleton<Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<GovernanceDomainStore>();
         services.AddSingleton<Autheris.Application.Governance.Classification.IColumnClassificationStore>(sp => sp.GetRequiredService<GovernanceDomainStore>());
@@ -342,18 +351,12 @@ public static partial class GatewayGovernanceServiceExtensions
                 ? new DeputyRelationStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>())
                 : Autheris.Application.Governance.Ownership.EmptyDeputyRelationRepository.Instance);
         services.AddSingleton<ITableWritePolicyRepository>(sp =>
-            sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
-                ? new TableWritePolicyStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
-                : EmptyTableWritePolicyRepository.Instance);
+            new TableWritePolicyStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>()));
         // Issue #1774: the lineage graph survives a restart in the governance store; this replaces the in-memory-only fallback.
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Replace(services, ServiceDescriptor.Singleton<ILineageGraphRepository>(sp =>
-            sp.GetRequiredService<TRepository>() is GovernanceRepository lineageRepository
-                ? new LineageGraphRepository(lineageRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())
-                : NullLineageGraphRepository.Instance));
+            new LineageGraphRepository(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>(), sp.GetService<TimeProvider>())));
         services.AddSingleton<Autheris.Application.Procedures.Interfaces.IProcedureDefinitionRepository>(sp =>
-            sp.GetRequiredService<TRepository>() is GovernanceRepository governanceRepository
-                ? new Autheris.Infrastructure.Persistence.Procedures.ProcedureDefinitionStore(governanceRepository, sp.GetRequiredService<IGovernanceSqlDialect>())
-                : Autheris.Application.Procedures.Interfaces.EmptyProcedureDefinitionRepository.Instance);
+            new Autheris.Infrastructure.Persistence.Procedures.ProcedureDefinitionStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>()));
         services.AddSingleton<Autheris.Application.Governance.Writes.TableWritePolicyService>(sp =>
             new Autheris.Application.Governance.Writes.TableWritePolicyService(
                 sp.GetRequiredService<ITableWritePolicyRepository>(),
@@ -382,7 +385,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IAuditChainExportSource>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<ICdcWatermarkRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IConsumerAggregationRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // #112 A-9: persisted semantic manifest.
         services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => sp.GetRequiredService<TRepository>());
         // register durable CDC stream store and key store from the governance repository

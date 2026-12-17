@@ -29,7 +29,7 @@ public sealed partial class DiscoveryService
         {
             var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
                 caller, _discoveryOptions, _gatewayOptions, rateLimiter: null, ct).ConfigureAwait(false);
-            if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null || caller.Principal is null)
+            if (_metadataRepository is null || caller.Principal is null)
             {
                 RecordFailure("Required discovery dependency missing.");
                 return empty;

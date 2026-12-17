@@ -124,6 +124,8 @@ public sealed class CrossSourceRelationsSecurityTests
             Task.FromResult<IReadOnlyList<AuditLogEntry>>(Entries);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class TestRelationRepo(params TableRelation[] relations) : ITableRelationRepository

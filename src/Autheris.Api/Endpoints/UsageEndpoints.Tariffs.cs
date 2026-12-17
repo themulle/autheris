@@ -182,7 +182,7 @@ public static partial class UsageEndpoints
             return ApiProblems.Unauthorized(detail: "An authenticated caller identity is required.", httpContext: httpContext);
         }
 
-        if (string.Equals(dataSource.Trim(), "*", StringComparison.Ordinal) && !EndpointSecurity.IsGatewayAdmin(httpContext.User))
+        if (string.Equals(dataSource.Trim(), "*", StringComparison.Ordinal) && !Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(httpContext.User))
         {
             return ApiProblems.Forbidden(
                 ApiErrorCodes.AccessDenied,

@@ -1,0 +1,376 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "title": "Throughput & Latency (HTTP)",
+      "type": "row"
+    },
+    {
+      "title": "Request Throughput (RPS)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "sum(rate(microsoft_aspnetcore_hosting_http_server_request_duration_count[$__rate_interval]))",
+          "legendFormat": "Total RPS"
+        },
+        {
+          "expr": "sum by (http_response_status_code) (rate(microsoft_aspnetcore_hosting_http_server_request_duration_count[$__rate_interval]))",
+          "legendFormat": "{{http_response_status_code}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Request Duration Percentiles",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(microsoft_aspnetcore_hosting_http_server_request_duration_bucket{http_response_status_code!=\"101\"}[$__rate_interval])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(microsoft_aspnetcore_hosting_http_server_request_duration_bucket{http_response_status_code!=\"101\"}[$__rate_interval])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(microsoft_aspnetcore_hosting_http_server_request_duration_bucket{http_response_status_code!=\"101\"}[$__rate_interval])) by (le))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "5xx Error Rate (%)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "sum(rate(microsoft_aspnetcore_hosting_http_server_request_duration_count{http_response_status_code=~\"5..\"}[$__rate_interval])) / sum(rate(microsoft_aspnetcore_hosting_http_server_request_duration_count[$__rate_interval])) * 100",
+          "legendFormat": "5xx %"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Active Requests",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "sum(microsoft_aspnetcore_hosting_http_server_active_requests)",
+          "legendFormat": "in flight"
+        }
+      ]
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
+      "id": 101,
+      "title": "Security & Governance",
+      "type": "row"
+    },
+    {
+      "title": "Consent Cache Hits vs Misses",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "sum by (autheris_cache_result) (rate(autheris_core_autheris_cache_requests{autheris_cache_name=\"consent\"}[$__rate_interval]))",
+          "legendFormat": "{{autheris_cache_result}} / s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Rate Limit Rejections",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "sum by (tier, limit_kind) (rate(autheris_core_autheris_ratelimit_rejections[$__rate_interval]))",
+          "legendFormat": "{{tier}} {{limit_kind}} / s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Forbidden Requests",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "sum(rate(autheris_metrics_autheris_forbidden_requests_total[$__rate_interval]))",
+          "legendFormat": "403 / s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Audit Dead Letters and Write Failures",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "sum(increase(autheris_metrics_autheris_audit_dead_letter_total[$__rate_interval]))",
+          "legendFormat": "dead-lettered"
+        },
+        {
+          "expr": "sum by (tier) (increase(autheris_metrics_autheris_audit_write_failed_total[$__rate_interval]))",
+          "legendFormat": "write failed {{tier}}"
+        }
+      ]
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "id": 102,
+      "title": "Cluster State",
+      "type": "row"
+    },
+    {
+      "title": "Redis Cluster State Connected",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 35
+      },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "autheris_core_autheris_cluster_state_connected",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "title": "Redis Failures",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 35
+      },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "sum by (autheris_redis_component) (rate(autheris_core_autheris_redis_failures[$__rate_interval]))",
+          "legendFormat": "{{autheris_redis_component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 43
+      },
+      "id": 103,
+      "title": "Process Resources (.NET Runtime)",
+      "type": "row"
+    },
+    {
+      "title": "Process Memory",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 44
+      },
+      "id": 11,
+      "targets": [
+        {
+          "expr": "system_runtime_dotnet_process_memory_working_set",
+          "legendFormat": "Working Set"
+        },
+        {
+          "expr": "sum(system_runtime_dotnet_gc_last_collection_heap_size)",
+          "legendFormat": "GC Heap (last collection)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Process CPU Usage",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 44
+      },
+      "id": 12,
+      "targets": [
+        {
+          "expr": "sum(rate(system_runtime_dotnet_process_cpu_time[$__rate_interval])) * 100",
+          "legendFormat": "CPU %"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Thread Pool Queue Length",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 52
+      },
+      "id": 13,
+      "targets": [
+        {
+          "expr": "system_runtime_dotnet_thread_pool_queue_length",
+          "legendFormat": "queued work items"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 36,
+  "tags": [
+    "autheris"
+  ],
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  },
+  "timezone": "browser",
+  "title": "Autheris Gateway",
+  "uid": "autheris-gateway",
+  "version": 1
+}

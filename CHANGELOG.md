@@ -22,6 +22,242 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
+  governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
+  that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a
+  start next to two or more live replicas, are a topology conflict: outside Development the start aborts, or every request except
+  `/health/*` and `/metrics` answers `503 CLUSTER_TOPOLOGY_CONFLICT` (`Retry-After: 30`) until the extra replicas are gone. A failed
+  heartbeat keeps the last verdict. New health component `ClusterTopology`, gauges `autheris_cluster_live_nodes` and
+  `autheris_cluster_topology_conflict` (Prometheus: `autheris_metrics_autheris_cluster_...`). Re-run the app role grant script after the migration so the runtime role can write the table.
+- Key custody and rotation (#1862): `IAsymmetricSigner` abstraction for the audit chain anchor signer and the grant-record signer,
+  with the in-process PEM signer as default and an Azure Key Vault / Managed HSM signer (`Azure.Security.KeyVault.Keys`,
+  `DefaultAzureCredential`). A versioned key identifier (`https://<vault>.vault.azure.net/keys/<name>/<version>`) in
+  `Audit:ChainAnchorSignerKeyVaultRef` or `Gateway:Governance:GrantRecords:SigningKeyVaultRef` signs remotely (only the SHA-256 digest
+  leaves the process, the private key never enters it); unversioned or non-Azure key references fail the startup. Audit entries record
+  the id of their HMAC key (`GovernanceDb:AuditHmacKeyId`, new nullable column `AUDIT_LOG_ENTRIES.key_id`, governance schema step
+  `0005`); verification selects the key by id, retired keys stay verifiable through `GovernanceDb:AuditHmacRetiredKeyVaultRefs`
+  (`legacy` names the key of entries without id), and an unknown key id is a chain violation. Rotation runbook in
+  `docs/operations-runbook.md` (4.ab1); the threat model now states that the anchor key is in a separate trust domain only with a
+  Key Vault key.
+- OAuth2 password grant for declarative HTTP/REST data sources (#1915): Git sync `auth.type: oauth2_password` with non-secret
+  `tokenUrl`, `clientId`, `username`, `clientAuthMethod` (`client_secret_basic`, `client_secret_post`, or `none` for a public
+  client) and optional `scope`. `secretRef` holds the user password, `<key>-client-secret` in the same namespace the client
+  secret. Tokens use the existing cache, expiry skew, back-off, token URL egress checks and scrubbing; a returned refresh token is
+  used first and a rejected refresh falls back to the password grant once. Plaintext `password`, `clientSecret` or `refreshToken`
+  fields and a missing `secretRef` are rejected in plan and apply. The grant is deprecated in OAuth 2.1 and is opt-in per source;
+  client credentials remain the recommended flow. The connectivity test (`POST /api/v1/catalog/datasources/{id}/test`) covers the
+  new mode, and `CrossSource:AllowedHttpAuthModes` does not include it by default.
+- Catalog search input (#1901): the `TagsAndOwner` field (weight 5) is filled from the domain, the dataset tags and the display names
+  of the active owners (never e-mail addresses or SIDs; an owner lookup failure indexes without owners). The dbt import takes a title
+  from `meta.display_name` (or `meta.autheris.display_name`) for sources, models and columns; a title set in Autheris is kept unless
+  `updateDisplayNames=true` (#1707, #1717), and column titles rank like column names. `meta.search_terms` (or
+  `meta.autheris.search_terms`) on tables and columns is indexed in a new search field weighted like the display name (column terms
+  like column names, never for callers who cannot see the column text), bounded to 20 sanitized terms. New settings
+  `Gateway:CatalogSearch:Synonyms` and `Gateway:CatalogSearch:StopWords` (default: the former built-in lists) and
+  `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
+  catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
+### Changed
+- Query enforcement convergence, first slice (#1859):
+  - GraphQL tree statements now run under the overall statement deadline of the data source profile (`QueryTimeoutSeconds`, as
+    for WebSQL; a deadline hit is a timeout) and write a fail-closed `GRAPHQL_TREE_STATEMENT` audit record with the keyed compiled-statement
+    digest (`sql.compiled_digest`, no bound values; `compiledSql` only with `Audit:StoreCompiledSql`) before they execute. Without a usable
+    audit key the statement does not run.
+  - The dialects that offer nested GraphQL relations come from the built-in dialect descriptor (`SupportsTreeCompile`) instead of a second
+    hard-coded list in the tree compiler.
+  - WebSQL single-source and cross-source federation share one read-authorization stage (`GovernedReadAuthorizer`). The rule "Virtual
+    Filters are configured but the caller has no user SID under the consent bypass" now lives in the decision point and denies such reads
+    with `VF_ENFORCEMENT_UNAVAILABLE` on every channel (it held only for federation before). The unused Virtual Filter fallback of
+    federation was removed.
+  - Subscription revalidation decides only through the decision point: without one it ends the stream (no fallback to the table-access
+    resolver), and a wildcard subscription with no table to authorize against is ended too.
+  - The in-memory backend of the row-policy predicate IR reports unsupported predicates explicitly and evaluates single rows without
+    allocation (change detection, cross-source relation rows, streaming, per-cell policies). A differential test evaluates the SQL backend
+    (rendered predicate on DuckDB) and the in-memory backend on the same rows for every policy shape; an architecture ratchet keeps the
+    reads of `IsConsentBypassed` / `IsColumnMaskingDisabled` outside the decision point from growing.
+- One topology policy (`ClusterTopology`) replaces the four duplicated `Replicas > 1 || MultiNodeClusterMode` checks (#1854).
+- The catalog change indexer sweeps under the cluster lease `catalog:change-indexer` (one replica per trigger; without the lease when
+  Redis is unreachable), and one replica per interval verifies the audit hash chain and shares the verdict with the others; the shared verdict is authenticated
+  with an HKDF sub-key of the audit HMAC key, and a forged, altered or stale verdict is never adopted (the replica verifies itself) (#1854).
+- Concurrency limits (`DataSources:MaxConcurrentReadsPerUserAndTable`, tier `MaxConcurrentQueries`, `DuckDbOlap:MaxConcurrentQueries`)
+  are documented as per-replica limits; runbook section 12 lists the state that stays per replica (#1854).
+- Control-plane authorization (#1861, continued): the remaining inline role checks of the REST endpoints (`EndpointSecurity.IsGatewayAdmin`
+  and its callers, caller-attribute administration, dbt, CDC streaming and stream administration), the GraphQL catalog mutations and the
+  configured required-role gates of catalog discovery and governed procedures are named privileges (`ControlPlanePrivileges`,
+  `GatewayPolicies`, `GraphQlCallerPrincipal`) with unchanged semantics; the inline-role-check ratchet is lowered. The identity
+  pipeline now derives the typed identity facts once per request and stamps them on the principal (pipeline-issued claim
+  `autheris:identity_facts`, inbound copies stripped); `IdentityFactsReader` reads only the stamp, without a raw-claim fallback (a
+  principal without a stamp is never internal through Entra tenant binding), and MCP sessions carry the stamped facts. Scope-claim
+  type checks outside the identity pipeline use `TokenAccessScope`; the raw-claim ratchet is lowered. The OpenMetadata webhook rejects
+  a payload `timestamp` outside the verifier window (5 minutes) with the same 401 as a bad signature.
+- Module contract and extension cleanup (#1857): modules are in-tree and versioned in lockstep with the host (ADR-021). The loader keeps
+  the exact `hostVersion` match and no longer compares the manifest's `abstractionsVersion`, which stays in the signed manifest as an
+  informational field; signature, keyring, revocation and file-hash checks are unchanged. The OpenMetadata permission sync scheduler
+  moved from core (`Autheris.Application`/`Autheris.Extensions`) into the `openmetadata` module, which registers it while
+  `Gateway:OpenMetadata:Enabled` is true (same lease, schedule and keys). `PluginManager` and `AuthPluginHost` share one trust gate
+  (`TrustedPluginDirectory`): both sort candidates, skip signed module directories and reject an unparsable `manifest.json` with a
+  `SecurityException`. The unused `Autheris.Extensions.Governance.IGovernanceWorkflowHook` alias and `ICatalogLookup` were removed.
+  The vendor-namespace ratchet matches any namespace segment, and the project-edge ratchet scans `modules/` and rejects stale lines.
+- Release modules are built and signed once per tag (#1865): `release.yml` (job `module-package`) is the only job that builds the
+  modules and holds the module signing key. The `autheris-full` image build no longer rebuilds or re-signs them; it downloads
+  `Autheris-modules-<version>.tar.gz` from the release of the tag, checks its checksum and entries, verifies every module against the
+  release public key embedded in the host and the signed version against the tag, and ships the modules unchanged, so the release
+  archive and the full image carry byte-identical modules. The full image job no longer uses the `module-release` environment.
+- Container image (#1865): the image no longer sets the SQLite default
+  `Gateway__GovernanceDb__ConnectionString="Data Source=/app/data/governance.db"` (no supported provider accepted it). The governance connection string must be supplied at runtime as before; an image without it
+  still fails startup. `IGatewayStatePaths` drops the unused SQLite file and in-memory connection string builder.
+- Audited governance writes serialize for a shorter time (#1855). Concurrent synchronous (Tier-A) audit appends of one replica are
+  group-committed: the caller that holds the append lock writes every queued entry as one chained batch, with one chain-lock
+  acquisition and one commit, and completes all callers of the batch. Every governance-store transaction with audit entries (consent and
+  request decisions, revocations, expiry, workflow administration, profile assignments, UC provisioning, virtual filters) now
+  takes the cluster-wide audit-chain lock right before its commit instead of at its first audit write. The lock no longer covers
+  the rest of the transaction and is always the last lock taken. The tail read under the lock is asynchronous. The chain stays strictly ordered, gap-free and verifiable on PostgreSQL
+  and SQL Server. The audit-failure policy is unchanged: a failed append fails every caller of its batch or refuses the commit. A
+  transaction that commits without appending its deferred entries gets them appended separately and is reported as not acknowledged.
+  New benchmark `benchmarks/load/run_audit_append.sh` (`Autheris.Benchmarks audit-append`). On the reference run, PostgreSQL
+  synchronous appends rose from about 120 to about 2,200 ops/s with 24 writers on one replica.
+- Control-plane authorization (#1861): named control-plane privileges (`ControlPlanePrivileges`) replace inline role checks in the
+  governance explanation, effective-filter, virtual-filter, data-product, schema-publishing, metric-definition, grant-list, column
+  classification, query-analysis and wildcard CDC subscription paths. The remaining `"GovernanceAdmin"` string comparisons (GDPR
+  disclosure report, lineage impact analysis, GraphQL compliance report, wildcard CDC subscriptions) are gone: a raw role value that the
+  realm role allowlist or the strict role parser rejects no longer grants these views. New architecture ratchets: inline role reads
+  outside `Security/` and raw identity claim reads (`tid`, `iss`, `scp`, `scope`, `azp`) outside the identity pipeline may only fall, and
+  role-name literals in comparisons are banned. `InternalAudienceResolver` reads typed `IdentityFacts` (tenant-bound Entra issuer,
+  realm, audiences, guest marker, subject kind, client id) from one reader instead of parsing token claims itself.
+- Inbound webhooks (#1861): OpenMetadata, dbt Cloud, product sync and virtual-filter config sync use one `InboundWebhookVerifier`
+  (size cap, timestamp window where the wire format signs one, constant-time HMAC-SHA256, replay store; fail closed when the replay
+  store is unavailable). Wire formats are unchanged. Every signature, delivery-header or timestamp failure answers the same 401 problem
+  body (`WEBHOOK_SIGNATURE_OR_FORMAT_INVALID`); the virtual-filter webhook answers 401 instead of 400 for a missing `X-GitHub-Delivery`
+  header. OpenMetadata and dbt Cloud deliveries with a byte-identical body are now also refused by the core replay store within
+  15 minutes (OpenMetadata 400, dbt Cloud 200 "duplicate", as for a replayed event id).
+- Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
+  while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance
+  schema newer than the binary or not verified since start, DANGER switches outside Development, and a readiness probe that does
+  not finish within 5 s. An outage of a dependency shared by all replicas no longer makes every replica unready. This covers the
+  governance database, Redis, the audit pipeline and chain verification, and the default data source. Such an outage is reported
+  as a degraded component in `/api/v1/governance/system/health`, in the new gauge `autheris.health.component.healthy{component}`
+  (evaluated every 15 s), in one log line per state change, and by the Helm alert `AutherisDependencyDegraded`. The affected
+  requests fail closed per request. A governance connection failure now answers `503 GOVERNANCE_STORE_UNAVAILABLE` with
+  `Retry-After: 5`; before, it answered `503 SERVICE_UNAVAILABLE`, `500` or `504`, depending on the driver error. Redis keeps its
+  in-memory rate-limit fallback, and token revocation stays fail-closed (`503 TOKEN_REVOCATION_UNAVAILABLE`). The governance
+  schema version is re-read with a 2 s limit. A failed re-read keeps the last verdict.
+- `Gateway:Audit:FailReadinessOnChainViolation` now defaults to `false`. A detected audit chain violation is reported as an unhealthy
+  `AuditChain` component and enforced per request by `Gateway:Audit:OnChainViolation`. Set it to `true` to restore the
+  fleet-wide readiness failure. A chain verification run that cannot complete never fails readiness.
+- Helm: the readiness probe sets `timeoutSeconds: 6` (the gateway limits its own check to 5 s) and the liveness probe
+  `timeoutSeconds: 3`.
+### Fixed
+- Shipped alerts and dashboard query metrics that `/metrics` exports (#1852). The four PrometheusRule alerts selected series that
+  never existed on the Prometheus path (`http_requests_total`, `http_request_duration_seconds_bucket`, `autheris_cluster_state_connected`,
+  and `autheris_audit_dead_letter_total` without the meter prefix the exporter adds), so none of them could fire. `/metrics` now exports
+  the ASP.NET Core hosting meter (`microsoft_aspnetcore_hosting_http_server_request_duration` histogram with route template, method
+  and status code; `..._http_server_active_requests`) and the Kestrel meter, and a new gauge
+  `autheris_core_autheris_cluster_state_connected` (1 while the Redis cluster state store is connected, 0 when it is not; no series
+  without Redis). The alerts use these series; the latency alert ignores WebSocket sessions (status 101).
+- OTLP now exports every `Autheris.*` meter, as `/metrics` already did (`Autheris.Governance` and `Autheris.Plugins.Auth` were missing).
+  `System.Net.Http` stays OTLP-only.
+
+### Changed (breaking)
+- **Breaking for configuration:** the PostgreSQL logical replication CDC service was a registered stub (it logged "not implemented"
+  and stopped) and is removed with `Gateway:PostgreSqlCdc`; any key of that section now fails the start and names
+  `Gateway:CustomQueryPoller` for PostgreSQL change capture (#1854).
+- **Breaking for configuration:** the global inbound-webhook bypass `Gateway:Insecure:danger_bypass_webhook_signature_validation` and
+  `Gateway:Insecure:danger_allow_anonymous_webhooks` are replaced by per-webhook flags `Gateway:Insecure:danger_bypass_openmetadata_webhook_signature`
+  and `Gateway:Insecure:danger_bypass_dbt_cloud_webhook_signature` (#1861). They are DANGER switches (startup fails outside Development)
+  and the webhook endpoints honour them only in the Development host environment. The removed keys fail startup when present, whatever
+  their value; `Gateway:OpenMetadata:` / `Gateway:Dbt:danger_bypass_webhook_signature_validation` now name the per-webhook flag.
+- **Breaking for dashboards and alerts:** the Grafana dashboard `gqlgateway-dashboard.json` in `deploy/containers/monitoring/dashboards`
+  ("GqlGateway Benchmark Dashboard", uid `gqlgateway-bench`) is replaced by `autheris-dashboard.json` ("Autheris Gateway", uid
+  `autheris-gateway`), which queries only exported series (the old one queried `gqlgateway_*`, `http_requests_received_total` and the
+  suppressed prometheus-net default process metrics).
+- **Breaking for dashboards and alerts:** three instruments without the `autheris` prefix are renamed: `authz_dependency_failure_total`
+  to `autheris_authz_dependency_failure_total`, `discovery_failures_total` to `autheris_discovery_failures_total` and
+  `discovery_access_view_cache_total` to `autheris_discovery_access_view_cache_total` (Prometheus:
+  `autheris_metrics_autheris_...`). Instrument names now follow one convention enforced by an architecture test, and a second test
+  fails when a shipped alert or dashboard selects a series that is not exported (docs/operations-runbook.md, section 14).
+
+### Removed
+- **Breaking:** the OpenMetadata module (`Autheris.Modules.OpenMetadata`) and the generic data catalog provider abstraction it was the
+  last implementation of (`IDataCatalogClient`, `IDataCatalogSyncService`, the periodic catalog sync background service) are removed
+  (#1921, contributed by PhilSchick; ADR-010 amended). Metadata ingestion through dbt, OpenAPI and the Catalog API / GraphQL
+  administration is unchanged.
+  - **API:** the GraphQL mutations `syncOpenMetadata` and `syncDataCatalog` (with their payload types) and the route
+    `POST /api/v1/webhooks/openmetadata` are gone; the dbt Cloud webhook is unchanged.
+  - **Configuration:** `Gateway:OpenMetadata` (every key), the catalog sync members `Gateway:Catalog:Enabled`, `Provider`,
+    `SyncIntervalMinutes`, `ActivateNewTables`, `TagToMaskingRuleMap`, `GdprArticle9Tags` and `PiiTags`, and the DANGER switch
+    `Gateway:Insecure:danger_bypass_openmetadata_webhook_signature` fail startup when present, whatever their value, with a message naming
+    the removed key. `Gateway:OpenMetadata:warn_ignore_webhook_timestamp_tolerance` and
+    `Gateway:OpenMetadata:danger_allow_untrusted_certificates` no longer point at a `Gateway:Insecure` replacement. `openmetadata` is no
+    longer a known module id, and listing the removed egress integration `OpenMetadata` in `Gateway:Egress:TrustedIntegrations` fails
+    validation.
+  - **Data:** consent and grant rows with the grant source `OPENMETADATA_SYNC` stay readable; nothing writes it any more.
+  - **Audit:** the event type `DATA_CATALOG_SYNC` is no longer written.
+
+### Added
+- Stored procedure table resolution through data source mappings (#1900): `referenced_tables` and `result_table` of a declaration also
+  resolve under a `Gateway:Dbt:DatabaseMappings` or `Gateway:WebSql:DataSourceMappings` name that maps to the procedure's own
+  `data_source`, so dbt-registered tables need no duplicate catalog entry. All declared tables resolve under one name (the data source
+  first); a mapping to another data source never counts.
+- Pending stored procedures are visible (#1900): every transition to `Pending` is logged once per declaration and reason at Warning
+  with the reason code and detail, and `GET /api/v1/procedures` lists non-active declarations with `state`, `reasonCode` and
+  `reasonDetail` for `GovernanceAdmin`/`GatewayAdmin` callers (unchanged for everyone else).
+
+### Changed
+- `mode: write` procedure declarations no longer need `result_table` and `outputs` (#1900); they return no rows. `referenced_tables`
+  stays required, read procedures keep the full contract. `DECLARED_CONTRACT_INCOMPLETE` now names the missing keys.
+
+### Documentation
+- `f-sql-02-governed-stored-procedures.md`: valid Databricks write example, required keys per mode (`mode: write` needs `schema` and
+  `product_owner`), table resolution including mappings, pending reasons.
+- Docs match the system (#1863): the threat model is rebuilt per trust boundary and channel (identity realms, the decision point and
+  its enforcement points, MCP, SCIM, Arrow, webhooks in and out, modules and plugins, key custody, outbound credentials, Databricks
+  on-behalf-of and Unity Catalog provisioning) and names the security architecture tests per boundary. The channel coverage matrix
+  names the query paths outside the AST engine and shows that procedures, OLAP and change detection apply the scope limits; a new
+  architecture test keeps it consistent with the code. arc42 gets a query pipeline view, building blocks from the project graph and
+  corrected layering statements; ADR-002, ADR-006, ADR-017 and ADR-020 get alignment addenda (node-local statement and job state).
+  `DuckDbOlap:MaxConcurrentQueries` defaults to 2 in the configuration guide, as in code.
+- Removed the stale static GraphQL schema (docs/schema) and OData OpenAPI file (docs/openapi): the GraphQL SDL
+  (`/graphql?sdl`) and the OData `$metadata`/`$openapi` documents are generated per catalog and caller by the running gateway. An
+  architecture test keeps static contract files out of `docs/` and retired plan documents out of code comments.
+### Fixed
+- Declared table relations no longer depend on the GraphQL catalog schema (#1902): with `Gateway:GraphQL:SchemaPartitioning`
+  (`NoCatalogTables`, `ByConsentScope`, `ByPermissionTier`) the MCP tools `search_catalog` (`includeJoins`, `join_relations`) and
+  `describe_dataset` (compact `relations`, and `graphql.relations` of the full format), as well as the join relations of the REST
+  catalog search, returned no relations for tables outside the schema. The relations now come from the stored relations and are the
+  same as in the default mode; a GraphQL relation field is named only where the live schema has it. Visibility rules are unchanged:
+  a relation towards a table the caller cannot see stays hidden.
+### Security
+- HitL step-up single use across replicas: `Gateway:HitLStepUp:FailClosedOnClusterPartition` now defaults to `true`. While the shared
+  cluster state (Redis) is unreachable, a step-up ticket is neither issued nor redeemed: HTTP surfaces answer `503` with the code
+  `STEP_UP_UNAVAILABLE` and `Retry-After: 5`, MCP tools the error `STEP_UP_UNAVAILABLE` with `retryAfterSeconds`, and the refusal is
+  audited (`StepUpApprovalAttempted`, stage `unavailable`). An approved ticket is not consumed by the refusal and can be redeemed once
+  the cluster state is reachable again. Single-node deployments with the in-memory cluster state are unaffected.
+
+### Changed
+- `Gateway:HitLStepUp:FailClosedOnClusterPartition = false` must now be set explicitly to keep the former per-replica fallback during a
+  cluster-state outage; with it an approved ticket can be redeemed once on each replica while the outage lasts.
+
+### Internal
+- Architecture (#1858): `Program` and every host-shaped test compose the gateway through one entry point,
+  `AddAutherisGateway` (configuration guards, options, infrastructure, authentication, GraphQL, jobs and modules), so the DI snapshot
+  and scope validation certify the production graph. Security-relevant constructor dependencies (`IAccessDecisionPoint`, `IAuditWriter`,
+  `IConsent*`) are required in 18 more services (a missing registration now fails start-up instead of skipping the check or the
+  audit); an architecture test bans new optional ones and ratchets all other optional interface constructor parameters. New
+  shrink-only ratchets for type size summed across partial files and for method size. The Redis services read
+  `IOptions<CachingOptions>` instead of the whole `GatewayOptions` (ceiling 210 to 192).
+- Governance persistence decomposition, first slice (#1856), no behaviour change: the aggregated governance repository interfaces lost
+  their 21 default members that threw `NotSupportedException` at run time (discovery artifact members removed in favour of
+  `IDiscoveryArtifactStore`, the dataset settings members moved to the new `IDatasetSettingsRepository`, the remaining ones are
+  required members; `GetTablesChangedSinceAsync` returns null for "no change feed", which callers treat as a full reload). Documents
+  and doc links, usage accounting, trusted documents and discovery artifacts are standalone stores over the new
+  `IGovernanceDbSession` seam, registered directly on their interfaces; table write policies, procedure definitions, the lineage graph
+  and on-demand products no longer depend on the concrete repository. The table write policy and procedure definition upserts are
+  generated by the new `IGovernanceSqlDialect.UpsertBound` (same SQL text as before), which replaces the unused `Upsert` member. New shrink-only architecture ratchets for throwing
+  interface defaults, engine type checks outside the dialect classes, repository partials and interfaces, and concrete repository
+  dependencies; the governance repository line budget went down.
+
+## [3.1.0] - 2026-12-15
+
+### Added
 - Stored procedure endpoints on Databricks (#1886): Databricks data sources are admitted for read and write procedures (`kind: procedure`).
   The call is one `CALL` statement over the quoted three-part name (configured catalog plus the declared `schema.procedure`) with bound
   named arguments, without session state or a transaction; consent, the `ExecuteWrite` grant and the intent/outcome audit are unchanged.

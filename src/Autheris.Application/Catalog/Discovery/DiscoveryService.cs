@@ -46,12 +46,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
     private static readonly IReadOnlySet<TableIdentifier> EmptyTableSet = new HashSet<TableIdentifier>();
 
     private readonly ITableMetadataRepository? _metadataRepository;
-    private readonly IAccessDecisionPoint? _decisionPoint;
-    private readonly IConsentRepository? _consentRepository;
-    private readonly IConsentApprovalRepository? _approvalRepository;
+    private readonly IAccessDecisionPoint _decisionPoint;
+    private readonly IConsentRepository _consentRepository;
+    private readonly IConsentApprovalRepository _approvalRepository;
     private readonly IContainerOwnership? _ownershipRepository;
     private readonly IDiscoveryArtifactStore? _artifactStore;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly GatewayOptions _gatewayOptions;
     private readonly CatalogDiscoveryOptions _discoveryOptions;
     private readonly IRateLimiterService? _rateLimiter;
@@ -94,12 +94,12 @@ public sealed partial class DiscoveryService : IDiscoveryService
 
     public DiscoveryService(
         ITableMetadataRepository? metadataRepository,
-        IAccessDecisionPoint? decisionPoint,
-        IConsentRepository? consentRepository,
-        IConsentApprovalRepository? approvalRepository,
+        IAccessDecisionPoint decisionPoint,
+        IConsentRepository consentRepository,
+        IConsentApprovalRepository approvalRepository,
         IContainerOwnership? ownershipRepository,
         IDiscoveryArtifactStore? artifactStore,
-        IAuditWriter? auditWriter,
+        IAuditWriter auditWriter,
         IOptions<GatewayOptions> gatewayOptions,
         IOptions<CatalogDiscoveryOptions>? discoveryOptions = null,
         IRateLimiterService? rateLimiter = null,
@@ -167,7 +167,7 @@ public sealed partial class DiscoveryService : IDiscoveryService
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);
 
-        if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null)
+        if (_metadataRepository is null)
         {
             RecordFailure("Required discovery dependency missing.");
             return new DiscoveryPage([], 0, false);
@@ -300,7 +300,7 @@ sid, query.Surface, objects, queryText: query.Search, ct).ConfigureAwait(false);
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);
 
-        if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null)
+        if (_metadataRepository is null)
         {
             RecordFailure("Required discovery dependency missing.");
             return null;
@@ -381,7 +381,7 @@ sid, DiscoverySurfaceOf(caller.Channel), objects, queryText: null, ct).Configure
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);
 
-        if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null)
+        if (_metadataRepository is null)
         {
             RecordFailure("Required discovery dependency missing.");
             return [];
@@ -779,7 +779,7 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
         }
 
         var resolved = await DiscoveryProcedureResolver.ResolveBatchAsync(
-            _decisionPoint!,
+            _decisionPoint,
             _ownershipRepository,
             subject,
             uncached.Select(static x => x.Item).ToList(),
@@ -806,11 +806,6 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
 
     private async Task<IReadOnlySet<TableIdentifier>> LoadPendingRequestTablesAsync(Sid sid, CancellationToken ct)
     {
-        if (_approvalRepository is null)
-        {
-            return new HashSet<TableIdentifier>();
-        }
-
         try
         {
             var requests = await _approvalRepository.GetRequestsByRequesterSidAsync(sid, status: null, ct).ConfigureAwait(false);
@@ -838,7 +833,7 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
         try
         {
             var since = _timeProvider.GetUtcNow().AddDays(-ExpiredLookbackDays);
-            return await _consentRepository!.GetRecentlyExpiredTableIdsAsync(sid, since, ct).ConfigureAwait(false);
+            return await _consentRepository.GetRecentlyExpiredTableIdsAsync(sid, since, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -854,11 +849,6 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
         string? queryText,
         CancellationToken ct)
     {
-        if (_auditWriter is null)
-        {
-            return;
-        }
-
         var objectIds = objects
             .Take(MaxAuditObjectIds)
             .Select(static o => $"{o.Domain}.{o.Schema}.{o.Name}")
@@ -968,9 +958,7 @@ sid, options.Surface == DiscoverySurface.Rest ? DiscoverySurface.Search : option
             sb.Append("g:").Append(group).Append('|');
         }
 
-        foreach (var claim in caller.Principal!.Claims.Where(static c =>
-            string.Equals(c.Type, "scope", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(c.Type, "scp", StringComparison.OrdinalIgnoreCase))
+        foreach (var claim in caller.Principal!.Claims.Where(static c => Autheris.Domain.Security.TokenAccessScope.IsJwtScopeClaimType(c.Type))
             .OrderBy(static c => c.Value, StringComparer.Ordinal))
         {
             sb.Append("s:").Append(claim.Value).Append('|');

@@ -26,7 +26,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Audit;
 
 [Trait("Category", "Security")]
-public sealed class GovernanceRepositoryAuditShutdownTests
+public sealed partial class GovernanceRepositoryAuditShutdownTests
 {
     [Theory]
     [InlineData("PostgreSql")]
@@ -308,7 +308,8 @@ public sealed class GovernanceRepositoryAuditShutdownTests
         (await repo.VerifyAuditHashChainAsync()).ShouldBeTrue();
     }
 
-    private static GovernanceRepository CreateRepository(string provider, FakeAuditStore db, ILogger? logger = null)
+    private static GovernanceRepository CreateRepository(
+        string provider, FakeAuditStore db, ILogger? logger = null, bool startAuditProcessor = true, string? auditKeyId = null)
     {
         IGovernanceSqlDialect dialect = provider == "SqlServer"
             ? new SqlServerGovernanceDialect(() => new FakeAuditDbConnection(db, isSqlServer: true))
@@ -316,10 +317,14 @@ public sealed class GovernanceRepositoryAuditShutdownTests
 
         var repo = new GovernanceRepository(
             dialect,
-            options: Options.Create(new GatewayOptions()),
+            options: Options.Create(new GatewayOptions { GovernanceDb = new GovernanceDbOptions { AuditHmacKeyId = auditKeyId } }),
             logger: logger,
             auditAnchorStore: new InMemoryAuditChainAnchorStore());
-        repo.InitializeAudit();
+        if (startAuditProcessor)
+        {
+            repo.InitializeAudit();
+        }
+
         return repo;
     }
 
@@ -379,7 +384,8 @@ public sealed class GovernanceRepositoryAuditShutdownTests
         string? TraceId,
         string? DetailsJson,
         string PrevHash,
-        string EntryHash);
+        string EntryHash,
+        string? KeyId = null);
 
     private sealed class FakeAuditStore
     {
@@ -389,6 +395,9 @@ public sealed class GovernanceRepositoryAuditShutdownTests
         public int DeadLetterAttempts;
 
         public Func<CancellationToken, Task>? OnAuditInsertAsync { get; set; }
+
+        /// <summary>Every executed command in order: "async:" or "sync:" plus the command text.</summary>
+        public ConcurrentQueue<string> CommandLog { get; } = new();
         public Func<IReadOnlyList<PersistedAuditRow>, Exception?>? FailAuditInsert { get; set; }
         public Func<DeadLetterRow, Exception?>? FailDeadLetterInsert { get; set; }
 
@@ -531,9 +540,19 @@ public sealed class GovernanceRepositoryAuditShutdownTests
         public override void Prepare() { }
         protected override DbParameter CreateDbParameter() => new FakeParam();
 
-        public override int ExecuteNonQuery() => ExecuteNonQueryAsync(CancellationToken.None).GetAwaiter().GetResult();
+        public override int ExecuteNonQuery()
+        {
+            store.CommandLog.Enqueue("sync:" + CommandText);
+            return NonQueryCoreAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
 
-        public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+        public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+        {
+            store.CommandLog.Enqueue("async:" + CommandText);
+            return NonQueryCoreAsync(cancellationToken);
+        }
+
+        private async Task<int> NonQueryCoreAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -589,6 +608,12 @@ public sealed class GovernanceRepositoryAuditShutdownTests
 
         public override object? ExecuteScalar()
         {
+            store.CommandLog.Enqueue("sync:" + CommandText);
+            return ScalarCore();
+        }
+
+        private object? ScalarCore()
+        {
             if (CommandText.Contains("SESSIONPROPERTY('QUOTED_IDENTIFIER')", StringComparison.OrdinalIgnoreCase))
             {
                 return 1;
@@ -600,13 +625,25 @@ public sealed class GovernanceRepositoryAuditShutdownTests
             return null;
         }
 
-        public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(ExecuteScalar());
+        public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+        {
+            store.CommandLog.Enqueue("async:" + CommandText);
+            return Task.FromResult(ScalarCore());
+        }
 
-        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) =>
-            ExecuteDbDataReaderAsync(behavior, CancellationToken.None).GetAwaiter().GetResult();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            store.CommandLog.Enqueue("sync:" + CommandText);
+            return ReaderCoreAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
 
         protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+        {
+            store.CommandLog.Enqueue("async:" + CommandText);
+            return ReaderCoreAsync(cancellationToken);
+        }
+
+        private Task<DbDataReader> ReaderCoreAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -636,11 +673,11 @@ public sealed class GovernanceRepositoryAuditShutdownTests
                     .Select(r => new object?[]
                     {
                         r.Id, r.OccurredAt, r.EventType, r.ActorSid, r.TargetTable, r.TargetColumn,
-                        r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq
+                        r.Decision, r.TraceId, r.DetailsJson, r.PrevHash, r.EntryHash, r.Seq, r.KeyId
                     })
                     .ToArray();
                 return Task.FromResult<DbDataReader>(new FakeAuditDbDataReader(
-                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq"],
+                    ["id", "occurred_at", "event_type", "actor_sid", "target_table", "target_column", "decision", "trace_id", "details_json", "prev_hash", "entry_hash", "seq", "key_id"],
                     rows));
             }
 
@@ -665,7 +702,8 @@ public sealed class GovernanceRepositoryAuditShutdownTests
                     ToNullableString(dict[$"@trace{k}"]),
                     ToNullableString(dict[$"@det{k}"]),
                     Convert.ToString(dict[$"@prev{k}"])!,
-                    Convert.ToString(dict[$"@hash{k}"])!));
+                    Convert.ToString(dict[$"@hash{k}"])!,
+                    dict.TryGetValue($"@kid{k}", out var kid) ? ToNullableString(kid) : null));
             }
             return list;
         }

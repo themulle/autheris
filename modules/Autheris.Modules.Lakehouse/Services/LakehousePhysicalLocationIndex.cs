@@ -199,12 +199,11 @@ public sealed class LakehousePhysicalLocationIndex : IDisposable
             {
                 try
                 {
+                    // Null: the repository keeps no change feed, so rebuild in full.
                     var changed = await repo.GetTablesChangedSinceAsync(_lastCombinedVersion, ct).ConfigureAwait(false);
-                    var canApplyDelta =
+                    if (changed is not null &&
                         !(changed.Count == 0 && currentVersion.StructureVersion > _lastVersion.StructureVersion) &&
-                        changed.Count * 5 < Math.Max(1, _locationByTable.Count);
-
-                    if (canApplyDelta)
+                        changed.Count * 5 < Math.Max(1, _locationByTable.Count))
                     {
                         var updated = changed.Count > 0
                             ? await repo.GetTablesAsync(changed, ct).ConfigureAwait(false)

@@ -56,7 +56,7 @@ public sealed class ScimEffectiveGroupsTests
     {
         var time = new MutableTimeProvider(now);
         var options = Options.Create(new GatewayOptions { Authentication = new AuthenticationOptions() });
-        var correlator = new ScimIdentityCorrelator(store, store);
+        var correlator = new ScimIdentityCorrelator(store, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter(), store);
         var syncTracker = new ScimSyncStateTracker(store, time);
         var scimProvider = new ScimStoreRoleProvider(store);
         var roleResolver = new RoleResolver([scimProvider], new RoleResolverCache(), null, options, store);
@@ -333,6 +333,9 @@ public sealed class ScimEffectiveGroupsTests
         public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, Autheris.Domain.Security.ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class InMemoryVirtualFilterRepo(IReadOnlyList<VirtualFilterAccessProfile> profiles) : IVirtualFilterRepository

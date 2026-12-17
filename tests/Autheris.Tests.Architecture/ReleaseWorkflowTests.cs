@@ -393,7 +393,10 @@ public sealed partial class ReleaseWorkflowTests
             }
         }
 
-        referencing.ShouldBe(2);
+        // Modules are signed once per tag: release.yml module-package is the only job with the signing key.
+        referencing.ShouldBe(1);
+        JobBlocks(ReadRepoFile(".github/workflows/release.yml")).Single(j => j.Name == "module-package").Block
+            .ShouldContain($"secrets.{SigningKeySecret}");
 
         var dockerJobs = JobBlocks(ReadRepoFile(".github/workflows/docker-publish.yml")).ToDictionary(j => j.Name, j => j.Block);
         dockerJobs.TryGetValue("build-and-push", out var coreJobBlock).ShouldBeTrue();
@@ -401,8 +404,9 @@ public sealed partial class ReleaseWorkflowTests
         coreJobBlock.ShouldNotContain("environment: module-release");
 
         dockerJobs.TryGetValue("build-and-push-full", out var fullJobBlock).ShouldBeTrue();
-        fullJobBlock!.ShouldContain($"secrets.{SigningKeySecret}");
-        Regex.IsMatch(fullJobBlock, @"(?m)^    environment:\s*module-release\s*$").ShouldBeTrue();
+        fullJobBlock!.ShouldNotContain($"secrets.{SigningKeySecret}");
+        Regex.IsMatch(fullJobBlock, @"(?m)^    environment:\s*module-release\s*$")
+            .ShouldBeFalse("build-and-push-full only verifies release modules and needs no access to the signing environment");
         Regex.IsMatch(fullJobBlock, @"(?m)^    needs:\s*build-and-push\s*$").ShouldBeTrue();
         Regex.IsMatch(fullJobBlock, @"(?m)^    if:.*github\.event_name\s*!=\s*'pull_request'\s*&&\s*startsWith\(github\.ref,\s*'refs/tags/v'\)\s*$")
             .ShouldBeTrue("build-and-push-full must gate strictly on non-PR refs/tags/v*");
@@ -463,7 +467,7 @@ public sealed partial class ReleaseWorkflowTests
             }
         }
 
-        secretSteps.ShouldBe(2);
+        secretSteps.ShouldBe(1);
     }
 
     [Fact]
@@ -473,12 +477,44 @@ public sealed partial class ReleaseWorkflowTests
         var dockerPublish = ReadRepoFile(".github/workflows/docker-publish.yml");
         dockerPublish.ShouldNotContain("modules/Autheris.Modules.Lakehouse/Autheris.Modules.Lakehouse.csproj");
         Regex.Count(dockerPublish, Regex.Escape("for csproj in modules/*/*.csproj; do"))
-            .ShouldBe(2, "Both build-and-push-full and module-e2e-branch in docker-publish.yml must package all non-test modules");
+            .ShouldBe(1, "Only module-e2e-branch (ephemeral test key) builds modules in docker-publish.yml; releases consume release.yml's archive");
         dockerPublish.ShouldContain("! -name linux-x64");
 
         var releaseWorkflow = ReadRepoFile(".github/workflows/release.yml");
         releaseWorkflow.ShouldContain("for csproj in modules/*/*.csproj; do");
         releaseWorkflow.ShouldContain("! -name linux-x64 ! -name linux-arm64");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public void Docker_publish_full_image_verifies_release_modules_and_never_signs()
+    {
+        var dockerJobs = JobBlocks(ReadRepoFile(".github/workflows/docker-publish.yml")).ToDictionary(j => j.Name, j => j.Block);
+        var full = dockerJobs["build-and-push-full"];
+
+        // No module build and no signing in the full-image job: the modules come from the signed release archive.
+        full.ShouldNotContain("for csproj in modules/");
+        full.ShouldNotContain("dotnet publish \"$csproj\"");
+        full.ShouldNotContain("--host-version");
+        full.ShouldNotContain("SIGNING_KEY");
+        Regex.Count(full, @"Autheris\.ModuleSigner\.dll(?! verify --pub)")
+            .ShouldBe(0, "build-and-push-full may run the module signer only in verify mode");
+
+        // It downloads exactly release.yml's archive for this tag and verifies it fail-closed before the image build.
+        full.ShouldContain("gh release download \"$RELEASE_TAG\"");
+        full.ShouldContain("archive=\"Autheris-modules-${VERSION}.tar.gz\"");
+        ReadRepoFile(".github/workflows/release.yml").ShouldContain("archive=\"artifacts/Autheris-modules-${VERSION}.tar.gz\"");
+        full.ShouldContain("sha256sum -c");
+        full.ShouldContain("grep -v '^[-d]'");
+        full.ShouldContain("verify --pub src/Autheris.Api/Hosting/Keys/module-release-pub.pem --dir \"$module_dir\"");
+        full.ShouldContain("jq -r '.version'");
+        full.ShouldContain("jq -r '.hostVersion'");
+        full.ShouldContain("[ \"$count\" -gt 0 ]");
+
+        var verifyIndex = full.IndexOf("name: Verify signed release modules", StringComparison.Ordinal);
+        verifyIndex.ShouldBeGreaterThan(full.IndexOf("name: Download signed release modules", StringComparison.Ordinal));
+        full.IndexOf("name: Build local full image for scanning", StringComparison.Ordinal).ShouldBeGreaterThan(verifyIndex);
+        full.IndexOf("name: Build and push full Docker image", StringComparison.Ordinal).ShouldBeGreaterThan(verifyIndex);
     }
 
     private static string ReadRepoFile(string relativePath) =>

@@ -86,8 +86,12 @@ public sealed class AuditOptions
     /// <summary>Review E-11: verify the audit hash chain periodically at runtime (first run shortly after start).</summary>
     public bool VerifyHashChainEnabled { get; init; } = true;
 
-    /// <summary>Review E-11: a broken audit hash chain turns the readiness probe unhealthy (set false to only log it).</summary>
-    public bool FailReadinessOnChainViolation { get; init; } = true;
+    /// <summary>
+    /// Review E-11: a detected audit hash chain violation also fails the readiness probe. Off by default because the audit store is
+    /// shared by all replicas, so a violation would take every replica out of the load balancer at once; it is reported as an
+    /// unhealthy AuditChain health component (log, metric) and enforced per request through the OnChainViolation policy.
+    /// </summary>
+    public bool FailReadinessOnChainViolation { get; init; }
 
     /// <summary>
     /// SEC H-17: Path of the externally kept (outside the governance DB), HMAC-signed tail anchor file of the
@@ -106,16 +110,17 @@ public sealed class AuditOptions
     public string[] ChainAnchorMirrorPaths { get; init; } = [];
 
     /// <summary>
-    /// SEC E-11: Key Vault reference of the PEM encoded (PKCS#8) ECDSA/RSA PRIVATE key that signs every anchor
-    /// (use a KMS/HSM backed secret provider; a custom <c>IAuditAnchorSigner</c> registered in DI takes precedence).
-    /// Empty = anchors only carry the HMAC signature. The signer only signs the anchors of a store; it never replaces
+    /// SEC E-11: Key that signs every anchor. An Azure Key Vault or Managed HSM key identifier with version
+    /// (<c>https://&lt;vault&gt;.vault.azure.net/keys/&lt;name&gt;/&lt;version&gt;</c>, EC P-256 or RSA) signs remotely and the private
+    /// key never enters the process; any other value is a secret reference of a PEM (PKCS#8) ECDSA/RSA private key loaded into the
+    /// process. A custom <c>IAuditAnchorSigner</c> registered in DI takes precedence. Empty = anchors only carry the HMAC signature. The signer only signs the anchors of a store; it never replaces
     /// <c>ChainAnchorPath</c> or <c>ChainAnchorWormDirectory</c>.
     /// </summary>
     public string ChainAnchorSignerKeyVaultRef { get; init; } = string.Empty;
 
     /// <summary>
     /// SEC E-11: Optional Key Vault reference of the PEM encoded PUBLIC key used to verify anchors (verify-only
-    /// replicas). Empty = the public key is derived from the signing key.
+    /// replicas). Empty = the public key is derived from the signing key. Ignored for a Key Vault key (its public key is read from the vault).
     /// </summary>
     public string ChainAnchorVerifyKeyVaultRef { get; init; } = string.Empty;
 

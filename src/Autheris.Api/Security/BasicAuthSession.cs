@@ -114,7 +114,7 @@ public static class BasicAuthSession
         }
 
         // Without a shared key ring every replica would reject the cookies issued by the others. Either key names the ring.
-        if ((options.HighAvailability.MultiNodeClusterMode || options.HighAvailability.Replicas > 1) &&
+        if (ClusterTopology.IsDeclaredMultiNode(options) &&
             DataProtectionKeyRing.ResolveKeyDirectory(options) is null)
         {
             errors.Add("BasicAuth.Session with multiple replicas requires Gateway:DataProtection:KeyDirectory (or BasicAuth.Session.KeyDirectory) on a shared volume.");

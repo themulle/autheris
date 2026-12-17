@@ -28,11 +28,13 @@ public sealed class HealthReadyEndpointTests
 
         public void Reset() => Interlocked.Exchange(ref _calls, 0);
 
-        public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default)
+        public Task<GatewayHealthReport> CheckReadinessAsync(CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
-            return inner.CheckHealthAsync(ct);
+            return inner.CheckReadinessAsync(ct);
         }
+
+        public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default) => inner.CheckHealthAsync(ct);
     }
 
     [Fact]

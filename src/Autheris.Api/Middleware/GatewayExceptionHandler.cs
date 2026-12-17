@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Autheris.Api.Middleware;
 
 /// <summary>
-/// O9 (docs/plans/rls-subquery-in-strategy.md, OData hardening): last line of defence for exceptions no endpoint handled.
+/// O9 (OData hardening): last line of defence for exceptions no endpoint handled.
 /// Registered with <c>UseExceptionHandler()</c> inside the pipeline, so the developer exception page that ASP.NET Core
 /// adds in Development never sees an exception. Answers with application/problem+json: status, generic title and a
 /// trace id; never exception text, stack trace, source paths or database error messages.
@@ -106,6 +106,10 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
             if (exception is Autheris.Application.Governance.Grants.Records.GrantRecordUnavailableException)
             {
                 code = ApiErrorCodes.GrantRecordUnavailable;
+            }
+            else if (status == StatusCodes.Status503ServiceUnavailable && GovernanceStoreFailure.IsMarked(exception))
+            {
+                code = ApiErrorCodes.GovernanceStoreUnavailable;
             }
         }
 
@@ -222,6 +226,8 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         Exception e when e.InnerException is Antlr4.Runtime.Misc.ParseCanceledException or Antlr4.Runtime.RecognitionException =>
             (StatusCodes.Status400BadRequest, "Invalid SQL syntax.", null),
         GatewaySecurityException denial => Denial(denial),
+        // the governance database could not be reached (shared by all replicas): fail closed per request, readiness is unchanged
+        _ when GovernanceStoreFailure.IsMarked(exception) => (StatusCodes.Status503ServiceUnavailable, "The governance store is temporarily unavailable. Retry later.", UnavailableRetryAfterSeconds),
         _ => DataAccessErrorClassifier.Classify(exception) switch
         {
             DataAccessErrorKind.Timeout => (StatusCodes.Status504GatewayTimeout, "The request exceeded the execution time limit.", null),

@@ -414,11 +414,11 @@ public partial class GovernanceRepository
                 consent.ValidTo
             })
         };
-        await RecordAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
+        await EnlistAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
         if (created.WriteRules.Count > 0)
         {
             var actorSid = consent.CreatedBySid ?? consent.GranteeSid ?? new Sid("UNKNOWN");
-            await RecordAuditEventAsync(ConsentWriteRulesSql.BuildWriteGrantChangedAudit(created, actorSid), tx, ct).ConfigureAwait(false);
+            await EnlistAuditEventAsync(ConsentWriteRulesSql.BuildWriteGrantChangedAudit(created, actorSid), tx, ct).ConfigureAwait(false);
         }
 
         return created;
@@ -491,9 +491,9 @@ public partial class GovernanceRepository
                     RevokedAt = now
                 })
             };
-            await RecordAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+            await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
 
-            // The revocation appends its grant.revoked itself, as its last write (the event lock is the last lock of the transaction).
+            // The revocation appends its grant.revoked itself, as its last write (the event lock is the last lock before the audit chain lock of the commit).
             await EmitGrantRevokedEventsInTransactionAsync(conn, tx, [new PendingGrantRevokedEvent(consentId, tableId.Value, now)], ct)
                 .ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
@@ -587,7 +587,7 @@ public partial class GovernanceRepository
             if (req != null)
             {
                 req.Status = "WITHDRAWN";
-                await RecordAuditEventAsync(
+                await EnlistAuditEventAsync(
                     ConsentApprovalPolicy.BuildStepAudit(req, requesterSid, AuditEventTypes.ConsentWithdrawn, "WITHDRAWN", "WITHDRAWN", "Access request withdrawn by requester."),
                     tx, ct).ConfigureAwait(false);
                 await AppendWithdrawnEventInTransactionAsync(conn, tx, req, ct).ConfigureAwait(false);
@@ -665,7 +665,7 @@ public partial class GovernanceRepository
 
             req.Status = "REJECTED";
             var auditEntry = ConsentApprovalPolicy.BuildStepAudit(req, approverSid, "CONSENT_REQUEST_REJECTED", "REJECTED", "REJECTED", reason);
-            await RecordAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
+            await EnlistAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return req;
@@ -727,7 +727,7 @@ public partial class GovernanceRepository
                 TraceId = Guid.NewGuid().ToString(),
                 DetailsJson = JsonSerializer.Serialize(new { RequestId = requestId, Grantee = req.RequestedGranteeRef })
             };
-            await RecordAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
+            await EnlistAuditEventAsync(auditEntry, tx, ct).ConfigureAwait(false);
             if (req.RequestedWriteRules.Count > 0)
             {
                 var writeConsent = new Consent
@@ -737,7 +737,7 @@ public partial class GovernanceRepository
                     TableIdentifier = req.TableIdentifier,
                     WriteRules = req.RequestedWriteRules
                 };
-                await RecordAuditEventAsync(ConsentWriteRulesSql.BuildWriteGrantChangedAudit(writeConsent, actorSid), tx, ct).ConfigureAwait(false);
+                await EnlistAuditEventAsync(ConsentWriteRulesSql.BuildWriteGrantChangedAudit(writeConsent, actorSid), tx, ct).ConfigureAwait(false);
             }
 
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);

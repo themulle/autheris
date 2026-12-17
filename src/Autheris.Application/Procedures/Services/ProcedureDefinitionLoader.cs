@@ -60,6 +60,10 @@ public sealed class ProcedureDefinitionLoader
 
     internal int MaxTimeoutSeconds => Settings.MaxTimeoutSeconds;
 
+    /// <summary>The mapped catalog source names of <paramref name="dataSource"/> (see <see cref="ProcedureContractValidator.TableSourceAliases"/>).</summary>
+    internal IReadOnlyList<string> TableSourceAliases(string? dataSource) =>
+        ProcedureContractValidator.TableSourceAliases(_options.Value, dataSource);
+
     /// <summary>Returns true when <paramref name="name"/> is currently owned by a file in the configured procedure directory.</summary>
     internal bool IsDirectoryManaged(string name) =>
         _fileToName.Values.Any(v => string.Equals(v, name, StringComparison.OrdinalIgnoreCase));

@@ -32,6 +32,10 @@ Modules are signed assemblies loaded from `Gateway:Modules:Path` according to th
 
 Modules register their services in `ConfigureServices` and their HTTP routes in `MapEndpoints` (for example `/api/v1/integrations/dbt/...`). Without the module, its routes answer `404`.
 
+### Module contract: in-tree and lockstep
+
+Modules are built from this repository and released together with the host ([ADR-021](../adr/ADR-021-in-tree-lockstep-modules.md)). There is no third-party module ABI: modules compile against `Autheris.Modules.Abstractions`, `Autheris.Application` and `Autheris.Domain` of the same commit. The loader therefore accepts a module only when the manifest's `hostVersion` equals the host version exactly (major, minor, patch and pre-release; build metadata is ignored). The manifest field `abstractionsVersion` is still written and covered by the signature, but it is informational and not compared. Every host release, including a patch release, ships rebuilt and re-signed modules.
+
 ## 3. Outbound HTTP
 
 Outbound clients of the extensions use `IHttpClientFactory` with the hardened outbound handlers (SSRF protection and the egress allowlist, see [`EgressAllowlist`](../../src/Autheris.Application/Security/EgressAllowlist.cs)). The Lakehouse integration never trusts internal-network exceptions because its target URLs come from producer data.

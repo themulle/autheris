@@ -52,27 +52,27 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
 
     private readonly IDiscoveryService _discovery;
     private readonly IConsentRequestService _consents;
-    private readonly IConsentApprovalRepository? _approvals;
+    private readonly IConsentApprovalRepository _approvals;
     private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly IOptions<CatalogDiscoveryOptions>? _discoveryOptions;
-    private readonly IAuditWriter? _audit;
+    private readonly IAuditWriter _audit;
     private readonly IGrantValidityPolicy _validity;
 
     public DiscoveryAccessRequestService(
         IDiscoveryService discovery,
         IConsentRequestService consents,
         IOptions<GatewayOptions> gatewayOptions,
-        IConsentApprovalRepository? approvals = null,
+        IConsentApprovalRepository approvals,
+        IAuditWriter audit,
         IOptions<CatalogDiscoveryOptions>? discoveryOptions = null,
-        IAuditWriter? audit = null,
         IGrantValidityPolicy? validity = null)
     {
         _discovery = discovery ?? throw new ArgumentNullException(nameof(discovery));
         _consents = consents ?? throw new ArgumentNullException(nameof(consents));
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
-        _approvals = approvals;
+        _approvals = approvals ?? throw new ArgumentNullException(nameof(approvals));
         _discoveryOptions = discoveryOptions;
-        _audit = audit;
+        _audit = audit ?? throw new ArgumentNullException(nameof(audit));
         _validity = validity ?? GrantValidityPolicy.CreateDefault();
     }
 
@@ -191,11 +191,6 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
     private async Task<ConsentRequest?> FindPendingDuplicateAsync(
         Sid sid, TableIdentifier table, IReadOnlyList<string> wanted, CancellationToken ct)
     {
-        if (_approvals is null)
-        {
-            return null;
-        }
-
         var wantedColumnKey = ColumnKey(wanted);
         var requests = await _approvals.GetRequestsByRequesterSidAsync(sid, status: null, ct).ConfigureAwait(false);
         foreach (var r in requests)
@@ -232,11 +227,6 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
 
     private async Task AuditDenialAsync(CatalogCaller caller, Sid sid, TableIdentifier? table, string reasonCode, CancellationToken ct)
     {
-        if (_audit is null)
-        {
-            return;
-        }
-
         // Reason code only: neither column names nor the justification are recorded for a denial.
         await _audit.RecordBestEffortAsync(new AuditLogEntry
         {
@@ -255,11 +245,6 @@ public sealed class DiscoveryAccessRequestService : IDiscoveryAccessRequestServi
     private async Task AuditAsync(
         CatalogCaller caller, Sid sid, TableIdentifier table, IReadOnlyList<string> clear, SubmitConsentRequestResult result, CancellationToken ct)
     {
-        if (_audit is null)
-        {
-            return;
-        }
-
         await _audit.RecordRequiredAsync(new AuditLogEntry
         {
             EventType = AuditEventTypes.ConsentRequested,

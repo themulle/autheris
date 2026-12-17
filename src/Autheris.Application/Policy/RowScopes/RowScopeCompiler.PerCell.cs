@@ -282,8 +282,7 @@ public sealed partial class RowScopeCompiler
 
         foreach (var claim in claims)
         {
-            if (string.Equals(claim.Type, "scp", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(claim.Type, "scope", StringComparison.OrdinalIgnoreCase))
+            if (Autheris.Domain.Security.TokenAccessScope.IsJwtScopeClaimType(claim.Type))
             {
                 foreach (var token in claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {

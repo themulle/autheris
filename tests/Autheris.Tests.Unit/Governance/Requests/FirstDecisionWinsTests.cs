@@ -90,7 +90,7 @@ public sealed class FirstDecisionWinsTests
             new SeparationOfDutiesService(),
             new GrantPolicy(),
             GrantValidityPolicy.CreateDefault(),
-            [applier ?? new DataGrantApplier(grantWriter)],
+            [applier ?? new DataGrantApplier(grantWriter, Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Governance.Requests.IConsentExtrasWriter>())],
             protectionProvider: protection,
             timeProvider: new FakeTimeProvider(Now),
             assignmentStore: assignmentStore);
@@ -243,5 +243,8 @@ public sealed class FirstDecisionWinsTests
             Current = updated;
             return new DecisionCasResult(DecisionCasOutcome.Applied, updated, grants);
         }
+
+        public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ConsentRequest> RejectExternalConsentRequestAsync(Guid requestId, ExternalDecisionAttribution attribution, Sid effectiveApproverSid, string reason, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

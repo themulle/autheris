@@ -21,7 +21,7 @@ public sealed class RedisEventBusTests
         var subscriber = Substitute.For<ISubscriber>();
         var mux = Substitute.For<IConnectionMultiplexer>();
         mux.GetSubscriber(Arg.Any<object?>()).Returns(subscriber);
-        return (new RedisEventBus(mux, Options.Create(new GatewayOptions()), NullLogger<RedisEventBus>.Instance), subscriber);
+        return (new RedisEventBus(mux, Options.Create(new CachingOptions()), NullLogger<RedisEventBus>.Instance), subscriber);
     }
 
     private static MeterListener Listen(string instrumentName, string messageType, List<long> sink)

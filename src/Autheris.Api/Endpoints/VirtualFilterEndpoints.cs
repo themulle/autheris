@@ -27,7 +27,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Virtual filters (docs/plans/2026-10-08-umsetzungsplan-virtuelle-filter.md, phase 2): administration API.
+/// Virtual filters (phase 2): administration API.
 /// FilterAdmin maintains filters, Data Governance (GovernanceAdmin) alone maintains access profiles (declarative grants, decision D5),
 /// FilterSync applies the state of the file repository (Talos), GovernanceAdmin and SecurityAuditor read.
 /// </summary>
@@ -158,8 +158,7 @@ public static partial class VirtualFilterEndpoints
     };
 
     private static bool CanRead(SecurityPrincipalContext security) =>
-        security.HasRole(GatewayRole.FilterAdmin) || security.HasRole(GatewayRole.FilterSync) ||
-        security.HasRole(GatewayRole.GovernanceAdmin) || security.HasRole(GatewayRole.SecurityAuditor);
+        Autheris.Application.Security.ControlPlanePrivileges.MayReadVirtualFilters(security);
 
     private static async Task<IResult> ExecuteAsync(
         HttpContext context,

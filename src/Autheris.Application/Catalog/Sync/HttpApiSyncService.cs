@@ -611,6 +611,10 @@ public sealed partial class HttpApiSyncService(
         {
             var sourcePrefix = DatasourceSecretRefPolicy.GitSyncSourcePrefix(domain, entry.SourceName);
             DatasourceSecretRefPolicy.ValidateClientRef(entry.Auth.SecretRef, sourcePrefix);
+            if (entry.Auth is { AuthMode: HttpAuthMode.OAuth2Password, OAuth2.ClientAuthMethod: not HttpOAuth2ClientAuthMethod.None })
+            {
+                DatasourceSecretRefPolicy.ValidateClientRef(DatasourceSecretRefPolicy.PasswordGrantClientSecretRef(entry.Auth.SecretRef), sourcePrefix);
+            }
         }
         catch (ArgumentException)
         {

@@ -708,7 +708,8 @@ public static partial class GatewayMcpServer
             caller.AdditionalClaims,
             caller.GroupsExpireAt,
             caller.GroupsDegraded,
-            IsAppOnly: string.IsNullOrWhiteSpace(caller.UserSid));
+            IsAppOnly: string.IsNullOrWhiteSpace(caller.UserSid),
+            IdentityFacts: caller.IdentityFacts);
     }
 
     private static McpSessionContext? TryBuildSession(HttpContext httpContext, GatewayOptions options, TimeProvider? timeProvider)

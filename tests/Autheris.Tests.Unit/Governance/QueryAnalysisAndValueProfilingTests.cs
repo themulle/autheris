@@ -406,6 +406,7 @@ public sealed class QueryAnalysisAndValueProfilingTests
         var service = new BundledConsentRequestService(
             metadataRepo,
             consentRepo,
+            Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(),
             dataOwnershipRepository: ownerRepo,
             engine: engine);
 

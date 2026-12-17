@@ -145,7 +145,7 @@ make up / make down  # start or stop the core stack
 
 ## 8. Monitoring
 
-- Grafana on `http://localhost:3000`, user `admin`, password from `GRAFANA_ADMIN_PASSWORD` in `.env`. The provisioned dashboard is `containers/monitoring/dashboards/gqlgateway-dashboard.json`.
+- Grafana on `http://localhost:3000`, user `admin`, password from `GRAFANA_ADMIN_PASSWORD` in `.env`. The provisioned dashboard is `containers/monitoring/dashboards/autheris-dashboard.json` (request rate, latency and 5xx rate, consent cache, rate limits, audit dead letters, Redis cluster state, .NET runtime); its series names are explained in `docs/operations-runbook.md` (Monitoring).
 - Prometheus on `http://localhost:9090`.
 
 ---

@@ -28,13 +28,7 @@ public sealed record MetricDefinitionSummary(string Name, string Type, string? L
 /// </summary>
 public static class SemanticMetricCatalogProjection
 {
-    private static readonly GatewayRoleEvaluator Roles = new();
-
-    public static bool SeesDefinitionDetails(ClaimsPrincipal? user) =>
-        user != null &&
-        (Roles.HasRole(user, GatewayRole.GovernanceAdmin) ||
-         CallerScopeResolver.HoldsGovernanceAdminRole(user) ||
-         Roles.HasRole(user, GatewayRole.DbtAdmin));
+    public static bool SeesDefinitionDetails(ClaimsPrincipal? user) => ControlPlanePrivileges.MaySeeMetricDefinitions(user);
 
     public static IReadOnlyList<object> Project(IReadOnlyList<DbtMetric> metrics, ClaimsPrincipal? user)
     {

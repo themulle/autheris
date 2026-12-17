@@ -96,10 +96,14 @@ public static class GatewayTelemetryServiceExtensions
                 metrics.AddMeter(meter);
             }
 
-            metrics.AddMeter("Microsoft.AspNetCore.Hosting");
-            metrics.AddMeter("Microsoft.AspNetCore.Server.Kestrel");
-            metrics.AddMeter("System.Net.Http");
-            foreach (var meter in AutherisTelemetrySources.RuntimeMeters)
+            // Same meter set as the Prometheus scrape (AutherisTelemetrySources.IsExposedMeter) plus the OTLP-only meters.
+            metrics.AddMeter(AutherisTelemetrySources.AutherisMeterWildcard);
+            foreach (var meter in AutherisTelemetrySources.FrameworkMeters)
+            {
+                metrics.AddMeter(meter);
+            }
+
+            foreach (var meter in AutherisTelemetrySources.OtlpOnlyMeters)
             {
                 metrics.AddMeter(meter);
             }

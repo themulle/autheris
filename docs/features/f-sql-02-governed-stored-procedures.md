@@ -105,6 +105,49 @@ Enable and configure stored procedure endpoints in the `Gateway` options block:
 | `EnableHotReload` | `bool` | `true` | Enables `FileSystemWatcher` for zero-downtime hot-reloading of procedure definitions upon disk modification. |
 | `AllowDeclaredValidation` | `bool` | `false` | Permits `validation: declared` mode in non-Development environments for zero-privilege production execution. |
 
+### Required Declaration Keys per Mode
+
+| Key | `mode: read` (default) | `mode: write` |
+| :--- | :--- | :--- |
+| `procedure` | required | required |
+| `referenced_tables` (or `tables`) | required | required |
+| `result_table` | required | optional (checked against the catalog when declared) |
+| `outputs` | required (at least one) | optional; a write procedure returns no rows |
+| `schema`, `product_owner` | optional (exposes the procedure as a data product) | **required** |
+
+> [!IMPORTANT]
+> `mode: write` requires `schema` and `product_owner`. Every write procedure is a data product (`products.<domain schema>.<schema>__<name>`) and runs only with an `ExecuteWrite` grant on that product; a write declaration without both keys is rejected when it is loaded (`Write procedures must be bound to a data product: declare 'schema' and 'product_owner'.`). This applies to every dialect.
+
+### Validation States and Pending Reasons
+
+A loaded declaration starts as `Pending`, becomes `Active` once its contract validates, and is `Disabled` when a hard rule fails (for example `ROW_SCOPE_REQUIRED`). The background validation retries `Pending` declarations every round (10 seconds). A declaration stays `Pending` with one of these reasons:
+
+| Reason code | Detail | Meaning |
+| :--- | :--- | :--- |
+| `DECLARED_CONTRACT_INCOMPLETE` | `missing <keys>` (e.g. `missing result_table, outputs`) | A required key of the mode is missing (see the table above). |
+| `TABLE_NOT_REGISTERED` | the table key (e.g. `sales.orders`) | A declared table is not registered in the catalog with columns (see *Table Resolution*). |
+
+Every transition to `Pending` is logged at `Warning` (`Procedure endpoint '<name>' is pending: <code> <detail>`), once per declaration and reason; a declaration that stays pending for the same reason is not logged again in later rounds. The reason is also listed by `GET /api/v1/procedures` for administrators (see *Discover Active Endpoints*). Pending transitions write no audit event.
+
+### Table Resolution
+
+`referenced_tables` and `result_table` are `schema.table` keys. They resolve in the catalog under the procedure's `data_source` (the `Gateway:DataSources:Connections` key; `default` when none is declared). When a declared table is not registered there, Autheris also tries every catalog source name that maps to that same data source:
+
+- a `Gateway:Dbt:DatabaseMappings` key whose target is the data source (dbt-synced tables are registered under the dbt database name), and
+- a `Gateway:WebSql:DataSourceMappings` key whose target is the data source.
+
+The first name under which **all** declared tables of the procedure are registered wins (the data source itself first, then the mapped names in ordinal order); consents, product base objects and row scope then use the tables under that name. A dbt-registered table therefore needs no duplicate catalog entry under the connection name. A mapping to any other data source never counts: a table registered only under a source that does not map to the procedure's data source stays `TABLE_NOT_REGISTERED`.
+
+```json
+{
+  "Gateway": {
+    "Dbt": { "DatabaseMappings": { "lwe_dap_dev": "lake" } }
+  }
+}
+```
+
+With this mapping, a procedure with `data_source: lake` and `referenced_tables: [controlling.iud_write_test]` resolves the dbt table `lwe_dap_dev.controlling.iud_write_test`.
+
 ---
 
 ## 📜 Declarative Definition Formats
@@ -284,15 +327,17 @@ Databricks SQL stored procedures (Unity Catalog, `CREATE PROCEDURE ... BEGIN ...
 
 The rejection texts are checked wherever a definition is admitted (host start for the data source, the procedures directory, Git product sync with `reason: PROCEDURE_POLICY_REJECTED`, restart reconcile) and again by the connection provider at call time. Raw DML against Databricks (WebSQL, REST row writes, GraphQL row mutations) stays refused with `DML_NOT_SUPPORTED_FOR_SOURCE`; write procedures are the governed write path for Databricks.
 
-Example (`procedures/post_status.proc.yaml` on a Databricks data source `lake`):
+Example (`procedures/post_status.proc.yaml` on a Databricks data source `lake`; `ops` is listed in `AllowedSchemas` and `lake` in `AllowedDataSources`):
 
 ```yaml
 name: post_status
 procedure: ops.set_order_status
 data_source: lake
 mode: write
-schema: sales
-product_owner: S-1-5-21-1001
+schema: sales                  # required for mode: write
+product_owner: S-1-5-21-1001   # required for mode: write
+integrity:
+  ddl_hash: "sha256:<hash of the procedure DDL>"   # required outside Development
 parameters:
   - name: order_id
     type: bigint
@@ -300,7 +345,11 @@ parameters:
     type: nvarchar(20)
   - name: actor_sid
     context: user_sid
+referenced_tables:
+  - ops.orders                 # the table the procedure writes; must be registered in the catalog
 ```
+
+A write procedure declares no `result_table` and no `outputs`; the call answers with empty `columns` and `rows` (`rowCount` is the affected-row count the driver reports, `0` when it reports none). The table `ops.orders` must be registered in the catalog under `lake` or under a name mapped to `lake` (see *Table Resolution*), and the caller needs an `ExecuteWrite` grant on the product `sales__post_status`.
 
 ```sql
 -- Databricks: owner rights via SQL SECURITY DEFINER; the service principal of the data source needs EXECUTE only.
@@ -390,6 +439,22 @@ The generator inspects `sys.sql_modules`, `sys.parameters`, and `sys.dm_exec_des
 `GET /api/v1/procedures`
 
 Returns a list of all active procedure endpoints visible to the caller's assigned roles.
+
+Callers with the `GovernanceAdmin` or `GatewayAdmin` role additionally get every declaration that is not active, with its state and reason:
+
+```json
+{
+  "name": "post_status",
+  "summary": "",
+  "mode": "write",
+  "parameters": [ { "name": "order_id", "type": "bigint", "required": true, "description": null } ],
+  "state": "PENDING",
+  "reasonCode": "TABLE_NOT_REGISTERED",
+  "reasonDetail": "ops.orders"
+}
+```
+
+`state` is `PENDING` or `DISABLED`; `reasonCode`/`reasonDetail` follow *Validation States and Pending Reasons*. For every other caller the list is unchanged (active, visible procedures only).
 
 ### 3. OpenAPI 3.0 Documentation
 

@@ -1,6 +1,7 @@
 namespace Autheris.Domain.Options;
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
 public enum CatalogEmbeddingProvider
@@ -60,4 +61,14 @@ public sealed class CatalogSearchOptions
 
     /// <summary>Dimension of the embedding vectors (LocalOnnx, Ollama; default 384 for multilingual-e5-small / MiniLM-L12-v2).</summary>
     public int EmbeddingDimensions { get; set; } = 384;
+
+    // Vocabulary of the search tokenizer (#1901). Unset keeps the built-in lists; index and queries always use the same vocabulary.
+    /// <summary>Synonym expansion at index time: abbreviation to the words it adds (at most 1000 entries of 16 words). Unset keeps the built-in list (kna1, vbak, cust, ...); a configured map replaces it.</summary>
+    public Dictionary<string, string[]>? Synonyms { get; set; }
+
+    /// <summary>Words dropped from indexed texts and queries (at most 500). Unset keeps the built-in English and German list; a configured list replaces it.</summary>
+    public List<string>? StopWords { get; set; }
+
+    /// <summary>When true, light German stemming (plural and inflected forms find their base word) and compound parts at words of the caller-visible catalog improve keyword matches. Default false.</summary>
+    public bool GermanWordForms { get; set; }
 }

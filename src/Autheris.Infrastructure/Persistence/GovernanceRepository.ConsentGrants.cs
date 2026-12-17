@@ -173,7 +173,7 @@ public partial class GovernanceRepository
             {
                 foreach (var entry in auditEntries)
                 {
-                    await RecordAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+                    await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
                 }
             }
 
@@ -217,7 +217,7 @@ public partial class GovernanceRepository
                 return false;
             }
 
-            await RecordAuditEventAsync(audit, tx, ct).ConfigureAwait(false);
+            await EnlistAuditEventAsync(audit, tx, ct).ConfigureAwait(false);
             await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return true;
         }
@@ -302,7 +302,7 @@ public partial class GovernanceRepository
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            await RecordAuditEventAsync(new AuditLogEntry
+            await EnlistAuditEventAsync(new AuditLogEntry
             {
                 EventType = AuditEventTypes.ConsentDenied,
                 ActorSid = actor,
@@ -382,7 +382,7 @@ public partial class GovernanceRepository
 
         await ConsentGrantSqlCore.RecordRevokedGrantAsync(grantWriter, tx, consentId, tableId.Value, found, actor, reason, now, ct).ConfigureAwait(false);
 
-        await RecordAuditEventAsync(new AuditLogEntry
+        await EnlistAuditEventAsync(new AuditLogEntry
         {
             EventType = "CONSENT_REVOKED",
             ActorSid = actor,
@@ -404,8 +404,9 @@ public partial class GovernanceRepository
 
     /// <summary>
     /// Appends the grant.revoked events of a revoke transaction after all its other writes (grant ledger, table epochs, catalog
-    /// version): the consent event lock is the last lock of every transaction that appends an event, as in a decision, so a
-    /// revoke and a decision on the same table never wait on each other in opposite order. Two phases: every routing read happens
+    /// version): the consent event lock is the last lock (before the audit chain lock taken at the commit) of every transaction that
+    /// appends an event, as in a decision, so a revoke and a decision on the same table never wait on each other in opposite order.
+    /// Two phases: every routing read happens
     /// before the first append, so no read follows the event lock. With <paramref name="requireRoutingRow"/> a consent that is not
     /// found throws (the transaction rolls back) instead of degrading to an internal event.
     /// </summary>

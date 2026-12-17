@@ -214,14 +214,19 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
     {
         var options = new GatewayOptions
         {
-            Insecure = new InsecureGettingStartedOptions { danger_bypass_webhook_signature_validation = true },
+            Insecure = new InsecureGettingStartedOptions
+            {
+                danger_bypass_dbt_cloud_webhook_signature = true
+            },
             DataMasking = ProdMasking()
         };
 
-        options.IsWebhookSignatureBypassed.ShouldBeTrue();
-        options.GetActiveDangerBypasses().ShouldContain(b => b.StartsWith("DANGER:danger_bypass_webhook_signature_validation", StringComparison.Ordinal));
+        options.IsDbtCloudWebhookSignatureBypassed.ShouldBeTrue();
+        options.GetActiveDangerBypasses().ShouldHaveSingleItem().ShouldBe("DANGER:danger_bypass_dbt_cloud_webhook_signature");
         Should.Throw<ValidationException>(() =>
             GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env(Environments.Production), NoEnvironmentVariables));
+        Should.Throw<ValidationException>(() =>
+            GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env("Test"), NoEnvironmentVariables));
     }
 
     [Fact]
@@ -274,12 +279,12 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
 
         var prodReport = await CheckHealthAsync(options, Environments.Production);
         SecurityComponent(prodReport).IsHealthy.ShouldBeFalse();
-        prodReport.IsHealthy.ShouldBeFalse();
+        prodReport.IsReady.ShouldBeFalse();
 
         // Development keeps /health/ready usable for the getting-started setup; the component still reports the bypass.
         var devReport = await CheckHealthAsync(options, Environments.Development);
         SecurityComponent(devReport).IsHealthy.ShouldBeFalse();
-        devReport.IsHealthy.ShouldBeTrue();
+        devReport.IsReady.ShouldBeTrue();
     }
 
     [Fact]

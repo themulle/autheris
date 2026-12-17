@@ -7,7 +7,7 @@ using Xunit;
 namespace Autheris.Tests.Unit.Data;
 
 /// <summary>
-/// O7 (docs/plans/rls-subquery-in-strategy.md, OData-Härtung): database errors are classified by provider error numbers,
+/// O7 (OData-Härtung): database errors are classified by provider error numbers,
 /// SQLSTATE and IsTransient, not by searching the message text.
 /// </summary>
 public sealed class DataAccessErrorClassifierTests

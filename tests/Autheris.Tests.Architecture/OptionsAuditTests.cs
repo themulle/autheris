@@ -17,7 +17,7 @@ public sealed class OptionsAuditTests
         @"Enforce|Require|Allowed|Allow|Deny|Mask|Pii|Tls|Auth|Redaction",
         RegexOptions.CultureInvariant);
 
-    private const int RemovedOptionsCount = 102;
+    private const int RemovedOptionsCount = 109; // #1854: +7 PostgreSqlCdc options (logical replication stub removed)
 
     [Fact]
     [Trait("Category", "Security")]

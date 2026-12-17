@@ -35,7 +35,7 @@ public sealed class PolicyEpochStore(IGovernanceSqlDialect dialect) : IPolicyEpo
     public async Task<PolicyEpochChanges> GetChangesSinceAsync(DateTimeOffset since, CancellationToken ct = default)
     {
         await using var conn = _dialect.CreateConnection();
-        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
 
         var tables = new List<PolicyEpochStamp>();
         await using (var cmd = Command(conn, TableEpochsSinceSql, since))

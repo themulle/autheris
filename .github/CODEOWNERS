@@ -49,7 +49,6 @@ src/Autheris.Application/Lineage/  @themulle
 src/Autheris.Infrastructure/Persistence/  @themulle
 src/Autheris.Application/Governance/  @themulle
 src/Autheris.Domain/Governance/  @themulle
-src/Autheris.Extensions/Governance/  @themulle
 
 # Subsystem 10: GraphQL
 # subsystem: graphql | primary: @themulle | backup: vacant

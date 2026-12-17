@@ -317,8 +317,8 @@ public sealed class GatewayPoliciesRoleConsolidationTests
         ClassificationAdminEndpoints.BuildCaller(govCtx).IsGovernanceAdmin.ShouldBeTrue();
         DocEndpointAccess.BuildCaller(govCtx, "S-1-5-21-TEST-USER").IsGovernanceAdmin.ShouldBeTrue();
         ConsentApiEndpoints.ResolveCaller(govCtx).IsPrivReader.ShouldBeTrue();
-        EndpointSecurity.IsRequestApprover(govCtx).ShouldBeTrue();
-        EndpointSecurity.IsRequestGovernanceAdminOnly(govCtx).ShouldBeTrue();
+        Autheris.Api.Security.GatewayPolicies.IsRequestApprover(govCtx).ShouldBeTrue();
+        Autheris.Api.Security.GatewayPolicies.IsRequestGovernanceAdminOnly(govCtx).ShouldBeTrue();
 
         // 2. GatewayAdmin passes route policies and handlers for GatewayAdmin/AuditRead.
         var gatewayAdmin = Principal(scheme: "Bearer", roles: "GatewayAdmin");

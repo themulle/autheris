@@ -53,10 +53,11 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         GetTableMetadataBatchAsync(tables, ct);
 
     /// <summary>
-    /// Returns identifiers of tables whose persisted <c>POLICY_EPOCHS.change_version</c> is strictly greater than <paramref name="sinceVersion"/>.
+    /// Returns identifiers of tables whose persisted <c>POLICY_EPOCHS.change_version</c> is strictly greater than <paramref name="sinceVersion"/>,
+    /// or null when the store keeps no change feed. Null means "unknown": callers must reload in full, never treat it as "nothing changed".
     /// </summary>
-    Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement delta table queries.");
+    Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<TableIdentifier>?>(null);
 
     /// <summary>
     /// Unfiltered raw internal batch read for active table metadata matching <paramref name="identifiers"/>.
@@ -194,108 +195,6 @@ public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalo
         => Task.FromResult(new Autheris.Application.Catalog.CatalogVersion(1, 1));
 
     /// <summary>
-    /// Issue #111: the persisted catalog tags and discovery settings of an active table, or null when the table is
-    /// unknown or inactive. <paramref name="strict"/> (admin read mode) throws on any store error instead of degrading to the secure value.
-    /// </summary>
-    Task<DatasetCatalogSettings?> GetDatasetCatalogSettingsAsync(TableIdentifier table, bool strict = true, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
-
-    /// <summary>
-    /// Issue #111: replaces the tags of one <paramref name="source"/> (admin replaces only admin rows, dbt only dbt rows; a tag present as admin
-    /// stays admin) in one transaction with the before read. No epoch bump (tags are not policy inputs). Null when the table is unknown or inactive.
-    /// </summary>
-    Task<DatasetCatalogChange?> ReplaceDatasetTagsAsync(
-        TableIdentifier table, IReadOnlyList<string> tags, DatasetTagSource source, Sid actor, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
-
-    /// <summary>Issue #111: adds and removes admin-source tags (a dbt row of a removed tag is kept) in one transaction. Null when the table is unknown or inactive.</summary>
-    Task<DatasetCatalogChange?> ChangeDatasetTagsAsync(
-        TableIdentifier table, IReadOnlyList<string> add, IReadOnlyList<string> remove, Sid actor, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
-
-    /// <summary>Issue #448: sets the minimum group size and non-personal table overlay in one transaction. Null when the table is unknown or inactive.</summary>
-    Task<DatasetCatalogChange?> SetDatasetPrivacyAsync(
-        TableIdentifier table, int? minGroupSize, bool? nonPersonal, Sid actor, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
-
-    /// <summary>
-    /// Sets discovery visibility flags and hidden columns in one transaction with the before read. With <paramref name="tightenOnly"/> the
-    /// write never loosens the locked before-state: a flag stays set and the hidden columns are the union of the stored and requested lists,
-    /// so a protection added concurrently after the caller's own check cannot be lifted by a non-administrator's write.
-    /// </summary>
-    Task<DatasetCatalogChange?> SetDatasetDiscoveryAsync(
-        TableIdentifier table, bool? discoveryHidden, bool? samplesDisabled, IReadOnlyList<string>? hiddenColumns, Sid actor, bool tightenOnly = false,
-        CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement dataset catalog settings.");
-
-    /// <summary>
-    /// Reads the lifecycle state, declared keys, required filters and catalog settings of a dataset as one snapshot. Null when the table is unknown,
-    /// or inactive while <paramref name="includeInactive"/> is false. An unreadable stored key or filter definition is flagged on the snapshot, never thrown.
-    /// </summary>
-    Task<DatasetSettingsSnapshot?> GetDatasetSettingsAsync(TableIdentifier table, bool includeInactive, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
-
-    /// <summary>
-    /// The stored table protection row (class, mask, writer source); null when the table has none. It is the protection part of the dataset
-    /// settings entity tag. Stores without protection return null.
-    /// </summary>
-    Task<ObjectProtection?> GetTableProtectionAsync(TableIdentifier table, CancellationToken ct = default)
-        => Task.FromResult<ObjectProtection?>(null);
-
-    /// <summary>
-    /// Applies any combination of state, keys, required filters and catalog settings in ONE transaction: the table row is locked, the entity tag
-    /// precondition is compared against the locked state, all writes run in a fixed order, the catalog version and the table epoch are bumped once and
-    /// the transaction commits. A dry run runs the same statements and always rolls back. Any exception rolls back everything and propagates
-    /// (<c>TableDefinitionException</c> for an invalid key definition). Null when the table is unknown (or inactive without
-    /// <see cref="DatasetSettingsWrite.IncludeInactive"/>).
-    /// </summary>
-    Task<DatasetSettingsChange?> ApplyDatasetSettingsAsync(DatasetSettingsWrite write, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings.");
-
-    /// <summary>
-    /// <see cref="ApplyDatasetSettingsAsync"/> plus one rank-aware table protection write in the SAME transaction: the table row lock, the settings
-    /// writes, the protection upsert with its redundant column cleanup and epoch bump, and the required protection audit all commit together
-    /// or not at all. A refused settings precondition or a rejected protection write leaves nothing written.
-    /// </summary>
-    Task<Autheris.Application.Governance.Classification.DatasetSettingsProtectionResult> ApplyDatasetSettingsWithProtectionAsync(
-        DatasetSettingsWrite write,
-        Autheris.Application.Governance.Classification.DatasetProtectionPart protection,
-        CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement atomic dataset settings with table protection.");
-
-    /// <summary>Gets discovery artifacts for a table.</summary>
-    Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");
-
-    /// <summary>Gets discovery artifacts for a table and provenance.</summary>
-    Task<DiscoveryArtifacts?> GetDiscoveryArtifactsAsync(Guid tableId, ArtifactProvenance provenance, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");
-
-    /// <summary>Gets all discovery artifact rows (across provenances) for a table.</summary>
-    Task<IReadOnlyList<DiscoveryArtifacts>> GetAllDiscoveryArtifactsAsync(Guid tableId, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");
-
-    /// <summary>Gets all discovery artifact rows (across provenances) for a set of tables, keyed by table id.</summary>
-    async Task<IReadOnlyDictionary<Guid, IReadOnlyList<DiscoveryArtifacts>>> GetAllDiscoveryArtifactsBatchAsync(IReadOnlyCollection<Guid> tableIds, CancellationToken ct = default)
-    {
-        var map = new Dictionary<Guid, IReadOnlyList<DiscoveryArtifacts>>(tableIds?.Count ?? throw new ArgumentNullException(nameof(tableIds)));
-        foreach (var id in tableIds) if (!map.ContainsKey(id)) map[id] = await GetAllDiscoveryArtifactsAsync(id, ct).ConfigureAwait(false);
-        return map;
-    }
-
-    /// <summary>Upserts discovery artifacts for a table.</summary>
-    Task<bool> UpsertDiscoveryArtifactsAsync(DiscoveryArtifacts artifacts, Sid actor, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");
-
-    /// <summary>Deletes discovery artifacts for a table.</summary>
-    Task<bool> DeleteDiscoveryArtifactsAsync(Guid tableId, Sid actor, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");
-
-    /// <summary>Deletes discovery artifacts for a specific table and provenance.</summary>
-    Task<bool> DeleteDiscoveryArtifactsAsync(Guid tableId, ArtifactProvenance provenance, Sid actor, CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement discovery artifacts.");
-
-    /// <summary>
     /// Issue #94 (SD-5): replaces ONLY the declared primary key and indexes of a table. In one transaction the stored columns are read,
     /// the definition is validated against them and replaced, and the epoch is bumped once; masking rules and column metadata other than
     /// the key markers are untouched. Returns null when the table does not exist; throws <c>TableDefinitionException</c> when invalid.
@@ -413,20 +312,18 @@ public interface IConsentRepository
     /// nothing was revoked. A <see cref="SystemRevocationKind.Revoked"/> revocation appends its grant.revoked consent event in the same
     /// transaction; a <see cref="SystemRevocationKind.Renewal"/> supersede appends grant.renewed for <paramref name="renewedConsentId"/> (required for
     /// that kind, rejected for the others); a <see cref="SystemRevocationKind.RenewalRollback"/> appends grant.revoked only when the
-    /// grant was announced by a committed grant.renewed. Implementations must override; the default fails closed.
+    /// grant was announced by a committed grant.renewed.
     /// </summary>
     Task<bool> RevokeSystemConsentByIdAsync(
-        Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default)
-        => throw new NotSupportedException("RevokeSystemConsentByIdAsync is not implemented by this repository.");
+        Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default);
 
     /// <summary>
     /// All active grants of any kind (data, unmask, catalog-scoped table grants and pattern grants) held by <paramref name="subjects"/>
     /// at <paramref name="atTime"/>, capped at <paramref name="maxResults"/>. Unlike
     /// <see cref="GetAllActiveConsentsForSubjectsAsync"/> it is not restricted to data grants and is meant for revocation sweeps only.
-    /// Implementations must override; the default fails closed.
+    ///
     /// </summary>
-    Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default)
-        => throw new NotSupportedException("GetActiveGrantsForSubjectsAsync is not implemented by this repository.");
+    Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default);
 
     /// <summary>
     /// Keyset-paginated counterpart to <see cref="GetActiveGrantsForSubjectsAsync"/> returning rows ordered after
@@ -614,12 +511,10 @@ public interface IAuditLogRepository
 
     /// <summary>
     /// one keyset page over the audit chain (newest first, by chain sequence). Rows without a sequence number are never
-    /// listed. The default fails closed; every governance repository overrides it.
+    /// listed.
     /// </summary>
     Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(
-        Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default)
-        => throw new NotSupportedException(
-            $"{GetType().Name} does not implement the audit cursor query; refusing an unbounded listing.");
+        Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default);
 }
 
 public interface IPolicyEpochRepository
@@ -657,14 +552,11 @@ public interface IConsentApprovalRepository
 
     /// <summary>
     /// External reference lookup (<c>WHERE external_system_id = @sysId AND external_reference = @ref</c>).
-    /// Fails closed when not overridden.
     /// </summary>
     Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(
         Guid externalSystemId,
         string externalReference,
-        CancellationToken ct = default)
-        => throw new NotSupportedException(
-            $"{GetType().Name} does not implement tenant-scoped external reference lookup.");
+        CancellationToken ct = default);
 
     /// <summary>
     /// Counts pending permission requests submitted by <paramref name="requesterSid"/>.
@@ -684,16 +576,14 @@ public interface IConsentApprovalRepository
         int expectedVersion,
         Func<Autheris.Application.Governance.Requests.IGovernanceTransaction, ConsentRequest, Task<Autheris.Application.Governance.Requests.PermissionDecisionRecord>> decideInTransaction,
         Func<Autheris.Application.Governance.Requests.IGovernanceTransaction, Autheris.Application.Governance.Requests.PermissionDecisionRecord, ConsentRequest, Task<IReadOnlyList<Autheris.Application.Governance.Requests.GrantRef>>> applyEffect,
-        CancellationToken ct = default) =>
-        throw new NotSupportedException($"{GetType().Name} does not implement atomic single-transaction request decisions.");
+        CancellationToken ct = default);
 
     Task<ConsentRequest> RejectExternalConsentRequestAsync(
         Guid requestId,
         ExternalDecisionAttribution attribution,
         Sid effectiveApproverSid,
         string reason,
-        CancellationToken ct = default)
-        => throw new NotSupportedException($"{GetType().Name} does not implement external rejection.");
+        CancellationToken ct = default);
 
     /// <summary>
     /// Activates a pending consent request and records <paramref name="approvedBy"/> as audit actor.

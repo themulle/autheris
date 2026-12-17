@@ -23,7 +23,7 @@ internal sealed class DatasetSettingsHarness
 
     public const string GovernancePolicy = "GovernanceAdmin";
 
-    public ITableMetadataRepository Tables { get; } = Substitute.For<ITableMetadataRepository>();
+    public IDatasetSettingsRepository Tables { get; } = Substitute.For<IDatasetSettingsRepository>();
 
     public IContainerOwnership Owners { get; } = Substitute.For<IContainerOwnership>();
 

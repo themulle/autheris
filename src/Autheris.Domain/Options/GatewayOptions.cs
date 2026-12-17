@@ -43,7 +43,6 @@ public sealed class GatewayOptions
     [Required] public InsecureGettingStartedOptions Insecure { get; init; } = new();
     [Required] public DevOptions Dev { get; init; } = new();
     [Required] public MssqlChangeTrackingOptions MssqlChangeTracking { get; init; } = new();
-    [Required] public PostgreSqlCdcOptions PostgreSqlCdc { get; init; } = new();
     [Required] public CdcStreamOptions CdcStream { get; init; } = new();
     [Required] public SchemaContractsOptions SchemaContracts { get; init; } = new();
     [Required] public IncrementalDeliveryOptions IncrementalDelivery { get; init; } = new();
@@ -91,7 +90,9 @@ public sealed class GatewayOptions
     public bool AreQueryLimitsRelaxed => Insecure.warn_relaxed_query_limits;
     public bool IsIntrospectionForced => Insecure.warn_enable_introspection;
     public bool IsAutoApproveEnabled => Insecure.warn_auto_approve_access_requests;
-    public bool IsWebhookSignatureBypassed => Insecure.danger_bypass_webhook_signature_validation || Insecure.danger_allow_anonymous_webhooks;
+
+    /// <summary>The dbt Cloud webhook signature bypass flag (DANGER; the endpoint honours it in Development only).</summary>
+    public bool IsDbtCloudWebhookSignatureBypassed => Insecure.danger_bypass_dbt_cloud_webhook_signature;
     public bool AreUntrustedCertificatesAllowed => Insecure.danger_allow_untrusted_certificates || Insecure.danger_allow_insecure_transport;
     public bool IsWebhookTimestampToleranceIgnored => Insecure.warn_ignore_webhook_timestamp_tolerance;
     public bool AreExternalSystemsMockedIfUnreachable => Insecure.warn_mock_external_systems_if_unreachable;
@@ -174,7 +175,7 @@ public sealed class GatewayOptions
         if (IsConsentBypassed) list.Add("DANGER:danger_bypass_consent_checks");
         if (IsColumnMaskingDisabled) list.Add("DANGER:danger_disable_column_masking");
         if (IsInsecureTransportAllowed) list.Add("DANGER:danger_allow_insecure_transport");
-        if (IsWebhookSignatureBypassed) list.Add("DANGER:danger_bypass_webhook_signature_validation");
+        if (IsDbtCloudWebhookSignatureBypassed) list.Add("DANGER:danger_bypass_dbt_cloud_webhook_signature");
         if (AreUntrustedCertificatesAllowed) list.Add("DANGER:danger_allow_untrusted_certificates");
         if (IsMcpAuthBypassed) list.Add("DANGER:danger_bypass_mcp_auth");
         if (IsLakehouseAuthBypassed) list.Add("DANGER:danger_bypass_lakehouse_auth");

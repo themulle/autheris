@@ -143,7 +143,7 @@
       "maxRank": 3,
       "needs": "word-forms",
       "issue": 624,
-      "note": "The table is named 'Reparatur-Auftrag'. Stemming is not planned (owner decision Q-SRCH-6)."
+      "note": "The table is named 'Reparatur-Auftrag'. Needs the optional German word forms (#1901)."
     },
     {
       "id": "word-forms-plural-en-suffix",
@@ -155,7 +155,7 @@
       "maxRank": 3,
       "needs": "word-forms",
       "issue": 624,
-      "note": "The table speaks of 'Rechnung' only. Stemming is not planned (owner decision Q-SRCH-6)."
+      "note": "The table speaks of 'Rechnung' only. Needs the optional German word forms (#1901)."
     },
     {
       "id": "word-forms-plural-en-suffix-short",
@@ -167,7 +167,7 @@
       "maxRank": 3,
       "needs": "word-forms",
       "issue": 624,
-      "note": "The table speaks of 'Fahrt' only. Stemming is not planned (owner decision Q-SRCH-6)."
+      "note": "The table speaks of 'Fahrt' only. Needs the optional German word forms (#1901)."
     },
     {
       "id": "cross-language-invoice",
@@ -254,6 +254,102 @@
       "needs": "full-identifier",
       "issue": 627,
       "note": "The table name 'orders' exists in two schemas; both are found and distinguishable in search_catalog."
+    },
+    {
+      "id": "tags-owner-owner-name",
+      "row": "tags-owner",
+      "query": "Lindqvist",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 1,
+      "needs": "tags-owner",
+      "issue": 1901,
+      "note": "Only the owner display name of the ERP header table contains the word."
+    },
+    {
+      "id": "tags-owner-tag",
+      "row": "tags-owner",
+      "query": "order-to-cash",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 1,
+      "needs": "tags-owner",
+      "issue": 1901,
+      "note": "Only the dataset tag of the ERP header table contains the words; 'order' also occurs in the order tables."
+    },
+    {
+      "id": "display-name-title",
+      "row": "display-name",
+      "query": "Verkaufsauftragskopf",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 1,
+      "needs": "display-name",
+      "issue": 1901,
+      "note": "The dbt title of a table with a technical name."
+    },
+    {
+      "id": "display-name-column-title",
+      "row": "display-name",
+      "query": "Wunschlieferdatum",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 1,
+      "needs": "display-name",
+      "issue": 1901,
+      "note": "A column title ranks like a column name: the header table has it as a title, the line table only as a column description."
+    },
+    {
+      "id": "search-terms-english",
+      "row": "search-terms",
+      "query": "customer order",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 4,
+      "needs": "search-terms",
+      "issue": 1901,
+      "note": "A declared search term: first in keyword mode, ahead of the order and delivery tables that hold both words in column names; hybrid fusion with the lexical test embedding (which favors those tables) keeps it within the first four."
+    },
+    {
+      "id": "search-terms-german",
+      "row": "search-terms",
+      "query": "Kundenauftrag",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 1,
+      "needs": "search-terms",
+      "issue": 1901,
+      "note": "Only the declared search terms of the header table contain the word."
+    },
+    {
+      "id": "search-terms-column",
+      "row": "search-terms",
+      "query": "Auftraggeber",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 1,
+      "needs": "search-terms",
+      "issue": 1901,
+      "note": "A search term declared on a column."
+    },
+    {
+      "id": "word-forms-compound-part",
+      "row": "word-forms",
+      "query": "Auftrag",
+      "expected": [
+        "sales.erp.t_sls_ord_0184"
+      ],
+      "maxRank": 3,
+      "needs": "word-forms",
+      "issue": 1901,
+      "note": "The search term 'Kundenauftrag' holds 'Auftrag' as a compound part next to the corpus word 'Kunden'."
     }
   ]
 }

@@ -248,7 +248,7 @@ public sealed class QueryCostQuotaTests : IDisposable
 
         var redisLimiter = new RedisRateLimiterService(
             multiplexer,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<RedisRateLimiterService>.Instance);
 
         var redisSettle = await redisLimiter.SettleCostQuotaAsync("redis-key", 10, 50, policy, CancellationToken.None);

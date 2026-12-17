@@ -465,7 +465,7 @@ public static partial class ProductEndpoints
 
         if (!TryReadWebhookDelivery(context.Request.Headers, out var delivery))
         {
-            return Results.Unauthorized();
+            return WebhookEndpoints.SignatureRejected();
         }
 
         var status = await service.HandleAsync(body, delivery, context.RequestAborted).ConfigureAwait(false);
@@ -476,7 +476,7 @@ public static partial class ProductEndpoints
             ProductSyncWebhookStatus.BadRequest => ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The webhook body is invalid.", context),
             ProductSyncWebhookStatus.TooLarge => ApiProblems.PayloadTooLarge("The webhook body is too large.", context),
             ProductSyncWebhookStatus.Unavailable => ApiProblems.ServiceUnavailable(detail: "The webhook replay store is unavailable.", httpContext: context),
-            _ => Results.Unauthorized()
+            _ => WebhookEndpoints.SignatureRejected()
         };
     }
 

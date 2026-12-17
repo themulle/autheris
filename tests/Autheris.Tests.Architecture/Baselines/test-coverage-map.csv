@@ -1450,3 +1450,11 @@ Autheris.Tests.Unit.Security.SyncDataCatalogAuthorizationTests.SyncDataCatalog_D
 Autheris.Tests.Unit.Security.SyncDataCatalogAuthorizationTests.SyncDataCatalog_ForwardAuthClusterAdmin_IsForbidden,feature deleted (OpenMetadata removal 2026-12-16; supersedes WP-SIMPL-28),Security
 Autheris.Tests.Unit.Security.SyncDataCatalogAuthorizationTests.SyncDataCatalog_GovernanceAdmin_IsAllowed,feature deleted (OpenMetadata removal 2026-12-16; supersedes WP-SIMPL-28),Security
 Autheris.Tests.Unit.Security.SyncDataCatalogAuthorizationTests.SyncDataCatalog_WritesRequiredAuditEvent,feature deleted (OpenMetadata removal 2026-12-16; supersedes WP-SIMPL-28),Security
+Autheris.Modules.OpenMetadata.Tests.OpenMetadataModuleContractTests.OpenMetadata_module_registers_its_sync_scheduler_only_when_enabled,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Api.Harness.Payload_timestamp_within_window_in_seconds_or_last_value_is_accepted,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Api.Harness.Stale_or_future_payload_timestamp_returns_the_uniform_401,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Api.Harness.Stale_payload_timestamp_is_accepted_only_with_the_timestamp_tolerance_switch,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Api.Harness.The_dbt_cloud_bypass_flag_does_not_bypass_the_openmetadata_signature,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Api.Harness.The_openmetadata_bypass_flag_does_not_bypass_the_dbt_cloud_signature,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Security.FailingStore.Payload_timestamp_must_lie_within_the_profile_window,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security
+Autheris.Tests.Unit.Security.FailingStore.Payload_timestamp_outside_the_representable_range_is_outside_the_window,feature deleted (OpenMetadata removal #1921; supersedes WP-SIMPL-28),Security

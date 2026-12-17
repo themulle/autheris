@@ -338,13 +338,13 @@ public sealed class CatalogSearchWarmupDeltaTests
             return Task.FromResult<IReadOnlyList<TableMetadata>>(_tables.Values.ToArray());
         }
 
-        public Task<IReadOnlyList<TableIdentifier>> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
+        public Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(long sinceVersion, CancellationToken ct = default)
         {
             ChangedSinceCalls++;
             if (ThrowOnChangedSince) throw new InvalidOperationException("Simulated delta read unavailable.");
             IReadOnlyList<TableIdentifier> snapshot = _changed.ToArray();
             _changed.Clear();
-            return Task.FromResult(snapshot);
+            return Task.FromResult<IReadOnlyList<TableIdentifier>?>(snapshot);
         }
 
         public Task<IReadOnlyList<TableMetadata>> GetTablesAsync(IReadOnlyCollection<TableIdentifier> identifiers, CancellationToken ct = default)

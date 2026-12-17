@@ -211,79 +211,23 @@ public sealed class PluginManager : IPluginManager, IDisposable
 
     public int LoadPluginsFromDirectory(string directoryPath)
     {
-        if (string.IsNullOrWhiteSpace(directoryPath))
+        var directory = TrustedPluginDirectory.Open(
+            directoryPath,
+            _options?.Value.Plugins,
+            TrustedPluginDirectory.IsDevelopment(_serviceProvider),
+            _logger,
+            "plugin");
+        if (directory is null)
         {
             return 0;
         }
 
-        var fullDirectoryPath = Path.GetFullPath(directoryPath);
-        if (!Directory.Exists(fullDirectoryPath))
-        {
-            _logger.LogInformation("Plugin directory '{Directory}' does not exist or is empty. Skipping plugin discovery.", fullDirectoryPath);
-            return 0;
-        }
-
-        var rawDllFiles = Directory.GetFiles(fullDirectoryPath, "*.dll", SearchOption.AllDirectories);
-        var dllFiles = new List<string>(rawDllFiles.Length);
-        foreach (var candidateDll in rawDllFiles)
-        {
-            if (IntegrityHashHelper.ContainsModuleManifestInHierarchy(fullDirectoryPath, candidateDll))
-            {
-                _logger.LogWarning("Skipping signed module assembly '{DllPath}' during customer plugin discovery.", candidateDll);
-                continue;
-            }
-
-            dllFiles.Add(candidateDll);
-        }
-
-        if (dllFiles.Count == 0)
-        {
-            return 0;
-        }
-
-        dllFiles.Sort(StringComparer.Ordinal);
-
-        // SEC M-27: the trust anchor are the SHA-256 hashes in configuration (Plugins:TrustedPluginHashes,
-        // ideally sourced from Key Vault / a read-only config map). manifest.json next to the DLLs is writable by
-        // the same party that can drop DLLs and is therefore only accepted as an additional, consistent statement.
-        var env = _serviceProvider?.GetService(typeof(Microsoft.Extensions.Hosting.IHostEnvironment)) as Microsoft.Extensions.Hosting.IHostEnvironment;
-        bool isDev = string.Equals(env?.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase);
-        var configuredHashes = _options?.Value.Plugins.TrustedPluginHashes;
-
-        var manifestPath = Path.Combine(fullDirectoryPath, "manifest.json");
-        Dictionary<string, string>? manifest = File.Exists(manifestPath) ? LoadManifest(manifestPath) : null;
-
-        PluginTrustList? trustList = null;
-        if (configuredHashes != null && configuredHashes.Count > 0)
-        {
-            trustList = new PluginTrustList(fullDirectoryPath, configuredHashes);
-            if (manifest != null)
-            {
-                trustList.EnsureManifestConsistent(manifest);
-            }
-        }
-        else if (_options?.Value.Plugins.RequireIntegrityManifest == true || !isDev)
-        {
-            throw new SecurityException(
-                $"Security error: No trusted hashes (Plugins:TrustedPluginHashes) are configured for plugin directory '{fullDirectoryPath}'. manifest.json is not accepted as a trust anchor.");
-        }
-        else if (manifest != null)
-        {
-            // Development convenience only: verify against the local manifest when no configuration exists.
-            _logger.LogWarning("Plugins:TrustedPluginHashes is empty; verifying plugins against the local manifest.json (Development only).");
-            trustList = new PluginTrustList(fullDirectoryPath, manifest);
-        }
-        else
-        {
-            _logger.LogWarning("Loading plugins from '{Directory}' WITHOUT integrity verification (Development only).", fullDirectoryPath);
-        }
-
-        var collectedAssemblies = new List<CollectedPluginAssembly>(dllFiles.Count);
+        var collectedAssemblies = new List<CollectedPluginAssembly>(directory.AssemblyFiles.Count);
         try
         {
-            foreach (var dllFile in dllFiles)
+            foreach (var dllFile in directory.AssemblyFiles)
             {
-                var collected = TryCollectAssembly(fullDirectoryPath, dllFile, trustList);
+                var collected = TryCollectAssembly(directory, dllFile);
                 if (collected != null)
                 {
                     collectedAssemblies.Add(collected);
@@ -303,25 +247,15 @@ public sealed class PluginManager : IPluginManager, IDisposable
         return loadedCount;
     }
 
-    private CollectedPluginAssembly? TryCollectAssembly(string fullDirectoryPath, string dllFile, PluginTrustList? trustList)
+    private CollectedPluginAssembly? TryCollectAssembly(TrustedPluginDirectory directory, string dllFile)
     {
-        var fullDllPath = Path.GetFullPath(dllFile);
-        var relativePath = Path.GetRelativePath(fullDirectoryPath, fullDllPath);
-        if (relativePath.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
-        {
-            _logger.LogWarning("Skipping plugin DLL outside configured directory: '{DllPath}'", dllFile);
-            return null;
-        }
-
         PluginAssemblyLoadContext? alc = null;
         try
         {
             // Hash and load the same bytes to prevent TOCTOU between verification and load.
-            var verifiedBytes = trustList != null
-                ? trustList.ReadVerifiedBytes(fullDllPath)
-                : File.ReadAllBytes(fullDllPath);
+            var verifiedBytes = directory.ReadVerifiedAssembly(dllFile);
 
-            alc = new PluginAssemblyLoadContext(fullDllPath, trustList);
+            alc = new PluginAssemblyLoadContext(dllFile, directory.TrustList);
             Assembly assembly;
             using (var assemblyStream = new MemoryStream(verifiedBytes, writable: false))
             {
@@ -671,12 +605,5 @@ public sealed class PluginManager : IPluginManager, IDisposable
         }
         _actionHandlers.Clear();
         _actionBulkhead.Dispose();
-    }
-
-    /// <summary>Shared by <c>AuthPluginHost</c> (EXT-18): flat object, <c>{"plugins": {..}}</c> and <c>{"plugins":[{file,sha256}]}</c>. Parse errors throw (fail closed).</summary>
-    internal static Dictionary<string, string> LoadManifest(string manifestPath)
-    {
-        var json = File.ReadAllText(manifestPath);
-        return IntegrityHashHelper.ParsePluginManifestJson(json);
     }
 }

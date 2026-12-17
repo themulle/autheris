@@ -95,7 +95,7 @@ public sealed class Bm25SearchIndexTests
         defaults[0].TableId.ShouldBe(Master);
 
         // Column descriptions weighted far above the technical name flips the order.
-        var flipped = new Bm25SearchIndex(docs, [0.1, 8, 5, 3, 2, 2, 50]).Search("crane");
+        var flipped = new Bm25SearchIndex(docs, [0.1, 8, 5, 3, 2, 8, 2, 50]).Search("crane");
         flipped[0].TableId.ShouldBe(Telemetry);
     }
 

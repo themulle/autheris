@@ -80,7 +80,7 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
     }
 
     [Fact]
-    public async Task Webhook_MissingDeliveryHeader_ReturnsBadRequest400()
+    public async Task Webhook_MissingDeliveryHeader_ReturnsUnauthorized401()
     {
         var payload = JsonSerializer.Serialize(new { @ref = "refs/heads/main" });
         var sig = ComputeHubSignature(payload, WebhookSecret);
@@ -89,7 +89,7 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
         var result = await VirtualFilterEndpoints.HandleConfigSyncWebhookAsync(context, _service, _options);
         var statusCode = await ExecuteResultAsync(result, context);
 
-        statusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        statusCode.ShouldBe(StatusCodes.Status401Unauthorized);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
             },
             Insecure = new InsecureGettingStartedOptions
             {
-                danger_bypass_webhook_signature_validation = true
+                danger_bypass_dbt_cloud_webhook_signature = true
             }
         });
 

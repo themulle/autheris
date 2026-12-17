@@ -102,6 +102,9 @@ public sealed class CatalogCallerMigrationBatch1Tests
         public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
         public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => Task.FromResult(new ConsentPage([], null));
         public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class StubExecutor : IDataSourceExecutor
@@ -155,7 +158,7 @@ public sealed class CatalogCallerMigrationBatch1Tests
         var hidden = MakeTable("crm", "dbo", "secrets");
         hidden = hidden with { Table = hidden.Table with { DiscoveryHidden = true } };
         var repo = new RecordingCatalogRepository([visible, hidden]);
-        var service = new BundledConsentRequestService(repo, new StubConsentRepository([]), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
+        var service = new BundledConsentRequestService(repo, new StubConsentRepository([]), Autheris.Tests.Common.Fakes.InertDependency.Of<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>(), engine: new Autheris.Tests.Unit.TestSupport.RecordingPermissionRequestEngine());
 
         var ok = await service.SubmitBundledRequestAsync(
             UserWithSid(),

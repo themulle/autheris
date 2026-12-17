@@ -83,13 +83,13 @@ public sealed class DbtSyncEndpointCallerTests : IClassFixture<DbtSyncEndpointCa
     public async Task DbtSyncEndpoint_PassesCallerAndGatewayAdminFlag()
     {
         var governanceAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GOV-1", "GovernanceAdmin");
-        governanceAdmin.IsGatewayAdmin.ShouldBeFalse();
+        governanceAdmin.IsGatewayAdministrator.ShouldBeFalse();
         governanceAdmin.Actor.IsSync.ShouldBeFalse();
         governanceAdmin.Actor.Sid.Value.ShouldBe("S-1-5-21-GOV-1");
 
         _service.ClearReceivedCalls();
 
         var gatewayAdmin = await PostAndCaptureCallerAsync("S-1-5-21-GATEWAY-1", "GatewayAdmin");
-        gatewayAdmin.IsGatewayAdmin.ShouldBeTrue();
+        gatewayAdmin.IsGatewayAdministrator.ShouldBeTrue();
     }
 }

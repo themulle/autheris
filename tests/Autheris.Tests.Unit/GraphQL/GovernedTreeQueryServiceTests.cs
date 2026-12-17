@@ -22,7 +22,7 @@ using BinaryOperator = TrinoSqlEngine.Ast.Nodes.BinaryOperator;
 namespace Autheris.Tests.Unit.GraphQL;
 
 /// <summary>
-/// G2/G3/G5 (docs/plans/rls-subquery-in-strategy.md): unit tests of <see cref="GovernedTreeQueryService"/> covering access
+/// G2/G3/G5: unit tests of <see cref="GovernedTreeQueryService"/> covering access
 /// resolution memoization, fail-closed checks, pseudonymization, response limits and audit recording using an in-memory DB stub.
 /// Real multi-table/composite-join SQL execution tests live in <c>GovernedTreeQueryServiceIntegrationTests</c>.
 /// </summary>
@@ -98,7 +98,10 @@ public sealed partial class GovernedTreeQueryServiceTests
         bool unbackedBlogSource = false,
         string provider = "PostgreSql",
         string? stubReaderJson = null,
-        Func<Task>? onOpen = null)
+        Func<Task>? onOpen = null,
+        ISqlConnectionFactory? connectionFactory = null,
+        Autheris.Application.Sql.Services.CompiledSqlAuditDigester? digester = null,
+        TimeSpan? statementDeadline = null)
     {
         var access = new Dictionary<TableIdentifier, ResolvedTableAccess>
         {
@@ -138,7 +141,9 @@ public sealed partial class GovernedTreeQueryServiceTests
         var audit = Substitute.For<IAuditLogRepository>();
         var factory = new CountingFactory(stubReaderJson, onOpen);
         var service = new GovernedTreeQueryService(
-            resolver, factory, audit, masking ?? Substitute.For<IColumnMaskingProvider>(), Options.Create(effectiveOptions), gate, logger: logger);
+            resolver, connectionFactory ?? factory, audit, masking ?? Substitute.For<IColumnMaskingProvider>(), Options.Create(effectiveOptions), gate, logger: logger,
+            statementSubstrate: TreeStatementSubstrate.Create(
+                digester ?? new Autheris.Application.Sql.Services.CompiledSqlAuditDigester(Options.Create(effectiveOptions)), deadlineOverride: statementDeadline));
         return new Fixture { Service = service, Resolver = resolver, Audit = audit, Factory = factory };
     }
 
@@ -180,7 +185,11 @@ public sealed partial class GovernedTreeQueryServiceTests
 
         await fixture.ExecuteAsync(Caller(), AuthorsWithArticles(), null);
 
-        await fixture.Audit.Received(2).RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
+        // One table-read record per table, plus the one statement record of the single round trip (#1859).
+        await fixture.Audit.Received(2).RecordAuditEventAsync(
+            Arg.Is<AuditLogEntry>(e => e.EventType != Autheris.Domain.Audit.AuditEventTypes.GraphQlTreeStatement), Arg.Any<CancellationToken>());
+        await fixture.Audit.Received(1).RecordAuditEventAsync(
+            Arg.Is<AuditLogEntry>(e => e.EventType == Autheris.Domain.Audit.AuditEventTypes.GraphQlTreeStatement), Arg.Any<CancellationToken>());
         await fixture.Audit.Received(1).RecordAuditEventAsync(Arg.Is<AuditLogEntry>(e => e.TargetTable == Articles.ToString() && e.Decision == "ALLOW"), Arg.Any<CancellationToken>());
     }
 
@@ -682,7 +691,8 @@ public sealed partial class GovernedTreeQueryServiceTests
         await fixture.Service.ExecuteAsync(user2, tree, null, sameOpId);
 
         // SQL2-13: Auditing must record both users separately, never suppressing the second user
-        await fixture.Audit.Received(2).RecordAuditEventAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>());
+        await fixture.Audit.Received(2).RecordAuditEventAsync(
+            Arg.Is<AuditLogEntry>(e => e.EventType != Autheris.Domain.Audit.AuditEventTypes.GraphQlTreeStatement), Arg.Any<CancellationToken>());
     }
 
     // ---- Issue #151 WP-151-5: composite-key relations ----

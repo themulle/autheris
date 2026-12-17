@@ -95,10 +95,7 @@ public sealed class CdcSubscriptionGovernor
         string? denial = null;
         if (table == null)
         {
-            var roles = principal.GetUserRoles();
-            bool isGovAdmin = roles.Contains("GovernanceAdmin", StringComparer.OrdinalIgnoreCase);
-            bool isGatewayAdmin = Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal);
-            if (!isGovAdmin && !isGatewayAdmin)
+            if (!Autheris.Application.Security.ControlPlanePrivileges.IsGlobalGovernanceAdministrator(principal))
             {
                 denial = "cdc_all requires a global governance role";
             }

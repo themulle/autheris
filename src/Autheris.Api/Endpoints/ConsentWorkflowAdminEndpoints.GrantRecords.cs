@@ -39,7 +39,7 @@ public static partial class ConsentWorkflowAdminEndpoints
             return false;
         }
 
-        if (!EndpointSecurity.IsGatewayAdmin(context.User) &&
+        if (!Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User) &&
             !GatewayPolicies.HasAnyRequestRole(context, [Autheris.Domain.Security.GatewayRole.GovernanceAdmin, Autheris.Domain.Security.GatewayRole.SecurityAuditor]))
         {
             errorResult = ApiProblems.Forbidden(

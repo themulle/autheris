@@ -67,7 +67,7 @@ public sealed partial class AdvisoryRegressionTests
 
         var limiter = new Autheris.Infrastructure.RateLimiting.RedisRateLimiterService(
             mux,
-            Options.Create(new GatewayOptions()),
+            Options.Create(new CachingOptions()),
             NullLogger<Autheris.Infrastructure.RateLimiting.RedisRateLimiterService>.Instance,
             clock);
 

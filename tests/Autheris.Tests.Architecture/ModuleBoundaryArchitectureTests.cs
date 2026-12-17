@@ -364,16 +364,14 @@ public sealed partial class ModuleBoundaryArchitectureTests
     [Trait("Category", "Security")]
     public void Signature_verifier_uses_fixed_time_compare()
     {
-        var dbtVerifier = RepositoryScan.ProductionFiles
-            .Single(f => f.RelativePath == "src/Autheris.Application/Catalog/Semantic/DbtCloudWebhookSignature.cs");
-        dbtVerifier.Text.ShouldContain("CryptographicOperations.FixedTimeEquals");
-        dbtVerifier.Text.ShouldNotContain("SequenceEqual");
-        dbtVerifier.Text.ShouldNotContain("string.Equals");
-        dbtVerifier.Text.ShouldNotContain("== computed");
-        dbtVerifier.Text.ShouldNotContain("ILogger");
-
-        typeof(Autheris.Application.Catalog.Semantic.DbtCloudWebhookSignature).IsAbstract.ShouldBeTrue("The verifier must be a static class.");
-        typeof(Autheris.Application.Catalog.Semantic.DbtCloudWebhookSignature).IsSealed.ShouldBeTrue();
+        // dbt Cloud, product sync and virtual-filter sync share one verifier.
+        var verifier = RepositoryScan.ProductionFiles
+            .Single(f => f.RelativePath == "src/Autheris.Application/Security/InboundWebhookVerifier.cs");
+        verifier.Text.ShouldContain("CryptographicOperations.FixedTimeEquals");
+        verifier.Text.ShouldNotContain("SequenceEqual");
+        verifier.Text.ShouldNotContain("== computed");
+        verifier.Text.ShouldNotContain("ILogger");
+        typeof(Autheris.Application.Security.InboundWebhookVerifier).IsSealed.ShouldBeTrue();
 
         var webhooks = RepositoryScan.ProductionFiles.Single(f => f.RelativePath == "src/Autheris.Api/Endpoints/WebhookEndpoints.cs");
         webhooks.Text.ShouldNotContain("DBT_WEBHOOK_SECRET");

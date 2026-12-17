@@ -250,6 +250,8 @@ EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decisi
             Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class RecordingBatchAuditRepository(int delayMs) : IAuditLogRepository
@@ -298,6 +300,8 @@ EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decisi
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) =>
             Task.FromResult(true);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FailingBatchAuditRepository(Exception exceptionToThrow) : IAuditLogRepository
@@ -324,5 +328,7 @@ EventType = "TABLE_QUERY", ActorSid = new Sid("user"), TargetTable = "t", Decisi
 
         public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) =>
             Task.FromException<bool>(exceptionToThrow);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

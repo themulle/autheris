@@ -19,6 +19,9 @@ public static class TokenAccessScope
     /// <summary>Capability scope a token must carry for DML (read from validated claims only); it is not a data scope.</summary>
     public const string WriteScope = "Sql.Write";
 
+    /// <summary>The claim type of delegated scopes in an Entra access token.</summary>
+    public const string DelegatedScopeClaimType = "scp";
+
     private static readonly string[] ScopeClaimTypes =
     [
         "scp",
@@ -35,6 +38,14 @@ public static class TokenAccessScope
     /// <summary>True for the claim types that carry delegated scopes: <c>scp</c>, its JwtBearer-mapped URI and RFC 9068 <c>scope</c>.</summary>
     public static bool IsScopeClaimType(string? type) =>
         type is not null && OidcScopeClaimTypes.Contains(type, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for the delegated-scope claim types of an Entra token (<c>scp</c> and its WS-Federation URI form), case-insensitive.</summary>
+    public static bool IsDelegatedScopeClaimType(string? type) =>
+        type is not null && ScopeClaimTypes.Contains(type, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for the two JWT scope claim names <c>scp</c> and <c>scope</c> (case-insensitive), without the WS-Federation URI form.</summary>
+    public static bool IsJwtScopeClaimType(string? type) =>
+        string.Equals(type, "scp", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "scope", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsReadOnly(this ClaimsPrincipal? principal) =>
         principal?.HasClaim(c => c.Type == ClaimType && c.Value == ReadOnlyValue && c.Issuer == Issuer) == true;

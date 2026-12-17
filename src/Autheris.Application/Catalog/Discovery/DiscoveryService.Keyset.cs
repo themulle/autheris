@@ -26,7 +26,7 @@ public sealed partial class DiscoveryService
         var sid = await DiscoveryCallerGate.EnsureAllowedAsync(
             caller, _discoveryOptions, _gatewayOptions, _rateLimiter, ct).ConfigureAwait(false);
 
-        if (_metadataRepository is null || _decisionPoint is null || _consentRepository is null)
+        if (_metadataRepository is null)
         {
             RecordFailure("Required discovery dependency missing.");
             return new DiscoveryKeysetPage([], query.CountTotal ? 0 : null, null);
@@ -573,11 +573,6 @@ sid, query, pageItems, searchText, ct).ConfigureAwait(false);
         string? searchText,
         CancellationToken ct)
     {
-        if (_auditWriter is null)
-        {
-            return;
-        }
-
         var objectIds = items
             .Select(static item => $"{item.Object.Domain}.{item.Object.Schema}.{item.Object.Name}")
             .ToList();

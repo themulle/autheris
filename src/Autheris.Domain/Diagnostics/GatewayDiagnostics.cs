@@ -42,7 +42,7 @@ public static class GatewayDiagnostics
         Meter.CreateCounter<long>("autheris_query_too_complex_total", description: "Number of requests rejected due to AST complexity");
 
     public static readonly Counter<long> AuthzDependencyFailureCounter =
-        Meter.CreateCounter<long>("authz_dependency_failure_total", description: "Authorization dependency failures that resulted in a fail-closed denial");
+        Meter.CreateCounter<long>("autheris_authz_dependency_failure_total", description: "Authorization dependency failures that resulted in a fail-closed denial");
 
     public static readonly Counter<long> RoleResolutionDegradedCounter =
         Meter.CreateCounter<long>("autheris_role_resolution_degraded_total", description: "Requests whose group and role resolution was unavailable (data access is denied)");
@@ -82,11 +82,11 @@ public static class GatewayDiagnostics
         Meter.CreateHistogram<double>("autheris_lineage_traversal_duration_ms", "ms", description: "Duration of cycle-safe lineage traversal");
 
     public static readonly Counter<long> DiscoveryFailuresCounter =
-        Meter.CreateCounter<long>("discovery_failures_total", description: "Catalog discovery evaluations that failed closed and returned empty or null");
+        Meter.CreateCounter<long>("autheris_discovery_failures_total", description: "Catalog discovery evaluations that failed closed and returned empty or null");
 
     /// <summary>Issue #1044: lookups of the cross-request catalog access view cache, tagged result = hit | revalidate | stale.</summary>
     public static readonly Counter<long> DiscoveryAccessViewCacheCounter =
-        Meter.CreateCounter<long>("discovery_access_view_cache_total", description: "Lookups of the cached catalog access view (accessStatus filter) by result");
+        Meter.CreateCounter<long>("autheris_discovery_access_view_cache_total", description: "Lookups of the cached catalog access view (accessStatus filter) by result");
 
     public static readonly Counter<long> CallerAttributeResolutions =
         Meter.CreateCounter<long>("autheris.callerattr.resolutions", description: "Caller attribute resolutions, by provider kind and outcome");

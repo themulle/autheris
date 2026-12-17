@@ -108,6 +108,18 @@ public static partial class GatewayServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers <c>IOptions&lt;TSection&gt;</c> as a view of one section of the bound <see cref="GatewayOptions"/> (the same instance,
+    /// after binding, post-configuration and validation), so a consumer depends on its section instead of the whole tree.
+    /// </summary>
+    internal static IServiceCollection AddGatewaySectionView<TSection>(this IServiceCollection services, Func<GatewayOptions, TSection> select)
+        where TSection : class
+    {
+        services.TryAddSingleton<IOptions<TSection>>(sp =>
+            Microsoft.Extensions.Options.Options.Create(select(sp.GetRequiredService<IOptions<GatewayOptions>>().Value)));
+        return services;
+    }
+
+    /// <summary>
     /// A dbt database without an explicit <c>Gateway:WebSql:DataSourceMappings</c> entry takes the connection of its
     /// <c>Gateway:Dbt:DatabaseMappings</c> entry (an explicit entry always wins); each derived entry is logged once at Information
     /// (names only, never a connection string).
@@ -158,6 +170,8 @@ public static partial class GatewayServiceCollectionExtensions
             .PostConfigure<IServiceProvider>(LogDerivedDbtDataSourceMappings)
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        // section views of the bound and validated GatewayOptions: consumers inject only the section they read
+        services.AddGatewaySectionView(static options => options.Caching);
 
         services.AddSingleton<IValidateOptions<GatewayOptions>, GatewayCoreOptionsValidator>();
         services.AddSingleton<IValidateOptions<GatewayOptions>, GraphQLAggregationOptionsValidator>();

@@ -7,7 +7,9 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Services;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
@@ -21,9 +23,14 @@ public sealed partial class McpDatasetCatalog
         HashSet<TableIdentifier> VisibleTables,
         Dictionary<TableIdentifier, IReadOnlySet<string>?>? ColumnsByTarget);
 
-    private async Task<McpGraphQlAccess> GraphQlAccessAsync(
+    /// <summary>
+    /// The <c>graphql</c> block of a dataset. Its relations are the declared relations of the table (independent of which tables the
+    /// GraphQL schema contains); a table outside the GraphQL schema gets a relations-only block, or none when no relation is listed.
+    /// </summary>
+    private async Task<McpGraphQlAccess?> GraphQlAccessAsync(
         ClaimsPrincipal principal,
-        GraphQlTableMapping graphQl,
+        TableIdentifier table,
+        GraphQlTableMapping? graphQl,
         IReadOnlyList<McpDatasetColumn> columns,
         CancellationToken ct,
         IReadOnlySet<string>? hiddenTextColumns = null,
@@ -36,9 +43,10 @@ public sealed partial class McpDatasetCatalog
         }
         else
         {
+            var declared = await graphQlMap!.GetDeclaredRelationsAsync(table, ct).ConfigureAwait(false) ?? graphQl?.Relations ?? [];
             var candidateRelations = narrowing?.RelationTerm is null
-                ? graphQl.Relations
-                : graphQl.Relations.Where(r => narrowing.MatchesRelation(r.Field, DatasetId(r.Target))).ToList();
+                ? declared
+                : declared.Where(r => narrowing.MatchesRelation(r.Field, DatasetId(r.Target))).ToList();
             var targets = candidateRelations.Select(r => r.Target).Distinct().ToList();
             var resolved = await ResolveVisibleTargetsAndColumnsAsync(principal, targets, ct).ConfigureAwait(false);
             relations = await new McpRelationColumnProjector(
@@ -48,6 +56,11 @@ public sealed partial class McpDatasetCatalog
                     : null)
                 .BuildAsync(candidateRelations, resolved.VisibleDatasetIds, DatasetId, columns, ct)
                 .ConfigureAwait(false);
+        }
+
+        if (graphQl is null)
+        {
+            return relations.Count == 0 ? null : McpGraphQlAccess.RelationsOnly(relations);
         }
 
         if (narrowing is { WantsGraphQl: false })

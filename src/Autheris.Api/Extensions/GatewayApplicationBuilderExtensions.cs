@@ -54,6 +54,9 @@ public static class GatewayApplicationBuilderExtensions
         // HTTP Security Response Headers (MED-01), OData v4 Protocol Compliance, and Dev Insecure Mode banner
         app.UseMiddleware<SecurityHeadersMiddleware>(gatewayOptions, app.Environment);
 
+        // #1854: several replicas without shared cluster state (runtime peer detection) fail every request closed except probes and metrics.
+        app.UseMiddleware<ClusterTopologyGateMiddleware>();
+
         if (!app.Environment.IsDevelopment())
         {
             app.UseHsts();

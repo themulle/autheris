@@ -1,6 +1,7 @@
 namespace Autheris.Application.Catalog.Search;
 
 using System;
+using System.Linq;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Options;
 
@@ -16,6 +17,18 @@ public sealed class CatalogSearchOptionsValidator : IValidateOptions<CatalogSear
         if (options.RefreshSeconds < 0 || (options.RefreshSeconds > 0 && options.RefreshSeconds < 5))
         {
             return ValidateOptionsResult.Fail("RefreshSeconds must be 0 (disabled) or at least 5 seconds.");
+        }
+
+        if (options.Synonyms is { Count: > CatalogSearchVocabulary.MaxSynonymEntries } ||
+            (options.Synonyms?.Values.Any(static v => v is { Length: > CatalogSearchVocabulary.MaxSynonymsPerEntry }) ?? false))
+        {
+            return ValidateOptionsResult.Fail(
+                $"Synonyms accepts at most {CatalogSearchVocabulary.MaxSynonymEntries} entries of {CatalogSearchVocabulary.MaxSynonymsPerEntry} words.");
+        }
+
+        if (options.StopWords is { Count: > CatalogSearchVocabulary.MaxStopWords })
+        {
+            return ValidateOptionsResult.Fail($"StopWords accepts at most {CatalogSearchVocabulary.MaxStopWords} words.");
         }
 
         if (options.EmbeddingProvider == CatalogEmbeddingProvider.LocalOnnx)

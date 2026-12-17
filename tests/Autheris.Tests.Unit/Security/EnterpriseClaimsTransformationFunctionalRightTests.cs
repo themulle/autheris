@@ -70,7 +70,7 @@ public sealed class EnterpriseClaimsTransformationFunctionalRightTests
         repository.GetApprovedMappingsForGroupsAndRolesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns([Row(FunctionalRight.SecurityAdmin), Row(FunctionalRight.GovernanceAdmin), Row(FunctionalRight.DataExport)]);
         var registry = Registry();
-        var rights = await new FunctionalRightMapper(repository, registry)
+        var rights = await new FunctionalRightMapper(repository, registry, new Autheris.Tests.Common.Fakes.InMemoryAuditWriter())
             .GetRightsForGroupsAndRolesAsync("resolver-realm", ["S-1-5-21-1-2-3-1100"]);
         rights.ShouldBe([FunctionalRight.DataExport]);
 

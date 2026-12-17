@@ -403,6 +403,8 @@ public sealed class LakehouseAndProcedureGovernedPathsSecurityTests
         public Task SavePurgeCheckpointAsync(global::Autheris.Domain.Audit.AuditPurgeCheckpoint checkpoint, CancellationToken ct = default) => Task.CompletedTask;
         public Task<(long MaxEligibleSequence, long FirstSurvivingSequence, string SurvivingPrevHash, long PurgeCount)?> PlanPurgePrefixAsync(DateTimeOffset thresholdUtc, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<int> ExecutePurgeBatchAsync(long maxSequenceInclusive, int batchSize, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(Autheris.Application.Governance.Paging.AuditLogPageQuery query, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class NoopCrossDomainResolver : ICrossDomainAccessResolver

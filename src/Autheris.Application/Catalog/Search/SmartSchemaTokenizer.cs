@@ -8,46 +8,27 @@ using System.Text.RegularExpressions;
 /// <summary>
 /// Smart tokenizer for data catalog and database schema metadata.
 /// Handles casing conventions (snake_case, camelCase, PascalCase) as well as
-/// domain-specific abbreviations and bilingual stop words.
+/// domain-specific abbreviations and bilingual stop words (<see cref="CatalogSearchVocabulary"/>).
 /// </summary>
 public static class SmartSchemaTokenizer
 {
     private static readonly Regex CasingSplitRegex = new(@"[_\-\.\s/]+|(?<!^)(?=[A-Z][a-z])|(?<=[a-z])(?=[A-Z])", RegexOptions.Compiled);
 
-    // Domain-specific dictionary for automatic synonym expansion
-    private static readonly Dictionary<string, string[]> AbbreviationMap = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["cust"] = ["customer", "kunde"],
-        ["kna1"] = ["customer", "kunde", "debitor", "stammdaten"],
-        ["vbak"] = ["sales", "auftrag", "order", "verkaufsbeleg"],
-        ["vbap"] = ["sales", "item", "position", "auftragsposition"],
-        ["inv"] = ["invoice", "rechnung", "faktura"],
-        ["rev"] = ["revenue", "umsatz", "erloes"],
-        ["fct"] = ["fact", "fakten"],
-        ["dim"] = ["dimension", "stammdaten"],
-        ["tx"] = ["transaction", "transaktion", "buchung"],
-        ["addr"] = ["address", "adresse", "anschrift"],
-        ["usr"] = ["user", "benutzer", "anwender"],
-        ["prod"] = ["product", "produkt", "artikel"],
-        ["emp"] = ["employee", "mitarbeiter", "angestellter"],
-        ["storn"] = ["storno", "cancellation", "widerruf"],
-        ["sal"] = ["salary", "gehalt", "lohn"]
-    };
-
-    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "the", "a", "an", "and", "or", "for", "with", "in", "on", "at", "by", "of", "to",
-        "der", "die", "das", "und", "oder", "fuer", "mit", "in", "von", "zu", "im", "am", "des", "den"
-    };
-
-    public static string[] Tokenize(string? text, bool expandAbbreviations = true)
+    /// <summary>
+    /// The search tokens of <paramref name="text"/> under <paramref name="vocabulary"/> (<see cref="CatalogSearchVocabulary.Default"/>
+    /// when null): split at separators and casing, lower-cased, stop words removed, umlaut and accent folded variants added, synonyms
+    /// added when <paramref name="expandAbbreviations"/> is set and, with German word forms on, the stem of each word added.
+    /// </summary>
+    public static string[] Tokenize(string? text, bool expandAbbreviations = true, CatalogSearchVocabulary? vocabulary = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return [];
 
+        var words = vocabulary ?? CatalogSearchVocabulary.Default;
+        var stopWords = words.StopWords;
         var rawTokens = CasingSplitRegex.Split(text)
             .Where(t => t.Length >= 2)
             .Select(t => t.ToLowerInvariant())
-            .Where(t => !StopWords.Contains(t))
+            .Where(t => !stopWords.Contains(t))
             .ToList();
 
         var diacriticExpanded = new List<string>(rawTokens.Count * 3);
@@ -68,13 +49,27 @@ public static class SmartSchemaTokenizer
             }
         }
 
+        if (words.GermanWordForms)
+        {
+            var count = diacriticExpanded.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var stem = GermanWordForms.Stem(diacriticExpanded[i]);
+                if (!ReferenceEquals(stem, diacriticExpanded[i]))
+                {
+                    diacriticExpanded.Add(stem);
+                }
+            }
+        }
+
         if (!expandAbbreviations) return diacriticExpanded.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
+        var synonymMap = words.Synonyms;
         var expanded = new List<string>(diacriticExpanded.Count * 2);
         foreach (var token in diacriticExpanded)
         {
             expanded.Add(token);
-            if (AbbreviationMap.TryGetValue(token, out var synonyms))
+            if (synonymMap.TryGetValue(token, out var synonyms))
             {
                 expanded.AddRange(synonyms);
             }

@@ -10,7 +10,7 @@ using Autheris.Domain.Model;
 namespace Autheris.Application.Sql.Tree;
 
 /// <summary>
-/// G2/G4 (docs/plans/rls-subquery-in-strategy.md): compiles a GraphQL selection tree into ONE statement whose single
+/// G2/G4: compiles a GraphQL selection tree into ONE statement whose single
 /// result value is the finished JSON array (SQL Server <c>FOR JSON PATH</c>, PostgreSQL <c>jsonb_agg</c>).
 /// <para>Every table level reads from its own derived table
 /// <c>(SELECT … FROM table AS autheris_target WHERE (row filter) AND join AND where ORDER BY … LIMIT …)</c>,
@@ -32,12 +32,12 @@ public static partial class TreeSqlCompiler
     private static readonly string TargetAlias = TrinoSqlEngine.RowFilterAliases.Target;
 
     /// <summary>
-    /// 03 / G-6: the dialects whose single-statement JSON aggregation the tree compiler implements (the constant
-    /// stand-in for the dialect provider capability <c>SupportsTreeCompile</c>). Tables of other dialects remain readable
-    /// as flat tables through the governed compile path but offer no nested relation fields.
+    /// 03 / G-6: the <c>SupportsTreeCompile</c> capability of the built-in dialect descriptor (the source the GraphQL schema reads). Tables
+    /// of other dialects remain readable as flat tables through the governed compile path but offer no nested relation fields.
     /// </summary>
     public static bool SupportsTreeCompile(DatabaseDialect dialect) =>
-        dialect is DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql or DatabaseDialect.Databricks;
+        Autheris.Application.Sql.Dialects.BuiltInSqlDialectRegistry.Instance.TryGetProvider(dialect, out var provider) &&
+        provider.Descriptor.SupportsTreeCompile;
 
     public static CompiledTreeQuery Compile(
         TreeQueryNode root,

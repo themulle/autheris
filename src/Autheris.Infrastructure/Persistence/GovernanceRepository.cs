@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 /// Persists and queries governance metadata across supported engines using <see cref="IGovernanceSqlDialect"/>.
 /// Enforces safe parameterization and confidentiality in logging.
 /// </summary>
-public partial class GovernanceRepository : IGovernanceRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider, IColumnCatalogVersionWriter
+public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider, IColumnCatalogVersionWriter, IGovernanceDbSession
 {
     private readonly IIndividualGrantLimits _grantLimits;
     internal long MetadataCacheTtlTicks { get; }
@@ -168,6 +168,18 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
 
     internal IGovernanceSqlDialect Dialect => _dialect;
 
+    IGovernanceSqlDialect IGovernanceDbSession.Dialect => _dialect;
+
+    Task<DbDataReader> IGovernanceDbSession.ExecuteReaderAsync(DbCommand command, string fragmentId, CancellationToken ct) => ExecuteReaderAsync(command, fragmentId, ct);
+
+    Task<int> IGovernanceDbSession.ExecuteNonQueryAsync(DbCommand command, string fragmentId, CancellationToken ct) => ExecuteNonQueryAsync(command, fragmentId, ct);
+
+    Task<object?> IGovernanceDbSession.ExecuteScalarAsync(DbCommand command, string fragmentId, CancellationToken ct) => ExecuteScalarAsync(command, fragmentId, ct);
+
+    Task IGovernanceDbSession.CommitTransactionAsync(DbTransaction tx, CancellationToken ct) => CommitTransactionAsync(tx, ct);
+
+    Task IGovernanceDbSession.RollbackTransactionAsync(DbTransaction tx, CancellationToken ct) => RollbackTransactionAsync(tx, ct);
+
     internal IGovernanceWriteInvalidator WriteInvalidator => _writeInvalidator;
 
     internal ILogger? CatalogLogger => _logger;
@@ -177,6 +189,9 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal CatalogKeyDefinitionStore.KeyTableProbe KeyTableProbe => _keyTables;
 
     internal Autheris.Application.State.Caching.BoundedCache<string, (TableMetadata? Metadata, long CachedAtTicks, long Epoch)> MetadataCache => _metadataCache;
+
+    /// <summary>Whether schema verification and store initialization completed in this process (pod-local readiness).</summary>
+    internal bool IsInitialized => _ready;
 
     internal string? MigrationConnectionString => _options?.GovernanceDb?.MigrationConnectionString;
 
@@ -247,7 +262,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     {
         ThrowIfNotReady();
         var conn = _dialect.CreateConnection();
-        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
         return conn;
     }
 
@@ -258,7 +273,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal async ValueTask<DbConnection> OpenUncheckedConnectionAsync(CancellationToken ct = default)
     {
         var conn = _dialect.CreateConnection();
-        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
         return conn;
     }
 
@@ -269,7 +284,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     internal DbConnection OpenUncheckedConnection()
     {
         var conn = _dialect.CreateConnection();
-        conn.Open();
+        conn.OpenGovernance();
         return conn;
     }
 
@@ -277,7 +292,7 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
     {
         ThrowIfNotReady();
         var conn = _dialect.CreateConnection();
-        conn.Open();
+        conn.OpenGovernance();
         return conn;
     }
 
@@ -361,8 +376,13 @@ public partial class GovernanceRepository : IGovernanceRepository, IConsentDescr
         _logger?.LogError("Execution failed for {FragmentId} after {ElapsedMs}ms ({ExceptionType}, code {ErrorCode})", fragmentId, elapsedMs, ex.GetType().Name, code);
     }
 
+    /// <summary>
+    /// Commits a governance transaction: appends its deferred audit entries first (the chain lock is taken here, as the last lock of
+    /// the transaction), then commits and runs the commit bookkeeping.
+    /// </summary>
     internal async Task CommitTransactionAsync(DbTransaction tx, CancellationToken ct)
     {
+        await FlushDeferredAuditAsync(tx, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         NotifyTransactionCommitted(tx);
     }

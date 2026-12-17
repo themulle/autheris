@@ -132,7 +132,7 @@ internal static class GatewayStartupChecks
             return;
         }
 
-        if (context.Options.HighAvailability.MultiNodeClusterMode || context.Options.HighAvailability.Replicas > 1)
+        if (ClusterTopology.IsDeclaredMultiNode(context.Options))
         {
             throw new System.ComponentModel.DataAnnotations.ValidationException(Autheris.Api.Security.DataProtectionKeyRing.MultiReplicaFailure);
         }

@@ -13,18 +13,21 @@ public enum Bm25Field
     TagsAndOwner = 2,
     ShortDescription = 3,
     LongDescription = 4,
-    ColumnNames = 5,
-    ColumnDescriptions = 6,
+
+    /// <summary>Search terms a table declares (dbt <c>meta.search_terms</c>); table-level, weighted like the display name.</summary>
+    SearchTerms = 5,
+    ColumnNames = 6,
+    ColumnDescriptions = 7,
 }
 
 /// <summary>Internal field weights of the catalog search ranking (values of the removed <c>FieldWeights</c> option).</summary>
 public static class CatalogSearchFieldWeights
 {
     /// <summary>Number of scored fields; the memory per document is bounded by this constant.</summary>
-    public const int FieldCount = 7;
+    public const int FieldCount = 8;
 
     /// <summary>Default weights in <see cref="Bm25Field"/> order.</summary>
-    public static IReadOnlyList<double> Default { get; } = [10.0, 8.0, 5.0, 3.0, 2.0, 2.0, 1.0];
+    public static IReadOnlyList<double> Default { get; } = [10.0, 8.0, 5.0, 3.0, 2.0, 8.0, 2.0, 1.0];
 }
 
 /// <summary>One table as per-field texts for <see cref="Bm25SearchIndex"/>.</summary>
@@ -36,7 +39,8 @@ public sealed record Bm25Document(
     string ShortDescription = "",
     string LongDescription = "",
     string ColumnNames = "",
-    string ColumnDescriptions = "")
+    string ColumnDescriptions = "",
+    string SearchTerms = "")
 {
     internal string TextOf(int field) => (Bm25Field)field switch
     {
@@ -45,6 +49,7 @@ public sealed record Bm25Document(
         Bm25Field.TagsAndOwner => TagsAndOwner,
         Bm25Field.ShortDescription => ShortDescription,
         Bm25Field.LongDescription => LongDescription,
+        Bm25Field.SearchTerms => SearchTerms,
         Bm25Field.ColumnNames => ColumnNames,
         Bm25Field.ColumnDescriptions => ColumnDescriptions,
         _ => string.Empty,
@@ -60,11 +65,12 @@ public sealed record Bm25Document(
 /// arrays per field instead of one string-keyed dictionary per field, so a token repeated across thousands of tables costs four
 /// bytes per occurrence instead of a string and a dictionary entry.
 /// </remarks>
-public sealed class Bm25SearchIndex
+public sealed partial class Bm25SearchIndex
 {
     private const double K1 = 1.5;
     private const double B = 0.75;
     private const int FirstColumnField = (int)Bm25Field.ColumnNames;
+    private const int SearchTermsField = (int)Bm25Field.SearchTerms;
 
     /// <summary>Query tokens shorter than this match whole words only.</summary>
     public const int MinPartialMatchLength = 4;
@@ -77,6 +83,12 @@ public sealed class Bm25SearchIndex
 
     /// <summary>A partial match scores this fraction of a whole-word match of the same field statistics.</summary>
     private const double PartialMatchFactor = 0.4;
+
+    /// <summary>
+    /// With German word forms on, a partial match whose remaining parts are words of the visible corpus is a compound part and scores
+    /// this fraction (still below a whole-word match).
+    /// </summary>
+    private const double CompoundPartMatchFactor = 0.8;
 
     private const int NoTerm = -1;
 
@@ -201,6 +213,7 @@ public sealed class Bm25SearchIndex
     private readonly int _activeDocCount;
     private readonly long[] _totalFieldLengths;
     private readonly double[] _weights;
+    private readonly CatalogSearchVocabulary _vocabularyRules;
 
     // Distinct indexed tokens ordered by (length, ordinal): partial matches prefer the tokens closest to the whole word.
     // The table-level vocabulary excludes tokens that occur only in column fields, so a caller with hidden columns
@@ -215,13 +228,17 @@ public sealed class Bm25SearchIndex
     {
     }
 
-    public Bm25SearchIndex(IEnumerable<Bm25Document> source, IReadOnlyList<double>? fieldWeights = null)
+    public Bm25SearchIndex(
+        IEnumerable<Bm25Document> source,
+        IReadOnlyList<double>? fieldWeights = null,
+        CatalogSearchVocabulary? vocabulary = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _weights = ValidateWeights(fieldWeights ?? CatalogSearchFieldWeights.Default);
+        _vocabularyRules = vocabulary ?? CatalogSearchVocabulary.Default;
 
         var terms = new TermTable();
-        var builder = new DocumentBuilder();
+        var builder = new DocumentBuilder(_vocabularyRules);
         var documents = new List<IndexedDocument>();
         var baseTableToIndex = new Dictionary<TableIdentifier, int>();
         var termDocCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -286,7 +303,8 @@ public sealed class Bm25SearchIndex
         TermTable terms,
         int activeDocCount,
         long[] totalFieldLengths,
-        double[] weights)
+        double[] weights,
+        CatalogSearchVocabulary vocabularyRules)
     {
         _baseDocuments = baseDocuments;
         _baseTableToIndex = baseTableToIndex;
@@ -301,6 +319,7 @@ public sealed class Bm25SearchIndex
         _activeDocCount = activeDocCount;
         _totalFieldLengths = totalFieldLengths;
         _weights = weights;
+        _vocabularyRules = vocabularyRules;
     }
 
     private string[] GetVocabulary()
@@ -362,7 +381,7 @@ public sealed class Bm25SearchIndex
 
         // Tokens new to the index go to a copied delta layer: this instance (and every reader of it) keeps its own table.
         var terms = ReferenceEquals(_terms, _baseTerms) ? TermTable.LayerOver(_baseTerms) : _terms.CopyLayer();
-        var builder = new DocumentBuilder();
+        var builder = new DocumentBuilder(_vocabularyRules);
 
         void RemoveActive(TableIdentifier id)
         {
@@ -418,7 +437,8 @@ public sealed class Bm25SearchIndex
             terms,
             activeDocCount,
             totalFieldLengths,
-            _weights);
+            _weights,
+            _vocabularyRules);
     }
 
     private static string[] BuildVocabulary(
@@ -476,7 +496,7 @@ public sealed class Bm25SearchIndex
         return result;
     }
 
-    private sealed record QueryTermPlan(string Term, int TermId, double? Idf, List<(string Token, int TermId, double Idf)> Expansions);
+    private sealed record QueryTermPlan(string Term, int TermId, double? Idf, List<(string Token, int TermId, double Idf, double Factor)> Expansions);
 
     /// <summary>Corpus statistics one query is scored against: document count, document frequency and expansion vocabulary.</summary>
     private sealed record CorpusStats(int DocCount, Func<string, int> DocumentFrequency, string[] Vocabulary);
@@ -498,12 +518,15 @@ public sealed class Bm25SearchIndex
         {
             var term = queryTerms[i];
             double? idf = ComputeIdf(stats, term);
-            var expansions = new List<(string Token, int TermId, double Idf)>();
+            var expansions = new List<(string Token, int TermId, double Idf, double Factor)>();
             foreach (var candidate in Expand(term, vocabulary))
             {
                 if (ComputeIdf(stats, candidate) is { } expansionIdf)
                 {
-                    expansions.Add((candidate, _terms.Find(candidate), expansionIdf));
+                    var factor = _vocabularyRules.GermanWordForms && IsCompoundPart(candidate, term, stats)
+                        ? CompoundPartMatchFactor
+                        : PartialMatchFactor;
+                    expansions.Add((candidate, _terms.Find(candidate), expansionIdf, factor));
                 }
             }
 
@@ -550,6 +573,11 @@ public sealed class Bm25SearchIndex
             {
                 relevantTokens.Add(token);
             }
+        }
+
+        if (_vocabularyRules.GermanWordForms)
+        {
+            AddCompoundSideWords(relevantTokens, terms);
         }
 
         var totals = new long[CatalogSearchFieldWeights.FieldCount];
@@ -668,7 +696,9 @@ public sealed class Bm25SearchIndex
             int tf = doc.TermFrequency(f, termId);
             if (tf == 0) continue;
 
-            double norm = 1.0 - B + B * (doc.FieldLengths[f] / avgFieldLength[f]);
+            // Declared search terms are a keyword list, not prose, and few tables have any: the corpus average of that sparse field
+            // is tiny, so length normalization would crush every match in it. It is scored without length normalization.
+            double norm = f == SearchTermsField ? 1.0 : 1.0 - B + B * (doc.FieldLengths[f] / avgFieldLength[f]);
             pseudoTf += weights[f] * tf / norm;
         }
 
@@ -707,7 +737,7 @@ public sealed class Bm25SearchIndex
         Func<TableIdentifier, bool>? isAllowed = null,
         Func<TableIdentifier, bool>? isColumnRestricted = null)
     {
-        var queryTerms = SmartSchemaTokenizer.Tokenize(query, expandAbbreviations: false);
+        var queryTerms = SmartSchemaTokenizer.Tokenize(query, expandAbbreviations: false, _vocabularyRules);
         if (queryTerms.Length == 0 || _activeDocCount == 0) return [];
 
         // Authorization filtering happens before any corpus statistic is read: document count, field lengths, document
@@ -818,12 +848,12 @@ public sealed class Bm25SearchIndex
             // No whole-word match in this document: the best partial match counts, at a lower weight.
             double bestPartial = 0.0;
             string? bestToken = null;
-            foreach (var (token, termId, expansionIdf) in entry.Expansions)
+            foreach (var (token, termId, expansionIdf, factor) in entry.Expansions)
             {
                 double partialTf = PseudoTf(doc, termId, avgFieldLength, weights, fieldLimit);
                 if (partialTf <= 0.0) continue;
 
-                double partial = PartialMatchFactor * Saturate(expansionIdf, partialTf);
+                double partial = factor * Saturate(expansionIdf, partialTf);
                 if (partial > bestPartial)
                 {
                     bestPartial = partial;
@@ -845,7 +875,7 @@ public sealed class Bm25SearchIndex
     }
 
     /// <summary>Tokenizes documents into the compact layout; its buffers are reused across the documents of one build.</summary>
-    private sealed class DocumentBuilder
+    private sealed class DocumentBuilder(CatalogSearchVocabulary vocabulary)
     {
         private readonly Dictionary<int, int> _fieldFrequencies = [];
         private readonly List<int> _ids = [];
@@ -866,7 +896,7 @@ public sealed class Bm25SearchIndex
                 var text = entry.TextOf(f);
                 if (string.IsNullOrWhiteSpace(text)) continue;
 
-                var tokens = SmartSchemaTokenizer.Tokenize(text, expandAbbreviations: true);
+                var tokens = SmartSchemaTokenizer.Tokenize(text, expandAbbreviations: true, vocabulary);
                 if (tokens.Length == 0) continue;
 
                 _fieldFrequencies.Clear();

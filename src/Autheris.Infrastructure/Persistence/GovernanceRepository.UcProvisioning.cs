@@ -16,7 +16,8 @@ public partial class GovernanceRepository
 {
     /// <summary>
     /// Issue #1122: a provisioning feedback write, the routing reads of its events, its audit entries and then its consent events in
-    /// one transaction. The consent event lock is the last lock, as in a decision; no read follows the audit chain lock.
+    /// one transaction. The consent event lock is the last lock before the commit, as in a decision; the audit entries are appended at
+    /// the commit under the audit chain lock, which is the last lock of every transaction and whose holder waits for no other lock.
     /// </summary>
     internal async Task WriteWithAuditAndConsentEventsAsync(
         Func<DbConnection, DbTransaction, Task> write,
@@ -41,7 +42,7 @@ public partial class GovernanceRepository
 
             foreach (var entry in audit)
             {
-                await RecordAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+                await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
             }
 
             foreach (var w in writes)

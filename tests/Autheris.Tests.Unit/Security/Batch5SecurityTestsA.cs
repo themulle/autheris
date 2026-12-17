@@ -510,7 +510,7 @@ public sealed class Batch5SecurityTestsA
         };
 
         // GovernanceAdmin is NOT a GatewayAdmin
-        EndpointSecurity.IsGatewayAdmin(context.User).ShouldBeFalse();
+        Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(context.User).ShouldBeFalse();
 
         // Act & Assert: All stream admin actions return 403 Forbidden
         var result = await CdcStreamAdminEndpoints.ListAsync(context, null!, default);
