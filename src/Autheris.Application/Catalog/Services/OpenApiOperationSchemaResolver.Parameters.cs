@@ -12,14 +12,16 @@ internal static partial class OpenApiOperationSchemaResolver
         JsonElement root,
         JsonElement pathItemObj,
         JsonElement getOpObj,
-        string pathTemplate)
+        string pathTemplate,
+        OperationParameterContext? context = null)
     {
         var merged = new List<HttpEndpointParameter>();
         var indexByKey = new Dictionary<(string Name, HttpParameterLocation Location), int>();
 
         // OpenAPI spec: PathItem parameters apply first, then operation-level parameters override by (name, in).
-        CollectRawParameters(root, pathItemObj, merged, indexByKey);
-        CollectRawParameters(root, getOpObj, merged, indexByKey);
+        CollectRawParameters(root, pathItemObj, merged, indexByKey, context);
+        CollectRawParameters(root, getOpObj, merged, indexByKey, context);
+        context?.FinalizeUnsendable(merged);
 
         foreach (var placeholder in DeclarativeHttpDataSourceExecutor.ExtractPathPlaceholders(pathTemplate))
         {
@@ -42,7 +44,8 @@ internal static partial class OpenApiOperationSchemaResolver
         JsonElement root,
         JsonElement containerObj,
         List<HttpEndpointParameter> merged,
-        Dictionary<(string Name, HttpParameterLocation Location), int> indexByKey)
+        Dictionary<(string Name, HttpParameterLocation Location), int> indexByKey,
+        OperationParameterContext? context)
     {
         if (containerObj.ValueKind != JsonValueKind.Object ||
             !containerObj.TryGetProperty("parameters", out var paramsProp) ||
@@ -106,6 +109,10 @@ internal static partial class OpenApiOperationSchemaResolver
                 Required: required,
                 Format: format,
                 Description: description);
+            if (location == HttpParameterLocation.Query)
+            {
+                parameter = ResolveQueryParameterNaming(root, paramObj, parameter, context);
+            }
 
             var key = (name.ToLowerInvariant(), location.Value);
             if (indexByKey.TryGetValue(key, out int existingIdx))

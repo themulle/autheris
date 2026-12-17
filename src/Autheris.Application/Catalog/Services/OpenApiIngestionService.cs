@@ -408,6 +408,8 @@ public sealed class OpenApiIngestionService : IOpenApiIngestionService
                             ApiKeySecretName = apiKeySecretName,
                             OAuth2 = oauth2Config,
                             JsonRootPath = effectiveJsonRootPath,
+                            CompleteResponse = resolved.CompleteResponse,
+                            ExpectedRows = resolved.ExpectedRows,
                             Pagination = effectivePagination,
                             Parameters = HttpEndpointConfigRules.FilterOperationParameters(
                                 resolved.Parameters,

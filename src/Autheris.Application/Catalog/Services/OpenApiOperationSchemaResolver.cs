@@ -19,7 +19,10 @@ internal sealed record ResolvedOpenApiSchema(
     HttpPaginationConfig? Pagination = null,
     bool HasExplicitPagination = false,
     string? SuggestedPaginationHint = null,
-    IReadOnlyList<HttpEndpointParameter>? Parameters = null);
+    IReadOnlyList<HttpEndpointParameter>? Parameters = null,
+    bool CompleteResponse = false,
+    int? ExpectedRows = null,
+    IReadOnlyList<string>? UnsendableRequiredParameters = null);
 
 internal sealed record SkippedOpenApiSchema(
     string SchemaName,
@@ -280,7 +283,10 @@ internal static partial class OpenApiOperationSchemaResolver
                 Pagination: normalizedPagination,
                 HasExplicitPagination: getMeta?.HasPaginationExtension ?? false,
                 SuggestedPaginationHint: FormatPaginationSuggestion(getMeta, schemaName, sourceLabel),
-                Parameters: filteredParameters));
+                Parameters: filteredParameters,
+                CompleteResponse: getMeta?.CompleteResponse ?? false,
+                ExpectedRows: getMeta?.ExpectedRows,
+                UnsendableRequiredParameters: getMeta?.UnsendableRequiredParameters));
         }
 
         return new OpenApiDocumentResolution(

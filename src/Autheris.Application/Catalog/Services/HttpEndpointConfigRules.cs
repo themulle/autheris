@@ -110,7 +110,8 @@ internal static partial class HttpEndpointConfigRules
             pathTemplate,
             NormalizeEffectivePagination(effectivePagination),
             apiKeyHeaderName,
-            batchParamName);
+            batchParamName,
+            includeFixed: true);
 
     internal static HttpPaginationConfig? NormalizeEffectivePagination(HttpPaginationConfig? config) =>
         config is null || config.Strategy == HttpPaginationStrategy.None ? null : config;

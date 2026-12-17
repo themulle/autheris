@@ -24,3 +24,25 @@ public sealed class HttpRequiredArgumentMissingException : GatewayInvalidQueryEx
     {
     }
 }
+
+/// <summary>
+/// The upstream of a declarative HTTP table answered with a non-success status. Carries only the numeric status (stable code
+/// <see cref="Code"/>); the upstream body, headers, URL and argument values are never part of the message.
+/// Derives from <see cref="System.Net.Http.HttpRequestException"/> so handlers that react to the status (for example a 404 of a path lookup) keep working.
+/// </summary>
+public sealed class HttpUpstreamException : System.Net.Http.HttpRequestException
+{
+    public const string Code = "HTTP_UPSTREAM_ERROR";
+
+    public HttpUpstreamException(System.Net.HttpStatusCode statusCode)
+        : base(FixedMessage((int)statusCode), inner: null, statusCode: statusCode)
+    {
+    }
+
+    /// <summary>The numeric upstream status.</summary>
+    public int UpstreamStatus => (int)(StatusCode ?? 0);
+
+    /// <summary>The one message of the code: the numeric status only.</summary>
+    public static string FixedMessage(int upstreamStatus) =>
+        $"The upstream HTTP API answered with status {upstreamStatus.ToString(System.Globalization.CultureInfo.InvariantCulture)}.";
+}

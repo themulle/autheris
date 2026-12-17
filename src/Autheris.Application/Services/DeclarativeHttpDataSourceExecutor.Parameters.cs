@@ -133,58 +133,22 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
             }
         }
 
-        // 2. Validate & emit declared Query parameters (preserving declared OpenAPI parameter name casing).
+        // 2. Validate & emit declared Query parameters: fixed values first-class, then caller values under their wire names.
         var queryParams = new List<string>();
-        foreach (var param in declaredParams)
+        foreach (var rawParam in declaredParams)
         {
-            if (param.Location != HttpParameterLocation.Query || usedArgs.Contains(param.Name))
+            if (rawParam is null || rawParam.Location != HttpParameterLocation.Query)
             {
                 continue;
             }
 
-            if (!argsLookup.TryGetValue(param.Name, out var rawVal) || rawVal is null)
+            var param = HttpEndpointParameterRules.Normalize(rawParam);
+            if (usedArgs.Contains(param.Name))
             {
-                if (param.Required)
-                {
-                    throw new HttpRequiredArgumentMissingException(
-                        $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' is missing.");
-                }
-
                 continue;
             }
 
-            if (rawVal is IEnumerable<object> && rawVal is not string)
-            {
-                if (param.Required)
-                {
-                    throw new HttpRequiredArgumentMissingException(
-                        $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' must be a scalar value.");
-                }
-
-                continue;
-            }
-
-            if (!IsAllowedArgumentName(param.Name) || IsReservedParameter(param.Name, reservedNames))
-            {
-                _logger.LogWarning("Security: Dropped caller argument '{Argument}' (reserved or malformed parameter name).", param.Name);
-                usedArgs.Add(param.Name);
-                continue;
-            }
-
-            var strVal = FormatArgumentValue(rawVal);
-            if (gatewayQueryArguments?.Contains(param.Name) != true)
-            {
-                ThrowIfUnsafeQueryArgumentValue(param.Name, strVal);
-            }
-
-            if (param.Required && string.IsNullOrWhiteSpace(strVal))
-            {
-                throw new HttpRequiredArgumentMissingException(
-                    $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' cannot be empty.");
-            }
-
-            queryParams.Add($"{Uri.EscapeDataString(param.Name)}={Uri.EscapeDataString(strVal)}");
-            usedArgs.Add(param.Name);
+            EmitDeclaredQueryParameter(param, pathTemplate, argsLookup, usedArgs, reservedNames, gatewayQueryArguments, queryParams);
         }
 
         // 3. Query parameters for any additional non-declared caller arguments (preserving existing tests & behavior).
@@ -220,6 +184,140 @@ public sealed partial class DeclarativeHttpDataSourceExecutor
 
         ThrowIfPathChangedByNormalization(fullUrl, baseUrl, expandedPath);
         return fullUrl;
+    }
+
+    /// <summary>
+    /// Emits one declared query parameter. A fixed value is always sent and consumes the name, so a caller can never override it. A
+    /// declared name that cannot be sent (invalid wire name) fails closed when it is required or fixed instead of being dropped silently
+    /// (#1924). A repeatable parameter sends a list as repeated <c>wire=value</c> pairs, bounded by
+    /// <see cref="HttpEndpointParameterRules.MaxRepeatedValues"/> (SEC-1924-2).
+    /// </summary>
+    private void EmitDeclaredQueryParameter(
+        HttpEndpointParameter param,
+        string pathTemplate,
+        Dictionary<string, object?> argsLookup,
+        HashSet<string> usedArgs,
+        HashSet<string> reservedNames,
+        IReadOnlySet<string>? gatewayQueryArguments,
+        List<string> queryParams)
+    {
+        var wire = HttpEndpointParameterRules.WireNameOf(param);
+        var sendable = HttpEndpointParameterRules.IsValidWireName(wire);
+        var reserved = IsReservedParameter(param.Name, reservedNames) ||
+                       IsReservedParameter(HttpEndpointParameterRules.BareWireName(wire), reservedNames);
+
+        if (param.FixedValue is not null)
+        {
+            if (!sendable || reserved)
+            {
+                throw new SecurityException("A fixed query parameter of the endpoint has an invalid or gateway-reserved name.");
+            }
+
+            ThrowIfUnsafeQueryArgumentValue(param.Name, param.FixedValue);
+            queryParams.Add(wire + "=" + Uri.EscapeDataString(param.FixedValue));
+            usedArgs.Add(param.Name);
+            usedArgs.Add(wire);
+            return;
+        }
+
+        if (!argsLookup.TryGetValue(param.Name, out var rawVal) || rawVal is null)
+        {
+            if (param.Required)
+            {
+                throw new HttpRequiredArgumentMissingException(
+                    $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' is missing.");
+            }
+
+            return;
+        }
+
+        if (!sendable)
+        {
+            if (param.Required)
+            {
+                throw new HttpRequiredArgumentMissingException(
+                    $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' has a name that cannot be sent upstream.");
+            }
+
+            _logger.LogWarning("Security: Dropped caller argument '{Argument}' (reserved or malformed parameter name).", param.Name);
+            usedArgs.Add(param.Name);
+            return;
+        }
+
+        if (reserved)
+        {
+            _logger.LogWarning("Security: Dropped caller argument '{Argument}' (reserved or malformed parameter name).", param.Name);
+            usedArgs.Add(param.Name);
+            return;
+        }
+
+        var values = new List<string>();
+        if (rawVal is System.Collections.IEnumerable list && rawVal is not string)
+        {
+            if (!HttpEndpointParameterRules.IsRepeatable(param))
+            {
+                if (param.Required)
+                {
+                    throw new HttpRequiredArgumentMissingException(
+                        $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' must be a scalar value.");
+                }
+
+                return;
+            }
+
+            foreach (var item in list)
+            {
+                if (item is null)
+                {
+                    continue;
+                }
+
+                if (values.Count >= HttpEndpointParameterRules.MaxRepeatedValues)
+                {
+                    throw new GatewayInvalidQueryException(
+                        $"Query argument '{param.Name}' has more than {HttpEndpointParameterRules.MaxRepeatedValues} values.");
+                }
+
+                var formatted = FormatArgumentValue(item);
+                if (!string.IsNullOrWhiteSpace(formatted))
+                {
+                    values.Add(formatted);
+                }
+            }
+        }
+        else
+        {
+            values.Add(FormatArgumentValue(rawVal));
+        }
+
+        foreach (var strVal in values)
+        {
+            if (gatewayQueryArguments?.Contains(param.Name) != true)
+            {
+                ThrowIfUnsafeQueryArgumentValue(param.Name, strVal);
+            }
+        }
+
+        if (values.Count == 0 || (param.Required && string.IsNullOrWhiteSpace(values[0])))
+        {
+            if (param.Required)
+            {
+                throw new HttpRequiredArgumentMissingException(
+                    $"Required query argument '{param.Name}' for endpoint '{pathTemplate}' cannot be empty.");
+            }
+
+            usedArgs.Add(param.Name);
+            return;
+        }
+
+        // A validated wire name has only [A-Za-z0-9_.-] and brackets, which are sent literally (PHP/Rails/qs style); values are percent-encoded.
+        foreach (var strVal in values)
+        {
+            queryParams.Add(wire + "=" + Uri.EscapeDataString(strVal));
+        }
+
+        usedArgs.Add(param.Name);
+        usedArgs.Add(wire);
     }
 
     /// <summary>

@@ -13,6 +13,22 @@ public static partial class HttpEndpointParameterRules
     [GeneratedRegex(@"\{([^{}]+)\}", RegexOptions.CultureInvariant)]
     private static partial Regex PathPlaceholderRegex();
 
+    // A query parameter name as sent upstream: a plain name, optionally followed by up to two bracket groups (PHP/Rails/qs style).
+    [GeneratedRegex(@"\A[A-Za-z0-9_.-]{1,64}(\[[A-Za-z0-9_.-]{0,32}\]){0,2}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex WireNameRegex();
+
+    /// <summary>Maximum number of values one repeated (array) query parameter sends upstream.</summary>
+    public const int MaxRepeatedValues = 100;
+
+    /// <summary>Maximum number of fixed (constant) query parameters of one endpoint.</summary>
+    public const int MaxFixedParameters = 16;
+
+    /// <summary>Maximum length of a fixed query parameter value.</summary>
+    public const int MaxFixedValueLength = 256;
+
+    /// <summary>Maximum length of a query parameter wire name.</summary>
+    public const int MaxWireNameLength = 64;
+
     public static IReadOnlyList<string> StaticReservedQueryParameterNames { get; } =
         ["tenant_id", "tid", "tenant", "tenantid", "isAdmin", "role", "roles"];
 
@@ -32,6 +48,110 @@ public static partial class HttpEndpointParameterRules
         }
 
         return true;
+    }
+
+    /// <summary>Whether <paramref name="name"/> may be sent upstream as a query parameter name (argument grammar plus up to two bracket groups).</summary>
+    public static bool IsValidWireName(string? name) =>
+        !string.IsNullOrEmpty(name) && name.Length <= MaxWireNameLength && WireNameRegex().IsMatch(name);
+
+    /// <summary>The part of a wire name before its first bracket (<c>devices[]</c> -> <c>devices</c>), used for the reserved-name checks.</summary>
+    public static string BareWireName(string wireName)
+    {
+        var bracket = wireName.IndexOf('[', StringComparison.Ordinal);
+        return bracket < 0 ? wireName : wireName[..bracket];
+    }
+
+    /// <summary>
+    /// Derives the caller-facing argument name of a bracketed wire name: an empty group is dropped, a named group is appended with an
+    /// underscore (<c>devices[]</c> -> <c>devices</c>, <c>filter[status]</c> -> <c>filter_status</c>). False when no valid name results.
+    /// </summary>
+    public static bool TryDeriveArgumentName(string? wireName, out string argumentName)
+    {
+        argumentName = string.Empty;
+        if (!IsValidWireName(wireName))
+        {
+            return false;
+        }
+
+        var builder = new System.Text.StringBuilder(wireName!.Length);
+        foreach (var c in wireName)
+        {
+            if (c == '[')
+            {
+                builder.Append('_');
+            }
+            else if (c != ']')
+            {
+                builder.Append(c);
+            }
+        }
+
+        var derived = builder.ToString().TrimEnd('_');
+        while (derived.Contains("__", StringComparison.Ordinal))
+        {
+            derived = derived.Replace("__", "_", StringComparison.Ordinal);
+        }
+
+        if (!IsAllowedArgumentName(derived))
+        {
+            return false;
+        }
+
+        argumentName = derived;
+        return true;
+    }
+
+    /// <summary>
+    /// Normalizes a declared parameter: a query parameter stored with a bracketed name (no explicit wire name) gets the derived argument
+    /// name and keeps the original as wire name, so descriptors persisted before wire names existed keep working.
+    /// </summary>
+    public static HttpEndpointParameter Normalize(HttpEndpointParameter parameter)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        if (parameter.Location == HttpParameterLocation.Query &&
+            parameter.WireName is null &&
+            !IsAllowedArgumentName(parameter.Name) &&
+            TryDeriveArgumentName(parameter.Name, out var derived))
+        {
+            return parameter with { Name = derived, WireName = parameter.Name };
+        }
+
+        return parameter;
+    }
+
+    /// <summary>The query parameter name sent upstream for <paramref name="parameter"/>.</summary>
+    public static string WireNameOf(HttpEndpointParameter parameter) => parameter.WireName ?? parameter.Name;
+
+    /// <summary>Whether a parameter accepts a list of values, sent as repeated query parameters (<c>name=a&amp;name=b</c>).</summary>
+    public static bool IsRepeatable(HttpEndpointParameter parameter) =>
+        parameter.Location == HttpParameterLocation.Query &&
+        parameter.FixedValue is null &&
+        (string.Equals(parameter.Type, "array", StringComparison.OrdinalIgnoreCase) ||
+         WireNameOf(parameter).EndsWith("[]", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Upper bound of the rows one read of the endpoint returns: the declared <see cref="HttpEndpointDescriptor.ExpectedRows"/>, else
+    /// <c>maxPages * defaultPageSize</c> of a paginated endpoint, else null (no structural bound).
+    /// </summary>
+    public static long? ResolveRowBound(HttpEndpointDescriptor? descriptor)
+    {
+        if (descriptor is null)
+        {
+            return null;
+        }
+
+        if (descriptor.ExpectedRows is > 0 and var expected)
+        {
+            return expected;
+        }
+
+        if (descriptor.Pagination is { Strategy: not HttpPaginationStrategy.None } paging &&
+            paging.MaxPages > 0 && paging.DefaultPageSize > 0)
+        {
+            return (long)paging.MaxPages * paging.DefaultPageSize;
+        }
+
+        return null;
     }
 
     public static IReadOnlyList<string> ExtractPathPlaceholders(string? pathTemplate)
@@ -55,6 +175,26 @@ public static partial class HttpEndpointParameterRules
             if (name.Length > 0 && seen.Add(name))
             {
                 result.Add(name);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The fixed (constant) query parameters of an endpoint, normalized; the gateway sends them on every request.</summary>
+    public static IReadOnlyList<HttpEndpointParameter> ResolveFixedParameters(HttpEndpointDescriptor? descriptor)
+    {
+        if (descriptor?.Parameters is not { Count: > 0 } parameters)
+        {
+            return [];
+        }
+
+        var result = new List<HttpEndpointParameter>();
+        foreach (var p in parameters)
+        {
+            if (p is { FixedValue: not null, Location: HttpParameterLocation.Query })
+            {
+                result.Add(Normalize(p));
             }
         }
 
@@ -86,7 +226,8 @@ public static partial class HttpEndpointParameterRules
         string? pathTemplate,
         HttpPaginationConfig? effectivePagination,
         string? apiKeyHeaderName = null,
-        string? batchParamName = null)
+        string? batchParamName = null,
+        bool includeFixed = false)
     {
         var pathReserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddIfPresent(pathReserved, apiKeyHeaderName);
@@ -111,9 +252,17 @@ public static partial class HttpEndpointParameterRules
 
         if (rawParameters is not null)
         {
-            foreach (var p in rawParameters)
+            foreach (var raw in rawParameters)
             {
-                if (string.IsNullOrWhiteSpace(p.Name) || !IsAllowedArgumentName(p.Name))
+                if (raw is null || string.IsNullOrWhiteSpace(raw.Name))
+                {
+                    continue;
+                }
+
+                // A fixed parameter is sent by the gateway on every request and is never a caller argument: it is kept only for the stored
+                // descriptor (includeFixed), never in the caller-facing list.
+                var p = Normalize(raw);
+                if ((p.FixedValue is not null && (!includeFixed || p.Location != HttpParameterLocation.Query)) || !IsAllowedArgumentName(p.Name))
                 {
                     continue;
                 }
@@ -127,6 +276,12 @@ public static partial class HttpEndpointParameterRules
                 }
                 else if (p.Location == HttpParameterLocation.Query)
                 {
+                    var wire = WireNameOf(p);
+                    if (!IsValidWireName(wire) || queryReserved.Contains(BareWireName(wire)))
+                    {
+                        continue;
+                    }
+
                     if (!queryReserved.Contains(p.Name) && seenQuery.Add(p.Name))
                     {
                         queryArgs.Add(p);

@@ -58,7 +58,10 @@ internal static partial class OpenApiOperationSchemaResolver
         string? JsonRootPath,
         bool HasPaginationExtension,
         OpenApiPaginationSuggestionCandidate? SuggestionCandidate,
-        IReadOnlyList<HttpEndpointParameter>? Parameters = null);
+        IReadOnlyList<HttpEndpointParameter>? Parameters = null,
+        bool CompleteResponse = false,
+        int? ExpectedRows = null,
+        IReadOnlyList<string>? UnsendableRequiredParameters = null);
 
     private static OpenApiGetOperationMetadata ReadGetOperationMetadata(
         JsonElement root,
@@ -87,14 +90,24 @@ internal static partial class OpenApiOperationSchemaResolver
             suggestion = DetectPaginationSuggestion(root, pathItemObj, getOpObj);
         }
 
-        var rawParameters = ExtractOperationParameters(root, pathItemObj, getOpObj, pathStr);
+        var parameterContext = new OperationParameterContext(pathStr, sourceLabel, warnings);
+        var rawParameters = ExtractOperationParameters(root, pathItemObj, getOpObj, pathStr, parameterContext);
+        var fixedQuery = ReadFixedQueryExtension(getOpObj, pathItemObj, pathStr, sourceLabel, warnings);
+        if (fixedQuery is { Count: > 0 })
+        {
+            rawParameters = HttpEndpointParameterOverrides.Apply(rawParameters, queryNames: null, fixedQuery);
+        }
+
         return new OpenApiGetOperationMetadata(
             PathTemplate: pathStr,
             Pagination: pagination,
             JsonRootPath: jsonRootPath,
             HasPaginationExtension: hasPaginationExtension,
             SuggestionCandidate: suggestion,
-            Parameters: rawParameters);
+            Parameters: rawParameters,
+            CompleteResponse: ReadCompleteResponseExtension(getOpObj, pathItemObj, pathStr, sourceLabel, warnings),
+            ExpectedRows: ReadExpectedRowsExtension(getOpObj, pathItemObj, pathStr, sourceLabel, warnings),
+            UnsendableRequiredParameters: parameterContext.UnsendableRequired.Count > 0 ? parameterContext.UnsendableRequired : null);
     }
 
     private static bool TryGetExtensionProperty(

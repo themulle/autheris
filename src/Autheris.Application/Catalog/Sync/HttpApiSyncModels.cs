@@ -148,12 +148,17 @@ internal sealed record ParsedHttpApiAuth(
     HttpAuthMode AuthMode,
     string? ApiKeyHeaderName,
     string? SecretRef,
-    HttpOAuth2Config? OAuth2);
+    HttpOAuth2Config? OAuth2,
+    string? BasicUsername = null);
 
 /// <summary>Parsed per-table HTTP endpoint override declared under <c>tables.&lt;name&gt;</c> in <c>*.api.yaml</c>.</summary>
 internal sealed record ParsedHttpApiTableOverride(
     HttpPaginationConfig? Pagination,
-    string? JsonRootPath);
+    string? JsonRootPath,
+    bool? CompleteResponse = null,
+    int? ExpectedRows = null,
+    IReadOnlyDictionary<string, string>? FixedQuery = null,
+    IReadOnlyDictionary<string, string>? QueryNames = null);
 
 /// <summary>Parsed metadata and OpenAPI JSON for one paired API artifact.</summary>
 internal sealed record ParsedHttpApiEntry(

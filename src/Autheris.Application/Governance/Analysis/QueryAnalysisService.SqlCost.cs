@@ -25,7 +25,7 @@ public sealed partial class QueryAnalysisService
 
     private const string PagingUnsupported = "unsupported";
 
-    private void PriceStatement(SingleQueryAnalysisOutcome outcome, SqlQueryMetadata metadata, StatementCost sqlCost)
+    private void PriceStatement(SingleQueryAnalysisOutcome outcome, SqlQueryMetadata metadata, StatementCost sqlCost, long? httpRowBound = null)
     {
         var ctx = sqlCost.Context;
         SqlPagePricing? page = null;
@@ -47,7 +47,8 @@ public sealed partial class QueryAnalysisService
             }
         }
 
-        int cost = WebSqlStatementCost.Estimate(metadata, ctx.RowLimit, page, sqlCost.IndexHints, _gatewayOptions);
+        // #1924: a statement over one declarative HTTP table is priced at the rows that table can return (the same bound execution enforces).
+        int cost = WebSqlStatementCost.Estimate(metadata, HttpTableRowBound.Apply(ctx.RowLimit, httpRowBound), page, sqlCost.IndexHints, _gatewayOptions);
         outcome.EstimatedCost = cost;
 
         if (sqlCost.ReportStatement)

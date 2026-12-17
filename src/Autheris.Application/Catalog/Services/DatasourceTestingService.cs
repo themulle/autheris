@@ -224,7 +224,8 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         var relativePath = request.RelativeProbePath ?? endpoint.PathTemplate ?? "/";
         // SR-M-14: fail closed on anything that could re-target the probe (and the vaulted API key) to another
         // scheme/host/port: backslashes, schemes, network-path references, userinfo, control characters, traversal.
-        if (!OutboundPathPolicy.TryBuild(baseUri, relativePath, preserveBasePath: false, allowDotSegments: false, out var probeUri, out var pathError))
+        // #1924: the probe targets baseUrl + path, exactly as the runtime builds request URLs (the base path is kept and never left).
+        if (!OutboundPathPolicy.TryBuild(baseUri, relativePath, preserveBasePath: true, allowDotSegments: false, out var probeUri, out var pathError))
         {
             var ssrfError = "Invalid relative probe path. Absolute URLs, backslashes, network-path references and path traversal sequences are rejected.";
             await AppendAuditAsync(AuditEventTypes.DatasourceTested, datasourceId, user, isSuccess: false, ssrfError, ct).ConfigureAwait(false);
@@ -430,6 +431,10 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
                         secretStatus = "SecretNotFound";
                     }
                 }
+            }
+            else if (endpoint.AuthMode == HttpAuthMode.Basic && !string.IsNullOrWhiteSpace(endpoint.ApiKeySecretName))
+            {
+                (authApplied, secretStatus) = TryApplyBasicCredential(reqMsg, endpoint);
             }
 
             if (request.AdditionalHeaders != null)
@@ -757,5 +762,43 @@ public sealed class DatasourceTestingService : IDatasourceTestingService
         };
 
         await _auditWriter.RecordRequiredAsync(entry, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Applies the Basic credential of a <see cref="HttpAuthMode.Basic"/> endpoint to the probe. The status names the outcome only; the
+    /// secret and the encoded credential never reach the result, the audit record or a log entry (SEC-1924-3).
+    /// </summary>
+    private (bool Applied, string Status) TryApplyBasicCredential(HttpRequestMessage request, HttpEndpointDescriptor endpoint)
+    {
+        if (!Autheris.Application.Security.DatasourceSecretRefPolicy.IsInDatasourceNamespace(endpoint.ApiKeySecretName))
+        {
+            return (false, "SecretRefRejected");
+        }
+
+        if (_secretProvider == null)
+        {
+            return (false, "None");
+        }
+
+        try
+        {
+            var bytes = _secretProvider.GetSecretBytes(endpoint.ApiKeySecretName!);
+            if (bytes == null || bytes.Length == 0)
+            {
+                return (false, "SecretEmptyOrNotFound");
+            }
+
+            var encoded = Autheris.Application.Services.HttpBasicCredential.Encode(endpoint.BasicUsername, Encoding.UTF8.GetString(bytes));
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", encoded);
+            return (true, "Resolved");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return (false, "SecretInvalid");
+        }
+        catch
+        {
+            return (false, "SecretNotFound");
+        }
     }
 }

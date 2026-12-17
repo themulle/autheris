@@ -581,6 +581,7 @@ public static class CatalogGovernanceRatchet
             ApiKeyHeaderName = exTable.HttpEndpoint.ApiKeyHeaderName,
             ApiKeySecretName = exTable.HttpEndpoint.ApiKeySecretName,
             OAuth2 = exTable.HttpEndpoint.OAuth2,
+            BasicUsername = exTable.HttpEndpoint.BasicUsername,
             ForwardHeaders = exTable.HttpEndpoint.ForwardHeaders,
             BatchType = exTable.HttpEndpoint.BatchType,
             BatchParamName = exTable.HttpEndpoint.BatchParamName,
@@ -589,6 +590,7 @@ public static class CatalogGovernanceRatchet
             JsonRootPath = mergedJsonRootPath,
             PrimaryKeyField = exTable.HttpEndpoint.PrimaryKeyField,
             CompleteResponse = exTable.HttpEndpoint.CompleteResponse,
+            ExpectedRows = exTable.HttpEndpoint.ExpectedRows,
             Pagination = mergedPagination,
             Parameters = mergedParameters
         };
@@ -629,7 +631,9 @@ public static class CatalogGovernanceRatchet
                     Required = ex.Required || inc.Required,
                     Type = type,
                     Format = ex.Format ?? inc.Format,
-                    Description = ex.Description ?? inc.Description
+                    Description = ex.Description ?? inc.Description,
+                    WireName = ex.WireName ?? inc.WireName,
+                    FixedValue = ex.FixedValue ?? inc.FixedValue
                 });
             }
             else

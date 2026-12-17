@@ -804,12 +804,12 @@ public sealed class FederatedStagingService : IFederatedStagingService
         {
             foreach (var (name, value) in req.HttpOperationArguments)
             {
-                if (value is not null)
+                foreach (var item in ArgumentValues(value))
                 {
                     DeclarativeHttpDataSourceExecutor.ThrowIfUnsafeArgumentValue(
                         desc,
                         name,
-                        DeclarativeHttpDataSourceExecutor.FormatArgumentValue(value));
+                        DeclarativeHttpDataSourceExecutor.FormatArgumentValue(item));
                 }
             }
         }
@@ -825,12 +825,14 @@ public sealed class FederatedStagingService : IFederatedStagingService
             {
                 foreach (var (argKey, argVal) in req.HttpOperationArguments)
                 {
-                    if (string.Equals(argKey, paramName, StringComparison.OrdinalIgnoreCase) && argVal is not null)
+                    if (string.Equals(argKey, paramName, StringComparison.OrdinalIgnoreCase))
                     {
-                        var formatted = DeclarativeHttpDataSourceExecutor.FormatArgumentValue(argVal);
-                        if (!string.IsNullOrWhiteSpace(formatted))
+                        foreach (var item in ArgumentValues(argVal))
                         {
-                            return true;
+                            if (!string.IsNullOrWhiteSpace(DeclarativeHttpDataSourceExecutor.FormatArgumentValue(item)))
+                            {
+                                return true;
+                            }
                         }
                     }
                 }
@@ -871,6 +873,30 @@ public sealed class FederatedStagingService : IFederatedStagingService
         }
     }
 
+    /// <summary>The values of an operation argument: the items of a repeated (list) argument, or the scalar itself; nulls are skipped.</summary>
+    private static IEnumerable<object> ArgumentValues(object? value)
+    {
+        if (value is null)
+        {
+            yield break;
+        }
+
+        if (value is System.Collections.IEnumerable list && value is not string)
+        {
+            foreach (var item in list)
+            {
+                if (item is not null)
+                {
+                    yield return item;
+                }
+            }
+
+            yield break;
+        }
+
+        yield return value;
+    }
+
     private static IReadOnlyList<IReadOnlyDictionary<string, object?>> EnrichOmittedHttpOperationColumns(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IReadOnlyDictionary<string, object?> operationArguments,
@@ -880,7 +906,8 @@ public sealed class FederatedStagingService : IFederatedStagingService
         var clearArgColumns = new List<(string ColumnName, object? Value)>();
         foreach (var (argName, argVal) in operationArguments)
         {
-            if (argVal is null)
+            // A repeated (list) argument does not say which value a row belongs to, so it never fills a column.
+            if (argVal is null || (argVal is System.Collections.IEnumerable && argVal is not string))
             {
                 continue;
             }

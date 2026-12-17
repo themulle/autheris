@@ -709,12 +709,26 @@ public sealed partial class HttpApiSyncService(
                 }
             }
 
+            if (resolved.UnsendableRequiredParameters is { Count: > 0 } unsendable)
+            {
+                // #1924: a required parameter that can never be sent would fail every read; the commit is rejected instead.
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.FieldInvalid,
+                    entry.OpenApiFileIndex,
+                    $"GET '{HttpApiSyncFileParser.SanitizeSchemaKeyForDetail(resolved.PathTemplate)}': required query parameter '{unsendable[0]}' has a name that cannot be sent; declare x-autheris-query-name or tables.{tableName}.queryNames.");
+            }
+
             var effectiveJsonRootPath = tableOverride?.JsonRootPath ?? resolved.JsonRootPath;
             var effectivePagination = tableOverride?.Pagination is not null
                 ? HttpEndpointConfigRules.NormalizeEffectivePagination(tableOverride.Pagination)
                 : (resolved.HasExplicitPagination
                     ? resolved.Pagination
                     : HttpEndpointConfigRules.NormalizeEffectivePagination(entry.DefaultPagination));
+
+            if (includeSuggestions)
+            {
+                WarnOnRepeatedBasePath(entry, resolved.PathTemplate, warnings);
+            }
 
             if (includeSuggestions && effectivePagination is null && resolved.SuggestedPaginationHint is not null)
             {
@@ -758,10 +772,13 @@ public sealed partial class HttpApiSyncService(
                         ApiKeyHeaderName = entry.Auth.ApiKeyHeaderName,
                         ApiKeySecretName = entry.Auth.SecretRef,
                         OAuth2 = entry.Auth.OAuth2,
+                        BasicUsername = entry.Auth.BasicUsername,
                         JsonRootPath = effectiveJsonRootPath,
+                        CompleteResponse = tableOverride?.CompleteResponse ?? resolved.CompleteResponse,
+                        ExpectedRows = tableOverride?.ExpectedRows ?? resolved.ExpectedRows,
                         Pagination = effectivePagination,
                         Parameters = HttpEndpointConfigRules.FilterOperationParameters(
-                            resolved.Parameters,
+                            ApplyTableParameterOverrides(resolved, tableOverride, tableName, entry.SourceName, warnings),
                             resolved.PathTemplate,
                             effectivePagination,
                             apiKeyHeaderName: entry.Auth.ApiKeyHeaderName)
@@ -786,6 +803,49 @@ public sealed partial class HttpApiSyncService(
         }
 
         return results;
+    }
+
+    /// <summary>Applies the <c>tables.&lt;t&gt;.queryNames</c> and <c>fixedQuery</c> overrides; an unmatched wire-name mapping is a warning.</summary>
+    private static IReadOnlyList<HttpEndpointParameter>? ApplyTableParameterOverrides(
+        ResolvedOpenApiSchema resolved,
+        ParsedHttpApiTableOverride? tableOverride,
+        string tableName,
+        string sourceName,
+        List<string> warnings)
+    {
+        if (tableOverride is null || (tableOverride.QueryNames is null && tableOverride.FixedQuery is null))
+        {
+            return resolved.Parameters;
+        }
+
+        var unmatched = new List<string>();
+        var applied = HttpEndpointParameterOverrides.Apply(resolved.Parameters, tableOverride.QueryNames, tableOverride.FixedQuery, unmatched);
+        foreach (var name in unmatched)
+        {
+            warnings.Add($"Table configuration 'tables.{tableName}.queryNames.{name}' in source '{sourceName}' did not match a query parameter.");
+        }
+
+        return applied;
+    }
+
+    /// <summary>
+    /// #1924: the request path is the full <c>baseUrl</c> path followed by the OpenAPI path. A path that repeats the base path is reported,
+    /// since the prefix would then be sent twice.
+    /// </summary>
+    private static void WarnOnRepeatedBasePath(ParsedHttpApiEntry entry, string pathTemplate, List<string> warnings)
+    {
+        if (!Uri.TryCreate(entry.BaseUrl, UriKind.Absolute, out var baseUri))
+        {
+            return;
+        }
+
+        var basePath = baseUri.AbsolutePath.TrimEnd('/');
+        if (basePath.Length > 0 &&
+            (pathTemplate.StartsWith(basePath + "/", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(pathTemplate, basePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            warnings.Add($"Path '{HttpApiSyncFileParser.SanitizeSchemaKeyForDetail(pathTemplate)}' in source '{entry.SourceName}' starts with the baseUrl path '{HttpApiSyncFileParser.SanitizeSchemaKeyForDetail(basePath)}'; requests go to baseUrl + path, so the prefix is sent twice.");
+        }
     }
 
     internal static bool IsDeactivatedBySync(TableMetadata table) =>
@@ -832,6 +892,7 @@ public sealed partial class HttpApiSyncService(
                 ApiKeyHeaderName = endpoint.ApiKeyHeaderName,
                 ApiKeySecretName = endpoint.ApiKeySecretName,
                 OAuth2 = endpoint.OAuth2,
+                BasicUsername = endpoint.BasicUsername,
                 ForwardHeaders = endpoint.ForwardHeaders,
                 BatchType = endpoint.BatchType,
                 BatchParamName = endpoint.BatchParamName,
@@ -840,6 +901,7 @@ public sealed partial class HttpApiSyncService(
                 JsonRootPath = endpoint.JsonRootPath,
                 PrimaryKeyField = endpoint.PrimaryKeyField,
                 CompleteResponse = endpoint.CompleteResponse,
+                ExpectedRows = endpoint.ExpectedRows,
                 Pagination = endpoint.Pagination,
                 Parameters = endpoint.Parameters
             };
