@@ -78,7 +78,7 @@ public static class VirtualFilterErrorCodes
     /// <summary>True when <paramref name="code"/> is one of the governed codes above (anything else must never reach a client).</summary>
     public static bool IsGoverned(string? code) => code != null && GovernedCodes.Contains(code);
 
-    private static readonly IReadOnlyList<string> CodesInDenyReasons = [PatternEvaluationFailed, BindingMisconfigured];
+    private static readonly IReadOnlyList<string> CodesInDenyReasons = [PatternEvaluationFailed, BindingMisconfigured, EnforcementUnavailable];
 
     /// <summary>True when <paramref name="code"/> is a Virtual Filter code that a decision carries as the code of a deny reason.</summary>
     public static bool IsDenyReasonCode(string? code)

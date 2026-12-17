@@ -144,7 +144,7 @@ public sealed partial class FederatedDuckDbExecutionService
             throw new WebSqlPolicyException($"Query references {routing.Tables.Count} tables, which exceeds the cross-source maximum of {maxTables}.");
         }
 
-        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, isDml: false, ct, enforceStepUp: false).ConfigureAwait(false);
+        var (decisions, _) = await AuthorizeAllTablesAsync(metadata, routing.Tables, user, ct, enforceStepUp: false).ConfigureAwait(false);
 
         if (routing.SourceClass == QuerySourceClass.Unsupported)
         {

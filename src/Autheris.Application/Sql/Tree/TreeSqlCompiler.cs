@@ -32,12 +32,14 @@ public static partial class TreeSqlCompiler
     private static readonly string TargetAlias = TrinoSqlEngine.RowFilterAliases.Target;
 
     /// <summary>
-    /// 03 / G-6: the dialects whose single-statement JSON aggregation the tree compiler implements (the constant
-    /// stand-in for the dialect provider capability <c>SupportsTreeCompile</c>). Tables of other dialects remain readable
-    /// as flat tables through the governed compile path but offer no nested relation fields.
+    /// 03 / G-6: true for the dialects whose single-statement JSON aggregation the tree compiler implements. The answer is the
+    /// <see cref="Autheris.Application.Sql.Dialects.SqlDialectDescriptor.SupportsTreeCompile"/> capability of the built-in dialect
+    /// descriptor, the same source the GraphQL schema reads, so the schema never offers relation fields the compiler refuses. Tables of other
+    /// dialects remain readable as flat tables through the governed compile path but offer no nested relation fields.
     /// </summary>
     public static bool SupportsTreeCompile(DatabaseDialect dialect) =>
-        dialect is DatabaseDialect.SqlServer or DatabaseDialect.PostgreSql or DatabaseDialect.Databricks;
+        Autheris.Application.Sql.Dialects.BuiltInSqlDialectRegistry.Instance.TryGetProvider(dialect, out var provider) &&
+        provider.Descriptor.SupportsTreeCompile;
 
     public static CompiledTreeQuery Compile(
         TreeQueryNode root,

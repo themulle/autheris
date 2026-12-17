@@ -45,6 +45,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     private static readonly SqlTokenSecurityOptions AnalysisTokenOptions = Autheris.Application.Sql.Policy.ClientSqlTokenPolicy.Analysis;
 
     private readonly IOptions<GatewayOptions> _options;
+    private readonly Autheris.Application.Policy.Pdp.GovernedReadAuthorizer _readAuthorizer;
     private readonly IAuditLogRepository _auditLogRepository;
     private readonly ICrossSourceQueryRouter _router;
     private readonly ICrossSourcePlanner _planner;
@@ -55,7 +56,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
     private readonly IConsentRepository? _consentRepository;
     private readonly IConsentCacheService? _consentCache;
     private readonly IClientIpResolver? _clientIpResolver;
-    private readonly Autheris.Application.VirtualFilters.IMandatoryRowFilterResolver? _mandatoryFilters;
     private readonly Autheris.Application.Governance.Contracts.ISchemaContractManager? _contractManager;
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _accessDecisionPoint;
     private readonly IAccessProfileRepository? _accessProfileRepository;
@@ -118,6 +118,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         _auditDigester = auditDigester ?? new CompiledSqlAuditDigester(options);
         _typedPolicies = typedPolicies;
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options);
         _auditLogRepository = auditLogRepository ?? throw new ArgumentNullException(nameof(auditLogRepository));
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
@@ -128,7 +129,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         _consentRepository = consentRepository;
         _consentCache = consentCache;
         _clientIpResolver = clientIpResolver;
-        _mandatoryFilters = mandatoryFilters;
         _contractManager = contractManager;
         _accessProfileRepository = accessProfileRepository;
         _memoryCache = memoryCache;
@@ -422,7 +422,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
 
             // Phase A: Authorize ALL tables before any read (INV-1, INV-2)
             var (decisions, userSid) = definer is null
-                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, isDml: false, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
+                ? await AuthorizeAllTablesAsync(metadata, routing.Tables, user, timeoutCts.Token, rawSql: request.Sql, enforceStepUp: true).ConfigureAwait(false)
                 : AuthorizeDefinerTables(definer, routing.Tables, metadata);
 
             // The per-source reads of this load reuse the definer decisions of the declared base objects; the scope ends with the load on every exit path.
@@ -631,38 +631,17 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         SqlQueryMetadata metadata,
         IReadOnlyList<ResolvedSourceTable> tables,
         ClaimsPrincipal user,
-        bool isDml,
         CancellationToken ct,
         string? rawSql = null,
         bool enforceStepUp = true)
     {
-        bool consentBypassed = _options.Value.IsConsentBypassed;
-        var userSidNullable = user.GetUserSid();
-        if (userSidNullable == null && !consentBypassed)
+        // One read-authorization stage with the rewriter: the identity rule here, every table rule (Virtual Filters included) in the PDP.
+        if (!_readAuthorizer.TryResolveSubject(user, out var userSid))
         {
             throw new WebSqlPolicyException("An authenticated user identity is required for WebSQL.");
         }
 
-        var userSid = userSidNullable ?? new Sid("anonymous");
-        if (userSidNullable == null && _mandatoryFilters != null &&
-            await _mandatoryFilters.HasActiveProfilesAsync(ct).ConfigureAwait(false))
-        {
-            // under the consent bypass the identity is synthetic and matches no grantee; Virtual Filters
-            // cannot be applied, so the query is denied instead of running unfiltered.
-            throw new GatewaySecurityException(
-                "Virtual Filters are configured but the caller has no subject identity.",
-                VirtualFilterErrorCodes.EnforcementUnavailable);
-        }
-
-        var groupSids = user.GetGroupSids();
-        var roles = user.GetUserRoles();
         var clientIp = ResolveClientIp(user);
-
-        var actionAttribute = new Dictionary<string, object?>
-        {
-            ["gql.action"] = isDml ? "write" : "read",
-            ["action"] = isDml ? "write" : "read"
-        };
 
         //  (F-GOV-14): one decision per source-qualified table (CrossSourcePlanner.DecisionKey); a table that occurs
         // several times (self-join) is decided once and every occurrence uses that same decision.
@@ -677,21 +656,15 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
                 continue;
             }
 
-            if (!consentBypassed && (_consentRepository == null || _consentResolution == null))
+            if (_readAuthorizer.RequiresConsentServices && (_consentRepository == null || _consentResolution == null))
             {
                 _logger?.LogError("WebSQL cannot evaluate consents (consent services not available); denying access (fail-closed).");
                 throw new WebSqlTableDeniedException($"WebSQL access denied to table '{resolved.Target.FullName}'.");
             }
 
             var colList = resolved.Metadata.Columns.Select(c => c.ColumnName).ToList();
-            var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
-            var req = new Autheris.Application.Policy.Pdp.AccessRequest(
-                secContext,
-                resolved.Metadata,
-                Autheris.Application.Policy.Pdp.AccessOperation.Read,
-                Autheris.Application.Policy.Pdp.AccessTransport.Federation,
-                Columns: colList);
-            var decision = await _accessDecisionPoint!.DecideAsync(req, ct).ConfigureAwait(false);
+            var decision = await _readAuthorizer.DecideReadAsync(
+                user, clientIp, resolved.Metadata, Autheris.Application.Policy.Pdp.AccessTransport.Federation, colList, ct).ConfigureAwait(false);
 
             if (!decision.IsAllowed)
             {
@@ -726,31 +699,6 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
         await EnforceFederatedStepUpAsync(enforceStepUp, user, userSid, tables, decisions, rawSql, ct).ConfigureAwait(false);
 
         return (decisions, userSid);
-    }
-
-    /// <summary>
-    /// Virtual Filters also apply under the consent bypass without consent services, where <c>TableAccessPolicy</c> is
-    /// not used (same rule as the procedure channel): a deny stays a deny, a predicate with its bindings is attached.
-    /// </summary>
-    private async Task<TableAccessDecision> WithVirtualFiltersAsync(
-        TableAccessDecision decision, Autheris.Application.VirtualFilters.MandatoryFilterQuery query, CancellationToken ct)
-    {
-        var mandatory = await (_mandatoryFilters ?? Autheris.Application.VirtualFilters.NullMandatoryRowFilterResolver.Instance)
-            .ResolveAsync(query, ct).ConfigureAwait(false);
-        if (mandatory.IsDenied)
-        {
-            return TableAccessDecision.Denied(decision.Table, mandatory.DenyReason ?? "Denied by virtual filters.");
-        }
-
-        if (mandatory.CallerAttributesTextConstant)
-        {
-            // 129 (BC-129-05, F-4): this consent bypass path is text only; the text of a caller attribute filter is a constant, so the table is denied.
-            return TableAccessDecision.Denied(decision.Table, "Denied by virtual filters.");
-        }
-
-        return mandatory.PredicateSql != null
-            ? decision.WithMandatoryPredicate(mandatory.PredicateSql, mandatory.AppliedFilters, mandatory.AppliedBindings)
-            : decision;
     }
 
     private async Task RecordStartAuditAsync(

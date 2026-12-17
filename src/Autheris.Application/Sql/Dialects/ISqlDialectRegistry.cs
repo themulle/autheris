@@ -90,6 +90,10 @@ internal sealed class BuiltInSqlDialectRegistry : ISqlDialectRegistry
         throw new NotSupportedException($"Target SQL dialect '{target}' is not registered.");
     }
 
+    /// <summary>The provider of <paramref name="dialect"/>, or false when none is registered (no throw on the hot path).</summary>
+    internal bool TryGetProvider(DatabaseDialect dialect, [NotNullWhen(true)] out ISqlDialectProvider? provider) =>
+        _byDialect.TryGetValue(dialect, out provider);
+
     public bool TryGetByName(string? dialectName, [NotNullWhen(true)] out ISqlDialectProvider? provider)
     {
         provider = null;

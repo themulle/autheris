@@ -17,6 +17,7 @@ using Autheris.Application.Policy.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Application.Services;
 using Autheris.Application.VirtualFilters;
+using Autheris.Application.VirtualFilters.Federation;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
@@ -170,6 +171,16 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
             || (subject.IsAuthenticated && string.IsNullOrWhiteSpace(subject.UserSid.Value)))
         {
             return PreconditionDenied(table, "IDENTITY_INCOMPLETE", "Identity", null, "Access denied: caller identity is incomplete.");
+        }
+
+        if (consentBypassed && request.Operation == AccessOperation.Read && !HasSubjectSid(subject) &&
+            await _mandatoryFilters.HasActiveProfilesAsync(ct).ConfigureAwait(false))
+        {
+            // Under the consent bypass a caller without a user SID reads as a synthetic subject that matches no Virtual Filter grantee, so
+            // the filters cannot be applied: the read is denied instead of running unfiltered, on every channel.
+            return PreconditionDenied(
+                table, VirtualFilterErrorCodes.EnforcementUnavailable, "VirtualFilter", null,
+                VirtualFilterErrorCodes.EnforcementUnavailable + ": Virtual Filters are configured but the caller has no subject identity.");
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -439,6 +450,9 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
 
         return metadata;
     }
+
+    private static bool HasSubjectSid(SecurityPrincipalContext subject) =>
+        subject.Principal is { } principal ? principal.GetUserSid() is not null : subject.IsAuthenticated;
 
     private static TableAccessDecision PreconditionDenied(
         TableIdentifier table,
