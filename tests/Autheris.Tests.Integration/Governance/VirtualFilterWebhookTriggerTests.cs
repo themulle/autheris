@@ -129,7 +129,6 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
             },
             Insecure = new InsecureGettingStartedOptions
             {
-                danger_bypass_openmetadata_webhook_signature = true,
                 danger_bypass_dbt_cloud_webhook_signature = true
             }
         });

@@ -2,7 +2,6 @@
 """
 Lightweight Mock Server for GqlGateway.Extensions
 Provides high-performance, low-memory mock APIs for external extensions:
-- OpenMetadata REST API (v1 tables, entities, webhooks)
 - dbt manifest distribution, contract validation, proposals lifecycle & exposures
 - Azure Blob Storage & Iceberg metadata endpoint emulation
 Runs on standard Python without third-party dependencies (< 20MB RAM).
@@ -17,36 +16,6 @@ from pathlib import Path
 
 PORT = int(os.environ.get("MOCK_PORT", 8585))
 MANIFEST_PATH = Path(__file__).resolve().parent / "sample_dbt_manifest.json"
-
-MOCK_TABLES = [
-    {
-        "id": "11111111-2222-3333-4444-555555555555",
-        "name": "invoices",
-        "fullyQualifiedName": "finance.public.invoices",
-        "displayName": "Finance Invoices",
-        "description": "PostgreSQL Invoices Table with PII and Sensitive GDPR Fields",
-        "columns": [
-            {"name": "id", "dataType": "INT", "tags": []},
-            {"name": "email", "dataType": "VARCHAR", "tags": [{"tagFQN": "PII.Email"}]},
-            {"name": "iban", "dataType": "VARCHAR", "tags": [{"tagFQN": "PII.Sensitive"}]},
-            {"name": "salary", "dataType": "DECIMAL", "tags": [{"tagFQN": "PersonalData.Personal"}]}
-        ],
-        "tags": [{"tagFQN": "PII.Sensitive"}, {"tagFQN": "GDPR.Art9.Sensitive"}]
-    },
-    {
-        "id": "77777777-7777-7777-7777-777777777777",
-        "name": "orders",
-        "fullyQualifiedName": "crm.dbo.orders",
-        "displayName": "CRM Sales Orders",
-        "description": "SQL Server CRM orders table",
-        "columns": [
-            {"name": "id", "dataType": "INT", "tags": []},
-            {"name": "customer_name", "dataType": "VARCHAR", "tags": []},
-            {"name": "email", "dataType": "VARCHAR", "tags": [{"tagFQN": "PII.Email"}]}
-        ],
-        "tags": [{"tagFQN": "PII.Sensitive"}]
-    }
-]
 
 DBT_PROPOSALS = [
     {
@@ -88,26 +57,8 @@ class MockExtensionsHandler(http.server.BaseHTTPRequestHandler):
             self.send_json(200, {
                 "status": "healthy",
                 "service": "mock-extensions",
-                "modules": ["OpenMetadata", "dbt", "AzureBlob"]
+                "modules": ["dbt", "AzureBlob"]
             })
-            return
-
-        # 1. OpenMetadata: Tables & Entities
-        if path == "/api/v1/tables":
-            self.send_json(200, {
-                "data": MOCK_TABLES,
-                "paging": {"total": len(MOCK_TABLES), "after": None}
-            })
-            return
-
-        if path.startswith("/api/v1/tables/name/"):
-            fqn = urllib.parse.unquote(path[len("/api/v1/tables/name/"):])
-            matched = next((t for t in MOCK_TABLES if t["fullyQualifiedName"] == fqn or t["name"] == fqn), None)
-            self.send_json(200, matched if matched else MOCK_TABLES[0])
-            return
-
-        if path in ("/api/v1/policies", "/api/v1/roles", "/api/v1/teams", "/api/v1/users"):
-            self.send_json(200, {"data": [], "paging": {"total": 0, "after": None}})
             return
 
         # 2. dbt: Manifest download
@@ -225,7 +176,7 @@ exposures:
         # 6. Trigger Webhook directly to GqlGateway
         if path == "/trigger/webhook":
             import urllib.request
-            target_url = payload.get("target_url", "http://gqlgateway-api:5050/api/v1/webhooks/openmetadata")
+            target_url = payload.get("target_url", "http://gqlgateway-api:5050/api/v1/webhooks/dbt-cloud")
             headers = payload.get("headers", {"Content-Type": "application/json"})
             data = json.dumps(payload.get("data", {})).encode("utf-8")
             req = urllib.request.Request(target_url, data=data, headers=headers, method="POST")
@@ -243,7 +194,7 @@ def run():
     server_address = ("", PORT)
     httpd = http.server.ThreadingHTTPServer(server_address, MockExtensionsHandler)
     print(f"[mock-extensions] Starting Enterprise Mock Server on port {PORT}...")
-    print(f"[mock-extensions] Serving OpenMetadata, dbt & AzureBlob...")
+    print(f"[mock-extensions] Serving dbt & AzureBlob...")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -86,7 +86,7 @@ public class ArchitectureTests
             typeof(Autheris.Domain.Common.Sid).Assembly,
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-            typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly
+            typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly
         };
 
         foreach (var assembly in coreAssemblies)
@@ -120,10 +120,7 @@ public class ArchitectureTests
         // are implemented exclusively in Autheris.Extensions.
         var connectorInterfaces = new[]
         {
-            typeof(Autheris.Application.Catalog.Interfaces.IDataCatalogClient),
-            typeof(Autheris.Application.Catalog.Interfaces.IDataCatalogSyncService),
-            typeof(Autheris.Application.Lineage.IOpenLineageClient),
-            typeof(Autheris.Modules.OpenMetadata.IOpenMetadataClient)
+            typeof(Autheris.Application.Lineage.IOpenLineageClient)
         };
 
         var coreAssemblies = new[]
@@ -131,7 +128,7 @@ public class ArchitectureTests
             typeof(Autheris.Domain.Common.Sid).Assembly,
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-            typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly
+            typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly
         };
 
         var violations = coreAssemblies
@@ -158,7 +155,7 @@ public class ArchitectureTests
     [Fact]
     public void GraphQl_ShouldNotHaveDependencyOnInfrastructureOrApi()
     {
-        var result = Types.InAssembly(typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly)
+        var result = Types.InAssembly(typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly)
             .ShouldNot()
             .HaveDependencyOnAny(InfrastructureNamespace, ApiNamespace)
             .GetResult();
@@ -226,9 +223,9 @@ public class ArchitectureTests
     // (Autheris.Application.Catalog.OpenMetadata as well as Autheris.Application.OpenMetadata).
     private static readonly string[] ForbiddenApplicationNamespaceSegments = ["Auditing", "DataCatalog", "Dbt", "Lakehouse", "OpenMetadata"];
 
-    // #1857: shrink-only allowlist. Catalog.OpenMetadata holds the host-side contracts the core webhook route, the GraphQL sync mutation
-    // and the module guards use; the scheduler moved into the module. An entry without types fails, so the list can only shrink.
-    private static readonly string[] VendorNamespaceAllowlist = [$"{ApplicationNamespace}.Catalog.OpenMetadata"];
+    // #1857: shrink-only allowlist. An entry without types fails, so the list can only shrink. The last entry (Catalog.OpenMetadata)
+    // left with the OpenMetadata module (#1921).
+    private static readonly string[] VendorNamespaceAllowlist = [];
 
     [Fact]
     public void Application_has_no_vendor_named_namespaces()

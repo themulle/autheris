@@ -15,7 +15,7 @@ public sealed class DeletedFeaturesArchitectureTests
         typeof(Autheris.Domain.Options.GatewayOptions).Assembly,
         typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-        typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly,
+        typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly,
         typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
         typeof(Program).Assembly
     ];
@@ -47,6 +47,9 @@ public sealed class DeletedFeaturesArchitectureTests
     [InlineData("Autheris.Infrastructure.Itsm", "src/Autheris.Infrastructure/Itsm")]
     [InlineData("Autheris.Application.Integrations.Backstage", "src/Autheris.Application/Integrations/Backstage")]
     [InlineData("Autheris.Application.FinOps", "src/Autheris.Application/FinOps")]
+    [InlineData("Autheris.Modules.OpenMetadata", "modules/Autheris.Modules.OpenMetadata")]
+    [InlineData("Autheris.Application.Catalog.OpenMetadata", "src/Autheris.Application/Catalog/OpenMetadata")]
+    [InlineData("Autheris.Extensions.DataCatalog", "src/Autheris.Extensions/DataCatalog")]
     public void Deleted_feature_directories_do_not_exist(string featureName, string relativeDirectory)
     {
         var fullPath = Path.Combine(RepositoryScan.RepoRoot, relativeDirectory);
@@ -63,6 +66,13 @@ public sealed class DeletedFeaturesArchitectureTests
     [InlineData("DataCatalogClientFactory")]
     [InlineData("IDataCatalogClientFactory")]
     [InlineData("IDataCatalogWebhookHandler")]
+    [InlineData("IDataCatalogClient")]
+    [InlineData("IDataCatalogSyncService")]
+    [InlineData("DataCatalogSyncService")]
+    [InlineData("DataCatalogSyncBackgroundService")]
+    [InlineData("OpenMetadataOptions")]
+    [InlineData("IOpenMetadataSyncService")]
+    [InlineData("IOpenMetadataWebhookHandler")]
     [InlineData("JustificationAndBreakGlassInterceptor")]
     [InlineData("FinOpsEndpoints")]
     [InlineData("FinOpsBudgetMiddleware")]
@@ -199,7 +209,7 @@ public sealed class DeletedFeaturesArchitectureTests
         var filterText = RepositoryScan.ReadText("src/Autheris.Api/Middleware/ErrorSanitizingFilter.cs");
         filterText.ShouldNotContain("PRIVACY_BUDGET_EXHAUSTED");
 
-        var graphQlAssembly = typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly;
+        var graphQlAssembly = typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly;
         foreach (var typeName in new[]
         {
             "Autheris.GraphQL.Catalog.AutherisTypedAggregationResult",

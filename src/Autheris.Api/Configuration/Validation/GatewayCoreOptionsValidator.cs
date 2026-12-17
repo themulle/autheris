@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Api.Configuration.Validation;
 
 /// <summary>
-/// Validates core gateway options (row filter strategy, plugin manifest, and OpenMetadata HTTPS).
+/// Validates core gateway options (row filter strategy and plugin manifest).
 /// </summary>
 public sealed class GatewayCoreOptionsValidator : IValidateOptions<GatewayOptions>
 {
@@ -128,17 +128,6 @@ public sealed class GatewayCoreOptionsValidator : IValidateOptions<GatewayOption
         if (opts.Catalog.MaxTagsPerDataset is < 1 or > Autheris.Domain.Model.DatasetTagRules.HardMaxTagsPerDataset)
         {
             failures.Add("Gateway:Catalog:MaxTagsPerDataset must be between 1 and 256.");
-        }
-
-        failures.AddRange(TeamToGroupSidMapRules.Validate(opts.OpenMetadata.TeamToGroupSidMap, "Gateway:OpenMetadata:TeamToGroupSidMap"));
-
-        if (!_environment.IsDevelopment() &&
-            opts.OpenMetadata.Enabled &&
-            !(Uri.TryCreate(opts.OpenMetadata.ServerUrl, UriKind.Absolute, out var uri) &&
-              string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) &&
-            !opts.IsInsecureTransportAllowed)
-        {
-            failures.Add("Security violation: Outside Development, OpenMetadata.ServerUrl must use HTTPS.");
         }
 
         if (!_environment.IsDevelopment() &&

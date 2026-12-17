@@ -44,6 +44,5 @@ REDIS_PASSWORD=$(rnd)
 GATEWAY_HMAC_SECRET=$(rnd 32)
 FORWARD_AUTH_SHARED_SECRET=$(rnd 32)
 BENCHMARK_SECRET_KEY=$(rnd 32)
-OPENMETADATA_WEBHOOK_SECRET=$(rnd 32)
 ENVEOF
 echo "Created deploy/.env with random secrets."

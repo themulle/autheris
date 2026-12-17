@@ -85,8 +85,6 @@ Base class (`Autheris.Application.Hosting`) for periodic cluster singletons. Eve
 
 | Service | Lease key | Interval | Lease TTL | Fenced writes |
 | :--- | :--- | :--- | :--- | :--- |
-| `DataCatalogSyncBackgroundService` (job `DataCatalogSyncJob`) | `catalog:datacatalog:sync` | `Catalog:SyncIntervalMinutes` (1..1440), 15 s initial delay, jitter up to 10 % | 2 min | none (idempotent sync, stops through cancellation) |
-| `OpenMetadataSyncBackgroundService` (job `OpenMetadataSyncJob`) | `catalog:openmetadata:sync` | `OpenMetadata:SyncIntervalMinutes` (1..1440), jitter up to 10 % | 2 min | none |
 | `MssqlChangeTrackingHostedService` (job `MssqlChangeTrackingPollJob`) | `cdc:mssql:poll` | `MssqlChangeTracking:PollingIntervalMilliseconds` (minimum 250 ms) | `max(15 s, 3 x interval)` | CDC watermark ([F-CDC-02](f-cdc-02-mssql-change-tracking.md#31-durable-fenced-watermark)) |
 
 `ConsentRecertificationHostedService` and `ItsmOutboxDispatcherHostedService` use short-lived `TryAcquireLockAsync` locks per scan or dispatch run.
@@ -130,7 +128,7 @@ The Helm chart writes async job results to `/tmp/autheris-jobs` on the pod's `/t
 | `autheris_cluster_lease_lost_total` | Counter | `reason` (`extend_rejected`, `renew_unconfirmed`) | Redis leases declared lost by their holder. |
 | `autheris_cluster_lease_renew_failure_total` | Counter | – | Failed Redis lease renewal attempts. |
 
-The `job` label is the job type name (`DataCatalogSyncJob`, `OpenMetadataSyncJob`, `MssqlChangeTrackingPollJob`).
+The `job` label is the job type name (for example `MssqlChangeTrackingPollJob`).
 
 ---
 

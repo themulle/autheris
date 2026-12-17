@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Text;
 using Autheris.Api.Endpoints;
 using Autheris.Application.Audit;
-using Autheris.Application.Catalog.Models;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Interfaces;
@@ -245,32 +244,6 @@ public sealed class Issue390DeclarationPathTests : IDisposable
         meta.PrimaryKeyColumns.ShouldBeEmpty();
         meta.PrimaryKeyDirections.ShouldBeEmpty();
         meta.Indexes.ShouldBeEmpty();
-    }
-
-    // ---------------------------------------------------------------- catalog sync
-
-    [Fact]
-    public void DataCatalogSync_AssetDirections_Imported()
-    {
-        var meta = new TableMetadata
-        {
-            Identifier = Orders,
-            Columns = [new TableColumn { ColumnName = "device_id" }, new TableColumn { ColumnName = "ts" }]
-        };
-        var asset = new CatalogTableAsset
-        {
-            Identifier = Orders,
-            PrimaryKeyColumns = ["device_id", "ts"],
-            PrimaryKeyDirections = [Asc, Desc],
-            Indexes = [new TableIndexDefinition("ix_ts", ["ts"], false, [Desc])]
-        };
-
-        var applied = CatalogKeyDefinitionImport.Apply(
-            meta, asset.PrimaryKeyColumns, asset.Indexes, NullLogger.Instance, "DataCatalog",
-            asset.PrimaryKeyColumns.Count > 0 ? asset.PrimaryKeyDirections : null);
-
-        applied.PrimaryKeyDirections.ShouldBe([Asc, Desc]);
-        applied.Indexes.Single().Directions.ShouldBe([Desc]);
     }
 
     // ---------------------------------------------------------------- PUT keys

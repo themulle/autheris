@@ -154,7 +154,6 @@ public static class AuditPolicyTable
         [AuditEventTypes.TrustedDocumentsRetired] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.TransportNotAllowed] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.CallerAttributeSimulationRead] = AuditFailurePolicy.FailClosed,
-        [AuditEventTypes.DataCatalogSync] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ScimUserProvisioned] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ScimUserUpdated] = AuditFailurePolicy.FailClosed,
         [AuditEventTypes.ScimUserDeprovisioned] = AuditFailurePolicy.FailClosed,

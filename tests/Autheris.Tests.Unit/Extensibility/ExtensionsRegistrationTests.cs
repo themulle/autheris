@@ -11,7 +11,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
 using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Security;
 using Autheris.Application.Streaming.Interfaces;
@@ -20,9 +19,7 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Extensions;
 using Autheris.Infrastructure.Streaming.Producers;
-using Autheris.Extensions.DataCatalog;
 using Autheris.Modules.Abstractions;
-using Autheris.Modules.OpenMetadata;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -93,20 +90,8 @@ public sealed class ExtensionsRegistrationTests
     {
         var services = CreateServices(new GatewayOptions());
 
-        Type[] typeBasedServices =
-        [
-            typeof(IDataCatalogSyncService)
-        ];
-
-        foreach (var serviceType in typeBasedServices)
-        {
-            var descriptors = services.Where(d => d.ServiceType == serviceType).ToList();
-            descriptors.Count.ShouldBe(1, serviceType.Name);
-            descriptors[0].ImplementationType.ShouldNotBeNull(serviceType.Name);
-            descriptors[0].ImplementationType!.Assembly.ShouldBe(ExtensionsAssembly, serviceType.Name);
-        }
-
         services.Any(d => d.ServiceType.Name == "IOpenLineageClient").ShouldBeFalse();
+        services.Any(d => d.ServiceType.Name == "IDataCatalogClient").ShouldBeFalse();
     }
 
     [Fact]
@@ -131,31 +116,13 @@ public sealed class ExtensionsRegistrationTests
     }
 
     [Fact]
-    public void EXT_DataCatalogClient_IsOpenMetadataAdapter()
-    {
-        var services = CreateServices(new GatewayOptions());
-        services.Any(d => d.ServiceType == typeof(IDataCatalogClient)).ShouldBeFalse();
-
-        new OpenMetadataModule().ConfigureServices(services, new ConfigurationBuilder().Build(), new StubModuleHostContext());
-        var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var client = scope.ServiceProvider.GetRequiredService<IDataCatalogClient>();
-
-        client.ShouldBeOfType<OpenMetadataCatalogAdapter>();
-    }
-
-    [Fact]
     public void EXT_EX12_ExtensionHttpClients_HaveSsrfProtectionHandler()
     {
         var services = CreateServices(new GatewayOptions());
-        new OpenMetadataModule().ConfigureServices(services, new ConfigurationBuilder().Build(), new StubModuleHostContext());
         var provider = services.BuildServiceProvider();
         var handlerFactory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
 
-        string[] clientNames =
-        [
-            "IOpenMetadataClient"
-        ];
+        string[] clientNames = [];
 
         foreach (var name in clientNames)
         {
@@ -181,36 +148,16 @@ public sealed class ExtensionsRegistrationTests
     }
 
     [Fact]
-    public async Task EXT_EX12_OpenMetadataTypedClient_BlocksMetadataEndpoint()
-    {
-        var services = CreateServices(new GatewayOptions());
-        new OpenMetadataModule().ConfigureServices(services, new ConfigurationBuilder().Build(), new StubModuleHostContext());
-        var provider = services.BuildServiceProvider();
-        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("IOpenMetadataClient");
-
-        var ex = await Should.ThrowAsync<System.Security.SecurityException>(
-            () => client.GetAsync(new Uri("http://169.254.169.254/latest/meta-data/")));
-        ex.Message.ShouldContain("strictly forbidden");
-    }
-
-    [Fact]
     public void EXT_BackgroundWorkers_AreOnlyRegisteredWhenEnabled()
     {
         var disabled = CreateServices(new GatewayOptions());
-        HostedServiceCount<DataCatalogSyncBackgroundService>(disabled).ShouldBe(0);
         HostedServiceCount<CdcProducerService>(disabled).ShouldBe(0);
 
         var enabled = CreateServices(new GatewayOptions
         {
-            Catalog = new DataCatalogOptions { Enabled = true },
-            OpenMetadata = new OpenMetadataOptions { Enabled = true },
             MssqlChangeTracking = new MssqlChangeTrackingOptions { Enabled = true }
         });
-        HostedServiceCount<DataCatalogSyncBackgroundService>(enabled).ShouldBe(1);
         HostedServiceCount<CdcProducerService>(enabled).ShouldBe(1);
-
-        // The OpenMetadata scheduler is module work: the core never registers it, even when the feature is enabled.
-        HostedServiceCount<OpenMetadataSyncBackgroundService>(enabled).ShouldBe(0);
     }
 
     [Fact]

@@ -68,7 +68,6 @@ public class IntegrationGapAEndpointMetadataTests : IClassFixture<IntegrationGap
     [InlineData("GET", "/health/live")]
     [InlineData("GET", "/health/ready")]
     [InlineData("GET", "/ui/swagger/{**path}")]
-    [InlineData("POST", "/api/v1/webhooks/openmetadata")]
     [InlineData("POST", "/api/v1/webhooks/dbt-cloud")]
     public void GAP01_PreviouslyAnonymousRoutes_AllowAnonymous(string method, string rawPattern)
     {

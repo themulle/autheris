@@ -10,7 +10,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Catalog.Services;
 using Autheris.Application.Common.Interfaces;
@@ -19,7 +18,6 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Modules.Dbt;
-using Autheris.Modules.OpenMetadata;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Tests;
 using Autheris.Tests.Common;
@@ -163,27 +161,6 @@ internal sealed class NoopPolicyEpochRepository : IPolicyEpochRepository
     public Task<long> IncrementTableEpochAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(1L);
 }
 
-internal sealed class FakeOpenMetadataClient(IReadOnlyList<OpenMetadataTable> tables) : IOpenMetadataClient
-{
-    public Task<IReadOnlyList<OpenMetadataTable>> GetTablesAsync(string? service = null, CancellationToken ct = default) =>
-        Task.FromResult(tables);
-
-    public Task<OpenMetadataTable?> GetTableByFqnAsync(string fqn, CancellationToken ct = default) =>
-        Task.FromResult<OpenMetadataTable?>(null);
-
-    public Task<IReadOnlyList<OpenMetadataPolicy>> GetPoliciesAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<OpenMetadataPolicy>>([]);
-
-    public Task<IReadOnlyList<OpenMetadataRole>> GetRolesAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<OpenMetadataRole>>([]);
-
-    public Task<IReadOnlyList<OpenMetadataTeam>> GetTeamsAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<OpenMetadataTeam>>([]);
-
-    public Task<IReadOnlyList<OpenMetadataUser>> GetUsersAsync(CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<OpenMetadataUser>>([]);
-}
-
 public sealed class DbtSyncCatalogEventCountTests
 {
     private static string BuildManifest(int modelCount)
@@ -279,68 +256,6 @@ public sealed class DbtSyncCatalogEventCountTests
         // 1000 additive tables = 2 chunks of 500 -> 2 version bumps (plus 0 on dispose).
         repo.VersionBumps.ShouldBe(2);
         dirty.IsDirty.ShouldBeFalse();
-    }
-}
-
-public sealed class OpenMetadataSyncCatalogEventCountTests
-{
-    private static IReadOnlyList<OpenMetadataTable> BuildTables(int count) =>
-        Enumerable.Range(0, count).Select(i => new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = $"table_{i}",
-            FullyQualifiedName = $"svc.corp.dbo.table_{i}",
-            Service = new OpenMetadataEntityReference { Name = "svc" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "dbo" },
-            Columns = [new OpenMetadataColumn { Name = "id", DataType = "INT" }]
-        }).ToList();
-
-    private static OpenMetadataSyncService CreateService(
-        IReadOnlyList<OpenMetadataTable> tables,
-        ITableMetadataRepository repo,
-        ICatalogWriteScopeFactory? scopeFactory)
-    {
-        var options = Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions { Enabled = true}
-        });
-
-        return new OpenMetadataSyncService(
-            new FakeOpenMetadataClient(tables),
-            repo,
-            new FakeConsentRepository(),
-            new NoopPolicyEpochRepository(),
-            options,
-            NullLogger<OpenMetadataSyncService>.Instance,
-            catalogWriteScopeFactory: scopeFactory);
-    }
-
-    [Fact]
-    public async Task SyncManyTables_ProducesSingleVersionBump()
-    {
-        var repo = new ProtocolMetadataRepository();
-        var dirty = new CatalogDirtyFlag();
-        var factory = new CatalogWriteScopeFactory(repo, dirty);
-        var service = CreateService(BuildTables(50), repo, factory);
-
-        await service.SyncPermissionsAsync(dryRun: false);
-
-        repo.TableCount.ShouldBe(50);
-        repo.EpochIncrements.ShouldBe(50);
-        repo.VersionBumps.ShouldBe(1);
-        dirty.IsDirty.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task SyncWithoutScopeFactory_PublishesPerTable()
-    {
-        var repo = new ProtocolMetadataRepository();
-        var service = CreateService(BuildTables(5), repo, scopeFactory: null);
-
-        await service.SyncPermissionsAsync(dryRun: false);
-
-        repo.TableCount.ShouldBe(5);
-        repo.VersionBumps.ShouldBe(5);
     }
 }
 

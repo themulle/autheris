@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Classification;
@@ -18,7 +17,6 @@ using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Modules.Dbt;
-using Autheris.Modules.OpenMetadata;
 using Autheris.Tests;
 using Autheris.Tests.Unit.Catalog;
 using Autheris.Tests.Unit.TestDoubles;
@@ -393,7 +391,7 @@ public sealed class ClassificationIngestionSyncTests
     }
 
     [Fact]
-    public async Task Unknown_dbt_and_openmetadata_codes_fail_closed_and_never_widen_to_public()
+    public async Task Unknown_dbt_codes_fail_closed_and_never_widen_to_public()
     {
         var emailColId = Guid.NewGuid();
         var secretColId = Guid.NewGuid();
@@ -435,43 +433,6 @@ public sealed class ClassificationIngestionSyncTests
         var dbtEmailRows = classRepo.ColumnClassifications.Where(c => c.TableColumnId == emailColId.ToString()).ToList();
         dbtEmailRows.ShouldNotContain(c => c.Code == ClassificationScopes.PublicCode);
         dbtEmailRows.ShouldContain(c => c.Scope == ClassificationScopes.Global && c.Source == "INGESTION" && c.Code == ClassificationScopes.ConfidentialCode);
-
-        // Now verify OpenMetadata mapping: Art9 -> PII_SPECIAL, unknown Classification tag -> fail closed, never PUBLIC.
-        var omTable = new OpenMetadataTable
-        {
-            Id = Guid.NewGuid(),
-            Name = "accounts",
-            FullyQualifiedName = "crm.crm.public.accounts",
-            ServiceType = "PostgreSQL",
-            Service = new OpenMetadataEntityReference { Name = "crm" },
-            Database = new OpenMetadataEntityReference { Name = "crm" },
-            DatabaseSchema = new OpenMetadataEntityReference { Name = "public" },
-            Columns =
-            [
-                new OpenMetadataColumn { Name = "health_flag", DataType = "varchar", Tags = [new OpenMetadataTag { TagFQN = "GDPR.Article9" }] },
-                new OpenMetadataColumn { Name = "raw_ext", DataType = "varchar", Tags = [new OpenMetadataTag { TagFQN = "Classification.MYSTERY_TIER" }, new OpenMetadataTag { TagFQN = "Classification.PUBLIC" }] }
-            ]
-        };
-
-        var omOptions = Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions { Enabled = true, ServiceDatabaseToDomainMap = new() { ["crm.crm"] = "crm" } }
-        });
-        var omSvc = new OpenMetadataSyncService(
-            new FakeOpenMetadataClient([omTable]), metaRepo, new TestInMemoryConsentRepository([]), new FakeEpochRepository(),
-            omOptions, NullLogger<OpenMetadataSyncService>.Instance, classificationRepo: classRepo, timeProvider: time,
-            ingestionColumnWriter: Autheris.Application.Policy.Classification.IngestionColumnWriter.Over(ColumnService(classRepo, metaRepo)));
-
-        var omRes = await omSvc.SyncPermissionsAsync(dryRun: false, ct: CancellationToken.None);
-        omRes.Warnings.ShouldContain(w => w.Contains("MYSTERY_TIER", StringComparison.Ordinal));
-        var storedAcc = await metaRepo.GetTableMetadataAsync(new TableIdentifier("crm", "public", "accounts"));
-        storedAcc.ShouldNotBeNull();
-        var healthCol = storedAcc!.Columns.Single(c => c.ColumnName == "health_flag");
-        var rawCol = storedAcc.Columns.Single(c => c.ColumnName == "raw_ext");
-
-        classRepo.ColumnClassifications.ShouldContain(c => c.TableColumnId == healthCol.Id.ToString() && c.Scope == ClassificationScopes.Global && c.Code == ClassificationScopes.PiiSpecialCode && c.Source == "INGESTION");
-        classRepo.ColumnClassifications.Where(c => c.TableColumnId == rawCol.Id.ToString()).ShouldNotContain(c => c.Code == ClassificationScopes.PublicCode);
-        classRepo.ColumnClassifications.ShouldContain(c => c.TableColumnId == rawCol.Id.ToString() && c.Code == ClassificationScopes.ConfidentialCode && c.Source == "INGESTION");
     }
 
     private static async Task<(InMemoryColumnClassificationService Columns, TestInMemoryClassificationStore Rows, CountingBatchTableMetadataRepository Meta, Guid EmailColumn, Guid TokenColumn, DbtMetadataIngestionService Service)> SeedAsync(
@@ -613,13 +574,4 @@ public sealed class ClassificationIngestionSyncTests
         public Task<long> IncrementTableEpochAsync(TableIdentifier table, CancellationToken ct = default) => Task.FromResult(2L);
     }
 
-    private sealed class FakeOpenMetadataClient(IReadOnlyList<OpenMetadataTable> tables) : IOpenMetadataClient
-    {
-        public Task<IReadOnlyList<OpenMetadataTable>> GetTablesAsync(string? service = null, CancellationToken ct = default) => Task.FromResult(tables);
-        public Task<OpenMetadataTable?> GetTableByFqnAsync(string fqn, CancellationToken ct = default) => Task.FromResult(tables.FirstOrDefault(t => string.Equals(t.FullyQualifiedName, fqn, StringComparison.OrdinalIgnoreCase)));
-        public Task<IReadOnlyList<OpenMetadataPolicy>> GetPoliciesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OpenMetadataPolicy>>([]);
-        public Task<IReadOnlyList<OpenMetadataRole>> GetRolesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OpenMetadataRole>>([]);
-        public Task<IReadOnlyList<OpenMetadataTeam>> GetTeamsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OpenMetadataTeam>>([]);
-        public Task<IReadOnlyList<OpenMetadataUser>> GetUsersAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OpenMetadataUser>>([]);
-    }
 }

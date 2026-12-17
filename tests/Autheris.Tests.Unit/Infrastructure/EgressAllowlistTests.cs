@@ -15,7 +15,7 @@ using NSubstitute;
 using Shouldly;
 
 /// <summary>
-/// EGRESS: Allowlist for trusted on-premises integration targets (Jira/ServiceNow/OpenMetadata/OpenLineage in the
+/// EGRESS: Allowlist for trusted on-premises integration targets (Jira/ServiceNow/OpenLineage in the
 /// corporate network). Trusted hosts/networks bypass the private-address check only; metadata, loopback and link-local
 /// targets stay blocked and HTTPS remains mandatory outside Development.
 /// </summary>
@@ -42,7 +42,7 @@ public sealed class EgressAllowlistTests
         string environment,
         string[]? hosts = null,
         string[]? networks = null,
-        string? integration = EgressIntegrations.OpenMetadata)
+        string? integration = EgressIntegrations.Lineage)
     {
         var options = Options.Create(new GatewayOptions
         {
@@ -142,7 +142,7 @@ public sealed class EgressAllowlistTests
         options.Egress.TrustedInternalHosts.ShouldBeEmpty();
         options.Egress.TrustedInternalNetworks.ShouldBeEmpty();
         options.Egress.TrustedIntegrations.ShouldBeNull();
-        string.Join(",", options.Egress.GetEffectiveTrustedIntegrations()).ShouldBe("OpenMetadata,Lineage");
+        string.Join(",", options.Egress.GetEffectiveTrustedIntegrations()).ShouldBe("Lineage");
     }
 
     [Fact]

@@ -17,7 +17,7 @@ flowchart LR
     A[AI agents via MCP] -->|TB-1 edge| E
     IDP[Identity providers, SCIM clients] -.->|TB-2 identity| G
     E -->|TB-2 identity| G[Autheris gateway]
-    W[Webhook senders: OpenMetadata, dbt Cloud, Git] -->|TB-6 inbound webhooks| G
+    W[Webhook senders: dbt Cloud, Git] -->|TB-6 inbound webhooks| G
     G -->|TB-7 outbound credentials| DS[(Data sources: SQL Server, PostgreSQL, Oracle, Databricks, HTTP)]
     G -->|TB-7| UC[Databricks Unity Catalog]
     G -->|TB-7 outbound webhooks| SUB[CDC webhook targets]
@@ -178,20 +178,19 @@ Tests: `AgentOutputGuardCoverageTests`, `McpErrorDetailArchitectureTests`, `Auth
 
 ## 7. TB-6 Inbound Webhooks
 
-Four routes accept unauthenticated senders; their authenticity rests on a shared secret. Module endpoints can never be anonymous, so the module webhooks are served by core routes.
+Three routes accept unauthenticated senders; their authenticity rests on a shared secret. Module endpoints can never be anonymous, so the module webhooks are served by core routes.
 
 | Route | Verification |
 |---|---|
-| `POST /api/v1/webhooks/openmetadata` | HMAC-SHA256 over the body (`X-OpenMetadata-Signature`), constant-time compare, one uniform `401`; event-id deduplication (`503` when the store is unavailable); 2 MB cap; `404` without the module. |
 | `POST /api/v1/webhooks/dbt-cloud` | HMAC (`X-Dbt-Signature` or `X-Hub-Signature-256`); timestamp within 5 minutes and event-id deduplication (rejected without the store); 2 MB cap. |
 | `POST /api/v1/products/sync/webhook` | HMAC over `timestamp.body`, timestamp within 5 minutes, delivery-id replay cache, 256 KiB cap, throttled audit of rejections. |
 | `POST /api/v1/governance/virtual-filters/sync/webhook` | `X-Hub-Signature-256` HMAC and a required delivery id; deduplication after verification (`503` without the store); 2 MB cap. |
 
-Threats: S (forged events), T (replayed or altered events), D (large or repeated bodies). Signature checks can be switched off only per webhook with `danger_bypass_openmetadata_webhook_signature` or `danger_bypass_dbt_cloud_webhook_signature`, which block startup outside Development and act only in the Development host environment; product sync and the virtual-filter route have no bypass. The OpenMetadata event `timestamp` inside the signed payload must lie within the verifier window (5 minutes). Webhooks only trigger metadata synchronisation; they never grant data access.
+Threats: S (forged events), T (replayed or altered events), D (large or repeated bodies). Signature checks can be switched off only for the dbt Cloud webhook with `danger_bypass_dbt_cloud_webhook_signature`, which blocks startup outside Development and act only in the Development host environment; product sync and the virtual-filter route have no bypass. Webhooks only trigger metadata synchronisation; they never grant data access.
 
-Residual risk: the OpenMetadata signature covers the body only, so replay protection rests on the event-id store. Rotate the shared secrets together with the sender.
+Residual risk: rotate the shared secrets together with the sender.
 
-Tests: `ModuleBoundaryArchitectureTests` (`Dbt_webhook_handler_referenced_only_by_core_webhook_endpoint`, `OpenMetadata_webhook_handler_referenced_only_by_core_webhook_endpoint`, `Signature_verifier_uses_fixed_time_compare`).
+Tests: `ModuleBoundaryArchitectureTests` (`Dbt_webhook_handler_referenced_only_by_core_webhook_endpoint`, `Signature_verifier_uses_fixed_time_compare`).
 
 ---
 

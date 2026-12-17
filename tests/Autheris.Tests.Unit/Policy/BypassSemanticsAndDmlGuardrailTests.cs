@@ -210,37 +210,19 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
     }
 
     [Fact]
-    public void SEM_AutoCreateConsents_IsDanger_AndBlockedInProduction()
-    {
-        var options = new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions { AutoCreateConsents = true },
-            DataMasking = ProdMasking()
-        };
-
-        options.GetActiveDangerBypasses().ShouldHaveSingleItem().ShouldBe("DANGER:openmetadata_auto_create_consents (OpenMetadata.AutoCreateConsents)");
-        Should.Throw<ValidationException>(() =>
-            GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env(Environments.Production), NoEnvironmentVariables));
-    }
-
-    [Theory]
-    [InlineData(true, false, "DANGER:danger_bypass_openmetadata_webhook_signature")]
-    [InlineData(false, true, "DANGER:danger_bypass_dbt_cloud_webhook_signature")]
-    public void SEM_DbtWebhookSignatureBypass_IsDanger_AndBlockedInProduction(bool openMetadata, bool dbtCloud, string entry)
+    public void SEM_DbtWebhookSignatureBypass_IsDanger_AndBlockedInProduction()
     {
         var options = new GatewayOptions
         {
             Insecure = new InsecureGettingStartedOptions
             {
-                danger_bypass_openmetadata_webhook_signature = openMetadata,
-                danger_bypass_dbt_cloud_webhook_signature = dbtCloud
+                danger_bypass_dbt_cloud_webhook_signature = true
             },
             DataMasking = ProdMasking()
         };
 
-        options.IsOpenMetadataWebhookSignatureBypassed.ShouldBe(openMetadata);
-        options.IsDbtCloudWebhookSignatureBypassed.ShouldBe(dbtCloud);
-        options.GetActiveDangerBypasses().ShouldHaveSingleItem().ShouldBe(entry);
+        options.IsDbtCloudWebhookSignatureBypassed.ShouldBeTrue();
+        options.GetActiveDangerBypasses().ShouldHaveSingleItem().ShouldBe("DANGER:danger_bypass_dbt_cloud_webhook_signature");
         Should.Throw<ValidationException>(() =>
             GatewayServiceCollectionExtensions.ValidateGatewayOptions(options, Env(Environments.Production), NoEnvironmentVariables));
         Should.Throw<ValidationException>(() =>

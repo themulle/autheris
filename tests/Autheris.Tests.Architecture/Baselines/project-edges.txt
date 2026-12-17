@@ -15,7 +15,6 @@ Autheris.Extensions->Autheris.Domain
 Autheris.Extensions.Tests->Autheris.Extensions
 Autheris.Extensions.Tests->Autheris.Modules.Dbt
 Autheris.Extensions.Tests->Autheris.Modules.Lakehouse
-Autheris.Extensions.Tests->Autheris.Modules.OpenMetadata
 Autheris.GraphQL->Autheris.Application
 Autheris.GraphQL->Autheris.Domain
 Autheris.Infrastructure->Autheris.Application
@@ -62,17 +61,6 @@ Autheris.Modules.Lineage.Tests->Autheris.Infrastructure
 Autheris.Modules.Lineage.Tests->Autheris.Modules.Abstractions
 Autheris.Modules.Lineage.Tests->Autheris.Modules.Lineage
 Autheris.Modules.Lineage.Tests->Autheris.Tests.Common
-Autheris.Modules.OpenMetadata->Autheris.Application
-Autheris.Modules.OpenMetadata->Autheris.Domain
-Autheris.Modules.OpenMetadata->Autheris.Modules.Abstractions
-Autheris.Modules.OpenMetadata.Tests->Autheris.Api
-Autheris.Modules.OpenMetadata.Tests->Autheris.Application
-Autheris.Modules.OpenMetadata.Tests->Autheris.Domain
-Autheris.Modules.OpenMetadata.Tests->Autheris.Extensions
-Autheris.Modules.OpenMetadata.Tests->Autheris.Infrastructure
-Autheris.Modules.OpenMetadata.Tests->Autheris.Modules.Abstractions
-Autheris.Modules.OpenMetadata.Tests->Autheris.Modules.OpenMetadata
-Autheris.Modules.OpenMetadata.Tests->Autheris.Tests.Common
 Autheris.Sim.ApiHost->Autheris.Api
 Autheris.Tests.Architecture->Autheris.Api
 Autheris.Tests.Architecture->Autheris.Application
@@ -85,7 +73,6 @@ Autheris.Tests.Architecture->Autheris.Modules.Dbt
 Autheris.Tests.Architecture->Autheris.Modules.Events
 Autheris.Tests.Architecture->Autheris.Modules.Lakehouse
 Autheris.Tests.Architecture->Autheris.Modules.Lineage
-Autheris.Tests.Architecture->Autheris.Modules.OpenMetadata
 Autheris.Tests.Architecture->TrinoSqlEngine
 Autheris.Tests.Common->Autheris.Api
 Autheris.Tests.Common->Autheris.Application
@@ -97,7 +84,6 @@ Autheris.Tests.Integration->Autheris.Modules.Dbt
 Autheris.Tests.Integration->Autheris.Modules.Events
 Autheris.Tests.Integration->Autheris.Modules.Lakehouse
 Autheris.Tests.Integration->Autheris.Modules.Lineage
-Autheris.Tests.Integration->Autheris.Modules.OpenMetadata
 Autheris.Tests.Integration->Autheris.Tests.Common
 Autheris.Tests.Parity->Autheris.Api
 Autheris.Tests.Parity->Autheris.Tests.Common
@@ -120,7 +106,6 @@ Autheris.Tests.Unit->Autheris.Modules.Dbt
 Autheris.Tests.Unit->Autheris.Modules.Events
 Autheris.Tests.Unit->Autheris.Modules.Lakehouse
 Autheris.Tests.Unit->Autheris.Modules.Lineage
-Autheris.Tests.Unit->Autheris.Modules.OpenMetadata
 Autheris.Tests.Unit->Autheris.Tests.Common
 Autheris.Tests.Unit->TrinoSqlEngine
 TrinoSqlEngine.Tests->TrinoSqlEngine

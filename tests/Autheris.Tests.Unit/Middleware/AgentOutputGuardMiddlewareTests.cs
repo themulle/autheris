@@ -555,7 +555,6 @@ public sealed class AgentOutputGuardMiddlewareTests
     [InlineData("GET", "/api/v1/admin/trusted-documents/app-1")]
     [InlineData("PUT", "/api/v1/admin/trusted-documents/app-1/1")]
     [InlineData("DELETE", "/api/v1/admin/trusted-documents/app-1/1")]
-    [InlineData("POST", "/api/v1/webhooks/openmetadata")]
     [InlineData("POST", "/api/v1/webhooks/dbt-cloud")]
     [InlineData("GET", "/api/v1/dev/info")]
     [InlineData("GET", "/api/v1/dev/personas")]

@@ -250,7 +250,6 @@ POST /api/v1/sql
 POST /api/v1/sql/materializations
 POST /api/v1/usage/tariffs/{dataSource}/versions
 POST /api/v1/webhooks/dbt-cloud
-POST /api/v1/webhooks/openmetadata
 POST /mcp/
 POST /modules/lakehouse/iceberg/v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials
 POST /scim/v2/{realmId}/Groups/

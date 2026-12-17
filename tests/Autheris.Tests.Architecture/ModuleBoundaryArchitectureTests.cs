@@ -309,7 +309,6 @@ public sealed partial class ModuleBoundaryArchitectureTests
         {
             typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
             typeof(Autheris.Modules.Dbt.DbtModule).Assembly,
-            typeof(Autheris.Modules.OpenMetadata.OpenMetadataModule).Assembly,
             typeof(Autheris.Modules.Events.EventsModule).Assembly,
             typeof(Autheris.Modules.Lineage.LineageModule).Assembly
         };
@@ -363,42 +362,9 @@ public sealed partial class ModuleBoundaryArchitectureTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public void OpenMetadata_webhook_handler_referenced_only_by_core_webhook_endpoint()
-    {
-        var root = RepositoryScan.FindRepositoryRoot();
-        var allowedCore = new[]
-        {
-            "src/Autheris.Application/Catalog/OpenMetadata/IOpenMetadataWebhookHandler.cs",
-            "src/Autheris.Api/Endpoints/WebhookEndpoints.cs",
-            "src/Autheris.Api/Hosting/ModuleSecurityGuards.cs",
-        };
-
-        var violations = new List<string>();
-        foreach (var file in RepositoryScan.ProductionFiles.Where(f => f.Text.Contains("IOpenMetadataWebhookHandler", StringComparison.Ordinal)))
-        {
-            if (!allowedCore.Contains(file.RelativePath, StringComparer.Ordinal))
-            {
-                violations.Add(file.RelativePath);
-            }
-        }
-
-        violations.ShouldBeEmpty("Only the core webhook route (and the module guard) may reference IOpenMetadataWebhookHandler:\n" + string.Join("\n", violations));
-
-        var module = Path.Combine(root, "modules", "Autheris.Modules.OpenMetadata");
-        var implementations = Directory.EnumerateFiles(module, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains("/obj/", StringComparison.Ordinal) && !f.Contains("/bin/", StringComparison.Ordinal))
-            .Where(f => File.ReadAllText(f).Contains("IOpenMetadataWebhookHandler", StringComparison.Ordinal))
-            .Select(f => Path.GetFileName(f))
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToList();
-        implementations.ShouldBe(["OpenMetadataModule.cs", "OpenMetadataSyncService.cs"]);
-    }
-
-    [Fact]
-    [Trait("Category", "Security")]
     public void Signature_verifier_uses_fixed_time_compare()
     {
-        // OpenMetadata, dbt Cloud, product sync and virtual-filter sync share one verifier.
+        // dbt Cloud, product sync and virtual-filter sync share one verifier.
         var verifier = RepositoryScan.ProductionFiles
             .Single(f => f.RelativePath == "src/Autheris.Application/Security/InboundWebhookVerifier.cs");
         verifier.Text.ShouldContain("CryptographicOperations.FixedTimeEquals");

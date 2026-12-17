@@ -15,7 +15,6 @@
 >   honoured by nginx for loopback only; other clients always get `FinanceUser`.
 > - Gateway trust lists (`TrustedNetworks`, `KnownNetworks`) are limited to the compose subnet `10.89.77.0/24`.
 > - No secrets are baked into the container images; they are injected at runtime from `.env`.
-> - Remaining mock tokens in `appsettings.Benchmark.json` (OpenMetadata) are dummy values
 >   for the local mock server only.
 
 Reproducible load and latency benchmark environment for **Autheris** (a .NET 11 GraphQL gateway with consent, row-level security and column-masking governance), built on **Podman Compose**. The stack is defined in `podman-compose.yaml` and driven by `run-benchmark.sh` / `run-benchmark.ps1` or the `Makefile`.
@@ -46,7 +45,7 @@ Container and service names still carry the historical prefix `gqlgateway-`.
 | `sqlserver` | CRM data on Azure SQL Edge (profiles `relational`, `full`), TLS enabled with the benchmark CA. |
 | `minio`, `lakehouse-seed` | S3 object storage and a seed container that uploads the sample Iceberg table from `containers/lakehouse-seed/sample_iceberg` (profile `lakehouse`). |
 | `azurite` | Azure Blob Storage emulator (profile `azure`). |
-| `mock-extensions` | Mock server (`containers/mock-extensions/mock_server.py`) for the OpenMetadata REST API and webhooks and for dbt manifest delivery (profile `enterprise`). |
+| `mock-extensions` | Mock server (`containers/mock-extensions/mock_server.py`) for dbt manifest delivery and webhooks (profile `enterprise`). |
 | `reverse-proxy` | nginx ForwardAuth proxy on host port 8082 (`REVERSE_PROXY_PORT`). Maps `X-Benchmark-Role` to `X-Forwarded-User` / `X-Forwarded-Roles` and injects `X-Forwarded-Secret`. |
 | `load-generator` | k6 container running `containers/load-generator/k6-benchmark.js`. |
 | `prometheus`, `grafana` | Metrics scraping and the dashboard in `containers/monitoring/dashboards` (profile `monitoring`). |
@@ -66,10 +65,9 @@ Select a scenario with `--scenario` (Bash) or `-Scenario` (PowerShell). The RAM 
 | `azure` | minimal + azurite + mock-extensions | ~1.7 GB |
 | `enterprise` | minimal + mock-extensions | ~1.8 GB |
 | `relational` | minimal + sqlserver | ~2.0 GB |
-| `openmetadata-real` | minimal + OpenSearch + OpenMetadata server (`podman-compose.openmetadata.yaml`, web UI on port 8585) | ~4.5 GB |
 | `full` (default) | sqlserver, minio, lakehouse-seed, mock-extensions, prometheus, grafana and the minimal set | ~3.5 GB |
 
-`azure` and `openmetadata-real` are available through `run-benchmark.sh` and the `Makefile`; the PowerShell script accepts `minimal`, `core`, `lakehouse`, `enterprise`, `relational` and `full`.
+`azure` is available through `run-benchmark.sh` and the `Makefile`; the PowerShell script accepts `minimal`, `core`, `lakehouse`, `enterprise`, `relational` and `full`.
 
 ---
 

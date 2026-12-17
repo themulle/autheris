@@ -38,17 +38,6 @@ public sealed record ConsentRevocationImpactReport(
     bool ContainsCycles
 );
 
-public enum DataCatalogProviderType
-{
-    OpenMetadata = 1
-}
-
-public enum DataCatalogSyncMode
-{
-    Mirror = 1,      // Ingest/Sync catalog into local governance store
-    Reference = 2    // Referencing/federated lookup on-demand
-}
-
 public sealed record DownstreamConsumerEntity(
     string Id,
     string Name,

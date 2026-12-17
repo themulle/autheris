@@ -256,7 +256,7 @@ public static class IngestionClassificationMapper
         return (codes, unknown);
     }
 
-    public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapOpenMetadataTags(
+    public static (IReadOnlyList<string> Codes, IReadOnlyList<string> Unknown) MapCatalogTags(
         IEnumerable<string> tagFqns, IReadOnlyCollection<string> art9Tags, IReadOnlyCollection<string> piiTags, IReadOnlySet<string> activeCodes)
     {
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

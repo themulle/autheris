@@ -351,9 +351,9 @@ public sealed class DbtCloudWebhookEndpointTests
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task The_openmetadata_bypass_flag_does_not_bypass_the_dbt_cloud_signature()
+    public async Task Other_danger_flags_do_not_bypass_the_dbt_cloud_signature()
     {
-        var h = Create(bypass: false, otherWebhookBypass: true);
+        var h = Create(bypass: false, otherDangerFlags: true);
         h.Context.Request.Headers["X-Dbt-Signature"] = "not-a-valid-signature";
 
         (await InvokeAsync(h)).Status.ShouldBe(StatusCodes.Status401Unauthorized);
@@ -368,7 +368,7 @@ public sealed class DbtCloudWebhookEndpointTests
         byte[]? rawBody = null,
         Autheris.Application.State.IDistributedClusterStateProvider? replayStore = null,
         string environment = "Development",
-        bool otherWebhookBypass = false)
+        bool otherDangerFlags = false)
     {
         var handler = new RecordingHandler();
         var logs = new CapturingLoggerFactory();
@@ -390,7 +390,10 @@ public sealed class DbtCloudWebhookEndpointTests
                 Insecure = new InsecureGettingStartedOptions
                 {
                     danger_bypass_dbt_cloud_webhook_signature = bypass,
-                    danger_bypass_openmetadata_webhook_signature = otherWebhookBypass
+                    danger_allow_insecure_transport = otherDangerFlags,
+                    danger_allow_untrusted_certificates = otherDangerFlags,
+                    danger_bypass_mcp_auth = otherDangerFlags,
+                    danger_bypass_lakehouse_auth = otherDangerFlags
                 },
             }));
         }

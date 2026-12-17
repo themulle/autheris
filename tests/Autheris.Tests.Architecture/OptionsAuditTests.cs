@@ -32,7 +32,7 @@ public sealed class OptionsAuditTests
             typeof(Autheris.Domain.Options.GatewayOptions).Assembly,
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
-            typeof(Autheris.GraphQL.Types.DataCatalogSyncPayload).Assembly,
+            typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly,
             typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
             typeof(Program).Assembly
         };
@@ -93,7 +93,6 @@ public sealed class OptionsAuditTests
         { "Authentication:ForwardAuth:Enabled", true, @"ForwardAuth\??\.Enabled" },
         { "WebSql:Dml:AllowDeleteGrants", false, @"\.AllowDeleteGrants\b" },
         { "Federation:Enabled", true, @"Federation\??\.Enabled" },
-        { "Catalog:Enabled", true, @"Catalog\??\.Enabled" },
         { "CustomQueryPoller:Enabled", true, @"CustomQueryPollerOptions[\s\S]*?\.Enabled\b" },
         { "GraphQL:Subscriptions:Enabled", true, @"Subscriptions\??\.Enabled" },
         { "GraphQL:SlowLists:Enabled", true, @"slowListOptions\.Enabled\b" },

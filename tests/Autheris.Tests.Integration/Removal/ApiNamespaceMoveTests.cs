@@ -61,7 +61,6 @@ public sealed class ApiNamespaceMoveTests : IClassFixture<ApiNamespaceMoveTests.
         ("GET", "/api/admin/trusted-documents/app-1", "/api/v1/admin/trusted-documents/{appId}"),
         ("PUT", "/api/admin/trusted-documents/app-1/1.0", "/api/v1/admin/trusted-documents/{appId}/{version}"),
         ("DELETE", "/api/admin/trusted-documents/app-1/1.0", "/api/v1/admin/trusted-documents/{appId}/{version}"),
-        ("POST", "/api/webhooks/openmetadata", "/api/v1/webhooks/openmetadata"),
         ("POST", "/api/webhooks/dbt-cloud", "/api/v1/webhooks/dbt-cloud"),
         ("GET", "/api/dev/info", "/api/v1/dev/info"),
         ("GET", "/api/dev/personas", "/api/v1/dev/personas"),

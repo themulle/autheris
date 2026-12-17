@@ -7,7 +7,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Endpoints;
-using Autheris.Application.Catalog.OpenMetadata;
 using Autheris.Domain.Model;
 using Autheris.Application.Catalog.Semantic;
 using Autheris.Domain.Options;
@@ -45,18 +44,6 @@ public sealed class WebhookPreAuthBufferingTests
         }
     }
 
-    private sealed class FakeOmWebhookHandler : IOpenMetadataWebhookHandler
-    {
-        public bool HandleCalled { get; private set; }
-        public OpenMetadataWebhookOutcome Outcome { get; set; } = OpenMetadataWebhookOutcome.Processed;
-
-        public Task<OpenMetadataWebhookOutcome> HandleVerifiedAsync(string payload, CancellationToken ct)
-        {
-            HandleCalled = true;
-            return Task.FromResult(Outcome);
-        }
-    }
-
     private sealed class FakeDbtWebhookReceiver : IDbtCloudWebhookHandler
     {
         public bool ProcessCalled { get; private set; }
@@ -73,18 +60,6 @@ public sealed class WebhookPreAuthBufferingTests
         "sha256=" + Convert.ToHexStringLower(
             HMACSHA256.HashData(Encoding.UTF8.GetBytes(TestWebhookSecret), Encoding.UTF8.GetBytes(payload)));
 
-    private static DefaultHttpContext CreateOmContext(FakeOmWebhookHandler handler)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped<IOpenMetadataWebhookHandler>(_ => handler);
-        services.AddSingleton<Autheris.Application.State.IDistributedClusterStateProvider>(new Autheris.Application.State.InMemoryClusterStateProvider());
-        services.AddSingleton<IOptions<GatewayOptions>>(Options.Create(new GatewayOptions
-        {
-            OpenMetadata = new OpenMetadataOptions { WebhookSecret = TestWebhookSecret }
-        }));
-        return new DefaultHttpContext { RequestServices = services.BuildServiceProvider().CreateScope().ServiceProvider };
-    }
-
     private static DefaultHttpContext CreateDbtContext(FakeDbtWebhookReceiver handler)
     {
         var services = new ServiceCollection();
@@ -95,40 +70,6 @@ public sealed class WebhookPreAuthBufferingTests
             Dbt = new DbtOptions { WebhookSecret = TestWebhookSecret }
         }));
         return new DefaultHttpContext { RequestServices = services.BuildServiceProvider().CreateScope().ServiceProvider };
-    }
-
-    [Fact]
-    public async Task OpenMetadata_MissingSignature_RejectsBeforeBufferingBody()
-    {
-        var handler = new FakeOmWebhookHandler();
-        var context = CreateOmContext(handler);
-        var stream = new TrackingStream(Encoding.UTF8.GetBytes("{\"test\":\"data\"}"));
-        context.Request.Body = stream;
-        context.Request.ContentLength = stream.Length;
-
-        var result = await WebhookEndpoints.HandleOpenMetadataWebhookAsync(context);
-
-        var problem = result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!;
-        problem.StatusCode.ShouldBe(StatusCodes.Status401Unauthorized);
-        stream.WasRead.ShouldBeFalse();
-        handler.HandleCalled.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task OpenMetadata_BodyExceeds2Mb_ReturnsPayloadTooLarge()
-    {
-        var handler = new FakeOmWebhookHandler();
-        var context = CreateOmContext(handler);
-        context.Request.Headers["X-OpenMetadata-Signature"] = "sha256=abcdef";
-        var oversized = new byte[2 * 1024 * 1024 + 1024];
-        var stream = new TrackingStream(oversized);
-        context.Request.Body = stream;
-
-        var result = await WebhookEndpoints.HandleOpenMetadataWebhookAsync(context);
-
-        var problem = result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!;
-        problem.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
-        handler.HandleCalled.ShouldBeFalse();
     }
 
     [Fact]
@@ -163,45 +104,6 @@ public sealed class WebhookPreAuthBufferingTests
         var problem = result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!;
         problem.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
         receiver.ProcessCalled.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task OpenMetadata_StoreUnavailable_ReturnsServiceUnavailable()
-    {
-        var handler = new FakeOmWebhookHandler { Outcome = OpenMetadataWebhookOutcome.Unavailable };
-        var context = CreateOmContext(handler);
-        const string payload = "{\"id\":\"00000000-0000-0000-0000-000000000001\"}";
-        context.Request.Headers["X-OpenMetadata-Signature"] = SignPayload(payload);
-        var bodyBytes = Encoding.UTF8.GetBytes(payload);
-        context.Request.Body = new MemoryStream(bodyBytes);
-        context.Request.ContentLength = bodyBytes.Length;
-
-        var result = await WebhookEndpoints.HandleOpenMetadataWebhookAsync(context);
-
-        var status = result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!;
-        status.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
-        var problem = result.ShouldBeAssignableTo<IValueHttpResult>()!;
-        var details = problem.Value.ShouldBeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>();
-        details.Detail.ShouldBe("The webhook replay store is unavailable.");
-        handler.HandleCalled.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task OpenMetadata_Rejected_ReturnsBadRequest()
-    {
-        var handler = new FakeOmWebhookHandler { Outcome = OpenMetadataWebhookOutcome.Rejected };
-        var context = CreateOmContext(handler);
-        const string payload = "{\"id\":\"00000000-0000-0000-0000-000000000001\"}";
-        context.Request.Headers["X-OpenMetadata-Signature"] = SignPayload(payload);
-        var bodyBytes = Encoding.UTF8.GetBytes(payload);
-        context.Request.Body = new MemoryStream(bodyBytes);
-        context.Request.ContentLength = bodyBytes.Length;
-
-        var result = await WebhookEndpoints.HandleOpenMetadataWebhookAsync(context);
-
-        var status = result.ShouldBeAssignableTo<IStatusCodeHttpResult>()!;
-        status.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        handler.HandleCalled.ShouldBeTrue();
     }
 
     [Fact]
