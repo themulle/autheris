@@ -49,9 +49,15 @@ public sealed class HttpKeyBindingCostTests
     };
 
     [Fact]
-    public void PerKeyBinding_IsBoundedByMaxKeySetKeys_WithoutADrivingRowHint()
+    public void WithoutADrivingRowHint_NoRequestTermIsAdded()
     {
-        HttpKeyBindingCost.RequestBound(Analyze(JoinSql), [Crane(), Lookup(false, true)], new DynamicKeySetOptions { MaxKeySetKeys = 2000 })
+        HttpKeyBindingCost.RequestBound(Analyze(JoinSql), [Crane(), Lookup(false, true)], new DynamicKeySetOptions()).ShouldBe(0);
+    }
+
+    [Fact]
+    public void PerKeyBinding_IsCappedByMaxKeySetKeys()
+    {
+        HttpKeyBindingCost.RequestBound(Analyze(JoinSql), [Crane(expectedRows: 5000), Lookup(false, true)], new DynamicKeySetOptions { MaxKeySetKeys = 2000 })
             .ShouldBe(2000);
     }
 
@@ -75,8 +81,15 @@ public sealed class HttpKeyBindingCostTests
     public void NoJoinOnAnArgument_HasNoRequestTerm()
     {
         var sql = "SELECT c.serial_number, s.licconversion FROM md.main.crane c JOIN dom.api.lookup s ON s.licconversion = c.serial_number";
-        HttpKeyBindingCost.RequestBound(Analyze(sql), [Crane(), Lookup(false, true)], new DynamicKeySetOptions()).ShouldBe(0);
+        HttpKeyBindingCost.RequestBound(Analyze(sql), [Crane(expectedRows: 40), Lookup(false, true)], new DynamicKeySetOptions()).ShouldBe(0);
         HttpKeyBindingCost.RequestBound(Analyze("SELECT licconversion FROM dom.api.lookup WHERE devices = 'x'"), [Lookup(false, true)], new DynamicKeySetOptions()).ShouldBe(0);
+    }
+
+    [Fact]
+    public void LiteralFilterOnTheArgument_HasNoRequestTerm()
+    {
+        HttpKeyBindingCost.RequestBound(Analyze(JoinSql + " WHERE s.devices = 'SN1'"), [Crane(expectedRows: 40), Lookup(false, true)], new DynamicKeySetOptions())
+            .ShouldBe(0);
     }
 
     [Fact]

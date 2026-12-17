@@ -33,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (one request per key, or repeated-value batches for an `array` parameter that is also a response column), bounded by
   `DynamicKeySet:MaxKeySetKeys` / `MaxKeySetBatches` (`LIMIT_EXCEEDED` before any request for a required argument). Rows are attributed
   to their requested key; a parameter that is not a column is staged as a join column. The statement price adds
-  `requests * QueryCost:CostPerSingleRowLookup` (dry run and admission alike).
+  `requests * QueryCost:CostPerSingleRowLookup` when the driving table has a row hint (dry run and admission alike).
 - Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
   governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
   that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a

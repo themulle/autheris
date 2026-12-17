@@ -53,10 +53,10 @@ public static class HttpKeyBindingCost
     }
 
     /// <summary>
-    /// The request bound of one HTTP table: the keys are at most <see cref="DynamicKeySetOptions.MaxKeySetKeys"/>, lowered to the largest
-    /// row hint of the other tables when every one of them has one (SQL <c>expected_rows</c>, HTTP <c>expectedRows</c> or pages); one
-    /// request per key, or one per batch (at most <see cref="DynamicKeySetOptions.MaxKeySetBatches"/>) for a repeatable column argument.
-    /// Zero when no join column of the statement names an operation argument of the table.
+    /// The request estimate of one HTTP table: the keys are the largest row hint of the other tables (SQL <c>expected_rows</c>, HTTP
+    /// <c>expectedRows</c> or pages), at most <see cref="DynamicKeySetOptions.MaxKeySetKeys"/>; one request per key, or one per batch (at
+    /// most <see cref="DynamicKeySetOptions.MaxKeySetBatches"/>) for a repeatable column argument. Zero when no join column of the statement
+    /// names an operation argument of the table, or when another table has no row hint.
     /// </summary>
     public static long RequestBoundFor(SqlQueryMetadata metadata, IReadOnlyList<TableMetadata> tables, TableMetadata table, DynamicKeySetOptions? options)
     {
@@ -71,11 +71,14 @@ public static class HttpKeyBindingCost
             return 0;
         }
 
-        long keys = Math.Max(0, options.MaxKeySetKeys);
-        if (LargestOtherRowHint(tables, table) is { } hint)
+        // Without a row hint on every other table the key count is unknown before execution: no request term is added (the runtime
+        // bounds MaxKeySetKeys / MaxKeySetBatches still apply), so an unknown driving size never prices the statement out.
+        if (LargestOtherRowHint(tables, table) is not { } hint)
         {
-            keys = Math.Min(keys, hint);
+            return 0;
         }
+
+        long keys = Math.Min(Math.Max(0, options.MaxKeySetKeys), hint);
 
         bool batched = HttpKeyBinding.IsBatched(table, parameter);
         long requests = HttpKeyBinding.RequestCount(keys, batched, HttpKeyBinding.BatchSize(options));
@@ -92,7 +95,8 @@ public static class HttpKeyBindingCost
         ArgumentNullException.ThrowIfNull(tables);
         if (plan.BindsHttpArgument)
         {
-            return (int)Math.Min(int.MaxValue, RequestBoundFor(metadata, tables.Select(static t => t.Metadata).ToList(), plan.DrivenTable.Metadata, options));
+            long requests = RequestBoundFor(metadata, tables.Select(static t => t.Metadata).ToList(), plan.DrivenTable.Metadata, options);
+            return requests > 0 ? (int)Math.Min(int.MaxValue, requests) : null;
         }
 
         var drivingRows = plan.DrivingTable.Metadata.EffectiveExpectedRows;
@@ -121,7 +125,9 @@ public static class HttpKeyBindingCost
 
         foreach (var join in joins)
         {
-            if (HttpKeyBinding.FindParameter(table, join.ColumnName) is { } parameter)
+            // A filter on the argument (a literal or bound equality) supplies it itself: no binding, no request term.
+            if (HttpKeyBinding.FindParameter(table, join.ColumnName) is { } parameter &&
+                !(metadata.FilterColumnReferences?.Any(f => string.Equals(f.ColumnName, parameter.Name, StringComparison.OrdinalIgnoreCase)) ?? false))
             {
                 return parameter;
             }
