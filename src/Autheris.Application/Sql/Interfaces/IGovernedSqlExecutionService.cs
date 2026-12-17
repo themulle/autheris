@@ -41,31 +41,20 @@ public static class SqlTransports
     /// ProductLoad stays metered here; only the definer entry point <c>IProductDefinerExecutor.ExecuteAsync(ProductDefiner, ...)</c> bypasses the gate, by definer identity, never by transport string.
     /// </summary>
     public static bool IsCostMetered(string? transport) =>
-        string.IsNullOrWhiteSpace(transport)
-        || !(string.Equals(transport, Rest, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, ArrowExport, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlEndpoints, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, AsyncJob, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, Olap, StringComparison.OrdinalIgnoreCase));
+        IngressChannels.MeteringOf(transport) == ChannelMetering.Executor;
 
     /// <summary>
     /// Issue #447: the federation transport name of a server-stamped ingress;<c>null</c> for an unset ingress.
-    /// GraphQL and OData read through the planner like REST, so they are judged as <see cref="Rest"/>.
+    /// GraphQL and OData read through the planner like REST, so they are judged as <see cref="Rest"/>. Derived from <see cref="IngressChannels"/> (#1860).
     /// </summary>
-    public static string? ForIngress(Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress) => ingress switch
-    {
-        Autheris.Domain.Options.DataSources.DataSourceTransportFlags.WebSql => WebSql,
-        Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Trino => Trino,
-        Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Mcp => Mcp,
-        Autheris.Domain.Options.DataSources.DataSourceTransportFlags.Rest
-            or Autheris.Domain.Options.DataSources.DataSourceTransportFlags.GraphQL
-            or Autheris.Domain.Options.DataSources.DataSourceTransportFlags.OData => Rest,
-        _ => null
-    };
+    public static string? ForIngress(Autheris.Domain.Options.DataSources.DataSourceTransportFlags ingress) =>
+        IngressChannels.FromIngress(ingress) is { } channel ? IngressChannels.Info(channel).FederationTransport : null;
 
-    /// <summary>Every registered transport name; <c>WebSql:CrossSource:AllowedTransports</c> entries are validated against it at start-up.</summary>
-    public static IReadOnlyList<string> All { get; } =
-        [WebSql, Trino, Rest, Mcp, ArrowExport, SqlEndpoints, AsyncJob, Olap];
+    /// <summary>
+    /// Every transport name that may be configured; <c>WebSql:CrossSource:AllowedTransports</c> entries are validated against it at start-up.
+    /// Derived from <see cref="IngressChannels"/> (#1860), so a new channel cannot be missing here. <see cref="ProductLoad"/> is never listable.
+    /// </summary>
+    public static IReadOnlyList<string> All { get; } = IngressChannels.AllowListableTransportNames();
 }
 
 /// <summary>
@@ -112,6 +101,13 @@ public sealed record GovernedSqlQueryRequest(
     /// internal to <c>Autheris.Application</c>, so client-facing assemblies cannot set it and JSON binding never reaches it.
     /// </summary>
     internal IReadOnlyDictionary<string, object?>? GatewayParameters { get; init; }
+
+    /// <summary>
+    /// Issue #1860: the typed ingress channel, stamped by server code (internal; never from client input). Null derives the channel from
+    /// <see cref="Transport"/> (<see cref="IngressChannels.Of"/>); a stamped channel must carry the same federation name as <see cref="Transport"/>.
+    /// It decides the transport the decision point sees and the channel recorded in the query audit.
+    /// </summary>
+    internal IngressChannel? Channel { get; init; }
 
     /// <summary>
     /// True only for a read whose text the gateway composed from a fixed statement and a validated structured view (internal; never from

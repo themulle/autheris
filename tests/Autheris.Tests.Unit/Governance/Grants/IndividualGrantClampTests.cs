@@ -64,7 +64,7 @@ public sealed class IndividualGrantClampTests
         var roleAllow = new Consent { TableIdentifier = table, GranteeType = GranteeType.Group, GranteeSid = new Sid("analyst"), ValidFrom = now.AddDays(-400), ValidTo = now.AddYears(1) };
 
         var decision = new Autheris.Application.Services.ConsentResolutionService().ResolveAccess(
-            new Sid("S-1-5-21-X"), new HashSet<Sid>(), new HashSet<string> { "analyst" }, table, [deny, roleAllow]);
+            new Sid("S-1-5-21-X"), new HashSet<Sid>(), new HashSet<string> { "analyst" }, table, [deny, roleAllow], Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         decision.IsAllowed.ShouldBeFalse();
     }

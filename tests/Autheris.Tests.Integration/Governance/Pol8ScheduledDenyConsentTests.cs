@@ -101,7 +101,7 @@ public sealed class Pol8ScheduledDenyConsentTests
         loadedConsents.ShouldContain(c => c.Effect == ConsentEffect.Deny && c.ValidFrom > now);
 
         var resolution = new ConsentResolutionService();
-        var decision = resolution.ResolveAccess(userSid, new HashSet<Sid>(), new HashSet<string>(), table, loadedConsents);
+        var decision = resolution.ResolveAccess(userSid, new HashSet<Sid>(), new HashSet<string>(), table, loadedConsents, Autheris.Domain.Common.DatabaseDialect.SqlServer);
 
         // Access must currently still be Allowed because the DENY has not started yet
         decision.IsAllowed.ShouldBeTrue();

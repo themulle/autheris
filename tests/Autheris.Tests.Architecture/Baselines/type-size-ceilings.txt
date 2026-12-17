@@ -19,7 +19,7 @@ Autheris.Application.Policy.Pdp.AccessDecisionPoint|1556
 Autheris.Application.Policy.RowScopes.RowScopeCompiler|1609
 Autheris.Application.Policy.TableAccessPolicy|2153
 Autheris.Application.Procedures.Services.GovernedProcedureExecutionService|1715
-Autheris.Application.Sql.Services.GovernedSqlExecutor|2785
+Autheris.Application.Sql.Services.GovernedSqlExecutor|2779
 Autheris.Application.Sql.Services.GovernedSqlRewriter|1922
 Autheris.Application.Sql.Tree.GovernedTreeQueryService|1991
 Autheris.Application.Sql.Tree.TreeSqlCompiler|1709

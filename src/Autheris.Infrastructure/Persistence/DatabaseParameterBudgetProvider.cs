@@ -19,8 +19,8 @@ public sealed class DatabaseParameterBudgetProvider : IParameterBudgetProvider
     public int CalculateEffectiveChunkSize(
         int defaultChunkSize,
         int keyColumnCount,
-        int contextParameterCount = 0,
-        DatabaseDialect dialect = DatabaseDialect.SqlServer,
+        int contextParameterCount,
+        DatabaseDialect dialect,
         int safetyBuffer = 50)
     {
         int maxEngineParams = GetMaxParameters(dialect);

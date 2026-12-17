@@ -78,6 +78,10 @@ public sealed partial class GovernedDataQueryService
     /// The stream key (the key the cursor encoder validates) when every column is Clear for the caller and it equals the caller's default read
     /// ordering (same columns, same declared directions). Otherwise null: the page order of existing callers never changes for keyset paging.
     /// </summary>
+    /// <summary>#1860: a planned read on the request's channel that carries the decision made above (no second decision).</summary>
+    private static GovernedSqlQueryRequest PlannedRead(string sql, IReadOnlyDictionary<string, object?> parameters, string? transport, TableMetadata metadata, TableAccessDecision decision) =>
+        PlannedReadRequests.Create(sql, parameters, transport, IngressChannels.FromTransportName(transport), metadata, decision);
+
     internal static BulkStreamKey? ResolveKeysetKey(TableMetadata metadata, TableAccessDecision decision)
     {
         var key = BulkStreamKey.TryResolve(metadata);
@@ -239,7 +243,7 @@ public sealed partial class GovernedDataQueryService
         try
         {
             result = await _sqlExecutionService.ExecuteQueryBufferedAsync(
-                new GovernedSqlQueryRequest(planned.Sql, planned.Parameters.Count > 0 ? planned.Parameters : null, Transport: request.Transport, PlannedTableRead: true),
+                PlannedRead(planned.Sql, planned.Parameters, request.Transport, metadata, decision),
                 context.User,
                 ct).ConfigureAwait(false);
         }

@@ -80,7 +80,7 @@ public sealed class Issue1703HostOwnedStateTests
 
         TableAccessDecision Decide(IServiceProvider host) =>
             host.GetRequiredService<ConsentResolutionService>().ResolveAccess(
-                grant.GranteeSid!.Value, new HashSet<Sid>(), new HashSet<string>(), Orders, [grant]);
+                grant.GranteeSid!.Value, new HashSet<Sid>(), new HashSet<string>(), Orders, [grant], Autheris.Domain.Common.DatabaseDialect.SqlServer);
     }
 
     [Fact]

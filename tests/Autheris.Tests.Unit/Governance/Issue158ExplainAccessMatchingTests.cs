@@ -277,7 +277,7 @@ public sealed class Issue158ExplainAccessMatchingTests
         var caller = Caller(roles: [RoleB]);
         var own = UserGrant(30);
 
-        new ConsentResolutionService(individualGrantLimits: Limits).ResolveAccess(new Sid(UserSid), caller.GetGroupSids(), caller.GetUserRoles(), Orders, [unknown]).IsAllowed.ShouldBeFalse();
+        new ConsentResolutionService(individualGrantLimits: Limits).ResolveAccess(new Sid(UserSid), caller.GetGroupSids(), caller.GetUserRoles(), Orders, [unknown], Autheris.Domain.Common.DatabaseDialect.SqlServer).IsAllowed.ShouldBeFalse();
 
         var dto = await Explain([unknown, own], caller);
         dto.ConsentDescription.ShouldBeNull();
@@ -313,7 +313,7 @@ public sealed class Issue158ExplainAccessMatchingTests
         var now = DateTimeOffset.UtcNow;
 
         var helper = EffectiveAccessExplanationService.MatchingAllowConsents([consent], Orders, now, new Sid(UserSid), groups, roles, all, Limits);
-        var decision = new ConsentResolutionService(individualGrantLimits: Limits).ResolveAccess(new Sid(UserSid), groups, roles, Orders, [consent], allUserSids: all);
+        var decision = new ConsentResolutionService(individualGrantLimits: Limits).ResolveAccess(new Sid(UserSid), groups, roles, Orders, [consent], Autheris.Domain.Common.DatabaseDialect.SqlServer, allUserSids: all);
 
         (helper.Count == 1).ShouldBe(decision.IsAllowed);
         ConsentResolutionService.IsApplicable(consent, Orders, now, new Sid(UserSid), groups, roles, all, Limits).ShouldBe(helper.Count == 1);

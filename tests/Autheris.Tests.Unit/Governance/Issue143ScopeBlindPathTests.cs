@@ -380,7 +380,7 @@ public sealed class Issue143ScopeBlindPathTests
     {
         // The cached entry of the scopeless key is an unrestricted decision (written by a scopeless caller).
         var cached = new ConsentResolutionService().ResolveAccess(
-            new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Orders, BaseClear());
+            new Sid(UserSid), new HashSet<Sid>(), new HashSet<string>(), Orders, BaseClear(), Autheris.Domain.Common.DatabaseDialect.SqlServer);
         cached.ScopeClearance.ShouldBeNull();
         var cache = Substitute.For<IConsentCacheService>();
         cache.GetCachedDecisionAsync(Arg.Any<Sid>(), Arg.Any<TableIdentifier>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())

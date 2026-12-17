@@ -45,7 +45,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         IReadOnlySet<string> userRoles,
         TableIdentifier table,
         IReadOnlyList<Consent> activeConsents,
-        DatabaseDialect dialect = DatabaseDialect.SqlServer,
+        DatabaseDialect dialect,
         IReadOnlySet<Sid>? allUserSids = null,
         IReadOnlySet<string>? callerScopes = null) =>
         ResolveAccess(userSid, subjectGroupSids, userRoles, table, activeConsents, dialect, allUserSids, callerScopes, tableMetadata: null, nowUtc: null);

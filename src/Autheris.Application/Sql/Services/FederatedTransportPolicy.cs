@@ -33,15 +33,8 @@ public static class FederatedTransportPolicy
         return false;
     }
 
-    /// <summary>The server-stamped read transports (REST, MCP, Arrow export, async job, SQL endpoints, OLAP) may read products without being listed. GraphQL and OData are stamped Rest.</summary>
-    public static bool IsExemptTransport(string? transport) =>
-        !string.IsNullOrWhiteSpace(transport)
-        && (string.Equals(transport, SqlTransports.Rest, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlTransports.Mcp, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlTransports.ArrowExport, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlTransports.AsyncJob, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlTransports.SqlEndpoints, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(transport, SqlTransports.Olap, StringComparison.OrdinalIgnoreCase));
+    /// <summary>The server-stamped read transports (REST, MCP, Arrow export, async job, SQL endpoints, OLAP) may read products without being listed. GraphQL and OData are stamped Rest. Derived from <see cref="IngressChannels"/> (#1860).</summary>
+    public static bool IsExemptTransport(string? transport) => IngressChannels.IsProductReadExempt(transport);
 
     /// <summary>A table is a product only when its domain, effective source and metadata source are all the product source.</summary>
     public static bool IsProductTable(string? domain, string? effectiveDataSource, string? sourceName) =>
