@@ -10,8 +10,8 @@ namespace Autheris.Infrastructure.Health;
 
 /// <summary>
 /// Review E-11: the audit hash chain is verified periodically at runtime (not only when an export is requested).
-/// A broken chain is logged as critical and, unless disabled, switches the readiness probe to unhealthy so that the
-/// problem is noticed instead of staying hidden until the next manual export. A violation, and a verification that cannot complete,
+/// A broken chain is logged as critical and reported as an unhealthy health component (readiness only on the
+/// <c>FailReadinessOnChainViolation</c> opt-in), so that the problem is noticed instead of staying hidden until the next manual export. A violation, and a verification that cannot complete,
 /// also enqueue a Data Governance notification (a no-op when no webhook is configured; a dispatcher fault never stops the monitor).
 /// </summary>
 public sealed class AuditChainIntegrityMonitor : BackgroundService

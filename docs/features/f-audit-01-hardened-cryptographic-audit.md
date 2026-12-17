@@ -38,7 +38,7 @@ The audit subsystem decouples in-memory high-throughput hash chaining from perio
 - `Gateway:Audit:OnChainViolation` selects the reaction. Default: `DenyDataAccess` outside Development/Test, `AlertOnly` in Development/Test.
   - `DenyDataAccess`: query (Tier-B) audit events are refused with an `AuditUnavailableException`, so the data request fails closed. Security and admin (Tier-A) events are still written, carry `chainViolation=true` in their details, and one `AUDIT_PIPELINE_FAULT` event is written per latch.
   - `DenyAll`: every audit event is refused.
-  - `AlertOnly`: the violation is logged and fails readiness only (`FailReadinessOnChainViolation`).
+  - `AlertOnly`: the violation is logged and reported as an unhealthy `AuditChain` health component; it fails readiness only when `FailReadinessOnChainViolation` is set (default `false`, because the audit store is shared by all replicas).
 
 ### 7. Anchor Monotonicity (SR-L-07)
 - Anchor stores never move backwards: the file store (read-compare-write under an in-process lock and an exclusive sibling `<anchor>.lock` file for replicas sharing a path), the in-memory store and all three repositories ignore an anchor with a lower sequence than the stored one. The WORM directory store is append-only and always loads the highest sequence.

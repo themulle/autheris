@@ -25,6 +25,9 @@ public sealed class CachedGatewayHealthCheckService : IGatewayHealthCheckService
         _time = timeProvider ?? TimeProvider.System;
     }
 
+    /// <summary>Readiness is pod-local and bounded; it is not cached here (the readiness probe has its own single-flight cache).</summary>
+    public Task<GatewayHealthReport> CheckReadinessAsync(CancellationToken ct = default) => _inner.CheckReadinessAsync(ct);
+
     public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default)
     {
         Task<GatewayHealthReport> task;

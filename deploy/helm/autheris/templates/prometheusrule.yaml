@@ -49,4 +49,14 @@ spec:
           annotations:
             summary: "Autheris operating in degraded Redis fallback mode"
             description: "Pod {{`{{ $labels.pod }}`}} cannot connect to Redis cluster. L2 distributed state inactive."
+
+        # Shared dependency degraded (readiness is unchanged by design; affected requests answer typed 503s)
+        - alert: AutherisDependencyDegraded
+          expr: min by (component) (autheris_metrics_autheris_health_component_healthy) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Autheris health component {{`{{ $labels.component }}`}} is unhealthy"
+            description: "A dependency is down or degraded; replicas stay ready and affected requests fail closed. See the degradation model in the operations runbook."
 {{- end }}

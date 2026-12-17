@@ -86,8 +86,12 @@ public sealed class AuditOptions
     /// <summary>Review E-11: verify the audit hash chain periodically at runtime (first run shortly after start).</summary>
     public bool VerifyHashChainEnabled { get; init; } = true;
 
-    /// <summary>Review E-11: a broken audit hash chain turns the readiness probe unhealthy (set false to only log it).</summary>
-    public bool FailReadinessOnChainViolation { get; init; } = true;
+    /// <summary>
+    /// Review E-11: a detected audit hash chain violation also fails the readiness probe. Off by default because the audit store is
+    /// shared by all replicas, so a violation would take every replica out of the load balancer at once; it is reported as an
+    /// unhealthy AuditChain health component (log, metric) and enforced per request through the OnChainViolation policy.
+    /// </summary>
+    public bool FailReadinessOnChainViolation { get; init; }
 
     /// <summary>
     /// SEC H-17: Path of the externally kept (outside the governance DB), HMAC-signed tail anchor file of the

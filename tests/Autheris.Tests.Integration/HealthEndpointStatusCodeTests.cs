@@ -35,6 +35,7 @@ public sealed class HealthEndpointStatusCodeTests
     private sealed class FixedHealth(bool healthy) : IGatewayHealthCheckService
     {
         public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default) => Task.FromResult(new GatewayHealthReport(healthy, []));
+        public Task<GatewayHealthReport> CheckReadinessAsync(CancellationToken ct = default) => Task.FromResult(new GatewayHealthReport(healthy, []));
     }
 
     private static async Task<(HttpStatusCode Status, string Path, string Word)> GetAsync(string path, bool healthy)

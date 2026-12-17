@@ -57,3 +57,5 @@ Reference: [F-DIALECT-02](../features/f-dialect-02-ast-sql-compiler.md).
 - Admin-authored row-filter predicates are written in canonical (Trino) syntax.
 
 > **Addendum 2026-12-13 (#1851):** the compiler no longer injects tenant filters or forces a tenant on DML, and `TENANT_ID_COLLISION` and `Gateway:TenantIsolation` are removed (single governance domain).
+
+> **Addendum 2026-12-16 (#1853):** a Redis (cluster store) outage does not fail readiness. Replicas stay in the load balancer; rate limiting and caches fall back to per-node state, and operations that need cluster-wide state fail closed per request as described in Section 1. The `Redis` health component, the gauge `autheris.health.component.healthy{component="Redis"}` and the `AutherisDependencyDegraded` alert report the outage. See the operations runbook (degradation model).
