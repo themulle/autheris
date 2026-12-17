@@ -557,14 +557,7 @@ public sealed partial class GovernedSqlExecutor
             {
                 var (redactedOriginalSql, originalSqlHash) = _digester.Anonymize(request.Sql);
                 var userSid = user.GetUserSid() ?? new Sid("anonymous");
-                var fields = new Dictionary<string, object?>
-                {
-                    ["originalSql"] = redactedOriginalSql,
-                    ["originalSqlHash"] = originalSqlHash,
-                    ["dataSource"] = dsName,
-                    ["channel"] = IngressChannels.AuditName(request),
-                    ["virtual_filters"] = rewrite.VirtualFilters
-                };
+                var fields = GovernedQueryAuditFields.Create(request, redactedOriginalSql, originalSqlHash, dsName, rewrite.VirtualFilters);
                 if (admission != null)
                 {
                     fields["cost"] = new Dictionary<string, object?>
