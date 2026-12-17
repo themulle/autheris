@@ -306,7 +306,18 @@ public sealed class HitLStepUpEnforcer : IHitLStepUpEnforcer, IHitLStepUpApplica
                 state.Approved!.ApprovalId, surface, requesterSid, state.Table, state.Justification);
         }
 
-        var consumed = await approvalService.TryConsumeApprovedTicketsAsync(consumeRequests, ct).ConfigureAwait(false);
+        bool consumed;
+        try
+        {
+            consumed = await approvalService.TryConsumeApprovedTicketsAsync(consumeRequests, ct).ConfigureAwait(false);
+        }
+        catch (HitLStepUpUnavailableException)
+        {
+            // Single use cannot be guaranteed across replicas right now: nothing was consumed and the request fails closed (503).
+            await AuditStepUpDenialAsync(requesterSid, states[0].Table, surface, states[0].Approved!.ApprovalId, "unavailable", ct).ConfigureAwait(false);
+            throw;
+        }
+
         if (!consumed)
         {
             await AuditStepUpDenialAsync(requesterSid, states[0].Table, surface, states[0].Approved!.ApprovalId, "invalid_or_consumed", ct).ConfigureAwait(false);

@@ -57,7 +57,8 @@ public static class ProcedureEndpointRoutes
 
     internal static async Task<IResult> HandleList(
         HttpContext http,
-        IProcedureCatalog catalog)
+        IProcedureCatalog catalog,
+        [Microsoft.AspNetCore.Mvc.FromServices] IProcedureRegistry? registry = null)
     {
         // Only active procedures the caller may see (identity, role gate and consent on every table).
         var items = new List<object>();
@@ -68,12 +69,35 @@ public static class ProcedureEndpointRoutes
                 name = r.Definition.Name,
                 summary = r.Definition.Summary,
                 mode = r.Definition.Mode.ToString().ToLowerInvariant(),
-                parameters = r.Definition.Parameters.Select(p => new { name = p.Name, type = p.SqlType, required = p.IsRequired, description = p.Description }).ToList()
+                parameters = Parameters(r.Definition)
             });
+        }
+
+        // Administrators also see every declaration that is not active, with the reason it is pending or disabled.
+        if (registry is not null && GatewayPolicies.HasAnyRequestRole(http, GatewayPolicies.AdminOnlyRoles))
+        {
+            foreach (var r in registry.GetForTenant()
+                         .Where(static r => r.State != ProcedureState.Active)
+                         .OrderBy(static r => r.Definition.Name, StringComparer.Ordinal))
+            {
+                items.Add(new
+                {
+                    name = r.Definition.Name,
+                    summary = r.Definition.Summary,
+                    mode = r.Definition.Mode.ToString().ToLowerInvariant(),
+                    parameters = Parameters(r.Definition),
+                    state = r.State == ProcedureState.Pending ? "PENDING" : "DISABLED",
+                    reasonCode = r.ReasonCode,
+                    reasonDetail = r.ReasonDetail
+                });
+            }
         }
 
         return Results.Ok(items);
     }
+
+    private static List<object> Parameters(ProcedureDefinition definition) =>
+        [.. definition.Parameters.Select(static p => (object)new { name = p.Name, type = p.SqlType, required = p.IsRequired, description = p.Description })];
 
     internal static async Task<IResult> HandleOpenApi(
         HttpContext http,

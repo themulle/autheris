@@ -123,7 +123,7 @@ public sealed class SourceConnectionPoolTuningIntegrationTests
 
         var result = (await check.EvaluateAsync())!.Value;
 
-        result.FailsReadiness.ShouldBeFalse("only the default data source can fail readiness");
+        result.DefaultSourceUnavailable.ShouldBeFalse("only the default data source is reported unavailable");
         result.Component.Description.ShouldBe("degraded: data sources not reachable: erp (see gateway logs).");
     }
 }

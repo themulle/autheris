@@ -107,6 +107,10 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
             {
                 code = ApiErrorCodes.GrantRecordUnavailable;
             }
+            else if (status == StatusCodes.Status503ServiceUnavailable && GovernanceStoreFailure.IsMarked(exception))
+            {
+                code = ApiErrorCodes.GovernanceStoreUnavailable;
+            }
         }
 
         if (status >= StatusCodes.Status500InternalServerError)
@@ -222,6 +226,8 @@ public sealed class GatewayExceptionHandler(ILogger<GatewayExceptionHandler> log
         Exception e when e.InnerException is Antlr4.Runtime.Misc.ParseCanceledException or Antlr4.Runtime.RecognitionException =>
             (StatusCodes.Status400BadRequest, "Invalid SQL syntax.", null),
         GatewaySecurityException denial => Denial(denial),
+        // the governance database could not be reached (shared by all replicas): fail closed per request, readiness is unchanged
+        _ when GovernanceStoreFailure.IsMarked(exception) => (StatusCodes.Status503ServiceUnavailable, "The governance store is temporarily unavailable. Retry later.", UnavailableRetryAfterSeconds),
         _ => DataAccessErrorClassifier.Classify(exception) switch
         {
             DataAccessErrorKind.Timeout => (StatusCodes.Status504GatewayTimeout, "The request exceeded the execution time limit.", null),

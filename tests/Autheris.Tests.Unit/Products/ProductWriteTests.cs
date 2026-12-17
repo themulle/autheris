@@ -75,11 +75,11 @@ public sealed class ProductWriteTests
 
     private async Task<GovernedProcedureExecutionService> CreateAsync(
         IReadOnlyList<Consent> consents, bool readGrant = false, Func<AuditLogEntry, Task>? onAudit = null, bool noCluster = false, Autheris.Application.State.IDistributedClusterStateProvider? cluster = null,
-        GatewayOptions? options = null)
+        GatewayOptions? options = null, string? yaml = null)
     {
-        var definition = Autheris.Tests.Unit.Procedures.TestProcedureYaml.Definition(Yaml) with { Mode = ProcedureMode.Write, ProductSchema = "sales" };
+        var definition = Autheris.Tests.Unit.Procedures.TestProcedureYaml.Definition(yaml ?? Yaml) with { Mode = ProcedureMode.Write, ProductSchema = "sales" };
         _registry.Register(definition);
-        _registry.MarkActive(definition.Name, new ProcedureValidationResult(true, [], ["order_id"], ["sales.orders"], new Dictionary<string, string>()));
+        _registry.MarkActive(definition.Name, new ProcedureValidationResult(true, [], definition.DeclaredOutputs, ["sales.orders"], new Dictionary<string, string>()));
 
         _product = new DataProduct(
             Guid.NewGuid(), "sales", "post_order", DataProductKind.Procedure, "api.api.usp_PostOrder", "hash-1",
@@ -173,6 +173,23 @@ public sealed class ProductWriteTests
 
         result.RowCount.ShouldBe(3);
         result.Rows.ShouldBeEmpty("a write procedure returns no result set");
+    }
+
+    [Fact]
+    public async Task ExecuteWrite_without_declared_outputs_runs_with_the_write_grant()
+    {
+        // a write procedure returns no rows, so its contract declares no result table and no outputs (#1900)
+        var yaml = Yaml[..Yaml.IndexOf("result_table:", StringComparison.Ordinal)] + "referenced_tables:\n  - sales.orders\n";
+        var denied = await CreateAsync([], yaml: yaml);
+        await Should.ThrowAsync<KeyNotFoundException>(() => RunAsync(denied));
+        await NeverCalledAsync();
+
+        var granted = await CreateAsync([Grant(ExecuteWrite())], yaml: yaml);
+        var result = await RunAsync(granted);
+
+        result.RowCount.ShouldBe(3);
+        result.Columns.ShouldBeEmpty();
+        result.Rows.ShouldBeEmpty();
     }
 
     [Fact]

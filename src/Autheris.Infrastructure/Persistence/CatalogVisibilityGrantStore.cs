@@ -450,7 +450,7 @@ public sealed class CatalogVisibilityGrantStore(
         var conn = _dialect.CreateConnection();
         try
         {
-            await conn.OpenAsync(ct).ConfigureAwait(false);
+            await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
             return conn;
         }
         catch

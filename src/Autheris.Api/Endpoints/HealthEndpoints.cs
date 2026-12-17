@@ -84,7 +84,7 @@ public static class HealthEndpoints
         if (readinessProbe != null)
         {
             var report = await readinessProbe.CheckHealthAsync(ct).ConfigureAwait(false);
-            if (!report.IsHealthy)
+            if (!report.IsReady)
             {
                 if (environment.IsDevelopment())
                 {

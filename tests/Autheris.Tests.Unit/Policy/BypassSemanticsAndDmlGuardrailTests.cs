@@ -288,12 +288,12 @@ public sealed class BypassSemanticsAndDmlGuardrailTests
 
         var prodReport = await CheckHealthAsync(options, Environments.Production);
         SecurityComponent(prodReport).IsHealthy.ShouldBeFalse();
-        prodReport.IsHealthy.ShouldBeFalse();
+        prodReport.IsReady.ShouldBeFalse();
 
         // Development keeps /health/ready usable for the getting-started setup; the component still reports the bypass.
         var devReport = await CheckHealthAsync(options, Environments.Development);
         SecurityComponent(devReport).IsHealthy.ShouldBeFalse();
-        devReport.IsHealthy.ShouldBeTrue();
+        devReport.IsReady.ShouldBeTrue();
     }
 
     [Fact]

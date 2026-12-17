@@ -786,7 +786,7 @@ tool.Name, TransportNotAllowedException.Code,
     }
 
     /// <summary>
-    /// Issue #711: the declared relations of a table (catalog GraphQL schema) as single column pairs. Like <c>describe_dataset</c>
+    /// Issue #711: the declared relations of a table (stored relations, independent of the GraphQL schema) as single column pairs. Like <c>describe_dataset</c>
     /// (issue #392) a relation is listed only towards a table the caller can see and only when its join columns are listed for the
     /// caller on both sides. A composite key is not listed: one entry carries one column pair.
     /// </summary>
@@ -802,14 +802,15 @@ tool.Name, TransportNotAllowedException.Code,
             return [];
         }
 
-        var mapping = await _graphQlMap.GetTableAsync(table, ct).ConfigureAwait(false);
-        if (mapping == null)
+        // Issue #1902: the stored relations, also for a table the GraphQL schema leaves out (SchemaPartitioning).
+        var declared = await _graphQlMap.GetDeclaredRelationsAsync(table, ct).ConfigureAwait(false);
+        if (declared == null)
         {
             return [];
         }
 
         var relations = new List<McpTableRelation>();
-        foreach (var relation in mapping.Relations)
+        foreach (var relation in declared)
         {
             if (relation.Columns is not [var fromColumn] || relation.TargetColumns is not [var toColumn] || !Lists(detail, fromColumn))
             {

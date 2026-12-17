@@ -61,7 +61,7 @@ public sealed class StartupWarmupReadinessTests
         builder.Services.AddSingleton(drain);
 
         var health = Substitute.For<IGatewayHealthCheckService>();
-        health.CheckHealthAsync(Arg.Any<CancellationToken>()).Returns(new GatewayHealthReport(setup.Healthy, []));
+        health.CheckReadinessAsync(Arg.Any<CancellationToken>()).Returns(new GatewayHealthReport(setup.Healthy, []));
         builder.Services.AddSingleton(health);
         builder.Services.AddSingleton<ReadinessProbe>();
 

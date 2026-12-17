@@ -1,0 +1,329 @@
+namespace Autheris.Tests.Unit.Infrastructure;
+
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Api.Endpoints;
+using Autheris.Api.Endpoints.Health;
+using Autheris.Api.Errors;
+using Autheris.Api.Hosting.Warmup;
+using Autheris.Api.Middleware;
+using Autheris.Application.Common;
+using Autheris.Application.Common.Interfaces;
+using Autheris.Domain.Interfaces;
+using Autheris.Domain.Options;
+using Autheris.Infrastructure.Health;
+using Autheris.Infrastructure.Persistence;
+using Autheris.Tests.Common;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using Xunit;
+
+/// <summary>
+/// The degradation model of issue #1853: readiness reflects pod-local conditions only; a dependency shared by all replicas
+/// (governance DB, Redis, audit store, data sources) is reported as degraded and its requests fail closed per request.
+/// </summary>
+[Trait("Category", "Security")]
+public sealed class HealthDegradationModelTests
+{
+    private const string Secret = "Server=gov-db-internal;Password=hunter2";
+
+    private static GatewayHealthCheckService SharedOutageService(GovernanceSchemaVersionReadinessCheck? schema = null, string environment = "Production") =>
+        new(
+            Options.Create(new GatewayOptions { Caching = new CachingOptions { Redis = new RedisOptions { Enabled = true } } }),
+            NullLogger<GatewayHealthCheckService>.Instance,
+            governanceRepository: UnreachableGovernanceRepository.Create(),
+            redisMultiplexer: null,
+            environment: new TestHostEnvironment(environment),
+            schemaReadinessCheck: schema);
+
+    [Fact]
+    public async Task Shared_dependency_outage_keeps_readiness_and_reports_degraded_components()
+    {
+        var service = SharedOutageService();
+
+        var readiness = await service.CheckReadinessAsync();
+        readiness.IsReady.ShouldBeTrue();
+        readiness.Components.ShouldNotContain(c => c.Name == "GovernanceDb" || c.Name == "Redis");
+
+        var health = await service.CheckHealthAsync();
+        health.IsReady.ShouldBeTrue();
+        health.IsHealthy.ShouldBeFalse();
+        foreach (var name in new[] { "GovernanceDb", "Redis" })
+        {
+            var component = health.Components.Single(c => c.Name == name);
+            component.IsHealthy.ShouldBeFalse();
+            component.AffectsReadiness.ShouldBeFalse();
+            component.Description!.ShouldNotContain("gov-db-internal");
+            component.Description!.ShouldNotContain("hunter2");
+        }
+    }
+
+    [Fact]
+    public async Task Ready_endpoint_answers_200_while_shared_dependencies_are_down()
+    {
+        var probe = new ReadinessProbe(SharedOutageService(), NullLogger<ReadinessProbe>.Instance);
+
+        var (status, _) = await ExecuteReadyAsync(probe);
+
+        status.ShouldBe(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task Local_condition_still_fails_readiness_schema_newer_than_binary()
+    {
+        var schema = new GovernanceSchemaVersionReadinessCheck(_ => Task.FromResult(9), highestKnownVersion: 5);
+        var service = SharedOutageService(schema);
+
+        var readiness = await service.CheckReadinessAsync();
+
+        readiness.IsReady.ShouldBeFalse();
+        var component = readiness.Components.Single(c => c.Name == GovernanceSchemaVersionReadinessCheck.ComponentName);
+        component.IsHealthy.ShouldBeFalse();
+        component.AffectsReadiness.ShouldBeTrue();
+
+        var (status, _) = await ExecuteReadyAsync(new ReadinessProbe(service, NullLogger<ReadinessProbe>.Instance));
+        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Schema_never_verified_is_not_ready_but_a_later_db_outage_keeps_the_last_verdict()
+    {
+        var down = true;
+        var schema = new GovernanceSchemaVersionReadinessCheck(
+            _ => down ? throw new InvalidOperationException(Secret) : Task.FromResult(3),
+            highestKnownVersion: 5);
+
+        var beforeFirstRead = await schema.EvaluateAsync();
+        beforeFirstRead.IsHealthy.ShouldBeFalse();
+        beforeFirstRead.AffectsReadiness.ShouldBeTrue();
+        beforeFirstRead.Description!.ShouldNotContain("hunter2");
+
+        down = false;
+        (await schema.EvaluateAsync()).IsHealthy.ShouldBeTrue();
+
+        down = true;
+        var duringOutage = await schema.EvaluateAsync();
+        duringOutage.IsHealthy.ShouldBeTrue();
+        duringOutage.Description!.ShouldStartWith("degraded:");
+        duringOutage.Description!.ShouldNotContain("gov-db-internal");
+    }
+
+    [Fact]
+    public async Task Schema_read_that_hangs_is_bounded_and_keeps_the_last_verdict()
+    {
+        var hang = false;
+        var schema = new GovernanceSchemaVersionReadinessCheck(
+            _ => hang ? new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously).Task : Task.FromResult(4),
+            highestKnownVersion: 5)
+        {
+            ReadTimeout = TimeSpan.FromMilliseconds(50)
+        };
+        (await schema.EvaluateAsync()).IsHealthy.ShouldBeTrue();
+
+        hang = true;
+        var result = await schema.EvaluateAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        result.IsHealthy.ShouldBeTrue();
+        result.Description!.ShouldStartWith("degraded:");
+    }
+
+    [Fact]
+    public async Task Governance_store_unavailable_request_fails_closed_with_503_and_code()
+    {
+        var failure = new FakeProviderException("connect failed: " + Secret);
+        GovernanceStoreFailure.Mark(failure).ShouldBeFalse("the filter only marks, it never catches");
+
+        var (status, body, retryAfter) = await HandleAsync(new InvalidOperationException("wrapped", failure), "/api/v1/governance/tables");
+
+        status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
+        retryAfter.ShouldNotBeNullOrEmpty();
+        body.ShouldContain(ApiErrorCodes.GovernanceStoreUnavailable);
+        body.ShouldNotContain("gov-db-internal");
+        body.ShouldNotContain("hunter2");
+        GatewayExceptionStatusMapper.MapStatus(failure).ShouldBe(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Unmarked_provider_failure_keeps_its_previous_mapping()
+    {
+        var (status, body, _) = await HandleAsync(new FakeProviderException("boom"), "/api/v1/governance/tables");
+
+        status.ShouldBe(StatusCodes.Status500InternalServerError);
+        body.ShouldNotContain(ApiErrorCodes.GovernanceStoreUnavailable);
+    }
+
+    [Fact]
+    public void Cancellation_is_never_marked_as_a_governance_store_outage()
+    {
+        var cancelled = new OperationCanceledException();
+        GovernanceStoreFailure.Mark(cancelled);
+        GovernanceStoreFailure.IsMarked(cancelled).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Governance_connection_open_failure_is_marked_and_propagates_unchanged()
+    {
+        var failure = new FakeProviderException("open failed");
+        var connection = new FailingConnection(failure);
+
+        var thrown = await Should.ThrowAsync<FakeProviderException>(() => connection.OpenGovernanceAsync(CancellationToken.None));
+        thrown.ShouldBeSameAs(failure);
+        GovernanceStoreFailure.IsMarked(thrown).ShouldBeTrue();
+
+        var syncFailure = new FakeProviderException("open failed");
+        Should.Throw<FakeProviderException>(() => new FailingConnection(syncFailure).OpenGovernance()).ShouldBeSameAs(syncFailure);
+        GovernanceStoreFailure.IsMarked(syncFailure).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Dependency_monitor_reports_gauge_and_logs_each_state_change_once()
+    {
+        var component = "TestDependency-" + Guid.NewGuid().ToString("N");
+        var healthy = true;
+        var service = new FixedHealthService(() => new GatewayHealthReport(true, [new HealthCheckComponentResult(component, healthy, healthy ? "ok" : "down (see gateway logs).")]));
+        var logger = new RecordingLogger<DependencyHealthMonitor>();
+        var monitor = new DependencyHealthMonitor(service, logger);
+
+        await monitor.EvaluateOnceAsync();
+        DependencyHealthMonitor.GaugeValue(component).ShouldBe(1);
+        logger.Entries.ShouldBeEmpty();
+
+        healthy = false;
+        await monitor.EvaluateOnceAsync();
+        await monitor.EvaluateOnceAsync();
+        DependencyHealthMonitor.GaugeValue(component).ShouldBe(0);
+        logger.Entries.Count(e => e.Level == LogLevel.Warning).ShouldBe(1);
+
+        healthy = true;
+        await monitor.EvaluateOnceAsync();
+        DependencyHealthMonitor.GaugeValue(component).ShouldBe(1);
+        logger.Entries.Count(e => e.Level == LogLevel.Information).ShouldBe(1);
+    }
+
+    private static async Task<(int Status, string Body)> ExecuteReadyAsync(ReadinessProbe probe)
+    {
+        var result = await HealthEndpoints.HandleReadyAsync(
+            new NotDraining(),
+            probe,
+            new ReadyGate(),
+            new ReadyWarmup(),
+            new GatewayOptions(),
+            new TestHostEnvironment("Production"),
+            CancellationToken.None);
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        await result.ExecuteAsync(context);
+        body.Seek(0, SeekOrigin.Begin);
+        return (context.Response.StatusCode, await new StreamReader(body).ReadToEndAsync());
+    }
+
+    private static async Task<(int Status, string Body, string? RetryAfter)> HandleAsync(Exception exception, string path)
+    {
+        var handler = new GatewayExceptionHandler(NullLogger<GatewayExceptionHandler>.Instance);
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        context.Request.Path = path;
+        var body = new MemoryStream();
+        context.Response.Body = body;
+
+        (await handler.TryHandleAsync(context, exception, CancellationToken.None)).ShouldBeTrue();
+
+        body.Seek(0, SeekOrigin.Begin);
+        return (context.Response.StatusCode, await new StreamReader(body).ReadToEndAsync(), context.Response.Headers.RetryAfter.ToString());
+    }
+
+    private sealed class FakeProviderException(string message) : DbException(message);
+
+    private sealed class FailingConnection(Exception failure) : DbConnection
+    {
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public override string ConnectionString { get; set; } = string.Empty;
+        public override string Database => "governance";
+        public override string DataSource => "governance";
+        public override string ServerVersion => "0";
+        public override ConnectionState State => ConnectionState.Closed;
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+        public override void Close() { }
+        public override void Open() => throw failure;
+        public override Task OpenAsync(CancellationToken cancellationToken) => Task.FromException(failure);
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbCommand CreateDbCommand() => throw new NotSupportedException();
+    }
+
+    /// <summary>An <see cref="IGovernanceRepository"/> whose every call fails like an unreachable database.</summary>
+    public class UnreachableGovernanceRepository : DispatchProxy
+    {
+        public static IGovernanceRepository Create() => Create<IGovernanceRepository, UnreachableGovernanceRepository>();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => throw new InvalidOperationException(Secret);
+    }
+
+    private sealed class FixedHealthService(Func<GatewayHealthReport> report) : IGatewayHealthCheckService
+    {
+        public Task<GatewayHealthReport> CheckReadinessAsync(CancellationToken ct = default) => Task.FromResult(report());
+        public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default) => Task.FromResult(report());
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        private readonly List<(LogLevel Level, string Message)> _entries = [];
+
+        public IReadOnlyList<(LogLevel Level, string Message)> Entries
+        {
+            get
+            {
+                lock (_entries)
+                {
+                    return [.. _entries];
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (_entries)
+            {
+                _entries.Add((logLevel, formatter(state, exception)));
+            }
+        }
+    }
+
+    private sealed class NotDraining : ITrafficDrainController
+    {
+        public bool IsDraining => false;
+        public int ActiveQueryCount => 0;
+        public void InitiateGracefulShutdown() { }
+        public void MarkCompleted() { }
+        public IDisposable TrackQuery() => new NoopDisposable();
+        public Task WaitForCompletionAsync(TimeSpan timeout, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        private sealed class NoopDisposable : IDisposable
+        {
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class ReadyGate : IGraphQlExecutorGate
+    {
+        public ExecutorGateState State => ExecutorGateState.Ready;
+    }
+
+    private sealed class ReadyWarmup : IStartupWarmupState
+    {
+        public WarmupPhase Phase => WarmupPhase.Ready;
+    }
+}

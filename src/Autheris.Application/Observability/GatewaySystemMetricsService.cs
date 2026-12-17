@@ -79,7 +79,8 @@ public sealed class GatewaySystemMetricsService : IGatewaySystemMetricsService
                     // active security switches), so they can be passed through.
                     components.Add(new ComponentHealth(
                         ComponentName: c.Name,
-                        Status: c.IsHealthy ? "Healthy" : "Degraded",
+                        // A shared dependency that is down degrades the service; a failing pod-local check makes this replica unready.
+                        Status: c.IsHealthy ? "Healthy" : c.AffectsReadiness ? "Unhealthy" : "Degraded",
                         Details: c.Description,
                         CheckedAt: timestamp
                     ));

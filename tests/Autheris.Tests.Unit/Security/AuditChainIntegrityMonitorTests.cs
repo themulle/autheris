@@ -189,18 +189,21 @@ public sealed class AuditChainIntegrityMonitorTests
         monitor.LastRunFailed.ShouldBeFalse();
     }
 
-    private static Task<GatewayHealthReport> CheckHealthAsync(AuditChainIntegrityMonitor monitor) =>
-        new GatewayHealthCheckService(
-            Options.Create(new GatewayOptions()),
+    private static Task<GatewayHealthReport> CheckHealthAsync(AuditChainIntegrityMonitor monitor, bool failReadinessOnViolation = false) =>
+        HealthService(monitor, failReadinessOnViolation).CheckHealthAsync();
+
+    private static GatewayHealthCheckService HealthService(AuditChainIntegrityMonitor monitor, bool failReadinessOnViolation = false) =>
+        new(
+            Options.Create(new GatewayOptions { Audit = new AuditOptions { FailReadinessOnChainViolation = failReadinessOnViolation } }),
             NullLogger<GatewayHealthCheckService>.Instance,
-            auditChainMonitor: monitor).CheckHealthAsync();
+            auditChainMonitor: monitor);
 
     private static HealthCheckComponentResult AuditChainComponent(GatewayHealthReport report) =>
         System.Linq.Enumerable.Single(report.Components, c => c.Name == "AuditChain");
 
     [Fact]
     [Trait("Category", "Security")]
-    public async Task Health_ViolationThenError_ReadinessStaysUnhealthy()
+    public async Task Health_ViolationThenError_StaysUnhealthy_AndFailsReadinessOnlyOnOptIn()
     {
         var repo = Substitute.For<IAuditLogRepository>();
         var calls = 0;
@@ -210,11 +213,19 @@ public sealed class AuditChainIntegrityMonitorTests
         await monitor.VerifyNowAsync();
         await monitor.VerifyNowAsync();
 
+        // Default: the audit store is shared by all replicas, so the violation is reported (degraded) but readiness is unchanged.
         var report = await CheckHealthAsync(monitor);
-
         report.IsHealthy.ShouldBeFalse();
+        report.IsReady.ShouldBeTrue();
         AuditChainComponent(report).IsHealthy.ShouldBeFalse();
+        AuditChainComponent(report).AffectsReadiness.ShouldBeFalse();
         AuditChainComponent(report).Description!.ShouldContain("FAILED");
+        (await HealthService(monitor).CheckReadinessAsync()).IsReady.ShouldBeTrue();
+
+        // Opt-in: a detected violation also fails readiness.
+        var optIn = await HealthService(monitor, failReadinessOnViolation: true).CheckReadinessAsync();
+        optIn.IsReady.ShouldBeFalse();
+        AuditChainComponent(optIn).AffectsReadiness.ShouldBeTrue();
     }
 
     [Fact]
@@ -227,9 +238,11 @@ public sealed class AuditChainIntegrityMonitorTests
         var monitor = Monitor(repo);
         await monitor.VerifyNowAsync();
 
-        var report = await CheckHealthAsync(monitor);
+        // A run that could not complete never fails readiness, not even with the violation opt-in.
+        var report = await CheckHealthAsync(monitor, failReadinessOnViolation: true);
 
         report.IsHealthy.ShouldBeFalse();
+        report.IsReady.ShouldBeTrue();
         var component = AuditChainComponent(report);
         component.IsHealthy.ShouldBeFalse();
         component.Description!.ShouldContain("unknown");

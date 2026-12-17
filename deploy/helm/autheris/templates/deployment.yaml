@@ -96,19 +96,26 @@ spec:
             {{- end }}
             - configMapRef:
                 name: {{ include "autheris.fullname" . }}
+          # Readiness reflects pod-local conditions only (draining, warm-up, executor gate, store initialization, schema version,
+          # DANGER switches). An outage of a shared dependency (governance DB, Redis, audit store, data sources) never fails it:
+          # requests fail closed per request with a typed 503 instead (docs/operations-runbook.md, degradation model).
+          # failureThreshold 1 keeps the drain fast; timeoutSeconds covers the gateway's own 5 s probe limit.
           readinessProbe:
             httpGet:
               path: /health/ready
               port: http
             initialDelaySeconds: 5
             periodSeconds: 3
+            timeoutSeconds: 6
             failureThreshold: 1
+          # Liveness is cheap (no I/O): it fails only when the process stops answering HTTP.
           livenessProbe:
             httpGet:
               path: /health/live
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 3
             failureThreshold: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

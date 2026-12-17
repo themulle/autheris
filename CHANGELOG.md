@@ -31,6 +31,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Gateway:CatalogSearch:Synonyms` and `Gateway:CatalogSearch:StopWords` (default: the former built-in lists) and
   `Gateway:CatalogSearch:GermanWordForms` (default `false`: light stemming and compound parts at words of the caller-visible
   catalog, at index and query time). The #624 relevance set gains cases for tags/owner, titles, search terms and word forms.
+### Changed
+- Health probes (operators: probe semantics, #1853): `/health/ready` reflects only conditions under which this replica cannot serve
+  while others could: draining, warm-up, GraphQL executor gate, MCP schema discovery, governance store initialization, a governance
+  schema newer than the binary or not verified since start, DANGER switches outside Development, and a readiness probe that does
+  not finish within 5 s. An outage of a dependency shared by all replicas no longer makes every replica unready. This covers the
+  governance database, Redis, the audit pipeline and chain verification, and the default data source. Such an outage is reported
+  as a degraded component in `/api/v1/governance/system/health`, in the new gauge `autheris.health.component.healthy{component}`
+  (evaluated every 15 s), in one log line per state change, and by the Helm alert `AutherisDependencyDegraded`. The affected
+  requests fail closed per request. A governance connection failure now answers `503 GOVERNANCE_STORE_UNAVAILABLE` with
+  `Retry-After: 5`; before, it answered `503 SERVICE_UNAVAILABLE`, `500` or `504`, depending on the driver error. Redis keeps its
+  in-memory rate-limit fallback, and token revocation stays fail-closed (`503 TOKEN_REVOCATION_UNAVAILABLE`). The governance
+  schema version is re-read with a 2 s limit. A failed re-read keeps the last verdict.
+- `Gateway:Audit:FailReadinessOnChainViolation` now defaults to `false`. A detected audit chain violation is reported as an unhealthy
+  `AuditChain` component and enforced per request by `Gateway:Audit:OnChainViolation`. Set it to `true` to restore the
+  fleet-wide readiness failure. A chain verification run that cannot complete never fails readiness.
+- Helm: the readiness probe sets `timeoutSeconds: 6` (the gateway limits its own check to 5 s) and the liveness probe
+  `timeoutSeconds: 3`.
+### Fixed
+- Shipped alerts and dashboard query metrics that `/metrics` exports (#1852). The four PrometheusRule alerts selected series that
+  never existed on the Prometheus path (`http_requests_total`, `http_request_duration_seconds_bucket`, `autheris_cluster_state_connected`,
+  and `autheris_audit_dead_letter_total` without the meter prefix the exporter adds), so none of them could fire. `/metrics` now exports
+  the ASP.NET Core hosting meter (`microsoft_aspnetcore_hosting_http_server_request_duration` histogram with route template, method
+  and status code; `..._http_server_active_requests`) and the Kestrel meter, and a new gauge
+  `autheris_core_autheris_cluster_state_connected` (1 while the Redis cluster state store is connected, 0 when it is not; no series
+  without Redis). The alerts use these series; the latency alert ignores WebSocket sessions (status 101).
+- OTLP now exports every `Autheris.*` meter, as `/metrics` already did (`Autheris.Governance` and `Autheris.Plugins.Auth` were missing).
+  `System.Net.Http` stays OTLP-only.
+
+### Changed (breaking)
+- **Breaking for dashboards and alerts:** the Grafana dashboard `gqlgateway-dashboard.json` in `deploy/containers/monitoring/dashboards`
+  ("GqlGateway Benchmark Dashboard", uid `gqlgateway-bench`) is replaced by `autheris-dashboard.json` ("Autheris Gateway", uid
+  `autheris-gateway`), which queries only exported series (the old one queried `gqlgateway_*`, `http_requests_received_total` and the
+  suppressed prometheus-net default process metrics).
+- **Breaking for dashboards and alerts:** three instruments without the `autheris` prefix are renamed: `authz_dependency_failure_total`
+  to `autheris_authz_dependency_failure_total`, `discovery_failures_total` to `autheris_discovery_failures_total` and
+  `discovery_access_view_cache_total` to `autheris_discovery_access_view_cache_total` (Prometheus:
+  `autheris_metrics_autheris_...`). Instrument names now follow one convention enforced by an architecture test, and a second test
+  fails when a shipped alert or dashboard selects a series that is not exported (docs/operations-runbook.md, section 14).
+### Added
+- Stored procedure table resolution through data source mappings (#1900): `referenced_tables` and `result_table` of a declaration also
+  resolve under a `Gateway:Dbt:DatabaseMappings` or `Gateway:WebSql:DataSourceMappings` name that maps to the procedure's own
+  `data_source`, so dbt-registered tables need no duplicate catalog entry. All declared tables resolve under one name (the data source
+  first); a mapping to another data source never counts.
+- Pending stored procedures are visible (#1900): every transition to `Pending` is logged once per declaration and reason at Warning
+  with the reason code and detail, and `GET /api/v1/procedures` lists non-active declarations with `state`, `reasonCode` and
+  `reasonDetail` for `GovernanceAdmin`/`GatewayAdmin` callers (unchanged for everyone else).
+
+### Changed
+- `mode: write` procedure declarations no longer need `result_table` and `outputs` (#1900); they return no rows. `referenced_tables`
+  stays required, read procedures keep the full contract. `DECLARED_CONTRACT_INCOMPLETE` now names the missing keys.
+
+### Documentation
+- `f-sql-02-governed-stored-procedures.md`: valid Databricks write example, required keys per mode (`mode: write` needs `schema` and
+  `product_owner`), table resolution including mappings, pending reasons.
+### Fixed
+- Declared table relations no longer depend on the GraphQL catalog schema (#1902): with `Gateway:GraphQL:SchemaPartitioning`
+  (`NoCatalogTables`, `ByConsentScope`, `ByPermissionTier`) the MCP tools `search_catalog` (`includeJoins`, `join_relations`) and
+  `describe_dataset` (compact `relations`, and `graphql.relations` of the full format), as well as the join relations of the REST
+  catalog search, returned no relations for tables outside the schema. The relations now come from the stored relations and are the
+  same as in the default mode; a GraphQL relation field is named only where the live schema has it. Visibility rules are unchanged:
+  a relation towards a table the caller cannot see stays hidden.
+### Security
+- HitL step-up single use across replicas: `Gateway:HitLStepUp:FailClosedOnClusterPartition` now defaults to `true`. While the shared
+  cluster state (Redis) is unreachable, a step-up ticket is neither issued nor redeemed: HTTP surfaces answer `503` with the code
+  `STEP_UP_UNAVAILABLE` and `Retry-After: 5`, MCP tools the error `STEP_UP_UNAVAILABLE` with `retryAfterSeconds`, and the refusal is
+  audited (`StepUpApprovalAttempted`, stage `unavailable`). An approved ticket is not consumed by the refusal and can be redeemed once
+  the cluster state is reachable again. Single-node deployments with the in-memory cluster state are unaffected.
+
+### Changed
+- `Gateway:HitLStepUp:FailClosedOnClusterPartition = false` must now be set explicitly to keep the former per-replica fallback during a
+  cluster-state outage; with it an approved ticket can be redeemed once on each replica while the outage lasts.
 
 ## [3.1.0] - 2026-12-15
 

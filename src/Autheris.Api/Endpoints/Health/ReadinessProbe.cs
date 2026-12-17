@@ -9,7 +9,10 @@ using Microsoft.Extensions.Logging;
 /// <summary>
 /// Process-wide single-flight readiness dependency probe with a fixed 2-second cache window
 /// and a fixed 5-second shared cancellation timeout. Only the dependency report is cached;
-/// draining, warm-up, executor gate, and HTTP response bodies are evaluated per request.
+/// draining, warm-up, executor gate, and HTTP response bodies are evaluated per request. It evaluates only the pod-local
+/// readiness checks (<see cref="IGatewayHealthCheckService.CheckReadinessAsync"/>): a dependency shared by all replicas never
+/// takes this replica out of the load balancer. A probe that cannot finish within the timeout is a local condition (starved
+/// thread pool, hung process) and reports not ready.
 /// </summary>
 public sealed class ReadinessProbe
 {
@@ -83,7 +86,7 @@ public sealed class ReadinessProbe
         {
             try
             {
-                var probeTask = _healthCheckService.CheckHealthAsync(probeCts.Token);
+                var probeTask = _healthCheckService.CheckReadinessAsync(probeCts.Token);
                 _ = probeTask.ContinueWith(
                     static t => _ = t.Exception,
                     CancellationToken.None,

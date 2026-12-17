@@ -46,7 +46,10 @@ public sealed class ReadinessProbeTests
 
         public CancellationToken LastToken { get; private set; }
 
-        public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default)
+        public Task<GatewayHealthReport> CheckHealthAsync(CancellationToken ct = default) =>
+            throw new InvalidOperationException("the readiness probe must evaluate the pod-local checks only");
+
+        public Task<GatewayHealthReport> CheckReadinessAsync(CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
             LastToken = ct;
@@ -306,7 +309,7 @@ public sealed class ReadinessProbeTests
 
         release.SetResult(new GatewayHealthReport(true, []));
         var caller2Report = await caller2Task;
-        caller2Report.IsHealthy.ShouldBeTrue();
+        caller2Report.IsReady.ShouldBeTrue();
         health.Calls.ShouldBe(1);
     }
 
@@ -397,7 +400,7 @@ public sealed class ReadinessProbeTests
     }
 
     [Fact]
-    public async Task Redis_ping_hang_is_bounded_by_probe_timeout()
+    public async Task Redis_ping_hang_does_not_affect_readiness()
     {
         var time = new FakeTimeProvider();
         var logger = new RecordingLogger<ReadinessProbe>();
@@ -436,27 +439,40 @@ public sealed class ReadinessProbeTests
 
         var probe = new ReadinessProbe(inner, logger, time);
 
+        // Redis is shared by all replicas: readiness never waits for it and never fails because of it.
+        var report = await probe.CheckHealthAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        report.IsReady.ShouldBeTrue();
+        pingCalls.ShouldBe(0);
+        logger.Entries.ShouldNotContain(e => e.Level >= LogLevel.Warning);
+
+        // The full report still shows the hanging dependency; it is bounded by the caller and does not change readiness.
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await Should.ThrowAsync<OperationCanceledException>(() => inner.CheckHealthAsync(cts.Token));
+        pingCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Local_check_hang_is_bounded_by_probe_timeout()
+    {
+        var time = new FakeTimeProvider();
+        var logger = new RecordingLogger<ReadinessProbe>();
+        var health = new FakeHealthCheckService(_ => new TaskCompletionSource<GatewayHealthReport>(TaskCreationOptions.RunContinuationsAsynchronously).Task);
+        var probe = new ReadinessProbe(health, logger, time);
+
         var task = probe.CheckHealthAsync(CancellationToken.None);
-        time.Advance(TimeSpan.FromSeconds(5));
+        await health.FirstCallStarted.WaitAsync(TimeSpan.FromSeconds(5));
+        time.Advance(ReadinessProbe.ProbeTimeout);
 
         var report = await task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        report.IsHealthy.ShouldBeFalse();
-        pingCalls.ShouldBe(1);
+        // A replica that cannot answer its own local checks in time (starved thread pool, hung process) is not ready.
+        report.IsReady.ShouldBeFalse();
+        health.Calls.ShouldBe(1);
 
-        // Timed-out result is cached for the 2 s window only.
         var cachedReport = await probe.CheckHealthAsync(CancellationToken.None);
-        cachedReport.IsHealthy.ShouldBeFalse();
-        pingCalls.ShouldBe(1);
-
-        // After the 2 s window expires, a subsequent call attempts the probe again.
-        time.Advance(TimeSpan.FromSeconds(2));
-        var nextTask = probe.CheckHealthAsync(CancellationToken.None);
-        time.Advance(TimeSpan.FromSeconds(5));
-        var nextReport = await nextTask.WaitAsync(TimeSpan.FromSeconds(5));
-
-        nextReport.IsHealthy.ShouldBeFalse();
-        pingCalls.ShouldBe(2);
+        cachedReport.IsReady.ShouldBeFalse();
+        health.Calls.ShouldBe(1);
     }
 
     [Fact]

@@ -411,6 +411,13 @@ public static partial class McpToolError
             ChallengeId = ticketId
         }));
 
+    /// <summary>A blocked tool result: step-up tickets cannot be issued or redeemed right now (the shared cluster state is unreachable).</summary>
+    public static McpToolCallResult FailStepUpUnavailable() =>
+        FailWith(Serialize(new McpToolErrorBody(McpErrorCodes.StepUpUnavailable, McpErrorCodes.FixedMessage(McpErrorCodes.StepUpUnavailable))
+        {
+            RetryAfterSeconds = Autheris.Domain.Exceptions.HitLStepUpUnavailableException.DefaultRetryAfterSeconds
+        }));
+
     /// <summary>
     /// The one place that turns any failure content into the envelope. Any body (own, relayed problem details, JSON-RPC or OData errors,
     /// free text) is re-parsed and rebuilt from its catalogue code and the allowlisted typed members; the message is always the fixed

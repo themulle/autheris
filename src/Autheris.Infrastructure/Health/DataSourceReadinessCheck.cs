@@ -12,14 +12,16 @@ using Microsoft.Extensions.Options;
 namespace Autheris.Infrastructure.Health;
 
 /// <summary>Result of the data source readiness check: the health component and whether it fails readiness.</summary>
-public readonly record struct DataSourceReadiness(HealthCheckComponentResult Component, bool FailsReadiness);
+/// <summary>The data source component of the health report. <paramref name="DefaultSourceUnavailable"/> is reported only, never a readiness verdict.</summary>
+public readonly record struct DataSourceReadiness(HealthCheckComponentResult Component, bool DefaultSourceUnavailable);
 
 /// <summary>
 /// Probes every enabled SQL data source (SQL Server, PostgreSQL, Oracle) with a constant <c>SELECT 1</c> through the governed connection
 /// factory (session pinning, metadata guard and login breaker apply), with a short timeout. Results are cached per source and probed
 /// single-flight, so readiness polls never pile up on a hanging source. Output carries logical data source names and fixed text only,
-/// never a host, connection string or driver message (those are logged). A failing source is degraded; the default data source fails
-/// readiness after <see cref="FailureThreshold"/> consecutive failures (a test seam can switch that off).
+/// never a host, connection string or driver message (those are logged). Data sources are shared by all replicas, so a failing source
+/// is degraded and never fails readiness; the default data source is reported unhealthy after <see cref="FailureThreshold"/>
+/// consecutive failures. Requests against an unreachable source fail with a typed 503.
 /// Databricks and HTTP sources are not probed. A SQL Server source whose statements recently failed with an error that evicted their
 /// connection from the pool (<see cref="SourceConnectionFailureTracker"/>) is re-probed at once and reported as degraded for
 /// <see cref="RecentEvictionWindow"/>; that alone never fails readiness.
@@ -28,14 +30,11 @@ public sealed class DataSourceReadinessCheck
 {
     public const string ComponentName = "DataSources";
 
-    /// <summary>Consecutive failed probes of the default data source before readiness fails (about 30 s with the cache window).</summary>
+    /// <summary>Consecutive failed probes of the default data source before it is reported unhealthy (about 30 s with the cache window).</summary>
     public const int FailureThreshold = 3;
 
     /// <summary>Limit of one probe (open plus <c>SELECT 1</c>); below the 5 s readiness timeout.</summary>
     internal TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(3);
-
-    /// <summary>Whether the default data source can fail readiness (test seam; always true in the host).</summary>
-    internal bool FailReadinessOnDefaultSource { get; init; } = true;
 
     /// <summary>How long a probe result is reused.</summary>
     internal TimeSpan CacheWindow { get; init; } = TimeSpan.FromSeconds(10);
@@ -96,7 +95,7 @@ public sealed class DataSourceReadinessCheck
 
         List<string>? failing = null;
         List<string>? evicting = null;
-        bool failsReadiness = false;
+        bool defaultUnavailable = false;
         var defaultName = gateway.WebSql?.DefaultDataSourceName;
         foreach (var result in results)
         {
@@ -111,11 +110,10 @@ public sealed class DataSourceReadinessCheck
             }
 
             (failing ??= []).Add(result.Name);
-            if (FailReadinessOnDefaultSource &&
-                string.Equals(result.Name, defaultName, StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(result.Name, defaultName, StringComparison.OrdinalIgnoreCase) &&
                 result.ConsecutiveFailures >= FailureThreshold)
             {
-                failsReadiness = true;
+                defaultUnavailable = true;
             }
         }
 
@@ -137,10 +135,10 @@ public sealed class DataSourceReadinessCheck
         failing.Sort(StringComparer.OrdinalIgnoreCase);
         var names = string.Join(", ", failing);
         var suffix = recent is null ? string.Empty : $"; {recent}";
-        var description = failsReadiness
-            ? $"Default data source not reachable: {names}{suffix} (see gateway logs)."
+        var description = defaultUnavailable
+            ? $"degraded: default data source not reachable: {names}{suffix} (see gateway logs)."
             : $"degraded: data sources not reachable: {names}{suffix} (see gateway logs).";
-        return new DataSourceReadiness(new HealthCheckComponentResult(ComponentName, !failsReadiness, description), failsReadiness);
+        return new DataSourceReadiness(new HealthCheckComponentResult(ComponentName, !defaultUnavailable, description), defaultUnavailable);
     }
 
     private List<(string Name, DataSourceConnectionOptions Options)> ProbedSources(GatewayOptions gateway)

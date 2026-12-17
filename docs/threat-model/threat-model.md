@@ -87,7 +87,7 @@ Autheris acts as an Enterprise Zero-Trust Data Gateway. It enforces Data-Owner-C
 
 * **Threat 2.5: File-level-only lakehouse isolation, anonymous health probe (E-15, R3-4)**
   * *Mitigation:* Lakehouse scans are governed like every other read: the caller's grants, per-table row filters, virtual filters and column masks apply to the scan, and file pruning only skips data files that cannot match the effective predicate. There is no automatic tenant-column filter; a row restriction of a lakehouse table is expressed as a per-table row filter.
-  * *Mitigation R3-4:* `/health/ready` (anonymous) is served from a 5 s single-flight cache, so the governance DB probe runs at most once per interval regardless of request volume.
+  * *Mitigation R3-4:* `/health/ready` (anonymous) is served from a 2 s single-flight cache with a 5 s timeout, so its only governance DB read (the schema version, limited to 2 s) runs at most once per interval regardless of request volume. Shared dependencies (governance DB, Redis, audit store, data sources) never fail readiness; their requests fail closed per request (#1853).
   * *Related (issue #802):* `GET /api/v1/catalog/graphql-schema-status` is not a health probe: its answer reveals when the catalog was written (catalog and governance writes, consent pattern grants), so it requires an authenticated caller. Its body is `status` only. Each answer reads the catalog version from the store with a read that starts after the request arrived; at most four such reads start per second and instance, so the store load stays bounded whatever the request rate.
   * *Known limitation:* lakehouse row data is still produced by the sample reader; a real Parquet reader must apply the row filters to every returned row, not only to file pruning.
 
