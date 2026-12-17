@@ -312,7 +312,7 @@ services:
   # 7. Prometheus (Metrics Scraping & Time-Series Storage)
   # ----------------------------------------------------------------------------
   prometheus:
-    image: docker.io/prom/prometheus:v3.16.0
+    image: docker.io/prom/prometheus:v3.17.0
     container_name: gqlgateway-prometheus
     profiles:
       - monitoring
@@ -332,7 +332,7 @@ services:
   # 8. Grafana (Dashboard Visualizations)
   # ----------------------------------------------------------------------------
   grafana:
-    image: docker.io/grafana/grafana:13.3.2
+    image: docker.io/grafana/grafana:13.4.0
     container_name: gqlgateway-grafana
     profiles:
       - monitoring
