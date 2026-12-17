@@ -146,7 +146,7 @@ public sealed partial class CatalogSchemaModel
 
             if (!candidate.Table.IsActive ||
                 (candidate.DataSourceType != DataSourceType.Sql &&
-                 !(candidate.DataSourceType == DataSourceType.HttpDeclarative && candidate.Table.HttpEndpoint != null)) ||
+                 !(HttpEndpointParameterRules.IsOperationTable(candidate.Table) && candidate.Table.HttpEndpoint != null)) ||
                 candidate.Table.ObjectKind is DiscoveryObjectKind.MetricView or DiscoveryObjectKind.Procedure or DiscoveryObjectKind.SemanticModel)
             {
                 continue;
@@ -177,7 +177,7 @@ public sealed partial class CatalogSchemaModel
         var supportedSqlTables = new List<TableMetadata>(sqlTables.Count);
         foreach (var t in sqlTables)
         {
-            if (t.DataSourceType == DataSourceType.HttpDeclarative ||
+            if (HttpEndpointParameterRules.IsOperationTable(t.Table) ||
                 (registry.TryGetByName(t.Table.SourceType, out var provider) &&
                  provider.Descriptor.IsExecutable &&
                  provider.Descriptor.SupportsTreeCompile))
@@ -619,7 +619,7 @@ public sealed partial class CatalogSchemaModel
 
     private static IReadOnlyList<CatalogHttpParameter> BuildOperationParameters(TableMetadata meta)
     {
-        if (meta.DataSourceType != DataSourceType.HttpDeclarative || meta.HttpEndpoint is null)
+        if (!HttpEndpointParameterRules.IsOperationTable(meta.Table) || meta.HttpEndpoint is null)
         {
             return [];
         }

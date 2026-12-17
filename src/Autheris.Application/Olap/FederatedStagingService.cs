@@ -147,36 +147,8 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
                 }
             }
 
-            // HTTP descriptor checks (E-3, INV-8)
-            if (req.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative &&
-                req.Metadata.HttpEndpoint != null)
-            {
-                var desc = req.Metadata.HttpEndpoint;
-
-                // ForwardBearerToken is never federated (stable code), even if an operator lists it in the allowlist.
-                if (desc.AuthMode == HttpAuthMode.ForwardBearerToken)
-                {
-                    _logger.LogWarning("Federated staging rejected HTTP table {Table}: ForwardBearerToken is not supported.", req.Metadata.Identifier);
-                    throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' uses ForwardBearerToken which is not permitted in cross-source federation.", "AUTH_MODE_UNSUPPORTED");
-                }
-
-                // CrossSource.AllowedHttpAuthModes (fail-closed): the mode must be listed (default: None, StaticApiKey, ClientCredentials).
-                var allowedModes = (_gatewayOptions.Value.WebSql?.CrossSource ?? new CrossSourceOptions()).GetEffectiveAllowedHttpAuthModes();
-                if (!allowedModes.Contains(desc.AuthMode.ToString(), StringComparer.OrdinalIgnoreCase))
-                {
-                    _logger.LogWarning("Federated staging rejected HTTP table {Table}: auth mode {AuthMode} is not in CrossSource:AllowedHttpAuthModes.", req.Metadata.Identifier, desc.AuthMode);
-                    throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' uses an authentication mode that is not permitted in cross-source federation.", "HTTP_AUTH_MODE_DENIED");
-                }
-
-                ValidateRequiredHttpOperationArguments(req, desc);
-
-                var isPaged = desc.Pagination != null && desc.Pagination.Strategy != HttpPaginationStrategy.None;
-                if (!desc.CompleteResponse && !isPaged)
-                {
-                    _logger.LogWarning("Federated staging rejected HTTP table {Table}: CompleteResponse is false.", req.Metadata.Identifier);
-                    throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' does not declare CompleteResponse=true and cannot be federated.", "INCOMPLETE_HTTP_RESPONSE");
-                }
-            }
+            // HTTP descriptor checks (E-3, INV-8) and plugin table checks (#1930)
+            ValidateOperationTable(req);
         }
 
         // Phase B: Read and stage each source under governed conditions.
@@ -429,7 +401,7 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
                 readConnector = lookupConnector;
             }
 
-            var keySet = req.KeySetPlan is { BindsHttpArgument: true } && req.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative
+            var keySet = req.KeySetPlan is { BindsHttpArgument: true } && HttpEndpointParameterRules.IsOperationTable(req.Metadata.Table)
                 ? await ReadHttpKeyBindingAsync(req, readConnector, sessionArgs, pathLookup, rowPolicy, stagedByStagingName, requestByStagingName, user, budget, ct).ConfigureAwait(false)
                 : await ReadSqlKeySetAsync(req, connector, readConnector, sessionArgs, rowPolicy, stagedByStagingName, requestByStagingName, user, budget, ct).ConfigureAwait(false);
             bool keySetApplied = keySet.Applied;
@@ -466,7 +438,7 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
                 rowsBeforeVf = readResult.RowsBeforeVirtualFilter;
             }
 
-            if (req.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative &&
+            if (HttpEndpointParameterRules.IsOperationTable(req.Metadata.Table) &&
                 req.HttpOperationArguments is { Count: > 0 } &&
                 rows.Count > 0)
             {
@@ -625,6 +597,56 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
         return stagedSources;
     }
 
+    /// <summary>
+    /// Phase A checks of an operation-argument table: a declarative HTTP table needs a permitted auth mode and a complete response; a plugin
+    /// table (#1930) must be declared and its plugin listed in <c>CrossSource:AllowedPlugins</c>. Both validate their operation arguments.
+    /// </summary>
+    private void ValidateOperationTable(StagingTableRequest req)
+    {
+        if (req.Metadata.Table.DataSourceType == DataSourceType.HttpPlugin)
+        {
+            if (req.Metadata.HttpEndpoint is not { } contract ||
+                !Autheris.Application.Plugins.PluginTableDefinition.IsFederated(req.Metadata, _gatewayOptions.Value.WebSql?.CrossSource))
+            {
+                _logger.LogWarning("Federated staging rejected plugin table {Table}: it is not declared or its plugin is not in CrossSource:AllowedPlugins.", req.Metadata.Identifier);
+                throw new GatewaySecurityException($"Access denied to table '{req.Metadata.Identifier}'.", "TABLE_DENIED");
+            }
+
+            ValidateRequiredHttpOperationArguments(req, contract);
+            return;
+        }
+
+        if (req.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative &&
+            req.Metadata.HttpEndpoint != null)
+        {
+            var desc = req.Metadata.HttpEndpoint;
+
+            // ForwardBearerToken is never federated (stable code), even if an operator lists it in the allowlist.
+            if (desc.AuthMode == HttpAuthMode.ForwardBearerToken)
+            {
+                _logger.LogWarning("Federated staging rejected HTTP table {Table}: ForwardBearerToken is not supported.", req.Metadata.Identifier);
+                throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' uses ForwardBearerToken which is not permitted in cross-source federation.", "AUTH_MODE_UNSUPPORTED");
+            }
+
+            // CrossSource.AllowedHttpAuthModes (fail-closed): the mode must be listed (default: None, StaticApiKey, ClientCredentials).
+            var allowedModes = (_gatewayOptions.Value.WebSql?.CrossSource ?? new CrossSourceOptions()).GetEffectiveAllowedHttpAuthModes();
+            if (!allowedModes.Contains(desc.AuthMode.ToString(), StringComparer.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Federated staging rejected HTTP table {Table}: auth mode {AuthMode} is not in CrossSource:AllowedHttpAuthModes.", req.Metadata.Identifier, desc.AuthMode);
+                throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' uses an authentication mode that is not permitted in cross-source federation.", "HTTP_AUTH_MODE_DENIED");
+            }
+
+            ValidateRequiredHttpOperationArguments(req, desc);
+
+            var isPaged = desc.Pagination != null && desc.Pagination.Strategy != HttpPaginationStrategy.None;
+            if (!desc.CompleteResponse && !isPaged)
+            {
+                _logger.LogWarning("Federated staging rejected HTTP table {Table}: CompleteResponse is false.", req.Metadata.Identifier);
+                throw new GatewaySecurityException($"HTTP table '{req.Metadata.Identifier}' does not declare CompleteResponse=true and cannot be federated.", "INCOMPLETE_HTTP_RESPONSE");
+            }
+        }
+    }
+
     /// <summary>One governed read (row policy, masks, limits) of a key-set request; a row limit overrun is a stable staging error.</summary>
     private async Task<GovernedReadResult> ReadGovernedAsync(
         IAutherisConnector connector,
@@ -688,6 +710,13 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
                 return sqlConn;
             }
             return null;
+        }
+
+        if (metadata.Table.DataSourceType == DataSourceType.HttpPlugin)
+        {
+            // #1930: a plugin table is read through the plugin executor only (never a registered or SQL connector).
+            var pluginExec = _executors?.FirstOrDefault(e => e.SupportedType == DataSourceType.HttpPlugin);
+            return pluginExec is null ? null : new LegacyDataSourceExecutorAdapter(pluginExec, "http-plugin-adapter", _metadataRepository);
         }
 
         if (metadata.Table.DataSourceType == DataSourceType.HttpDeclarative)

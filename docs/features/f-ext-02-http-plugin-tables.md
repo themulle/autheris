@@ -131,7 +131,8 @@ Undeclared arguments are dropped. A value that does not parse as the declared ty
 more than 1024 characters or a control character fails the read before the plugin is called; a missing required argument fails with
 `HTTP_REQUIRED_ARGUMENT_MISSING`. Messages name the argument, never the value.
 
-Arguments come from the read channel that calls the plugin table (for example the arguments of the REST data API read).
+Arguments come from the read channel: GraphQL field arguments, WebSQL predicates and join keys (section 5) and the arguments of the REST
+data API read.
 
 ### 3.4 Writing a plugin
 
@@ -158,3 +159,44 @@ plugin class, publishing, the SHA-256 hash for `TrustedPluginHashes`, configurat
 - **Catalog writes:** the Catalog API requires `GovernanceAdmin`; Git sync requires the sync identity; the Catalog API cannot overwrite
   a Git-managed table; every update keeps the governance ratchet and is audited.
 - **Row governance:** plugin rows pass the same row-filter, masking and response-size steps as connector rows.
+- **Execution limits:** every plugin call runs in a per-plugin bulkhead (16 concurrent calls per gateway instance, circuit after 4
+  abandoned calls, 30 s cooldown) with a deadline (`timeoutSeconds`, default 30 s; 30 s for plugin tables without a call contract). A
+  refused call (bulkhead or open circuit) answers `HTTP_UPSTREAM_ERROR` with status 503, a deadline overrun 504, any other plugin failure
+  502 (or the status of an `HttpRequestException` thrown by the plugin); the plugin's exception message is logged, never returned.
+
+---
+
+## 5. Cross-Source Joins
+
+Declared plugin tables take part in cross-source federation like declarative HTTP tables ([F-DATA-02](f-data-02-governed-websql.md),
+[F-GOV-19](f-gov-19-cross-source-graphql-relations.md)) when their plugin is listed in `Gateway:WebSql:CrossSource:AllowedPlugins`:
+
+```json
+"WebSql": {
+  "CrossSource": {
+    "Enabled": true,
+    "AllowedPlugins": [ "SampleWeatherPlugin" ]
+  }
+}
+```
+
+- **Opt-in (fail closed):** the list is empty by default. A plugin table whose plugin is not listed, or a plugin table without a call
+  contract, is denied in WebSQL exactly as before (the same answer as an unknown table) and refused as a GraphQL cross-source relation
+  (`CROSS_SOURCE_RELATION_NOT_ENABLED`); staging re-checks the list before any call.
+- **WebSQL:** the plugin table is staged into DuckDB through the plugin executor. Equality and `IN` predicates on an argument are pushed
+  down as arguments (`WHERE f.city = 'Berlin'`, `WHERE f.cities IN ('Berlin', 'Köln')` for an `array` argument).
+- **Key binding:** a join on an argument (`JOIN weather.ext.forecast f ON f.city = c.city`) binds the governed join keys of the other
+  table: one call per distinct key, or batches of up to `min(DynamicKeySet:MaxKeySetBatchSize, 100)` keys for an `array` argument that is
+  also a column. Only keys the caller sees in clear are bound (driving key column `Clear`, plugin key column `Clear` when it is a column),
+  after row policies and masks of the driving table; rows are attributed to their requested key (a row echoing another key is dropped).
+  More than `MaxKeySetKeys` keys or `MaxKeySetBatches` batches fail a required argument with `LIMIT_EXCEEDED` before any call; an optional
+  argument falls back to the plain read. Calls run at most `maxConcurrentCalls` at a time. The source-read audit records `keyCount`,
+  `batchCount` (calls) and the target column, never key values. The HTTP auth-mode and `CompleteResponse` checks of declarative HTTP
+  tables do not apply (no transport is declared).
+- **Cost:** a statement over one plugin table is priced at (and delivers at most) `expectedRows`; a key-bound join adds
+  `calls * QueryCost:CostPerSingleRowLookup` when the driving table has a row hint (dry-run analysis and admission alike).
+- **GraphQL:** declared plugin tables are exposed in the GraphQL catalog schema with their arguments, like declarative HTTP tables, and
+  are read through the plugin executor. A cross-source relation to or from a plugin table needs `AllowedPlugins` in addition to the
+  relation's `AllowCrossDataSource`; parent keys are bound per key as for declarative HTTP children.
+- **OLAP:** the OLAP endpoint (`F-DATA-03`) stages tables through its own connector path and keeps rejecting `HttpPlugin` tables in
+  cross-source requests.

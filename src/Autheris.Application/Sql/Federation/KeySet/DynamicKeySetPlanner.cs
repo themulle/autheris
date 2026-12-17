@@ -163,7 +163,7 @@ public static class DynamicKeySetPlanner
         }
 
         var (driving, drivingCol, driven, drivenCol) = t1Drives.Value ? (t1, c1, t2, c2) : (t2, c2, t1, c1);
-        bool bindsHttp = driven.Metadata.Table.DataSourceType == DataSourceType.HttpDeclarative;
+        bool bindsHttp = HttpEndpointParameterRules.IsOperationTable(driven.Metadata.Table);
 
         // Driven table must be a SQL data source, or an HTTP table whose join column is an operation argument (#1924)
         if (bindsHttp ? !HttpKeyBinding.IsBindable(driven.Metadata, drivenCol) : driven.Metadata.Table.DataSourceType != DataSourceType.Sql)

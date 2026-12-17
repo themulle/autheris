@@ -27,7 +27,7 @@ internal static class HttpOperationArgumentPushdownExtractor
         IReadOnlyList<ResolvedSourceTable> allTables,
         IReadOnlyDictionary<string, object?>? clientParameters)
     {
-        if (table.Metadata.DataSourceType != DataSourceType.HttpDeclarative ||
+        if (!HttpEndpointParameterRules.IsOperationTable(table.Metadata.Table) ||
             table.Metadata.HttpEndpoint is null)
         {
             return new(null, null);
@@ -200,7 +200,7 @@ internal static class HttpOperationArgumentPushdownExtractor
         foreach (var candidate in allTables)
         {
             if (candidate.Metadata.GetColumn(paramName) != null ||
-                (candidate.Metadata.DataSourceType == DataSourceType.HttpDeclarative &&
+                (HttpEndpointParameterRules.IsOperationTable(candidate.Metadata.Table) &&
                  HttpEndpointParameterRules.ResolveEffectiveParameters(candidate.Metadata.HttpEndpoint)
                      .Any(p => string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase))))
             {

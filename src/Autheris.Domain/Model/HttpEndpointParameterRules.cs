@@ -122,6 +122,15 @@ public static partial class HttpEndpointParameterRules
     /// <summary>The query parameter name sent upstream for <paramref name="parameter"/>.</summary>
     public static string WireNameOf(HttpEndpointParameter parameter) => parameter.WireName ?? parameter.Name;
 
+    /// <summary>
+    /// Whether <paramref name="table"/> is read through declared operation arguments: a declarative HTTP table, or an HTTP plugin table with
+    /// a declared call contract (#1930). Federation of a plugin table additionally requires its plugin in <c>CrossSource:AllowedPlugins</c>.
+    /// </summary>
+    public static bool IsOperationTable(Table? table) =>
+        table is not null &&
+        (table.DataSourceType == DataSourceType.HttpDeclarative ||
+         (table.DataSourceType == DataSourceType.HttpPlugin && table.HttpEndpoint is not null));
+
     /// <summary>Whether a parameter accepts a list of values, sent as repeated query parameters (<c>name=a&amp;name=b</c>).</summary>
     public static bool IsRepeatable(HttpEndpointParameter parameter) =>
         parameter.Location == HttpParameterLocation.Query &&

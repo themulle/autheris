@@ -181,7 +181,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
 
         var columnsToProject = ResolveProjectedColumns(request.SelectColumns, childMetadata, childDecision);
         var readColumns = ResolveReadColumns(columnsToProject, relation.JoinKeysChild, childMetadata, childDecision);
-        if (childMetadata.DataSourceType == DataSourceType.HttpDeclarative)
+        if (HttpEndpointParameterRules.IsOperationTable(childMetadata.Table))
         {
             return await ResolveHttpRelationAsync(
                 request,

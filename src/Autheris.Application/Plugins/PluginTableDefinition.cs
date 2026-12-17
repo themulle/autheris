@@ -147,6 +147,13 @@ public static partial class PluginTableDefinition
         return table.Table.DataSourceType == DataSourceType.HttpPlugin && table.Table.HttpEndpoint is not null;
     }
 
+    /// <summary>
+    /// Whether a plugin table takes part in cross-source federation (WebSQL joins, GraphQL cross-source relations): it has a declared call
+    /// contract and its plugin is listed in <c>WebSql:CrossSource:AllowedPlugins</c> (#1930, default: none).
+    /// </summary>
+    public static bool IsFederated(TableMetadata table, Autheris.Domain.Options.CrossSourceOptions? options) =>
+        IsDeclared(table) && options is not null && options.IsPluginAllowed(ResolvePluginName(table));
+
     /// <summary>The plugin a plugin table routes to: <see cref="Table.PluginName"/>, else the source name (legacy rows).</summary>
     public static string? ResolvePluginName(TableMetadata table)
     {

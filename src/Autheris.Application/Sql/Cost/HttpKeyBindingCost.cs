@@ -118,7 +118,7 @@ public static class HttpKeyBindingCost
 
     private static HttpEndpointParameter? BoundParameter(SqlQueryMetadata metadata, TableMetadata table)
     {
-        if (metadata.JoinColumnReferences is not { Count: > 0 } joins || table.Table.DataSourceType != DataSourceType.HttpDeclarative)
+        if (metadata.JoinColumnReferences is not { Count: > 0 } joins || !HttpEndpointParameterRules.IsOperationTable(table.Table))
         {
             return null;
         }
@@ -146,7 +146,7 @@ public static class HttpKeyBindingCost
                 continue;
             }
 
-            long? hint = other.Table.DataSourceType == DataSourceType.HttpDeclarative
+            long? hint = HttpEndpointParameterRules.IsOperationTable(other.Table)
                 ? HttpEndpointParameterRules.ResolveRowBound(other.Table.HttpEndpoint) ?? other.EffectiveExpectedRows
                 : other.EffectiveExpectedRows;
             if (hint is not > 0)

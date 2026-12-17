@@ -181,7 +181,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
 
             // Check unsupported types (Phase 0 / 2): without authorization context fail with TableDenied to prevent existence/type oracles;
             // when the caller defers rejection until after AuthorizeAllTablesAsync, classify as Unsupported with the resolved tables.
-            if (meta.Table.DataSourceType is DataSourceType.HttpPlugin or DataSourceType.LakehouseIceberg or DataSourceType.LakehouseDelta)
+            if (meta.Table.DataSourceType is DataSourceType.HttpPlugin or DataSourceType.LakehouseIceberg or DataSourceType.LakehouseDelta && !IsFederatedPlugin(meta))
             {
                 if (!deferUnsupportedSourceTypes)
                 {
@@ -195,7 +195,7 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
                 continue;
             }
 
-            if (meta.Table.DataSourceType == DataSourceType.HttpDeclarative)
+            if (HttpEndpointParameterRules.IsOperationTable(meta.Table))
             {
                 hasNonSqlSource = true;
                 var source = meta.Table.SourceName ?? meta.Identifier.Domain;
@@ -256,4 +256,11 @@ public sealed class CrossSourceQueryRouter : ICrossSourceQueryRouter
 
         return new QueryRoutingDecision(QuerySourceClass.HomogeneousSql, resolvedTables);
     }
+
+    /// <summary>
+    /// #1930: a declared HTTP plugin table whose plugin is listed in <c>CrossSource:AllowedPlugins</c> is staged like a declarative HTTP
+    /// table; every other plugin table stays unsupported in WebSQL (fail closed).
+    /// </summary>
+    private bool IsFederatedPlugin(TableMetadata meta) =>
+        Autheris.Application.Plugins.PluginTableDefinition.IsFederated(meta, _crossSourceOptions);
 }

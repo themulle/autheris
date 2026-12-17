@@ -9,5 +9,5 @@ public readonly record struct ConnectorSecurityAttestation(
     bool InDbColumnMaskingExecuted = false)
 {
     public static bool MayAttest(Autheris.Domain.Model.TableMetadata metadata) =>
-        metadata.Table?.DataSourceType != Autheris.Domain.Model.DataSourceType.HttpDeclarative;
+        metadata.Table?.DataSourceType is not (Autheris.Domain.Model.DataSourceType.HttpDeclarative or Autheris.Domain.Model.DataSourceType.HttpPlugin);
 }

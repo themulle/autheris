@@ -285,6 +285,19 @@ public sealed class CrossSourceOptions
     /// <summary>Configured <see cref="AllowedHttpAuthModes"/> or the default list.</summary>
     public IReadOnlyList<string> GetEffectiveAllowedHttpAuthModes() => AllowedHttpAuthModes ?? (IReadOnlyList<string>)DefaultAllowedHttpAuthModes;
 
+    /// <summary>
+    /// #1930: names of the HTTP data source plugins whose declared plugin tables take part in cross-source federation (WebSQL joins,
+    /// GraphQL cross-source relations). Default empty: no plugin table is federated (fail closed). A plugin table without a declared
+    /// call contract is never federated.
+    /// </summary>
+    public List<string>? AllowedPlugins { get; init; }
+
+    /// <summary>Whether <paramref name="pluginName"/> is listed in <see cref="AllowedPlugins"/> (ordinal, case-insensitive).</summary>
+    public bool IsPluginAllowed(string? pluginName) =>
+        !string.IsNullOrWhiteSpace(pluginName) &&
+        AllowedPlugins is { Count: > 0 } allowed &&
+        allowed.Exists(p => string.Equals(p?.Trim(), pluginName, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Issue #122: Governed WebSQL filter pushdown to remote relational SQL data sources.</summary>
     public PredicatePushdownOptions PredicatePushdown { get; init; } = new();
 

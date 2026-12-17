@@ -333,7 +333,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             return await ExecuteProductRootAsync(principal, root, rootAccess, memo, observer, ct).ConfigureAwait(false);
         }
 
-        if (rootAccess.Metadata.DataSourceType == DataSourceType.HttpDeclarative)
+        if (HttpEndpointParameterRules.IsOperationTable(rootAccess.Metadata.Table))
         {
             return await ExecuteHttpRootAsync(principal, root, rootAccess, resolved, requestHeaders, memo, maxRows, observer, ct).ConfigureAwait(false);
         }
