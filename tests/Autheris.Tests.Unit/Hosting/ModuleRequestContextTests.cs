@@ -172,8 +172,8 @@ public sealed class ModuleRequestContextTests
 
         foreach (var principal in principals)
         {
-            _sut.IsGatewayAdmin(principal).ShouldBe(EndpointSecurity.IsGatewayAdmin(principal));
-            _sut.IsGlobalGovernanceAdmin(principal).ShouldBe(EndpointSecurity.IsGatewayAdmin(principal));
+            _sut.IsGatewayAdmin(principal).ShouldBe(Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(principal));
+            _sut.IsGlobalGovernanceAdmin(principal).ShouldBe(Autheris.Application.Security.ControlPlanePrivileges.IsGatewayAdministrator(principal));
         }
     }
 

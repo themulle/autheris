@@ -41,7 +41,8 @@ public static class McpEndpoints
         bool IsReadOnly = false,
         IReadOnlyDictionary<string, string>? AdditionalClaims = null,
         DateTimeOffset? GroupsExpireAt = null,
-        bool GroupsDegraded = false);
+        bool GroupsDegraded = false,
+        Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null);
 
     /// <summary>
     /// Autheris is a protected resource gateway, not an authorization server or OIDC provider: the two discovery
@@ -228,8 +229,9 @@ public static class McpEndpoints
         }
 
         var groupsDegraded = isAuthenticated && Autheris.Domain.Identity.GroupResolutionClaims.Read(principal) != Autheris.Domain.Identity.GroupResolutionStatus.Complete;
+        var identityFacts = isAuthenticated ? Autheris.Application.Security.IdentityFactsReader.ReadStamped(principal.Claims) : null;
         return new McpCaller(principalId, userSid, roles, groupSids, clientIp, isReadOnly, additionalClaims,
-            Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded);
+            Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded, identityFacts);
     }
 
     internal static async Task ExecuteBatchGuardAsync(HttpContext context, RequestDelegate next)

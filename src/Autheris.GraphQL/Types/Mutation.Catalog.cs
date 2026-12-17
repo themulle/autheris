@@ -36,7 +36,7 @@ public sealed partial class Mutation
         }
 
         // GQL-08: the reload is a gateway-wide side effect, so a GovernanceAdmin may not trigger it.
-        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal))
+        if (!Autheris.GraphQL.Security.GraphQlCallerPrincipal.MayReloadSchema(principal))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("FORBIDDEN")
@@ -101,8 +101,7 @@ public sealed partial class Mutation
         }
 
         // SR-L-23: only the GatewayAdmin (claims-based, never ForwardAuth) or a GovernanceAdmin may synchronise.
-        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) &&
-            !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
+        if (!Autheris.GraphQL.Security.GraphQlCallerPrincipal.MaySynchronizeCatalogs(principal))
         {
             throw new GraphQLException(ErrorBuilder.New()
                 .SetCode("FORBIDDEN")
@@ -160,8 +159,7 @@ public sealed partial class Mutation
                 .Build());
         }
 
-        if (!Autheris.Domain.Security.GatewayAdminPolicy.IsGatewayAdmin(principal) &&
-            !Autheris.GraphQL.Security.GraphQlCallerPrincipal.HasGatewayRole(principal, Autheris.Domain.Security.GatewayRole.GovernanceAdmin))
+        if (!Autheris.GraphQL.Security.GraphQlCallerPrincipal.MaySynchronizeCatalogs(principal))
         {
             var denyEntry = new AuditLogEntry
             {

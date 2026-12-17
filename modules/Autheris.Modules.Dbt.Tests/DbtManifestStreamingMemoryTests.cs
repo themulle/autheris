@@ -255,7 +255,7 @@ public sealed class DbtManifestStreamingMemoryTests
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
-            IsGatewayAdmin: true);
+            IsGatewayAdministrator: true);
 
         await using var throwingStream = new ThrowingReadStream(CreateSimulatedOom("Simulated OOM during manifest read."));
         await Should.ThrowAsync<OutOfMemoryException>(() => service.IngestManifestStreamAsync(throwingStream, caller, dryRun: true));
@@ -304,7 +304,7 @@ public sealed class DbtManifestStreamingMemoryTests
 
         var caller = new DbtGovernanceImportCaller(
             new VirtualFilterActor(new Sid("S-1-ADMIN"), IsSync: false),
-            IsGatewayAdmin: true);
+            IsGatewayAdministrator: true);
 
         const string manifest = """
         {

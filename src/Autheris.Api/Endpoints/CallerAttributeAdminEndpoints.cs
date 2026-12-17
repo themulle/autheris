@@ -19,6 +19,7 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using Autheris.Application.Security;
 using Autheris.Domain.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -106,7 +107,7 @@ public static class CallerAttributeAdminEndpoints
     }
 
     internal static Task<IResult> PutDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
-        ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
+        ExecuteAsync(context, ControlPlanePrivileges.MayChangeCallerAttributes, async (security, actor) =>
         {
             if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
             {
@@ -129,7 +130,7 @@ public static class CallerAttributeAdminEndpoints
         });
 
     internal static Task<IResult> DeleteDefinitionAsync(string name, HttpContext context, CallerAttributeAdministrationService service) =>
-        ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
+        ExecuteAsync(context, ControlPlanePrivileges.MayChangeCallerAttributes, async (security, actor) =>
         {
             await service.DeleteDefinitionAsync(name, actor, context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new { name, status = ApiStatusValues.Deleted });
@@ -162,7 +163,7 @@ public static class CallerAttributeAdminEndpoints
     }
 
     internal static Task<IResult> PutServiceSetAsync(HttpContext context, CallerAttributeAdministrationService service) =>
-        ExecuteAsync(context, [GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover], async (security, actor) =>
+        ExecuteAsync(context, ControlPlanePrivileges.MayChangeCallerAttributes, async (security, actor) =>
         {
             if (!DryRunQuery.TryRead(context, out var dryRun, out var dryRunError))
             {
@@ -189,7 +190,7 @@ public static class CallerAttributeAdminEndpoints
     internal static async Task<IResult> SimulateAsync(HttpContext context, CallerAttributeSimulationService simulation)
     {
         var security = EndpointSecurity.GetSecurityContext(context);
-        if (!security.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.FilterAdmin))
+        if (!ControlPlanePrivileges.MaySimulateCallerAttributes(security))
         {
             return Forbidden(context);
         }
@@ -212,7 +213,7 @@ public static class CallerAttributeAdminEndpoints
             var items = await simulation.SimulateAsync(
                 new CallerAttributeSimulationRequest(kind, body.KeyValue, body.Issuer, body.ApplicationId, body.Attributes ?? [], body.Reveal, body.Reason),
                 security.UserSid.Value,
-                security.HasRole(GatewayRole.CallerAttributeInspector),
+                ControlPlanePrivileges.MayRevealSimulatedCallerAttributes(security),
                 context.RequestAborted).ConfigureAwait(false);
             return Results.Ok(new
             {
@@ -246,14 +247,13 @@ public static class CallerAttributeAdminEndpoints
 
     // ---- plumbing --------------------------------------------------------------------------------------------------------------------
 
-    private static bool CanRead(SecurityPrincipalContext security) =>
-        security.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor, GatewayRole.FilterAdmin, GatewayRole.CallerAttributeApprover);
+    private static bool CanRead(SecurityPrincipalContext security) => ControlPlanePrivileges.MayReadCallerAttributes(security);
 
     private static async Task<IResult> ExecuteAsync(
-        HttpContext context, GatewayRole[] anyOf, Func<SecurityPrincipalContext, CallerAttributeActor, Task<IResult>> action)
+        HttpContext context, Func<SecurityPrincipalContext, bool> privilege, Func<SecurityPrincipalContext, CallerAttributeActor, Task<IResult>> action)
     {
         var security = EndpointSecurity.GetSecurityContext(context);
-        if (!security.HasAnyRole(anyOf))
+        if (!privilege(security))
         {
             var audit = context.RequestServices.GetRequiredService<Autheris.Application.Audit.IAuditWriter>();
             await audit.RecordRequiredAsync(new AuditLogEntry
@@ -279,7 +279,7 @@ public static class CallerAttributeAdminEndpoints
         AddApplicationIdentifiers(identifiers, context.User, security.UserSid.Value);
         var actor = new CallerAttributeActor(
             security.UserSid.Value,
-            security.HasRole(GatewayRole.CallerAttributeApprover),
+            ControlPlanePrivileges.IsCallerAttributeApprover(security),
             identifiers,
             security.GroupSids.Select(g => g.Value).ToArray());
         try

@@ -4,6 +4,7 @@ using Autheris.Api.Errors;
 using System;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
@@ -18,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -71,7 +73,7 @@ public static class WebhookEndpoints
 
         // Step 4: the shared verifier (constant-time HMAC against the configured secret only, then the replay store).
         var options = context.RequestServices.GetRequiredService<IOptions<GatewayOptions>>().Value;
-        var bypass = options.IsWebhookSignatureBypassed;
+        var bypass = IsBypassActive(context, options.IsDbtCloudWebhookSignatureBypassed);
         var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(WebhookEndpoints).FullName!);
         if (bypass)
         {
@@ -175,7 +177,7 @@ public static class WebhookEndpoints
 
         // Step 4: the shared verifier (constant-time HMAC against the configured secret only, then the replay store).
         var options = context.RequestServices.GetRequiredService<IOptions<GatewayOptions>>().Value;
-        var bypass = options.IsWebhookSignatureBypassed;
+        var bypass = IsBypassActive(context, options.IsOpenMetadataWebhookSignatureBypassed);
         var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(WebhookEndpoints).FullName!);
         if (bypass)
         {
@@ -198,7 +200,18 @@ public static class WebhookEndpoints
                 return ApiProblems.PayloadTooLarge("Payload size exceeds maximum allowed size (2 MB).", context);
         }
 
-        // Step 5: only a verified payload reaches the module; the handler is resolved here, never earlier.
+        // Step 5: the event time inside the (now verified) payload must lie within the verifier window, so a captured delivery cannot be
+        // replayed once the replay store has forgotten it. Same 401 as a bad signature. A payload without a timestamp is refused by the module.
+        if (!options.IsWebhookTimestampToleranceIgnored &&
+            ReadTopLevelTimestamp(payload) is { } payloadTimestamp &&
+            !InboundWebhookVerifier.IsPayloadTimestampWithinWindow(
+                OpenMetadataProfile, payloadTimestamp, (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow()))
+        {
+            logger?.LogWarning("Unauthorized OpenMetadata webhook call: the event timestamp is outside the verification window.");
+            return SignatureRejected();
+        }
+
+        // Step 6: only a verified payload reaches the module; the handler is resolved here, never earlier.
         var handler = context.RequestServices.GetRequiredService<IOpenMetadataWebhookHandler>();
         var outcome = await handler.HandleVerifiedAsync(payload, ct);
         return outcome switch
@@ -207,6 +220,59 @@ public static class WebhookEndpoints
             OpenMetadataWebhookOutcome.Unavailable => ApiProblems.ServiceUnavailable(detail: "The webhook replay store is unavailable.", httpContext: context),
             _ => ApiProblems.BadRequest(ApiErrorCodes.WebhookSignatureOrFormatInvalid, "Failed to process webhook.", context)
         };
+    }
+
+    /// <summary>
+    /// A per-webhook signature bypass flag acts only in the Development host environment (startup also fails outside Development while one
+    /// is set). A missing host environment counts as not Development.
+    /// </summary>
+    internal static bool IsBypassActive(HttpContext context, bool flag) =>
+        flag && context.RequestServices?.GetService<IHostEnvironment>()?.IsDevelopment() == true;
+
+    /// <summary>
+    /// The top-level <c>timestamp</c> number of a JSON object payload (the last one when repeated, as the deserializer reads it); null when the
+    /// payload is no JSON object, has no such number, or is malformed. Read only after the signature was verified.
+    /// </summary>
+    internal static long? ReadTopLevelTimestamp(string payload)
+    {
+        try
+        {
+            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(payload), new JsonReaderOptions { MaxDepth = 64 });
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            {
+                return null;
+            }
+
+            long? timestamp = null;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                {
+                    return null;
+                }
+
+                var isTimestamp = reader.ValueTextEquals("timestamp"u8);
+                if (!reader.Read())
+                {
+                    return null;
+                }
+
+                if (isTimestamp)
+                {
+                    timestamp = reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var value) ? value : null;
+                }
+                else
+                {
+                    reader.Skip();
+                }
+            }
+
+            return timestamp;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -237,6 +303,7 @@ public static class WebhookEndpoints
     {
         Name = "openmetadata",
         MaxBodyBytes = OpenMetadataWebhookMaxBytes,
+        TimestampWindow = InboundWebhookVerifier.DefaultTimestampWindow,
         HonoursSignatureBypass = true
     };
 

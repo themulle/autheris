@@ -30,7 +30,7 @@ public sealed class OpenMetadataSyncServiceTests
             DataMasking = new DataMaskingOptions { HmacKeyId = "test-hmac-key" },
             Insecure = new InsecureGettingStartedOptions
             {
-                danger_bypass_webhook_signature_validation = bypassSignature
+                danger_bypass_openmetadata_webhook_signature = bypassSignature
             },
             OpenMetadata = new OpenMetadataOptions
             {

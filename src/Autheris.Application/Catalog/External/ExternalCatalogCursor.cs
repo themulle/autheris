@@ -275,8 +275,7 @@ internal static class ExternalCatalogCursor
         var values = new List<string>();
         foreach (var claim in user.Claims)
         {
-            if (string.Equals(claim.Type, "scope", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(claim.Type, "scp", StringComparison.OrdinalIgnoreCase))
+            if (Autheris.Domain.Security.TokenAccessScope.IsJwtScopeClaimType(claim.Type))
             {
                 values.Add(claim.Value);
             }

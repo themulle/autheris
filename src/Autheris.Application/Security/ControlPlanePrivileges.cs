@@ -1,8 +1,10 @@
 namespace Autheris.Application.Security;
 
 using System;
+using System.Collections.Generic;
 using System.Security.Claims;
 using Autheris.Application.Catalog.Services;
+using Autheris.Domain.Common;
 using Autheris.Domain.Security;
 
 /// <summary>
@@ -92,6 +94,95 @@ public static class ControlPlanePrivileges
         return Roles.HasGovernanceAdminRole(principal) ||
                Roles.HasAnyRole(principal, [GatewayRole.GovernanceAdmin, GatewayRole.SchemaPublisher]);
     }
+
+    /// <summary>
+    /// The gateway administrator: gateway-wide side effects (schema reload, bucket scopes, token revocation of others, plan and simulation
+    /// administration). Never through ForwardAuth; prefixed role values grant nothing (<see cref="GatewayAdminPolicy"/>).
+    /// </summary>
+    public static bool IsGatewayAdministrator(ClaimsPrincipal? principal) => GatewayAdminPolicy.IsGatewayAdmin(principal);
+
+    /// <summary>
+    /// May hold a configured role gate (catalog discovery, governed procedures): the caller holds one of <paramref name="requiredRoles"/>
+    /// as a role claim value (case-insensitive) or through <see cref="ClaimsPrincipal.IsInRole"/>. Blank entries grant nothing.
+    /// </summary>
+    public static bool HoldsAnyConfiguredRole(ClaimsPrincipal principal, IReadOnlyList<string> requiredRoles)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(requiredRoles);
+        var callerRoles = principal.GetUserRoles();
+        foreach (var required in requiredRoles)
+        {
+            if (!string.IsNullOrWhiteSpace(required) && (callerRoles.Contains(required) || principal.IsInRole(required)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>May read caller attributes and their pending changes: governance administrator, security auditor, filter administrator or caller-attribute approver.</summary>
+    public static bool MayReadCallerAttributes(SecurityPrincipalContext caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return caller.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.SecurityAuditor, GatewayRole.FilterAdmin, GatewayRole.CallerAttributeApprover);
+    }
+
+    /// <summary>May propose or decide caller-attribute changes: governance administrator or caller-attribute approver.</summary>
+    public static bool MayChangeCallerAttributes(SecurityPrincipalContext caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return caller.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.CallerAttributeApprover);
+    }
+
+    /// <summary>Holds the caller-attribute approver role (four-eyes approval of attribute changes).</summary>
+    public static bool IsCallerAttributeApprover(SecurityPrincipalContext caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return caller.HasRole(GatewayRole.CallerAttributeApprover);
+    }
+
+    /// <summary>May simulate caller attributes for a subject: governance administrator or filter administrator.</summary>
+    public static bool MaySimulateCallerAttributes(SecurityPrincipalContext caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return caller.HasAnyRole(GatewayRole.GovernanceAdmin, GatewayRole.FilterAdmin);
+    }
+
+    /// <summary>May reveal clear-text attribute values in a simulation: the caller-attribute inspector.</summary>
+    public static bool MayRevealSimulatedCallerAttributes(SecurityPrincipalContext caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return caller.HasRole(GatewayRole.CallerAttributeInspector);
+    }
+
+    /// <summary>
+    /// May run dbt imports that change global catalog state (manifest, run results, semantic manifest): governance administrator, gateway
+    /// administrator or dbt administrator. A data owner role is not enough (no table ownership applies to these imports).
+    /// </summary>
+    public static bool MayRunDbtImports(ClaimsPrincipal? principal) =>
+        principal is not null &&
+        (Roles.HasRole(principal, GatewayRole.GovernanceAdmin) ||
+         GatewayAdminPolicy.IsGatewayAdmin(principal) ||
+         Roles.HasRole(principal, GatewayRole.DbtAdmin));
+
+    /// <summary>Holds the dbt administrator role (dbt health and circuit-breaker operations next to the gateway administrator).</summary>
+    public static bool IsDbtAdministrator(ClaimsPrincipal? principal) =>
+        principal is not null && Roles.HasRole(principal, GatewayRole.DbtAdmin);
+
+    /// <summary>Holds the typed governance administrator role (dbt governance import as data owner).</summary>
+    public static bool HoldsGovernanceAdminRole(ClaimsPrincipal? principal) =>
+        principal is not null && Roles.HasRole(principal, GatewayRole.GovernanceAdmin);
+
+    /// <summary>May list and delete CDC webhook subscriptions of other subjects: governance administrator or gateway administrator role.</summary>
+    public static bool MayAdministerCdcSubscriptions(ClaimsPrincipal? principal) =>
+        principal is not null && Roles.HasAnyRole(principal, [GatewayRole.GovernanceAdmin, GatewayRole.GatewayAdmin]);
+
+    /// <summary>May push CDC events: the CDC ingestion service identity, the gateway administrator or a governance administrator.</summary>
+    public static bool MayIngestCdc(ClaimsPrincipal? principal) =>
+        principal is not null &&
+        (GatewayAdminPolicy.IsGatewayAdmin(principal) ||
+         Roles.HasAnyRole(principal, [GatewayRole.CdcIngestionService, GatewayRole.GatewayAdmin, GatewayRole.GovernanceAdmin]));
 
     /// <summary>May see full semantic metric definitions: governance administrator or dbt administrator.</summary>
     public static bool MaySeeMetricDefinitions(ClaimsPrincipal? principal) =>
