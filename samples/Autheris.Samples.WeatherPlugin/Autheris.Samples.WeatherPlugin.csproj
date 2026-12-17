@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Sample HTTP data source plugin (#1930). Plugins compile against Autheris.Application and Autheris.Domain of the same release
+    (ADR-021: no third-party ABI); the host provides both assemblies at runtime, so they are referenced without being copied.
+    The sample is not part of Autheris.sln; its source is compiled and exercised by tests/Autheris.Tests.Unit (SampleWeatherPluginTests).
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+    <!-- One self-contained DLL in the plugin directory; everything else comes from the host. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\Autheris.Application\Autheris.Application.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="..\..\src\Autheris.Domain\Autheris.Domain.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+</Project>

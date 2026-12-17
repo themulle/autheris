@@ -31,7 +31,8 @@ public sealed partial class HttpApiSyncService(
     IAuditWriter audit,
     IOptions<GatewayOptions>? options = null,
     ICatalogWriteScopeFactory? catalogWriteScopes = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    Autheris.Application.Plugins.IPluginManager? pluginManager = null)
 {
     public const string ManagedDocumentationSource = "HttpApiGitSync";
     public const string ManagedByMetaKey = "managed_by";
@@ -54,6 +55,7 @@ public sealed partial class HttpApiSyncService(
     private readonly IOptions<GatewayOptions>? _options = options;
     private readonly ICatalogWriteScopeFactory? _catalogWriteScopes = catalogWriteScopes;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly Autheris.Application.Plugins.IPluginManager? _pluginManager = pluginManager;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
@@ -333,7 +335,9 @@ public sealed partial class HttpApiSyncService(
 
             scannedDomains.Add(domain);
             var schema = entry.Schema ?? entry.SourceName;
-            var extracted = ExtractEndpoints(entry, domain, schema, request.Commit, includeSuggestions, warnings, normalizedRepo);
+            var extracted = entry.IsPlugin
+                ? HttpApiSyncPluginTables.Extract(entry, domain, schema, request.Commit, normalizedRepo, _pluginManager)
+                : ExtractEndpoints(entry, domain, schema, request.Commit, includeSuggestions, warnings, normalizedRepo);
             declaredEntriesBySource[entry.SourceName] = (entry, extracted.Count);
             foreach (var metadata in extracted)
             {
@@ -427,30 +431,10 @@ public sealed partial class HttpApiSyncService(
                 continue;
             }
 
-            if (!IsGitManaged(existing))
+            if (DriftReason(existing, incoming, normalizedRepo) is { } driftReason)
             {
                 work.Add(new PlannedWork(
-                    new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, "NOT_GIT_MANAGED"),
-                    null,
-                    existingDigest,
-                    existing));
-                continue;
-            }
-
-            if (IsOwnedByDifferentRepository(existing, normalizedRepo))
-            {
-                work.Add(new PlannedWork(
-                    new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, RepositoryDiffersDriftReason),
-                    null,
-                    existingDigest,
-                    existing));
-                continue;
-            }
-
-            if (!existing.Table.IsActive && !IsDeactivatedBySync(existing))
-            {
-                work.Add(new PlannedWork(
-                    new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, DeactivatedByAdminDriftReason),
+                    new HttpApiSyncItem(incoming.Identifier.Domain, incoming.Identifier.Schema, incoming.Identifier.TableName, sourceName, HttpApiSyncAction.Drift, driftReason),
                     null,
                     existingDigest,
                     existing));
@@ -499,7 +483,7 @@ public sealed partial class HttpApiSyncService(
             .ThenBy(static t => t.Identifier.Schema, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static t => t.Identifier.TableName, StringComparer.OrdinalIgnoreCase))
         {
-            if (existing.Table.DataSourceType != DataSourceType.HttpDeclarative ||
+            if (!HttpApiSyncPluginTables.IsSyncedTableType(existing.Table.DataSourceType) ||
                 !existing.Table.IsActive ||
                 !IsGitManaged(existing) ||
                 declaredIds.Contains(existing.Identifier))
@@ -793,14 +777,22 @@ public sealed partial class HttpApiSyncService(
         return results;
     }
 
+    /// <summary>Why an existing table is not updated by the sync (it is reported as drift), or null when the sync owns it.</summary>
+    private static string? DriftReason(TableMetadata existing, TableMetadata incoming, string? normalizedRepo) =>
+        !IsGitManaged(existing) ? "NOT_GIT_MANAGED"
+        : IsOwnedByDifferentRepository(existing, normalizedRepo) ? RepositoryDiffersDriftReason
+        : existing.Table.DataSourceType != incoming.Table.DataSourceType ? HttpApiSyncPluginTables.DataSourceTypeDiffersDriftReason
+        : !existing.Table.IsActive && !IsDeactivatedBySync(existing) ? DeactivatedByAdminDriftReason
+        : null;
+
     internal static bool IsDeactivatedBySync(TableMetadata table) =>
         table.Table.SourceMeta is not null &&
         table.Table.SourceMeta.TryGetValue(DeactivatedByMetaKey, out var value) &&
         string.Equals(value, DeactivatedBySyncValue, StringComparison.OrdinalIgnoreCase);
 
-    internal static bool IsGitManaged(TableMetadata table)
+    public static bool IsGitManaged(TableMetadata table)
     {
-        if (table.Table.DataSourceType != DataSourceType.HttpDeclarative)
+        if (!HttpApiSyncPluginTables.IsSyncedTableType(table.Table.DataSourceType))
         {
             return false;
         }
@@ -829,7 +821,7 @@ public sealed partial class HttpApiSyncService(
             endpoint = HttpApiSyncTableSettings.WithId(endpoint, existingEndpointId);
         }
 
-        return ratcheted with
+        return HttpApiSyncPluginTables.ApplyGitOwnedRouting(ratcheted with
         {
             Table = ratcheted.Table with
             {
@@ -839,7 +831,7 @@ public sealed partial class HttpApiSyncService(
                 SourceMeta = ratcheted.Table.SourceMeta ?? incoming.Table.SourceMeta,
                 HttpEndpoint = endpoint
             }
-        };
+        }, incoming);
     }
 
     private Task AuditAsync(string eventType, HttpApiSyncRequest request, string decision, object details, CancellationToken ct) =>

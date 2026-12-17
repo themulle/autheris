@@ -86,7 +86,7 @@ public sealed partial class HttpApiSyncService
         string sourceName,
         string? normalizedRequestRepo)
     {
-        if (table.Table.DataSourceType != DataSourceType.HttpDeclarative ||
+        if (!HttpApiSyncPluginTables.IsSyncedTableType(table.Table.DataSourceType) ||
             !table.Table.IsActive ||
             !IsGitManaged(table))
         {
@@ -110,7 +110,7 @@ public sealed partial class HttpApiSyncService
     {
         foreach (var table in tables)
         {
-            if (table.Table.DataSourceType != DataSourceType.HttpDeclarative ||
+            if (!HttpApiSyncPluginTables.IsSyncedTableType(table.Table.DataSourceType) ||
                 !table.Table.IsActive ||
                 !IsGitManaged(table))
             {
@@ -200,6 +200,8 @@ public sealed partial class HttpApiSyncService
                         w.WriteString("httpTable", JsonSerializer.Serialize(new { ep.BasicUsername, ep.CompleteResponse, ep.ExpectedRows, ep.Parameters }));
                     }
 
+                    HttpApiSyncPluginTables.WritePlanHash(w, payload);
+
                     w.WriteStartArray("tags");
                     foreach (var tag in (payload.Table.Tags ?? []).OrderBy(static t => t, StringComparer.OrdinalIgnoreCase).ThenBy(static t => t, StringComparer.Ordinal))
                     {
@@ -235,7 +237,7 @@ public sealed partial class HttpApiSyncService
         var ep = t.HttpEndpoint;
         var payload = string.Create(
             CultureInfo.InvariantCulture,
-            $"{t.Id:D}|{t.IsActive}|{t.DocumentationSource}|{TryGetMetaValue(existing, ApiSourceMetaKey)}|{TryGetMetaValue(existing, GitRepositoryMetaKey)}|{TryGetMetaValue(existing, DeactivatedByMetaKey)}|{ep?.BaseUrl}|{ep?.PathTemplate}|{ep?.JsonRootPath}|{(int?)ep?.AuthMode}|{ep?.ApiKeySecretName}|{existing.Columns.Count}");
+            $"{t.Id:D}|{t.IsActive}|{t.DocumentationSource}|{TryGetMetaValue(existing, ApiSourceMetaKey)}|{TryGetMetaValue(existing, GitRepositoryMetaKey)}|{TryGetMetaValue(existing, DeactivatedByMetaKey)}|{ep?.BaseUrl}|{ep?.PathTemplate}|{ep?.JsonRootPath}|{(int?)ep?.AuthMode}|{ep?.ApiKeySecretName}|{existing.Columns.Count}{HttpApiSyncPluginTables.StateDigestPart(existing)}");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
     }
 
@@ -255,7 +257,7 @@ public sealed partial class HttpApiSyncService
             return false;
         }
 
-        if (!TagsEqual(a.Tags, b.Tags) || !EndpointsEqual(a.HttpEndpoint, b.HttpEndpoint))
+        if (!TagsEqual(a.Tags, b.Tags) || !EndpointsEqual(a.HttpEndpoint, b.HttpEndpoint) || !HttpApiSyncPluginTables.RoutingEqual(existing, candidate))
         {
             return false;
         }

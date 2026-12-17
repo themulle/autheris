@@ -36,6 +36,7 @@ Every feature document includes an architectural overview, configuration options
 | **F-DATA-08** | Governed Aggregations & Minimum Group Size (Small-Group Suppression) | [f-data-08-governed-aggregations-and-k-anonymity.md](f-data-08-governed-aggregations-and-k-anonymity.md) |
 | **F-DIALECT-02** | Governed AST SQL Compiler (DQL and DML; PostgreSQL, SQL Server, Oracle, Databricks) | [f-dialect-02-ast-sql-compiler.md](f-dialect-02-ast-sql-compiler.md) |
 | **F-EXT-01** | Customer C# DLL Plugin & Workflow Webhook Subsystem | [f-ext-01-generic-plugin-events-and-webhooks.md](f-ext-01-generic-plugin-events-and-webhooks.md) |
+| **F-EXT-02** | HTTP Plugin Tables (Declaration via Git Sync and Catalog API, Arguments & Sample Plugin) | [f-ext-02-http-plugin-tables.md](f-ext-02-http-plugin-tables.md) |
 | **F-GOV-09** | Virtual Filters (Relation-Scoped Cross-Channel Mandatory Row Filtering) | [f-gov-09-virtual-filters.md](f-gov-09-virtual-filters.md) |
 | **F-GOV-11** | Declarative Access Profiles & Materialized Time-Limited Grants | [f-gov-11-declarative-access-profiles.md](f-gov-11-declarative-access-profiles.md) |
 | **F-GOV-12** | Governance Database Storage (PostgreSQL, SQL Server) & Schema Shape Verification | [f-gov-12-multi-engine-governance-storage.md](f-gov-12-multi-engine-governance-storage.md) |

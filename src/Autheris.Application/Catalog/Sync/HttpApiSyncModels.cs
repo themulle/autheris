@@ -99,6 +99,7 @@ public static class HttpApiSyncReasons
     public const string StaleCommit = "STALE_COMMIT";
     public const string ExpectedPreviousCommitMismatch = "EXPECTED_PREVIOUS_COMMIT_MISMATCH";
     public const string ApplyFailed = "APPLY_FAILED";
+    public const string PluginNotLoaded = "PLUGIN_NOT_LOADED";
 }
 
 internal sealed record HttpApiSyncRollbackItem(
@@ -173,4 +174,12 @@ internal sealed record ParsedHttpApiEntry(
     HttpPaginationConfig? DefaultPagination,
     string OpenApiJson,
     IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? Tables = null,
-    bool RemoveAll = false);
+    bool RemoveAll = false,
+    IReadOnlyList<ParsedPluginTable>? PluginTables = null)
+{
+    /// <summary>#1930: a <c>kind: plugin</c> declaration (no OpenAPI specification, no transport settings).</summary>
+    public bool IsPlugin => PluginTables is not null;
+}
+
+/// <summary>#1930: one table of a <c>kind: plugin</c> declaration under <c>tables.&lt;name&gt;</c>.</summary>
+internal sealed record ParsedPluginTable(string Name, string? Description, Autheris.Application.Plugins.PluginTableSpec Spec);
