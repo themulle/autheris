@@ -83,6 +83,11 @@ public sealed class ModuleLoadResult
 public sealed class ModuleLoader
 {
     public const string DefaultModulesPath = "/app/modules";
+
+    /// <summary>
+    /// The <c>abstractionsVersion</c> written into synthesized workspace manifests. Modules are built in-tree and versioned in lockstep with
+    /// the host (ADR-021): the exact <c>hostVersion</c> match is the compatibility rule, and the loader does not compare this field.
+    /// </summary>
     public const string DefaultAbstractionsVersion = "2.0.0";
     public const string EmbeddedPublicKeyResourceName = "Autheris.Api.Hosting.Keys.module-release-pub.pem";
     public const string EmbeddedKeyResourcePrefix = "Autheris.Api.Hosting.Keys.module-release-";
@@ -97,7 +102,6 @@ public sealed class ModuleLoader
     private readonly ECDsa? _publicKeyOverride;
     private readonly IReadOnlyDictionary<string, ECDsa>? _keyringOverride;
     private readonly string _hostVersion;
-    private readonly string _abstractionsVersion;
     private readonly Func<string, bool>? _isDirectoryWritableOverride;
     private readonly Func<string, uint?>? _ownerUidProbe;
     private readonly ILogger<ModuleLoader> _logger;
@@ -105,7 +109,6 @@ public sealed class ModuleLoader
     public ModuleLoader(
         ECDsa? publicKeyOverride = null,
         string? hostVersion = null,
-        string abstractionsVersion = DefaultAbstractionsVersion,
         Func<string, bool>? isDirectoryWritableOverride = null,
         ILogger<ModuleLoader>? logger = null,
         IReadOnlyDictionary<string, ECDsa>? keyring = null,
@@ -115,7 +118,6 @@ public sealed class ModuleLoader
         _publicKeyOverride = publicKeyOverride;
         _keyringOverride = keyring;
         _hostVersion = string.IsNullOrWhiteSpace(hostVersion) ? ResolveHostVersion() : hostVersion;
-        _abstractionsVersion = string.IsNullOrWhiteSpace(abstractionsVersion) ? DefaultAbstractionsVersion : abstractionsVersion;
         _isDirectoryWritableOverride = isDirectoryWritableOverride;
         _logger = logger ?? NullLogger<ModuleLoader>.Instance;
     }
@@ -342,8 +344,9 @@ public sealed class ModuleLoader
                     $"Manifest id '{manifest.Id}' does not match enabled module directory '{moduleId}'.");
             }
 
-            VerifyVersionCompatibility(moduleId, "hostVersion", manifest.HostVersion, _hostVersion, exact: true);
-            VerifyVersionCompatibility(moduleId, "abstractionsVersion", manifest.AbstractionsVersion, _abstractionsVersion);
+            // Lockstep contract (ADR-021): a module is compatible only with the host release it was built with. The signed
+            // abstractionsVersion field is informational and not compared.
+            VerifyExactHostVersion(moduleId, manifest.HostVersion, _hostVersion);
 
             bool isUnsignedDev = allowUnsigned && isDevelopment && string.IsNullOrWhiteSpace(manifest.Signature);
             if (isUnsignedDev)
@@ -624,41 +627,24 @@ public sealed class ModuleLoader
         }
     }
 
-    private static void VerifyVersionCompatibility(
-        string moduleId,
-        string fieldName,
-        string manifestVersion,
-        string hostExpectedVersion,
-        bool exact = false)
+    private static void VerifyExactHostVersion(string moduleId, string manifestVersion, string hostVersion)
     {
         if (!TryParseVersion(manifestVersion, out var manifestParsed) ||
-            !TryParseVersion(hostExpectedVersion, out var hostParsed))
+            !TryParseVersion(hostVersion, out var hostParsed))
         {
             throw new ModuleLoadException(
                 moduleId,
-                $"Invalid semantic version in '{fieldName}': manifest='{manifestVersion}', host='{hostExpectedVersion}'.");
+                $"Invalid semantic version in 'hostVersion': manifest='{manifestVersion}', host='{hostVersion}'.");
         }
 
-        if (exact)
-        {
-            if (manifestParsed.Major != hostParsed.Major ||
-                manifestParsed.Minor != hostParsed.Minor ||
-                manifestParsed.Patch != hostParsed.Patch ||
-                !string.Equals(manifestParsed.Prerelease, hostParsed.Prerelease, StringComparison.Ordinal))
-            {
-                throw new ModuleLoadException(
-                    moduleId,
-                    $"Incompatible {fieldName} '{manifestVersion}'; host requires exactly '{hostExpectedVersion}' (build metadata ignored).");
-            }
-
-            return;
-        }
-
-        if (manifestParsed.Major != hostParsed.Major || manifestParsed.Minor != hostParsed.Minor)
+        if (manifestParsed.Major != hostParsed.Major ||
+            manifestParsed.Minor != hostParsed.Minor ||
+            manifestParsed.Patch != hostParsed.Patch ||
+            !string.Equals(manifestParsed.Prerelease, hostParsed.Prerelease, StringComparison.Ordinal))
         {
             throw new ModuleLoadException(
                 moduleId,
-                $"Incompatible {fieldName} '{manifestVersion}'; host requires '{hostExpectedVersion}' (major.minor match).");
+                $"Incompatible hostVersion '{manifestVersion}'; host requires exactly '{hostVersion}' (build metadata ignored).");
         }
     }
 
@@ -802,7 +788,7 @@ public sealed class ModuleLoader
                 Id: moduleId,
                 Version: _hostVersion,
                 HostVersion: _hostVersion,
-                AbstractionsVersion: _abstractionsVersion,
+                AbstractionsVersion: DefaultAbstractionsVersion,
                 EntryAssembly: actualFileName,
                 EntryType: $"Autheris.Modules.{pascal}.{pascal}Module",
                 Files: [new ModuleManifestFile(actualFileName, IntegrityHashHelper.ComputeSha256HexLower(dllBytes))],

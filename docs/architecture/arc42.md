@@ -99,7 +99,7 @@ flowchart TD
     Api[Autheris.Api<br/>host, endpoints, middleware, MCP HTTP, module host]
     GraphQL[Autheris.GraphQL<br/>Hot Chocolate schema, resolvers, Fusion, subscriptions]
     Infra[Autheris.Infrastructure<br/>persistence, Redis state, connectors, Databricks, plugins, module trust]
-    Ext[Autheris.Extensions<br/>catalog sync, governance workflow hooks]
+    Ext[Autheris.Extensions<br/>data catalog sync]
     Abs[Autheris.Modules.Abstractions<br/>module contract]
     App[Autheris.Application<br/>PDP, governed query services, channels, governance]
     Engine[TrinoSqlEngine<br/>in-house SQL parser and compiler]
@@ -149,8 +149,9 @@ Governance persistence over ADO.NET (PostgreSQL and SQL Server), caches and clus
 
 ### 5.6 Modules and extensions
 - **Modules** (`modules/Autheris.Modules.*`) are separately built packages implementing `IAutherisModule` from `Autheris.Modules.Abstractions`: `Dbt`, `OpenMetadata`, `Events` (CDC event delivery), `Lakehouse` (Delta Lake and Iceberg metadata) and `Lineage` (OpenLineage export). They are enabled through `Gateway:Modules:Enabled` (or shipped in the `autheris-full` image), loaded only after their signed manifest and file hashes verify, and may register endpoints only through the module host; they open no data source connections of their own.
-- **`Autheris.Extensions`** is a core project, not a module: the data catalog synchronization service and the governance workflow hook contract.
-- **Plugins** are operator-supplied assemblies (HTTP data source, authentication and action plugins) loaded into a collectible `PluginAssemblyLoadContext`; outside Development every file hash must be listed in `Plugins:TrustedPluginHashes`.
+- **Module contract:** modules are in-tree and versioned in lockstep with the host ([ADR-021](../adr/ADR-021-in-tree-lockstep-modules.md)); the loader requires the exact host version, and `abstractionsVersion` is informational. Module-specific background work (for example the OpenMetadata permission sync) is registered by the module.
+- **`Autheris.Extensions`** is a core project, not a module and not a module package: it holds the vendor-neutral data catalog synchronization (`DataCatalogSyncService` over `IDataCatalogClient`, which a module such as `openmetadata` provides) and registers no module services.
+- **Plugins** are operator-supplied assemblies (HTTP data source, authentication and action plugins) loaded into a collectible `PluginAssemblyLoadContext`; outside Development every file hash must be listed in `Plugins:TrustedPluginHashes`. `PluginManager` and `AuthPluginHost` share one trust gate (`TrustedPluginDirectory`).
 
 ---
 
