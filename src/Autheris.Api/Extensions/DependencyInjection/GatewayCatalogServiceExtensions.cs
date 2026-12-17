@@ -117,12 +117,12 @@ public static class GatewayCatalogServiceExtensions
         services.TryAddScoped<Autheris.Application.Catalog.Discovery.IDiscoveryService>(sp =>
             new Autheris.Application.Catalog.Discovery.DiscoveryService(
                 sp.GetService<ITableMetadataRepository>(),
-                sp.GetService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>(),
-                sp.GetService<IConsentRepository>(),
-                sp.GetService<IConsentApprovalRepository>(),
+                sp.GetRequiredService<Autheris.Application.Policy.Pdp.IAccessDecisionPoint>(),
+                sp.GetRequiredService<IConsentRepository>(),
+                sp.GetRequiredService<IConsentApprovalRepository>(),
                 sp.GetService<IContainerOwnership>(),
                 sp.GetService<Autheris.Application.Catalog.Discovery.IDiscoveryArtifactStore>(),
-                sp.GetService<Autheris.Application.Audit.IAuditWriter>(),
+                sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
                 sp.GetRequiredService<IOptions<GatewayOptions>>(),
                 sp.GetService<IOptions<CatalogDiscoveryOptions>>(),
                 sp.GetService<IRateLimiterService>(),

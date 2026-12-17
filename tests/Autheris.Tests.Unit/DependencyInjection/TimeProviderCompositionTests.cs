@@ -25,11 +25,7 @@ public sealed class TimeProviderCompositionTests
         var configuration = new ConfigurationManager();
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton(DevConfiguration.Apply(configuration, environment));
-        services.AddGatewayTelemetry(configuration);
-        services.AddDataSourceHierarchicalConfiguration(configuration);
-        var gatewayOptions = services.AddGatewayOptions(configuration, environment);
-        services.AddGatewayInfrastructure(gatewayOptions, environment);
+        services.AddAutherisGateway(configuration, environment);
 
         var descriptors = services.Where(d => d.ServiceType == typeof(TimeProvider)).ToList();
 

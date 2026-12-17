@@ -1,0 +1,2 @@
+# #1858: public production constructors that still take IAccessDecisionPoint, IAuditWriter or IConsent* as an optional or nullable
+# parameter. Format: Type|parameter. This list may only shrink; a stale entry fails.

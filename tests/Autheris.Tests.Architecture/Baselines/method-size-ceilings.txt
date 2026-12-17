@@ -1,0 +1,1 @@
+# #1858: methods over 150 lines (src/ and modules/). Format: Type.Member(parameter types)|ceiling. Ceilings may only fall.

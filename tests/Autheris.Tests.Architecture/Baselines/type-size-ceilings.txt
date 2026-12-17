@@ -1,0 +1,1 @@
+# #1858: types over 1500 lines summed across their partial files (src/ and modules/). Format: Type|ceiling. Ceilings may only fall.

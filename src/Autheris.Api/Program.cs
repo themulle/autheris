@@ -58,28 +58,9 @@ builder.Host.UseDefaultServiceProvider(options =>
     options.ValidateOnBuild = true;
 });
 
-// 3a. F-AUTH-DX: resolve Gateway:Dev (preset defaults, legacy aliases, persistence) before the options are bound
-Autheris.Api.Configuration.LegacySwitchGuard.ThrowIfLegacyKeysSet(builder.Configuration);
-Autheris.Api.Configuration.SerilogSectionGuard.ThrowIfConfigured(builder.Configuration);
-var devReport = Autheris.Api.Configuration.DevConfiguration.Apply(builder.Configuration, builder.Environment);
-// fail closed on an unsupported governance provider; sees the effective configuration (env/CLI/appsettings/dev), no exemption.
-Autheris.Api.Configuration.GovernanceProviderGuard.ThrowIfUnsupported(builder.Configuration, builder.Environment);
-Autheris.Api.Configuration.UnknownGatewayKeyGuard.ThrowIfUnknownKeys(builder.Configuration);
-builder.Services.AddSingleton(devReport);
-
-// 3. Modular Service Registrations
-builder.Services.AddGatewayTelemetry(builder.Configuration);
-builder.Services.AddDataSourceHierarchicalConfiguration(builder.Configuration);
-var gatewayOptions = builder.Services.AddGatewayOptions(builder.Configuration, builder.Environment);
-builder.Services.AddGatewayInfrastructure(gatewayOptions, builder.Environment, builder.Configuration);
-builder.Services.AddGatewayAuth(gatewayOptions, builder.Environment, builder.Configuration);
-// One switch for all sample content (demo catalog, finance/hr GraphQL types, demo MCP tools, golden queries)
-var demoDataEnabled = Autheris.Domain.Options.DemoDataSwitch.Resolve(gatewayOptions, builder.Environment.EnvironmentName);
-builder.Services.AddSingleton<Autheris.Domain.Options.IDemoDataSwitch>(new Autheris.Domain.Options.DemoDataSwitch(demoDataEnabled));
-builder.Services.AddGatewayGraphQL(gatewayOptions);
-builder.Services.AddAsyncJobsAndDatasourceTesting(builder.Configuration);
+// 3. Composition: configuration guards, Gateway:Dev resolution, options and all service registrations (shared with the host-shaped tests)
 using var bootstrapLoggerFactory = LoggerFactory.Create(b => b.AddConsole());
-builder.Services.AddGatewayModules(builder.Configuration, builder.Environment, gatewayOptions, bootstrapLoggerFactory);
+var (gatewayOptions, devReport) = builder.AddAutherisGateway(new GatewayCompositionOptions { BootstrapLoggerFactory = bootstrapLoggerFactory });
 
 // 4. Build and Pipeline Configuration
 var app = builder.Build();

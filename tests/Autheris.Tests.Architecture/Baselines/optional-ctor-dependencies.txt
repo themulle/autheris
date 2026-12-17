@@ -1,0 +1,2 @@
+# #1858: optional or nullable interface parameters of public production constructors per type. Format: Type|count.
+# Counts may only fall; a new type or a higher count fails.
