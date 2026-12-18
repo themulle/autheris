@@ -102,4 +102,26 @@ internal static class HttpApiSyncTableSettings
         string.Equals(left.BasicUsername, right.BasicUsername, StringComparison.Ordinal) &&
         left.CompleteResponse == right.CompleteResponse &&
         left.ExpectedRows == right.ExpectedRows;
+
+    internal static bool ParametersEqual(
+        IReadOnlyList<HttpEndpointParameter>? left,
+        IReadOnlyList<HttpEndpointParameter>? right)
+    {
+        var l = left ?? [];
+        var r = right ?? [];
+        if (l.Count != r.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < l.Count; i++)
+        {
+            if (l[i] != r[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

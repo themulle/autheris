@@ -59,49 +59,45 @@ public sealed partial class HttpApiSyncGovernanceStage
             lines.Add(new HttpApiSyncGovernanceItem(item.Domain, item.Schema, item.Name, kind, action, target, value));
 
         var existing = item.Action == HttpApiSyncAction.Create ? null : await _tables.GetTableMetadataAsync(id, ct).ConfigureAwait(false);
-        ObjectProtection? storedTable = null;
-        IReadOnlyDictionary<string, ObjectProtection> storedColumns = new Dictionary<string, ObjectProtection>();
-        ContainerDefaults? container = null;
-        if (existing is not null && existing.Table.Id != Guid.Empty)
-        {
-            (storedTable, storedColumns) = await _domains.GetProtectionAsync(existing.Table.Id, ct).ConfigureAwait(false);
-            container = await _domains.GetContainerForTableAsync(existing.Table.Id, ct).ConfigureAwait(false);
-        }
+        // The effective protection of an existing table (stored class, else container default, else the Confidential fallback).
+        var current = existing is null ? null : await _protection.GetAsync(id, ct).ConfigureAwait(false);
 
         if (governance.Description is { } description)
         {
             Line("description", string.Equals(existing?.Table.Description, description, StringComparison.Ordinal) ? ActionUnchanged : ActionSet);
         }
 
-        var target = await PlanOwnerAsync(context, governance.Owner, container, fileIndex, ct).ConfigureAwait(false);
+        var target = await PlanOwnerAsync(context, governance.Owner, current?.Container, fileIndex, ct).ConfigureAwait(false);
         if (governance.Owner is { } owner)
         {
             Line("owner", target.Assign ? ActionSet : ActionUnchanged, value: owner);
         }
 
-        // Baseline of the table class: the stored table class, else the default of a valid container (the current one or the one assigned now).
-        // The Confidential fallback of an unassigned table is not a baseline.
-        var baseline = storedTable?.Class ?? (container is { IsValid: true } ? container.DefaultClass : null) ?? target.Container?.DefaultClass;
+        // Baseline of the table class: the effective class of an existing table; for a table created by the commit the default of the container
+        // that `owner` assigns (none without owner).
+        var baseline = current?.DeclaredTableClass ?? target.Container?.DefaultClass;
         ProtectionClass? tableClass = null;
         if (governance.Classification is { } declaredClass)
         {
             ThrowIfLowered(declaredClass, baseline, fileIndex, $"table '{id}'");
-            tableClass = storedTable?.Class == declaredClass ? null : declaredClass;
+            tableClass = current?.DeclaredTableClass == declaredClass ? null : declaredClass;
             Line("classification", tableClass is null ? ActionUnchanged : ActionSet, value: declaredClass.ToCanonicalName());
         }
 
         var columnProtections = new Dictionary<string, ProtectionEdit>(StringComparer.OrdinalIgnoreCase);
         foreach (var (column, declaredColumn) in governance.Columns ?? new Dictionary<string, ParsedColumnGovernance>())
         {
-            storedColumns.TryGetValue(column, out var storedColumn);
+            ColumnProtection? currentColumn = null;
+            current?.Columns.TryGetValue(column, out currentColumn);
             if (declaredColumn.Classification is { } columnClass)
             {
-                var columnBaseline = storedColumn?.Class ?? MaxOf(governance.Classification, baseline);
+                // A column is at least as protected as its table: the baseline is its effective class, raised by a declared table class.
+                var columnBaseline = MaxOf(currentColumn?.EffectiveClass ?? baseline, governance.Classification);
                 ThrowIfLowered(columnClass, columnBaseline, fileIndex, $"column '{id}.{column}'");
-                var changed = storedColumn?.Class != columnClass;
+                var changed = currentColumn?.EffectiveClass != columnClass;
                 if (changed)
                 {
-                    columnProtections[column] = new ProtectionEdit(columnClass, storedColumn?.MaskCategory);
+                    columnProtections[column] = new ProtectionEdit(columnClass, currentColumn?.EffectiveMaskCategory);
                 }
 
                 Line("columnClassification", changed ? ActionSet : ActionUnchanged, column, columnClass.ToCanonicalName());
@@ -118,7 +114,7 @@ public sealed partial class HttpApiSyncGovernanceStage
             item.Action,
             lines,
             tableClass,
-            storedTable?.MaskCategory,
+            current?.TableMaskCategory,
             columnProtections,
             target.Assign ? target.Container!.Id : null,
             governance.Consent ?? [],
@@ -170,7 +166,7 @@ public sealed partial class HttpApiSyncGovernanceStage
     private static async Task<(GovernanceDomain? Container, bool Assign)> PlanOwnerAsync(
         PlanContext context,
         string? owner,
-        ContainerDefaults? current,
+        ContainerRef? current,
         int fileIndex,
         CancellationToken ct)
     {
@@ -193,12 +189,12 @@ public sealed partial class HttpApiSyncGovernanceStage
 
         var target = matches[0];
         var unassignedIds = containers.Where(static d => d.IsSystemUnassigned).Select(static d => d.Id).ToHashSet();
-        if (current is null || !current.IsValid || current.Container.Id == Guid.Empty || unassignedIds.Contains(current.Container.Id))
+        if (current is not { } container || container.Id == Guid.Empty || unassignedIds.Contains(container.Id))
         {
             return (target, true);
         }
 
-        if (current.Container.Kind == ContainerKind.Domain && current.Container.Id == target.Id)
+        if (container.Kind == ContainerKind.Domain && container.Id == target.Id)
         {
             return (target, false);
         }

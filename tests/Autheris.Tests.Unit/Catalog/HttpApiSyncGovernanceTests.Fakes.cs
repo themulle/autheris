@@ -182,4 +182,28 @@ public sealed partial class HttpApiSyncGovernanceTests
             return Task.CompletedTask;
         }
     }
+
+    /// <summary>The effective protection from the in-memory store, resolved like the production snapshot provider.</summary>
+    private sealed class Protection(Tables tables, Domains domains) : IProtectionSnapshotProvider
+    {
+        public ValueTask<EffectiveProtection> GetAsync(TableIdentifier table, CancellationToken ct = default)
+        {
+            var meta = tables.Items[table];
+            var id = meta.Table.Id;
+            return ValueTask.FromResult(Autheris.Application.Governance.Protection.EffectiveProtectionResolver.Resolve(
+                domains.Assignment.TryGetValue(id, out var container) ? container : ContainerDefaults.Unassigned,
+                domains.TableProtection.GetValueOrDefault(id),
+                domains.ColumnProtection.TryGetValue(id, out var columns) ? columns : null,
+                meta.Columns.Select(static c => c.ColumnName).ToList()));
+        }
+    }
+
+    private static IGovernanceCapabilities Capabilities()
+    {
+        var capabilities = NSubstitute.Substitute.For<IGovernanceCapabilities>();
+        NSubstitute.SubstituteExtensions.Returns(
+            capabilities.IsGovernance(NSubstitute.Arg.Any<ClaimsPrincipal?>()),
+            call => call.ArgAt<ClaimsPrincipal?>(0)?.IsInRole("GovernanceAdmin") == true);
+        return capabilities;
+    }
 }

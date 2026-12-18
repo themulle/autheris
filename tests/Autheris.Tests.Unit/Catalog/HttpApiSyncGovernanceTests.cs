@@ -56,14 +56,6 @@ public sealed partial class HttpApiSyncGovernanceTests
                 description: Monthly churn analysis by the CRM analytics team
         """;
 
-    private sealed record Harness(
-        HttpApiSyncService Service,
-        Tables Tables,
-        Domains Domains,
-        ProtectionWriter Writer,
-        ConsentPlanner Consent,
-        OwnerAssigner Owners,
-        Audit Audit);
 
     private static Harness Create(bool withStage = true)
     {
@@ -74,7 +66,7 @@ public sealed partial class HttpApiSyncGovernanceTests
         var consent = new ConsentPlanner(tables);
         var owners = new OwnerAssigner();
         var audit = new Audit();
-        var stage = withStage ? new HttpApiSyncGovernanceStage(tables, domains, writer, consent, owners, audit) : null;
+        var stage = withStage ? new HttpApiSyncGovernanceStage(tables, domains, new Protection(tables, domains), Capabilities(), writer, consent, owners, audit) : null;
         var service = new HttpApiSyncService(tables, audit, Autheris.Application.Plugins.NoPluginManager.Instance, governance: stage);
         return new Harness(service, tables, domains, writer, consent, owners, audit);
     }
@@ -427,7 +419,7 @@ public sealed partial class HttpApiSyncGovernanceTests
         var plugin = NSubstitute.Substitute.For<Autheris.Application.Plugins.IHttpDataSourcePlugin>();
         NSubstitute.SubstituteExtensions.Returns(plugin.Name, "SampleWeatherPlugin");
         NSubstitute.SubstituteExtensions.Returns(plugins.GetPlugin("SampleWeatherPlugin"), plugin);
-        var stage = new HttpApiSyncGovernanceStage(tables, domains, writer, new ConsentPlanner(tables), owners, audit);
+        var stage = new HttpApiSyncGovernanceStage(tables, domains, new Protection(tables, domains), Capabilities(), writer, new ConsentPlanner(tables), owners, audit);
         var service = new HttpApiSyncService(tables, audit, plugins, governance: stage);
         const string yaml = """
             kind: plugin
@@ -456,4 +448,13 @@ public sealed partial class HttpApiSyncGovernanceTests
         writer.ColumnWrites.Single().Edit!.Class.ShouldBe(ProtectionClass.Confidential);
         owners.Assigned.Single().Domain.ShouldBe(CrmContainer);
     }
+
+    private sealed record Harness(
+        HttpApiSyncService Service,
+        Tables Tables,
+        Domains Domains,
+        ProtectionWriter Writer,
+        ConsentPlanner Consent,
+        OwnerAssigner Owners,
+        Audit Audit);
 }

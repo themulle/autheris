@@ -307,29 +307,7 @@ public sealed partial class HttpApiSyncService
                string.Equals(left.JsonRootPath, right.JsonRootPath, StringComparison.Ordinal) &&
                HttpApiSyncTableSettings.SettingsEqual(left, right) &&
                Equals(left.Pagination, right.Pagination) &&
-               ParametersEqual(left.Parameters, right.Parameters);
-    }
-
-    private static bool ParametersEqual(
-        IReadOnlyList<HttpEndpointParameter>? left,
-        IReadOnlyList<HttpEndpointParameter>? right)
-    {
-        var l = left ?? [];
-        var r = right ?? [];
-        if (l.Count != r.Count)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < l.Count; i++)
-        {
-            if (l[i] != r[i])
-            {
-                return false;
-            }
-        }
-
-        return true;
+               HttpApiSyncTableSettings.ParametersEqual(left.Parameters, right.Parameters);
     }
 
     private static bool ColumnsEqual(IReadOnlyList<TableColumn> left, IReadOnlyList<TableColumn> right)

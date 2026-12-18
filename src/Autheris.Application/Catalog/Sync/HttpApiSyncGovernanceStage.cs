@@ -41,6 +41,8 @@ public interface IHttpApiSyncOwnerAssigner
 public sealed partial class HttpApiSyncGovernanceStage(
     ITableMetadataRepository tables,
     IGovernanceDomainRepository domains,
+    IProtectionSnapshotProvider protection,
+    IGovernanceCapabilities capabilities,
     IIngestionColumnWriter protectionWriter,
     IDeclarativeManifestPlanner consentPlanner,
     IHttpApiSyncOwnerAssigner ownerAssigner,
@@ -54,6 +56,8 @@ public sealed partial class HttpApiSyncGovernanceStage(
 
     private readonly ITableMetadataRepository _tables = tables ?? throw new ArgumentNullException(nameof(tables));
     private readonly IGovernanceDomainRepository _domains = domains ?? throw new ArgumentNullException(nameof(domains));
+    private readonly IProtectionSnapshotProvider _protection = protection ?? throw new ArgumentNullException(nameof(protection));
+    private readonly IGovernanceCapabilities _capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
     private readonly IIngestionColumnWriter _protectionWriter = protectionWriter ?? throw new ArgumentNullException(nameof(protectionWriter));
     private readonly IDeclarativeManifestPlanner _consentPlanner = consentPlanner ?? throw new ArgumentNullException(nameof(consentPlanner));
     private readonly IHttpApiSyncOwnerAssigner _ownerAssigner = ownerAssigner ?? throw new ArgumentNullException(nameof(ownerAssigner));
@@ -112,7 +116,7 @@ public sealed partial class HttpApiSyncGovernanceStage(
         IReadOnlyList<HttpApiSyncItem> items,
         CancellationToken ct)
     {
-        var security = AuthorizeOrThrow(request, declared.Values.Any(static d => d.Governance.NeedsGovernanceRole));
+        var security = AuthorizeOrThrow(request, declared.Values.Any(static d => d.Governance.NeedsGovernanceRole), _capabilities);
         var context = new PlanContext(this, security);
         var planned = new List<GovernedTable>();
         var warnings = new List<string>();
@@ -155,7 +159,7 @@ public sealed partial class HttpApiSyncGovernanceStage(
     /// The security context of the sync identity when a declaration needs the governance role; otherwise null. A missing context, a context of
     /// another identity or a missing governance role rejects the commit (fail closed, nothing is written).
     /// </summary>
-    private static SecurityPrincipalContext? AuthorizeOrThrow(HttpApiSyncRequest request, bool needsRole)
+    private static SecurityPrincipalContext? AuthorizeOrThrow(HttpApiSyncRequest request, bool needsRole, IGovernanceCapabilities capabilities)
     {
         if (!needsRole)
         {
@@ -167,7 +171,7 @@ public sealed partial class HttpApiSyncGovernanceStage(
             !security.IsAuthenticated ||
             security.Principal is null ||
             security.UserSid != request.Caller!.Sid ||
-            !security.HasRole(GatewayRole.GovernanceAdmin))
+            !capabilities.IsGovernance(security.Principal))
         {
             throw new HttpApiSyncRejectedException(
                 HttpApiSyncReasons.GovernanceRoleRequired,

@@ -13,8 +13,8 @@ internal sealed record ParsedTableGovernance(
     string? Description,
     string? Owner,
     ProtectionClass? Classification,
-    IReadOnlyDictionary<string, ParsedColumnGovernance>? Columns,
-    IReadOnlyList<ParsedConsentEntry>? Consent)
+    Dictionary<string, ParsedColumnGovernance>? Columns,
+    List<ParsedConsentEntry>? Consent)
 {
     /// <summary>True when the declaration needs the governance role (anything except a description).</summary>
     public bool NeedsGovernanceRole => Owner is not null || Classification is not null || Columns is { Count: > 0 } || Consent is { Count: > 0 };
