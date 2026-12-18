@@ -15,8 +15,7 @@ public sealed class RealmBoundSidArchitectureTests
         typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
         typeof(Autheris.Api.Extensions.DependencyInjection.GatewayStartupValidator).Assembly,
-        typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly
+        typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly
     ];
 
     private static readonly HashSet<string> AllowedRawOidFiles = new(StringComparer.Ordinal)

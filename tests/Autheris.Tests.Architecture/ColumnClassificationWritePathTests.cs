@@ -68,7 +68,6 @@ public sealed class ColumnClassificationWritePathTests
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
             typeof(Autheris.GraphQL.Types.Mutation).Assembly,
             typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly,
-            typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
             typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
             typeof(Autheris.Modules.Events.EventsModule).Assembly,
             typeof(Autheris.Modules.Lineage.LineageModule).Assembly

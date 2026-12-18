@@ -17,8 +17,7 @@ public sealed class IdentityPipelineArchitectureTests
         typeof(Autheris.Domain.Common.Sid).Assembly,
         typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
         typeof(Autheris.Api.Extensions.DependencyInjection.GatewayStartupValidator).Assembly,
-        typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly
+        typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly
     ];
 
     // Types may be compiler-generated nested types of the allowed owner (closures, state machines).

@@ -20,8 +20,7 @@ public sealed class IngestionCallerReachabilityTests
     private static System.Reflection.Assembly[] RequestSurfaces() =>
     [
         typeof(Autheris.GraphQL.Types.Mutation).Assembly,
-        typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly
+        typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly
     ];
 
     private static System.Reflection.Assembly[] AllProduction() =>
@@ -30,7 +29,6 @@ public sealed class IngestionCallerReachabilityTests
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
         typeof(Autheris.GraphQL.Types.Mutation).Assembly,
         typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
         typeof(Autheris.Modules.Dbt.DbtMetadataIngestionService).Assembly,
         typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly,
         typeof(Autheris.Modules.Events.EventsModule).Assembly,

@@ -31,7 +31,6 @@ public sealed class ConstructorDependencyArchitectureTests(Xunit.Abstractions.IT
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
         typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly,
         typeof(Autheris.Api.Extensions.DependencyInjection.GatewayStartupValidator).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
         typeof(Autheris.Modules.Abstractions.IAutherisModule).Assembly,
         typeof(TrinoSqlEngine.FastSqlEngine).Assembly,
         typeof(Autheris.Modules.Dbt.DbtModule).Assembly,

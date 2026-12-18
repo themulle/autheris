@@ -21,7 +21,6 @@ using Autheris.Infrastructure.Cache;
 using Autheris.Infrastructure.Health;
 using Autheris.Infrastructure.Idempotency;
 using Autheris.Infrastructure.Messaging;
-using Autheris.Extensions;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.RateLimiting;
 using Autheris.Infrastructure.Security;
