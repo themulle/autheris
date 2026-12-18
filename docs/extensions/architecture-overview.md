@@ -1,6 +1,6 @@
 # Extensions Architecture Overview
 
-This document describes how optional integrations are packaged and loaded next to the Autheris core: the `Autheris.Extensions` project and the runtime modules under `modules/`.
+This document describes how optional integrations are packaged and loaded next to the Autheris core as runtime modules under `modules/`.
 
 ---
 
@@ -8,16 +8,8 @@ This document describes how optional integrations are packaged and loaded next t
 
 | Part | Location | Purpose |
 | :--- | :--- | :--- |
-| `Autheris.Extensions` | [`src/Autheris.Extensions`](../../src/Autheris.Extensions) | The shared `SsrfProtectionHandler` registration for outbound module HTTP clients and the `BoundedHttpContent` helper for bounded outbound reads. |
+| Shared outbound HTTP | [`GatewayExecutionServiceExtensions.cs`](../../src/Autheris.Api/Extensions/DependencyInjection/GatewayExecutionServiceExtensions.cs) | Registers the shared `SsrfProtectionHandler` for outbound HTTP clients (`BoundedHttpContentReader` in `Autheris.Application` provides bounded outbound reads). |
 | Runtime modules | [`modules/`](../../modules) | Optional features implementing `IAutherisModule` ([`src/Autheris.Modules.Abstractions`](../../src/Autheris.Modules.Abstractions/IAutherisModule.cs)). |
-
-Registration of the extension services is a single call:
-
-```csharp
-services.AddGatewayExtensions(gatewayOptions, hostEnvironment);
-```
-
-[`ExtensionsServiceCollectionExtensions.cs`](../../src/Autheris.Extensions/ExtensionsServiceCollectionExtensions.cs) registers the shared `SsrfProtectionHandler` for outbound HTTP clients. Every `Add*Integration` method is idempotent (`ExtensionRegistration.TryBegin`).
 
 ## 2. Runtime modules
 

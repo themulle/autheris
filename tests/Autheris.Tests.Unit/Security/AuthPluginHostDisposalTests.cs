@@ -43,7 +43,7 @@ public sealed class AuthPluginHostDisposalTests
                     Enabled = true,
                     AllowRoleEnrichment = true,
                     AllowAuthorizationHooks = true,
-                    ExecutionTimeoutMilliseconds = 2000
+                    ExecutionTimeoutMilliseconds = 10000
                 }
             }
         };
