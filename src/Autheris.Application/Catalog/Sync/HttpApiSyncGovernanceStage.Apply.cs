@@ -101,10 +101,19 @@ public sealed partial class HttpApiSyncGovernanceStage
     private static void ThrowIfSelfGrant(SecurityPrincipalContext security, IReadOnlyList<DeclarativeConsentPolicy> policies)
     {
         var actor = ActorIdentifiers.Collect(security.Principal, security.UserSid, security);
+        var groupsDegraded = security.GroupResolutionStatus == Autheris.Domain.Identity.GroupResolutionStatus.Degraded;
         foreach (var policy in policies)
         {
             var individual = !GranteeTypeParsing.TryParse(policy.GranteeType, out var type) || type is not GranteeType.Group;
             var allow = string.Equals(policy.Effect, "Allow", StringComparison.OrdinalIgnoreCase);
+            if (!individual && allow && groupsDegraded)
+            {
+                // As the consent service: with an incomplete group list a grant to an own group cannot be ruled out (fail closed).
+                throw new HttpApiSyncRejectedException(
+                    HttpApiSyncReasons.ConsentRejected,
+                    detail: "Four-eyes rule: the group memberships of the sync identity are not completely resolved, so a group grant is refused.");
+            }
+
             if ((individual || allow) && ActorIdentifiers.IsActorSubject(actor, policy.GranteeRef))
             {
                 throw new HttpApiSyncRejectedException(

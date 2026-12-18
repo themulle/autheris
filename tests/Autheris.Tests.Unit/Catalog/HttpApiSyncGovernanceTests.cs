@@ -91,6 +91,7 @@ public sealed partial class HttpApiSyncGovernanceTests
                     GroupSids = new HashSet<Sid>(),
                     Roles = roles,
                     AuthenticationScheme = "Test",
+                    GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
                     Principal = principal
                 }
                 : null
@@ -315,6 +316,19 @@ public sealed partial class HttpApiSyncGovernanceTests
 
         rejected.Reason.ShouldBe(HttpApiSyncReasons.ConsentRejected);
         h.Tables.Items.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Plan_GroupConsentWithDegradedGroupResolution_IsRefusedBeforeAnyWrite()
+    {
+        var h = Create();
+        var caller = Caller();
+        caller = caller with { Security = caller.Security! with { GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Degraded } };
+
+        (await Rejected(() => h.Service.ApplyAsync(Request(GovernedTable, caller)))).Reason.ShouldBe(HttpApiSyncReasons.ConsentRejected);
+        h.Tables.Items.ShouldBeEmpty();
+        h.Writer.TableWrites.ShouldBeEmpty();
     }
 
     [Fact]

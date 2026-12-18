@@ -108,6 +108,7 @@ public sealed class HttpApiSyncGovernanceCommitTests
                 GroupSids = new HashSet<Sid> { new("S-1-5-21-1000-PIPELINES") },
                 Roles = roles,
                 AuthenticationScheme = "test",
+                GroupResolutionStatus = Autheris.Domain.Identity.GroupResolutionStatus.Complete,
                 Principal = principal
             }
         };
