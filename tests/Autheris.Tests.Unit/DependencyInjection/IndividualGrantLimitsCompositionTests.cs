@@ -129,6 +129,7 @@ public sealed class IndividualGrantLimitsCompositionTests
         };
         services.AddSingleton(Options.Create(options));
         services.AddAutherisStorage(options, env);
+        services.AddAutherisProvisioning();
         services.AddAutherisGovernance(options);
         services.AddAutherisSecurity(options, env);
         services.AddAutherisSqlEngine(options);
