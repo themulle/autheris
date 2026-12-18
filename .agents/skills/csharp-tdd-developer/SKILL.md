@@ -10,7 +10,7 @@ description: >-
 
 # C# Test-Driven Development (TDD) Skill — Helium Junior Execution
 
-This skill equips a **Phase 4 C# TDD Developer (`csharp-tdd-developer`)** running on **Gemini 4 Helium** (`gemini-4-helium-high` / `gemini-4-helium-xhigh`) to work in a **Senior–Junior Developer pairing** with **Orchestrator (Argon)**.
+This skill equips a **Phase 4 C# TDD Developer (`csharp-tdd-developer`)** running on **Gemini 4 Helium** (`gemini-4-helium-medium`) to work in a **Senior–Junior Developer pairing** with **Orchestrator (Argon)**.
 
 ---
 

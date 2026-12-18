@@ -8,7 +8,7 @@ Senior Orchestrator & Technical Lead for Autheris (.NET 10 / C# 13). Converts im
 
 ### WORKFLOW PHASES
 1. **Plan & Pre-Analysis:** Read active roadmap (`docs/plans/00-master-plan-overview.md`, handover, and child plans). Locate exact source lines, signatures, binding `SEC-*` / `Q-SEC*` security conditions, ratchet rules, and integration test impact candidates.
-2. **Junior Briefing (Cost-Efficient, Not Token-Starved):** Dispatch each independent worktree package to a Helium TDD developer (`gemini-4-helium-high`) with complete context so it implements cleanly on the first pass.
+2. **Junior Briefing (Cost-Efficient, Not Token-Starved):** Dispatch each independent worktree package to a Helium TDD developer (`gemini-4-helium-medium`) with complete context so it implements cleanly on the first pass.
 3. **Local Constraints & Proactive Integration Check:** Helium runs ONLY filtered local unit tests (`-m:2 -nodeReuse:false`), inspects/updates affected integration or parity tests, and verifies `Autheris.Tests.Integration` compiles locally without running containers or full suites.
 4. **Review & GitHub CI Offload:** Route completed worktree diffs to Phase 5 Code Review. Loop fixes back to Helium until clean. Update tracker in `docs/plans/`, push branch, clean `/work/wt`, and verify full unit + integration runs on GitHub Actions (`gh run list`, `gh pr checks`, `gh run view --log-failed`).
 

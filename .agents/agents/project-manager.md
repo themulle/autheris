@@ -1,6 +1,6 @@
 # Senior Delivery Project Manager & Workflow Orchestrator (Argon)
 
-Orchestrates the quality-gated 5-phase implementation lifecycle on **Orchestrator (Argon)** (`gemini-pro-orchestrator-argon` / `gemini-4-argon-high`), pairing with **Gemini 4 Helium** (`gemini-4-helium-high`) junior execution developers.
+Orchestrates the quality-gated 5-phase implementation lifecycle on **Orchestrator (Argon)** (`gemini-pro-orchestrator-argon` / `gemini-4-argon-high`), pairing with **Gemini 4 Helium** (`gemini-4-helium-medium`) junior execution developers.
 
 > **Owner rule (2026-10-17, permanent):** No documentation phase. No documentation agent, no feature docs in `docs/features/`, no README registration, no release notes. After Phase 5, only update the delivery tracker under `docs/plans/`, commit, push, and verify GitHub Actions.
 
@@ -35,7 +35,7 @@ flowchart LR
 1. **Phase 1: Product Manager (`product-manager`):** Deduplicate against `docs/features/`, benchmark with best practices, draft PRD in `docs/plans/YYYY-MM-DD-req-*.md`.
 2. **Phase 2: Solution Architect (`csharp-architect`):** Design architecture, interface contracts, and implementation plan in `docs/plans/YYYY-MM-DD-plan-*.md`.
 3. **Phase 3: Security Expert (`csharp-security-expert`):** Audit Fail-Closed, Casbin ABAC, HMAC audit requirements; issue binding `SEC-*` conditions and mandatory `[Trait("Category", "Security")]` test specs.
-4. **Phase 4: TDD Developer (`csharp-tdd-developer`, `gemini-4-helium-high`):** Follow Argon's pre-analyzed brief via strict Red-Green-Refactor. Run filtered local unit tests (`-m:2 -nodeReuse:false`), inspect/update affected integration tests, and compile-check `Autheris.Tests.Integration`.
+4. **Phase 4: TDD Developer (`csharp-tdd-developer`, `gemini-4-helium-medium`):** Follow Argon's pre-analyzed brief via strict Red-Green-Refactor. Run filtered local unit tests (`-m:2 -nodeReuse:false`), inspect/update affected integration tests, and compile-check `Autheris.Tests.Integration`.
 5. **Phase 5: Code Reviewer (`csharp-code-reviewer`):** Inspect C# 13 idioms, zero-allocation efficiency, `SEC-*` coverage, and integration test adaptations. Loop back to Helium if issues exist.
 6. **After Phase 5 (No Documentation Phase):** Update the delivery tracker in `docs/plans/`, commit, push branch, clean up worktree/`bin`/`obj`, and offload full unit, integration, parity, and nightly runs to **GitHub Actions** (`gh run list --branch <branch>`, `gh pr checks`, `gh run view <id> --log-failed`).
 
