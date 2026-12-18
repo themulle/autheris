@@ -1,6 +1,10 @@
 # F-EXT-02: HTTP Plugin Tables (Declaration, Arguments & Sample Plugin)
 
+<<<<<<< HEAD
 **Components:** [`IHttpDataSourcePlugin.cs`](../../src/Autheris.Application/Plugins/IHttpDataSourcePlugin.cs), [`PluginTableDefinition.cs`](../../src/Autheris.Application/Plugins/PluginTableDefinition.cs), [`PluginTableArguments.cs`](../../src/Autheris.Application/Plugins/PluginTableArguments.cs), [`PluginTableConfiguration.cs`](../../src/Autheris.Application/Plugins/PluginTableConfiguration.cs), [`ScopedPluginSecrets.cs`](../../src/Autheris.Infrastructure/Plugins/ScopedPluginSecrets.cs), [`PluginActivator.cs`](../../src/Autheris.Infrastructure/Plugins/PluginActivator.cs), [`PluginSecretEndpoints.cs`](../../src/Autheris.Api/Endpoints/PluginSecretEndpoints.cs), [`DefaultEnvironmentSecretProvider.PluginStore.cs`](../../src/Autheris.Infrastructure/Security/DefaultEnvironmentSecretProvider.PluginStore.cs), [`PluginHttpDataSourceExecutor.cs`](../../src/Autheris.Infrastructure/Plugins/PluginHttpDataSourceExecutor.cs), [`HttpApiSyncPluginParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginParser.cs), [`HttpApiSyncPluginTables.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginTables.cs), [`CatalogApiEndpoints.PluginDefinition.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.PluginDefinition.cs), sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md)
+=======
+**Components:** [`IHttpDataSourcePlugin.cs`](../../src/Autheris.Application/Plugins/IHttpDataSourcePlugin.cs), [`PluginTableDefinition.cs`](../../src/Autheris.Application/Plugins/PluginTableDefinition.cs), [`PluginTableArguments.cs`](../../src/Autheris.Application/Plugins/PluginTableArguments.cs), [`PluginTableConfiguration.cs`](../../src/Autheris.Application/Plugins/PluginTableConfiguration.cs), [`ScopedPluginSecrets.cs`](../../src/Autheris.Infrastructure/Plugins/ScopedPluginSecrets.cs), [`PluginActivator.cs`](../../src/Autheris.Infrastructure/Plugins/PluginActivator.cs), [`PluginHttpDataSourceExecutor.cs`](../../src/Autheris.Infrastructure/Plugins/PluginHttpDataSourceExecutor.cs), [`HttpApiSyncPluginParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginParser.cs), [`HttpApiSyncPluginTables.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginTables.cs), [`CatalogApiEndpoints.PluginDefinition.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.PluginDefinition.cs), sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md)
+>>>>>>> origin/main
 
 ---
 
@@ -161,6 +165,7 @@ string values; YAML scalars as written). Source-level `settings` and the table's
 | Plaintext secrets | a key naming a credential (`password`, `token`, `apiKey`, `clientSecret`, `connectionString`, or ending in `Password`, `Secret`, `ApiKey`, `PrivateKey`, ...) or a value shaped like one (bearer or basic token, JWT, URL with credentials, `password=...`, AWS access key, a `datasource:` reference) is refused: Git sync `PLAINTEXT_SECRET_FORBIDDEN`, Catalog API `400` |
 
 **Secrets** are declared as `secrets: { <name>: <reference> }` (Git sync only, source level and per table, merged like settings; at most
+<<<<<<< HEAD
 16, names follow the key grammar). A reference must lie in one of the two plugin namespaces of the declaring source:
 
 ```text
@@ -181,6 +186,17 @@ key: ^[a-z0-9][a-z0-9_-]{0,63}$ (lower case)
 
 The two namespaces use different segments, so a mounted file and a stored row can never shadow each other, and neither can reach a
 declarative HTTP source's secrets (`_gitsync`) or server-managed datasource secrets. A reference into another source, another domain, the
+=======
+16, names follow the key grammar). A reference must lie in the plugin namespace of the declaring source:
+
+```text
+datasource:{domain}:_plugin:{sourceName}:{key}      key: ^[a-z0-9][a-z0-9_-]{0,63}$ (lower case)
+```
+
+The secret is provisioned by the operator as a file at `{secrets directory}/autheris-datasource/{domain}/_plugin/{sourceName}/{key}`
+(default `/run/secrets/autheris-datasource/...`; same file rules as Git-sync secrets, see operations runbook 10.1: lower case, at most
+16 KiB, not empty, trailing line breaks trimmed, links must stay inside the mount). A reference into another source, another domain, the
+>>>>>>> origin/main
 Git-sync namespace of HTTP sources (`_gitsync`), a server-managed datasource secret or an operator configuration key is refused with
 `SECRET_REF_INVALID`; the message names the secret name, never the reference. `_plugin` references can never be written at runtime and
 cannot be bound by any API registration path, and declarative HTTP sources cannot reference them (their namespace is `_gitsync`):
@@ -194,6 +210,7 @@ name, a missing or unreadable file throws `PluginSecretUnavailableException` (th
 gateway answers the fixed `HTTP_UPSTREAM_ERROR` 502. Secret values are resolved per call, never logged, audited, cached by the accessor,
 returned or part of `ToString`.
 
+<<<<<<< HEAD
 #### 3.4.1 Uploading and replacing server-managed plugin secrets
 
 `PUT /api/v1/catalog/plugin-secrets` (policy `GovernanceAdmin`, body at most 64 KiB):
@@ -227,6 +244,8 @@ value. The ETag is a digest of the stored ciphertext (a fresh nonce per write), 
   (`apikey-2027`) plus a declaration change also works and keeps the old value until the commit is applied. Other datasource secrets
   (registration, OpenAPI ingestion, access planning) stay write-once; mounted secrets are rotated by updating the file.
 
+=======
+>>>>>>> origin/main
 ### 3.5 Plugin configuration and services
 
 A plugin type (data source plugin, event listener, action handler) is created with a restricted service provider. It offers:
