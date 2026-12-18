@@ -71,6 +71,20 @@ public static class ClientSqlCostMeter
     /// Like <see cref="EstimateAndAdmitAsync(IQueryCostQuota?, ISqlEngine?, ClaimsPrincipal, string, GatewayOptions?, CancellationToken)"/>;
     /// SQL the gateway analyzer cannot parse is priced by <paramref name="unparsedShape"/> (the executing engine's own parse).
     /// </summary>
+    public static Task<QueryCostAdmission?> EstimateAndAdmitAsync(
+        IQueryCostQuota? quota,
+        ISqlEngine? sqlEngine,
+        ClaimsPrincipal user,
+        string sql,
+        GatewayOptions? options,
+        SqlQueryMetadata? unparsedShape,
+        CancellationToken ct) =>
+        EstimateAndAdmitAsync(quota, sqlEngine, user, sql, options, unparsedShape, keyRequests: 0, ct);
+
+    /// <summary>
+    /// Like the overload without <paramref name="keyRequests"/>; #1934: the statement price is raised by the upstream requests of its
+    /// key-bound HTTP or plugin joins (<see cref="HttpKeyBindingCost.Apply"/>, the WebSQL request term).
+    /// </summary>
     public static async Task<QueryCostAdmission?> EstimateAndAdmitAsync(
         IQueryCostQuota? quota,
         ISqlEngine? sqlEngine,
@@ -78,6 +92,7 @@ public static class ClientSqlCostMeter
         string sql,
         GatewayOptions? options,
         SqlQueryMetadata? unparsedShape,
+        long keyRequests,
         CancellationToken ct)
     {
         if (quota is null)
@@ -85,7 +100,8 @@ public static class ClientSqlCostMeter
             return null;
         }
 
-        int estimatedCost = await EstimateAsync(sqlEngine, sql, options, unparsedShape, ct).ConfigureAwait(false);
+        int estimatedCost = HttpKeyBindingCost.Apply(
+            await EstimateAsync(sqlEngine, sql, options, unparsedShape, ct).ConfigureAwait(false), keyRequests, options?.QueryCost);
         return await AdmitAsync(quota, user, estimatedCost, options, ct).ConfigureAwait(false);
     }
 

@@ -65,7 +65,8 @@ public sealed partial class OlapStagingServiceTests
         });
         var sut = new OlapStagingService(
             engine, meta, registry, resolver, Substitute.For<IColumnMaskingProvider>(), options, audit, logger ?? NullLogger<OlapStagingService>.Instance,
-            new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options));
+            new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options),
+            Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance);
         return new Fixture(sut, audit, engine, resolver, registry);
     }
 

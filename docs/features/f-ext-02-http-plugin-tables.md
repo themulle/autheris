@@ -336,5 +336,7 @@ Declared plugin tables take part in cross-source federation like declarative HTT
 - **GraphQL:** declared plugin tables are exposed in the GraphQL catalog schema with their arguments, like declarative HTTP tables, and
   are read through the plugin executor. A cross-source relation to or from a plugin table needs `AllowedPlugins` in addition to the
   relation's `AllowCrossDataSource`; parent keys are bound per key as for declarative HTTP children.
-- **OLAP:** the OLAP endpoint (`F-DATA-03`) stages tables through its own connector path and keeps rejecting `HttpPlugin` tables in
-  cross-source requests.
+- **OLAP:** the OLAP endpoint ([F-DATA-03](f-data-03-duckdb-olap.md#34-http-plugin-tables)) stages a federated plugin table with the
+  same rules: a request that names one is cross-source, needs `Olap` among the cross-source transports, and is staged through the shared
+  federated staging (argument pushdown, key binding, key-set bounds, bulkhead, deadline, masks, row policies, source-read audit) within
+  the OLAP budgets. Unlisted and undeclared plugin tables are rejected as before.

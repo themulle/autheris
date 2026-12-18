@@ -64,8 +64,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   HTTP tables (#1924; `MaxKeySetKeys` / `MaxKeySetBatches`, `LIMIT_EXCEEDED` before any call, audit without key values) and pricing by
   `expectedRows` and call count. Declared plugin tables appear in the GraphQL catalog schema with their arguments. Every plugin table
   call now runs in a per-plugin bulkhead (16 concurrent calls, circuit after abandoned calls) with a deadline (`timeoutSeconds`, default
-  30 s); refused, timed-out or failed calls answer `HTTP_UPSTREAM_ERROR` (503 / 504 / 502) without the plugin's message. OLAP keeps
-  rejecting plugin tables.
+  30 s); refused, timed-out or failed calls answer `HTTP_UPSTREAM_ERROR` (503 / 504 / 502) without the plugin's message.
+- OLAP stages HTTP plugin tables (#1934): `POST /api/v1/olap/query` accepts declared plugin tables whose plugin is listed in
+  `Gateway:WebSql:CrossSource:AllowedPlugins`. Such a request is cross-source (OLAP's own gate still needs `Olap` in
+  `CrossSource:AllowedTransports`) and is staged through the shared WebSQL federation staging: `=` / `IN` argument pushdown, key binding
+  of the governed `Clear` join keys (`MaxKeySetKeys` / `MaxKeySetBatches` fail with `400 SQL_LIMIT_EXCEEDED` before any call), plugin
+  bulkhead and deadline (`HTTP_UPSTREAM_ERROR` 502 / 503 / 504), row policies and masks on both sides, OLAP budgets (the smaller of the
+  `CrossSource` and `DuckDbOlap` values), the cross-source source-read audit without key values, and key-bound joins priced with their
+  calls. Unlisted or undeclared plugin tables and lakehouse tables are still rejected. A declarative HTTP table in the same request as a
+  federated plugin table is staged under the WebSQL federation rules (auth-mode allowlist, `CompleteResponse`, argument pushdown, key
+  binding); OLAP requests without a plugin table are unchanged. Doc F-DATA-03, F-EXT-02.
 - Runtime peer detection (#1854): every replica writes a heartbeat row into the governance database (new table `cluster_nodes`,
   governance schema step 0006 for both engines; database time only). Replicas without shared cluster state (`Caching:Redis:Enabled=false`)
   that overlap longer than `HighAvailability:TerminationGracePeriodSeconds` + 5 minutes + 30 s (a rolling update stays within it), or a
