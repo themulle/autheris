@@ -14,4 +14,12 @@ public interface IDatasourceSecretStore
 
     /// <summary>Atomic insert-if-absent. Returns false when a row for the reference already exists (the row is never replaced).</summary>
     bool TryInsert(DatasourceSecretRecord record);
+
+    /// <summary>
+    /// #1935: atomic compare-and-replace. Replaces the row of <c>record.SecretRef</c> only while its ciphertext still equals
+    /// <paramref name="expectedCiphertext"/> (optimistic concurrency: every write uses a fresh nonce, so the ciphertext changes with every
+    /// write). Returns false when the row is missing or was changed meanwhile. Only the plugin secret writer calls it; other datasource
+    /// secrets stay write-once. #1936 may generalize it (for example with a version column).
+    /// </summary>
+    bool TryReplace(DatasourceSecretRecord record, byte[] expectedCiphertext);
 }

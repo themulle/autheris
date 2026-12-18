@@ -53,6 +53,24 @@ public sealed class InMemoryDatasourceSecretStore : IDatasourceSecretStore
         return true;
     }
 
+    public bool TryReplace(DatasourceSecretRecord record, byte[] expectedCiphertext)
+    {
+        Interlocked.Increment(ref _insertCalls);
+        if (InsertFault is not null)
+        {
+            throw InsertFault;
+        }
+
+        if (!_rows.TryGetValue(record.SecretRef, out var current) || !current.Ciphertext.AsSpan().SequenceEqual(expectedCiphertext) ||
+            !_rows.TryUpdate(record.SecretRef, record, current))
+        {
+            return false;
+        }
+
+        _writes.Enqueue(record);
+        return true;
+    }
+
     /// <summary>Replaces a row without going through <see cref="TryInsert"/>, to model tampering or a copied row.</summary>
     public void Put(string key, DatasourceSecretRecord record) => _rows[key] = record;
 }

@@ -63,9 +63,10 @@ public sealed partial class DefaultEnvironmentSecretProvider
             throw new ArgumentException("The datasource secret reference is not a valid canonical reference.", nameof(secretRef));
         }
 
-        if (DatasourceSecretRefPolicy.IsOperatorProvisionedRef(canonical))
+        if (DatasourceSecretRefPolicy.IsReservedRef(canonical))
         {
-            throw new ArgumentException("Git-sync and plugin secret references are provisioned by the operator and cannot be set at runtime.", nameof(secretRef));
+            // _pluginstore rows are written only through IPluginSecretStore (#1935).
+            throw new ArgumentException("Git-sync and plugin secret references cannot be set through the generic secret write.", nameof(secretRef));
         }
 
         if (secretBytes.Length > MaxPlaintextBytes)
@@ -182,7 +183,9 @@ public sealed partial class DefaultEnvironmentSecretProvider
             }
         }
 
-        _datasourceCache[canonical] = new CachedSecret((byte[])plaintext.Clone(), now + CacheTtl);
+        // #1935: replaceable plugin secrets are cached for a short bound only, so a replacement on another replica is seen quickly.
+        var ttl = DatasourceSecretRefPolicy.IsPluginStoreRef(canonical) ? PluginStoreCacheTtl : CacheTtl;
+        _datasourceCache[canonical] = new CachedSecret((byte[])plaintext.Clone(), now + ttl);
     }
 
     /// <summary>The in-memory map replaces the store only in Development while no key-encryption secret can be resolved.</summary>

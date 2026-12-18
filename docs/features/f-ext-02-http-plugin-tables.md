@@ -1,6 +1,6 @@
 # F-EXT-02: HTTP Plugin Tables (Declaration, Arguments & Sample Plugin)
 
-**Components:** [`IHttpDataSourcePlugin.cs`](../../src/Autheris.Application/Plugins/IHttpDataSourcePlugin.cs), [`PluginTableDefinition.cs`](../../src/Autheris.Application/Plugins/PluginTableDefinition.cs), [`PluginTableArguments.cs`](../../src/Autheris.Application/Plugins/PluginTableArguments.cs), [`PluginTableConfiguration.cs`](../../src/Autheris.Application/Plugins/PluginTableConfiguration.cs), [`ScopedPluginSecrets.cs`](../../src/Autheris.Infrastructure/Plugins/ScopedPluginSecrets.cs), [`PluginActivator.cs`](../../src/Autheris.Infrastructure/Plugins/PluginActivator.cs), [`PluginHttpDataSourceExecutor.cs`](../../src/Autheris.Infrastructure/Plugins/PluginHttpDataSourceExecutor.cs), [`HttpApiSyncPluginParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginParser.cs), [`HttpApiSyncPluginTables.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginTables.cs), [`CatalogApiEndpoints.PluginDefinition.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.PluginDefinition.cs), sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md)
+**Components:** [`IHttpDataSourcePlugin.cs`](../../src/Autheris.Application/Plugins/IHttpDataSourcePlugin.cs), [`PluginTableDefinition.cs`](../../src/Autheris.Application/Plugins/PluginTableDefinition.cs), [`PluginTableArguments.cs`](../../src/Autheris.Application/Plugins/PluginTableArguments.cs), [`PluginTableConfiguration.cs`](../../src/Autheris.Application/Plugins/PluginTableConfiguration.cs), [`ScopedPluginSecrets.cs`](../../src/Autheris.Infrastructure/Plugins/ScopedPluginSecrets.cs), [`PluginActivator.cs`](../../src/Autheris.Infrastructure/Plugins/PluginActivator.cs), [`SecretEndpoints.cs`](../../src/Autheris.Api/Endpoints/SecretEndpoints.cs), [`DefaultEnvironmentSecretProvider.PluginStore.cs`](../../src/Autheris.Infrastructure/Security/DefaultEnvironmentSecretProvider.PluginStore.cs), [`PluginHttpDataSourceExecutor.cs`](../../src/Autheris.Infrastructure/Plugins/PluginHttpDataSourceExecutor.cs), [`HttpApiSyncPluginParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginParser.cs), [`HttpApiSyncPluginTables.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginTables.cs), [`CatalogApiEndpoints.PluginDefinition.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.PluginDefinition.cs), sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md)
 
 ---
 
@@ -177,15 +177,26 @@ string values; YAML scalars as written). Source-level `settings` and the table's
 | Plaintext secrets | a key naming a credential (`password`, `token`, `apiKey`, `clientSecret`, `connectionString`, or ending in `Password`, `Secret`, `ApiKey`, `PrivateKey`, ...) or a value shaped like one (bearer or basic token, JWT, URL with credentials, `password=...`, AWS access key, a `datasource:` reference) is refused: Git sync `PLAINTEXT_SECRET_FORBIDDEN`, Catalog API `400` |
 
 **Secrets** are declared as `secrets: { <name>: <reference> }` (Git sync only, source level and per table, merged like settings; at most
-16, names follow the key grammar). A reference must lie in the plugin namespace of the declaring source:
+16, names follow the key grammar). A reference must lie in one of the two plugin namespaces of the declaring source:
 
 ```text
-datasource:{domain}:_plugin:{sourceName}:{key}      key: ^[a-z0-9][a-z0-9_-]{0,63}$ (lower case)
+datasource:{domain}:_plugin:{sourceName}:{key}        mounted file (operator-provisioned)
+datasource:{domain}:_pluginstore:{sourceName}:{key}   server-managed row (uploaded through the API, replaceable)
+key: ^[a-z0-9][a-z0-9_-]{0,63}$ (lower case)
 ```
 
-The secret is provisioned by the operator as a file at `{secrets directory}/autheris-datasource/{domain}/_plugin/{sourceName}/{key}`
-(default `/run/secrets/autheris-datasource/...`; same file rules as Git-sync secrets, see operations runbook 10.1: lower case, at most
-16 KiB, not empty, trailing line breaks trimmed, links must stay inside the mount). A reference into another source, another domain, the
+- **Mounted file (`_plugin`):** provisioned by the operator as a file at
+  `{secrets directory}/autheris-datasource/{domain}/_plugin/{sourceName}/{key}` (default `/run/secrets/autheris-datasource/...`; same
+  file rules as Git-sync secrets, see operations runbook 10.1: lower case, at most 16 KiB, not empty, trailing line breaks trimmed, links
+  must stay inside the mount). The file is read on every resolution (no cache), so a Kubernetes Secret update (atomic swap of the
+  `..data` link) takes effect without a restart.
+- **Server-managed row (`_pluginstore`):** stored encrypted in the governance table `datasource_secrets` with the same AES-256-GCM
+  scheme, key-encryption key (`datasource-secret-kek`) and reference-bound authenticated data as every datasource secret (runbook 10.1).
+  It is written only through the secrets route (section 3.4.1) and can be replaced in place. Each replica caches a resolved value for
+  at most 30 seconds; a write drops the writing replica's entry at once, so every replica serves the new value within 30 seconds.
+
+The two namespaces use different segments, so a mounted file and a stored row can never shadow each other, and neither can reach a
+declarative HTTP source's secrets (`_gitsync`) or server-managed datasource secrets. A reference into another source, another domain, the
 Git-sync namespace of HTTP sources (`_gitsync`), a server-managed datasource secret or an operator configuration key is refused with
 `SECRET_REF_INVALID`; the message names the secret name, never the reference. `_plugin` references can never be written at runtime and
 cannot be bound by any API registration path, and declarative HTTP sources cannot reference them (their namespace is `_gitsync`):
@@ -198,6 +209,43 @@ source before it is read, so a table that is not Git-managed, or a stored refere
 name, a missing or unreadable file throws `PluginSecretUnavailableException` (the message names the secret name only); unhandled, the
 gateway answers the fixed `HTTP_UPSTREAM_ERROR` 502. Secret values are resolved per call, never logged, audited, cached by the accessor,
 returned or part of `ToString`.
+
+#### 3.4.1 Uploading and replacing server-managed plugin secrets
+
+Server-managed secrets are written through one generic route, `PUT /api/v1/catalog/secrets` (authenticated; body at most 64 KiB). The
+write privilege is decided per reference kind; in this release the route accepts only server-managed plugin secrets
+(`datasource:{domain}:_pluginstore:{sourceName}:{key}`, policy `GovernanceAdmin`) and refuses every other reference. #1936 extends the
+same route to other datasource secrets with their own (owner-scoped) authorization.
+
+```http
+PUT /api/v1/catalog/secrets
+Content-Type: application/json
+If-Match: "3f2a..."                      (only to replace; omit to create)
+
+{ "secretRef": "datasource:weather:_pluginstore:meteo:apikey", "value": "<api key>" }
+```
+
+| Case | Answer |
+| :--- | :--- |
+| Created (no `If-Match`, the secret does not exist) | `200` `{ secretRef, kind: "pluginStore", action: "create", etag, status: "SAVED" }`, header `ETag` |
+| Replaced (`If-Match` equals the current version) | `200` `{ secretRef, kind: "pluginStore", action: "replace", etag, status: "SAVED" }`, header `ETag` |
+| Create, but the secret exists | `409 CONFLICT` |
+| Replace, but the secret is missing or `If-Match` is stale | `412 PRECONDITION_FAILED` |
+| `?dryRun=true` | `200` `{ kind, exists, etag, status: "VALID" }` after the same checks (and the `ETag` header when the secret exists); nothing written or audited |
+| A reference of an unsupported kind (anything but `_pluginstore`), a domain outside `Gateway:DataSources:Allowlist`, a value that is empty or larger than 16 KiB (UTF-8), a weak or multiple `If-Match` | `400` (the message never echoes the reference or value) |
+| Caller without the policy of the reference kind (`GovernanceAdmin` for plugin secrets) | `403`, before any store access |
+| No usable key-encryption key or store failure | `503` "Datasource secret storage is unavailable." |
+
+To learn the current version before a replace, send the write with `?dryRun=true`: the answer carries `exists` and `etag` and never a
+value. The ETag is a digest of the stored ciphertext (a fresh nonce per write), not of the value.
+
+- **Write-only:** no answer, log or audit record carries the value.
+- **Audit (fail closed):** every write records `SECRET_WRITTEN` (reference, `refKind`, action; decision `ALLOW`) before the row is
+  written; if the audit sink fails, nothing is written. A write that loses a race after its audit record is recorded again with decision
+  `DENY`. The event is generic so other secret kinds reuse it with their own `refKind`.
+- **Rotation:** replace the value in place with `If-Match` (optimistic concurrency); the declaration stays unchanged. A versioned key
+  (`apikey-2027`) plus a declaration change also works and keeps the old value until the commit is applied. Other datasource secrets
+  (registration, OpenAPI ingestion, access planning) stay write-once; mounted secrets are rotated by updating the file.
 
 ### 3.5 Plugin configuration and services
 
@@ -258,6 +306,19 @@ plugin class, publishing, the SHA-256 hash for `TrustedPluginHashes`, configurat
   502 (or the status of an `HttpRequestException` thrown by the plugin); the plugin's exception message is logged, never returned.
 
 ---
+
+### 4.1 Several replicas
+
+- **Plugin binaries:** every replica loads plugins from its own `Gateway:Plugins:Directory`; the DLLs and `TrustedPluginHashes` must be
+  identical on every pod (bake them into the image or mount a read-only volume). A replica without the plugin answers plugin tables with
+  an error and refuses their declaration.
+- **Declarations:** Git-sync plan and apply (and the Catalog API, including dry run) check that the plugin is loaded on the replica that
+  serves the request; with identical images this holds on every replica.
+- **Secrets:** mounted plugin secrets must be mounted on every replica; server-managed plugin secrets live in the governance database and
+  are visible to every replica, which must all use the same `datasource-secret-kek`; a replaced value is served by every replica within
+  30 seconds (per-replica cache bound).
+- **Limits:** the per-plugin bulkhead (16 concurrent calls, circuit after abandoned calls) and `maxConcurrentCalls` count per replica; the
+  cluster-wide ceiling is the value times the replica count.
 
 ## 5. Cross-Source Joins
 

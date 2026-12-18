@@ -262,6 +262,7 @@ PUT /api/v1/catalog/columns/{columnId}/mask-overrides/{code}
 PUT /api/v1/catalog/datasets/{datasetId}/definition
 PUT /api/v1/catalog/datasets/{datasetId}/discovery-artifacts
 PUT /api/v1/catalog/relations/{relationId:guid}/cross-data-source
+PUT /api/v1/catalog/secrets
 PUT /api/v1/docs/apps/{appId}/documents/{category}/{docId}
 PUT /api/v1/docs/apps/{appId}/documents/{category}/{docId}/discovery
 PUT /api/v1/docs/apps/{appId}/documents/{category}/{docId}/links

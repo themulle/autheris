@@ -133,15 +133,56 @@ public static partial class PluginTableConfiguration
     {
         ArgumentNullException.ThrowIfNull(prefix);
         canonical = string.Empty;
-        if (!DatasourceSecretRefPolicy.TryCanonicalize(secretRef?.Trim(), out var lowered) ||
-            !lowered.StartsWith(prefix, StringComparison.Ordinal) ||
-            !SecretKeySegmentRegex().IsMatch(lowered.AsSpan(prefix.Length)))
+        if (!DatasourceSecretRefPolicy.TryCanonicalize(secretRef?.Trim(), out var lowered))
+        {
+            return false;
+        }
+
+        // the mounted-file namespace (prefix) or its server-managed twin (_pluginstore) of the same domain and source.
+        var store = StorePrefixOf(prefix);
+        var matched = lowered.StartsWith(prefix, StringComparison.Ordinal) ? prefix
+            : store is not null && lowered.StartsWith(store, StringComparison.Ordinal) ? store
+            : null;
+        if (matched is null || !SecretKeySegmentRegex().IsMatch(lowered.AsSpan(matched.Length)))
         {
             return false;
         }
 
         canonical = lowered;
         return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="secretRef"/> is a well-formed server-managed plugin reference
+    /// (<c>datasource:{domain}:_pluginstore:{sourceName}:{key}</c>) in canonical form; <paramref name="canonical"/> is its lower-case form.
+    /// </summary>
+    public static bool IsStoredPluginRef(string? secretRef, out string canonical)
+    {
+        canonical = string.Empty;
+        if (!DatasourceSecretRefPolicy.TryCanonicalize(secretRef?.Trim(), out var lowered) || !DatasourceSecretRefPolicy.IsPluginStoreRef(lowered))
+        {
+            return false;
+        }
+
+        var parts = lowered.Split(':');
+        if (parts.Length != 5 || SecretPrefix(parts[1], parts[3]) is not { } filePrefix ||
+            !string.Equals(StorePrefixOf(filePrefix), $"{parts[0]}:{parts[1]}:{parts[2]}:{parts[3]}:", StringComparison.Ordinal) ||
+            !SecretKeySegmentRegex().IsMatch(parts[4]))
+        {
+            return false;
+        }
+
+        canonical = lowered;
+        return true;
+    }
+
+    private static string? StorePrefixOf(string filePrefix)
+    {
+        var marker = ":" + DatasourceSecretRefPolicy.PluginSegment + ":";
+        var at = filePrefix.IndexOf(marker, StringComparison.Ordinal);
+        return at < 0
+            ? null
+            : filePrefix[..at] + ":" + DatasourceSecretRefPolicy.PluginStoreSegment + ":" + filePrefix[(at + marker.Length)..];
     }
 
     /// <summary>
@@ -256,7 +297,7 @@ public static partial class PluginTableConfiguration
             {
                 error = new PluginTableConfigurationError(
                     PluginTableConfigurationErrorKind.SecretRefInvalid,
-                    $"secret '{name}' must reference the source's plugin secret namespace (datasource:{{domain}}:_plugin:{{sourceName}}:{{key}}).");
+                    $"secret '{name}' must reference the source's plugin secret namespace (datasource:{{domain}}:_plugin:{{sourceName}}:{{key}} or datasource:{{domain}}:_pluginstore:{{sourceName}}:{{key}}).");
                 return false;
             }
 

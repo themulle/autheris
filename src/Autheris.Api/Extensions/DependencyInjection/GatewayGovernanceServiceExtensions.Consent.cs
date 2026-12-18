@@ -48,7 +48,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Governance.ConsentRequests.IConsentDecisionGuard, Autheris.Application.Governance.ConsentRequests.ConsentDecisionGuard>();
         services.AddSingleton<Autheris.Application.Governance.ConsentRequests.IConsentDecisionDenialRecorder, Autheris.Application.Governance.ConsentRequests.ConsentDecisionDenialRecorder>();
         services.AddSingleton<Autheris.Infrastructure.Security.IDatasourceSecretStore>(sp =>
-            new Autheris.Infrastructure.Persistence.GovernanceRepository.DatasourceSecretStore(sp.GetRequiredService<Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect>()));
+            new Autheris.Infrastructure.Persistence.DatasourceSecretStore(sp.GetRequiredService<Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect>()));
         // The store is resolved lazily on the first datasource secret operation: the provider is needed while options are configured,
         // and the store depends on the governance dialect, which depends on those options.
         services.AddSingleton<IKeyVaultSecretProvider>(sp => new DefaultEnvironmentSecretProvider(
@@ -59,6 +59,10 @@ public static partial class GatewayGovernanceServiceExtensions
             datasourceStore: null,
             timeProvider: sp.GetService<TimeProvider>(),
             datasourceStoreFactory: () => sp.GetRequiredService<Autheris.Infrastructure.Security.IDatasourceSecretStore>()));
+        // #1935: server-managed plugin secrets share the provider (cipher, store, cache); another provider offers no plugin secret store.
+        services.AddSingleton<Autheris.Application.Plugins.IPluginSecretStore>(sp =>
+            sp.GetRequiredService<IKeyVaultSecretProvider>() as Autheris.Application.Plugins.IPluginSecretStore
+            ?? Autheris.Application.Plugins.UnavailablePluginSecretStore.Instance);
         services.AddSingleton<IColumnMaskingProvider, ColumnMaskingProvider>();
     }
 
