@@ -67,8 +67,21 @@ public sealed partial class HttpApiSyncTests
         configured.PlanHash.ShouldNotBe(plain.PlanHash);
     }
 
+    [Fact]
+    public async Task ApplyAsync_Issue1935_ServerManagedPluginRef_OfTheSource_IsAccepted()
+    {
+        var (service, repo, _) = CreatePluginHarness(WeatherPlugin);
+        var yaml = WithConfiguration("secrets:\n  apiKey: datasource:default:_pluginstore:weather:apikey\n", string.Empty);
+
+        await service.ApplyAsync(PluginRequest(yaml));
+
+        repo.Tables[ForecastId].Table.HttpEndpoint!.PluginSecretRefs!["apiKey"].ShouldBe("datasource:default:_pluginstore:weather:apikey");
+    }
+
     [Theory]
     [Trait("Category", "Security")]
+    [InlineData("datasource:default:_pluginstore:other:apikey")]
+    [InlineData("datasource:acme:_pluginstore:weather:apikey")]
     [InlineData("datasource:default:_gitsync:weather:apikey")]
     [InlineData("datasource:default:_plugin:other:apikey")]
     [InlineData("datasource:acme:_plugin:weather:apikey")]

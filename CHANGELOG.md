@@ -51,6 +51,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   covered by the plan hash and stored with the call contract. The Catalog API accepts `plugin.settings` and refuses `plugin.secrets`.
   Each plugin receives its own configuration section `Gateway:Plugins:Settings:<Name>`. The sample plugin serves two sources with
   different base URLs and API keys.
+- Server-managed plugin secrets (#1935): plugin declarations may also reference `datasource:{domain}:_pluginstore:{sourceName}:{key}`,
+  stored encrypted in `datasource_secrets` (same key-encryption key and format as datasource secrets). `PUT /api/v1/catalog/plugin-secrets`
+  (`GovernanceAdmin`) creates a secret, or replaces it in place with `If-Match` (optimistic concurrency, `409` / `412`); `?dryRun=true`
+  validates and answers existence and ETag. Values are write-only; every write is audited
+  (`PLUGIN_SECRET_WRITTEN`, fail closed) before it happens. Replicas cache a resolved plugin secret for at most 30 seconds; mounted plugin
+  secrets are re-read on every use (Kubernetes `..data` swaps apply without restart). Other datasource secrets stay write-once.
 - Joinable HTTP plugin tables (#1930): declared plugin tables whose plugin is listed in the new
   `Gateway:WebSql:CrossSource:AllowedPlugins` (default empty, fail closed) take part in WebSQL cross-source joins and GraphQL cross-source
   relations: argument pushdown (`=`, `IN` for `array` arguments), key binding of the governed `Clear` join keys exactly like declarative

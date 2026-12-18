@@ -102,6 +102,20 @@ public sealed class PluginScopedConfigurationTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public void Secrets_ServerManagedRefOfTheTablesOwnSource_Resolves_OtherSourcesDoNot()
+    {
+        const string stored = "datasource:weather:_pluginstore:weather:token";
+        const string foreign = "datasource:weather:_pluginstore:other:token";
+        var provider = Provider(stored, "stored-value");
+        var secrets = ScopedPluginSecrets.For(Table(new Dictionary<string, string> { ["token"] = stored, ["foreign"] = foreign }), provider);
+
+        secrets.Get("token").ShouldBe("stored-value");
+        Should.Throw<PluginSecretUnavailableException>(() => secrets.Get("foreign"));
+        provider.Received(1).GetSecretBytes(Arg.Any<string>());
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public void Secrets_OfATableThatIsNotGitManaged_NeverResolve()
     {
         var provider = Provider();

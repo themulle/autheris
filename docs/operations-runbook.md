@@ -650,6 +650,15 @@ Credentials of HTTP datasources (registration, OpenAPI ingestion, access plannin
 * **Key loss and rotation:** key rotation is not supported yet. Changing or losing the key makes existing rows unreadable (fail closed); the affected datasources must be re-registered with new secret references. Back up the key separately from the database.
 * **Git-sync secrets:** references of the form `datasource:{domain}:_gitsync:{source}:{key}` are never stored in the database and cannot be set or bound through the API. They resolve only from files mounted at `/run/secrets/autheris-datasource/{domain}/{source}/{key}`. `{domain}` and `{key}` use `[a-z0-9_-]` (the key must start with a letter or digit), `{source}` is the Git source name and must match `[a-z][a-z0-9_-]{0,62}`: a source name with other characters (for example dots) never resolves. File and directory names must be lowercase. Trailing newlines are trimmed, files over 16 KiB or empty files are rejected, and symlinks must stay inside the mount (Kubernetes projected-volume `..data` links work). In Kubernetes mount a Secret volume at `/run/secrets/autheris-datasource` with `items[].path: acme/weather/api-key`. A confidential `oauth2_password` source needs a second file next to the password: `{key}-client-secret` holds the client secret (for example `acme/crm/idp` and `acme/crm/idp-client-secret`).
 
+* **Plugin secrets (#1935):** HTTP plugin tables reference secrets in two reserved namespaces. Mounted files use
+  `datasource:{domain}:_plugin:{source}:{key}` and resolve from `/run/secrets/autheris-datasource/{domain}/_plugin/{source}/{key}` (same
+  file rules as Git-sync secrets; in Kubernetes `items[].path: acme/_plugin/weather/api-key`). They are read on every use, so a Secret
+  update (atomic `..data` swap) applies without a restart. Server-managed plugin secrets use `datasource:{domain}:_pluginstore:{source}:{key}`
+  and are rows of `datasource_secrets` like every datasource secret (same key-encryption key and ciphertext format). Unlike other
+  datasource secrets they can be replaced in place: `PUT /api/v1/catalog/plugin-secrets` with `If-Match` (F-EXT-02 3.4.1), audited as
+  `PLUGIN_SECRET_WRITTEN` before the write. Each replica caches a resolved value for at most 30 seconds. All other datasource secrets stay
+  write-once.
+
 ## 11. Usage Accounting Retention, Purge & Erasure
 
 Usage accounting is configured under `Gateway:UsageAccounting` (`Enabled`, `FlushIntervalSeconds`, `MaxBuckets`, `IncludeGroupPrefixes`, `BillingGroups`, `GroupDisplayNames`, `RetentionDays`, `PurgeBatchSize`, `DefaultPageSize`, `MaxReportRangeDays`, `FailOpenOnStoreFailure`).
@@ -666,6 +675,10 @@ The Helm chart refuses to render a release with `replicaCount` above 1 or `autos
 * **Git sync:** the apply lock is per process and the commit order is persisted across instances; a short non-atomic window between two instances is accepted. Run one serialised applier, for example a CI concurrency group.
 * **Audit anchor:** the anchor file always lives on a persistent volume claim, which must be ReadWriteMany with more than one replica. Set `gateway.audit.anchor.persistentVolumeClaim.existingClaim`, or set a signer key (`gateway.audit.anchor.signerKey`, recommended) without it and the chart creates the claim `<fullname>-audit-anchor` from `gateway.audit.anchor.persistentVolumeClaim.create` (kept on uninstall). That claim requests ReadWriteMany: set `create.storageClassName` to a storage class that supports it (many cluster default classes only offer ReadWriteOnce, and the claim then stays Pending). A signer never replaces the claim.
 * **Datasource secrets:** stored in the governance database (section 10), visible to every replica; no per-pod state to replicate.
+* **HTTP plugins:** the plugin DLLs and `Gateway:Plugins:TrustedPluginHashes` must be identical on every pod (image or read-only
+  volume); Git-sync plan and apply need the plugin loaded on the replica that applies. Mounted plugin secrets must be mounted on every
+  pod; server-managed plugin secrets are shared through the governance database (every replica needs the same `datasource-secret-kek`)
+  and a replaced value reaches every replica within 30 seconds. The plugin bulkhead and `maxConcurrentCalls` count per replica.
 * **Per-replica state that stays per replica:** Trino and WebSQL statement sessions (polled through `nextUri`) live in the memory of the replica that started them, and async job queues run per replica (results: see "Async results" above). A poll that reaches another replica gets no data of the session; clients without affinity re-run the statement. Concurrency limits count per replica: `DataSources:MaxConcurrentReadsPerUserAndTable`, the tier `MaxConcurrentQueries` and `DuckDbOlap:MaxConcurrentQueries` allow up to the configured value on each replica, so the cluster-wide ceiling is the value times the replica count. Size them per replica.
 
 ### 12.1 Runtime peer detection

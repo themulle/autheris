@@ -70,6 +70,9 @@ public static class AuditEventTypes
     // Catalog definition changes (Tier A, issue #94 06): declared primary key / index replacement with before and after.
     public const string CatalogKeyDefinitionChanged = "CATALOG_KEY_DEFINITION_CHANGED";
 
+    /// <summary>#1935: a server-managed plugin secret was created or replaced (reference and action only, never the value).</summary>
+    public const string PluginSecretWritten = "PLUGIN_SECRET_WRITTEN";
+
     // Catalog visibility and tag changes (Tier A, issue #111): before/after, actor and source.
     public const string CatalogVisibilityChanged = "CATALOG_VISIBILITY_CHANGED";
     public const string CatalogTagsChanged = "CATALOG_TAGS_CHANGED";
