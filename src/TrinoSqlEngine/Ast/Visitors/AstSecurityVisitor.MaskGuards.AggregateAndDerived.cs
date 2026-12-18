@@ -43,7 +43,11 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         if (node.GroupBy != null)
         {
             CheckAggregationScope(tables, derived, node.GroupBy);
-            CheckGroupByBypassGuards(node, tables, derived);
+            OutputMaskShape? bodyShape = null;
+            MaskedGroupingAndOrderByGuard.CheckGroupByBypassGuards(node, s => CheckAggregationScope(tables, derived, s),
+                wc => WildcardMayContainMasked(node, wc, tables, derived),
+                ord => (bodyShape ??= ComputeBodyOutputMaskShape(node)) is var sh && (ord <= sh.Columns.Length ? sh.Columns[ord - 1].IsMasked : sh.HasUnknownWidth && sh.HasUnknownWidthMasked),
+                AggregateFunctionNames.Contains, PushChildren);
         }
 
         // The loop below is live while CheckAggregationScope runs, and that call clears _maskGuardStack: this loop must keep its own stack.
@@ -64,198 +68,13 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         }
     }
 
-    private void CheckGroupByBypassGuards(
-        QuerySpecification node,
-        List<(string TableName, string? Alias)> tables,
-        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
+    private bool WildcardMayContainMasked(QuerySpecification node, WildcardSelectItem wc, List<(string TableName, string? Alias)> tables, List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
     {
-        var groupBy = node.GroupBy!;
-        if (groupBy.IsAll)
-        {
-            for (int i = 0; i < node.Projections.Count; i++)
-            {
-                switch (node.Projections[i])
-                {
-                    case WildcardSelectItem wc:
-                        var wcBuilder = ImmutableArray.CreateBuilder<OutputMaskColumn>();
-                        bool matchedAny = false;
-                        bool hasUnknownWidth = false;
-                        bool hasUnknownWidthMasked = false;
-                        var outerTables = _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Tables : null;
-                        var outerDerived = _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Derived : null;
-                        if (node.From != null)
-                        {
-                            ExpandWildcardShape(
-                                node.From,
-                                wc.Qualifier,
-                                tables,
-                                derived,
-                                outerTables,
-                                outerDerived,
-                                wcBuilder,
-                                ref matchedAny,
-                                ref hasUnknownWidth,
-                                ref hasUnknownWidthMasked);
-                        }
-
-                        if (hasUnknownWidthMasked ||
-                            wcBuilder.Any(static c => c.IsMasked) ||
-                            (!matchedAny && MayHaveAnyMaskInOuterContext(tables, derived)))
-                        {
-                            throw new MaskedAggregationException();
-                        }
-                        break;
-
-                    case ColumnSelectItem csi:
-                        CheckNonAggregateExpressionsInScope(tables, derived, csi.Expression);
-                        break;
-
-                    default:
-                        throw new MaskedAggregationException();
-                }
-            }
-
-            return;
-        }
-
-        Dictionary<string, List<Expression>>? aliasMap = null;
-        int firstWildcardIndex = int.MaxValue;
-        for (int i = 0; i < node.Projections.Count; i++)
-        {
-            switch (node.Projections[i])
-            {
-                case WildcardSelectItem when firstWildcardIndex == int.MaxValue:
-                    firstWildcardIndex = i;
-                    break;
-                case ColumnSelectItem { Alias: { } alias } csi:
-                    aliasMap ??= new Dictionary<string, List<Expression>>(StringComparer.OrdinalIgnoreCase);
-                    if (!aliasMap.TryGetValue(alias.Value, out var list))
-                    {
-                        list = [];
-                        aliasMap[alias.Value] = list;
-                    }
-                    list.Add(csi.Expression);
-                    break;
-            }
-        }
-
-        OutputMaskShape? bodyShape = null;
-
-        void CheckGroupingExpression(Expression groupingExpr)
-        {
-            if (TryGetPositiveOrdinal(groupingExpr, out int ordinal))
-            {
-                if (ordinal - 1 < firstWildcardIndex &&
-                    ordinal <= node.Projections.Count &&
-                    node.Projections[ordinal - 1] is ColumnSelectItem targetCol)
-                {
-                    CheckAggregationScope(tables, derived, targetCol.Expression);
-                }
-                else
-                {
-                    bodyShape ??= ComputeBodyOutputMaskShape(node);
-                    bool isMaskedOrdinal = ordinal <= bodyShape.Columns.Length
-                        ? bodyShape.Columns[ordinal - 1].IsMasked
-                        : bodyShape.HasUnknownWidth && bodyShape.HasUnknownWidthMasked;
-                    if (isMaskedOrdinal)
-                    {
-                        throw new MaskedAggregationException();
-                    }
-                }
-            }
-
-            if (aliasMap is { Count: > 0 })
-            {
-                var exprStack = new Stack<SqlNode>();
-                exprStack.Push(groupingExpr);
-                while (exprStack.Count > 0)
-                {
-                    var current = exprStack.Pop();
-                    if (current is SelectStatement) continue;
-                    if (current is ColumnReference { Name.Parts.Count: 1 } colRef &&
-                        aliasMap.TryGetValue(colRef.Name.SimpleName, out var aliasedExprs))
-                    {
-                        for (int i = 0; i < aliasedExprs.Count; i++)
-                        {
-                            CheckAggregationScope(tables, derived, aliasedExprs[i]);
-                        }
-                    }
-
-                    PushChildren(current, exprStack);
-                }
-            }
-        }
-
-        for (int i = 0; i < groupBy.GroupingExpressions.Count; i++)
-        {
-            CheckGroupingExpression(groupBy.GroupingExpressions[i]);
-        }
-
-        if (groupBy.AdvancedElements != null)
-        {
-            for (int i = 0; i < groupBy.AdvancedElements.Count; i++)
-            {
-                var sets = groupBy.AdvancedElements[i].Sets;
-                for (int s = 0; s < sets.Count; s++)
-                {
-                    for (int e = 0; e < sets[s].Count; e++)
-                    {
-                        CheckGroupingExpression(sets[s][e]);
-                    }
-                }
-            }
-        }
-    }
-
-    private void CheckNonAggregateExpressionsInScope(
-        List<(string TableName, string? Alias)> tables,
-        List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived,
-        SqlNode root)
-    {
-        if (!ContainsAggregateOrWindow(root))
-        {
-            CheckAggregationScope(tables, derived, root);
-            return;
-        }
-
-        var stack = new Stack<SqlNode>();
-        PushChildren(root, stack);
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            if (current is SelectStatement) continue;
-            if (current is FunctionCallExpression fn && (fn.Window != null || AggregateFunctionNames.Contains(fn.Name.SimpleName)))
-            {
-                continue;
-            }
-
-            if (!ContainsAggregateOrWindow(current))
-            {
-                CheckAggregationScope(tables, derived, current);
-                continue;
-            }
-
-            PushChildren(current, stack);
-        }
-    }
-
-    private static bool ContainsAggregateOrWindow(SqlNode root)
-    {
-        var stack = new Stack<SqlNode>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            if (current is SelectStatement) continue;
-            if (current is FunctionCallExpression fn && (fn.Window != null || AggregateFunctionNames.Contains(fn.Name.SimpleName)))
-            {
-                return true;
-            }
-
-            PushChildren(current, stack);
-        }
-
-        return false;
+        var wcBuilder = ImmutableArray.CreateBuilder<OutputMaskColumn>();
+        bool matchedAny = false, hasUnknownWidth = false, hasUnknownWidthMasked = false;
+        if (node.From != null)
+            ExpandWildcardShape(node.From, wc.Qualifier, tables, derived, _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Tables : null, _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Derived : null, wcBuilder, ref matchedAny, ref hasUnknownWidth, ref hasUnknownWidthMasked);
+        return hasUnknownWidthMasked || wcBuilder.Any(static c => c.IsMasked) || (!matchedAny && MayHaveAnyMaskInOuterContext(tables, derived));
     }
 
     private void CheckAggregationScope(

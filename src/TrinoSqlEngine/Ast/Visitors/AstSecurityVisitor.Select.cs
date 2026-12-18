@@ -531,75 +531,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     {
         var shape = ComputeBodyOutputMaskShape(body);
         if (!shape.AnyMasked) return;
-
-        for (int i = 0; i < orderBy.Elements.Count; i++)
-        {
-            if (TryGetPositiveOrdinal(orderBy.Elements[i].Expression, out int ordinal))
-            {
-                bool isMaskedOrdinal = ordinal <= shape.Columns.Length
-                    ? shape.Columns[ordinal - 1].IsMasked
-                    : shape.HasUnknownWidth && shape.HasUnknownWidthMasked;
-                if (isMaskedOrdinal)
-                {
-                    throw new MaskedColumnPredicateException($"Masked column at position {ordinal} must not be referenced in ORDER BY.");
-                }
-            }
-        }
-
-        var maskedAliases = ToMaskedColumnSet(shape);
-        if (maskedAliases.Count == 0) return;
-
-        var stack = _maskGuardStack ??= new Stack<SqlNode>(32);
-        stack.Clear();
-        for (int i = 0; i < orderBy.Elements.Count; i++)
-        {
-            stack.Push(orderBy.Elements[i].Expression);
-        }
-
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            if (current is SelectStatement) continue;
-            if (current is ColumnReference { Name.Parts.Count: 1 } colRef)
-            {
-                string colName = colRef.Name.SimpleName;
-                if (maskedAliases.Contains(colName))
-                {
-                    throw new MaskedColumnPredicateException($"Masked column '{colName}' must not be referenced in ORDER BY.");
-                }
-            }
-
-            PushChildren(current, stack);
-        }
-    }
-
-    private static bool TryGetPositiveOrdinal(Expression expr, out int ordinal)
-    {
-        while (expr is ParenthesizedExpression paren)
-        {
-            expr = paren.Expression;
-        }
-
-        if (expr is LiteralExpression { Type: LiteralType.Integer, Value: { } value })
-        {
-            try
-            {
-                long raw = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-                if (raw is >= 1 and <= int.MaxValue)
-                {
-                    ordinal = (int)raw;
-                    return true;
-                }
-            }
-            catch (OverflowException)
-            {
-            }
-            catch (InvalidCastException)
-            {
-            }
-        }
-
-        ordinal = 0;
-        return false;
+        MaskedGroupingAndOrderByGuard.CheckOrderBy(
+            orderBy, shape.Columns.Length, idx => shape.Columns[idx].IsMasked,
+            shape.HasUnknownWidth && shape.HasUnknownWidthMasked, ToMaskedColumnSet(shape),
+            _maskGuardStack ??= new Stack<SqlNode>(32), PushChildren);
     }
 }

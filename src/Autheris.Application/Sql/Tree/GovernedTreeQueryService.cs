@@ -102,9 +102,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
                 slots.Dispose();
             }
 
-            // Lock (SemaphoreSlim) is intentionally not disposed here: concurrent ResolveOnceAsync callers
-            // may still be awaiting or releasing it after ClearOperation or eviction removes the memo.
-            // Without accessing AvailableWaitHandle, SemaphoreSlim holds no OS wait handle and is GC-collected.
+            // Lock (SemaphoreSlim) is intentionally not disposed: concurrent ResolveOnceAsync callers may still hold it.
         }
     }
 
