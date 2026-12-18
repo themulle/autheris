@@ -139,7 +139,7 @@ public sealed class OlapPluginTableStagingTests
         var registry = StubRegistry.For((CraneMeta, new StubTableConnector("md", CraneRows)));
         var manager = Substitute.For<IPluginManager>();
         manager.GetPlugin(PluginName).Returns(plugin);
-        var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
+        var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
         var sourceReads = new InMemoryAuditLogRepository();
         var staging = new FederatedStagingService(
             registry, StubColumnMaskingProvider.Asterisks, sourceReads, options, NullLogger<FederatedStagingService>.Instance,
