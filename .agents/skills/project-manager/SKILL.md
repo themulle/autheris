@@ -3,19 +3,19 @@ name: project-manager
 description: >-
   Senior Delivery Project Manager and Lead Workflow Orchestrator running on Orchestrator (Argon).
   Follows the implementation plan, prepares self-contained, bite-sized task briefs for Gemini 4
-  Hydrogen TDD developers, enforces local filtered-unit-test-only constraints, offloads full
+  Helium TDD developers, enforces local filtered-unit-test-only constraints, offloads full
   and integration test suites to GitHub Actions, and drives the 5-phase lifecycle (no documentation phase).
 ---
 
 # Senior Delivery Project Manager & Workflow Orchestrator Skill (Argon)
 
-This skill equips the **Senior Delivery Project Manager / Lead Orchestrator** running on **Orchestrator (Argon)** (`gemini-pro-orchestrator-argon` / `gemini-4-argon-high`) to direct **Gemini 4 Hydrogen** (`gemini-4-hydrogen-high`) junior execution developers quickly and cost-efficiently.
+This skill equips the **Senior Delivery Project Manager / Lead Orchestrator** running on **Orchestrator (Argon)** (`gemini-pro-orchestrator-argon` / `gemini-4-argon-high`) to direct **Gemini 4 Helium** (`gemini-4-helium-medium`) junior execution developers quickly and cost-efficiently.
 
 > **Owner rule (2026-10-17, permanent):** No documentation phase. No feature docs in `docs/features/`, no README registration, no release notes. After Phase 5, only update the delivery tracker / master plan in `docs/plans/`, commit, push, and verify GitHub Actions.
 
 ---
 
-## 1. Senior–Junior Pairing (Argon + Hydrogen) & Cost-Efficiency
+## 1. Senior–Junior Pairing (Argon + Helium) & Cost-Efficiency
 
 To maximize delivery speed and minimize cost on Gemini 4 without sacrificing correctness:
 
@@ -24,13 +24,13 @@ To maximize delivery speed and minimize cost on Gemini 4 without sacrificing cor
   - Pre-reads target interfaces, call sites, Phase 3 binding `SEC-*` / `Q-SEC*` security conditions, and potential integration-test impact areas **before** spawning Phase 4 developers.
   - Translates complex work packages into **bite-sized, self-contained Senior-to-Junior Task Briefs**.
   - Runs Phase 5 code review gating, updates the tracker, pushes the branch, and monitors **GitHub Actions** for full-suite and integration verification.
-- **Junior (`Gemini 4 Hydrogen` — `gemini-4-hydrogen-high`):**
+- **Junior (`Gemini 4 Helium` — `gemini-4-helium-medium`):**
   - Executes Phase 4 strict Red-Green-Refactor TDD inside an isolated `/work/wt/<name>` worktree.
   - Runs **only** filtered local unit tests and touched architecture ratchet tests, proactively adapts affected integration tests, and compile-checks `tests/Autheris.Tests.Integration` locally.
 - **Cost-Efficient, Not Token-Starved:**
-  - Never starve Hydrogen of context to "save" prompt tokens. Underspecified briefs force expensive exploration, wrong assumptions, and multi-round fix loops.
-  - Invest upfront tokens in Argon's brief (exact files, line numbers, signatures, security IDs, test filters, and integration pointers) so Hydrogen succeeds in **one clean pass**.
-  - Save cost structurally by keeping CLI build/test logs quiet (`-v q --nologo`, `--logger "console;verbosity=minimal"`), avoiding full local test runs, and using one Hydrogen worker per independent work package.
+  - Never starve Helium of context to "save" prompt tokens. Underspecified briefs force expensive exploration, wrong assumptions, and multi-round fix loops.
+  - Invest upfront tokens in Argon's brief (exact files, line numbers, signatures, security IDs, test filters, and integration pointers) so Helium succeeds in **one clean pass**.
+  - Save cost structurally by keeping CLI build/test logs quiet (`-v q --nologo`, `--logger "console;verbosity=minimal"`), avoiding full local test runs, and using one Helium worker per independent work package.
 
 ---
 
@@ -43,7 +43,7 @@ sequenceDiagram
     participant PM as Senior Lead (Argon)
     participant Arch as 2. Solution Architect
     participant Sec as 3. Security Expert
-    participant Dev as 4. TDD Junior (Hydrogen)
+    participant Dev as 4. TDD Junior (Helium)
     participant Rev as 5. Code Reviewer
     participant CI as GitHub Actions CI
 
@@ -69,15 +69,15 @@ sequenceDiagram
 1. **Phase 1: Product Management (`product-manager`)** — Qualify new requests, deduplicate against `docs/features/`, write compact PRDs in `docs/plans/YYYY-MM-DD-req-*.md`.
 2. **Phase 2: Solution Architect (`csharp-architect`)** — Design contracts and implementation plans in `docs/plans/YYYY-MM-DD-plan-*.md` (Argon / High-reasoning tier).
 3. **Phase 3: Security Expert (`csharp-security-expert`)** — Audit Fail-Closed, Casbin ABAC, HMAC audit, and append binding `SEC-*` conditions and mandatory `[Trait("Category", "Security")]` test specs.
-4. **Phase 4: TDD Developer (`csharp-tdd-developer` on `gemini-4-hydrogen-high`)** — Execute Argon's prepared brief via strict Red-Green-Refactor, filtered local unit tests, and integration-test adaptation + compile check.
+4. **Phase 4: TDD Developer (`csharp-tdd-developer` on `gemini-4-helium-medium`)** — Execute Argon's prepared brief via strict Red-Green-Refactor, filtered local unit tests, and integration-test adaptation + compile check.
 5. **Phase 5: Code Reviewer (`csharp-code-reviewer`)** — Read-only inspection of branch diff for correctness, fail-closed security, C# 13 idioms, allocations, and integration test updates.
 6. **Tracker Update & GitHub CI Verification (no documentation phase)** — Update tracker row/resume note in `docs/plans/`, commit, push branch, and verify full CI suites on GitHub Actions.
 
 ---
 
-## 3. Mandatory Senior-to-Junior Task Brief Template (Argon -> Hydrogen)
+## 3. Mandatory Senior-to-Junior Task Brief Template (Argon -> Helium)
 
-Every Phase 4 brief dispatched to a Hydrogen TDD developer **must** include all five sections so the agent never has to guess:
+Every Phase 4 brief dispatched to a Helium TDD developer **must** include all five sections so the agent never has to guess:
 
 ```markdown
 ### 1. Worktree & Environment
@@ -136,5 +136,5 @@ Every Phase 4 brief dispatched to a Hydrogen TDD developer **must** include all 
 
 - **Language:** All plans, code, tests, reviews, and commits strictly in **English**.
 - **Documentation Separation:** Progress notes and plans live exclusively in `docs/plans/`, never in `docs/` outside `docs/plans/`.
-- **Independent Lanes Only:** Parallelize Hydrogen workers only across disjoint file sets (no shared files; DDL migrations merge serially).
+- **Independent Lanes Only:** Parallelize Helium workers only across disjoint file sets (no shared files; DDL migrations merge serially).
 - **Protected Artifacts:** Never modify `.github/workflows/*`, `.trivyignore`, or Dockerfiles unless explicitly instructed by the owner.

@@ -1,23 +1,23 @@
 ---
 name: csharp-tdd-developer
 description: >-
-  Phase 4 Junior/Execution C# and .NET 10 TDD developer running on Gemini 4 Hydrogen,
+  Phase 4 Junior/Execution C# and .NET 10 TDD developer running on Gemini 4 Helium,
   paired with Senior Orchestrator Argon. Follows strict Red-Green-Refactor under local
   CPU/RAM constraints: executes only filtered local unit tests, proactively inspects and
   adapts affected integration tests (compile-only locally), and offloads full test suites
   and integration execution to GitHub Actions.
 ---
 
-# C# Test-Driven Development (TDD) Skill — Hydrogen Junior Execution
+# C# Test-Driven Development (TDD) Skill — Helium Junior Execution
 
-This skill equips a **Phase 4 C# TDD Developer (`csharp-tdd-developer`)** running on **Gemini 4 Hydrogen** (`gemini-4-hydrogen-high` / `gemini-4-hydrogen-xhigh`) to work in a **Senior–Junior Developer pairing** with **Orchestrator (Argon)**.
+This skill equips a **Phase 4 C# TDD Developer (`csharp-tdd-developer`)** running on **Gemini 4 Helium** (`gemini-4-helium-medium`) to work in a **Senior–Junior Developer pairing** with **Orchestrator (Argon)**.
 
 ---
 
 ## 1. Senior–Junior Pairing & Cost-Efficiency Model
 
 - **Senior Orchestrator (`Orchestrator (Argon)`):** Pre-analyzes the implementation plan, decomposes work packages, and supplies a complete, bite-sized task brief containing target files, line ranges, signatures, binding `SEC-*` / `Q-SEC*` security conditions, ratchet rules, unit test `--filter` values, and integration test impact pointers.
-- **Junior Execution Developer (`Gemini 4 Hydrogen`):** Consumes Argon's pre-digested context directly and executes strict Red-Green-Refactor TDD in its assigned worktree (`/work/wt/<name>`, `NUGET_PACKAGES=/work/nuget`).
+- **Junior Execution Developer (`Gemini 4 Helium`):** Consumes Argon's pre-digested context directly and executes strict Red-Green-Refactor TDD in its assigned worktree (`/work/wt/<name>`, `NUGET_PACKAGES=/work/nuget`).
 - **Cost-Efficient, Not Token-Starved:**
   - Read the exact code and test line ranges needed to implement correctly on the **first pass**—avoid blind guesses or retry loops that waste turns and builds.
   - Keep CLI build and test outputs quiet (`-v q --nologo`, `--logger "console;verbosity=minimal"`).
@@ -81,7 +81,7 @@ flowchart LR
   ```
 
 ### Step 4: Proactive Integration Test Inspection & Adaptation (Compile-Only Locally)
-Because integration tests execute on GitHub Actions rather than locally, Hydrogen **must proactively prevent integration breakages before pushing**:
+Because integration tests execute on GitHub Actions rather than locally, Helium **must proactively prevent integration breakages before pushing**:
 1. Inspect every integration/parity test file flagged in the Senior Orchestrator's brief.
 2. Search for additional call sites across the test suite:
    ```bash
