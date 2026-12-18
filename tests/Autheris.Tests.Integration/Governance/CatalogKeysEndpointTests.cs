@@ -347,6 +347,7 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         builder.Services.AddSingleton(Substitute.For<IDatasetCatalogAdminService>());
         builder.Services.AddSingleton(Substitute.For<ITableMetadataRepository>());
         builder.Services.AddSingleton(Substitute.For<IAuditWriter>());
+        builder.Services.AddSingleton(Substitute.For<Autheris.Application.Plugins.IPluginSecretStore>());
         var app = builder.Build();
         app.MapCatalogEndpoints();
 

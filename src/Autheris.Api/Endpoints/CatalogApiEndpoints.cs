@@ -152,7 +152,7 @@ public static partial class CatalogApiEndpoints
         .WithRequestBodyLimit(1024 * 1024)
         .RequireAuthorization(GatewayPolicies.GovernanceAdmin)
         .WithAudit(AuditLevel.Full, AuditEventTypes.CatalogKeyDefinitionChanged);
-
+        group.MapSecretRoutes(); // #1935: PUT /secrets (write-only values, audited fail-closed)
         // Discovery Artifacts (samples + column/table statistics)
         group.MapPut("/datasets/{datasetId}/discovery-artifacts", PutDiscoveryArtifactsHandler)
         .WithRequestBodyLimit(Autheris.Application.Catalog.Services.CatalogDiscoverySettings.HardMaxArtifactBytes)

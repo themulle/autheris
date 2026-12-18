@@ -73,6 +73,34 @@ public static class DatasourceSecretRefPolicy
     /// <summary>True when the third segment of a <c>datasource:{domain}:{segment}:...</c> reference is the reserved plugin segment.</summary>
     public static bool IsPluginRef(string? secretRef) => HasThirdSegment(secretRef, PluginSegment);
 
+    /// <summary>
+    /// #1935: reserved segment of the server-managed plugin secret namespace: rows of the encrypted datasource secret store, written only
+    /// through the plugin secret API (create and audited replace). A separate segment from <see cref="PluginSegment"/>, so a mounted file
+    /// and a stored row can never shadow each other.
+    /// </summary>
+    public const string PluginStoreSegment = "_pluginstore";
+
+    /// <summary>Builds the server-managed plugin secret prefix <c>datasource:{domain}:_pluginstore:{sourceName}:</c>.</summary>
+    public static string PluginStoreSourcePrefix(string domain, string sourceName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        if (sourceName.Contains(':', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Source name must not contain ':'.", nameof(sourceName));
+        }
+
+        return $"{DomainPrefix(domain)}{PluginStoreSegment}:{sourceName}:";
+    }
+
+    /// <summary>True when the third segment of a <c>datasource:{domain}:{segment}:...</c> reference is the server-managed plugin segment.</summary>
+    public static bool IsPluginStoreRef(string? secretRef) => HasThirdSegment(secretRef, PluginStoreSegment);
+
+    /// <summary>
+    /// True for every reserved namespace (Git sync, mounted plugin secrets, stored plugin secrets): none of them can be written through the
+    /// generic secret write or bound by an API registration path.
+    /// </summary>
+    public static bool IsReservedRef(string? secretRef) => IsOperatorProvisionedRef(secretRef) || IsPluginStoreRef(secretRef);
+
     /// <summary>True for the operator-provisioned (file-mounted) namespaces: Git sync and HTTP plugins.</summary>
     public static bool IsOperatorProvisionedRef(string? secretRef) => IsGitSyncRef(secretRef) || IsPluginRef(secretRef);
 
@@ -135,7 +163,7 @@ public static class DatasourceSecretRefPolicy
 
     /// <summary>
     /// <see cref="ValidateClientRef"/> for the API registration paths: additionally refuses non-canonical references and anything inside the
-    /// operator-provisioned Git-sync and plugin namespaces, so an API caller can never bind such a secret to an API-registered descriptor.
+    /// reserved Git-sync and plugin namespaces, so an API caller can never bind such a secret to an API-registered descriptor.
     /// </summary>
     public static void ValidateApiClientRef(string? secretRef, string requiredPrefix)
     {
@@ -145,7 +173,7 @@ public static class DatasourceSecretRefPolicy
             return;
         }
 
-        if (!TryCanonicalize(secretRef, out var canonical) || IsOperatorProvisionedRef(canonical))
+        if (!TryCanonicalize(secretRef, out var canonical) || IsReservedRef(canonical))
         {
             throw new ArgumentException("Auth.SecretRef must be empty or inside the datasource's own secret namespace.", nameof(secretRef));
         }
