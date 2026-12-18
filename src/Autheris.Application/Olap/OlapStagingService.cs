@@ -48,6 +48,7 @@ public sealed partial class OlapStagingService(
     IFederationGate federationGate,
     ISqlEngine sqlEngine,
     IOlapRequestLimiter requestLimiter,
+    IFederatedStagingService federatedStaging,
     Autheris.Application.DataSources.IDataSourceTransportGate? transportGate = null,
     Autheris.Application.Security.IHitLStepUpEnforcer? hitlStepUpEnforcer = null,
     Autheris.Application.Common.Quota.IScopeQueryExecutionGuard? scopeGuard = null,
@@ -76,7 +77,8 @@ public sealed partial class OlapStagingService(
         RejectTimeTravelQueries = true
     };
 
-    private sealed record ResolvedTable(string RequestedName, TableMetadata Meta, TableAccessDecision Decision, IAutherisConnector Connector);
+    /// <summary>A resolved and authorized table. <see cref="Connector"/> is null for a federated plugin table (#1934): it is read through the shared federated staging only.</summary>
+    private sealed record ResolvedTable(string RequestedName, TableMetadata Meta, TableAccessDecision Decision, IAutherisConnector? Connector, string ConnectorId);
 
     private sealed record Denial(OlapStagingOutcome Outcome);
 
@@ -370,7 +372,7 @@ public sealed partial class OlapStagingService(
                 var targetList = string.Join(",", distinct.Select(t => t.Meta.Identifier.ToString()));
                 // A product table is always read through the cross-source gate and guardrails, however many sources the request names.
                 crossSource = distinct.Any(t => IsProductBacked(t.Meta))
-                    || CrossSourceClassifier.IsCrossSource(distinct.Select(t => ResolvedSource.From(t.Connector.ConnectorId, t.Meta)));
+                    || CrossSourceClassifier.IsCrossSource(distinct.Select(t => ResolvedSource.From(t.ConnectorId, t.Meta)));
 
                 if (hitlStepUpEnforcer is not null && distinct.Count > 0)
                 {
@@ -404,9 +406,10 @@ public sealed partial class OlapStagingService(
                 }
 
                 // Phase B: gate and guardrails for cross-source requests.
+                SqlQueryMetadata? analyzed = null;
                 if (crossSource)
                 {
-                    var phaseB = EnforceCrossSource(distinct, inspection, command.Sql, crossOptions, token);
+                    var phaseB = EnforceCrossSource(distinct, inspection, command.Sql, crossOptions, out analyzed, token);
                     if (phaseB is { } denied)
                     {
                         return await DenyAsync(
@@ -414,8 +417,11 @@ public sealed partial class OlapStagingService(
                     }
                 }
 
-                // Phase C: admission, governed reads, required audits.
-                if (await AdmitCostAsync(user, command, inspection, cost, token).ConfigureAwait(false) is { } costRefusal)
+                // Phase C: admission, governed reads, required audits. A request with a federated plugin table (#1934) is staged as a whole
+                // through the shared federated staging (argument pushdown, key binding); every other request through the registry connectors.
+                bool viaFederation = distinct.Any(t => t.Connector is null);
+                long keyRequests = viaFederation && analyzed is not null ? KeyBindingRequests(analyzed, distinct, crossOptions) : 0;
+                if (await AdmitCostAsync(user, command, inspection, cost, token, keyRequests).ConfigureAwait(false) is { } costRefusal)
                 {
                     return costRefusal;
                 }
@@ -428,87 +434,23 @@ public sealed partial class OlapStagingService(
 
                 cost.Ran = true;
 
-                long maxBytesPerTable = Smaller(options.MaxStagedBytesPerTable, crossSource ? crossOptions.MaxStagedBytesPerTable : 0);
-                long maxTotalBytes = Smaller(options.MaxTotalStagedBytes, crossSource ? crossOptions.MaxTotalStagedBytes : 0);
-                int totalStagedRows = 0;
-                int maxTotalStagedRows = options.MaxTotalStagedRows;
-
-                foreach (var table in distinct)
+                var staging = new StagingContext(
+                    user, distinct, options,
+                    Smaller(options.MaxStagedBytesPerTable, crossSource ? crossOptions.MaxStagedBytesPerTable : 0),
+                    Smaller(options.MaxTotalStagedBytes, crossSource ? crossOptions.MaxTotalStagedBytes : 0),
+                    actorSid.Value, sqlHash, traceId, sources, stagedCounts, TryAuditAsync, AuditFailure);
+                var staged = viaFederation
+                    ? await StageThroughFederationAsync(staging, command.Sql, analyzed, crossOptions, isDev, token).ConfigureAwait(false)
+                    : await StageThroughConnectorsAsync(staging, token).ConfigureAwait(false);
+                if (staged is { } refusal)
                 {
-                    var meta = table.Meta;
-                    var session = new ConnectorSessionContext(
-                        Principal: user,
-                        AccessDecision: table.Decision,
-                        ProjectedColumns: meta.Columns.Select(c => c.ColumnName).ToList(),
-                        Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
-                        PushdownFilterSql: table.Decision.CombinedRowFilterSql,
-                        Limit: options.MaxStagedRowsPerTable + 1,
-                        Offset: 0);
-                    session.Items[Autheris.Application.DataSources.IngressTransportContext.SessionItemKey] = _transportGate.Ingress;
-
-                    // Architecture 2 / SQL2-5: the governed reader applies the row filter when the connector did not push it
-                    // down, masks exactly once (SQL2-4) and checks the staging capacity before rows are kept (SQL2-2).
-                    IReadOnlyList<IReadOnlyDictionary<string, object?>> maskedRows;
-                    try
-                    {
-                        var read = await GovernedConnectorReader.ReadAsync(
-                            table.Connector,
-                            session,
-                            meta,
-                            new GovernedRowPolicy(
-                                maskingProvider,
-                                gatewayOptions.Value.DataMasking?.HmacKeyId,
-                                MaskingDisabled: gatewayOptions.Value.IsColumnMaskingDisabled,
-                                MaxRows: options.MaxStagedRowsPerTable,
-                                MaxBytes: maxBytesPerTable),
-                            token).ConfigureAwait(false);
-                        maskedRows = read.Rows;
-                    }
-                    catch (ConnectorRowLimitExceededException)
-                    {
-                        return new OlapStagingOutcome(400, $"Table '{meta.Identifier}' exceeds maximum allowed staging rows ({options.MaxStagedRowsPerTable}).");
-                    }
-
-                    totalStagedRows += maskedRows.Count;
-                    if (totalStagedRows > maxTotalStagedRows)
-                    {
-                        logger.LogWarning("OLAP request exceeded total staged rows limit across tables: {Total} > {Max}", totalStagedRows, maxTotalStagedRows);
-                        return new OlapStagingOutcome(400, $"Total staged rows across all tables ({totalStagedRows}) exceeded maximum allowed limit ({maxTotalStagedRows}).");
-                    }
-
-                    totalStagedBytes += GovernedConnectorReader.EstimateBytes(maskedRows);
-                    if (totalStagedBytes > maxTotalBytes)
-                    {
-                        logger.LogWarning("OLAP request exceeded total staged bytes limit: {Total} > {Max}", totalStagedBytes, maxTotalBytes);
-                        return new OlapStagingOutcome(400, "The requested tables exceed the maximum allowed staging size.", ErrorCode: "OLAP_STAGING_TOO_LARGE");
-                    }
-
-                    if (!await TryAuditAsync("OLAP_TABLE_STAGED", meta.Identifier.ToQualifiedName(), "ALLOW", new
-                    {
-                        sid = actorSid.Value,
-                        table = meta.Identifier.ToQualifiedName(),
-                        rowCount = maskedRows.Count,
-                        sqlSha256 = sqlHash
-                    }).ConfigureAwait(false))
-                    {
-                        return AuditFailure();
-                    }
-
-                    stagedCounts[meta.Identifier.ToString()] = maskedRows.Count;
-
-                    // BC-OLAP-08: a denied column is not staged at all, so it behaves like a column that does not exist.
-                    var visibleColumns = meta.Columns
-                        .Where(c => table.Decision.GetColumnAccess(c.ColumnName) != ColumnAccessLevel.Deny)
-                        .ToList();
-                    sources.Add(new OlapTableSource(
-                        meta.Identifier,
-                        maskedRows,
-                        meta with { Columns = visibleColumns },
-                        MaskedColumns: MaskedColumnSet.For(meta, table.Decision)));
+                    return refusal;
                 }
 
+                totalStagedBytes = staging.Bytes;
+
                 var sourceLabels = distinct
-                    .Select(t => ResolvedSource.From(t.Connector.ConnectorId, t.Meta))
+                    .Select(t => ResolvedSource.From(t.ConnectorId, t.Meta))
                     .ToList();
 
                 return await ExecuteQueryAsync(
@@ -542,6 +484,55 @@ public sealed partial class OlapStagingService(
         {
             lease?.Dispose();
         }
+    }
+
+    /// <summary>Stages every table through its registry connector (one governed read per table). Returns the refusal, or null.</summary>
+    private async Task<OlapStagingOutcome?> StageThroughConnectorsAsync(StagingContext ctx, CancellationToken token)
+    {
+        var options = ctx.Options;
+        foreach (var table in ctx.Tables)
+        {
+            var meta = table.Meta;
+            var session = new ConnectorSessionContext(
+                Principal: ctx.User,
+                AccessDecision: table.Decision,
+                ProjectedColumns: meta.Columns.Select(c => c.ColumnName).ToList(),
+                Arguments: new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase),
+                PushdownFilterSql: table.Decision.CombinedRowFilterSql,
+                Limit: options.MaxStagedRowsPerTable + 1,
+                Offset: 0);
+            session.Items[Autheris.Application.DataSources.IngressTransportContext.SessionItemKey] = _transportGate.Ingress;
+
+            // Architecture 2 / SQL2-5: the governed reader applies the row filter when the connector did not push it
+            // down, masks exactly once (SQL2-4) and checks the staging capacity before rows are kept (SQL2-2).
+            IReadOnlyList<IReadOnlyDictionary<string, object?>> maskedRows;
+            try
+            {
+                var read = await GovernedConnectorReader.ReadAsync(
+                    table.Connector!,
+                    session,
+                    meta,
+                    new GovernedRowPolicy(
+                        maskingProvider,
+                        gatewayOptions.Value.DataMasking?.HmacKeyId,
+                        MaskingDisabled: gatewayOptions.Value.IsColumnMaskingDisabled,
+                        MaxRows: options.MaxStagedRowsPerTable,
+                        MaxBytes: ctx.MaxBytesPerTable),
+                    token).ConfigureAwait(false);
+                maskedRows = read.Rows;
+            }
+            catch (ConnectorRowLimitExceededException)
+            {
+                return new OlapStagingOutcome(400, $"Table '{meta.Identifier}' exceeds maximum allowed staging rows ({options.MaxStagedRowsPerTable}).");
+            }
+
+            if (await AcceptStagedAsync(ctx, table, maskedRows, meta).ConfigureAwait(false) is { } refusal)
+            {
+                return refusal;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The state of one request that the query execution and its audit records need.</summary>
@@ -786,6 +777,12 @@ public sealed partial class OlapStagingService(
             return (null, new Denial(MapException(ex, isDev)));
         }
 
+        // #1934: a declared plugin table of a listed plugin is read through the shared federated staging, never through the registry.
+        if (IsFederatedPlugin(meta))
+        {
+            return (new ResolvedTable(rawTableName, meta, decision, null, PluginConnectorId), null);
+        }
+
         // A product table resolves only through the product connector (after the access decision above), never through the registry.
         IAutherisConnector? connector;
         bool canUseConnector;
@@ -811,7 +808,7 @@ public sealed partial class OlapStagingService(
                 isDev ? $"No active connector registered for table '{meta.Identifier}'." : $"Access denied to table '{rawTableName}'.")));
         }
 
-        return (new ResolvedTable(rawTableName, meta, decision, connector), null);
+        return (new ResolvedTable(rawTableName, meta, decision, connector, connector.ConnectorId), null);
     }
 
     private static bool IsProductBacked(TableMetadata meta) =>
@@ -824,14 +821,23 @@ public sealed partial class OlapStagingService(
     /// Phase B (cross-source only): unsupported source types, the federation gate (switch and transport), the cross-source table budget
     /// and the SQL guardrails. Returns the denial, or null when the request may proceed. No source is read here.
     /// </summary>
+    /// <summary>The staged table a referenced name belongs to (its table name or one of its staged names), or null.</summary>
+    private static ResolvedTable? OwnerOf(List<ResolvedTable> tables, TableAccessTarget target) =>
+        tables.FirstOrDefault(t =>
+            string.Equals(t.Meta.Identifier.TableName, target.TableName, StringComparison.OrdinalIgnoreCase) ||
+            OlapStagedNames.For(new OlapTableSource(t.Meta.Identifier, [], t.Meta))
+                .Any(n => string.Equals(n, target.TableName, StringComparison.OrdinalIgnoreCase)));
+
     private PhaseBDenial? EnforceCrossSource(
         List<ResolvedTable> tables,
         OlapSqlInspection inspection,
         string sql,
         CrossSourceOptions crossOptions,
+        out SqlQueryMetadata? analyzed,
         CancellationToken ct)
     {
-        if (tables.Any(t => t.Meta.Table.DataSourceType is DataSourceType.HttpPlugin or DataSourceType.LakehouseIceberg or DataSourceType.LakehouseDelta))
+        analyzed = null;
+        if (tables.Any(t => t.Connector is not null && t.Meta.Table.DataSourceType is DataSourceType.HttpPlugin or DataSourceType.LakehouseIceberg or DataSourceType.LakehouseDelta))
         {
             return new PhaseBDenial(
                 403, "OLAP_SOURCE_UNSUPPORTED", "The requested data source type is not supported for cross-source queries.", "UNSUPPORTED_SOURCE_TYPE");
@@ -843,7 +849,7 @@ public sealed partial class OlapStagingService(
                 && !FederatedTransportPolicy.AdmitsUnlistedProductRead(
                     crossOptions,
                     SqlTransports.Olap,
-                    tables.Count > 0 && tables.All(t => FederatedTransportPolicy.IsProductTable(t.Meta.Identifier.Domain, t.Connector.ConnectorId, t.Meta.Table.SourceName))))
+                    tables.Count > 0 && tables.All(t => FederatedTransportPolicy.IsProductTable(t.Meta.Identifier.Domain, t.ConnectorId, t.Meta.Table.SourceName))))
             {
                 federationGate.EnsureAllowed(SqlTransports.Olap);
             }
@@ -864,7 +870,7 @@ public sealed partial class OlapStagingService(
 
         try
         {
-            EnforceSqlGuardrails(tables, inspection, sql, crossOptions, ct);
+            analyzed = EnforceSqlGuardrails(tables, inspection, sql, crossOptions, ct);
         }
         catch (OlapSqlRejectedException ex)
         {
@@ -880,7 +886,7 @@ public sealed partial class OlapStagingService(
     /// (join/filter column references for 01). The column guardrail is a policy-consistency control; the
     /// confidentiality boundary is masking before staging.
     /// </summary>
-    private void EnforceSqlGuardrails(
+    private SqlQueryMetadata EnforceSqlGuardrails(
         List<ResolvedTable> tables, OlapSqlInspection inspection, string sql, CrossSourceOptions crossOptions, CancellationToken ct)
     {
         var stagedNames = tables
@@ -915,10 +921,7 @@ public sealed partial class OlapStagingService(
 
         foreach (var target in metadata.ReferencedTables)
         {
-            var owner = tables.FirstOrDefault(t =>
-                string.Equals(t.Meta.Identifier.TableName, target.TableName, StringComparison.OrdinalIgnoreCase) ||
-                OlapStagedNames.For(new OlapTableSource(t.Meta.Identifier, [], t.Meta))
-                    .Any(n => string.Equals(n, target.TableName, StringComparison.OrdinalIgnoreCase)));
+            var owner = OwnerOf(tables, target);
             if (owner == null)
             {
                 throw new OlapSqlRejectedException(OlapSqlRejectionReason.ConstructNotAllowed);
@@ -935,5 +938,7 @@ public sealed partial class OlapStagingService(
                 throw new OlapSqlRejectedException(OlapSqlRejectionReason.ColumnPolicy, ex);
             }
         }
+
+        return metadata;
     }
 }

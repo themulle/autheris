@@ -290,6 +290,7 @@ public sealed class HttpHitLStepUpMiddlewareAndTriggersSecurityTests
             new FederationGate(fx.Options),
             TrinoSqlEngine.FastSqlEngine.Default,
             new OlapRequestLimiter(fx.Options),
+            Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance,
             transportGate: HitLHttpTestFixture.AllowingGate.Instance,
             hitlStepUpEnforcer: fx.CreateEnforcer(olapTicketCtx));
         var olapOutcome = await olapSvc.ExecuteAsync(

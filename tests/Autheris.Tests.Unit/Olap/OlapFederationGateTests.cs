@@ -138,7 +138,7 @@ public sealed partial class OlapFederationGateTests
         harness.Sut = new OlapStagingService(
             new DuckDbOlapEngine(options, NullLogger<DuckDbOlapEngine>.Instance),
             repo, registry, resolver, masking, options, harness.Audit, logger ?? NullLogger<OlapStagingService>.Instance,
-            new FederationGate(options), FastSqlEngine.Default, new OlapRequestLimiter(options));
+            new FederationGate(options), FastSqlEngine.Default, new OlapRequestLimiter(options), Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance);
 
         return harness;
     }
@@ -666,7 +666,7 @@ public sealed partial class OlapFederationGateTests
             new DuckDbOlapEngine(options, NullLogger<DuckDbOlapEngine>.Instance),
             Substitute.For<ITableMetadataRepository>(), Substitute.For<IAutherisConnectorRegistry>(), Substitute.For<ICrossDomainAccessResolver>(),
             Substitute.For<IColumnMaskingProvider>(), options, Substitute.For<IAuditWriter>(), NullLogger<OlapStagingService>.Instance,
-            new FederationGate(options), FastSqlEngine.Default, limiter);
+            new FederationGate(options), FastSqlEngine.Default, limiter, Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance);
 
         using var held = await limiter.TryAcquireAsync(CancellationToken.None);
         var outcome = await sut.ExecuteAsync(User(), Caller(), new OlapQueryCommand("SELECT 1"), isDevelopment: false, "t", CancellationToken.None);

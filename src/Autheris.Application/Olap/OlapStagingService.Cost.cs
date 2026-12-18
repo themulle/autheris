@@ -42,12 +42,30 @@ public sealed partial class OlapStagingService
     /// The client SQL pays the WebSQL statement cost from the caller's bucket before any source is read. Returns the refusal outcome
     /// (the codes and fixed texts of WebSQL), or <c>null</c> when admitted.
     /// </summary>
+    /// <remarks>
+    /// #1934: <paramref name="keyRequests"/> is the request bound of the key-bound plugin joins of the request; it adds
+    /// <c>keyRequests * QueryCost:CostPerSingleRowLookup</c> to the statement price, as on WebSQL.
+    /// </remarks>
     private async Task<OlapStagingOutcome?> AdmitCostAsync(
-        ClaimsPrincipal user, OlapQueryCommand command, OlapSqlInspection inspection, OlapCost cost, CancellationToken token)
+        ClaimsPrincipal user, OlapQueryCommand command, OlapSqlInspection inspection, OlapCost cost, CancellationToken token, long keyRequests = 0)
     {
         try
         {
             // DuckDB-only SQL that the gateway analyzer cannot read is priced by the shape DuckDB's own parser found.
+            if (keyRequests > 0 && costQuota is not null)
+            {
+                int statementCost = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAsync(
+                    sqlEngine, command.Sql, gatewayOptions.Value, CostShape(inspection), token).ConfigureAwait(false);
+                cost.Admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.AdmitAsync(
+                    costQuota,
+                    user,
+                    Autheris.Application.Sql.Cost.HttpKeyBindingCost.Apply(statementCost, keyRequests, gatewayOptions.Value.QueryCost),
+                    gatewayOptions.Value,
+                    token).ConfigureAwait(false);
+                cost.StartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                return null;
+            }
+
             cost.Admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAndAdmitAsync(
                 costQuota, sqlEngine, user, command.Sql, gatewayOptions.Value, CostShape(inspection), token).ConfigureAwait(false);
             cost.StartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
