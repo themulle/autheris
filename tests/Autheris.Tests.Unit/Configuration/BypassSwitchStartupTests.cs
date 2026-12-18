@@ -13,9 +13,10 @@ using static Autheris.Tests.Unit.Configuration.StartupValidatorGoldenSupport;
 [Trait("Category", "Security")]
 public sealed class BypassSwitchStartupTests
 {
-    private static GatewayOptions BuildBypassOptions() =>
+    private static GatewayOptions BuildBypassOptions(DeploymentProfile? profile = null) =>
         new()
         {
+            DeploymentProfile = profile,
             Insecure = new InsecureGettingStartedOptions { danger_bypass_consent_checks = true },
             DataMasking = new DataMaskingOptions { HmacSecretKeyVaultRef = "kv://masking-hmac" },
             Audit = new AuditOptions { ChainAnchorPath = Path.Combine(Path.GetTempPath(), $"anchor-{Guid.NewGuid():N}") }
@@ -24,6 +25,7 @@ public sealed class BypassSwitchStartupTests
     [Theory]
     [InlineData("Production")]
     [InlineData("Staging")]
+    [InlineData("Test")]
     public void Bypass_refused_outside_dev_test(string environmentName)
     {
         var options = BuildBypassOptions();
@@ -36,11 +38,11 @@ public sealed class BypassSwitchStartupTests
     }
 
     [Theory]
-    [InlineData("Development")]
-    [InlineData("Test")]
-    public void Bypass_allowed_only_in_development_and_test(string environmentName)
+    [InlineData("Development", null)]
+    [InlineData("Test", DeploymentProfile.Test)]
+    public void Bypass_allowed_only_in_development_and_test(string environmentName, DeploymentProfile? profile)
     {
-        var options = BuildBypassOptions();
+        var options = BuildBypassOptions(profile);
         var env = HostEnvironment(environmentName);
 
         var ex = Record.Exception(() =>

@@ -20,6 +20,8 @@ using Autheris.Infrastructure.Plugins;
 using Autheris.Infrastructure.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrinoSqlEngine;
 
 public static class GatewaySqlEngineServiceExtensions
@@ -105,7 +107,28 @@ public static class GatewaySqlEngineServiceExtensions
             // the start lists the tables that the governed pipeline denies (ids only).
             services.AddHostedService<DeniedTablesStartupReporter>();
         }
-        services.AddSingleton<IWebSqlStatementManager, WebSqlStatementManager>();
+        services.AddSingleton<IWebSqlStatementManager, WebSqlStatementManager>(sp =>
+        {
+            var opts = sp.GetService<IOptions<GatewayOptions>>();
+            var webSqlOpt = opts?.Value?.WebSql;
+            var retention = webSqlOpt != null && webSqlOpt.StatementRetentionMinutes > 0
+                ? TimeSpan.FromMinutes(webSqlOpt.StatementRetentionMinutes)
+                : TimeSpan.FromMinutes(5);
+            var clusterStore = sp.GetService<Autheris.Application.State.IDistributedClusterStateProvider>() is { } clusterState
+                ? new Autheris.Application.Sql.Services.WebSqlStatementClusterStore(
+                    clusterState,
+                    retention,
+                    sp.GetService<ILogger<Autheris.Application.Sql.Services.WebSqlStatementClusterStore>>()
+                        ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<Autheris.Application.Sql.Services.WebSqlStatementClusterStore>.Instance,
+                    sp.GetService<TimeProvider>())
+                : null;
+            return new WebSqlStatementManager(
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetService<ILogger<WebSqlStatementManager>>(),
+                opts,
+                servicePresence: sp.GetService<IServiceProviderIsService>(),
+                clusterStore: clusterStore);
+        });
         services.AddSingleton<ISqlEndpointRegistry, InMemorySqlEndpointRegistry>();
         services.AddSingleton<SqlEndpointLoader>();
         services.AddScoped<ISqlEndpointExecutionService, SqlEndpointExecutionService>();

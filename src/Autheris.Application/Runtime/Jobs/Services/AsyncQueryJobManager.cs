@@ -178,11 +178,24 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     private static string TombstoneKey(string jobId) => $"asyncjob:v2:{jobId}:cancel";
 
-    private static void DeleteQuietly(string? path)
+    private void DeleteQuietly(string? path)
     {
-        if (!string.IsNullOrWhiteSpace(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
-            try { File.Delete(path); } catch { }
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Already deleted.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not delete async job scratch file {FileName}.", Path.GetFileName(path));
         }
     }
 
@@ -248,17 +261,17 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             {
                 if (IsTerminal(next.State) && _activeCts.TryRemove(next.JobId, out var cts))
                 {
-                    // A finished job needs no timeout source; a cancelled one must stop its running query.
-                    try
+                    // A cancelled job must stop its running query; the worker disposes the CTS in its finally block.
+                    if (next.State == AsyncJobState.Cancelled)
                     {
-                        if (next.State == AsyncJobState.Cancelled)
+                        try
                         {
                             cts.Cancel();
                         }
+                        catch (ObjectDisposedException)
+                        {
+                        }
                     }
-                    catch (ObjectDisposedException) { }
-
-                    cts.Dispose();
                 }
 
                 return true;
@@ -332,19 +345,24 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         var admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAndAdmitAsync(
             _costQuota, _sqlEngine, user, request.Query, gatewayOptions, ct).ConfigureAwait(false);
 
+        var cts = new CancellationTokenSource();
+        cts.CancelAfter(request.Timeout!.Value);
+        _activeCts[jobId] = cts;
+
         try
         {
             ReserveBacklog(descriptor, userSid);
         }
         catch
         {
+            if (_activeCts.TryRemove(jobId, out var rejectedCts))
+            {
+                rejectedCts.Dispose();
+            }
+
             await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, admission, _logger).ConfigureAwait(false);
             throw;
         }
-
-        var cts = new CancellationTokenSource();
-        cts.CancelAfter(request.Timeout!.Value);
-        _activeCts[jobId] = cts;
 
         var recordWritten = false;
         try
@@ -577,8 +595,10 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
         var updated = job with
         {
             State = AsyncJobState.Cancelled,
-            CompletedAt = DateTimeOffset.UtcNow,
-            ErrorMessage = "Job cancelled by user request."
+            CompletedAt = _time.GetUtcNow(),
+            ErrorMessage = "Job cancelled by user request.",
+            BytesProduced = null,
+            ResultFilePath = null
         };
 
         // Terminal states stay terminal: when the worker finished first, the cancel is a no-op.
@@ -587,25 +607,19 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             return false;
         }
 
-        await WriteRecordAsync(updated, throwOnFailure: false, ct).ConfigureAwait(false);
-
         if (_activeCts.TryRemove(jobId, out var cts))
         {
             try
             {
                 cts.Cancel();
             }
-            catch (ObjectDisposedException) { }
-            cts.Dispose();
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
-        if (!string.IsNullOrWhiteSpace(job.ResultFilePath) && File.Exists(job.ResultFilePath))
-        {
-            try { File.Delete(job.ResultFilePath); } catch { }
-        }
-
-        updated = updated with { BytesProduced = null, ResultFilePath = null };
-        _jobs[jobId] = updated;
+        DeleteQuietly(job.ResultFilePath);
+        await WriteRecordAsync(updated, throwOnFailure: false, ct).ConfigureAwait(false);
 
         await RecordAuditAsync(
             updated,
@@ -621,7 +635,8 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     public async ValueTask SweepOrphanedScratchFilesAsync(CancellationToken ct)
     {
         var jobs = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
-        var now = DateTime.UtcNow;
+        // Filesystem mtimes come from the OS clock, so age comparison uses TimeProvider.System.
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
         var orphanAge = TimeSpan.FromSeconds(Math.Max(1, jobs.MaxTimeoutSeconds));
         var maxAge = TimeSpan.FromHours(Math.Max(0, jobs.RetentionHours));
 
@@ -792,7 +807,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
 
     public Task PurgeExpiredJobsAsync(TimeSpan retentionPeriod, CancellationToken ct = default)
     {
-        var cutoff = DateTimeOffset.UtcNow - retentionPeriod;
+        var cutoff = _time.GetUtcNow() - retentionPeriod;
         foreach (var kvp in _jobs)
         {
             var job = kvp.Value;
@@ -801,10 +816,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             {
                 if (_jobs.TryRemove(kvp.Key, out var removed))
                 {
-                    if (!string.IsNullOrWhiteSpace(removed.ResultFilePath) && File.Exists(removed.ResultFilePath))
-                    {
-                        try { File.Delete(removed.ResultFilePath); } catch { }
-                    }
+                    DeleteQuietly(removed.ResultFilePath);
                 }
             }
         }
@@ -842,7 +854,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             var entry = new AuditLogEntry
             {
                 Id = Guid.NewGuid(),
-                OccurredAt = DateTimeOffset.UtcNow,
+                OccurredAt = _time.GetUtcNow(),
                 EventType = eventType,
                 ActorSid = new Sid(sidStr),
                 TargetTable = $"job:{job.JobId}",
@@ -879,7 +891,7 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
             var entry = new AuditLogEntry
             {
                 Id = Guid.NewGuid(),
-                OccurredAt = DateTimeOffset.UtcNow,
+                OccurredAt = _time.GetUtcNow(),
                 EventType = AuditEventTypes.AsyncJobAccessDenied,
                 ActorSid = new Sid(string.IsNullOrWhiteSpace(requesterSid) ? "anonymous" : requesterSid),
                 TargetTable = $"job:{jobId}",

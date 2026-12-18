@@ -30,7 +30,8 @@ internal sealed class StartupCheckContext
         Environment = environment;
         GetEnvironmentVariable = getEnvironmentVariable;
         Logger = logger;
-        IsDevelopment = environment.IsDevelopment();
+        Profile = DeploymentProfileResolver.Resolve(options.DeploymentProfile, environment.EnvironmentName);
+        IsDevelopment = Profile == DeploymentProfile.Development;
         DangerBypasses = options.GetActiveDangerBypasses();
         Warnings = options.GetActiveWarnings();
         Telemetry = telemetry;
@@ -58,6 +59,8 @@ internal sealed class StartupCheckContext
     public Func<string, string?> GetEnvironmentVariable { get; }
 
     public ILogger? Logger { get; }
+
+    public DeploymentProfile Profile { get; }
 
     public bool IsDevelopment { get; }
 

@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Events.Interfaces;
 using Autheris.Application.Events.Services;
+using Autheris.Application.Runtime.Cluster;
 using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Security;
 using Autheris.Application.Streaming.Interfaces;
@@ -33,7 +34,7 @@ using Microsoft.Extensions.Options;
 /// outbox or the logs. Network delivery is not done here (see <see cref="WebhookDeliveryHostedService"/>); the channel is at-most-once, so
 /// this service only enqueues. Authorisation failures drop the event silently (no reason text above Debug level).
 /// </summary>
-[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Runs per node with outbox deduplication until subscription partitioning is implemented.")]
+[HostedServiceCoordination(HostedServiceCoordinationMode.Partitioned, "Partitions CDC webhook re-authorization across live replicas via rendezvous hashing over cluster_nodes, with outbox deduplication as safety net.")]
 public sealed class CdcWebhookDeliveryService : BackgroundService
 {
     private const string Topic = "cdc_all";
@@ -58,6 +59,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger<CdcWebhookDeliveryService> _logger;
     private readonly CdcStreamCompatFeed? _compatFeed;
+    private readonly ClusterPeerState? _peerState;
 
     private volatile CacheEntry? _subscriptionCache;
     private readonly ConcurrentDictionary<string, IdentityVerdictCacheEntry> _identityVerdictCache = new(StringComparer.Ordinal);
@@ -75,9 +77,11 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
         IOptions<GatewayOptions> gatewayOptions,
         TimeProvider time,
         ILogger<CdcWebhookDeliveryService> logger,
-        CdcStreamCompatFeed? compatFeed = null)
+        CdcStreamCompatFeed? compatFeed = null,
+        ClusterPeerState? peerState = null)
     {
         _compatFeed = compatFeed;
+        _peerState = peerState;
         _channel = channel;
         _store = store;
         _scopeFactory = scopeFactory;
@@ -225,12 +229,22 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             return;
         }
 
+        var localNodeId = _peerState?.LocalNodeId;
+        var liveNodeIds = _peerState?.LiveNodeIds ?? [];
+        var ownedSubscriptions = subscriptions
+            .Where(s => ClusterRendezvousPartitioner.OwnsKey(s.Id, localNodeId, liveNodeIds))
+            .ToList();
+        if (ownedSubscriptions.Count == 0)
+        {
+            return;
+        }
+
         // A webhook cannot answer a step-up challenge: events of step-up tables never reach a subscription, whoever created it. The
         // table is classified per event before any principal, policy or payload work, so a table that becomes a step-up table stops
         // emitting with its next event.
         if (await IsStepUpBlockedAsync(cdcEvent, ct).ConfigureAwait(false))
         {
-            foreach (var subscription in subscriptions)
+            foreach (var subscription in ownedSubscriptions)
             {
                 Drop("step_up");
                 Record(subscription, static b => b.DroppedStepUp++);
@@ -239,7 +253,7 @@ public sealed class CdcWebhookDeliveryService : BackgroundService
             return;
         }
 
-        foreach (var subscription in subscriptions)
+        foreach (var subscription in ownedSubscriptions)
         {
             try
             {

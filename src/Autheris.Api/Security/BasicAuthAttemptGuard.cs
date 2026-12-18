@@ -14,7 +14,8 @@ namespace Autheris.Api.Security;
 /// </summary>
 internal sealed class BasicAuthAttemptGuard
 {
-    private const int MaxTrackedEntries = 10_000;
+    internal const int MaxTrackedEntries = 10_000;
+    private static readonly TimeSpan PurgeMinInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Atomic failure increment, TTL sliding window initialization, and lockout flag setting via Lua script.
@@ -45,6 +46,9 @@ internal sealed class BasicAuthAttemptGuard
     private readonly string? _markerKeyRef;
     private byte[]? _sharedMarkerKey;
     private int _sharedMarkerKeyResolved;
+    private long _lastPurgeTicks;
+
+    internal int TrackedFailureCount => _failures.Count;
 
     private sealed class FailureState
     {
@@ -90,9 +94,10 @@ internal sealed class BasicAuthAttemptGuard
                 _sharedMarkerKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, 32, salt: null, info: Encoding.UTF8.GetBytes("autheris/basicauth/verified-marker/v1"));
             }
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _sharedMarkerKey = null;
+            Volatile.Write(ref _sharedMarkerKeyResolved, 0);
         }
     }
 
@@ -117,7 +122,7 @@ internal sealed class BasicAuthAttemptGuard
             var user = await _distributedCache.GetStringAsync(BuildMarkerKey(key, authorizationHeader, credentialVersion), ct).ConfigureAwait(false);
             return string.IsNullOrEmpty(user) ? null : user;
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return null;
         }
@@ -139,7 +144,7 @@ internal sealed class BasicAuthAttemptGuard
                 new Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = _successLifetime },
                 ct).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The marker is an optimisation only.
         }
@@ -215,7 +220,7 @@ internal sealed class BasicAuthAttemptGuard
                     return true;
                 }
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Fall back to in-memory tracking on cache failure
             }
@@ -230,7 +235,7 @@ internal sealed class BasicAuthAttemptGuard
                     return true;
                 }
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Fall back to in-memory tracking on cache communication failure
             }
@@ -276,7 +281,7 @@ internal sealed class BasicAuthAttemptGuard
                 StackExchange.Redis.RedisValue[] values = [windowSeconds, limit];
                 await db.ScriptEvaluateAsync(AtomicRecordFailureScript, keys, values).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Fall back to in-memory tracking
             }
@@ -301,7 +306,7 @@ internal sealed class BasicAuthAttemptGuard
                     }, ct).ConfigureAwait(false);
                 }
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Fall back to in-memory tracking
             }
@@ -309,10 +314,19 @@ internal sealed class BasicAuthAttemptGuard
 
         if (_failures.Count >= MaxTrackedEntries)
         {
-            PurgeExpired(now);
+            TryPurgeExpired(now);
         }
 
-        var state = _failures.GetOrAdd(attemptKey, _ => new FailureState { WindowStart = now });
+        if (!_failures.TryGetValue(attemptKey, out var state))
+        {
+            if (_failures.Count >= MaxTrackedEntries)
+            {
+                return;
+            }
+
+            state = _failures.GetOrAdd(attemptKey, _ => new FailureState { WindowStart = now });
+        }
+
         lock (state)
         {
             if (now - state.WindowStart > _window)
@@ -337,7 +351,7 @@ internal sealed class BasicAuthAttemptGuard
                 var db = _redis.GetDatabase();
                 await db.KeyDeleteAsync([BuildFailKey(attemptKey), BuildLockoutKey(attemptKey)]).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
             }
         }
@@ -348,7 +362,7 @@ internal sealed class BasicAuthAttemptGuard
                 await _distributedCache.RemoveAsync(BuildFailKey(attemptKey), ct).ConfigureAwait(false);
                 await _distributedCache.RemoveAsync(BuildLockoutKey(attemptKey), ct).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
             }
         }
@@ -404,6 +418,23 @@ internal sealed class BasicAuthAttemptGuard
         }
 
         _successes[HashHeader(authorizationHeader)] = new SuccessEntry(username, now + _successLifetime);
+    }
+
+    private void TryPurgeExpired(DateTimeOffset now)
+    {
+        var lastTicks = Volatile.Read(ref _lastPurgeTicks);
+        var nowTicks = now.UtcTicks;
+        if (nowTicks - lastTicks < PurgeMinInterval.Ticks)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _lastPurgeTicks, nowTicks, lastTicks) != lastTicks)
+        {
+            return;
+        }
+
+        PurgeExpired(now);
     }
 
     private void PurgeExpired(DateTimeOffset now)

@@ -1,5 +1,6 @@
 namespace Autheris.Application.Runtime.Cluster;
 
+using System.Collections.Generic;
 using System.Threading;
 
 /// <summary>
@@ -8,7 +9,10 @@ using System.Threading;
 /// </summary>
 public sealed class ClusterPeerState
 {
+    private sealed record MembershipSnapshot(string? LocalNodeId, IReadOnlyList<string> LiveNodeIds);
+
     private ClusterTopologyVerdict _verdict = new(ClusterTopologyStatus.Unknown, 0);
+    private MembershipSnapshot _membership = new(null, []);
     private int _detectionAvailable;
     private int _enforced;
 
@@ -16,6 +20,12 @@ public sealed class ClusterPeerState
 
     /// <summary>Live replicas including this one (0 before the first heartbeat).</summary>
     public int LiveNodes => Volatile.Read(ref _verdict).LiveNodes;
+
+    /// <summary>The node ID of this replica, if recorded by peer detection.</summary>
+    public string? LocalNodeId => Volatile.Read(ref _membership).LocalNodeId;
+
+    /// <summary>Distinct sorted live node IDs observed at the last heartbeat.</summary>
+    public IReadOnlyList<string> LiveNodeIds => Volatile.Read(ref _membership).LiveNodeIds;
 
     /// <summary>False when the last heartbeat failed; the status is then the last known verdict.</summary>
     public bool DetectionAvailable => Volatile.Read(ref _detectionAvailable) == 1;
@@ -28,8 +38,11 @@ public sealed class ClusterPeerState
 
     internal void SetEnforced(bool enforced) => Volatile.Write(ref _enforced, enforced ? 1 : 0);
 
-    internal void Record(ClusterTopologyVerdict verdict)
+    internal void Record(ClusterTopologyVerdict verdict) => Record(verdict, localNodeId: null, liveNodeIds: null);
+
+    internal void Record(ClusterTopologyVerdict verdict, string? localNodeId, IReadOnlyList<string>? liveNodeIds)
     {
+        Volatile.Write(ref _membership, new MembershipSnapshot(localNodeId, liveNodeIds ?? []));
         Volatile.Write(ref _verdict, verdict);
         Volatile.Write(ref _detectionAvailable, 1);
     }
