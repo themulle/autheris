@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Governance.Retention;
+using Autheris.Application.State;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
@@ -151,5 +153,132 @@ public sealed class GovernanceRetentionHostedServiceTests
         (await Create(null).RunCycleAsync(CancellationToken.None)).ShouldBe((0, 0, 0, 0));
         GovernanceRetentionHostedService.CatalogChangesRetentionDays.ShouldBe(90);
         GovernanceRetentionHostedService.ManifestProposalRetentionDays.ShouldBe(90);
+    }
+
+    [Fact]
+    public async Task RunCycleWithLeaseAsync_WhenLeaseAcquired_RunsPurgeAndDisposesLease()
+    {
+        var store = new FakeStore();
+        store.CatalogResults.Enqueue(5);
+        var lease = new FakeLease();
+        var cluster = new StubClusterStateProvider
+        {
+            OnTryAcquireLease = (key, _, _) =>
+            {
+                key.ShouldBe(GovernanceRetentionHostedService.PurgeLeaseKey);
+                return new ValueTask<IDistributedLease?>(lease);
+            }
+        };
+
+        var service = new GovernanceRetentionHostedService(store, new FakeTimeProvider(Now), logger: null, cluster);
+        var result = await service.RunCycleWithLeaseAsync(CancellationToken.None);
+
+        result.ShouldBe((5, 0, 0, 0));
+        lease.Disposed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RunCycleWithLeaseAsync_WhenLeaseBusy_SkipsPurgeAndReturnsNull()
+    {
+        var store = new FakeStore();
+        store.CatalogResults.Enqueue(5);
+        var cluster = new StubClusterStateProvider
+        {
+            OnTryAcquireLease = (_, _, _) => new ValueTask<IDistributedLease?>((IDistributedLease?)null)
+        };
+
+        var service = new GovernanceRetentionHostedService(store, new FakeTimeProvider(Now), logger: null, cluster);
+        var result = await service.RunCycleWithLeaseAsync(CancellationToken.None);
+
+        result.ShouldBeNull();
+        store.CatalogCalls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RunCycleWithLeaseAsync_WhenStoreUnavailable_DefersPurgeAndReturnsNull()
+    {
+        var store = new FakeStore();
+        store.CatalogResults.Enqueue(5);
+        var cluster = new StubClusterStateProvider
+        {
+            OnTryAcquireLease = (key, _, _) => throw new ClusterStateUnavailableException("lease", key, null)
+        };
+
+        var service = new GovernanceRetentionHostedService(store, new FakeTimeProvider(Now), logger: null, cluster);
+        var result = await service.RunCycleWithLeaseAsync(CancellationToken.None);
+
+        result.ShouldBeNull();
+        store.CatalogCalls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RunCycleWithLeaseAsync_WhenLeaseLost_CancelsInFlightPurgeAndReturnsNull()
+    {
+        var lease = new FakeLease();
+        var store = new CancellingStore(lease);
+        var cluster = new StubClusterStateProvider
+        {
+            OnTryAcquireLease = (_, _, _) => new ValueTask<IDistributedLease?>(lease)
+        };
+
+        var service = new GovernanceRetentionHostedService(store, new FakeTimeProvider(Now), logger: null, cluster);
+        var result = await service.RunCycleWithLeaseAsync(CancellationToken.None);
+
+        result.ShouldBeNull();
+        lease.Disposed.ShouldBeTrue();
+        store.RequestCallsCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RunCycleWithLeaseAsync_WithoutClusterState_RunsPurgeDirectly()
+    {
+        var store = new FakeStore();
+        store.CatalogResults.Enqueue(3);
+
+        var service = new GovernanceRetentionHostedService(store, new FakeTimeProvider(Now));
+        var result = await service.RunCycleWithLeaseAsync(CancellationToken.None);
+
+        result.ShouldBe((3, 0, 0, 0));
+    }
+
+    private sealed class FakeLease : IDistributedLease
+    {
+        private readonly CancellationTokenSource _lost = new();
+        public bool Disposed { get; private set; }
+        public string ResourceKey => GovernanceRetentionHostedService.PurgeLeaseKey;
+        public long Token => 1;
+        public CancellationToken LeaseLost => _lost.Token;
+        public DateTimeOffset LastConfirmedAt => Now;
+        public void Lose() => _lost.Cancel();
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            _lost.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CancellingStore(FakeLease lease) : IGovernanceRetentionStore
+    {
+        public int RequestCallsCount { get; private set; }
+
+        public Task<int> PurgeCatalogChangesAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default)
+        {
+            lease.Lose();
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(0);
+        }
+
+        public Task<int> PurgeManifestProposalsAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default)
+            => Task.FromResult(0);
+
+        public Task<int> PurgeTerminalConsentsAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default)
+            => Task.FromResult(0);
+
+        public Task<int> PurgeTerminalConsentRequestsAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default)
+        {
+            RequestCallsCount++;
+            return Task.FromResult(0);
+        }
     }
 }

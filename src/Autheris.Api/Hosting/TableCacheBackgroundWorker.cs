@@ -3,6 +3,7 @@ namespace Autheris.Api.Hosting;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.State.Caching.TableCache.Engines;
 using Autheris.Domain.Options.TableCache;
 using Microsoft.Extensions.Hosting;
@@ -12,6 +13,7 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Hosted background service managing periodic table cache refreshing and TTL sweeps.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Refreshes and evicts each node's local governed table cache.")]
 public sealed class TableCacheBackgroundWorker : BackgroundService
 {
     private readonly PeriodicTableCacheRefresher _refresher;

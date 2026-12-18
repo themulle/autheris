@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Docs.Interfaces;
 using Autheris.Application.Docs.Services;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -29,6 +30,7 @@ public sealed record LegacyDocImportResult(int Imported, int Skipped, int Reject
 /// Every file passes through <see cref="IUniversalDocStore.CreateAsync"/> and so through the same rules, sanitiser and quota
 /// as a normal write. Documents are never overwritten; only counts and relative paths are logged or audited.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.DbClaimed, "Performs one-shot idempotent document imports guarded by database uniqueness constraints.")]
 public sealed partial class LegacyDocFileImporter : BackgroundService
 {
     private const string ProvenanceKey = "autheris-tenant";

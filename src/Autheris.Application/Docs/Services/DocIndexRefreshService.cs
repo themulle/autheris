@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Docs.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
@@ -17,6 +18,7 @@ using Microsoft.Extensions.Options;
 /// purges expired soft-delete tombstones hourly, and exposes initial load readiness so MCP doc tools fail closed
 /// until the first index synchronization succeeds.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Keeps each node's local documentation search index synchronized with the store.")]
 public sealed class DocIndexRefreshService : BackgroundService, IDocIndexReadiness
 {
     private static readonly TimeSpan WatermarkOverlap = TimeSpan.FromSeconds(5);

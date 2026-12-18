@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Diagnostics;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,6 +14,7 @@ namespace Autheris.Infrastructure.Health;
 /// <c>autheris.health.component.healthy{component}</c> (1 healthy, 0 unhealthy) and one log line per state change. Component names
 /// form a closed set and the descriptions are fixed messages, so neither carries host names or exception text.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Periodically evaluates local and shared dependency health gauges per node.")]
 public sealed class DependencyHealthMonitor : BackgroundService
 {
     public const string GaugeName = "autheris.health.component.healthy";

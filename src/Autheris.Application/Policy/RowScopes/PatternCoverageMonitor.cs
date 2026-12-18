@@ -3,6 +3,7 @@ using System.Text.Json;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.ConsentRequests.ProfileAssignments;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.State;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -18,6 +19,7 @@ namespace Autheris.Application.Policy.RowScopes;
 /// When a newly covered object lacks an approving owner in <c>CONSENT_APPROVING_OWNERS</c>, emits an audit record and
 /// files a pending approval request so owner approval is obtained without auto-granting uncovered objects.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Scans pattern-grant coverage across catalog epochs under a fenced distributed lease.")]
 public sealed class PatternCoverageMonitor : BackgroundService
 {
     private const string ScanLockKey = "pattern_coverage:scan";
@@ -78,121 +80,125 @@ public sealed class PatternCoverageMonitor : BackgroundService
             return 0;
         }
 
-        IAsyncDisposable? lease = null;
-        try
-        {
-            lease = await _clusterState.TryAcquireLockAsync(ScanLockKey, LockTtl, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "PatternCoverageMonitor failed to acquire distributed scan lock; deferring cycle.");
-            return 0;
-        }
+        var detections = 0;
+        var outcome = await ClusterLeaseRunner.TryRunAsync(
+            _clusterState,
+            ScanLockKey,
+            LockTtl,
+            async (_, leasedCt) => { detections = await RunScanUnderLeaseAsync(currentVersion, leasedCt).ConfigureAwait(false); },
+            ct).ConfigureAwait(false);
 
-        if (lease is null)
+        switch (outcome)
         {
-            return 0;
-        }
-
-        await using (lease.ConfigureAwait(false))
-        {
-            var now = _timeProvider.GetUtcNow();
-            var epoch = currentVersion.StructureVersion + currentVersion.ContentVersion;
-
-            using var scope = _scopeFactory.CreateScope();
-            var consentRepo = scope.ServiceProvider.GetRequiredService<IConsentRepository>();
-            var patternConsents = await consentRepo.GetActiveInternalPatternConsentsAsync(now, ct).ConfigureAwait(false);
-            if (patternConsents.Count == 0)
-            {
-                _lastProcessedVersion = currentVersion;
+            case ClusterLeaseOutcome.Ran:
+                return detections;
+            case ClusterLeaseOutcome.Busy:
                 return 0;
-            }
-
-            var catalogRepo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
-            var ownershipRepo = scope.ServiceProvider.GetRequiredService<IContainerOwnership>();
-            var approvalRepo = scope.ServiceProvider.GetService<IConsentApprovalRepository>();
-            var auditRepo = scope.ServiceProvider.GetService<IAuditLogRepository>();
-            var profileAssignmentService = scope.ServiceProvider.GetService<IProfileAssignmentMaintenanceService>();
-
-            var tables = await CatalogTablePageReader.ReadAllAsync(
-                catalogRepo,
-                new CatalogTableQuery(IncludeInactive: false),
-                static t => t.Table.IsActive && !t.Table.DiscoveryHidden,
-                ct: ct).ConfigureAwait(false);
-            var visibleTables = tables;
-
-            int detections = 0;
-            foreach (var consent in patternConsents)
-            {
-                if (!consent.IsPatternGrant ||
-                    consent.Effect != ConsentEffect.Allow ||
-                    consent.WorkflowMode != ConsentWorkflowMode.Internal)
-                {
-                    continue;
-                }
-
-                var matcher = _matcherCache.GetOrParse(epoch, consent.ObjectPattern);
-                if (matcher is null)
-                {
-                    continue;
-                }
-
-                var approvingSet = consent.ApprovingOwners
-                    .Where(static o => !string.IsNullOrWhiteSpace(o))
-                    .Select(static o => o.Trim())
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var tableMeta in visibleTables)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (!matcher.Matches(tableMeta))
-                    {
-                        continue;
-                    }
-
-                    var authorizedOwners = await ownershipRepo
-                        .GetAuthorizedApproverSidsForTableAsync(tableMeta.Identifier, now, ct)
-                        .ConfigureAwait(false);
-                    if (authorizedOwners.Any(approvingSet.Contains))
-                    {
-                        continue;
-                    }
-
-                    if (authorizedOwners.Count == 0)
-                    {
-                        continue;
-                    }
-
-                    if (_processedUncoveredKeys.Count >= MaxDedupeEntries)
-                    {
-                        _processedUncoveredKeys.Clear();
-                    }
-
-                    if (!_processedUncoveredKeys.Add((consent.Id, tableMeta.Identifier)))
-                    {
-                        continue;
-                    }
-
-                    detections++;
-                    await HandleUncoveredObjectAsync(
-                        consent, tableMeta, authorizedOwners, epoch, now, approvalRepo, auditRepo, profileAssignmentService, ct).ConfigureAwait(false);
-                }
-            }
-
-            if (detections > 0)
-            {
-                _logger.LogInformation(
-                    "PatternCoverageMonitor detected {Count} newly matching objects requiring owner approval at catalog epoch {Epoch}.",
-                    detections, epoch);
-            }
-
-            _lastProcessedVersion = currentVersion;
-            return detections;
+            case ClusterLeaseOutcome.LeaseLost:
+                _logger.LogWarning("PatternCoverageMonitor lost distributed scan lease mid-cycle; deferring remaining work.");
+                return detections;
+            case ClusterLeaseOutcome.StateUnavailable:
+                _logger.LogWarning("PatternCoverageMonitor failed to acquire distributed scan lease; deferring cycle.");
+                return 0;
+            default:
+                return 0;
         }
+    }
+
+    private async Task<int> RunScanUnderLeaseAsync(CatalogVersion currentVersion, CancellationToken ct)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var epoch = currentVersion.StructureVersion + currentVersion.ContentVersion;
+
+        using var scope = _scopeFactory.CreateScope();
+        var consentRepo = scope.ServiceProvider.GetRequiredService<IConsentRepository>();
+        var patternConsents = await consentRepo.GetActiveInternalPatternConsentsAsync(now, ct).ConfigureAwait(false);
+        if (patternConsents.Count == 0)
+        {
+            _lastProcessedVersion = currentVersion;
+            return 0;
+        }
+
+        var catalogRepo = scope.ServiceProvider.GetRequiredService<ITableMetadataRepository>();
+        var ownershipRepo = scope.ServiceProvider.GetRequiredService<IContainerOwnership>();
+        var approvalRepo = scope.ServiceProvider.GetService<IConsentApprovalRepository>();
+        var auditRepo = scope.ServiceProvider.GetService<IAuditLogRepository>();
+        var profileAssignmentService = scope.ServiceProvider.GetService<IProfileAssignmentMaintenanceService>();
+
+        var tables = await CatalogTablePageReader.ReadAllAsync(
+            catalogRepo,
+            new CatalogTableQuery(IncludeInactive: false),
+            static t => t.Table.IsActive && !t.Table.DiscoveryHidden,
+            ct: ct).ConfigureAwait(false);
+        var visibleTables = tables;
+
+        int detections = 0;
+        foreach (var consent in patternConsents)
+        {
+            if (!consent.IsPatternGrant ||
+                consent.Effect != ConsentEffect.Allow ||
+                consent.WorkflowMode != ConsentWorkflowMode.Internal)
+            {
+                continue;
+            }
+
+            var matcher = _matcherCache.GetOrParse(epoch, consent.ObjectPattern);
+            if (matcher is null)
+            {
+                continue;
+            }
+
+            var approvingSet = consent.ApprovingOwners
+                .Where(static o => !string.IsNullOrWhiteSpace(o))
+                .Select(static o => o.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var tableMeta in visibleTables)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!matcher.Matches(tableMeta))
+                {
+                    continue;
+                }
+
+                var authorizedOwners = await ownershipRepo
+                    .GetAuthorizedApproverSidsForTableAsync(tableMeta.Identifier, now, ct)
+                    .ConfigureAwait(false);
+                if (authorizedOwners.Any(approvingSet.Contains))
+                {
+                    continue;
+                }
+
+                if (authorizedOwners.Count == 0)
+                {
+                    continue;
+                }
+
+                if (_processedUncoveredKeys.Count >= MaxDedupeEntries)
+                {
+                    _processedUncoveredKeys.Clear();
+                }
+
+                if (!_processedUncoveredKeys.Add((consent.Id, tableMeta.Identifier)))
+                {
+                    continue;
+                }
+
+                detections++;
+                await HandleUncoveredObjectAsync(
+                    consent, tableMeta, authorizedOwners, epoch, now, approvalRepo, auditRepo, profileAssignmentService, ct).ConfigureAwait(false);
+            }
+        }
+
+        if (detections > 0)
+        {
+            _logger.LogInformation(
+                "PatternCoverageMonitor detected {Count} newly matching objects requiring owner approval at catalog epoch {Epoch}.",
+                detections, epoch);
+        }
+
+        _lastProcessedVersion = currentVersion;
+        return detections;
     }
 
     private async Task HandleUncoveredObjectAsync(

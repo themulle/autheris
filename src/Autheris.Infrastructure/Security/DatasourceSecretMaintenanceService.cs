@@ -12,6 +12,7 @@ namespace Autheris.Infrastructure.Security;
 /// <see cref="LeaseKey"/>; without a reachable cluster state store the pass runs anyway, because every row change is a compare-and-replace
 /// and concurrent passes are safe. Logs counts only, never references or values.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Re-encrypts and purges retained datasource secrets under a fenced distributed lease.")]
 public sealed class DatasourceSecretMaintenanceService(
     IKeyVaultSecretProvider secretProvider,
     IDistributedClusterStateProvider clusterState,

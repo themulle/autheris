@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Procedures.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
@@ -22,6 +23,7 @@ using Microsoft.Extensions.Options;
 /// F-SQL-02: Loads declared procedure contracts and activates them once all declared tables and policies satisfy
 /// static declared-only governance rules (fail-closed, 503).
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Synchronizes declared procedure contracts into each node's local registry.")]
 public sealed class ProcedureRegistrationService : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);

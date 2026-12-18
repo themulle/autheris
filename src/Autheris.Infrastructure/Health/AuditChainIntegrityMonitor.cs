@@ -1,5 +1,6 @@
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Governance.Notifications;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.State;
 using Autheris.Domain.Common;
 using Autheris.Domain.Options;
@@ -22,6 +23,7 @@ namespace Autheris.Infrastructure.Health;
 /// newer intact verdict arrives, notifications come only from the verifying replica, and an unreachable cluster state store (or no audit
 /// key) makes the replica verify on its own (verification is never skipped for lack of coordination).
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.IntervalSlot, "Claims one verification slot per interval across replicas and publishes an HMAC-signed verdict.")]
 public sealed class AuditChainIntegrityMonitor : BackgroundService
 {
     public const string ViolationEventType = "AUDIT_CHAIN_VIOLATION";

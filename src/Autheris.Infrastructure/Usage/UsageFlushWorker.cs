@@ -3,6 +3,7 @@ namespace Autheris.Infrastructure.Usage;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Usage;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>Periodically swaps and flushes aggregated usage counters to persistent storage.</summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Flushes each node's locally aggregated usage counters to persistent storage.")]
 public sealed class UsageFlushWorker : BackgroundService
 {
     internal static readonly TimeSpan ErrorReEmitInterval = TimeSpan.FromMinutes(15);

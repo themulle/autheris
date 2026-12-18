@@ -3,6 +3,7 @@ namespace Autheris.Infrastructure.Lineage;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Runtime.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -12,6 +13,7 @@ using Microsoft.Extensions.Logging;
 /// Afterwards it polls the persisted graph version every <see cref="PollInterval"/> and reloads the graph when another replica ingested,
 /// so every replica converges on the persisted graph. A failed poll keeps the current graph and is retried on the next tick.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Restores and polls persisted lineage graph updates into each node's local store.")]
 public sealed class LineageGraphRestoreService(LineageGraphStore store, ILogger<LineageGraphRestoreService> logger, TimeProvider? timeProvider = null) : BackgroundService
 {
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);

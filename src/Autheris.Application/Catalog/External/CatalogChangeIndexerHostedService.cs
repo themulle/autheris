@@ -28,6 +28,7 @@ using Microsoft.Extensions.Options;
 /// bounds the delay for a change it missed. The sweep is idempotent and serialized by a database lock, so an unreachable cluster state
 /// store does not stop it: the replica sweeps without the lease.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Coordinates catalog change sweeps across replicas under a fenced distributed lease.")]
 public sealed class CatalogChangeIndexerHostedService : BackgroundService
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(60);

@@ -3,6 +3,8 @@ namespace Autheris.Application.Governance.Retention;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Runtime.Hosting;
+using Autheris.Application.State;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,10 +17,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 /// <see cref="TerminalConsentRetentionDays"/> days after their terminal state (the default data-access audit horizon). Consents are purged
 /// before requests, so a request whose consents left in the same cycle follows them. The grant ledger and the consent event feed are never
 /// touched. Each table is purged in batches until a batch comes back short; a failure of one table is logged and never stops the other tables
-/// or the host. The deletes are idempotent, so concurrent replicas need no lease. Without a SQL governance store the service stays idle.
+/// or the host. When a distributed cluster state provider is wired, cycles run under the fenced lease <see cref="PurgeLeaseKey"/>.
+/// Without a SQL governance store the service stays idle.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Runs periodic governance retention purges under a fenced distributed lease.")]
 public sealed class GovernanceRetentionHostedService : BackgroundService
 {
+    public const string PurgeLeaseKey = "governance:retention:purge";
     public const int CatalogChangesRetentionDays = 90;
     public const int ManifestProposalRetentionDays = 90;
     public const int TerminalConsentRetentionDays = 400;
@@ -28,19 +33,42 @@ public sealed class GovernanceRetentionHostedService : BackgroundService
     internal const int MaxBatchesPerCycle = 100;
 
     internal static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+    private static readonly TimeSpan LeaseTtl = TimeSpan.FromMinutes(10);
 
     private readonly IGovernanceRetentionStore? _store;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<GovernanceRetentionHostedService> _logger;
+    private readonly IDistributedClusterStateProvider? _clusterState;
 
     public GovernanceRetentionHostedService(
         IGovernanceRetentionStore? store,
         TimeProvider? timeProvider = null,
         ILogger<GovernanceRetentionHostedService>? logger = null)
+        : this(store, timeProvider, logger, clusterState: null, validateClusterState: false)
     {
+    }
+
+    public GovernanceRetentionHostedService(
+        IGovernanceRetentionStore? store,
+        TimeProvider? timeProvider,
+        ILogger<GovernanceRetentionHostedService>? logger,
+        IDistributedClusterStateProvider clusterState)
+        : this(store, timeProvider, logger, clusterState ?? throw new ArgumentNullException(nameof(clusterState)), validateClusterState: true)
+    {
+    }
+
+    private GovernanceRetentionHostedService(
+        IGovernanceRetentionStore? store,
+        TimeProvider? timeProvider,
+        ILogger<GovernanceRetentionHostedService>? logger,
+        IDistributedClusterStateProvider? clusterState,
+        bool validateClusterState)
+    {
+        _ = validateClusterState;
         _store = store;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<GovernanceRetentionHostedService>.Instance;
+        _clusterState = clusterState;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -52,7 +80,7 @@ public sealed class GovernanceRetentionHostedService : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            await RunCycleAsync(stoppingToken).ConfigureAwait(false);
+            await RunCycleWithLeaseAsync(stoppingToken).ConfigureAwait(false);
             try
             {
                 await Task.Delay(Interval, _timeProvider, stoppingToken).ConfigureAwait(false);
@@ -61,6 +89,44 @@ public sealed class GovernanceRetentionHostedService : BackgroundService
             {
                 break;
             }
+        }
+    }
+
+    internal async Task<(int CatalogChanges, int ManifestProposals, int Consents, int ConsentRequests)?> RunCycleWithLeaseAsync(CancellationToken ct)
+    {
+        if (_store is null)
+        {
+            return (0, 0, 0, 0);
+        }
+
+        if (_clusterState is null)
+        {
+            return await RunCycleAsync(ct).ConfigureAwait(false);
+        }
+
+        (int CatalogChanges, int ManifestProposals, int Consents, int ConsentRequests)? result = null;
+        var outcome = await ClusterLeaseRunner.TryRunAsync(
+            _clusterState,
+            PurgeLeaseKey,
+            LeaseTtl,
+            async (_, leasedCt) => { result = await RunCycleAsync(leasedCt).ConfigureAwait(false); },
+            ct).ConfigureAwait(false);
+
+        switch (outcome)
+        {
+            case ClusterLeaseOutcome.Ran:
+                return result;
+            case ClusterLeaseOutcome.Busy:
+                _logger.LogDebug("Skipping governance retention purge; distributed lease '{LeaseKey}' is held by another replica.", PurgeLeaseKey);
+                return null;
+            case ClusterLeaseOutcome.LeaseLost:
+                _logger.LogWarning("Governance retention purge aborted; distributed lease '{LeaseKey}' was lost.", PurgeLeaseKey);
+                return null;
+            case ClusterLeaseOutcome.StateUnavailable:
+                _logger.LogWarning("Skipping governance retention purge; cluster state store is unavailable for lease '{LeaseKey}'.", PurgeLeaseKey);
+                return null;
+            default:
+                return null;
         }
     }
 

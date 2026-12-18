@@ -1,3 +1,4 @@
+using Autheris.Application.Runtime.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -6,6 +7,7 @@ namespace Autheris.Application.Catalog;
 /// <summary>
 /// Background service that performs initial snapshot loading on startup and periodic polling as a safety fallback.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Refreshes each node's in-memory catalog snapshot independently.")]
 public sealed class CatalogSnapshotBackgroundService : BackgroundService
 {
     private readonly ICatalogSnapshotProvider _snapshotProvider;

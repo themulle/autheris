@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Policy.Lint;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -22,6 +23,7 @@ using Microsoft.Extensions.Options;
 /// and the virtual filters; it logs table and policy ids and stable codes only. It runs as background work (the host never waits for the store). A store that cannot be read is a warning, never a
 /// failed start (the request path stays fail closed on its own). Correlated consent filters are not part of this report.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Logs denied table diagnostics locally on each node at startup.")]
 public sealed class DeniedTablesStartupReporter(
     ITableMetadataRepository tables,
     IAccessProfileRepository? profiles,

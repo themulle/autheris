@@ -16,6 +16,7 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Infrastructure.Cache;
 using Autheris.Tests.Common;
+using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -317,6 +318,137 @@ public sealed class DynamicCoverageTests
         approvals.CreatedRequests.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task PatternCoverageMonitor_WhenLeaseBusy_SkipsCycleWithoutAdvancingVersion()
+    {
+        var epoch = new FakeCatalogVersionProvider(new CatalogVersion(1, 0));
+        var internalGrant = BuildPatternGrant(
+            "pg.hr.*",
+            ConsentWorkflowMode.Internal,
+            approvingOwners: [OwnerA.Value]);
+        var consents = new FakeConsentRepo([internalGrant]);
+        var catalog = new FakeCatalogRepo(BuildTable("pg", "hr", "salaries", col("id")));
+        var owners = new FakeOwnershipRepo();
+        owners.SetOwners(new TableIdentifier("pg", "hr", "salaries"), OwnerB);
+        var approvals = new FakeApprovalRepo();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConsentRepository>(consents);
+        services.AddSingleton<ITableMetadataRepository>(catalog);
+        services.AddSingleton<IContainerOwnership>(owners);
+        services.AddSingleton<IConsentApprovalRepository>(approvals);
+        using var provider = services.BuildServiceProvider();
+
+        var busy = true;
+        var clusterState = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnTryAcquireLease = (_, _, _) => busy
+                ? new ValueTask<IDistributedLease?>((IDistributedLease?)null)
+                : new ValueTask<IDistributedLease?>(new FakeLease())
+        };
+
+        var monitor = new PatternCoverageMonitor(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            epoch,
+            clusterState,
+            NullLogger<PatternCoverageMonitor>.Instance);
+
+        (await monitor.RunOnceAsync(CancellationToken.None)).ShouldBe(0);
+        approvals.CreatedRequests.ShouldBeEmpty();
+
+        busy = false;
+        (await monitor.RunOnceAsync(CancellationToken.None)).ShouldBe(1);
+        approvals.CreatedRequests.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PatternCoverageMonitor_WhenStoreUnavailable_DefersCycleWithoutAdvancingVersion()
+    {
+        var epoch = new FakeCatalogVersionProvider(new CatalogVersion(1, 0));
+        var internalGrant = BuildPatternGrant(
+            "pg.hr.*",
+            ConsentWorkflowMode.Internal,
+            approvingOwners: [OwnerA.Value]);
+        var consents = new FakeConsentRepo([internalGrant]);
+        var catalog = new FakeCatalogRepo(BuildTable("pg", "hr", "salaries", col("id")));
+        var owners = new FakeOwnershipRepo();
+        owners.SetOwners(new TableIdentifier("pg", "hr", "salaries"), OwnerB);
+        var approvals = new FakeApprovalRepo();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConsentRepository>(consents);
+        services.AddSingleton<ITableMetadataRepository>(catalog);
+        services.AddSingleton<IContainerOwnership>(owners);
+        services.AddSingleton<IConsentApprovalRepository>(approvals);
+        using var provider = services.BuildServiceProvider();
+
+        var unavailable = true;
+        var clusterState = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnTryAcquireLease = (key, _, _) => unavailable
+                ? throw new ClusterStateUnavailableException("lease", key, null)
+                : new ValueTask<IDistributedLease?>(new FakeLease())
+        };
+
+        var monitor = new PatternCoverageMonitor(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            epoch,
+            clusterState,
+            NullLogger<PatternCoverageMonitor>.Instance);
+
+        (await monitor.RunOnceAsync(CancellationToken.None)).ShouldBe(0);
+        approvals.CreatedRequests.ShouldBeEmpty();
+
+        unavailable = false;
+        (await monitor.RunOnceAsync(CancellationToken.None)).ShouldBe(1);
+        approvals.CreatedRequests.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PatternCoverageMonitor_WhenLeaseLostDuringScan_CancelsInFlightAndDoesNotAdvanceVersion()
+    {
+        var epoch = new FakeCatalogVersionProvider(new CatalogVersion(1, 0));
+        var internalGrant = BuildPatternGrant(
+            "pg.hr.*",
+            ConsentWorkflowMode.Internal,
+            approvingOwners: [OwnerA.Value]);
+        var lease = new FakeLease();
+        var consents = new LeaseLosingConsentRepo([internalGrant], lease);
+        var catalog = new FakeCatalogRepo(BuildTable("pg", "hr", "salaries", col("id")));
+        var owners = new FakeOwnershipRepo();
+        owners.SetOwners(new TableIdentifier("pg", "hr", "salaries"), OwnerB);
+        var approvals = new FakeApprovalRepo();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConsentRepository>(consents);
+        services.AddSingleton<ITableMetadataRepository>(catalog);
+        services.AddSingleton<IContainerOwnership>(owners);
+        services.AddSingleton<IConsentApprovalRepository>(approvals);
+        using var provider = services.BuildServiceProvider();
+
+        var returnLostLease = true;
+        var clusterState = new StubClusterStateProvider
+        {
+            OnTryAcquireLease = (_, _, _) => new ValueTask<IDistributedLease?>(returnLostLease ? lease : new FakeLease())
+        };
+
+        var monitor = new PatternCoverageMonitor(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            epoch,
+            clusterState,
+            NullLogger<PatternCoverageMonitor>.Instance);
+
+        (await monitor.RunOnceAsync(CancellationToken.None)).ShouldBe(0);
+        lease.Disposed.ShouldBeTrue();
+        approvals.CreatedRequests.ShouldBeEmpty();
+
+        // Version was not advanced, so a second run on the same monitor with a healthy lease scans the epoch cleanly.
+        consents.LoseOnRead = false;
+        returnLostLease = false;
+        (await monitor.RunOnceAsync(CancellationToken.None)).ShouldBe(1);
+        approvals.CreatedRequests.Count.ShouldBe(1);
+    }
+
     private static TableAccessPolicy CreatePolicy(
         IConsentRepository consentRepo,
         ICatalogVersionProvider catalogVersionProvider,
@@ -394,6 +526,52 @@ public sealed class DynamicCoverageTests
         public ValueTask<CatalogVersion> GetCatalogVersionAsync(CancellationToken ct = default) => ValueTask.FromResult(_version);
         public Task<string> GetVersionAsync(CancellationToken ct = default) => Task.FromResult($"{_version.StructureVersion}.{_version.ContentVersion}");
         public void SetVersion(CatalogVersion version) => _version = version;
+    }
+
+    private sealed class FakeLease : IDistributedLease
+    {
+        private readonly CancellationTokenSource _lost = new();
+        public bool Disposed { get; private set; }
+        public string ResourceKey => "pattern_coverage:scan";
+        public long Token => 1;
+        public CancellationToken LeaseLost => _lost.Token;
+        public DateTimeOffset LastConfirmedAt => DateTimeOffset.UtcNow;
+        public void Lose() => _lost.Cancel();
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            _lost.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class LeaseLosingConsentRepo(IReadOnlyList<Consent> consents, FakeLease lease) : IConsentRepository
+    {
+        public bool LoseOnRead { get; set; } = true;
+
+        public Task<IReadOnlyList<Consent>> GetActiveInternalPatternConsentsAsync(DateTimeOffset atTime, CancellationToken ct = default)
+        {
+            if (LoseOnRead)
+            {
+                lease.Lose();
+                ct.ThrowIfCancellationRequested();
+            }
+
+            return Task.FromResult<IReadOnlyList<Consent>>(consents.Where(c => c.IsPatternGrant && c.WorkflowMode == ConsentWorkflowMode.Internal && c.Effect == ConsentEffect.Allow).ToList());
+        }
+
+        public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<IReadOnlyList<Consent>> GetAllActiveConsentsForSubjectsAsync(IEnumerable<Sid> subjects, IEnumerable<string>? roles, DateTimeOffset? atTime, CancellationToken ct = default) => Task.FromResult(consents);
+        public Task<Consent> CreateConsentAsync(Consent consent, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct = default) => Task.FromResult<Consent?>(null);
+        public Task RevokeConsentAsync(Guid consentId, Sid revokedBySid, string reason, ConsentRevocationAuthority authority, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<Consent>> GetExpiringConsentsAsync(DateTimeOffset threshold, int maxResults = 1000, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<IReadOnlyList<Consent>> GetActiveSystemConsentsAsync(SystemConsentOwner owner, DateTimeOffset atTime, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Consent>>([]);
+        public Task<bool> RevokeSystemConsentAsync(Guid consentId, SystemConsentOwner owner, Sid revokedBySid, string reason, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<ConsentPage> GetConsentPageAsync(ConsentPageQuery query, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task ReplaceConsentsAsync(IReadOnlyList<Guid> revokeConsentIds, IReadOnlyList<Consent> create, Sid actor, string reason, ConsentRevocationAuthority authority, IReadOnlyList<AuditLogEntry>? auditEntries = null, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<Consent>> GetActiveGrantsForSubjectsAsync(IReadOnlyCollection<Sid> subjects, DateTimeOffset atTime, int maxResults, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> RevokeSystemConsentByIdAsync(Guid consentId, Sid revokedBySid, string reason, SystemRevocationKind kind = SystemRevocationKind.Revoked, Guid? renewedConsentId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FakeConsentRepo(IReadOnlyList<Consent> consents) : IConsentRepository

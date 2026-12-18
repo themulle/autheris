@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Audit;
 using Autheris.Application.Events.Interfaces;
 using Autheris.Application.Events.Services;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Security;
 using Autheris.Application.Streaming.Interfaces;
 using Autheris.Application.Webhooks;
@@ -32,6 +33,7 @@ using Microsoft.Extensions.Options;
 /// outbox or the logs. Network delivery is not done here (see <see cref="WebhookDeliveryHostedService"/>); the channel is at-most-once, so
 /// this service only enqueues. Authorisation failures drop the event silently (no reason text above Debug level).
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Runs per node with outbox deduplication until subscription partitioning is implemented.")]
 public sealed class CdcWebhookDeliveryService : BackgroundService
 {
     private const string Topic = "cdc_all";

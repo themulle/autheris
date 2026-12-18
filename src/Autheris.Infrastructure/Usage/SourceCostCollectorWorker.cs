@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Usage;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 /// <summary>Periodically collects delayed source-side compute and cost telemetry for pending queries.</summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Collects delayed source-side compute telemetry for each node's usage aggregator.")]
 public sealed class SourceCostCollectorWorker : BackgroundService
 {
     public static readonly TimeSpan DefaultCollectionInterval = TimeSpan.FromMinutes(5);

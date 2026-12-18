@@ -31,7 +31,7 @@ Autheris.Application.Olap.OlapStagingService::ResolveUniqueUnqualifiedTableAsync
 Autheris.Application.Policy.Pdp.EffectiveAccessService::FindVisiblePatternTablesAsync | Governance effective-access report scanning tables matching pattern grants.
 Autheris.Application.Policy.Pdp.GrantEffectPreviewService::EvaluateNonBlockingAsync | Governance grant-effect preview simulator evaluating table matches.
 Autheris.Application.Policy.Pdp.GrantEffectPreviewService::PreviewBatchAsync | Governance grant-effect preview simulator evaluating batch matches.
-Autheris.Application.Policy.RowScopes.PatternCoverageMonitor::RunOnceAsync | Pattern coverage monitor evaluating table coverage on periodic tick.
+Autheris.Application.Policy.RowScopes.PatternCoverageMonitor::RunScanUnderLeaseAsync | Pattern coverage monitor evaluating table coverage on periodic tick.
 Autheris.Application.Sql.Services.TrinoMetadataQueryHandler::BuildEntriesAsync | Trino metadata schema/table catalog response fallback.
 Autheris.Application.Sql.Services.TrinoMetadataQueryHandler::TryExecuteAsync | Trino metadata query handler JDBC catalog response fallback.
 Autheris.Application.VirtualFilters.EffectiveFilterInspector::InspectAsync | Virtual filter inspector enumerating tables covered by filters.

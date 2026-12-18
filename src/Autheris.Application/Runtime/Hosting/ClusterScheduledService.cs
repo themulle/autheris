@@ -72,6 +72,7 @@ internal static class ClusterScheduledJobMetrics
 /// <see cref="IDistributedLease"/>, runs <typeparamref name="TJob"/> in a fresh scope with a token that is cancelled when
 /// the lease is lost, and never runs unguarded: an unreachable cluster state store skips the cycle.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Runs periodic singleton jobs under a renewed, fenced distributed lease.")]
 public abstract class ClusterScheduledService<TJob> : BackgroundService
     where TJob : class, IClusterScheduledJob
 {

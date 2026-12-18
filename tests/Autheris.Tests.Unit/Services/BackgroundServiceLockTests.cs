@@ -118,18 +118,7 @@ public sealed class BackgroundServiceLockTests
 
         var time = new TrackingTimeProvider();
         var attempts = new CallCounter();
-        var clusterState = new StubClusterStateProvider
-        {
-            OnTryAcquireLock = (key, _, _) =>
-            {
-                if (key.Contains("grant-expiry:scan", StringComparison.Ordinal))
-                {
-                    attempts.Hit();
-                }
-
-                return new ValueTask<IAsyncDisposable?>((IAsyncDisposable?)null);
-            },
-        };
+        var clusterState = ClusterState("grant-expiry:scan", acquired: false, attempts);
 
         var service = new GrantExpiryHostedService(
             expiryStore,

@@ -6,18 +6,20 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using Autheris.Application.ConsentRequests.Routing;
 using Autheris.Application.Governance.Policy;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Common;
 using Autheris.Application.State;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Periodic background sweep (default every 5 minutes, distributed lock guarded) that sends staged
+/// Periodic background sweep (default every 5 minutes, fenced distributed lease guarded) that sends staged
 /// grant expiry reminders (<c>ReminderDays</c>, each stage at most once), writes immutable EXPIRED ledger entries once grants pass <c>valid_until</c>,
 /// and expires stale undecided consent requests past <c>request_timeout_days</c>. The reminder and timeout parts read keyset pages,
 /// at most <see cref="MaxPagesPerSweep"/> per sweep, and resume after the last row read, so every row is reached within a bounded
 /// number of sweeps however many rows are not due yet.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Runs periodic grant expiry and reminder sweeps under a fenced distributed lease.")]
 public sealed class GrantExpiryHostedService : BackgroundService
 {
     public const string ScanLockKey = "governance:grant-expiry:scan";
@@ -86,27 +88,34 @@ public sealed class GrantExpiryHostedService : BackgroundService
 
     internal async Task<GrantExpirySweepSummary?> RunSweepWithLockAsync(CancellationToken ct)
     {
-        IAsyncDisposable? lease = null;
-        if (_clusterState is not null)
-        {
-            lease = await _clusterState.TryAcquireLockAsync(ScanLockKey, LockTtl, ct).ConfigureAwait(false);
-            if (lease is null)
-            {
-                _logger.LogDebug("Skipping grant expiry sweep; distributed lock '{LockKey}' is held by another replica.", ScanLockKey);
-                return null;
-            }
-        }
-
-        try
+        if (_clusterState is null)
         {
             return await RunSweepAsync(ct).ConfigureAwait(false);
         }
-        finally
+
+        GrantExpirySweepSummary? summary = null;
+        var outcome = await ClusterLeaseRunner.TryRunAsync(
+            _clusterState,
+            ScanLockKey,
+            LockTtl,
+            async (_, leasedCt) => { summary = await RunSweepAsync(leasedCt).ConfigureAwait(false); },
+            ct).ConfigureAwait(false);
+
+        switch (outcome)
         {
-            if (lease is not null)
-            {
-                await lease.DisposeAsync().ConfigureAwait(false);
-            }
+            case ClusterLeaseOutcome.Ran:
+                return summary;
+            case ClusterLeaseOutcome.Busy:
+                _logger.LogDebug("Skipping grant expiry sweep; distributed lease '{LeaseKey}' is held by another replica.", ScanLockKey);
+                return null;
+            case ClusterLeaseOutcome.LeaseLost:
+                _logger.LogWarning("Grant expiry sweep aborted; distributed lease '{LeaseKey}' was lost.", ScanLockKey);
+                return null;
+            case ClusterLeaseOutcome.StateUnavailable:
+                _logger.LogWarning("Skipping grant expiry sweep; cluster state store is unavailable for lease '{LeaseKey}'.", ScanLockKey);
+                return null;
+            default:
+                return null;
         }
     }
 

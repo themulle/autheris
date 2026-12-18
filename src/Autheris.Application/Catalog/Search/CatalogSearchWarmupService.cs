@@ -8,6 +8,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.Options;
 /// Asynchronous background service for warming up and continuously refreshing the catalog search index.
 /// Reacts to catalog:changed events and periodic refresh intervals (Issue #458).
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Maintains each node's local catalog search index from catalog change signals.")]
 public sealed class CatalogSearchWarmupService : BackgroundService
 {
     public const string CatalogVisibilityChangedEventChannel = "catalog:visibility-changed";
