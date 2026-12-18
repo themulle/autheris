@@ -131,6 +131,71 @@ public sealed class RealmAdmissionTests
     }
 
     [Fact]
+    public async Task RealmAdmission_ShortClaimNameTid_MatchesMappedEntraTenantIdUri()
+    {
+        const string mappedTenantIdClaim = "http://schemas.microsoft.com/identity/claims/tenantid";
+        var registry = Registry(AdmissionRealmOptions("directory-a"));
+
+        var admitted = await ProcessAsync(registry, Raw(new Claim(mappedTenantIdClaim, "directory-a")));
+        var denied = await ProcessAsync(registry, Raw(new Claim(mappedTenantIdClaim, "directory-b")));
+
+        admitted.Identity!.IsAuthenticated.ShouldBeTrue();
+        denied.Identity!.IsAuthenticated.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RealmAdmission_MappedEntraTenantIdUri_MatchesShortClaimNameTid()
+    {
+        const string mappedTenantIdClaim = "http://schemas.microsoft.com/identity/claims/tenantid";
+        var options = AdmissionRealmOptions("directory-a");
+        options.Realms["workforce"].Admission!.ClaimName = mappedTenantIdClaim;
+        var registry = Registry(options);
+
+        var result = await ProcessAsync(registry, Raw(new Claim("tid", "directory-a")));
+
+        result.Identity!.IsAuthenticated.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RealmAdmission_ConflictingShortAndMappedClaimValues_Denied()
+    {
+        const string mappedTenantIdClaim = "http://schemas.microsoft.com/identity/claims/tenantid";
+        var registry = Registry(AdmissionRealmOptions("directory-a", "directory-b"));
+
+        var result = await ProcessAsync(
+            registry,
+            Raw(new Claim("tid", "directory-a"), new Claim(mappedTenantIdClaim, "directory-b")));
+
+        result.Identity!.IsAuthenticated.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RealmAdmission_MatchingShortAndMappedClaimValues_Admitted()
+    {
+        const string mappedTenantIdClaim = "http://schemas.microsoft.com/identity/claims/tenantid";
+        var registry = Registry(AdmissionRealmOptions("directory-a"));
+
+        var result = await ProcessAsync(
+            registry,
+            Raw(new Claim("tid", "directory-a"), new Claim(mappedTenantIdClaim, "directory-a")));
+
+        result.Identity!.IsAuthenticated.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RealmAdmission_ShortClaimNameOid_MatchesMappedObjectIdentifierUri()
+    {
+        const string mappedObjectIdClaim = "http://schemas.microsoft.com/identity/claims/objectidentifier";
+        var options = AdmissionRealmOptions("obj-1");
+        options.Realms["workforce"].Admission!.ClaimName = "oid";
+        var registry = Registry(options);
+
+        var result = await ProcessAsync(registry, Raw(new Claim(mappedObjectIdClaim, "obj-1")));
+
+        result.Identity!.IsAuthenticated.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task RealmAdmission_NotConfigured_AdmitsAuthenticatedPrincipal()
     {
         var options = AdmissionRealmOptions();

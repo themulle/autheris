@@ -1,6 +1,7 @@
 namespace Autheris.Domain.Identity;
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Security;
 using System.Security.Claims;
@@ -37,28 +38,66 @@ public enum RealmProvisioningMode
 
 /// <summary>
 /// Optional admission filter of a realm: when <see cref="ClaimName"/> is set, a principal is admitted only when it carries exactly one
-/// distinct value of that claim and the value is listed in <see cref="AllowedValues"/> (ordinal). A missing, conflicting or unlisted value
-/// is denied (fail closed, the value is never echoed).
+/// distinct value of that claim and the value is listed in <see cref="AllowedValues"/> (ordinal). Well-known JWT short names and their
+/// Microsoft/WS-Fed inbound-mapped claim URIs (for example <c>tid</c> and
+/// <c>http://schemas.microsoft.com/identity/claims/tenantid</c>) are treated as equivalent while still enforcing a single distinct
+/// value across both forms. A missing, conflicting or unlisted value is denied (fail closed, the value is never echoed).
 /// </summary>
 public sealed record RealmAdmission(string ClaimName, IReadOnlySet<string> AllowedValues)
 {
+    private static readonly FrozenDictionary<string, string> WellKnownClaimAliases = CreateWellKnownClaimAliases();
+
     public bool Admits(ClaimsPrincipal principal)
     {
         ArgumentNullException.ThrowIfNull(principal);
+        var alias = WellKnownClaimAliases.GetValueOrDefault(ClaimName);
         string? raw = null;
-        foreach (var claim in principal.FindAll(ClaimName))
+        foreach (var claim in principal.Claims)
         {
+            if (!string.Equals(claim.Type, ClaimName, StringComparison.Ordinal) &&
+                (alias is null || !string.Equals(claim.Type, alias, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var value = claim.Value ?? string.Empty;
             if (raw is null)
             {
-                raw = claim.Value ?? string.Empty;
+                raw = value;
             }
-            else if (!string.Equals(raw, claim.Value, StringComparison.Ordinal))
+            else if (!string.Equals(raw, value, StringComparison.Ordinal))
             {
                 return false;
             }
         }
 
         return raw is not null && AllowedValues.Contains(raw);
+    }
+
+    private static FrozenDictionary<string, string> CreateWellKnownClaimAliases()
+    {
+        (string ShortName, string MappedUri)[] pairs =
+        [
+            ("tid", "http://schemas.microsoft.com/identity/claims/tenantid"),
+            ("oid", "http://schemas.microsoft.com/identity/claims/objectidentifier"),
+            ("sub", ClaimTypes.NameIdentifier),
+            ("upn", ClaimTypes.Upn),
+            ("email", ClaimTypes.Email),
+            ("unique_name", ClaimTypes.Name),
+            ("given_name", ClaimTypes.GivenName),
+            ("family_name", ClaimTypes.Surname),
+            ("roles", ClaimTypes.Role),
+            ("idp", "http://schemas.microsoft.com/identity/claims/identityprovider"),
+        ];
+
+        var aliases = new Dictionary<string, string>(pairs.Length * 2, StringComparer.Ordinal);
+        foreach (var (shortName, mappedUri) in pairs)
+        {
+            aliases[shortName] = mappedUri;
+            aliases[mappedUri] = shortName;
+        }
+
+        return aliases.ToFrozenDictionary(StringComparer.Ordinal);
     }
 }
 
