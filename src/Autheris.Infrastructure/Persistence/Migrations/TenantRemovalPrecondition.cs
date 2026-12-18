@@ -24,63 +24,65 @@ internal static class TenantRemovalPrecondition
 
     private static readonly string[] TenantColumns = ["tenant_id", "owner_tenant_id", "tenant_key", "doc_tenant_id"];
 
+    internal readonly record struct RebuiltKey(string Table, string Columns, string? FilterPredicate = null, bool IsUniqueIndex = false);
+
     /// <summary>The keys the step rebuilds without the tenant column: table and remaining key columns.</summary>
-    internal static readonly (string Table, string Columns)[] RebuiltKeys =
+    internal static readonly RebuiltKey[] RebuiltKeys =
     [
-        ("caller_attribute_service_sets", "application_id, attribute_name"),
-        ("caller_attributes", "name"),
-        ("virtual_filter_access_profiles", "name"),
-        ("virtual_filters", "name"),
-        ("access_profile_assignment_decisions", "decision_id"),
-        ("access_profile_assignments", "profile_id, subject_type, subject_norm"),
-        ("access_profile_classification_access", "profile_id, code"),
-        ("access_profile_items", "profile_id, item_no"),
-        ("access_profiles", "profile_id"),
-        ("catalog_changes", "seq"),
-        ("catalog_object_versions", "object_id"),
-        ("consent_approving_owners", "consent_id, owner_sid_norm"),
-        ("consent_events", "seq"),
-        ("consent_row_scopes", "consent_id, entry_no"),
-        ("consent_workflow_routes", "scope_kind, scope_ref"),
-        ("consumer_app_queryname_daily", "table_id, day, application, query_name"),
-        ("data_product_versions", "product_id, version"),
-        ("data_products", "product_schema, product_name"),
-        ("doc_tenant_documents", "app_id, category, doc_id"),
-        ("functional_right_mappings", "realm_id, group_or_role, functional_right"),
-        ("governance_domain_tables", "table_id"),
-        ("grant_record_heads_archive", "step"),
-        ("grant_records", "seq"),
-        ("identity_group_members", "realm_id, group_id, user_key"),
-        ("identity_group_nesting", "realm_id, parent_group_id, child_group_id"),
-        ("identity_groups", "realm_id, group_id"),
-        ("identity_locks", "realm_id, user_key"),
-        ("identity_users", "realm_id, user_key"),
-        ("lineage_nodes", "node_id"),
-        ("object_protection", "table_id, column_name"),
-        ("procedure_definitions", "name"),
-        ("profile_assignment_items", "request_id, item_no, owner_sid"),
-        ("scim_realm_sync_state", "realm_id"),
-        ("table_write_policies", "table_id"),
-        ("uc_grant_provisioning", "consent_id"),
-        ("usage_grant_daily", "day, grant_id, data_source, table_id"),
-        ("usage_grant_ref", "grant_id"),
-        ("usage_group_set", "group_set_id, group_sid"),
-        ("usage_tariff", "data_source, version"),
-        ("access_profile_assignments", "assignment_id"),
-        ("access_profile_items", "profile_id, object_ref"),
-        ("consent_requests", "external_system_id, external_reference"),
-        ("doc_links", "link_digest"),
-        ("external_workflow_systems", "client_id"),
-        ("golden_queries", "table_id, source, source_key"),
-        ("governance_deputy_relations", "source, external_id"),
-        ("governance_domains", "name"),
-        ("identity_groups", "realm_id, object_sid"),
-        ("identity_groups", "realm_id, external_id"),
-        ("identity_users", "realm_id, entra_object_id"),
-        ("identity_users", "realm_id, immutable_id"),
-        ("identity_users", "realm_id, object_sid"),
-        ("identity_users", "realm_id, upn"),
-        ("identity_users", "realm_id, external_id")
+        new("caller_attribute_service_sets", "application_id, attribute_name"),
+        new("caller_attributes", "name"),
+        new("virtual_filter_access_profiles", "name"),
+        new("virtual_filters", "name"),
+        new("access_profile_assignment_decisions", "decision_id"),
+        new("access_profile_assignments", "profile_id, subject_type, subject_norm"),
+        new("access_profile_classification_access", "profile_id, code"),
+        new("access_profile_items", "profile_id, item_no"),
+        new("access_profiles", "profile_id"),
+        new("catalog_changes", "seq"),
+        new("catalog_object_versions", "object_id"),
+        new("consent_approving_owners", "consent_id, owner_sid_norm"),
+        new("consent_events", "seq"),
+        new("consent_row_scopes", "consent_id, entry_no"),
+        new("consent_workflow_routes", "scope_kind, scope_ref"),
+        new("consumer_app_queryname_daily", "table_id, day, application, query_name"),
+        new("data_product_versions", "product_id, version"),
+        new("data_products", "product_schema, product_name"),
+        new("doc_tenant_documents", "app_id, category, doc_id"),
+        new("functional_right_mappings", "realm_id, group_or_role, functional_right"),
+        new("governance_domain_tables", "table_id"),
+        new("grant_record_heads_archive", "step"),
+        new("grant_records", "seq"),
+        new("identity_group_members", "realm_id, group_id, user_key"),
+        new("identity_group_nesting", "realm_id, parent_group_id, child_group_id"),
+        new("identity_groups", "realm_id, group_id"),
+        new("identity_locks", "realm_id, user_key"),
+        new("identity_users", "realm_id, user_key"),
+        new("lineage_nodes", "node_id"),
+        new("object_protection", "table_id, column_name"),
+        new("procedure_definitions", "name"),
+        new("profile_assignment_items", "request_id, item_no, owner_sid"),
+        new("scim_realm_sync_state", "realm_id"),
+        new("table_write_policies", "table_id"),
+        new("uc_grant_provisioning", "consent_id"),
+        new("usage_grant_daily", "day, grant_id, data_source, table_id"),
+        new("usage_grant_ref", "grant_id"),
+        new("usage_group_set", "group_set_id, group_sid"),
+        new("usage_tariff", "data_source, version"),
+        new("access_profile_assignments", "assignment_id", IsUniqueIndex: true),
+        new("access_profile_items", "profile_id, object_ref", IsUniqueIndex: true),
+        new("consent_requests", "external_system_id, external_reference", FilterPredicate: "external_reference IS NOT NULL", IsUniqueIndex: true),
+        new("doc_links", "link_digest", IsUniqueIndex: true),
+        new("external_workflow_systems", "client_id", IsUniqueIndex: true),
+        new("golden_queries", "table_id, source, source_key", IsUniqueIndex: true),
+        new("governance_deputy_relations", "source, external_id", IsUniqueIndex: true),
+        new("governance_domains", "name", IsUniqueIndex: true),
+        new("identity_groups", "realm_id, object_sid", FilterPredicate: "object_sid IS NOT NULL", IsUniqueIndex: true),
+        new("identity_groups", "realm_id, external_id", IsUniqueIndex: true),
+        new("identity_users", "realm_id, entra_object_id", FilterPredicate: "entra_object_id IS NOT NULL", IsUniqueIndex: true),
+        new("identity_users", "realm_id, immutable_id", FilterPredicate: "immutable_id IS NOT NULL", IsUniqueIndex: true),
+        new("identity_users", "realm_id, object_sid", FilterPredicate: "object_sid IS NOT NULL", IsUniqueIndex: true),
+        new("identity_users", "realm_id, upn", FilterPredicate: "upn IS NOT NULL", IsUniqueIndex: true),
+        new("identity_users", "realm_id, external_id", IsUniqueIndex: true)
     ];
 
     public static async Task CheckAsync(MigrationContext ctx, bool postgreSql)
@@ -114,18 +116,18 @@ internal static class TenantRemovalPrecondition
         }
 
         var collisions = new List<string>();
-        foreach (var (table, keyColumns) in RebuiltKeys)
+        foreach (var key in RebuiltKeys)
         {
-            if (!columns.Any(c => string.Equals(c.Table, table, StringComparison.OrdinalIgnoreCase)))
+            if (!columns.Any(c => string.Equals(c.Table, key.Table, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
-            var sql = $"SELECT COUNT(*) FROM (SELECT {keyColumns} FROM {Qualify(table, postgreSql)} GROUP BY {keyColumns} HAVING COUNT(*) > 1) d";
+            var sql = BuildCollisionQuery(key, postgreSql);
             var count = await ReadLongAsync(ctx, sql).ConfigureAwait(false);
             if (count > 0)
             {
-                collisions.Add($"{table} ({keyColumns}): {count.ToString(CultureInfo.InvariantCulture)}");
+                collisions.Add($"{key.Table} ({key.Columns}): {count.ToString(CultureInfo.InvariantCulture)}");
             }
         }
 
@@ -135,6 +137,30 @@ internal static class TenantRemovalPrecondition
                 ErrorCode,
                 $"Keys rebuilt without the tenant column would collide: {string.Join("; ", collisions)}. Nothing was executed.");
         }
+    }
+
+    internal static string BuildCollisionQuery(RebuiltKey key, bool postgreSql)
+    {
+        var predicates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(key.FilterPredicate))
+        {
+            predicates.Add(key.FilterPredicate);
+        }
+
+        if (postgreSql && key.IsUniqueIndex)
+        {
+            foreach (var column in key.Columns.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                var notNullPredicate = $"{column} IS NOT NULL";
+                if (!predicates.Contains(notNullPredicate, StringComparer.OrdinalIgnoreCase))
+                {
+                    predicates.Add(notNullPredicate);
+                }
+            }
+        }
+
+        var whereClause = predicates.Count > 0 ? $" WHERE {string.Join(" AND ", predicates)}" : string.Empty;
+        return $"SELECT COUNT(*) FROM (SELECT {key.Columns} FROM {Qualify(key.Table, postgreSql)}{whereClause} GROUP BY {key.Columns} HAVING COUNT(*) > 1) d";
     }
 
     private static string Qualify(string table, bool postgreSql) => postgreSql ? table : "dbo." + table;

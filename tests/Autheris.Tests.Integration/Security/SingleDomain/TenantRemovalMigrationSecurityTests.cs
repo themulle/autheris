@@ -61,6 +61,21 @@ public sealed class TenantRemovalMigrationSecurityTests
 
     [Fact]
     [Trait("Category", "Security")]
+    public async Task Step0004_Precondition_PartialUniqueIndexNullKeys_DoNotCollide()
+    {
+        await using var connection = await OpenAsync(
+            "CREATE TABLE consent_requests (tenant_id VARCHAR, request_id VARCHAR, external_system_id VARCHAR, external_reference VARCHAR)",
+            "CREATE TABLE identity_users (tenant_id VARCHAR, realm_id VARCHAR, user_key VARCHAR, entra_object_id VARCHAR, immutable_id VARCHAR, object_sid VARCHAR, upn VARCHAR, external_id VARCHAR)",
+            "CREATE TABLE identity_groups (tenant_id VARCHAR, realm_id VARCHAR, group_id VARCHAR, object_sid VARCHAR, external_id VARCHAR)",
+            "INSERT INTO consent_requests VALUES ('contoso', 'req-1', NULL, NULL), ('contoso', 'req-2', NULL, NULL)",
+            "INSERT INTO identity_users VALUES ('contoso', 'default', 'u1', NULL, NULL, NULL, NULL, NULL), ('contoso', 'default', 'u2', NULL, NULL, NULL, NULL, NULL)",
+            "INSERT INTO identity_groups VALUES ('contoso', 'default', 'g1', NULL, NULL), ('contoso', 'default', 'g2', NULL, NULL)");
+
+        await TenantRemovalPrecondition.CheckAsync(Context(connection), postgreSql: true);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
     public async Task Step0004_Precondition_PlatformAndStarSentinels_Ignored()
     {
         await using var connection = await OpenAsync(
