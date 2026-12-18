@@ -78,7 +78,10 @@ public sealed partial class OlapStagingService(
     };
 
     /// <summary>A resolved and authorized table. <see cref="Connector"/> is null for a federated plugin table (#1934): it is read through the shared federated staging only.</summary>
-    private sealed record ResolvedTable(string RequestedName, TableMetadata Meta, TableAccessDecision Decision, IAutherisConnector? Connector, string ConnectorId);
+    private sealed record ResolvedTable(string RequestedName, TableMetadata Meta, TableAccessDecision Decision, string ConnectorId)
+    {
+        public IAutherisConnector? Connector { get; init; }
+    }
 
     private sealed record Denial(OlapStagingOutcome Outcome);
 
@@ -486,6 +489,9 @@ public sealed partial class OlapStagingService(
         }
     }
 
+    /// <summary>The estimated staged size of governed rows (the one estimate every staging budget uses).</summary>
+    private static long StagedBytes(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) => GovernedConnectorReader.EstimateBytes(rows);
+
     /// <summary>Stages every table through its registry connector (one governed read per table). Returns the refusal, or null.</summary>
     private async Task<OlapStagingOutcome?> StageThroughConnectorsAsync(StagingContext ctx, CancellationToken token)
     {
@@ -780,7 +786,7 @@ public sealed partial class OlapStagingService(
         // #1934: a declared plugin table of a listed plugin is read through the shared federated staging, never through the registry.
         if (IsFederatedPlugin(meta))
         {
-            return (new ResolvedTable(rawTableName, meta, decision, null, PluginConnectorId), null);
+            return (new ResolvedTable(rawTableName, meta, decision, PluginConnectorId), null);
         }
 
         // A product table resolves only through the product connector (after the access decision above), never through the registry.
@@ -808,7 +814,7 @@ public sealed partial class OlapStagingService(
                 isDev ? $"No active connector registered for table '{meta.Identifier}'." : $"Access denied to table '{rawTableName}'.")));
         }
 
-        return (new ResolvedTable(rawTableName, meta, decision, connector, connector.ConnectorId), null);
+        return (new ResolvedTable(rawTableName, meta, decision, connector.ConnectorId) { Connector = connector }, null);
     }
 
     private static bool IsProductBacked(TableMetadata meta) =>

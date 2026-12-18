@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
-using Autheris.Application.DataSources.Connectors;
 using Autheris.Domain.Model;
 using Microsoft.Extensions.Logging;
 
@@ -58,7 +57,7 @@ public sealed partial class OlapStagingService
             return new OlapStagingOutcome(400, $"Total staged rows across all tables ({ctx.Rows}) exceeded maximum allowed limit ({ctx.Options.MaxTotalStagedRows}).");
         }
 
-        ctx.Bytes += GovernedConnectorReader.EstimateBytes(rows);
+        ctx.Bytes += StagedBytes(rows);
         if (ctx.Bytes > ctx.MaxTotalBytes)
         {
             logger.LogWarning("OLAP request exceeded total staged bytes limit: {Total} > {Max}", ctx.Bytes, ctx.MaxTotalBytes);

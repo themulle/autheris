@@ -96,8 +96,6 @@ public sealed class OlapPluginTableStagingTests
             rowFilterSql,
             hasUnconstrainedColumnAllow: true);
 
-    private sealed record Harness(OlapStagingService Sut, RecordingPlugin Plugin, InMemoryAuditLogRepository SourceReads, InMemoryAuditWriter Audit);
-
     private static Harness Build(
         TableMetadata? license = null,
         RecordingPlugin? plugin = null,
@@ -354,6 +352,14 @@ public sealed class OlapPluginTableStagingTests
         h.Plugin.Calls.ShouldBeEmpty();
     }
 
+    private sealed class Harness(OlapStagingService sut, RecordingPlugin plugin, InMemoryAuditLogRepository sourceReads, InMemoryAuditWriter audit)
+    {
+        public OlapStagingService Sut { get; } = sut;
+        public RecordingPlugin Plugin { get; } = plugin;
+        public InMemoryAuditLogRepository SourceReads { get; } = sourceReads;
+        public InMemoryAuditWriter Audit { get; } = audit;
+    }
+
     /// <summary>Records the admitted cost and refuses (the quota backend "fails"), so nothing is staged.</summary>
     private sealed class RecordingQuota : IQueryCostQuota
     {
@@ -390,7 +396,11 @@ public sealed class OlapPluginTableStagingTests
 
             if (Hang)
             {
-                await Task.Delay(Timeout.Infinite, ct);
+                var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (ct.Register(() => never.TrySetCanceled(ct)))
+                {
+                    await never.Task;
+                }
             }
 
             var devices = context.Arguments.TryGetValue("devices", out var value)

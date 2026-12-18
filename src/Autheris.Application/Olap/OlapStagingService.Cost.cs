@@ -52,22 +52,8 @@ public sealed partial class OlapStagingService
         try
         {
             // DuckDB-only SQL that the gateway analyzer cannot read is priced by the shape DuckDB's own parser found.
-            if (keyRequests > 0 && costQuota is not null)
-            {
-                int statementCost = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAsync(
-                    sqlEngine, command.Sql, gatewayOptions.Value, CostShape(inspection), token).ConfigureAwait(false);
-                cost.Admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.AdmitAsync(
-                    costQuota,
-                    user,
-                    Autheris.Application.Sql.Cost.HttpKeyBindingCost.Apply(statementCost, keyRequests, gatewayOptions.Value.QueryCost),
-                    gatewayOptions.Value,
-                    token).ConfigureAwait(false);
-                cost.StartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-                return null;
-            }
-
             cost.Admission = await Autheris.Application.Sql.Cost.ClientSqlCostMeter.EstimateAndAdmitAsync(
-                costQuota, sqlEngine, user, command.Sql, gatewayOptions.Value, CostShape(inspection), token).ConfigureAwait(false);
+                costQuota, sqlEngine, user, command.Sql, gatewayOptions.Value, CostShape(inspection), keyRequests, token).ConfigureAwait(false);
             cost.StartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             return null;
         }
