@@ -43,6 +43,11 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         if (node.GroupBy != null)
         {
             CheckAggregationScope(tables, derived, node.GroupBy);
+            OutputMaskShape? bodyShape = null;
+            MaskedGroupingAndOrderByGuard.CheckGroupByBypassGuards(node, s => CheckAggregationScope(tables, derived, s),
+                wc => WildcardMayContainMasked(node, wc, tables, derived),
+                ord => (bodyShape ??= ComputeBodyOutputMaskShape(node)) is var sh && (ord <= sh.Columns.Length ? sh.Columns[ord - 1].IsMasked : sh.HasUnknownWidth && sh.HasUnknownWidthMasked),
+                AggregateFunctionNames.Contains, PushChildren);
         }
 
         // The loop below is live while CheckAggregationScope runs, and that call clears _maskGuardStack: this loop must keep its own stack.
@@ -61,6 +66,15 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
 
             PushChildren(current, stack);
         }
+    }
+
+    private bool WildcardMayContainMasked(QuerySpecification node, WildcardSelectItem wc, List<(string TableName, string? Alias)> tables, List<(string SourceName, string? Alias, HashSet<string> MaskedColumns)> derived)
+    {
+        var wcBuilder = ImmutableArray.CreateBuilder<OutputMaskColumn>();
+        bool matchedAny = false, hasUnknownWidth = false, hasUnknownWidthMasked = false;
+        if (node.From != null)
+            ExpandWildcardShape(node.From, wc.Qualifier, tables, derived, _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Tables : null, _enclosingScopes.Count > 0 ? _enclosingScopes.Peek().Derived : null, wcBuilder, ref matchedAny, ref hasUnknownWidth, ref hasUnknownWidthMasked);
+        return hasUnknownWidthMasked || wcBuilder.Any(static c => c.IsMasked) || (!matchedAny && MayHaveAnyMaskInOuterContext(tables, derived));
     }
 
     private void CheckAggregationScope(

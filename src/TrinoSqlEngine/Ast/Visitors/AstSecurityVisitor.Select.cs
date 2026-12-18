@@ -531,31 +531,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
     {
         var shape = ComputeBodyOutputMaskShape(body);
         if (!shape.AnyMasked) return;
-
-        var maskedAliases = ToMaskedColumnSet(shape);
-        if (maskedAliases.Count == 0) return;
-
-        var stack = _maskGuardStack ??= new Stack<SqlNode>(32);
-        stack.Clear();
-        for (int i = 0; i < orderBy.Elements.Count; i++)
-        {
-            stack.Push(orderBy.Elements[i].Expression);
-        }
-
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            if (current is SelectStatement) continue;
-            if (current is ColumnReference { Name.Parts.Count: 1 } colRef)
-            {
-                string colName = colRef.Name.SimpleName;
-                if (maskedAliases.Contains(colName))
-                {
-                    throw new MaskedColumnPredicateException($"Masked column '{colName}' must not be referenced in ORDER BY.");
-                }
-            }
-
-            PushChildren(current, stack);
-        }
+        MaskedGroupingAndOrderByGuard.CheckOrderBy(
+            orderBy, shape.Columns.Length, idx => shape.Columns[idx].IsMasked,
+            shape.HasUnknownWidth && shape.HasUnknownWidthMasked, ToMaskedColumnSet(shape),
+            _maskGuardStack ??= new Stack<SqlNode>(32), PushChildren);
     }
 }

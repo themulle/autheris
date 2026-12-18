@@ -353,6 +353,39 @@ public class SecurityCoverageTests
     }
 
     [Fact]
+    public void NestedPolicySubquery_InsideFunctionCallCaseOrCast_IsRejected()
+    {
+        var nestedSubquery = new ScalarSubqueryExpression(Select(Secured("u", "y", Pred(TenantId, SecurityScope.PolicySubquery))));
+
+        var inFunction = Pred(TenantId, SecurityScope.PolicySubquery,
+            new BinaryExpression(
+                new FunctionCallExpression(new SqlQualifiedName("coalesce"), new Expression[] { nestedSubquery, Col("a") }),
+                Equal,
+                Col("b")));
+        var policyFunc = Pred(RootId, SecurityScope.Root, new ExistsExpression(Select(Secured("u", "e", inFunction))));
+        var exFunc = Assert.Throws<SecurityCoverageException>(() => Verify(Select(Secured("t", "t", policyFunc))));
+        Assert.Equal("Nested policy subqueries are not permitted.", exFunc.Message);
+
+        var inCase = Pred(TenantId, SecurityScope.PolicySubquery,
+            new BinaryExpression(
+                new CaseExpression(null, new[] { new WhenClause(new BinaryExpression(nestedSubquery, Equal, Col("a")), Col("b")) }, Col("c")),
+                Equal,
+                Col("d")));
+        var policyCase = Pred(RootId, SecurityScope.Root, new ExistsExpression(Select(Secured("u", "e", inCase))));
+        var exCase = Assert.Throws<SecurityCoverageException>(() => Verify(Select(Secured("t", "t", policyCase))));
+        Assert.Equal("Nested policy subqueries are not permitted.", exCase.Message);
+
+        var inCast = Pred(TenantId, SecurityScope.PolicySubquery,
+            new BinaryExpression(
+                new CastExpression(nestedSubquery, "bigint"),
+                Equal,
+                Col("a")));
+        var policyCast = Pred(RootId, SecurityScope.Root, new ExistsExpression(Select(Secured("u", "e", inCast))));
+        var exCast = Assert.Throws<SecurityCoverageException>(() => Verify(Select(Secured("t", "t", policyCast))));
+        Assert.Equal("Nested policy subqueries are not permitted.", exCast.Message);
+    }
+
+    [Fact]
     public void NamedBindMarker_OnTheTypedPath_IsRejected()
     {
         var stmt = Select(Secured("t", "t", Pred(RootId, SecurityScope.Root)), new BinaryExpression(Col("x"), Equal, new NamedBindMarkerExpression("m")));

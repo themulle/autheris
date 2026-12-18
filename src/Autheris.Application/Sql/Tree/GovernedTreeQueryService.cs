@@ -102,7 +102,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
                 slots.Dispose();
             }
 
-            Lock.Dispose();
+            // Lock (SemaphoreSlim) is intentionally not disposed: concurrent ResolveOnceAsync callers may still hold it.
         }
     }
 

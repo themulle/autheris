@@ -780,28 +780,18 @@ public sealed partial class SecurityCoverageVerifier
 
         private static bool ContainsSelect(Expression e)
         {
-            var stack = new Stack<Expression>();
-            stack.Push(e);
-            while (stack.Count > 0)
+            bool found = false;
+            AstReflection.Walk(e, node =>
             {
-                switch (stack.Pop())
+                if (node is SelectStatement or ExistsExpression or InSubqueryExpression or ScalarSubqueryExpression or QuantifiedComparisonExpression)
                 {
-                    case ExistsExpression or InSubqueryExpression or ScalarSubqueryExpression or QuantifiedComparisonExpression:
-                        return true;
-                    case BinaryExpression b:
-                        stack.Push(b.Right);
-                        stack.Push(b.Left);
-                        break;
-                    case ParenthesizedExpression p:
-                        stack.Push(p.Expression);
-                        break;
-                    case UnaryExpression u:
-                        stack.Push(u.Operand);
-                        break;
+                    found = true;
+                    return false;
                 }
-            }
 
-            return false;
+                return !found;
+            });
+            return found;
         }
 
         private void Expr(Expression e, ImmutableHashSet<string> cte, bool policyScope)

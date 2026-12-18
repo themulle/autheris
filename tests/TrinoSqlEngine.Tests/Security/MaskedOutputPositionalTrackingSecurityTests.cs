@@ -280,6 +280,45 @@ public sealed class MaskedOutputPositionalTrackingSecurityTests
         Assert.Contains("NATURAL JOIN", compiled.Sql);
     }
 
+    // ── CR-SQL-01: Positional ordinals, SELECT aliases, and GROUP BY ALL on masked columns ──
+
+    [Theory]
+    [InlineData("SELECT email, count(*) FROM customers GROUP BY 1", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT id, email, count(*) FROM customers GROUP BY 2", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT email AS alias_col, count(*) FROM customers GROUP BY alias_col", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT email, count(*) FROM customers GROUP BY ALL", TargetSqlDialect.DuckDb)]
+    [InlineData("SELECT *, count(*) FROM customers GROUP BY ALL", TargetSqlDialect.DuckDb)]
+    [InlineData("SELECT email, count(*) FROM customers GROUP BY ALL", TargetSqlDialect.Databricks)]
+    [InlineData("SELECT email, count(*) FROM customers GROUP BY ROLLUP (1)", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT email, count(*) FROM customers GROUP BY GROUPING SETS ((1), ())", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT email AS alias_col, count(*) FROM customers GROUP BY ROLLUP (alias_col)", TargetSqlDialect.PostgreSql)]
+    public void GroupBy_PositionalOrdinalOrAliasOrAll_OnMaskedColumn_IsRejected(string sql, TargetSqlDialect dialect)
+    {
+        Assert.Throws<MaskedAggregationException>(() => Compile(sql, dialect));
+    }
+
+    [Theory]
+    [InlineData("SELECT email FROM customers ORDER BY 1")]
+    [InlineData("SELECT id, email FROM customers ORDER BY 2")]
+    [InlineData("SELECT email FROM customers ORDER BY (1)")]
+    public void OrderBy_PositionalOrdinal_OnMaskedColumn_IsRejected(string sql)
+    {
+        Assert.Throws<MaskedColumnPredicateException>(() => Compile(sql));
+    }
+
+    [Theory]
+    [InlineData("SELECT id, count(*) FROM customers GROUP BY 1", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT id, count(*) FROM customers GROUP BY ALL", TargetSqlDialect.DuckDb)]
+    [InlineData("SELECT id AS alias_col, count(*) FROM customers GROUP BY alias_col", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT id, email FROM customers ORDER BY 1", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT id FROM customers ORDER BY 1", TargetSqlDialect.PostgreSql)]
+    [InlineData("SELECT *, count(*) FROM accounts GROUP BY ALL", TargetSqlDialect.DuckDb)]
+    public void GroupByAndOrderBy_PositionalOrdinalOrAliasOrAll_OnUnmaskedColumn_Succeeds(string sql, TargetSqlDialect dialect)
+    {
+        var compiled = Compile(sql, dialect);
+        Assert.NotEmpty(compiled.Sql);
+    }
+
     private sealed class CustomerMaskLookup : IMaskedColumnLookup
     {
         public bool HasMask(string normalizedTableName, string columnName) =>

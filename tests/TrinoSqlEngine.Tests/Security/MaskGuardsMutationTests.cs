@@ -11,9 +11,8 @@ namespace TrinoSqlEngine.Tests.Security;
 [Trait("Category", "Security")]
 public sealed class MaskGuardsMutationTests
 {
-    // Ordinal ORDER BY / GROUP BY (e.g. ORDER BY 2) is accepted on a masked projection: the ordinal binds to the
-    // projected (already masked) output expression, so it cannot sort or group by the raw value. A column reference
-    // to the masked column (ORDER BY email) is rejected below.
+    // Ordinal ORDER BY / GROUP BY on an unmasked projection (e.g. ORDER BY 1) is accepted; positional ordinals
+    // pointing to a masked output column (e.g. ORDER BY 2, GROUP BY 2) are rejected below.
     [Theory]
     [InlineData("K", "SELECT id FROM customers c WHERE c.name = 'x'")]
     [InlineData("U", "SELECT id FROM customers c WHERE c.name = 'x'")]
@@ -21,14 +20,10 @@ public sealed class MaskGuardsMutationTests
     [InlineData("U", "SELECT c.id FROM customers c JOIN accounts a ON a.id = c.id WHERE a.name = 'x'")]
     [InlineData("K", "SELECT c.id FROM customers c JOIN accounts a ON a.id = c.id AND a.name = 'x'")]
     [InlineData("U", "SELECT c.id FROM customers c JOIN accounts a ON a.id = c.id AND a.name = 'x'")]
-    [InlineData("K", "SELECT id, email FROM customers ORDER BY 2")]
-    [InlineData("U", "SELECT id, email FROM customers ORDER BY 2")]
     [InlineData("K", "SELECT id, email FROM customers ORDER BY 1")]
     [InlineData("U", "SELECT id, email FROM customers ORDER BY 1")]
     [InlineData("K", "SELECT id FROM customers ORDER BY name")]
     [InlineData("U", "SELECT id FROM customers ORDER BY name")]
-    [InlineData("K", "SELECT id, email FROM customers GROUP BY 2")]
-    [InlineData("U", "SELECT id, email FROM customers GROUP BY 2")]
     [InlineData("K", "SELECT count(*) FROM customers GROUP BY id HAVING id = 1")]
     [InlineData("U", "SELECT count(*) FROM customers GROUP BY id HAVING id = 1")]
     [InlineData("K", "SELECT count(*) FROM customers GROUP BY name")]
@@ -168,6 +163,10 @@ public sealed class MaskGuardsMutationTests
     [InlineData("U", "SELECT c.id FROM customers c LEFT JOIN accounts a ON a.name = c.email", "MaskedColumnPredicateException: Masked column 'email' of table 'customers' must not be referenced in JOIN condition.")]
     [InlineData("K", "SELECT id FROM customers ORDER BY email", "MaskedColumnPredicateException: Masked column 'email' of table 'customers' must not be referenced in ORDER BY.")]
     [InlineData("U", "SELECT id FROM customers ORDER BY email", "MaskedColumnPredicateException: Masked column 'email' of table 'customers' must not be referenced in ORDER BY.")]
+    [InlineData("K", "SELECT id, email FROM customers ORDER BY 2", "MaskedColumnPredicateException: Masked column at position 2 must not be referenced in ORDER BY.")]
+    [InlineData("U", "SELECT id, email FROM customers ORDER BY 2", "MaskedColumnPredicateException: Masked column at position 2 must not be referenced in ORDER BY.")]
+    [InlineData("K", "SELECT id, email FROM customers GROUP BY 2", "MaskedAggregationException: Masked columns must not be used in aggregate functions or GROUP BY.")]
+    [InlineData("U", "SELECT id, email FROM customers GROUP BY 2", "MaskedAggregationException: Masked columns must not be used in aggregate functions or GROUP BY.")]
     [InlineData("K", "SELECT id FROM customers GROUP BY email", "MaskedAggregationException: Masked columns must not be used in aggregate functions or GROUP BY.")]
     [InlineData("U", "SELECT id FROM customers GROUP BY email", "MaskedAggregationException: Masked columns must not be used in aggregate functions or GROUP BY.")]
     [InlineData("K", "SELECT email FROM customers GROUP BY email", "MaskedAggregationException: Masked columns must not be used in aggregate functions or GROUP BY.")]

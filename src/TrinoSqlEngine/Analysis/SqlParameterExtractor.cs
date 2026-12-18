@@ -31,11 +31,6 @@ public sealed class SqlParameterExtractor : SqlBaseBaseListener
         RegexOptions.Compiled | RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(100));
 
-    private static readonly Regex SqlCommentRegex = new(
-        @"(?:--[^\r\n]*)|(?:\/\*[\s\S]*?\*\/)",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(100));
-
     private readonly Dictionary<string, ExtractedParameter> _parameters = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<ExtractedParameter> ExtractedParameters => new List<ExtractedParameter>(_parameters.Values);
@@ -43,40 +38,29 @@ public sealed class SqlParameterExtractor : SqlBaseBaseListener
     private static List<(int Start, int Stop, bool IsComment)> GetExcludedRanges(string sql)
     {
         var ranges = new List<(int Start, int Stop, bool IsComment)>();
-        try
+        var charStream = new ZeroCopyCaseInsensitiveStream(sql.AsMemory());
+        var lexer = AntlrCacheGenerations.Shared.CreateLexer(charStream);
+        lexer.RemoveErrorListeners();
+        var tokens = new CommonTokenStream(lexer);
+        tokens.Fill();
+        foreach (var tok in tokens.GetTokens())
         {
-            var charStream = new ZeroCopyCaseInsensitiveStream(sql.AsMemory());
-            var lexer = AntlrCacheGenerations.Shared.CreateLexer(charStream);
-            lexer.RemoveErrorListeners();
-            var tokens = new CommonTokenStream(lexer);
-            tokens.Fill();
-            foreach (var tok in tokens.GetTokens())
+            if (tok.Type == Antlr4.Runtime.TokenConstants.EOF) break;
+            if (tok.Type == SqlBaseLexer.STRING ||
+                tok.Type == SqlBaseLexer.UNICODE_STRING ||
+                tok.Type == SqlBaseLexer.DOLLAR_STRING ||
+                tok.Type == SqlBaseLexer.QUOTED_IDENTIFIER ||
+                tok.Type == SqlBaseLexer.BACKQUOTED_IDENTIFIER)
             {
-                if (tok.Type == Antlr4.Runtime.TokenConstants.EOF) break;
-                if (tok.Type == SqlBaseLexer.STRING ||
-                    tok.Type == SqlBaseLexer.UNICODE_STRING ||
-                    tok.Type == SqlBaseLexer.DOLLAR_STRING ||
-                    tok.Type == SqlBaseLexer.QUOTED_IDENTIFIER ||
-                    tok.Type == SqlBaseLexer.BACKQUOTED_IDENTIFIER)
-                {
-                    ranges.Add((tok.StartIndex, tok.StopIndex, false));
-                }
-                else if (tok.Type == SqlBaseLexer.SIMPLE_COMMENT ||
-                         tok.Type == SqlBaseLexer.BRACKETED_COMMENT)
-                {
-                    ranges.Add((tok.StartIndex, tok.StopIndex, true));
-                }
+                ranges.Add((tok.StartIndex, tok.StopIndex, false));
+            }
+            else if (tok.Type == SqlBaseLexer.SIMPLE_COMMENT ||
+                     tok.Type == SqlBaseLexer.BRACKETED_COMMENT)
+            {
+                ranges.Add((tok.StartIndex, tok.StopIndex, true));
             }
         }
-        catch (Antlr4.Runtime.Misc.ParseCanceledException)
-        {
-            // SC-05: an unavailable parser cache rejects the input; it never falls back to "no excluded ranges".
-            throw;
-        }
-        catch
-        {
-            // fallback
-        }
+
         return ranges;
     }
 
@@ -102,7 +86,7 @@ public sealed class SqlParameterExtractor : SqlBaseBaseListener
         var ranges = GetExcludedRanges(sql);
         if (ranges.Count == 0)
         {
-            return SqlCommentRegex.Replace(sql, string.Empty);
+            return sql;
         }
 
         var sb = new System.Text.StringBuilder(sql.Length);
