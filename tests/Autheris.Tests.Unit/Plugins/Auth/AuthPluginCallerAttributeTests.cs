@@ -89,7 +89,7 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
     public async Task ResolveAsync_WhenPluginProviderRegistered_ResolvesCustomAttribute()
     {
         var gatewayOptions = CreateGatewayOptions();
-        var host = new AuthPluginHost(Options.Create(gatewayOptions), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
+        var host = new AuthPluginHost(Options.Create(gatewayOptions), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
 
         var pluginProvider = new StubPluginCallerAttributeProvider("custom_ldap", (_, _, _) =>
             Task.FromResult(CallerAttributeResult.Resolved(new CallerAttributeValue(["ENG", "R&D"], SqlParameterType.String))));
@@ -125,7 +125,7 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
     public async Task ResolveAsync_WhenPluginProviderReturnsValue_ParticipatesInCaching()
     {
         var gatewayOptions = CreateGatewayOptions();
-        var host = new AuthPluginHost(Options.Create(gatewayOptions), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
+        var host = new AuthPluginHost(Options.Create(gatewayOptions), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
 
         var pluginProvider = new StubPluginCallerAttributeProvider("custom_hr", (_, _, _) =>
             Task.FromResult(CallerAttributeResult.Resolved(new CallerAttributeValue(["Level5"], SqlParameterType.String))));
@@ -164,7 +164,7 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
     public async Task ResolveAsync_WhenPluginProviderThrows_FailsClosedToFailedOutcome()
     {
         var gatewayOptions = CreateGatewayOptions();
-        var host = new AuthPluginHost(Options.Create(gatewayOptions), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
+        var host = new AuthPluginHost(Options.Create(gatewayOptions), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
 
         var pluginProvider = new StubPluginCallerAttributeProvider("throwing_ldap", (_, _, _) =>
             throw new InvalidOperationException("LDAP connection failure"));
@@ -196,7 +196,7 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
     public async Task ResolveAsync_WhenPluginProviderKindNotRegistered_ReturnsProviderUnavailable()
     {
         var gatewayOptions = CreateGatewayOptions();
-        var host = new AuthPluginHost(Options.Create(gatewayOptions), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
+        var host = new AuthPluginHost(Options.Create(gatewayOptions), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
 
         var def = CreateDefinition("missing_attr", "nonexistent_plugin");
         var registry = Substitute.For<ICallerAttributeRegistry>();
@@ -223,7 +223,7 @@ public sealed class AuthPluginCallerAttributeTests : IDisposable
     public async Task ResolveAsync_WhenAuthPluginsDisabled_DoesNotResolvePluginAttribute()
     {
         var gatewayOptions = CreateGatewayOptions(authPluginsEnabled: false);
-        var host = new AuthPluginHost(Options.Create(gatewayOptions), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
+        var host = new AuthPluginHost(Options.Create(gatewayOptions), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: _time);
 
         var pluginProvider = new StubPluginCallerAttributeProvider("disabled_plugin", (_, _, _) =>
             Task.FromResult(CallerAttributeResult.Resolved(new CallerAttributeValue(["val"], SqlParameterType.String))));

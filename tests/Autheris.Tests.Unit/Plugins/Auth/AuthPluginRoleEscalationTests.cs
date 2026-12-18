@@ -34,7 +34,7 @@ public sealed class AuthPluginRoleEscalationTests
     public void Sanitize_WhenProhibitedRolesSupplied_StripsThemAndEmitsAlert(string prohibitedRole)
     {
         var options = new AuthPluginOptions { AllowedRoles = ["LegitimateRole"] };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
             addedRoles: [prohibitedRole, "LegitimateRole"],
@@ -80,6 +80,7 @@ public sealed class AuthPluginRoleEscalationTests
     {
         var guard = new AuthPluginRoleEscalationGuard(
             new AuthPluginOptions { AllowedRoles = ["LegitimateRole"] },
+            Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(),
             NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var sanitized = guard.Sanitize(
@@ -96,7 +97,7 @@ public sealed class AuthPluginRoleEscalationTests
     [Trait("Category", "Security")]
     public void IsProhibitedRole_ChecksTenantPrefixedFormsAndKeepsBusinessRoles()
     {
-        var guard = new AuthPluginRoleEscalationGuard(new AuthPluginOptions(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(new AuthPluginOptions(), Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         guard.IsProhibitedRole("tenant-1:FilterAdmin").ShouldBeTrue();
         guard.IsProhibitedRole(" tenantadmin ").ShouldBeTrue();
@@ -113,7 +114,7 @@ public sealed class AuthPluginRoleEscalationTests
             ProhibitedRoles = ["CustomSuperuser", "RootOperator"],
             AllowedRoles = ["RegularUser"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
             addedRoles: ["CustomSuperuser", "RootOperator", "RegularUser"]);
@@ -137,7 +138,7 @@ public sealed class AuthPluginRoleEscalationTests
     public void Sanitize_WhenRoleContainsInvalidCharacters_StripsRole(string invalidRole)
     {
         var options = new AuthPluginOptions { AllowedRoles = ["Valid-Role.1_A"] };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
             addedRoles: [invalidRole, "Valid-Role.1_A"]);
@@ -155,7 +156,7 @@ public sealed class AuthPluginRoleEscalationTests
         string longRole = new('a', 129);
         string okRole = new('b', 128);
         var options = new AuthPluginOptions { AllowedRoles = [okRole] };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(addedRoles: [longRole, okRole]);
         var sanitized = guard.Sanitize("test-plugin", rawResult, CreateTestContext());
@@ -180,7 +181,7 @@ public sealed class AuthPluginRoleEscalationTests
             AllowedRoles = ["Reader"],
             AllowedGroupSidPrefixes = ["S-1-5-21-12345-67890-12345-"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var validSid = new Sid("S-1-5-21-12345-67890-12345-1001");
         var rawResult = new PluginRoleEnrichmentResult(
@@ -206,7 +207,7 @@ public sealed class AuthPluginRoleEscalationTests
             AllowedRoles = ["Reader"],
             AllowedGroupSidPrefixes = ["S-1-5-21-100-200-300-"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var validSid = new Sid("S-1-5-21-100-200-300-400");
         var rawResult = new PluginRoleEnrichmentResult(
@@ -225,7 +226,7 @@ public sealed class AuthPluginRoleEscalationTests
     {
         var roles = Enumerable.Range(1, 10).Select(i => $"Role_{i}").ToList();
         var options = new AuthPluginOptions { MaxEnrichedRolesPerCaller = 5, AllowedRoles = roles };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(addedRoles: roles);
 
@@ -243,7 +244,7 @@ public sealed class AuthPluginRoleEscalationTests
             MaxEnrichedGroupSidsPerCaller = 4,
             AllowedGroupSidPrefixes = ["S-1-5-21-1-2-3-"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var sids = Enumerable.Range(1, 10).Select(i => new Sid($"S-1-5-21-1-2-3-{i}")).ToList();
         var rawResult = new PluginRoleEnrichmentResult(addedGroupSids: sids);
@@ -264,7 +265,7 @@ public sealed class AuthPluginRoleEscalationTests
             AllowedRoles = [.. roles],
             AllowedGroupSidPrefixes = ["S-1-5-21-100-200-300-", "b3f68481-9b6d-4952-ba64-07d06eec4e1f"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(roles, sids);
         var sanitized = guard.Sanitize("test-plugin", rawResult, CreateTestContext());

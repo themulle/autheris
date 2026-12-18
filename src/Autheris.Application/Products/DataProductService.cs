@@ -52,7 +52,7 @@ public sealed partial class DataProductService(
     ISqlEngine sqlEngine,
     IContainerOwnership ownership,
     IAuditWriter audit,
-    IConsentEventOutbox? outbox = null,
+    IConsentEventOutbox outbox,
     TimeProvider? timeProvider = null,
     ILogger<DataProductService>? logger = null,
     IProductCatalogStore? catalogStore = null,
@@ -77,7 +77,7 @@ public sealed partial class DataProductService(
     private readonly ISqlEngine _sqlEngine = sqlEngine ?? throw new ArgumentNullException(nameof(sqlEngine));
     private readonly IContainerOwnership _ownership = ownership ?? throw new ArgumentNullException(nameof(ownership));
     private readonly IAuditWriter _audit = audit ?? throw new ArgumentNullException(nameof(audit));
-    private readonly IConsentEventOutbox? _outbox = outbox;
+    private readonly IConsentEventOutbox _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly ILogger? _logger = logger;
 

@@ -120,7 +120,7 @@ public sealed class NarrowingTests
     public async Task AuthorizationHook_can_only_narrow()
     {
         var opts = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(opts), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(opts), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         host.RegisterAuthorizationHook(new AlwaysAllowHook());
 
         // No consents granted: baseline policy denies access.
@@ -169,6 +169,7 @@ public sealed class PluginEnrichmentTests
     {
         var guard = new AuthPluginRoleEscalationGuard(
             new AuthPluginOptions(),
+            NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var context = new PluginSecurityContext

@@ -59,6 +59,7 @@ public sealed class AuthPluginRoleProviderTests
 
         var host = new AuthPluginHost(
             optionsWrapper,
+            NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             NullLogger<AuthPluginHost>.Instance,
             timeProvider: timeProvider);
 
@@ -196,7 +197,7 @@ public sealed class AuthPluginRoleProviderTests
             }
         };
 
-        var hostDisabled = new AuthPluginHost(Options.Create(disabledOptions), NullLogger<AuthPluginHost>.Instance);
+        var hostDisabled = new AuthPluginHost(Options.Create(disabledOptions), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         hostDisabled.RegisterRoleProvider(new StubRoleProvider("provider", new PluginRoleEnrichmentResult(["RoleA"])));
 
         var result = await hostDisabled.EnrichRolesAsync(CreateTestContext(), CancellationToken.None);

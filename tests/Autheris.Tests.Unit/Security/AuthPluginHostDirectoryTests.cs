@@ -31,7 +31,7 @@ public sealed class AuthPluginHostDirectoryTests
         var options = new GatewayOptions { Plugins = new PluginsOptions { Directory = dir, RequireIntegrityManifest = false } };
         var services = new ServiceCollection();
         services.AddSingleton<IHostEnvironment>(new DevEnvironment());
-        return new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance, serviceProvider: services.BuildServiceProvider());
+        return new AuthPluginHost(Options.Create(options), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, serviceProvider: services.BuildServiceProvider());
     }
 
     [Fact]
