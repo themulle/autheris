@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-18
+
 ### Added
 - Replaceable secrets (#1936). `PUT /api/v1/catalog/secrets` (no new route) replaces the stored datasource secrets of registration,
   OpenAPI ingestion and access planning in place with `If-Match`; their reference does not change. Rules:
