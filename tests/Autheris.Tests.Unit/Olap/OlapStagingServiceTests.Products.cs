@@ -105,7 +105,7 @@ public sealed partial class OlapStagingServiceTests
             Sut = new OlapStagingService(
                 Engine, meta, Registry, Resolver, StubColumnMaskingProvider.Asterisks, options,
                 new InMemoryAuditWriter(), NullLogger<OlapStagingService>.Instance,
-                new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options),
+                new Autheris.Application.Federation.FederationGate(options), TrinoSqlEngine.FastSqlEngine.Default, new OlapRequestLimiter(options), Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance,
                 costQuota: Cost, productRouter: Router, productCache: Store);
         }
 
@@ -490,6 +490,7 @@ public sealed partial class OlapStagingServiceTests
         var sql = new ServiceCollection();
         Autheris.Api.Extensions.DependencyInjection.GatewaySqlEngineServiceExtensions.AddAutherisSqlEngine(sql, new GatewayOptions { WebSql = new WebSqlOptions { Enabled = true } });
         sql.ShouldContain(d => d.ServiceType == typeof(IOlapStagingService) && d.ImplementationType == typeof(OlapStagingService));
+        sql.ShouldContain(d => d.ServiceType == typeof(IFederatedStagingService) && d.ImplementationType == typeof(FederatedStagingService));
 
         // the service resolves from the container with the three product services wired; a product table then gets a connector
         using var f = new ProductFixture();
@@ -505,6 +506,7 @@ public sealed partial class OlapStagingServiceTests
         services.AddSingleton<Autheris.Application.Federation.IFederationGate>(new Autheris.Application.Federation.FederationGate(f.GatewayOptions));
         services.AddSingleton<TrinoSqlEngine.ISqlEngine>(TrinoSqlEngine.FastSqlEngine.Default);
         services.AddSingleton<IOlapRequestLimiter>(new OlapRequestLimiter(f.GatewayOptions));
+        services.AddSingleton<IFederatedStagingService>(NoFederatedStaging.Instance);
         services.AddSingleton<IProductResultRouter>(f.Router!);
         services.AddSingleton(f.Store);
         services.AddSingleton<IProductReadAudit>(new NoReadAudit());

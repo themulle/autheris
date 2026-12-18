@@ -112,6 +112,7 @@ public sealed class DuckDbCoreSecurityTests
                 new FederationGate(gatewayOptions),
                 FastSqlEngine.Default,
                 new OlapRequestLimiter(gatewayOptions),
+                Autheris.Tests.Common.Fakes.NoFederatedStaging.Instance,
                 AllowOlapTransportGate.Instance);
 
             // 1. User A stages and queries its own rows through OlapStagingService + DuckDbOlapEngine.

@@ -82,6 +82,10 @@ public sealed class PluginTableJoinFixture : IAsyncLifetime
             b.UseSetting("Gateway:DataSources:Allowlist:0", "ext");
             b.UseSetting("Gateway:WebSql:CrossSource:Enabled", "true");
             b.UseSetting("Gateway:WebSql:CrossSource:AllowedPlugins:0", IntegrationLicensePlugin.PluginName);
+            // #1934: the OLAP endpoint stages the same plugin table (OLAP must be a cross-source transport of its own).
+            b.UseSetting("Gateway:WebSql:CrossSource:AllowedTransports:0", "WebSql");
+            b.UseSetting("Gateway:WebSql:CrossSource:AllowedTransports:1", "Olap");
+            b.UseSetting("Gateway:DuckDbOlap:Enabled", "true");
         });
 
         _factory.Services.GetRequiredService<IPluginManager>().RegisterPlugin(Plugin);
@@ -101,6 +105,17 @@ public sealed class PluginTableJoinFixture : IAsyncLifetime
         client.DefaultRequestHeaders.Add("X-Test-User-Sid", AliceSid);
         client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
         using var response = await client.PostAsJsonAsync("/api/v1/sql", new { sql });
+        var text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, JsonDocument.Parse(text.Length == 0 ? "{}" : text));
+    }
+
+    /// <summary>#1934: <c>POST /api/v1/olap/query</c> with the client SQL and the tables to stage.</summary>
+    public async Task<(HttpStatusCode Status, JsonDocument Body)> OlapAsync(string sql, params string[] tableNames)
+    {
+        using var client = _factory!.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-User-Sid", AliceSid);
+        client.DefaultRequestHeaders.Add("X-Test-Roles", "Reader");
+        using var response = await client.PostAsJsonAsync("/api/v1/olap/query", new { sql, tableNames });
         var text = await response.Content.ReadAsStringAsync();
         return (response.StatusCode, JsonDocument.Parse(text.Length == 0 ? "{}" : text));
     }
