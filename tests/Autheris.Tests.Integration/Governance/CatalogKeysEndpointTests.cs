@@ -348,6 +348,9 @@ public sealed class CatalogKeysEndpointTests : IDisposable
         builder.Services.AddSingleton(Substitute.For<ITableMetadataRepository>());
         builder.Services.AddSingleton(Substitute.For<IAuditWriter>());
         builder.Services.AddSingleton(Substitute.For<Autheris.Application.Plugins.IPluginSecretStore>());
+        builder.Services.AddSingleton(Substitute.For<Autheris.Application.Security.IManagedSecretStore>());
+        builder.Services.AddSingleton(Substitute.For<Autheris.Application.Security.IDatasourceSecretOwnerCheck>());
+        builder.Services.AddSingleton(Substitute.For<Autheris.Application.Security.ISecretChangeNotifier>());
         var app = builder.Build();
         app.MapCatalogEndpoints();
 
