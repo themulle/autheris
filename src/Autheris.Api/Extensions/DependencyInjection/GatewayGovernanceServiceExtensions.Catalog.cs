@@ -64,6 +64,9 @@ public static partial class GatewayGovernanceServiceExtensions
     {
         // Outbound SSRF protection (HIGH-03) & OpenAPI ingestion (P1).
         services.AddSingleton<IOpenApiIngestionService, OpenApiIngestionService>();
+        // #1940: declared governance (owner, classification, consent) of Git-synced HTTP tables.
+        services.AddSingleton<Autheris.Application.Catalog.Sync.IHttpApiSyncOwnerAssigner, Autheris.Application.Catalog.Sync.GovernanceDomainOwnerAssigner>();
+        services.AddSingleton<Autheris.Application.Catalog.Sync.HttpApiSyncGovernanceStage>();
         services.AddSingleton<Autheris.Application.Catalog.Sync.HttpApiSyncService>();
         services.AddAutherisCatalog();
 

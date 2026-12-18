@@ -76,7 +76,7 @@ internal static class HttpApiSyncPluginTables
                 sourceMeta[HttpApiSyncService.GitRepositoryMetaKey] = normalizedRepository;
             }
 
-            results.Add(new TableMetadata
+            results.Add(HttpApiSyncGovernanceDeclarations.ApplyToMetadata(new TableMetadata
             {
                 Identifier = tableId,
                 Table = new Table
@@ -98,7 +98,7 @@ internal static class HttpApiSyncPluginTables
                 ColumnClassifications = ClassificationMetadata.AssignPii(definition.SensitiveColumns, ClassificationSource.Ingestion),
                 PrimaryKeyColumns = definition.PrimaryKey,
                 ReplaceKeyDefinition = definition.PrimaryKey.Count > 0
-            });
+            }, declared.Governance, entry.MetadataFileIndex));
         }
 
         return results;

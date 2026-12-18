@@ -126,6 +126,7 @@ public static class AuditEventTypes
 
     // Declarative HTTP/REST API Git sync
     public const string HttpApiSyncApplied = "HTTP_API_SYNC_APPLIED";
+    public const string HttpApiSyncGovernanceApplied = "HTTP_API_SYNC_GOVERNANCE_APPLIED";
     public const string HttpApiSyncRejected = "HTTP_API_SYNC_REJECTED";
 
     // Plan 9: Datasources & Async Jobs

@@ -95,6 +95,22 @@ columns, the settings, the secret references and (when declared) the primary key
 name, arguments, expected rows, concurrency, deadline, primary key, sensitive columns and, when declared, the settings and secret
 references (references only).
 
+**Declared governance (#1940).** A plugin table takes the governance keys of declarative HTTP tables ([F-API-04 §3.3 item 5](f-api-04-openapi-ingestion.md)),
+through the same code path and with the same rules (governance role of the sync identity, tighten only, consent manifest rules and
+four-eyes rule, plan hash, atomicity, audit): `owner`, `classification` and `consent` on the table, and `classification`, `pii` and
+`maskingRule` inline on a column of the `columns` list. The table `description` stays the plugin table description.
+
+```yaml
+tables:
+  forecast:
+    owner: S-1-5-21-1000-WEATHER-OWNERS
+    classification: internal
+    columns:
+      - { name: reporter, type: string, pii: true, maskingRule: redact, classification: confidential }
+    consent:
+      - { granteeType: group, granteeRef: S-1-5-21-1000-PLANNERS, effect: Allow, validUntil: "2027-06-30T00:00:00Z", description: Capacity planning reads the forecast daily }
+```
+
 ### 3.2 Catalog API
 
 `PUT /api/v1/catalog/datasets/{datasetId}/definition` (policy `GovernanceAdmin`) with `kind: "plugin"`:

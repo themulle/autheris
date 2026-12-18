@@ -47,6 +47,9 @@ internal static class HttpApiSyncPluginParser
         "expectedRows",
         "maxConcurrentCalls",
         "timeoutSeconds",
+        "owner",
+        "classification",
+        "consent",
         SettingsKey,
         SecretsKey
     };
@@ -56,7 +59,10 @@ internal static class HttpApiSyncPluginParser
         "name",
         "type",
         "description",
-        "sensitive"
+        "sensitive",
+        "classification",
+        "pii",
+        "maskingRule"
     };
 
     private static readonly HashSet<string> AllowedPluginArgumentKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -174,8 +180,10 @@ internal static class HttpApiSyncPluginParser
         }
 
         var columns = new List<PluginTableColumnSpec>();
+        var governedColumns = new Dictionary<string, ParsedColumnGovernance>(StringComparer.OrdinalIgnoreCase);
         foreach (var column in ReadMappingSequence(table, "columns", tableName, index, AllowedPluginColumnKeys))
         {
+            HttpApiSyncGovernanceDeclarations.CollectPluginColumn(column, tableName, index, governedColumns);
             columns.Add(new PluginTableColumnSpec(
                 HttpApiSyncFileParser.ReadOptionalString(column, "name", index) ?? string.Empty,
                 HttpApiSyncFileParser.ReadOptionalString(column, "type", index) ?? string.Empty,
@@ -206,7 +214,8 @@ internal static class HttpApiSyncPluginParser
             Settings = PluginTableConfiguration.Merge(sourceLevel.Settings, ReadScalarMap(table, SettingsKey, $"tables.{tableName}.{SettingsKey}", index)),
             Secrets = PluginTableConfiguration.Merge(sourceLevel.Secrets, ReadScalarMap(table, SecretsKey, $"tables.{tableName}.{SecretsKey}", index))
         };
-        return new ParsedPluginTable(tableName, string.IsNullOrEmpty(description) ? null : description, spec);
+        var governance = HttpApiSyncGovernanceDeclarations.BuildPluginGovernance(HttpApiSyncFileParser.ParseTableGovernance(table, tableName, index, pluginTable: true), governedColumns);
+        return new ParsedPluginTable(tableName, string.IsNullOrEmpty(description) ? null : description, spec, governance);
     }
 
     /// <summary>

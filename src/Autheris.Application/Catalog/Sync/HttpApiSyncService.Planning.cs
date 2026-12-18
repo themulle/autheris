@@ -267,7 +267,8 @@ public sealed partial class HttpApiSyncService
             return false;
         }
 
-        return ClassificationsEqual(existing.ColumnClassifications, candidate.ColumnClassifications);
+        return ClassificationsEqual(existing.ColumnClassifications, candidate.ColumnClassifications) &&
+               HttpApiSyncGovernanceDeclarations.MaskingRulesEqual(existing.ColumnMaskingRules, candidate.ColumnMaskingRules);
     }
 
     private static bool TagsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
