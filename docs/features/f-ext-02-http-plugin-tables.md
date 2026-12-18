@@ -1,6 +1,6 @@
 # F-EXT-02: HTTP Plugin Tables (Declaration, Arguments & Sample Plugin)
 
-**Components:** [`IHttpDataSourcePlugin.cs`](../../src/Autheris.Application/Plugins/IHttpDataSourcePlugin.cs), [`PluginTableDefinition.cs`](../../src/Autheris.Application/Plugins/PluginTableDefinition.cs), [`PluginTableArguments.cs`](../../src/Autheris.Application/Plugins/PluginTableArguments.cs), [`PluginHttpDataSourceExecutor.cs`](../../src/Autheris.Infrastructure/Plugins/PluginHttpDataSourceExecutor.cs), [`HttpApiSyncPluginParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginParser.cs), [`HttpApiSyncPluginTables.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginTables.cs), [`CatalogApiEndpoints.PluginDefinition.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.PluginDefinition.cs), sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md)
+**Components:** [`IHttpDataSourcePlugin.cs`](../../src/Autheris.Application/Plugins/IHttpDataSourcePlugin.cs), [`PluginTableDefinition.cs`](../../src/Autheris.Application/Plugins/PluginTableDefinition.cs), [`PluginTableArguments.cs`](../../src/Autheris.Application/Plugins/PluginTableArguments.cs), [`PluginTableConfiguration.cs`](../../src/Autheris.Application/Plugins/PluginTableConfiguration.cs), [`ScopedPluginSecrets.cs`](../../src/Autheris.Infrastructure/Plugins/ScopedPluginSecrets.cs), [`PluginActivator.cs`](../../src/Autheris.Infrastructure/Plugins/PluginActivator.cs), [`PluginHttpDataSourceExecutor.cs`](../../src/Autheris.Infrastructure/Plugins/PluginHttpDataSourceExecutor.cs), [`HttpApiSyncPluginParser.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginParser.cs), [`HttpApiSyncPluginTables.cs`](../../src/Autheris.Application/Catalog/Sync/HttpApiSyncPluginTables.cs), [`CatalogApiEndpoints.PluginDefinition.cs`](../../src/Autheris.Api/Endpoints/CatalogApiEndpoints.PluginDefinition.cs), sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md)
 
 ---
 
@@ -23,11 +23,14 @@ policies, consents, classifications and audit apply to plugin rows exactly as to
 | Part | Responsibility |
 | :--- | :--- |
 | `PluginTableDefinition` | Shared declaration rules (names, types, bounds, primary key); builds the call contract and the columns. Used by Git sync and the Catalog API. |
-| Call contract | Stored as the table's `HttpEndpoint` descriptor without transport: `Name` = plugin name, no base URL, path, authentication or secret. Arguments are query-located parameters (an array argument has type `array` and its item type in `Format`); `ExpectedRows`, `MaxConcurrentRequests` (= `maxConcurrentCalls`), `Timeout` (= `timeoutSeconds`). |
+| Call contract | Stored as the table's `HttpEndpoint` descriptor without transport: `Name` = plugin name, no base URL, path or authentication. Arguments are query-located parameters (an array argument has type `array` and its item type in `Format`); `ExpectedRows`, `MaxConcurrentRequests` (= `maxConcurrentCalls`), `Timeout` (= `timeoutSeconds`), `PluginSettings` (merged settings) and `PluginSecretRefs` (secret names to references, never values). |
+| `PluginTableConfiguration` | Rules of settings and secret references (section 3.4), shared by Git sync and the Catalog API. |
+| `ScopedPluginSecrets` | The per-call `IPluginSecrets` of `PluginExecutionContext.Secrets`. |
+| `PluginActivator` | Creates plugin types with their own configuration section and the allow-listed plugin services (section 3.5). |
 | `HttpApiSyncPluginParser` / `HttpApiSyncPluginTables` | Parse `kind: plugin` files and reconcile them like declarative HTTP tables (create, update, unchanged, deactivate, retire, drift, plan hash). |
 | `CatalogApiEndpoints.PutPluginDefinitionAsync` | `kind: "plugin"` of `PUT /api/v1/catalog/datasets/{datasetId}/definition`, with `?dryRun=true`. |
 | `PluginTableArguments` | Binds the arguments of a call: only declared arguments, typed and validated. |
-| `PluginHttpDataSourceExecutor` | Resolves the plugin, binds the arguments and calls `ExecuteAsync` with the SSRF-protected `IHttpClientFactory`. |
+| `PluginHttpDataSourceExecutor` | Resolves the plugin, binds the arguments and calls `ExecuteAsync` with the SSRF-protected `IHttpClientFactory`, the declared settings and the scoped secrets. |
 
 A plugin table without a call contract (written directly into the governance database before plugin tables could be declared) keeps
 receiving its arguments unchanged.
@@ -47,11 +50,17 @@ sourceName: weather             # ownership scope, as for HTTP sources
 domain: weather                 # optional, default "default"
 schema: ext                     # optional, default sourceName
 plugin: SampleWeatherPlugin     # default plugin of the tables
+settings:                       # optional, non-secret (section 3.4)
+  baseUrl: https://weather.example.com
+secrets:                        # optional, references only (section 3.4)
+  apiKey: datasource:weather:_plugin:weather:apikey
 tags: [weather]
 tables:
   forecast:
     plugin: SampleWeatherPlugin # optional per-table plugin
     description: Hourly temperature forecast per city
+    settings: { units: metric } # optional, overrides source settings with the same key
+    secrets: {}                 # optional, overrides source secrets with the same name
     expectedRows: 24            # 1 .. 1,000,000
     maxConcurrentCalls: 4       # 1 .. 16, default 4
     timeoutSeconds: 10          # 1 .. 120, default 30
@@ -70,7 +79,7 @@ removeAll: false                # true deactivates all tables of the source when
 
 | Key | Rule |
 | :--- | :--- |
-| Root keys | `kind`, `sourceName`, `domain`, `schema`, `plugin`, `tags`, `tables`, `removeAll`. Transport keys (`baseUrl`, `auth`, `oauth2`, `secretRef`, `defaultPagination`) are unknown keys; plaintext secret keys are refused as for HTTP sources. |
+| Root keys | `kind`, `sourceName`, `domain`, `schema`, `plugin`, `settings`, `secrets`, `tags`, `tables`, `removeAll`. Transport keys (`baseUrl`, `auth`, `oauth2`, `secretRef`, `defaultPagination`) are unknown root keys (a base URL the plugin needs is a plain setting); plaintext secret keys are refused as for HTTP sources (names under `secrets` are exempt, their values must be references). |
 | Table name | `^[a-z][a-z0-9_]{0,62}$`, unique per file. |
 | Column | `name` (`^[A-Za-z_][A-Za-z0-9_]{0,62}$`, unique), `type` (`string`, `integer`, `int32`, `int64`, `number`, `float`, `double`, `boolean`, `date`, `date-time`, `uuid`), optional `description`, `sensitive` (PII classification, like `x-sensitive` of an OpenAPI property). At most 256 columns. |
 | Argument | `name` (same grammar, unique, not `limit`, `offset` or a reserved tenant/role name), `type` (`string`, `integer`, `number`, `boolean`, `date`, `date-time`), `required`, `array` (list of `type` values), `description`. At most 32 arguments. |
@@ -82,8 +91,9 @@ from its source is deactivated (plan hash required); `retire` works by source an
 another repository or deactivated by an administrator is reported as drift. An existing table of the other kind (declarative HTTP vs.
 plugin) is reported as drift `DATA_SOURCE_TYPE_DIFFERS` and not changed. Updates go through the governance ratchet: masks,
 classifications, required filters, minimum group size and discovery flags are kept; Git owns the plugin name, the call contract, the
-columns and (when declared) the primary key. The plan hash covers the data source type, plugin name, arguments, expected rows,
-concurrency, deadline, primary key and sensitive columns.
+columns, the settings, the secret references and (when declared) the primary key. The plan hash covers the data source type, plugin
+name, arguments, expected rows, concurrency, deadline, primary key, sensitive columns and, when declared, the settings and secret
+references (references only).
 
 ### 3.2 Catalog API
 
@@ -110,7 +120,8 @@ concurrency, deadline, primary key and sensitive columns.
     ],
     "expectedRows": 24,
     "maxConcurrentCalls": 4,
-    "timeoutSeconds": 10
+    "timeoutSeconds": 10,
+    "settings": { "baseUrl": "https://weather.example.com", "retries": 3 }
   }
 }
 ```
@@ -121,6 +132,9 @@ concurrency, deadline, primary key and sensitive columns.
 - The data source must pass the data-source allowlist; no SQL connection is needed.
 - A dataset of another kind answers `400`; a Git-managed plugin table answers `409` (change it in the repository).
 - A replacement keeps the governance ratchet; the declared columns replace the stored ones.
+- `plugin.settings` follows section 3.4; values are JSON scalars (numbers and booleans are stored as their JSON text, `null` as empty).
+  `plugin.secrets` is refused with `400`: plugin secrets are declared through Git sync only, so an API caller can never bind the
+  operator-mounted credentials of a source.
 - Every write is audited as `CatalogKeyDefinitionChanged` with `kind: "plugin"`, the plugin name and the counts (no values).
 
 ### 3.3 Arguments at execution
@@ -134,15 +148,75 @@ more than 1024 characters or a control character fails the read before the plugi
 Arguments come from the read channel: GraphQL field arguments, WebSQL predicates and join keys (section 5) and the arguments of the REST
 data API read.
 
-### 3.4 Writing a plugin
+### 3.4 Settings and scoped secrets
+
+**Settings** are non-secret scalar values handed to the plugin as `PluginExecutionContext.Settings` (read-only, case-insensitive keys,
+string values; YAML scalars as written). Source-level `settings` and the table's `settings` are merged per table, the table winning per key.
+
+| Rule | Value |
+| :--- | :--- |
+| Key | `^[A-Za-z][A-Za-z0-9_.-]{0,63}$`, unique (case-insensitive) |
+| Count | at most 32 per table after merging |
+| Value | scalar, at most 1024 characters, no control characters |
+| Plaintext secrets | a key naming a credential (`password`, `token`, `apiKey`, `clientSecret`, `connectionString`, or ending in `Password`, `Secret`, `ApiKey`, `PrivateKey`, ...) or a value shaped like one (bearer or basic token, JWT, URL with credentials, `password=...`, AWS access key, a `datasource:` reference) is refused: Git sync `PLAINTEXT_SECRET_FORBIDDEN`, Catalog API `400` |
+
+**Secrets** are declared as `secrets: { <name>: <reference> }` (Git sync only, source level and per table, merged like settings; at most
+16, names follow the key grammar). A reference must lie in the plugin namespace of the declaring source:
+
+```text
+datasource:{domain}:_plugin:{sourceName}:{key}      key: ^[a-z0-9][a-z0-9_-]{0,63}$ (lower case)
+```
+
+The secret is provisioned by the operator as a file at `{secrets directory}/autheris-datasource/{domain}/_plugin/{sourceName}/{key}`
+(default `/run/secrets/autheris-datasource/...`; same file rules as Git-sync secrets, see operations runbook 10.1: lower case, at most
+16 KiB, not empty, trailing line breaks trimmed, links must stay inside the mount). A reference into another source, another domain, the
+Git-sync namespace of HTTP sources (`_gitsync`), a server-managed datasource secret or an operator configuration key is refused with
+`SECRET_REF_INVALID`; the message names the secret name, never the reference. `_plugin` references can never be written at runtime and
+cannot be bound by any API registration path, and declarative HTTP sources cannot reference them (their namespace is `_gitsync`):
+credentials of a declarative HTTP source are bound to its base URL, while plugin code chooses the destination itself, so the two sets stay
+apart. A domain or source name with characters outside `[a-z0-9_-]` cannot hold plugin secrets.
+
+At execution the plugin reads `context.Secrets.Get("<name>")` (UTF-8 text without trailing line break), `GetBytes`, `TryGet`,
+`Contains` or `Names`. Only names declared for the table resolve. Every reference is re-checked against the table's own domain and Git
+source before it is read, so a table that is not Git-managed, or a stored reference outside its namespace, never resolves. An undeclared
+name, a missing or unreadable file throws `PluginSecretUnavailableException` (the message names the secret name only); unhandled, the
+gateway answers the fixed `HTTP_UPSTREAM_ERROR` 502. Secret values are resolved per call, never logged, audited, cached by the accessor,
+returned or part of `ToString`.
+
+### 3.5 Plugin configuration and services
+
+A plugin type (data source plugin, event listener, action handler) is created with a restricted service provider. It offers:
+
+| Service | Value |
+| :--- | :--- |
+| `IConfiguration` | a detached copy of `Gateway:Plugins:Settings:<Name>` (empty when absent), where `<Name>` is `IHttpDataSourcePlugin.Name`, `IPluginActionHandler.ActionName` or, for a pure event listener, the type name; keys are relative (`Gateway:Plugins:Settings:SampleWeatherPlugin:BaseUrl` is `configuration["BaseUrl"]`) |
+| `ILoggerFactory`, `ILogger<T>` | the host logging |
+| `IHttpClientFactory` | the SSRF-protected client (any client name) |
+| `TimeProvider` | the host time provider |
+| `IServiceProvider` | the restricted provider itself |
+
+Nothing else resolves: not the host configuration, not `IKeyVaultSecretProvider`, not options or other host services. Because the name is
+known only after construction, a type whose section exists is constructed twice (once to read its name, once with its section);
+constructors must be free of side effects. A constructor that cannot be satisfied falls back to the parameterless constructor (a warning
+names the type); without one the type is not loaded.
+
+`Gateway:Plugins:AllowHostServices` (default `false`) is a deprecated compatibility switch for plugins written before #1935: when `true`
+plugins are created through the host service provider as before (full configuration, unrestricted secret provider) and every plugin load
+logs a warning. Migrate by reading configuration from the plugin section and credentials from declared secrets, then remove the switch.
+`Gateway:Plugins:Settings` is operator configuration: a value placed there reaches every table of that plugin; per-source values and
+credentials belong into the declaration.
+
+### 3.6 Writing a plugin
 
 The sample [`samples/Autheris.Samples.WeatherPlugin`](../../samples/Autheris.Samples.WeatherPlugin/README.md) shows the project file, the
 plugin class, publishing, the SHA-256 hash for `TrustedPluginHashes`, configuration and the sync declaration. Rules:
 
 - Reference `Autheris.Application` and `Autheris.Domain` of the same release with `Private="false"` and `ExcludeAssets="runtime"`;
   the host provides both ([ADR-021](../adr/ADR-021-in-tree-lockstep-modules.md): no ABI across releases, rebuild per release).
-- `Name` is the plugin name a table references. Plugins are created through the host service provider, so constructor parameters
-  such as `IConfiguration` are injected.
+- `Name` is the plugin name a table references. Constructor parameters are limited to the plugin services of section 3.5; an
+  `IConfiguration` parameter receives the plugin's own section `Gateway:Plugins:Settings:<Name>`.
+- Read per-source values from `PluginExecutionContext.Settings` and credentials from `PluginExecutionContext.Secrets` (section 3.4); one
+  plugin can then serve several sources with different upstreams and credentials (the sample declares two).
 - Use `PluginExecutionContext.HttpClientFactory` for outbound HTTP: it always returns the SSRF-protected client.
 - Return raw rows; row policies, masks, limits and audit are applied by the gateway. Do not put upstream bodies or argument values into
   exception messages.
@@ -153,8 +227,11 @@ plugin class, publishing, the SHA-256 hash for `TrustedPluginHashes`, configurat
 
 - **Trust:** declaring a table never loads code. The plugin must already be loaded through the trusted plugin directory; an unknown
   plugin is refused at declaration (sync plan and apply, Catalog API including dry-run) and at execution.
-- **No transport in declarations:** plugin declarations carry no URL, header, authentication or secret; outbound HTTP of the plugin stays
-  on the SSRF-protected client.
+- **No transport in declarations:** plugin declarations carry no authentication mode, header or plaintext secret; a base URL is a plain
+  setting the plugin interprets. Outbound HTTP of the plugin stays on the SSRF-protected client.
+- **Least privilege for plugin code (#1935):** a plugin receives its own configuration section and the secrets declared for the table it
+  serves, nothing else of the host's configuration or secret store (sections 3.4, 3.5). This is a contract, not a sandbox: plugin code
+  runs in-process with full trust, so trust still rests on hash pinning in `TrustedPluginHashes`.
 - **Argument injection:** only declared, typed and bounded arguments reach the plugin (3.3).
 - **Catalog writes:** the Catalog API requires `GovernanceAdmin`; Git sync requires the sync identity; the Catalog API cannot overwrite
   a Git-managed table; every update keeps the governance ratchet and is audited.

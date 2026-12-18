@@ -96,7 +96,9 @@ public static class GatewayConfigurationSchema
         "Gateway:Modules:MinVersions",
         "Gateway:Modules:RevokedKeyIds",
         "Gateway:Modules:Path",
-        "Gateway:Modules:WorkspacePath"
+        "Gateway:Modules:WorkspacePath",
+        // #1935: per-plugin configuration sections, handed to each plugin as its IConfiguration (PluginActivator).
+        "Gateway:Plugins:Settings"
     ];
 
     /// <summary>

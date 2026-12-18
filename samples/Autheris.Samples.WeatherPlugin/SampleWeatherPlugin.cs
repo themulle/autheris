@@ -12,20 +12,32 @@ using Autheris.Application.Plugins;
 using Microsoft.Extensions.Configuration;
 
 /// <summary>
-/// Sample HTTP data source plugin: serves the plugin table <c>forecast</c> (see <c>weather.api.yaml</c>) from a weather API that answers
-/// <c>GET {BaseUrl}/forecast?city=&lt;city&gt;&amp;days=&lt;days&gt;</c> with <c>[{ "hour": 0, "temperature": 3.5, "reporter": "..." }]</c>.
+/// Sample HTTP data source plugin: serves the plugin tables <c>forecast</c> of two sources (see <c>weather.api.yaml</c> and
+/// <c>meteo.api.yaml</c>) from weather APIs that answer <c>GET {baseUrl}/forecast?city=&lt;city&gt;&amp;days=&lt;days&gt;</c> with
+/// <c>[{ "hour": 0, "temperature": 3.5, "reporter": "..." }]</c>. One plugin serves both sources: each declaration carries its own
+/// <c>baseUrl</c> setting and its own <c>apiKey</c> secret.
 /// </summary>
 /// <remarks>
 /// The gateway hands a declared plugin table only its declared, validated arguments (<c>city</c> as string, <c>days</c> as long,
-/// <c>cities</c> as an object array of strings) and applies row policies, masks, limits and audit to the returned rows itself. Outbound
-/// requests must use <see cref="PluginExecutionContext.HttpClientFactory"/>, which is the gateway's SSRF-protected client.
+/// <c>cities</c> as an object array of strings), the declared settings (<see cref="PluginExecutionContext.Settings"/>) and only the declared
+/// secrets (<see cref="PluginExecutionContext.Secrets"/>), and applies row policies, masks, limits and audit to the returned rows itself.
+/// Outbound requests must use <see cref="PluginExecutionContext.HttpClientFactory"/>, which is the gateway's SSRF-protected client.
 /// </remarks>
 public sealed class SampleWeatherPlugin : IHttpDataSourcePlugin
 {
     public const string PluginName = "SampleWeatherPlugin";
 
-    /// <summary>Configuration key of the weather API base URL (for example in <c>appsettings.json</c> or the environment).</summary>
-    public const string BaseUrlKey = "SampleWeather:BaseUrl";
+    /// <summary>
+    /// Key of the default base URL in the plugin's own configuration section <c>Gateway:Plugins:Settings:SampleWeatherPlugin</c>; a table's
+    /// <c>baseUrl</c> setting overrides it.
+    /// </summary>
+    public const string BaseUrlKey = "BaseUrl";
+
+    /// <summary>Declared setting with the base URL of the source's weather API.</summary>
+    public const string BaseUrlSetting = "baseUrl";
+
+    /// <summary>Declared secret with the source's API key, sent as <c>X-Api-Key</c>; optional.</summary>
+    public const string ApiKeySecret = "apiKey";
 
     private const int MaxRowsPerCity = 1000;
     private readonly Uri _baseUrl;
@@ -35,7 +47,10 @@ public sealed class SampleWeatherPlugin : IHttpDataSourcePlugin
     {
     }
 
-    /// <summary>The plugin manager creates plugins through the host's service provider, so host services can be injected.</summary>
+    /// <summary>
+    /// The gateway injects the plugin's own configuration section (<c>Gateway:Plugins:Settings:SampleWeatherPlugin</c>), never the host
+    /// configuration or its secret store.
+    /// </summary>
     public SampleWeatherPlugin(IConfiguration? configuration)
     {
         var configured = configuration?[BaseUrlKey];
@@ -66,12 +81,25 @@ public sealed class SampleWeatherPlugin : IHttpDataSourcePlugin
             }
         }
 
+        var baseUrl = context.Settings.TryGetValue(BaseUrlSetting, out var declared) && !string.IsNullOrWhiteSpace(declared)
+            ? new Uri(declared.TrimEnd('/') + "/")
+            : _baseUrl;
+
+        // only secrets declared for this table resolve; an unavailable one throws and the gateway answers with a fixed 502.
+        var apiKey = context.Secrets.Contains(ApiKeySecret) ? context.Secrets.Get(ApiKeySecret) : null;
+
         var client = context.HttpClientFactory.CreateClient(PluginName);
         var rows = new List<IReadOnlyDictionary<string, object?>>();
         foreach (var name in cities)
         {
-            var uri = new Uri(_baseUrl, $"forecast?city={Uri.EscapeDataString(name)}&days={days.ToString(CultureInfo.InvariantCulture)}");
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var uri = new Uri(baseUrl, $"forecast?city={Uri.EscapeDataString(name)}&days={days.ToString(CultureInfo.InvariantCulture)}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (apiKey is not null)
+            {
+                request.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+            }
+
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
             // the gateway reports a failed call with a fixed message; never put upstream bodies into exception texts.
             response.EnsureSuccessStatusCode();

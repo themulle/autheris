@@ -62,7 +62,21 @@ public static partial class CatalogApiEndpoints
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The plugin is not loaded.", httpContext);
         }
 
-        var spec = ToSpec(request, pluginName);
+        // #1935: secrets are declared through Git sync only (operator-mounted, bound to the source); the Catalog API accepts settings.
+        if (request.Plugin.Secrets is { Count: > 0 })
+        {
+            return ApiProblems.BadRequest(
+                ApiErrorCodes.BadRequest,
+                "Plugin secrets cannot be declared through the Catalog API; declare them through Git sync (kind: plugin).",
+                httpContext);
+        }
+
+        if (!PluginTableConfiguration.TryReadJsonScalars(request.Plugin.Settings, out var settings))
+        {
+            return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, "The plugin settings must be a map of scalar values.", httpContext);
+        }
+
+        var spec = ToSpec(request, pluginName, settings);
         if (!PluginTableDefinition.TryBuild(spec, name => pluginManager.GetPlugin(name) is not null, out var definition, out var error))
         {
             return ApiProblems.BadRequest(ApiErrorCodes.BadRequest, $"The plugin table definition is invalid: {error}", httpContext);
@@ -98,6 +112,7 @@ public static partial class CatalogApiEndpoints
                     plugin = definition!.CallContract.Name,
                     columns = metadata.Columns.Count,
                     arguments = definition.CallContract.Parameters.Count,
+                    settings = definition.CallContract.PluginSettings?.Count ?? 0,
                     primaryKey = definition.PrimaryKey
                 })
             }, CancellationToken.None).ConfigureAwait(false);
@@ -116,7 +131,7 @@ public static partial class CatalogApiEndpoints
         });
     }
 
-    private static PluginTableSpec ToSpec(CatalogDatasetDefinitionRequest request, string pluginName)
+    private static PluginTableSpec ToSpec(CatalogDatasetDefinitionRequest request, string pluginName, IReadOnlyDictionary<string, string?>? settings)
     {
         // a key column that does not parse keeps its raw text and is refused by the definition rules.
         var primaryKey = (request.PrimaryKey ?? [])
@@ -130,7 +145,10 @@ public static partial class CatalogApiEndpoints
             primaryKey,
             request.Plugin.ExpectedRows,
             request.Plugin.MaxConcurrentCalls,
-            request.Plugin.TimeoutSeconds);
+            request.Plugin.TimeoutSeconds)
+        {
+            Settings = settings
+        };
     }
 
     /// <summary>The persisted plugin table: a new row, or the existing one merged through the governance ratchet with the declared routing.</summary>
@@ -184,7 +202,14 @@ public sealed record CatalogDatasetPluginDefinition(
     System.Collections.Generic.IReadOnlyList<CatalogDatasetPluginArgument> Arguments,
     int? ExpectedRows = null,
     int? MaxConcurrentCalls = null,
-    int? TimeoutSeconds = null);
+    int? TimeoutSeconds = null)
+{
+    /// <summary>#1935: non-secret plugin settings (scalar values), handed to the plugin read-only.</summary>
+    public System.Collections.Generic.IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Settings { get; init; }
+
+    /// <summary>#1935: refused; plugin secrets are declared through Git sync only.</summary>
+    public System.Collections.Generic.IReadOnlyDictionary<string, string>? Secrets { get; init; }
+}
 
 /// <summary>#1930: one operation argument of a plugin table; <c>array</c> arguments take a list of <c>type</c> values.</summary>
 public sealed record CatalogDatasetPluginArgument(

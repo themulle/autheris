@@ -745,7 +745,13 @@ internal static partial class HttpApiSyncFileParser
         }
     }
 
-    internal static void RejectPlaintextSecretKeys(YamlNode node, int index)
+    internal static void RejectPlaintextSecretKeys(YamlNode node, int index) => RejectPlaintextSecretKeys(node, index, opaqueKey: null);
+
+    /// <summary>
+    /// Refuses plaintext secret keys anywhere in <paramref name="node"/>. The value of a key named <paramref name="opaqueKey"/> is not
+    /// scanned: its keys are secret names whose values the caller validates as namespace references (#1935 plugin <c>secrets</c>).
+    /// </summary>
+    internal static void RejectPlaintextSecretKeys(YamlNode node, int index, string? opaqueKey)
     {
         switch (node)
         {
@@ -762,16 +768,21 @@ internal static partial class HttpApiSyncFileParser
                                 index,
                                 "Plaintext secret fields are forbidden in Git-synced API definitions; use secretRef inside datasource: namespace.");
                         }
+
+                        if (opaqueKey is not null && string.Equals(scalar.Value.Trim(), opaqueKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
                     }
 
-                    RejectPlaintextSecretKeys(v, index);
+                    RejectPlaintextSecretKeys(v, index, opaqueKey);
                 }
 
                 break;
             case YamlSequenceNode seq:
                 foreach (var child in seq.Children)
                 {
-                    RejectPlaintextSecretKeys(child, index);
+                    RejectPlaintextSecretKeys(child, index, opaqueKey);
                 }
 
                 break;
