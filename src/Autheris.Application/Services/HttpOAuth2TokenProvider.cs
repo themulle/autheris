@@ -28,7 +28,7 @@ namespace Autheris.Application.Services;
 /// Acquires and caches OAuth2 access tokens per data source (client credentials grant, or the opt-in resource owner password grant
 /// with refresh-token reuse) with single-flight refresh, failure backoff, and strict outbound egress/secret-namespace enforcement.
 /// </summary>
-public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, IDisposable
+public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, ISecretChangeListener, IDisposable
 {
     public const string HttpClientName = "DeclarativeHttpOAuth2Token";
 
@@ -565,6 +565,49 @@ public sealed partial class HttpOAuth2TokenProvider : IHttpOAuth2TokenProvider, 
                 return new RetryCooldownEntry(nextFailures, now.AddSeconds(delaySeconds));
             });
     }
+
+    /// <summary>
+    /// #1936: drops the tokens (and failure backoffs) acquired with <paramref name="secretRef"/>: the client secret or password reference of
+    /// the descriptor, or the client secret of a password grant (<c>&lt;ref&gt;-client-secret</c>). The next call acquires a new token.
+    /// </summary>
+    public void OnSecretChanged(string secretRef)
+    {
+        if (string.IsNullOrWhiteSpace(secretRef))
+        {
+            return;
+        }
+
+        var changed = secretRef.Trim();
+        var passwordRef = changed.EndsWith(DatasourceSecretRefPolicy.PasswordGrantClientSecretSuffix, StringComparison.OrdinalIgnoreCase)
+            ? changed[..^DatasourceSecretRefPolicy.PasswordGrantClientSecretSuffix.Length]
+            : null;
+        foreach (var key in _cache.Keys.Concat(_backoffs.Keys).ToArray())
+        {
+            var bound = SecretRefOf(key);
+            if (string.Equals(bound, changed, StringComparison.OrdinalIgnoreCase) ||
+                (passwordRef is not null && string.Equals(bound, passwordRef, StringComparison.OrdinalIgnoreCase)))
+            {
+                _cache.TryRemove(key, out _);
+                _backoffs.TryRemove(key, out _);
+            }
+        }
+    }
+
+    /// <summary>#1936: drops every cached token and backoff.</summary>
+    public void OnAllSecretsChanged()
+    {
+        _cache.Clear();
+        _backoffs.Clear();
+    }
+
+    /// <summary>The secret reference field of a cache key (see <see cref="BuildCacheKey"/>).</summary>
+    private static string SecretRefOf(string cacheKey)
+    {
+        var parts = cacheKey.Split('\0');
+        return parts.Length > SecretRefKeyField ? parts[SecretRefKeyField] : string.Empty;
+    }
+
+    private const int SecretRefKeyField = 6;
 
     private static string BuildCacheKey(HttpEndpointDescriptor descriptor, HttpOAuth2Config oauth2, string? requiredDomain)
     {

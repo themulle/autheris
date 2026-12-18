@@ -14,7 +14,8 @@ namespace Autheris.Tests.Integration.Governance.Contract;
 
 /// <summary>
 /// Contract suite for <c>IDatasourceSecretStore</c> (AES-256-GCM encrypted datasource secrets) across PostgreSQL and SQL Server.
-/// Rows are only ever inserted: a concurrent insert of the same reference has exactly one winner and nothing is overwritten.
+/// A concurrent insert of the same reference has exactly one winner and nothing is overwritten; a replacement is a compare-and-replace on
+/// the ciphertext that carries the previous version (#1936).
 /// </summary>
 public abstract class DatasourceSecretStoreContract : GovernanceContractBase
 {
@@ -184,6 +185,79 @@ public abstract class DatasourceSecretStoreContract : GovernanceContractBase
 
         // A duplicate is reported as false, never as a raw unique violation.
         Should.NotThrow(() => Store.DatasourceSecrets.TryInsert(new DatasourceSecretRecord(secretRef, "acme", "kek0123456789abc", [1], T0))).ShouldBeFalse();
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task TryReplace_ComparesTheCiphertext_AndCarriesThePreviousVersion()
+    {
+        if (!Store.IsAvailable) return;
+
+        await Task.Yield();
+        var store = Store.DatasourceSecrets;
+        var secretRef = NewRef();
+        store.TryInsert(new DatasourceSecretRecord(secretRef, "acme", "kek0123456789abc", [1, 2, 3], T0)).ShouldBeTrue();
+        var replacement = new DatasourceSecretRecord(secretRef, "acme", "kekfedcba987654", [4, 5, 6], T0.AddHours(1), [1, 2, 3], "kek0123456789abc", T0.AddDays(1));
+
+        store.TryReplace(replacement, [9, 9, 9]).ShouldBeFalse();
+        store.TryReplace(replacement, [1, 2, 3]).ShouldBeTrue();
+        store.TryReplace(replacement, [1, 2, 3]).ShouldBeFalse();
+
+        var found = store.Find(secretRef)!;
+        found.Ciphertext.ShouldBe([4, 5, 6]);
+        found.KekId.ShouldBe("kekfedcba987654");
+        found.PreviousCiphertext.ShouldBe([1, 2, 3]);
+        found.PreviousKekId.ShouldBe("kek0123456789abc");
+        found.PreviousExpiresAt.ShouldBe(T0.AddDays(1));
+    }
+
+    [RequiresContainerRuntimeFact]
+    public async Task ListNotUnderKey_PagesByReference_AndPurgeDropsOnlyExpiredPreviousVersions()
+    {
+        if (!Store.IsAvailable) return;
+
+        await Task.Yield();
+        var store = Store.DatasourceSecrets;
+        var prefix = $"datasource:r{Guid.NewGuid():N}"[..40] + ":";
+        string Ref(string name) => prefix + name + ":auth_secret";
+        store.TryInsert(new DatasourceSecretRecord(Ref("a"), "acme", "kekprimary000000", [1], T0)).ShouldBeTrue();
+        store.TryInsert(new DatasourceSecretRecord(Ref("b"), "acme", "kekold0000000000", [2], T0)).ShouldBeTrue();
+        store.TryInsert(new DatasourceSecretRecord(Ref("c"), "acme", "kekprimary000000", [3], T0)).ShouldBeTrue();
+        store.TryReplace(new DatasourceSecretRecord(Ref("c"), "acme", "kekprimary000000", [4], T0, [3], "kekold0000000000", T0.AddMinutes(1)), [3]).ShouldBeTrue();
+        store.TryInsert(new DatasourceSecretRecord(Ref("d"), "acme", "kekold0000000000", [5], T0)).ShouldBeTrue();
+
+        // other contract tests share the table, so only this test's rows are compared (their relative order is the reference order).
+        string[] Own(IReadOnlyList<DatasourceSecretRecord> rows) => [.. rows.Select(r => r.SecretRef).Where(r => r.StartsWith(prefix, StringComparison.Ordinal))];
+        Own(store.ListNotUnderKey("kekprimary000000", string.Empty, 10_000)).ShouldBe([Ref("b"), Ref("c"), Ref("d")]);
+        Own(store.ListNotUnderKey("kekprimary000000", Ref("b"), 10_000)).ShouldBe([Ref("c"), Ref("d")]);
+
+        store.PurgeExpiredPrevious(T0).ShouldBeGreaterThanOrEqualTo(0);
+        store.Find(Ref("c"))!.PreviousCiphertext.ShouldBe([3]);
+        store.PurgeExpiredPrevious(T0.AddMinutes(2)).ShouldBeGreaterThanOrEqualTo(1);
+        var purged = store.Find(Ref("c"))!;
+        purged.PreviousCiphertext.ShouldBeNull();
+        purged.PreviousKekId.ShouldBeNull();
+        purged.PreviousExpiresAt.ShouldBeNull();
+        purged.Ciphertext.ShouldBe([4]);
+    }
+
+    [RequiresContainerRuntimeFact]
+    [Trait("Category", "Security")]
+    public async Task ReplaceAndRollback_ThroughTheProvider_KeepTheReference()
+    {
+        if (!Store.IsAvailable) return;
+
+        await Task.Yield();
+        var provider = Provider(Store.DatasourceSecrets, Kek);
+        var secretRef = NewRef();
+        provider.SetSecret(secretRef, Encoding.UTF8.GetBytes("value-one"));
+
+        var replaced = provider.Replace(secretRef, Encoding.UTF8.GetBytes("value-two"), provider.Describe(secretRef).ETag!);
+        replaced.Status.ShouldBe(Autheris.Application.Security.ManagedSecretWriteStatus.Written);
+        Provider(Store.DatasourceSecrets, Kek).GetSecretBytes(secretRef).ShouldBe(Encoding.UTF8.GetBytes("value-two"));
+
+        provider.Rollback(secretRef, replaced.ETag!).Status.ShouldBe(Autheris.Application.Security.ManagedSecretWriteStatus.Written);
+        Provider(Store.DatasourceSecrets, Kek).GetSecretBytes(secretRef).ShouldBe(Encoding.UTF8.GetBytes("value-one"));
     }
 
     // The store is a keyed lookup without listing, paging or soft deletion, so these contract cases hold trivially.

@@ -192,8 +192,9 @@ key: ^[a-z0-9][a-z0-9_-]{0,63}$ (lower case)
   `..data` link) takes effect without a restart.
 - **Server-managed row (`_pluginstore`):** stored encrypted in the governance table `datasource_secrets` with the same AES-256-GCM
   scheme, key-encryption key (`datasource-secret-kek`) and reference-bound authenticated data as every datasource secret (runbook 10.1).
-  It is written only through the secrets route (section 3.4.1) and can be replaced in place. Each replica caches a resolved value for
-  at most 30 seconds; a write drops the writing replica's entry at once, so every replica serves the new value within 30 seconds.
+  It is written only through the secrets route (section 3.4.1) and can be replaced in place or rolled back. Each replica caches a
+  resolved value for at most 30 seconds; a replacement is announced to every replica (Redis when enabled), which drop their entry at
+  once, and the 30-second bound covers a lost announcement.
 
 The two namespaces use different segments, so a mounted file and a stored row can never shadow each other, and neither can reach a
 declarative HTTP source's secrets (`_gitsync`) or server-managed datasource secrets. A reference into another source, another domain, the
@@ -213,9 +214,10 @@ returned or part of `ToString`.
 #### 3.4.1 Uploading and replacing server-managed plugin secrets
 
 Server-managed secrets are written through one generic route, `PUT /api/v1/catalog/secrets` (authenticated; body at most 64 KiB). The
-write privilege is decided per reference kind; in this release the route accepts only server-managed plugin secrets
-(`datasource:{domain}:_pluginstore:{sourceName}:{key}`, policy `GovernanceAdmin`) and refuses every other reference. #1936 extends the
-same route to other datasource secrets with their own (owner-scoped) authorization.
+write privilege is decided per reference kind (owner path). Server-managed plugin secrets
+(`datasource:{domain}:_pluginstore:{sourceName}:{key}`) need `GovernanceAdmin` and are the only kind the route creates. The same route
+replaces and rolls back the other stored datasource secrets (registration, OpenAPI ingestion, access planning; F-API-04 section 5.4 and
+operations runbook 10.1).
 
 ```http
 PUT /api/v1/catalog/secrets
@@ -229,10 +231,13 @@ If-Match: "3f2a..."                      (only to replace; omit to create)
 | :--- | :--- |
 | Created (no `If-Match`, the secret does not exist) | `200` `{ secretRef, kind: "pluginStore", action: "create", etag, status: "SAVED" }`, header `ETag` |
 | Replaced (`If-Match` equals the current version) | `200` `{ secretRef, kind: "pluginStore", action: "replace", etag, status: "SAVED" }`, header `ETag` |
+| Rolled back (`"rollback": true`, no `value`, `If-Match` equals the current version) | `200` `{ ..., action: "rollback", etag }`: the retained previous value is current again |
+| Rollback without `If-Match` | `428 PRECONDITION_REQUIRED` |
+| Rollback, but no previous value is retained (never replaced, or older than 24 hours) | `409 CONFLICT` |
 | Create, but the secret exists | `409 CONFLICT` |
 | Replace, but the secret is missing or `If-Match` is stale | `412 PRECONDITION_FAILED` |
-| `?dryRun=true` | `200` `{ kind, exists, etag, status: "VALID" }` after the same checks (and the `ETag` header when the secret exists); nothing written or audited |
-| A reference of an unsupported kind (anything but `_pluginstore`), a domain outside `Gateway:DataSources:Allowlist`, a value that is empty or larger than 16 KiB (UTF-8), a weak or multiple `If-Match` | `400` (the message never echoes the reference or value) |
+| `?dryRun=true` | `200` `{ kind, exists, etag, previousRetainedUntil, status: "VALID" }` after the same checks (and the `ETag` header when the secret exists); nothing written or audited |
+| A reference of an unsupported kind (mounted `_plugin` or `_gitsync` files, anything outside `datasource:`), a domain outside `Gateway:DataSources:Allowlist`, a value that is empty or larger than 16 KiB (UTF-8), a weak or multiple `If-Match` | `400` (the message never echoes the reference or value) |
 | Caller without the policy of the reference kind (`GovernanceAdmin` for plugin secrets) | `403`, before any store access |
 | No usable key-encryption key or store failure | `503` "Datasource secret storage is unavailable." |
 
@@ -240,12 +245,13 @@ To learn the current version before a replace, send the write with `?dryRun=true
 value. The ETag is a digest of the stored ciphertext (a fresh nonce per write), not of the value.
 
 - **Write-only:** no answer, log or audit record carries the value.
-- **Audit (fail closed):** every write records `SECRET_WRITTEN` (reference, `refKind`, action; decision `ALLOW`) before the row is
-  written; if the audit sink fails, nothing is written. A write that loses a race after its audit record is recorded again with decision
-  `DENY`. The event is generic so other secret kinds reuse it with their own `refKind`.
-- **Rotation:** replace the value in place with `If-Match` (optimistic concurrency); the declaration stays unchanged. A versioned key
-  (`apikey-2027`) plus a declaration change also works and keeps the old value until the commit is applied. Other datasource secrets
-  (registration, OpenAPI ingestion, access planning) stay write-once; mounted secrets are rotated by updating the file.
+- **Audit (fail closed):** every write records `SECRET_WRITTEN` (reference, `refKind`, `action` `create|replace|rollback`, `authority`;
+  decision `ALLOW`) before the row is written; if the audit sink fails, nothing is written. A write that loses a race after its audit
+  record is recorded again with decision `DENY`.
+- **Rotation:** replace the value in place with `If-Match` (optimistic concurrency); the declaration and the reference stay unchanged.
+  The replaced value is retained (encrypted) for 24 hours and can be restored with `"rollback": true`; afterwards it is purged. A
+  versioned key (`apikey-2027`) plus a declaration change also works and keeps the old value until the commit is applied. Mounted
+  secrets are rotated by updating the file (no `subPath` mount, see runbook 10.1).
 
 ### 3.5 Plugin configuration and services
 
@@ -315,8 +321,9 @@ plugin class, publishing, the SHA-256 hash for `TrustedPluginHashes`, configurat
 - **Declarations:** Git-sync plan and apply (and the Catalog API, including dry run) check that the plugin is loaded on the replica that
   serves the request; with identical images this holds on every replica.
 - **Secrets:** mounted plugin secrets must be mounted on every replica; server-managed plugin secrets live in the governance database and
-  are visible to every replica, which must all use the same `datasource-secret-kek`; a replaced value is served by every replica within
-  30 seconds (per-replica cache bound).
+  are visible to every replica, which must all use the same `datasource-secret-kek`; a replaced value is announced to every replica
+  through the shared event bus (Redis when enabled) and served by every replica within 30 seconds even when the announcement is lost
+  (per-replica cache bound).
 - **Limits:** the per-plugin bulkhead (16 concurrent calls, circuit after abandoned calls) and `maxConcurrentCalls` count per replica; the
   cluster-wide ceiling is the value times the replica count.
 

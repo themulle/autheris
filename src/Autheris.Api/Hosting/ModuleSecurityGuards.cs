@@ -71,6 +71,10 @@ internal static class ModuleSecurityGuards
         typeof(Autheris.Application.Webhooks.IWebhookOutbox),
         // Persistence port of encrypted datasource secrets: registered by the host only.
         typeof(Autheris.Infrastructure.Security.IDatasourceSecretStore),
+        // #1936: replacement, owner-path decision and invalidation of stored secrets: registered by the host only.
+        typeof(Autheris.Application.Security.IManagedSecretStore),
+        typeof(Autheris.Application.Security.IDatasourceSecretOwnerCheck),
+        typeof(Autheris.Application.Security.ISecretChangeNotifier),
     ];
 
     private static readonly string[] ProtectedNamespaces =

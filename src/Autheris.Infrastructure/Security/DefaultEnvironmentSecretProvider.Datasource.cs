@@ -11,7 +11,6 @@ public sealed partial class DefaultEnvironmentSecretProvider
     private const int MaxPlaintextBytes = 16 * 1024;
     private const int MaxCacheEntries = 4096;
     private const string GitSyncMountFolder = "autheris-datasource";
-    private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
 
     private readonly ConcurrentDictionary<string, CachedSecret> _datasourceCache = new(StringComparer.Ordinal);
     private DatasourceSecretCipher? _cipher;
@@ -26,7 +25,7 @@ public sealed partial class DefaultEnvironmentSecretProvider
     [GeneratedRegex(@"^datasource:(?<domain>[a-z0-9_-]{1,64}):_plugin:(?<source>[a-z][a-z0-9_-]{0,62}):(?<key>[a-z0-9][a-z0-9_-]{0,63})\z", RegexOptions.CultureInvariant)]
     private static partial Regex PluginRefRegex();
 
-    private DatasourceSecretCipher Cipher => _cipher ??= new DatasourceSecretCipher(this);
+    private DatasourceSecretCipher Cipher => _cipher ??= new DatasourceSecretCipher(this, _timeProvider);
 
     private bool HasStore => _datasourceStore is not null || _datasourceStoreFactory is not null;
 
@@ -183,9 +182,9 @@ public sealed partial class DefaultEnvironmentSecretProvider
             }
         }
 
-        // #1935: replaceable plugin secrets are cached for a short bound only, so a replacement on another replica is seen quickly.
-        var ttl = DatasourceSecretRefPolicy.IsPluginStoreRef(canonical) ? PluginStoreCacheTtl : CacheTtl;
-        _datasourceCache[canonical] = new CachedSecret((byte[])plaintext.Clone(), now + ttl);
+        // #1935, #1936: every stored secret is replaceable, so it is cached for a short bound only and a replacement on another replica
+        // is seen within it even when the invalidation message is lost.
+        _datasourceCache[canonical] = new CachedSecret((byte[])plaintext.Clone(), now + StoredSecretCacheTtl);
     }
 
     /// <summary>The in-memory map replaces the store only in Development while no key-encryption secret can be resolved.</summary>

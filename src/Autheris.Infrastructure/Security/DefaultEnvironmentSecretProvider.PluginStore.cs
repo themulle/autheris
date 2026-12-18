@@ -7,32 +7,24 @@ namespace Autheris.Infrastructure.Security;
 /// <summary>
 /// #1935: server-managed plugin secrets (<c>datasource:{domain}:_pluginstore:{sourceName}:{key}</c>). They share the encrypted
 /// <c>datasource_secrets</c> rows, the key-encryption key and the AAD binding of every other datasource secret; unlike those they can be
-/// replaced in place (compare-and-replace on the previous ciphertext). Reads are cached per process for <see cref="PluginStoreCacheTtl"/>
-/// only, so a replacement on another replica is seen within that bound; a local write drops the cached entry at once.
+/// created through the plugin secret API. Replacement goes through <see cref="Replace"/> (#1936), which retains the previous version. Reads are
+/// cached per process for <see cref="StoredSecretCacheTtl"/> only, so a replacement on another replica is seen within that bound; a local
+/// write drops the cached entry at once.
 /// </summary>
 public sealed partial class DefaultEnvironmentSecretProvider : IPluginSecretStore
 {
-    /// <summary>Upper bound for serving a replaced plugin secret from the cache of another replica.</summary>
-    public static readonly TimeSpan PluginStoreCacheTtl = TimeSpan.FromSeconds(30);
+    /// <summary>Upper bound for serving a replaced stored secret from the cache of another replica (#1935, #1936).</summary>
+    public static readonly TimeSpan StoredSecretCacheTtl = TimeSpan.FromSeconds(30);
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _inMemoryETags = new(StringComparer.Ordinal);
 
     public bool IsAvailable => !HasStore || UseDevelopmentFallbackForPluginStore() || Cipher.IsAvailable;
 
-    public PluginSecretMetadata Describe(string secretRef)
+    PluginSecretMetadata IPluginSecretStore.Describe(string secretRef)
     {
         var canonical = RequireStoredPluginRef(secretRef);
-        if (!HasStore || UseDevelopmentFallbackForPluginStore())
-        {
-            return _inMemorySecrets.ContainsKey(canonical) && _inMemoryETags.TryGetValue(canonical, out var memoryTag)
-                ? new PluginSecretMetadata(canonical, true, memoryTag, null)
-                : new PluginSecretMetadata(canonical, false, null, null);
-        }
-
-        var record = FindRecord(canonical);
-        return record is null
-            ? new PluginSecretMetadata(canonical, false, null, null)
-            : new PluginSecretMetadata(canonical, true, ETagOf(record.Ciphertext), record.CreatedAt);
+        var metadata = Describe(canonical);
+        return new PluginSecretMetadata(canonical, metadata.Exists, metadata.ETag, metadata.UpdatedAt);
     }
 
     public PluginSecretWriteResult Write(string secretRef, byte[] value, string? expectedETag)
@@ -44,9 +36,18 @@ public sealed partial class DefaultEnvironmentSecretProvider : IPluginSecretStor
             throw new ArgumentException("The secret value must be between 1 byte and 16 KiB.", nameof(value));
         }
 
+        if (expectedETag is not null)
+        {
+            // #1936: a replacement retains the previous version like every other stored secret.
+            var replaced = Replace(canonical, value, expectedETag);
+            return replaced.Status == ManagedSecretWriteStatus.Written
+                ? new PluginSecretWriteResult(PluginSecretWriteStatus.Written, replaced.ETag)
+                : new PluginSecretWriteResult(PluginSecretWriteStatus.PreconditionFailed, null);
+        }
+
         if (!HasStore || UseDevelopmentFallbackForPluginStore())
         {
-            return WriteInMemory(canonical, value, expectedETag);
+            return CreateInMemory(canonical, value);
         }
 
         var store = ResolveStore();
@@ -56,22 +57,9 @@ public sealed partial class DefaultEnvironmentSecretProvider : IPluginSecretStor
         var record = new DatasourceSecretRecord(canonical, ExtractDomain(canonical), kekId, blob, _timeProvider.GetUtcNow());
         try
         {
-            if (expectedETag is null)
-            {
-                return store.TryInsert(record)
-                    ? Written(canonical, blob)
-                    : new PluginSecretWriteResult(PluginSecretWriteStatus.AlreadyExists, null);
-            }
-
-            var current = FindRecord(canonical);
-            if (current is null || !string.Equals(ETagOf(current.Ciphertext), expectedETag, StringComparison.Ordinal))
-            {
-                return new PluginSecretWriteResult(PluginSecretWriteStatus.PreconditionFailed, null);
-            }
-
-            return store.TryReplace(record, current.Ciphertext)
+            return store.TryInsert(record)
                 ? Written(canonical, blob)
-                : new PluginSecretWriteResult(PluginSecretWriteStatus.PreconditionFailed, null);
+                : new PluginSecretWriteResult(PluginSecretWriteStatus.AlreadyExists, null);
         }
         catch (Exception ex) when (ex is not ArgumentException and not InvalidOperationException)
         {
@@ -86,23 +74,16 @@ public sealed partial class DefaultEnvironmentSecretProvider : IPluginSecretStor
         return new PluginSecretWriteResult(PluginSecretWriteStatus.Written, ETagOf(blob));
     }
 
-    private PluginSecretWriteResult WriteInMemory(string canonical, byte[] value, string? expectedETag)
+    private PluginSecretWriteResult CreateInMemory(string canonical, byte[] value)
     {
         lock (_inMemoryETags)
         {
-            var exists = _inMemorySecrets.ContainsKey(canonical);
-            if (expectedETag is null && exists)
+            if (_inMemorySecrets.ContainsKey(canonical))
             {
                 return new PluginSecretWriteResult(PluginSecretWriteStatus.AlreadyExists, null);
             }
 
-            if (expectedETag is not null &&
-                (!exists || !_inMemoryETags.TryGetValue(canonical, out var current) || !string.Equals(current, expectedETag, StringComparison.Ordinal)))
-            {
-                return new PluginSecretWriteResult(PluginSecretWriteStatus.PreconditionFailed, null);
-            }
-
-            var tag = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+            var tag = NewInMemoryETag();
             _inMemorySecrets[canonical] = (byte[])value.Clone();
             _inMemoryETags[canonical] = tag;
             return new PluginSecretWriteResult(PluginSecretWriteStatus.Written, tag);

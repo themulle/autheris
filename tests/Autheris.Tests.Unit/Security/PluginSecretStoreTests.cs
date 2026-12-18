@@ -100,7 +100,7 @@ public sealed class PluginSecretStoreTests : IDisposable
         Text(replicaB.GetSecretBytes(StoreRef)).ShouldBe("v1-secret");
 
         replicaA.Write(StoreRef, Bytes("v2-secret"), created.ETag);
-        _time.Advance(DefaultEnvironmentSecretProvider.PluginStoreCacheTtl + TimeSpan.FromSeconds(1));
+        _time.Advance(DefaultEnvironmentSecretProvider.StoredSecretCacheTtl + TimeSpan.FromSeconds(1));
 
         Text(replicaB.GetSecretBytes(StoreRef)).ShouldBe("v2-secret");
     }
