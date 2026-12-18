@@ -228,11 +228,14 @@ public sealed class ManagedSecretStoreTests : IDisposable
         await service.StartAsync(CancellationToken.None);
         _store.Rows[Ref].KekId.ShouldBe(oldKekId);
         // ExecuteAsync starts on a background thread: keep moving the clock until its first pass ran.
-        for (var i = 0; i < 500 && _store.Rows[Ref].KekId == oldKekId; i++)
-        {
-            _time.Advance(TimeSpan.FromSeconds(30));
-            await Task.Delay(10);
-        }
+        await WaitHelper.WaitUntil(
+            () =>
+            {
+                _time.Advance(TimeSpan.FromSeconds(30));
+                return _store.Rows[Ref].KekId != oldKekId;
+            },
+            WaitHelper.HangGuard,
+            "the first maintenance pass re-encrypts the row");
 
         await service.StopAsync(CancellationToken.None);
         _store.Rows[Ref].KekId.ShouldNotBe(oldKekId);
