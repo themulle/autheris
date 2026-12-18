@@ -1,5 +1,6 @@
 namespace Autheris.Api.Hosting.Warmup;
 
+using Autheris.Application.Runtime.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Options;
 /// step the remaining budget through a token plus a hard <c>WaitAsync</c> bound, honours the host stopping token and logs the step
 /// name and the exception type only.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Runs best-effort local warmup steps on each node after startup.")]
 public sealed partial class StartupWarmupService(
     IEnumerable<IStartupWarmup> steps,
     StartupWarmupState state,

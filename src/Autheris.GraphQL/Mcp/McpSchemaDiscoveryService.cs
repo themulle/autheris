@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Mcp.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using HotChocolate.Execution;
@@ -25,6 +26,7 @@ using Microsoft.Extensions.Logging;
 /// <c>/health/ready</c> stays 503 until <see cref="Phase"/> is <see cref="McpSchemaDiscoveryPhase.Ready"/>. A failure sets
 /// <see cref="McpSchemaDiscoveryPhase.Failed"/> and retries with back-off (5 s doubling, cap 60 s); it never stops the host.
 /// </remarks>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Discovers GraphQL schema tools into each node's local MCP tool registry.")]
 public sealed partial class McpSchemaDiscoveryService : BackgroundService, IMcpSchemaDiscoveryState
 {
     internal static readonly TimeSpan InitialBackoff = TimeSpan.FromSeconds(5);

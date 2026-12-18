@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.State;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -21,6 +22,7 @@ namespace Autheris.Application.Audit;
 /// Fenced background worker that periodically purges
 /// expired audit entries older than configured retention floors, maintaining tamper-evident cryptographic continuity.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Leased, "Executes cryptographic audit prefix purges under a renewed, fenced distributed lease.")]
 public sealed class AuditRetentionPurgeWorker : BackgroundService
 {
     public const string LeaseKey = "autheris:lease:audit-retention-purge";

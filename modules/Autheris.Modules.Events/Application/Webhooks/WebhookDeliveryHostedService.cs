@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Webhooks;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -24,6 +25,7 @@ using Microsoft.Extensions.Options;
 /// attempt budgets go to dead letters. A node-local failure counter pauses (circuit) a persistently failing subscription cluster-wide
 /// by deferring its pending rows.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.DbClaimed, "Claims disjoint leased batches from the webhook outbox in the database.")]
 public sealed class WebhookDeliveryHostedService : BackgroundService
 {
     private static readonly Counter<long> DeliveriesCounter = GatewayDiagnostics.Meter.CreateCounter<long>(

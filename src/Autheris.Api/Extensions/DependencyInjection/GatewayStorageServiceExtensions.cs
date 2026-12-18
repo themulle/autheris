@@ -2,7 +2,6 @@ namespace Autheris.Api.Extensions.DependencyInjection;
 
 using System;
 using System.Linq;
-using Autheris.Api.Endpoints.Health;
 using Autheris.Application.State.Caching.Interfaces;
 using Autheris.Application.State.Caching.Services;
 using Autheris.Application.Common.Interfaces;
@@ -16,7 +15,6 @@ using Autheris.Domain.Options;
 using Autheris.Infrastructure.Cache;
 using Autheris.Infrastructure.Databricks;
 using Autheris.Domain.Diagnostics;
-using Autheris.Infrastructure.Health;
 using Autheris.Infrastructure.Idempotency;
 using Autheris.Infrastructure.Messaging;
 using Autheris.Infrastructure.Persistence;
@@ -92,15 +90,10 @@ public static class GatewayStorageServiceExtensions
 
         services.AddSingleton<IParameterBudgetProvider, DatabaseParameterBudgetProvider>();
 
-        // SQL Connection Factory & Health Checks
+        // SQL Connection Factory & Catalog Providers
         // WP-X0j: Databricks is opened through the REST facade over the Statement Execution client. Wired but Experimental: it is not
         // admitted to WebSQL (SqlDialectMapper.IsExecutable, S-4) until a green G9 run.
         services.AddDatabricksStatementExecution();
-        // Issue #1122: the Unity Catalog reconciler (idles unless a Databricks data source has a provisioning section).
-        services.AddScoped<Autheris.Application.Governance.Provisioning.IUcTableContextSource, Autheris.Application.Governance.Provisioning.UcTableContextSource>();
-        services.AddSingleton<Autheris.Application.Governance.Provisioning.UcProvisioningState>();
-        services.AddScoped<Autheris.Application.Governance.Provisioning.UcProvisioningReconciler>();
-        services.AddHostedService<Autheris.Application.Governance.Provisioning.UcProvisioningService>();
         // Issue #1810: SQL Server connections evicted after an error that leaves the session unusable (read by the readiness check).
         services.AddSingleton(sp => new Autheris.Infrastructure.Persistence.SourceConnectionFailureTracker(sp.GetService<TimeProvider>()));
         services.AddSingleton<ISqlConnectionFactory, SqlConnectionFactory>();
@@ -115,19 +108,6 @@ public static class GatewayStorageServiceExtensions
         services.AddSingleton(catalogOptions);
         services.AddSingleton<GovernedCatalogProvider>();
         services.AddSingleton<IGovernedCatalogProvider>(sp => sp.GetRequiredService<GovernedCatalogProvider>());
-        services.AddSingleton<AuditChainIntegrityMonitor>();
-        services.AddHostedService(sp => sp.GetRequiredService<AuditChainIntegrityMonitor>());
-        services.AddHostedService<Autheris.Api.Configuration.Validation.DmlIdempotencyStoreStartupCheck>();
-        // Anonymous /health/ready uses ReadinessProbe (2 s single-flight cache + 5 s shared timeout) over the pod-local checks of
-        // GatewayHealthCheckService; the shared dependencies are reported as degraded components only.
-        // Data source readiness (Gateway:DataSources:Health): cached SELECT 1 probes through the governed connection factory.
-        services.AddSingleton<Autheris.Infrastructure.Health.DataSourceReadinessCheck>();
-        services.AddSingleton<GatewayHealthCheckService>();
-        services.AddSingleton<IGatewayHealthCheckService>(sp =>
-            sp.GetRequiredService<GatewayHealthCheckService>());
-        services.AddSingleton<ReadinessProbe>();
-        // Shared dependencies no longer fail readiness: a periodic evaluation reports them as a gauge and logs state changes.
-        services.AddHostedService<Autheris.Infrastructure.Health.DependencyHealthMonitor>();
 
         return services;
     }

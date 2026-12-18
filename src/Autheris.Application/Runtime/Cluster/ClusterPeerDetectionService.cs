@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.Options;
 /// <c>503 CLUSTER_TOPOLOGY_CONFLICT</c> until the extra replicas are gone. A failed heartbeat keeps the last verdict (a shared database
 /// outage neither raises nor clears a conflict) and marks detection as unavailable. Graceful stop removes the own row.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Publishes each replica's own heartbeat row and monitors live peer topology.")]
 public sealed class ClusterPeerDetectionService : BackgroundService
 {
     internal const string ConflictMessage =

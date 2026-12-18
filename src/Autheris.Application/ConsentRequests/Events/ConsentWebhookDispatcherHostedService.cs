@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Audit;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Webhooks;
 using Autheris.Domain.Audit;
 using Autheris.Domain.Common;
@@ -22,6 +23,7 @@ using Microsoft.Extensions.Options;
 /// with each external workflow system's protected secret via <see cref="WebhookDeliveryClient"/>, retries transient
 /// failures with <see cref="WebhookRetryPolicy"/>, and dead-letters exhausted or permanently failing deliveries.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.DbClaimed, "Claims disjoint leased batches from the consent event outbox in the database.")]
 public sealed class ConsentWebhookDispatcherHostedService : BackgroundService
 {
     private static readonly Counter<long> DeliveriesCounter = GatewayDiagnostics.Meter.CreateCounter<long>(

@@ -101,4 +101,21 @@ public sealed class CompositionRootModularizationTests
         scope.ServiceProvider.GetRequiredService<Lazy<IFederatedQueryExecutionService>>().Value.ShouldNotBeNull();
     }
 
+    [Fact]
+    public void ProvisioningAndHealthExtensions_CanBeRegisteredIndependently()
+    {
+        var (services, _, _) = CreateTestSetup();
+
+        services.AddAutherisProvisioning();
+        services.AddAutherisHealth();
+
+        var serviceTypes = services.Select(d => d.ServiceType).ToHashSet();
+        serviceTypes.ShouldContain(typeof(Autheris.Application.Governance.Provisioning.IUcTableContextSource));
+        serviceTypes.ShouldContain(typeof(Autheris.Application.Governance.Provisioning.UcProvisioningState));
+        serviceTypes.ShouldContain(typeof(Autheris.Application.Governance.Provisioning.UcProvisioningReconciler));
+        serviceTypes.ShouldContain(typeof(IGatewayHealthCheckService));
+        serviceTypes.ShouldContain(typeof(Autheris.Api.Endpoints.Health.ReadinessProbe));
+        serviceTypes.ShouldContain(typeof(Autheris.Infrastructure.Health.AuditChainIntegrityMonitor));
+    }
+
 }

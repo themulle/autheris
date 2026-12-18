@@ -21,6 +21,7 @@ public sealed record ClusterPartition(string Key, ClusterSchedule Schedule);
 /// A partition never runs unguarded: an unreachable cluster state store skips the cycle, and a lost lease cancels the running work.
 /// The job metrics of <see cref="ClusterScheduledService{TJob}"/> are reused with a partition-free <c>job</c> label (cardinality).
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.Partitioned, "Shards work items across replicas via cluster partition leases.")]
 public abstract class ClusterPartitionedService : BackgroundService
 {
     private static readonly TimeSpan MinDisabledRecheck = TimeSpan.FromMinutes(1);

@@ -135,11 +135,11 @@ public sealed class GrantExpiryHostedServiceTests
     }
 
     [Fact]
-    public async Task RunSweepWithLockAsync_WhenLockBusy_ReturnsNullWithoutTouchingStore()
+    public async Task RunSweepWithLockAsync_WhenLeaseBusy_ReturnsNullWithoutTouchingStore()
     {
         var clusterState = Substitute.For<IDistributedClusterStateProvider>();
-        clusterState.TryAcquireLockAsync(GrantExpiryHostedService.ScanLockKey, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<IAsyncDisposable?>((IAsyncDisposable?)null));
+        clusterState.TryAcquireLeaseAsync(GrantExpiryHostedService.ScanLockKey, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IDistributedLease?>((IDistributedLease?)null));
 
         var store = Substitute.For<IGrantExpiryStore>();
         var router = Substitute.For<IConsentWorkflowRouter>();
@@ -154,6 +154,105 @@ public sealed class GrantExpiryHostedServiceTests
 
         result.ShouldBeNull();
         await store.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunSweepWithLockAsync_WhenStoreUnavailable_ReturnsNullWithoutTouchingStore()
+    {
+        var clusterState = Substitute.For<IDistributedClusterStateProvider>();
+        clusterState.TryAcquireLeaseAsync(GrantExpiryHostedService.ScanLockKey, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<IDistributedLease?>>(_ => throw new ClusterStateUnavailableException("lease", GrantExpiryHostedService.ScanLockKey, null));
+
+        var store = Substitute.For<IGrantExpiryStore>();
+        var router = Substitute.For<IConsentWorkflowRouter>();
+        var service = new GrantExpiryHostedService(
+            store,
+            router,
+            NullLogger<GrantExpiryHostedService>.Instance,
+            clusterState,
+            new FakeTimeProvider(BaseTime));
+
+        var result = await service.RunSweepWithLockAsync(CancellationToken.None);
+
+        result.ShouldBeNull();
+        await store.DidNotReceive().GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunSweepWithLockAsync_WhenLeaseLostDuringSweep_CancelsInFlightSweepAndReturnsNull()
+    {
+        var lease = new TestLease();
+        var clusterState = Substitute.For<IDistributedClusterStateProvider>();
+        clusterState.TryAcquireLeaseAsync(GrantExpiryHostedService.ScanLockKey, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IDistributedLease?>(lease));
+
+        var store = Substitute.For<IGrantExpiryStore>();
+        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var token = (CancellationToken)ci[5];
+                lease.Lose();
+                token.ThrowIfCancellationRequested();
+                return [];
+            });
+
+        var router = Substitute.For<IConsentWorkflowRouter>();
+        var service = new GrantExpiryHostedService(
+            store,
+            router,
+            NullLogger<GrantExpiryHostedService>.Instance,
+            clusterState,
+            new FakeTimeProvider(BaseTime));
+
+        var result = await service.RunSweepWithLockAsync(CancellationToken.None);
+
+        result.ShouldBeNull();
+        lease.Disposed.ShouldBeTrue();
+        await store.DidNotReceive().GetExpiredGrantsWithoutRecordAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunSweepWithLockAsync_WhenLeaseAcquired_RunsSweepAndDisposesLease()
+    {
+        var lease = new TestLease();
+        var clusterState = Substitute.For<IDistributedClusterStateProvider>();
+        clusterState.TryAcquireLeaseAsync(GrantExpiryHostedService.ScanLockKey, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IDistributedLease?>(lease));
+
+        var store = Substitute.For<IGrantExpiryStore>();
+        store.GetGrantsWithPendingReminderAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.GetExpiredGrantsWithoutRecordAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([]);
+        store.GetOpenPendingRequestsAsync(Arg.Any<DateTimeOffset>(), Arg.Any<GrantExpirySweepCursor?>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var router = Substitute.For<IConsentWorkflowRouter>();
+        var service = new GrantExpiryHostedService(
+            store,
+            router,
+            NullLogger<GrantExpiryHostedService>.Instance,
+            clusterState,
+            new FakeTimeProvider(BaseTime));
+
+        var result = await service.RunSweepWithLockAsync(CancellationToken.None);
+
+        result.ShouldBe(new GrantExpirySweepSummary(0, 0, 0));
+        lease.Disposed.ShouldBeTrue();
+    }
+
+    private sealed class TestLease : IDistributedLease
+    {
+        private readonly CancellationTokenSource _lost = new();
+        public bool Disposed { get; private set; }
+        public string ResourceKey => GrantExpiryHostedService.ScanLockKey;
+        public long Token => 1;
+        public CancellationToken LeaseLost => _lost.Token;
+        public DateTimeOffset LastConfirmedAt => BaseTime;
+        public void Lose() => _lost.Cancel();
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            _lost.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static Consent BuildConsent(DateTimeOffset validFrom, DateTimeOffset validTo) => new()

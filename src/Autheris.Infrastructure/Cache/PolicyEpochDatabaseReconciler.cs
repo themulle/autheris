@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Options;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,7 @@ namespace Autheris.Infrastructure.Cache;
 /// While no read succeeded within <see cref="MaxAge"/> the epoch service confirms no cached decision and cached access profiles are
 /// dropped after every failed read (fail closed).
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Reconciles committed database policy epochs into each node's local cache.")]
 public sealed class PolicyEpochDatabaseReconciler : BackgroundService
 {
     /// <summary>The first read after a start covers this window, so a bump lost shortly before a restart of every replica is applied.</summary>

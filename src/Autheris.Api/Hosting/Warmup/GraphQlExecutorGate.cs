@@ -1,5 +1,6 @@
 namespace Autheris.Api.Hosting.Warmup;
 
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Domain.Options;
 using HotChocolate.Execution;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Options;
 /// with back-off (5 s doubling, cap 60 s); the global warm-up timeout never opens the gate. Once Ready it latches; later
 /// <c>ExecutorEvicted</c>events trigger one coalesced eager probe whose failure never flips readiness.
 /// </summary>
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Drives each node's local GraphQL executor readiness and eviction probes.")]
 public sealed partial class GraphQlExecutorGate(
     IRequestExecutorProvider executorProvider,
     IOptions<GatewayOptions> gatewayOptions,

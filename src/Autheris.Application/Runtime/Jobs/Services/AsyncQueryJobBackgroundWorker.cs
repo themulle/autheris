@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
+using Autheris.Application.Runtime.Hosting;
 using Autheris.Application.Runtime.Jobs.Interfaces;
 using Autheris.Application.Sql;
 using Autheris.Application.State;
@@ -26,6 +27,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
+[HostedServiceCoordination(HostedServiceCoordinationMode.PerNode, "Dequeues and executes async query jobs concurrently across node workers.")]
 public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
 {
     private readonly IAsyncQueryJobManager _jobManager;
