@@ -655,8 +655,8 @@ Credentials of HTTP datasources (registration, OpenAPI ingestion, access plannin
   file rules as Git-sync secrets; in Kubernetes `items[].path: acme/_plugin/weather/api-key`). They are read on every use, so a Secret
   update (atomic `..data` swap) applies without a restart. Server-managed plugin secrets use `datasource:{domain}:_pluginstore:{source}:{key}`
   and are rows of `datasource_secrets` like every datasource secret (same key-encryption key and ciphertext format). Unlike other
-  datasource secrets they can be replaced in place: `PUT /api/v1/catalog/plugin-secrets` with `If-Match` (F-EXT-02 3.4.1), audited as
-  `PLUGIN_SECRET_WRITTEN` before the write. Each replica caches a resolved value for at most 30 seconds. All other datasource secrets stay
+  datasource secrets they can be replaced in place: `PUT /api/v1/catalog/secrets` with `If-Match` (F-EXT-02 3.4.1), audited as
+  `SECRET_WRITTEN` (`refKind: pluginStore`) before the write. Each replica caches a resolved value for at most 30 seconds. All other datasource secrets stay
   write-once.
 
 ## 11. Usage Accounting Retention, Purge & Erasure

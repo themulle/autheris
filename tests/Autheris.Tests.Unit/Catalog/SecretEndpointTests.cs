@@ -16,6 +16,8 @@ using Autheris.Domain.Audit;
 using Autheris.Domain.Options;
 using Autheris.Infrastructure.Security;
 using Autheris.Tests.Common;
+using Microsoft.AspNetCore.Authorization;
+using NSubstitute;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -23,9 +25,9 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
-/// <summary>#1935: <c>PUT /api/v1/catalog/plugin-secrets</c> and <c>GET /api/v1/catalog/plugin-secrets/metadata</c>.</summary>
+/// <summary>#1935: <c>PUT /api/v1/catalog/secrets</c> (plugin store references).</summary>
 [Trait("Category", "Security")]
-public sealed class PluginSecretEndpointTests
+public sealed class SecretEndpointTests
 {
     private const string StoreRef = "datasource:acme:_pluginstore:weather:api-key";
     private const string Value = "very-secret-api-key-value";
@@ -67,8 +69,16 @@ public sealed class PluginSecretEndpointTests
 
     private static string Body(IResult result) => JsonSerializer.Serialize((result as IValueHttpResult)?.Value);
 
-    private Task<IResult> PutAsync(IPluginSecretStore store, Audit audit, string secretRef = StoreRef, string value = Value, bool dryRun = false, string? ifMatch = null, HttpContext? context = null) =>
-        PluginSecretEndpoints.PutPluginSecretHandler(new PluginSecretWriteRequest(secretRef, value), store, audit, Options_(), context ?? Context(dryRun, ifMatch), CancellationToken.None);
+    private static IAuthorizationService Authorization(bool allowed)
+    {
+        var service = Substitute.For<IAuthorizationService>();
+        service.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<string>())
+            .Returns(allowed ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+        return service;
+    }
+
+    private Task<IResult> PutAsync(IPluginSecretStore store, Audit audit, string secretRef = StoreRef, string value = Value, bool dryRun = false, string? ifMatch = null, HttpContext? context = null, IAuthorizationService? authorization = null) =>
+        SecretEndpoints.PutSecretHandler(new SecretWriteRequest(secretRef, value), store, authorization ?? Authorization(true), audit, Options_(), context ?? Context(dryRun, ifMatch), CancellationToken.None);
 
     [Fact]
     public async Task Create_Stores_AuditsReferenceOnly_AndNeverEchoesTheValue()
@@ -84,7 +94,8 @@ public sealed class PluginSecretEndpointTests
         context.Response.Headers.ETag.ToString().ShouldNotBeNullOrEmpty();
         Encoding.UTF8.GetString(store.GetSecretBytes(StoreRef)).ShouldBe(Value);
         var entry = audit.Entries.ShouldHaveSingleItem();
-        entry.EventType.ShouldBe(AuditEventTypes.PluginSecretWritten);
+        entry.EventType.ShouldBe(AuditEventTypes.SecretWritten);
+        entry.DetailsJson.ShouldContain("\"refKind\":\"pluginStore\"");
         entry.Decision.ShouldBe("ALLOW");
         JsonSerializer.Serialize(entry).ShouldNotContain(Value);
         entry.DetailsJson.ShouldContain(StoreRef);
@@ -196,9 +207,37 @@ public sealed class PluginSecretEndpointTests
     }
 
     [Fact]
+    public async Task CallerWithoutTheKindsPolicy_IsForbidden_BeforeAnyStoreAccessOrAudit()
+    {
+        var store = Store();
+        var audit = new Audit();
+        var authorization = Authorization(false);
+
+        var result = await PutAsync(store, audit, authorization: authorization);
+
+        Status(result).ShouldBe(StatusCodes.Status403Forbidden);
+        _rows.Rows.ShouldBeEmpty();
+        audit.Entries.ShouldBeEmpty();
+        await authorization.Received(1).AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Autheris.Api.Security.GatewayPolicies.GovernanceAdmin);
+    }
+
+    [Fact]
+    public void WritePrivilege_IsDecidedPerReferenceKind_AndUnsupportedKindsHaveNone()
+    {
+        SecretEndpoints.Classify(StoreRef, out var canonical).ShouldBe(SecretRefKind.PluginStore);
+        canonical.ShouldBe(StoreRef);
+        SecretEndpoints.RequiredPolicy(SecretRefKind.PluginStore).ShouldBe(Autheris.Api.Security.GatewayPolicies.GovernanceAdmin);
+        SecretEndpoints.RequiredPolicy(SecretRefKind.Unsupported).ShouldBeNull();
+        foreach (var other in new[] { "datasource:acme:weather:auth_secret", "datasource:acme:_gitsync:weather:k", "datasource:acme:_plugin:weather:k", "forwardauth-secret" })
+        {
+            SecretEndpoints.Classify(other, out _).ShouldBe(SecretRefKind.Unsupported);
+        }
+    }
+
+    [Fact]
     public void Request_ToString_HidesTheValue()
     {
-        new PluginSecretWriteRequest(StoreRef, Value).ToString().ShouldNotContain(Value);
+        new SecretWriteRequest(StoreRef, Value).ToString().ShouldNotContain(Value);
     }
 
     private sealed class Audit : IAuditWriter
