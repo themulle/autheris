@@ -635,7 +635,8 @@ public sealed partial class AsyncQueryJobManager : IAsyncQueryJobManager, IAsync
     public async ValueTask SweepOrphanedScratchFilesAsync(CancellationToken ct)
     {
         var jobs = _jobOptions?.Value ?? _options?.Value?.AsyncJobs ?? new AsyncJobOptions();
-        var now = _time.GetUtcNow().UtcDateTime;
+        // Filesystem mtimes come from the OS clock, so age comparison uses TimeProvider.System.
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
         var orphanAge = TimeSpan.FromSeconds(Math.Max(1, jobs.MaxTimeoutSeconds));
         var maxAge = TimeSpan.FromHours(Math.Max(0, jobs.RetentionHours));
 

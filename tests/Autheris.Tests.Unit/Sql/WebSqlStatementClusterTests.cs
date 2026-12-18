@@ -140,9 +140,11 @@ public sealed class WebSqlStatementClusterTests : IDisposable
             {
                 var token = call.Arg<CancellationToken>();
                 started.TrySetResult();
+                var waitForCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = token.Register(() => waitForCancel.TrySetCanceled(token));
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(30), token);
+                    await waitForCancel.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 }
                 catch (OperationCanceledException)
                 {
