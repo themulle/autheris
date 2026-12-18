@@ -168,15 +168,22 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
     /// <summary>A job still queued at shutdown is cancelled: the in-memory queue does not survive the process.</summary>
     private async Task DiscardQueuedAsync(AsyncJobExecutionItem item)
     {
-        // Nothing ran: the cost reserved at submit is returned.
-        await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, item.Admission, _logger).ConfigureAwait(false);
-        var cancelled = item.Job with
+        try
         {
-            State = AsyncJobState.Cancelled,
-            CompletedAt = DateTimeOffset.UtcNow,
-            ErrorMessage = "Job cancelled because the gateway is shutting down."
-        };
-        await _queue.TryTransitionAsync(cancelled, CancellationToken.None).ConfigureAwait(false);
+            // Nothing ran: the cost reserved at submit is returned.
+            await Autheris.Application.Sql.Cost.ClientSqlCostMeter.RefundAsync(_costQuota, item.Admission, _logger).ConfigureAwait(false);
+            var cancelled = item.Job with
+            {
+                State = AsyncJobState.Cancelled,
+                CompletedAt = DateTimeOffset.UtcNow,
+                ErrorMessage = "Job cancelled because the gateway is shutting down."
+            };
+            await _queue.TryTransitionAsync(cancelled, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            item.Cts.Dispose();
+        }
     }
 
     /// <summary>SR-M-21: periodically removes finished jobs and their result files after the retention period.</summary>
@@ -230,6 +237,8 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         }
         finally
         {
+            item.Cts.Dispose();
+
             // Settled exactly once: the actual cost when the statement ran (failure fee on failure or cancel), a refund when it never started.
             if (cost.Ran)
             {

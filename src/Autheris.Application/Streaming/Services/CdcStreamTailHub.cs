@@ -216,6 +216,11 @@ public sealed class CdcStreamTailHub : ICdcStreamTailHub, IAsyncDisposable
     {
         lock (_signalGate)
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
             _signalSubscription ??= _signal.Subscribe((id, _) =>
             {
                 if (_readers.TryGetValue(id.Value, out var reader))

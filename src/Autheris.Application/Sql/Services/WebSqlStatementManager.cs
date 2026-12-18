@@ -48,6 +48,8 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
     private static readonly TimeSpan MaxWaitTimeout = TimeSpan.FromSeconds(300);
 
     private readonly GatewayOptions? _gatewayOptions;
+    private readonly WebSqlStatementClusterStore? _clusterStore;
+    private readonly IAsyncDisposable? _cancelSubscription;
 
     public WebSqlStatementManager(
         IServiceScopeFactory scopeFactory,
@@ -56,7 +58,8 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         TimeSpan? retentionPeriod = null,
         int? maxSessionsPerUser = null,
         int? maxTotalSessions = null,
-        IServiceProviderIsService? servicePresence = null)
+        IServiceProviderIsService? servicePresence = null,
+        WebSqlStatementClusterStore? clusterStore = null)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         if (servicePresence is not null)
@@ -82,6 +85,8 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         _maxSessionsPerUser = maxSessionsPerUser ?? (webSqlOpt?.MaxConcurrentSessionsPerUser > 0 ? webSqlOpt.MaxConcurrentSessionsPerUser : 10);
         _maxTotalSessions = maxTotalSessions ?? (webSqlOpt?.MaxTotalStatementSessions > 0 ? webSqlOpt.MaxTotalStatementSessions : 1000);
         _cleanupTimer = new Timer(CleanupExpiredSessions, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        _clusterStore = clusterStore;
+        _cancelSubscription = _clusterStore?.SubscribeCancelSignals(HandleRemoteCancelSignalAsync);
     }
 
     public WebSqlStatementManager(
@@ -167,25 +172,21 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             var sw = Stopwatch.StartNew();
 
             var sources = new SourceHolder();
-            var executionTask = Task.Run(async () =>
-            {
-                // the body always starts (no token on Task.Run), so the reservation is settled on every path: success, failure and a
-                // cancellation that arrives before or during the work. Settling twice is a no-op.
-                using var scope = _scopeFactory.CreateScope();
-                try
-                {
-                    sessionToken.ThrowIfCancellationRequested();
-                    return await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    await SettleAdmissionAsync(scope.ServiceProvider, request.Admission).ConfigureAwait(false);
-                }
-            }, CancellationToken.None);
+            var cancelFlag = new CancelFlag();
+            var createdAt = DateTimeOffset.UtcNow;
+            var executionTask = RunSessionAsync(statementId, userSid, request, user, ingress, sources, cancelFlag, createdAt, sw, sessionToken);
 
-            var session = new StatementSession(statementId, userSid, DateTimeOffset.UtcNow, sw, sessionCts, executionTask, ingress, sources);
+            var session = new StatementSession(statementId, userSid, createdAt, sw, sessionCts, executionTask, ingress, sources, cancelFlag);
             CommitSession(reservationKey, session);
             committed = true;
+
+            if (_clusterStore is not null && !executionTask.IsCompleted)
+            {
+                await PersistStatusAsync(
+                    session,
+                    new StatementExecutionStatus(statementId, "RUNNING", null, null, sw.ElapsedMilliseconds, CreatedAt: session.CreatedAt),
+                    completedAt: null).ConfigureAwait(false);
+            }
 
             return await WaitForSessionAsync(session, waitTimeout, ct).ConfigureAwait(false);
         }
@@ -221,6 +222,11 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
         if (!_sessions.TryGetValue(statementId, out var session))
         {
+            if (_clusterStore is not null)
+            {
+                return await GetRemoteStatusOrWaitAsync(statementId, owner, waitTimeout, ingress, ct).ConfigureAwait(false);
+            }
+
             throw new KeyNotFoundException($"Statement '{statementId}' was not found or has expired.");
         }
 
@@ -243,8 +249,19 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         return status;
     }
 
-    private async Task<StatementExecutionStatus?> RecheckTransportAsync(
-        StatementSession session, Sid owner, DataSourceTransportFlags ingress, CancellationToken ct)
+    private Task<StatementExecutionStatus?> RecheckTransportAsync(
+        StatementSession session, Sid owner, DataSourceTransportFlags ingress, CancellationToken ct) =>
+        RecheckTransportCoreAsync(session.StatementId, session.Ingress, session.Sources.Names, session.Stopwatch.ElapsedMilliseconds, session.CreatedAt, owner, ingress, ct);
+
+    private async Task<StatementExecutionStatus?> RecheckTransportCoreAsync(
+        string statementId,
+        DataSourceTransportFlags expectedIngress,
+        IReadOnlyList<string> sourceNames,
+        long elapsedMillis,
+        DateTimeOffset createdAt,
+        Sid owner,
+        DataSourceTransportFlags ingress,
+        CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var provider = scope.ServiceProvider;
@@ -262,7 +279,7 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 auditContext.ActorSid = owner;
             }
 
-            if (session.Ingress != ingress)
+            if (expectedIngress != ingress)
             {
                 var recorder = provider.GetService<ITransportDenialRecorder>();
                 if (recorder != null)
@@ -274,10 +291,9 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
                 throw new Autheris.Domain.Exceptions.TransportNotAllowedException(null, ingress);
             }
 
-            var names = session.Sources.Names;
-            if (names.Count > 0)
+            if (sourceNames.Count > 0)
             {
-                await gate.EnsureCatalogSourcesAsync(names, ct).ConfigureAwait(false);
+                await gate.EnsureCatalogSourcesAsync(sourceNames, ct).ConfigureAwait(false);
             }
 
             return null;
@@ -285,13 +301,13 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         catch (Autheris.Domain.Exceptions.TransportNotAllowedException)
         {
             return new StatementExecutionStatus(
-                session.StatementId, "FAILED", null, null, session.Stopwatch.ElapsedMilliseconds,
+                statementId, "FAILED", null, null, elapsedMillis,
                 Failure: new SqlFailure(SqlFailureKind.TransportDenied, "Access to the data source is not allowed over this transport.", Autheris.Domain.Exceptions.TransportNotAllowedException.Code),
-                CreatedAt: session.CreatedAt);
+                CreatedAt: createdAt);
         }
     }
 
-    public Task<bool> CancelStatementAsync(
+    public async Task<bool> CancelStatementAsync(
         string statementId,
         ClaimsPrincipal user,
         Sid owner,
@@ -306,13 +322,196 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
         if (!_sessions.TryGetValue(statementId, out var session))
         {
-            return Task.FromResult(false);
+            if (_clusterStore is null)
+            {
+                return false;
+            }
+
+            var remote = await _clusterStore.GetAsync(statementId, ct).ConfigureAwait(false);
+            if (remote is null)
+            {
+                return false;
+            }
+
+            ValidateOwnerSid(remote.OwnerSid, owner);
+            return await _clusterStore.MarkCancelledAsync(statementId, owner.Value, ct).ConfigureAwait(false);
         }
 
         ValidateSessionOwnership(session, owner);
         session.IsCancelled = true;
         try { session.Cts.Cancel(); } catch (ObjectDisposedException) { }
-        return Task.FromResult(true);
+        if (_clusterStore is not null)
+        {
+            await _clusterStore.MarkCancelledAsync(statementId, owner.Value, ct).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    private async Task<StatementExecutionStatus> GetRemoteStatusOrWaitAsync(
+        string statementId,
+        Sid owner,
+        TimeSpan waitTimeout,
+        DataSourceTransportFlags ingress,
+        CancellationToken ct)
+    {
+        var record = await _clusterStore!.GetAsync(statementId, ct).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Statement '{statementId}' was not found or has expired.");
+
+        ValidateOwnerSid(record.OwnerSid, owner);
+
+        if (await RecheckTransportCoreAsync(
+                record.StatementId, record.Ingress, record.SourceNames, record.Status.ElapsedTimeMillis, record.CreatedAtUtc, owner, ingress, ct).ConfigureAwait(false) is { } denied)
+        {
+            return denied;
+        }
+
+        if (record.Status.State is "QUEUED" or "RUNNING" && waitTimeout > TimeSpan.Zero)
+        {
+            var effectiveTimeout = waitTimeout > MaxWaitTimeout ? MaxWaitTimeout : waitTimeout;
+            var deadline = _clusterStore.UtcNow + effectiveTimeout;
+            while (record.Status.State is "QUEUED" or "RUNNING" && _clusterStore.UtcNow < deadline)
+            {
+                var remaining = deadline - _clusterStore.UtcNow;
+                var delay = remaining < TimeSpan.FromMilliseconds(25) ? remaining : TimeSpan.FromMilliseconds(25);
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                }
+
+                var refreshed = await _clusterStore.GetAsync(statementId, ct).ConfigureAwait(false);
+                if (refreshed is null)
+                {
+                    break;
+                }
+
+                record = refreshed;
+            }
+
+            if (record.Status.State == "FINISHED" &&
+                await RecheckTransportCoreAsync(
+                    record.StatementId, record.Ingress, record.SourceNames, record.Status.ElapsedTimeMillis, record.CreatedAtUtc, owner, ingress, ct).ConfigureAwait(false) is { } deniedAfterWait)
+            {
+                return deniedAfterWait;
+            }
+        }
+
+        return record.Status;
+    }
+
+    private Task PersistStatusAsync(StatementSession session, StatementExecutionStatus status, DateTimeOffset? completedAt) =>
+        PersistStatusCoreAsync(session.StatementId, session.UserSid, session.Ingress, session.Sources.Names, session.CreatedAt, status, completedAt);
+
+    private Task PersistStatusCoreAsync(
+        string statementId,
+        string ownerSid,
+        DataSourceTransportFlags ingress,
+        IReadOnlyList<string> sourceNames,
+        DateTimeOffset createdAt,
+        StatementExecutionStatus status,
+        DateTimeOffset? completedAt) =>
+        _clusterStore!.SaveAsync(
+            new WebSqlStatementClusterRecord(
+                statementId,
+                ownerSid,
+                ingress,
+                sourceNames,
+                status,
+                createdAt,
+                completedAt),
+            CancellationToken.None);
+
+    private Task<PreparedStatementResult> RunSessionAsync(
+        string statementId,
+        string ownerSid,
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        DataSourceTransportFlags ingress,
+        SourceHolder sources,
+        CancelFlag cancelFlag,
+        DateTimeOffset createdAt,
+        Stopwatch sw,
+        CancellationToken sessionToken) =>
+        Task.Run(async () =>
+        {
+            // the body always starts (no token on Task.Run), so the reservation is settled on every path: success, failure and a
+            // cancellation that arrives before or during the work. Settling twice is a no-op.
+            using var scope = _scopeFactory.CreateScope();
+            try
+            {
+                sessionToken.ThrowIfCancellationRequested();
+                var prepared = await ExecuteSessionAsync(scope, request, user, ingress, sources, sessionToken).ConfigureAwait(false);
+                if (_clusterStore is not null)
+                {
+                    var finishedStatus = new StatementExecutionStatus(
+                        statementId, "FINISHED", prepared.Columns, prepared.Data, sw.ElapsedMilliseconds,
+                        Failure: null, Truncated: prepared.Truncated, ColumnTypes: prepared.ColumnTypes,
+                        CreatedAt: createdAt);
+                    await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, finishedStatus, _clusterStore.UtcNow).ConfigureAwait(false);
+                }
+
+                return prepared;
+            }
+            catch (OperationCanceledException ex) when (Errors.SqlCompilerErrorMapper.TryMap(ex, out _))
+            {
+                if (_clusterStore is not null)
+                {
+                    var failedStatus = new StatementExecutionStatus(
+                        statementId, "FAILED", null, null, sw.ElapsedMilliseconds,
+                        Failure: SqlFailureClassifier.Classify(ex), CreatedAt: createdAt);
+                    await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, failedStatus, _clusterStore.UtcNow).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                if (_clusterStore is not null)
+                {
+                    var canceledMessage = cancelFlag.IsCancelled
+                        ? SqlFailureClassifier.ClientCanceledMessage
+                        : SqlFailureClassifier.GenericCanceledMessage;
+                    var canceledStatus = new StatementExecutionStatus(
+                        statementId, "CANCELED", null, null, sw.ElapsedMilliseconds,
+                        Failure: new SqlFailure(SqlFailureKind.Canceled, canceledMessage), CreatedAt: createdAt);
+                    await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, canceledStatus, _clusterStore.UtcNow).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (_clusterStore is not null)
+                {
+                    var failedStatus = new StatementExecutionStatus(
+                        statementId, "FAILED", null, null, sw.ElapsedMilliseconds,
+                        Failure: SqlFailureClassifier.Classify(ex), CreatedAt: createdAt);
+                    await PersistStatusCoreAsync(statementId, ownerSid, ingress, sources.Names, createdAt, failedStatus, _clusterStore.UtcNow).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+            finally
+            {
+                await SettleAdmissionAsync(scope.ServiceProvider, request.Admission).ConfigureAwait(false);
+            }
+        }, CancellationToken.None);
+
+    private ValueTask HandleRemoteCancelSignalAsync(WebSqlStatementCancelSignal signal)
+    {
+        if (signal is null || !_sessions.TryGetValue(signal.StatementId, out var session))
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        if (!string.Equals(session.UserSid, signal.OwnerSid, StringComparison.Ordinal))
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        session.IsCancelled = true;
+        try { session.Cts.Cancel(); } catch (ObjectDisposedException) { }
+        return ValueTask.CompletedTask;
     }
 
     private async Task<StatementExecutionStatus> WaitForSessionAsync(
@@ -590,9 +789,12 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         return result;
     }
 
-    private static void ValidateSessionOwnership(StatementSession session, Sid owner)
+    private static void ValidateSessionOwnership(StatementSession session, Sid owner) =>
+        ValidateOwnerSid(session.UserSid, owner);
+
+    private static void ValidateOwnerSid(string expectedUserSid, Sid owner)
     {
-        if (!string.Equals(session.UserSid, owner.Value, StringComparison.Ordinal))
+        if (!string.Equals(expectedUserSid, owner.Value, StringComparison.Ordinal))
         {
             throw new SecurityException("Statement does not belong to the calling user.");
         }
@@ -719,6 +921,10 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
             _disposed = true;
         }
         _cleanupTimer?.Dispose();
+        if (_cancelSubscription is not null)
+        {
+            try { _ = _cancelSubscription.DisposeAsync().AsTask(); } catch { }
+        }
         foreach (var (_, session) in _sessions)
         {
             try { session.Cts.Cancel(); } catch { }
@@ -746,6 +952,11 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
 
 
+    private sealed class CancelFlag
+    {
+        public volatile bool IsCancelled;
+    }
+
     private sealed class SourceHolder
     {
         public volatile IReadOnlyList<string> Names = [];
@@ -765,7 +976,8 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
         CancellationTokenSource cts,
         Task<PreparedStatementResult> executionTask,
         DataSourceTransportFlags ingress,
-        SourceHolder sources)
+        SourceHolder sources,
+        CancelFlag cancelFlag)
     {
         public SourceHolder Sources { get; } = sources;
         public string StatementId { get; } = statementId;
@@ -777,6 +989,11 @@ public sealed class WebSqlStatementManager : IWebSqlStatementManager, IDisposabl
 
         /// <summary>The ingress transport that submitted the statement (05 binding input).</summary>
         public DataSourceTransportFlags Ingress { get; } = ingress;
-        public volatile bool IsCancelled;
+
+        public bool IsCancelled
+        {
+            get => cancelFlag.IsCancelled;
+            set => cancelFlag.IsCancelled = value;
+        }
     }
 }

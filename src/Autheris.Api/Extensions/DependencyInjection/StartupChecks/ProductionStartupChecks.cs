@@ -73,10 +73,8 @@ internal static class ProductionStartupChecks
         }
 
         // Only DANGER entries are blocked outside Development (consent bypass is also permitted in Test); WARN entries are permitted (reported above).
-        var envName = context.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? context.Environment.EnvironmentName;
-        bool isDevOrTest = context.IsDevelopment ||
-                           string.Equals(envName, "Development", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(envName, "Test", StringComparison.OrdinalIgnoreCase);
+        var profile = DeploymentProfileResolver.Resolve(options.DeploymentProfile, context.Environment.EnvironmentName);
+        bool isDevOrTest = profile is DeploymentProfile.Development or DeploymentProfile.Test;
 
         var blockedBypasses = isDevOrTest
             ? dangerBypasses.Where(b => !string.Equals(b, "DANGER:danger_bypass_consent_checks", StringComparison.Ordinal)).ToList()

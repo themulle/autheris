@@ -189,10 +189,6 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Governance.Requests.IGrantEffectApplier, Autheris.Application.Governance.Requests.CatalogGrantApplier>();
         services.AddSingleton<Autheris.Application.Governance.Requests.IGrantEffectApplier, Autheris.Application.Governance.Requests.ProfileAssignmentApplier>();
         services.AddScoped<Autheris.Application.Governance.Requests.PermissionRequestEngine>();
-        static bool IsDevelopmentHost(IServiceProvider sp) =>
-            sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>() is { } hostEnv &&
-            string.Equals(hostEnv.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase);
-
         services.AddScoped<Autheris.Application.ConsentRequests.IExternalDecisionGuard>(sp =>
             new Autheris.Application.ConsentRequests.ExternalDecisionGuard(
                 sp.GetService<Autheris.Application.ConsentRequests.IExternalApproverResolver>(),
@@ -251,5 +247,12 @@ public static partial class GatewayGovernanceServiceExtensions
             allowPlaintextSecret: IsDevelopmentHost(sp)));
         services.AddHostedService<Autheris.Application.Governance.Grants.GrantExpiryHostedService>();
         services.AddHostedService<Autheris.Application.Policy.RowScopes.PatternCoverageMonitor>();
+    }
+
+    private static bool IsDevelopmentHost(IServiceProvider sp)
+    {
+        var options = sp.GetService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>()?.Value;
+        var hostEnv = sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>();
+        return DeploymentProfileResolver.Resolve(options?.DeploymentProfile, hostEnv?.EnvironmentName) == DeploymentProfile.Development;
     }
 }

@@ -8,6 +8,11 @@ public sealed class GatewayOptions
 {
     public const string SectionName = GatewaySections.Root;
 
+    /// <summary>
+    /// Explicit deployment profile overriding host environment detection. Defaults to <see cref="Options.DeploymentProfile.Production"/> outside <c>Development</c>.
+    /// </summary>
+    public DeploymentProfile? DeploymentProfile { get; set; }
+
     [Required] public HighAvailabilityOptions HighAvailability { get; init; } = new();
     [Required] public AuthenticationOptions Authentication { get; init; } = new();
     [Required] public GovernanceDbOptions GovernanceDb { get; init; } = new();

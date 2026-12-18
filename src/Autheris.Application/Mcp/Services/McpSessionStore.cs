@@ -551,7 +551,18 @@ public sealed class McpSessionStore : IMcpSessionStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(sendEventAsync);
+
+        if (!_sessions.ContainsKey(sessionId))
+        {
+            return;
+        }
+
         _sseSenders[sessionId] = sendEventAsync;
+        if (!_sessions.ContainsKey(sessionId))
+        {
+            _sseSenders.TryRemove(new System.Collections.Generic.KeyValuePair<string, Func<string, string, Task>>(sessionId, sendEventAsync));
+            return;
+        }
 
         // K-K14: Subscribe to cross-node SSE broadcast events for this session
         if (_clusterState != null)
@@ -574,13 +585,36 @@ public sealed class McpSessionStore : IMcpSessionStore
                     }
                 });
 
-                // MCP-3: keep the subscription so it is released with the session (it leaked before).
-                if (_sseSubscriptions.TryGetValue(sessionId, out var previous))
+                while (true)
                 {
-                    _ = previous.DisposeAsync().AsTask();
+                    if (!_sessions.ContainsKey(sessionId))
+                    {
+                        _sseSenders.TryRemove(new System.Collections.Generic.KeyValuePair<string, Func<string, string, Task>>(sessionId, sendEventAsync));
+                        _ = subscription.DisposeAsync().AsTask();
+                        return;
+                    }
+
+                    if (_sseSubscriptions.TryAdd(sessionId, subscription))
+                    {
+                        break;
+                    }
+
+                    if (_sseSubscriptions.TryGetValue(sessionId, out var previous) &&
+                        _sseSubscriptions.TryUpdate(sessionId, subscription, previous))
+                    {
+                        _ = previous.DisposeAsync().AsTask();
+                        break;
+                    }
                 }
 
-                _sseSubscriptions[sessionId] = subscription;
+                if (!_sessions.ContainsKey(sessionId))
+                {
+                    _sseSenders.TryRemove(new System.Collections.Generic.KeyValuePair<string, Func<string, string, Task>>(sessionId, sendEventAsync));
+                    if (_sseSubscriptions.TryRemove(new System.Collections.Generic.KeyValuePair<string, IAsyncDisposable>(sessionId, subscription)))
+                    {
+                        _ = subscription.DisposeAsync().AsTask();
+                    }
+                }
             }
             catch (Exception ex)
             {

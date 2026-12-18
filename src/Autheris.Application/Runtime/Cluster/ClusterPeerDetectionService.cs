@@ -3,6 +3,7 @@ namespace Autheris.Application.Runtime.Cluster;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Runtime.Hosting;
@@ -145,7 +146,16 @@ public sealed class ClusterPeerDetectionService : BackgroundService
             _identity.SharedState,
             atStartup,
             ClusterPeerDetector.RolloutGrace(_options.Value.HighAvailability.TerminationGracePeriodSeconds));
-        _state.Record(verdict);
+        var liveNodeIds = new HashSet<string>(StringComparer.Ordinal) { _identity.NodeId };
+        foreach (var peer in membership.LivePeers)
+        {
+            if (!string.IsNullOrWhiteSpace(peer.NodeId))
+            {
+                liveNodeIds.Add(peer.NodeId);
+            }
+        }
+
+        _state.Record(verdict, _identity.NodeId, liveNodeIds.OrderBy(static id => id, StringComparer.Ordinal).ToArray());
         Volatile.Write(ref GaugeValues[0], verdict.LiveNodes);
         Volatile.Write(ref GaugeValues[1], verdict.Status == ClusterTopologyStatus.Conflict ? 1 : 0);
         LogTransition(previous, verdict);

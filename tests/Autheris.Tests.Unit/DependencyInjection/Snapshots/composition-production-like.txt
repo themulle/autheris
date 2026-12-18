@@ -672,7 +672,7 @@
 0671 Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService Scoped key=- type:Autheris.Application.Sql.Functions.WebSqlFunctionReferenceService
 0672 System.Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService> Scoped key=- factory:System.Lazy<Autheris.Application.Sql.Functions.IWebSqlFunctionReferenceService>
 0673 Autheris.Application.Sql.Interfaces.IGovernedSqlExecutionService Scoped key=- type:Autheris.Application.Sql.Services.GovernedSqlExecutionService
-0674 Autheris.Application.Sql.Interfaces.IWebSqlStatementManager Singleton key=- type:Autheris.Application.Sql.Services.WebSqlStatementManager
+0674 Autheris.Application.Sql.Interfaces.IWebSqlStatementManager Singleton key=- factory:Autheris.Application.Sql.Services.WebSqlStatementManager
 0675 Autheris.Application.Sql.Endpoints.Interfaces.ISqlEndpointRegistry Singleton key=- type:Autheris.Application.Sql.Endpoints.Services.InMemorySqlEndpointRegistry
 0676 Autheris.Application.Sql.Endpoints.Services.SqlEndpointLoader Singleton key=- type:Autheris.Application.Sql.Endpoints.Services.SqlEndpointLoader
 0677 Autheris.Application.Sql.Endpoints.Interfaces.ISqlEndpointExecutionService Scoped key=- type:Autheris.Application.Sql.Endpoints.Services.SqlEndpointExecutionService
