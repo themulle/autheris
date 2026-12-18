@@ -15,6 +15,7 @@ namespace Autheris.Tests.Architecture;
 /// (the per-kind policy is decided in the handler), carries the fail-closed <c>SECRET_WRITTEN</c> audit policy and a body limit, and no other
 /// route writes secrets.
 /// </summary>
+[Collection("HostStartupSequential")]
 public sealed class SecretRouteContractTests
 {
     [Fact]
