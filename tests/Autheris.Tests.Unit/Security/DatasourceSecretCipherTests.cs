@@ -3,6 +3,7 @@ namespace Autheris.Tests.Unit.Security;
 using System.Text;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Infrastructure.Security;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 
@@ -78,6 +79,96 @@ public sealed class DatasourceSecretCipherTests
             cipher.IsAvailable.ShouldBeFalse();
             cipher.KekId.ShouldBeNull();
             Should.Throw<InvalidOperationException>(() => cipher.Encrypt("datasource:a:b", Plain));
+        }
+    }
+
+    private const string KeyA = "0123456789abcdef0123456789abcdef-aaaa";
+    private const string KeyB = "fedcba9876543210fedcba9876543210-bbbb";
+
+    [Fact]
+    public void Decrypt_RowUnderTheSecondaryKey_UsesTheSecondary_AndIsNotUnderThePrimary()
+    {
+        var old = Cipher(KeyA);
+        var blob = old.Encrypt("datasource:a:b", Plain);
+        var rotated = new DatasourceSecretCipher(new MutableKeks { Primary = KeyB, Secondary = KeyA });
+
+        rotated.Decrypt("datasource:a:b", old.KekId!, blob).ShouldBe(Plain);
+        rotated.KekId.ShouldBe(Cipher(KeyB).KekId);
+        rotated.IsPrimary(old.KekId!).ShouldBeFalse();
+        rotated.IsPrimary(rotated.KekId!).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Decrypt_UnknownKeyId_FailsClosed_EvenWhenTheBlobWouldAuthenticate()
+    {
+        var old = Cipher(KeyA);
+        var blob = old.Encrypt("datasource:a:b", Plain);
+        var other = new DatasourceSecretCipher(new MutableKeks { Primary = KeyB });
+
+        Should.Throw<InvalidOperationException>(() => other.Decrypt("datasource:a:b", old.KekId!, blob)).Message
+            .ShouldBe(DatasourceSecretCipher.UnavailableMessage);
+        Should.Throw<InvalidOperationException>(() => other.Decrypt("datasource:a:b", "0000000000000000", blob));
+        // the id selects the key; a row labelled with the primary id but encrypted under another key never authenticates
+        Should.Throw<InvalidOperationException>(() => other.Decrypt("datasource:a:b", other.KekId!, blob));
+    }
+
+    [Fact]
+    public void ShortSecondary_OrSecondaryEqualToPrimary_IsIgnored()
+    {
+        new DatasourceSecretCipher(new MutableKeks { Primary = KeyA, Secondary = "short" }).HasSecondary.ShouldBeFalse();
+        new DatasourceSecretCipher(new MutableKeks { Primary = KeyA, Secondary = KeyA }).HasSecondary.ShouldBeFalse();
+        new DatasourceSecretCipher(new MutableKeks { Primary = KeyA, Secondary = KeyB }).HasSecondary.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ARotatedKeySource_IsPickedUpWithinTheCacheBound()
+    {
+        var keks = new MutableKeks { Primary = KeyA };
+        var time = new FakeTimeProvider();
+        var cipher = new DatasourceSecretCipher(keks, time);
+        var idA = cipher.KekId;
+
+        keks.Primary = KeyB;
+        cipher.KekId.ShouldBe(idA);
+        time.Advance(DatasourceSecretCipher.KeyCacheTtl + TimeSpan.FromSeconds(1));
+
+        cipher.KekId.ShouldBe(Cipher(KeyB).KekId);
+    }
+
+    [Fact]
+    public void ARemovedKey_IsNoLongerUsable_AfterTheCacheBound()
+    {
+        var keks = new MutableKeks { Primary = KeyA };
+        var time = new FakeTimeProvider();
+        var cipher = new DatasourceSecretCipher(keks, time);
+        var blob = cipher.Encrypt("datasource:a:b", Plain);
+        var id = cipher.KekId!;
+
+        keks.Primary = null;
+        time.Advance(DatasourceSecretCipher.KeyCacheTtl + TimeSpan.FromSeconds(1));
+
+        cipher.IsAvailable.ShouldBeFalse();
+        Should.Throw<InvalidOperationException>(() => cipher.Decrypt("datasource:a:b", id, blob));
+    }
+
+    /// <summary>A key source whose primary and secondary key can change at runtime (a rotated mount or variable).</summary>
+    private sealed class MutableKeks : IKeyVaultSecretProvider
+    {
+        public string? Primary { get; set; }
+
+        public string? Secondary { get; set; }
+
+        public void SetSecret(string secretRef, byte[] secretBytes) => throw new NotSupportedException();
+
+        public byte[] GetSecretBytes(string secretRef)
+        {
+            var value = secretRef switch
+            {
+                DatasourceSecretCipher.KekSecretRef => Primary,
+                DatasourceSecretCipher.SecondaryKekSecretRef => Secondary,
+                _ => null
+            };
+            return value is null ? throw new InvalidOperationException("missing") : Encoding.UTF8.GetBytes(value);
         }
     }
 }

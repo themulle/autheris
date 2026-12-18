@@ -262,3 +262,22 @@ oauth2:
 - **Token request:** `grant_type=password`, `username`, `password` and the optional `scope`, with client authentication via HTTP Basic, form body (`client_id`, `client_secret`) or `client_id` only. The token is sent upstream as `Authorization: Bearer`.
 - **Refresh tokens:** a `refresh_token` returned by the IdP is kept in memory next to the cached access token (never persisted, logged or audited). When the access token expires (or the upstream answers `401`), the gateway first sends `grant_type=refresh_token`; without a new refresh token in the answer the previous one is kept. If the IdP rejects the refresh, the cache entry is dropped and the password grant runs exactly once; if that fails too, the error enters the token endpoint back-off of section 5.2. Egress checks and the redirect ban apply to refresh requests as well.
 - **Cache isolation:** cache entries are keyed by data source, auth mode, token URL, client ID, username, secret reference, scope and client authentication method.
+
+### 5.4 Replacing Stored Credentials
+
+Credentials stored by the API paths (registration `datasource:{domain}:{name}:...`, OpenAPI ingestion `datasource:{domain}:apikey|bearer|oauth2:{id}`, access planning `datasource:{domain}:{name}:auth_secret`, and the derived `<ref>-client-secret` of a password grant) are replaced in place through the generic secrets route; the reference, and with it every descriptor, stays unchanged.
+
+```http
+PUT /api/v1/catalog/secrets?dryRun=true          (learn the current version: answers exists and etag, never a value)
+PUT /api/v1/catalog/secrets
+If-Match: "<etag>"
+
+{ "secretRef": "datasource:acme:oauth2:0123456789abcdef0123456789abcdef", "value": "<new client secret>" }
+```
+
+- **Who may replace:** the policy of the original write, `OpenApiPublish` for OpenAPI-ingestion references and `GovernanceAdmin` for registration and access-planning references, or a member of the owner group of the governance domain whose name equals the reference's domain (case-insensitive; no, or more than one, such domain, a domain without owner group, or degraded group resolution means no owner). A reference is replaced only through its own path: the stored row must belong to the domain the reference names (`409` otherwise), and the domain must pass `Gateway:DataSources:Allowlist`.
+- **Replace only:** these secrets are created by their registration path; without `If-Match` the route answers `409` when the secret exists and `400` otherwise. A stale `If-Match` answers `412`.
+- **Rollback:** the replaced value is retained encrypted for 24 hours; `{ "secretRef": "...", "rollback": true }` with `If-Match` restores it (`409` when none is retained).
+- **Effect on running sources:** the replacing replica drops its cached value and the OAuth2 tokens and back-offs acquired with the reference at once; every other replica does so on the invalidation message (Redis when enabled) and at the latest after 30 seconds. Declarative HTTP clients apply credentials per request and keep none.
+- **Audit and secrecy:** `SECRET_WRITTEN` (`refKind` `registration`, `openApiIngestion` or `accessPlanning`, `action`, `authority` `policy|domainOwner`) is recorded fail closed before the write; no answer, log, audit record or invalidation message carries a value.
+- Mounted Git-sync secrets (`_gitsync`) are not stored and cannot be written through the route; update the mounted file instead (operations runbook 10.1).

@@ -71,6 +71,37 @@ public sealed class InMemoryDatasourceSecretStore : IDatasourceSecretStore
         return true;
     }
 
+    public IReadOnlyList<DatasourceSecretRecord> ListNotUnderKey(string primaryKekId, string afterRef, int limit)
+    {
+        Interlocked.Increment(ref _findCalls);
+        if (FindFault is not null)
+        {
+            throw FindFault;
+        }
+
+        return _rows.Values
+            .Where(r => string.CompareOrdinal(r.SecretRef, afterRef) > 0 &&
+                        (r.KekId != primaryKekId || (r.PreviousKekId is not null && r.PreviousKekId != primaryKekId)))
+            .OrderBy(r => r.SecretRef, StringComparer.Ordinal)
+            .Take(limit)
+            .ToList();
+    }
+
+    public int PurgeExpiredPrevious(DateTimeOffset now)
+    {
+        var purged = 0;
+        foreach (var (key, row) in _rows)
+        {
+            if (row.PreviousExpiresAt is { } expires && expires <= now &&
+                _rows.TryUpdate(key, row with { PreviousCiphertext = null, PreviousKekId = null, PreviousExpiresAt = null }, row))
+            {
+                purged++;
+            }
+        }
+
+        return purged;
+    }
+
     /// <summary>Replaces a row without going through <see cref="TryInsert"/>, to model tampering or a copied row.</summary>
     public void Put(string key, DatasourceSecretRecord record) => _rows[key] = record;
 }

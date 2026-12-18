@@ -63,7 +63,44 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Plugins.IPluginSecretStore>(sp =>
             sp.GetRequiredService<IKeyVaultSecretProvider>() as Autheris.Application.Plugins.IPluginSecretStore
             ?? Autheris.Application.Plugins.UnavailablePluginSecretStore.Instance);
+        // #1936: in-place replacement of every stored datasource secret, owner-path checks, cross-replica invalidation and key rotation.
+        services.AddSingleton<Autheris.Application.Security.IManagedSecretStore>(sp =>
+            sp.GetRequiredService<IKeyVaultSecretProvider>() as Autheris.Application.Security.IManagedSecretStore
+            ?? Autheris.Application.Security.UnavailableManagedSecretStore.Instance);
+        services.AddSingleton<Autheris.Application.Security.IDatasourceSecretOwnerCheck>(sp =>
+            new Autheris.Application.Security.DatasourceSecretOwnerCheck(
+                sp.GetRequiredService<IGovernanceDomainRepository>(),
+                sp.GetRequiredService<IGovernanceCapabilities>()));
+        services.AddSingleton<Autheris.Application.Security.ISecretChangeListener>(sp =>
+            sp.GetRequiredService<IKeyVaultSecretProvider>() as Autheris.Application.Security.ISecretChangeListener ?? NoSecretChangeListener.Instance);
+        services.AddSingleton<Autheris.Application.Security.ISecretChangeListener>(sp =>
+            sp.GetService<Autheris.Application.Services.IHttpOAuth2TokenProvider>() as Autheris.Application.Security.ISecretChangeListener ?? NoSecretChangeListener.Instance);
+        services.AddSingleton(sp => new Autheris.Application.Security.SecretChangeNotifier(
+            sp.GetServices<Autheris.Application.Security.ISecretChangeListener>(),
+            sp.GetRequiredService<IEventBus>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Security.SecretChangeNotifier>>()));
+        services.AddSingleton<Autheris.Application.Security.ISecretChangeNotifier>(sp => sp.GetRequiredService<Autheris.Application.Security.SecretChangeNotifier>());
+        services.AddHostedService(sp => sp.GetRequiredService<Autheris.Application.Security.SecretChangeNotifier>());
+        services.AddHostedService(sp => new Autheris.Infrastructure.Security.DatasourceSecretMaintenanceService(
+            sp.GetRequiredService<IKeyVaultSecretProvider>(),
+            sp.GetRequiredService<Autheris.Application.State.IDistributedClusterStateProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Autheris.Infrastructure.Security.DatasourceSecretMaintenanceService>>(),
+            sp.GetService<TimeProvider>()));
         services.AddSingleton<IColumnMaskingProvider, ColumnMaskingProvider>();
+    }
+
+    /// <summary>#1936: placeholder listener for a collaborator that holds no secret-derived state.</summary>
+    private sealed class NoSecretChangeListener : Autheris.Application.Security.ISecretChangeListener
+    {
+        public static NoSecretChangeListener Instance { get; } = new();
+
+        public void OnSecretChanged(string secretRef)
+        {
+        }
+
+        public void OnAllSecretsChanged()
+        {
+        }
     }
 
     private static void AddConsentRequests(IServiceCollection services)

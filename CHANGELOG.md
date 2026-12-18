@@ -22,6 +22,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Replaceable secrets (#1936). `PUT /api/v1/catalog/secrets` (no new route) replaces the stored datasource secrets of registration,
+  OpenAPI ingestion and access planning in place with `If-Match`; their reference does not change. Rules:
+  - Owner path: `GovernanceAdmin`, `OpenApiPublish` for OpenAPI references, or the owner group of the governance domain of the same name.
+  - Datasource secrets are never created through this route.
+  - The replaced value is retained for 24 hours and `"rollback": true` restores it.
+  - Every write is audited `SECRET_WRITTEN` with `action` and `authority`.
+- Cross-replica invalidation (#1936). A replacement publishes the reference on `autheris:secrets:invalidate` (Redis when enabled).
+  Each replica then drops the cached value and the OAuth2 tokens acquired with it. Stored secrets are cached for at most 30 seconds
+  (was 5 minutes), and a restored Redis connection clears these caches.
+- Key-encryption key rotation (#1936):
+  - A secondary key `datasource-secret-kek-secondary` is accepted for reading.
+  - Rows are decrypted only with the key whose id they record; no matching key fails closed.
+  - Both keys are re-read every 60 seconds.
+  - The background maintenance job (cluster lease `datasource-secrets:maintenance`) re-encrypts rows and retained previous values under
+    the primary key and purges expired previous values.
+  - Governance step 0007 adds the previous-version columns to `datasource_secrets`.
+  - Runbook 10.1 describes the two-phase rotation and the `..data` reload of mounted secret files (no `subPath` mounts).
 - Declarative HTTP tables (#1924): wire names for query parameters (`x-autheris-query-name`, `tables.<t>.queryNames`, automatic for
   `name[]` / `name[key]`), repeated values for array parameters (`WHERE devices IN (...)` sends `devices[]=a&devices[]=b`, at most 100),
   constant query parameters (single-value `enum`, `x-autheris-fixed-query`, `tables.<t>.fixedQuery`), `x-autheris-complete-response` /

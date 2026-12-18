@@ -9,10 +9,23 @@ namespace Autheris.Infrastructure.Security;
 /// HKDF-SHA256 (domain separated). The additional authenticated data is the canonical requested reference, so a row copied to another
 /// reference fails authentication. Every failure surfaces as one generic <see cref="InvalidOperationException"/>.
 /// </summary>
-internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource)
+/// <remarks>
+/// #1936 key rotation: every row records the id of the derived key that encrypted it. New values are always encrypted under the primary
+/// key (<see cref="KekSecretRef"/>); a secondary key (<see cref="SecondaryKekSecretRef"/>) is accepted for reading only. Decryption uses
+/// exactly the key whose id matches the row and fails closed when none does. Both keys are re-resolved after <see cref="KeyCacheTtl"/>,
+/// so a rotated mount or variable takes effect without a restart; a missing primary key is never cached.
+/// </remarks>
+internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource, TimeProvider? timeProvider = null)
 {
     public const string KekSecretRef = "datasource-secret-kek";
+
+    /// <summary>#1936: the key accepted for reading during a rotation (environment variable <c>DATASOURCE_SECRET_KEK_SECONDARY</c>).</summary>
+    public const string SecondaryKekSecretRef = "datasource-secret-kek-secondary";
+
     public const string UnavailableMessage = "Datasource secret storage is unavailable.";
+
+    /// <summary>#1936: upper bound for using a key after its source changed.</summary>
+    public static readonly TimeSpan KeyCacheTtl = TimeSpan.FromSeconds(60);
 
     private const int NonceSize = 12;
     private const int TagSize = 16;
@@ -21,18 +34,26 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource)
     private const string AadPrefix = "autheris:datasource-secret:v1|";
 
     private readonly IKeyVaultSecretProvider _kekSource = kekSource ?? throw new ArgumentNullException(nameof(kekSource));
-    private byte[]? _derivedKey;
-    private string? _kekId;
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private KeySet? _keys;
 
-    /// <summary>True when a usable key-encryption secret could be resolved. A missing key is never latched.</summary>
-    public bool IsAvailable => TryGetKey(out var key, out _) && Zero(key);
+    private sealed record KeySet(byte[] Primary, string PrimaryId, byte[]? Secondary, string? SecondaryId, DateTimeOffset ExpiresAt);
 
-    /// <summary>Identifier of the current derived key, or null when unavailable.</summary>
-    public string? KekId => TryGetKey(out var key, out var id) && Zero(key) ? id : null;
+    /// <summary>True when a usable primary key-encryption secret could be resolved. A missing key is never latched.</summary>
+    public bool IsAvailable => Keys() is not null;
+
+    /// <summary>Identifier of the current primary derived key, or null when unavailable.</summary>
+    public string? KekId => Keys()?.PrimaryId;
+
+    /// <summary>True when a usable secondary key, different from the primary one, is configured.</summary>
+    public bool HasSecondary => Keys()?.SecondaryId is not null;
+
+    /// <summary>True when <paramref name="kekId"/> is the id of the current primary key.</summary>
+    public bool IsPrimary(string? kekId) => Keys() is { } keys && string.Equals(keys.PrimaryId, kekId, StringComparison.Ordinal);
 
     public byte[] Encrypt(string normalizedRef, ReadOnlySpan<byte> plaintext)
     {
-        if (!TryGetKey(out var key, out _))
+        if (Keys() is not { } keys)
         {
             throw Unavailable();
         }
@@ -42,7 +63,7 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource)
             var blob = new byte[NonceSize + TagSize + plaintext.Length];
             var nonce = blob.AsSpan(0, NonceSize);
             RandomNumberGenerator.Fill(nonce);
-            using var gcm = new AesGcm(key, TagSize);
+            using var gcm = new AesGcm(keys.Primary, TagSize);
             gcm.Encrypt(nonce, plaintext, blob.AsSpan(NonceSize + TagSize), blob.AsSpan(NonceSize, TagSize), Aad(normalizedRef));
             return blob;
         }
@@ -50,22 +71,21 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource)
         {
             throw Unavailable();
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
-        }
     }
 
     public byte[] Decrypt(string normalizedRef, string kekId, byte[] blob)
     {
-        if (blob is null || blob.Length < NonceSize + TagSize || !TryGetKey(out var key, out var currentId))
+        if (blob is null || blob.Length < NonceSize + TagSize || Keys() is not { } keys)
         {
             throw Unavailable();
         }
 
-        if (!string.Equals(kekId, currentId, StringComparison.Ordinal))
+        // fail closed: only the key whose id the row names is ever tried.
+        var key = string.Equals(kekId, keys.PrimaryId, StringComparison.Ordinal) ? keys.Primary
+            : keys.SecondaryId is not null && string.Equals(kekId, keys.SecondaryId, StringComparison.Ordinal) ? keys.Secondary
+            : null;
+        if (key is null)
         {
-            CryptographicOperations.ZeroMemory(key);
             throw Unavailable();
         }
 
@@ -81,50 +101,55 @@ internal sealed class DatasourceSecretCipher(IKeyVaultSecretProvider kekSource)
             CryptographicOperations.ZeroMemory(plaintext);
             throw Unavailable();
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
-        }
     }
 
     private static byte[] Aad(string normalizedRef) => Encoding.UTF8.GetBytes(AadPrefix + normalizedRef);
 
-    private static bool Zero(byte[] key)
-    {
-        CryptographicOperations.ZeroMemory(key);
-        return true;
-    }
-
     private static InvalidOperationException Unavailable() => new(UnavailableMessage);
 
-    private bool TryGetKey(out byte[] key, out string kekId)
+    private KeySet? Keys()
     {
-        var cachedKey = Volatile.Read(ref _derivedKey);
-        var cachedId = Volatile.Read(ref _kekId);
-        if (cachedKey is not null && cachedId is not null)
+        var now = _time.GetUtcNow();
+        if (Volatile.Read(ref _keys) is { } cached && cached.ExpiresAt > now)
         {
-            key = (byte[])cachedKey.Clone();
-            kekId = cachedId;
-            return true;
+            return cached;
         }
 
+        if (!TryDerive(KekSecretRef, out var primary, out var primaryId))
+        {
+            // a missing or unusable primary key is never cached; the previous derivation is dropped (the key source changed).
+            Volatile.Write(ref _keys, null);
+            return null;
+        }
+
+        byte[]? secondary = null;
+        string? secondaryId = null;
+        if (TryDerive(SecondaryKekSecretRef, out var derived, out var derivedId) && !string.Equals(derivedId, primaryId, StringComparison.Ordinal))
+        {
+            secondary = derived;
+            secondaryId = derivedId;
+        }
+
+        var keys = new KeySet(primary, primaryId, secondary, secondaryId, now + KeyCacheTtl);
+        Volatile.Write(ref _keys, keys);
+        return keys;
+    }
+
+    private bool TryDerive(string secretRef, out byte[] key, out string kekId)
+    {
         key = [];
         kekId = string.Empty;
         byte[]? kek = null;
         try
         {
-            kek = _kekSource.GetSecretBytes(KekSecretRef);
+            kek = _kekSource.GetSecretBytes(secretRef);
             if (kek is null || kek.Length < MinKekBytes)
             {
                 return false;
             }
 
-            var derived = HKDF.DeriveKey(HashAlgorithmName.SHA256, kek, 32, salt: [], info: HkdfInfo);
-            var id = Convert.ToHexStringLower(SHA256.HashData(derived))[..16];
-            Volatile.Write(ref _kekId, id);
-            Volatile.Write(ref _derivedKey, derived);
-            key = (byte[])derived.Clone();
-            kekId = id;
+            key = HKDF.DeriveKey(HashAlgorithmName.SHA256, kek, 32, salt: [], info: HkdfInfo);
+            kekId = Convert.ToHexStringLower(SHA256.HashData(key))[..16];
             return true;
         }
         catch (Exception)

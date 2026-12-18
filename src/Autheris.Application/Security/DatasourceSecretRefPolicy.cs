@@ -145,6 +145,41 @@ public static class DatasourceSecretRefPolicy
         return true;
     }
 
+    /// <summary>
+    /// #1936: true for a canonical reference whose value lives in the encrypted secret store (every datasource reference except the
+    /// operator-mounted Git-sync and plugin namespaces) and whose domain segment is a valid domain.
+    /// </summary>
+    public static bool IsStoredRef(string? canonical) =>
+        IsInDatasourceNamespace(canonical) && !IsOperatorProvisionedRef(canonical) && TryGetDomain(canonical, out _);
+
+    /// <summary>#1936: the domain segment of <c>datasource:{domain}:...</c> (lower-case ASCII letters, digits, '_' and '-', 1..64 characters).</summary>
+    public static bool TryGetDomain(string? canonical, out string domain)
+    {
+        domain = string.Empty;
+        if (string.IsNullOrEmpty(canonical) || !canonical.StartsWith(Namespace, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var end = canonical.IndexOf(':', Namespace.Length, StringComparison.Ordinal);
+        var length = end - Namespace.Length;
+        if (end < 0 || length is < 1 or > 64 || end == canonical.Length - 1)
+        {
+            return false;
+        }
+
+        foreach (var c in canonical.AsSpan(Namespace.Length, length))
+        {
+            if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '-'))
+            {
+                return false;
+            }
+        }
+
+        domain = canonical.Substring(Namespace.Length, length);
+        return true;
+    }
+
     /// <summary>True when the third segment of a <c>datasource:{domain}:{segment}:...</c> reference is the reserved Git-sync segment.</summary>
     public static bool IsGitSyncRef(string? secretRef) => HasThirdSegment(secretRef, GitSyncSegment);
 
