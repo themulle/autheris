@@ -126,4 +126,12 @@ public sealed class SqlParameterExtractorTests
         var extracted = SqlParameterExtractor.ExtractTokens(sql);
         Assert.Equal(["price", "id"], extracted.Select(p => p.Name).ToArray());
     }
+
+    [Theory]
+    [InlineData("SELECT '-- not a comment' FROM t -- real comment", "SELECT '-- not a comment' FROM t  ")]
+    [InlineData("SELECT '/* also not a comment */' /* real comment */ FROM t", "SELECT '/* also not a comment */'   FROM t")]
+    public void StripComments_PreservesCommentMarkersInsideStringLiterals(string sql, string expected)
+    {
+        Assert.Equal(expected, SqlParameterExtractor.StripComments(sql));
+    }
 }

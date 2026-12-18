@@ -313,8 +313,6 @@ public sealed class MaskGuardsPositionalTrackingMutationTests
     [InlineData("U", "SELECT 1 FROM (SELECT 1 AS a, 2 AS b) s(x) WHERE s.x = 1")]
     [InlineData("K", "SELECT 1 FROM (SELECT 1 AS a, 2 AS b) s(x, y, z) WHERE s.z = 1")]
     [InlineData("U", "SELECT 1 FROM (SELECT 1 AS a, 2 AS b) s(x, y, z) WHERE s.z = 1")]
-    [InlineData("K", "WITH c AS (SELECT email AS e FROM customers) SELECT e FROM c ORDER BY 1")]
-    [InlineData("U", "WITH c AS (SELECT email AS e FROM customers) SELECT e FROM c ORDER BY 1")]
     [InlineData("K", "WITH c AS (SELECT id, email FROM customers), d AS (SELECT * FROM c) SELECT 1 FROM d WHERE id = 1")]
     [InlineData("U", "WITH c AS (SELECT id, email FROM customers), d AS (SELECT * FROM c) SELECT 1 FROM d WHERE id = 1")]
     [InlineData("K", "WITH c AS (SELECT id, email FROM customers), d AS (SELECT id FROM c) SELECT 1 FROM d WHERE id = 1")]
@@ -533,6 +531,8 @@ public sealed class MaskGuardsPositionalTrackingMutationTests
     [InlineData("U", "SELECT d.id FROM (SELECT * FROM nosuch) d WHERE d.id = 1", "MaskedColumnPredicateException: Masked column 'id' of 'd' must not be referenced in WHERE.")]
     [InlineData("U", "SELECT 1 FROM (SELECT * FROM accounts, customers) d(a, b, c, e, f, g, h) WHERE d.a = 1", "MaskedColumnPredicateException: Masked column 'a' of 'd' must not be referenced in WHERE.")]
     [InlineData("U", "SELECT 1 FROM (SELECT * FROM accounts, customers) d(a, b, c, e, f, g, h) WHERE d.e = 1", "MaskedColumnPredicateException: Masked column 'e' of 'd' must not be referenced in WHERE.")]
+    [InlineData("K", "WITH c AS (SELECT email AS e FROM customers) SELECT e FROM c ORDER BY 1", "MaskedColumnPredicateException: Masked column at position 1 must not be referenced in ORDER BY.")]
+    [InlineData("U", "WITH c AS (SELECT email AS e FROM customers) SELECT e FROM c ORDER BY 1", "MaskedColumnPredicateException: Masked column at position 1 must not be referenced in ORDER BY.")]
     [InlineData("K", "SELECT 1 FROM (SELECT * FROM accounts, customers) d(a, b, c, e, f, g, h) WHERE d.f = 1", "MaskedColumnPredicateException: Masked column 'f' of 'd' must not be referenced in WHERE.")]
     public void Shape_Rejected(string world, string sql, string expected) =>
         Assert.Equal(expected, MaskGuardMutationFixtures.Outcome(world, sql));

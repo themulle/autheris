@@ -111,6 +111,29 @@ public sealed class OlapSqlInspectorTests
         Should.Throw<OlapSqlRejectedException>(() => OlapSqlInspector.EnforceTextFloor(sql, 100));
     }
 
+    [Theory]
+    [InlineData("/* ' */ SELECT U&'!0027' UESCAPE '!'")]
+    [InlineData("-- '\nSELECT U&'!0027' UESCAPE '!'")]
+    [InlineData("-- '\rSELECT E'abc'")]
+    [InlineData("/* /* ' */ ' */ SELECT E'abc'")]
+    [InlineData("/* /* ' */ */ SELECT E'abc'")]
+    [InlineData("/* comment */E'abc'")]
+    public void TextFloor_RejectsEscapePrefixesAfterCommentsWithQuotes(string sql)
+    {
+        var ex = Should.Throw<OlapSqlRejectedException>(() => OlapSqlInspector.EnforceTextFloor(sql, 200));
+        ex.Reason.ShouldBe(OlapSqlRejectionReason.EscapeStringsProhibited);
+    }
+
+    [Theory]
+    [InlineData("/* safe comment */ SELECT 'hello'")]
+    [InlineData("-- safe comment\nSELECT 'hello'")]
+    [InlineData("/* /* nested ' quote */ */ SELECT 'hello'")]
+    [InlineData("SELECT '/* '' */' AS literal_with_comment_markers")]
+    public void TextFloor_AcceptsBenignComments(string sql)
+    {
+        Should.NotThrow(() => OlapSqlInspector.EnforceTextFloor(sql, 200));
+    }
+
     [Fact]
     public void ParseDatabase_IsSandboxed_AndParsingNeedsNoExtensionInstallOrAutoload()
     {

@@ -532,6 +532,20 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var shape = ComputeBodyOutputMaskShape(body);
         if (!shape.AnyMasked) return;
 
+        for (int i = 0; i < orderBy.Elements.Count; i++)
+        {
+            if (TryGetPositiveOrdinal(orderBy.Elements[i].Expression, out int ordinal))
+            {
+                bool isMaskedOrdinal = ordinal <= shape.Columns.Length
+                    ? shape.Columns[ordinal - 1].IsMasked
+                    : shape.HasUnknownWidth && shape.HasUnknownWidthMasked;
+                if (isMaskedOrdinal)
+                {
+                    throw new MaskedColumnPredicateException($"Masked column at position {ordinal} must not be referenced in ORDER BY.");
+                }
+            }
+        }
+
         var maskedAliases = ToMaskedColumnSet(shape);
         if (maskedAliases.Count == 0) return;
 
@@ -557,5 +571,35 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
 
             PushChildren(current, stack);
         }
+    }
+
+    private static bool TryGetPositiveOrdinal(Expression expr, out int ordinal)
+    {
+        while (expr is ParenthesizedExpression paren)
+        {
+            expr = paren.Expression;
+        }
+
+        if (expr is LiteralExpression { Type: LiteralType.Integer, Value: { } value })
+        {
+            try
+            {
+                long raw = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                if (raw is >= 1 and <= int.MaxValue)
+                {
+                    ordinal = (int)raw;
+                    return true;
+                }
+            }
+            catch (OverflowException)
+            {
+            }
+            catch (InvalidCastException)
+            {
+            }
+        }
+
+        ordinal = 0;
+        return false;
     }
 }
