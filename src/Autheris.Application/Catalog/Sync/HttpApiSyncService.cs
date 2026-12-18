@@ -32,7 +32,8 @@ public sealed partial class HttpApiSyncService(
     Autheris.Application.Plugins.IPluginManager pluginManager,
     IOptions<GatewayOptions>? options = null,
     ICatalogWriteScopeFactory? catalogWriteScopes = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    HttpApiSyncGovernanceStage? governance = null)
 {
     /// <summary>A sync service without loaded plugins: every <c>kind: plugin</c> declaration is rejected (#1930, fail closed).</summary>
     public HttpApiSyncService(
@@ -67,6 +68,7 @@ public sealed partial class HttpApiSyncService(
     private readonly ICatalogWriteScopeFactory? _catalogWriteScopes = catalogWriteScopes;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly Autheris.Application.Plugins.IPluginManager _pluginManager = pluginManager ?? throw new ArgumentNullException(nameof(pluginManager));
+    private readonly HttpApiSyncGovernanceStage? _governance = governance;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex CommitRegex();
@@ -89,7 +91,9 @@ public sealed partial class HttpApiSyncService(
         int DeactivationCount,
         bool HasExplicitRemovalInstructions,
         IReadOnlyCollection<string> CommitScopes,
-        IReadOnlyDictionary<string, PersistedGitCommitInfo> PersistedCommitByScope);
+        IReadOnlyDictionary<string, PersistedGitCommitInfo> PersistedCommitByScope,
+        IReadOnlyList<ParsedHttpApiEntry> Entries,
+        HttpApiSyncGovernancePlan? Governance = null);
 
     /// <summary>Returns true when <paramref name="path"/> has a declarative HTTP/REST API sync extension.</summary>
     public static bool IsHttpApiSyncFile(string? path) =>
@@ -109,7 +113,7 @@ public sealed partial class HttpApiSyncService(
             Applied: false,
             outcome.Work.Select(static w => w.Item).ToList(),
             outcome.Warnings,
-            outcome.PlanHash);
+            outcome.PlanHash) { Governance = outcome.Governance?.Items };
     }
 
     /// <summary>Validates and applies the commit idempotently, upserting declared endpoints and soft-deactivating removed ones.</summary>
@@ -175,12 +179,15 @@ public sealed partial class HttpApiSyncService(
                 }
             }
 
+            // #1940: governance and consent are applied after the table writes; a failure compensates the table writes below.
+            await HttpApiSyncGovernanceStage.ApplyAsync(_governance, request, outcome.Governance, outcome.PlanHash, ct).ConfigureAwait(false);
+
             var result = new HttpApiSyncResult(
                 request.Commit,
                 Applied: true,
                 outcome.Work.Select(static w => w.Item).ToList(),
                 outcome.Warnings,
-                outcome.PlanHash);
+                outcome.PlanHash) { Governance = outcome.Governance?.Items };
 
             await AuditAsync(
                 AuditEventTypes.HttpApiSyncApplied,
@@ -267,7 +274,9 @@ public sealed partial class HttpApiSyncService(
         ArgumentNullException.ThrowIfNull(request);
         try
         {
-            return await BuildCoreAsync(request, includeSuggestions, ct).ConfigureAwait(false);
+            var outcome = await BuildCoreAsync(request, includeSuggestions, ct).ConfigureAwait(false);
+            var governance = await HttpApiSyncGovernanceStage.PlanAsync(_governance, request, outcome.Entries, outcome.Work.Select(static w => w.Item).ToList(), ct).ConfigureAwait(false);
+            return governance is null ? outcome : outcome with { Governance = governance, PlanHash = governance.CombinePlanHash(outcome.PlanHash), Warnings = [.. outcome.Warnings, .. governance.Warnings] };
         }
         catch (HttpApiSyncRejectedException ex)
         {
@@ -592,7 +601,7 @@ public sealed partial class HttpApiSyncService(
         work.AddRange(deactivations);
         var planHash = ComputePlanHash(request.Commit, normalizedRepo, request.AllowEmpty, retireTargets, work);
         var hasExplicitRemovals = retireTargets.Count > 0 || entries.Any(static e => e.RemoveAll);
-        return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals, finalCommitScopes, persistedByScope);
+        return new BuildOutcome(work, warnings, planHash, deactivations.Count, hasExplicitRemovals, finalCommitScopes, persistedByScope, entries);
     }
 
     private static void ValidateEntrySecretRefNamespace(ParsedHttpApiEntry entry, string domain)
@@ -771,7 +780,7 @@ public sealed partial class HttpApiSyncService(
                 ColumnClassifications = ClassificationMetadata.AssignPii(resolved.FlaggedColumns, Autheris.Domain.Model.ClassificationSource.Ingestion)
             };
 
-            results.Add(metadata);
+            results.Add(HttpApiSyncGovernanceDeclarations.ApplyToMetadata(metadata, tableOverride?.Governance, entry.MetadataFileIndex));
         }
 
         if (entry.Tables is not null)

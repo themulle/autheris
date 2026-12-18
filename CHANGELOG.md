@@ -39,6 +39,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     the primary key and purges expired previous values.
   - Governance step 0007 adds the previous-version columns to `datasource_secrets`.
   - Runbook 10.1 describes the two-phase rotation and the `..data` reload of mounted secret files (no `subPath` mounts).
+- Git sync of HTTP APIs and plugin tables (#1940): `tables.<t>` may declare `description`, `owner` (owner group of a governance
+  container; the table is assigned to it), `classification`, per-column `classification` / `pii` / `maskingRule`, and `consent:` entries,
+  planned and applied with the table in the same `sync/apply` plan (`governance[]` in the plan, covered by `planHash`; plan hashes of
+  commits without these keys are unchanged). Everything except `description` needs the `GovernanceAdmin` role of the sync identity
+  (`GOVERNANCE_ROLE_REQUIRED`). Git only tightens: a lowering rejects the whole commit (`GOVERNANCE_LOWERING_REJECTED`), as in the dbt
+  governance import. Consent follows the consent manifest rules, including the four-eyes rule (no grant to the sync identity or its
+  groups) and the refusal of an Allow on secret data (`CONSENT_REJECTED`). New audit event `HTTP_API_SYNC_GOVERNANCE_APPLIED`.
 - Declarative HTTP tables (#1924): wire names for query parameters (`x-autheris-query-name`, `tables.<t>.queryNames`, automatic for
   `name[]` / `name[key]`), repeated values for array parameters (`WHERE devices IN (...)` sends `devices[]=a&devices[]=b`, at most 100),
   constant query parameters (single-value `enum`, `x-autheris-fixed-query`, `tables.<t>.fixedQuery`), `x-autheris-complete-response` /

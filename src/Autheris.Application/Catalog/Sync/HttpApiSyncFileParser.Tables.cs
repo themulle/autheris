@@ -15,7 +15,12 @@ internal static partial class HttpApiSyncFileParser
         "completeResponse",
         "expectedRows",
         "fixedQuery",
-        "queryNames"
+        "queryNames",
+        "description",
+        "owner",
+        "classification",
+        "columns",
+        "consent"
     };
 
     private static IReadOnlyDictionary<string, ParsedHttpApiTableOverride>? ParseTableOverrides(
@@ -97,7 +102,8 @@ internal static partial class HttpApiSyncFileParser
             var queryNames = ParseStringMap(tableMapping, "queryNames", rawTableName, index, maxEntries: 64, static (key, value) =>
                 HttpEndpointParameterOverrides.TryValidateQueryName(key, value, out var error) ? null : error);
 
-            result.Add(rawTableName, new ParsedHttpApiTableOverride(pagination, jsonRootPath, completeResponse, expectedRows, fixedQuery, queryNames));
+            var governance = ParseTableGovernance(tableMapping, rawTableName, index);
+            result.Add(rawTableName, new ParsedHttpApiTableOverride(pagination, jsonRootPath, completeResponse, expectedRows, fixedQuery, queryNames, governance));
         }
 
         return result;
