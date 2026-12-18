@@ -94,7 +94,7 @@ public static partial class ProductEndpoints
         }
 
         var caller = new ProductCaller(security.UserSid, false, ViaSyncPath: true);
-        var httpApiCaller = new HttpApiSyncCaller(security.UserSid, ViaSyncPath: true);
+        var httpApiCaller = HttpApiSyncCallerOf(security, context);
 
         return await MapErrorsAsync(async () =>
         {
@@ -220,6 +220,13 @@ public static partial class ProductEndpoints
             return await ExecuteProductSyncAsync(service, productPlanRequest, apply, resolvedPlanHash, context).ConfigureAwait(false);
         }, context).ConfigureAwait(false);
     }
+
+    /// <summary>#1940: the security context travels with the caller so declared governance can check the governance role of the sync identity.</summary>
+    private static HttpApiSyncCaller HttpApiSyncCallerOf(SecurityPrincipalContext security, HttpContext context) =>
+        new(security.UserSid, ViaSyncPath: true)
+        {
+            Security = security.Principal is null ? security with { Principal = context.User } : security
+        };
 
     private static async Task<IResult> ExecuteHttpApiSyncAsync(
         HttpApiSyncService httpApiSync,
@@ -425,7 +432,17 @@ public static partial class ProductEndpoints
         deactivated = result.Count(HttpApiSyncAction.Deactivate),
         drift = result.Count(HttpApiSyncAction.Drift),
         warnings = result.Warnings,
-        items = result.Items.Select(SerializeHttpApiSyncItem)
+        items = result.Items.Select(SerializeHttpApiSyncItem),
+        governance = result.Governance?.Select(static g => new
+        {
+            domain = g.Domain,
+            schema = g.Schema,
+            name = g.Name,
+            kind = g.Kind,
+            action = g.Action,
+            target = g.Target,
+            value = g.Value
+        })
     };
 
     private static object SerializeHttpApiSyncItem(HttpApiSyncItem item) => new

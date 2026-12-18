@@ -9,7 +9,14 @@ using Autheris.Domain.Model;
 /// <summary>Authenticated caller context for HTTP/REST API Git sync operations.</summary>
 public sealed record HttpApiSyncCaller(
     Sid Sid,
-    bool ViaSyncPath = false);
+    bool ViaSyncPath = false)
+{
+    /// <summary>
+    /// #1940: the resolved security context of the sync identity (with its principal). Required for declared governance (owner,
+    /// classification, columns, consent): without it, or without the governance role, such a commit is rejected (fail closed).
+    /// </summary>
+    public Autheris.Domain.Security.SecurityPrincipalContext? Security { get; init; }
+}
 
 /// <summary>One repository file submitted to HTTP/REST API Git sync.</summary>
 public sealed record HttpApiSyncFile(
@@ -60,6 +67,9 @@ public sealed record HttpApiSyncResult(
     string? PlanHash = null)
 {
     public int Count(HttpApiSyncAction action) => Items.Count(i => i.Action == action);
+
+    /// <summary>#1940: the declared governance (planned or applied); null when the commit declares none.</summary>
+    public IReadOnlyList<HttpApiSyncGovernanceItem>? Governance { get; init; }
 }
 
 /// <summary>Closed rejection reason codes for HTTP/REST API Git sync (never echo secret values).</summary>
@@ -100,6 +110,12 @@ public static class HttpApiSyncReasons
     public const string ExpectedPreviousCommitMismatch = "EXPECTED_PREVIOUS_COMMIT_MISMATCH";
     public const string ApplyFailed = "APPLY_FAILED";
     public const string PluginNotLoaded = "PLUGIN_NOT_LOADED";
+    public const string GovernanceRoleRequired = "GOVERNANCE_ROLE_REQUIRED";
+    public const string GovernanceUnavailable = "GOVERNANCE_UNAVAILABLE";
+    public const string GovernanceLoweringRejected = "GOVERNANCE_LOWERING_REJECTED";
+    public const string OwnerGroupInvalid = "OWNER_GROUP_INVALID";
+    public const string ConsentRejected = "CONSENT_REJECTED";
+    public const string GovernanceApplyFailed = "GOVERNANCE_APPLY_FAILED";
 }
 
 internal sealed record HttpApiSyncRollbackItem(
@@ -159,7 +175,8 @@ internal sealed record ParsedHttpApiTableOverride(
     bool? CompleteResponse = null,
     int? ExpectedRows = null,
     Dictionary<string, string>? FixedQuery = null,
-    Dictionary<string, string>? QueryNames = null);
+    Dictionary<string, string>? QueryNames = null,
+    ParsedTableGovernance? Governance = null);
 
 /// <summary>Parsed metadata and OpenAPI JSON for one paired API artifact.</summary>
 internal sealed record ParsedHttpApiEntry(
@@ -182,4 +199,8 @@ internal sealed record ParsedHttpApiEntry(
 }
 
 /// <summary>#1930: one table of a <c>kind: plugin</c> declaration under <c>tables.&lt;name&gt;</c>.</summary>
-internal sealed record ParsedPluginTable(string Name, string? Description, Autheris.Application.Plugins.PluginTableSpec Spec);
+internal sealed record ParsedPluginTable(
+    string Name,
+    string? Description,
+    Autheris.Application.Plugins.PluginTableSpec Spec,
+    ParsedTableGovernance? Governance = null);
