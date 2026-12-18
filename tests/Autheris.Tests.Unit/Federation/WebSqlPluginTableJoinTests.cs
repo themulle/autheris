@@ -157,7 +157,7 @@ public sealed class WebSqlPluginTableJoinTests
 
         var manager = Substitute.For<IPluginManager>();
         manager.GetPlugin(PluginName).Returns(plugin);
-        var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
+        var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
         var options = new GatewayOptions
         {
             DataSources = new SqlDataSourceOptions { Allowlist = ["md", "dom"] },

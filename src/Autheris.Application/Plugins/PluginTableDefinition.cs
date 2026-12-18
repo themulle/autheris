@@ -23,7 +23,14 @@ public sealed record PluginTableSpec(
     IReadOnlyList<string> PrimaryKey,
     int? ExpectedRows = null,
     int? MaxConcurrentCalls = null,
-    int? TimeoutSeconds = null);
+    int? TimeoutSeconds = null)
+{
+    /// <summary>#1935: non-secret settings (already merged with source-level settings); null when none are declared.</summary>
+    public IReadOnlyDictionary<string, string?>? Settings { get; init; }
+
+    /// <summary>#1935: secret name to secret reference (already merged with source-level secrets); null when none are declared.</summary>
+    public IReadOnlyDictionary<string, string?>? Secrets { get; init; }
+}
 
 /// <summary>A validated plugin table declaration: the call contract, the columns and the PII-flagged columns.</summary>
 public sealed record PluginTableDefinitionResult(
@@ -79,6 +86,19 @@ public static partial class PluginTableDefinition
         PluginTableSpec spec,
         Func<string, bool>? isPluginLoaded,
         out PluginTableDefinitionResult? result,
+        out string? error) =>
+        TryBuild(spec, isPluginLoaded, secretPrefix: null, out result, out error);
+
+    /// <summary>
+    /// <see cref="TryBuild(PluginTableSpec, Func{string, bool}?, out PluginTableDefinitionResult?, out string?)"/> with the plugin secret
+    /// namespace of the declaring source (<see cref="PluginTableConfiguration.SecretPrefix"/>); a null <paramref name="secretPrefix"/>
+    /// refuses declared secrets (#1935).
+    /// </summary>
+    public static bool TryBuild(
+        PluginTableSpec spec,
+        Func<string, bool>? isPluginLoaded,
+        string? secretPrefix,
+        out PluginTableDefinitionResult? result,
         out string? error)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -105,6 +125,13 @@ public static partial class PluginTableDefinition
             return false;
         }
 
+        if (!PluginTableConfiguration.TryNormalizeSettings(spec.Settings, out var settings, out var configError) ||
+            !PluginTableConfiguration.TryNormalizeSecrets(spec.Secrets, secretPrefix, out var secrets, out configError))
+        {
+            error = configError!.Message;
+            return false;
+        }
+
         var contract = new HttpEndpointDescriptor
         {
             Name = pluginName!,
@@ -114,7 +141,9 @@ public static partial class PluginTableDefinition
             ExpectedRows = spec.ExpectedRows,
             MaxConcurrentRequests = spec.MaxConcurrentCalls ?? DefaultConcurrentCalls,
             Timeout = TimeSpan.FromSeconds(spec.TimeoutSeconds ?? DefaultTimeoutSeconds),
-            Parameters = parameters
+            Parameters = parameters,
+            PluginSettings = settings,
+            PluginSecretRefs = secrets
         };
 
         result = new PluginTableDefinitionResult(contract, columns, sensitive, primaryKey);
@@ -136,7 +165,9 @@ public static partial class PluginTableDefinition
             ExpectedRows = contract.ExpectedRows,
             MaxConcurrentRequests = contract.MaxConcurrentRequests,
             Timeout = contract.Timeout,
-            Parameters = contract.Parameters
+            Parameters = contract.Parameters,
+            PluginSettings = contract.PluginSettings,
+            PluginSecretRefs = contract.PluginSecretRefs
         };
     }
 

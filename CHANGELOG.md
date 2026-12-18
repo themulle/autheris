@@ -42,6 +42,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   plugin contract). A declared plugin table hands only its declared, typed and bounded arguments to the plugin. Sample plugin project
   `samples/Autheris.Samples.WeatherPlugin` (references, packaging, SHA-256 for `TrustedPluginHashes`, sync declaration) and reference
   doc F-EXT-02.
+- HTTP plugin settings and scoped secrets (#1935): `kind: plugin` declarations take a non-secret `settings` map at source level and per
+  table (table keys override), and a `secrets` map of names to references in the new operator-provisioned plugin namespace
+  `datasource:{domain}:_plugin:{sourceName}:{key}` (file mount `autheris-datasource/{domain}/_plugin/{sourceName}/{key}`; never settable
+  at runtime or through API registration). Plugins read them through `PluginExecutionContext.Settings` and
+  `PluginExecutionContext.Secrets`, which resolves only the names declared for the table and fails closed. Settings are validated
+  (key grammar, 32 entries, 1024 characters, secret-like keys and secret-shaped values refused with `PLAINTEXT_SECRET_FORBIDDEN`),
+  covered by the plan hash and stored with the call contract. The Catalog API accepts `plugin.settings` and refuses `plugin.secrets`.
+  Each plugin receives its own configuration section `Gateway:Plugins:Settings:<Name>`. The sample plugin serves two sources with
+  different base URLs and API keys.
 - Joinable HTTP plugin tables (#1930): declared plugin tables whose plugin is listed in the new
   `Gateway:WebSql:CrossSource:AllowedPlugins` (default empty, fail closed) take part in WebSQL cross-source joins and GraphQL cross-source
   relations: argument pushdown (`=`, `IN` for `array` arguments), key binding of the governed `Clear` join keys exactly like declarative
@@ -205,6 +214,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `System.Net.Http` stays OTLP-only.
 
 ### Changed (breaking)
+- **Breaking for plugins:** data source plugins, plugin event listeners and action handlers are no longer created through the host service
+  provider (#1935). A plugin receives only its own configuration section `Gateway:Plugins:Settings:<Name>` as `IConfiguration` (a
+  detached copy), logging, the SSRF-protected `IHttpClientFactory` and `TimeProvider`; the host configuration, `IKeyVaultSecretProvider`,
+  options and other host services are no longer injectable. A plugin whose constructor needs them falls back to its parameterless
+  constructor or is not loaded (warning names the type). Move plugin configuration to `Gateway:Plugins:Settings:<Name>` and credentials
+  to declared plugin secrets. The deprecated compatibility switch `Gateway:Plugins:AllowHostServices=true` restores the previous
+  behaviour and logs a warning on every plugin load.
 - **Breaking for configuration:** the PostgreSQL logical replication CDC service was a registered stub (it logged "not implemented"
   and stopped) and is removed with `Gateway:PostgreSqlCdc`; any key of that section now fails the start and names
   `Gateway:CustomQueryPoller` for PostgreSQL change capture (#1854).

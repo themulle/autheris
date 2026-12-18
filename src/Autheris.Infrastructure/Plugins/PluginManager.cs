@@ -35,6 +35,7 @@ public sealed class PluginManager : IPluginManager, IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _actionTimeout;
     private readonly PluginExecutionBulkhead _actionBulkhead;
+    private readonly PluginActivator _activator;
     private int _inFlightActions;
     private volatile bool _disposed;
 
@@ -43,6 +44,13 @@ public sealed class PluginManager : IPluginManager, IDisposable
 
     /// <summary>Maximum time <see cref="Dispose"/> waits for in-flight plugin actions.</summary>
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
+
+    private sealed class EmptyServices : IServiceProvider
+    {
+        public static readonly EmptyServices Instance = new();
+
+        public object? GetService(Type serviceType) => null;
+    }
 
     private sealed record PluginEntry(IHttpDataSourcePlugin Plugin, PluginAssemblyLoadContext? Context);
     private sealed record PluginListenerEntry(IPluginEventListener Listener, PluginAssemblyLoadContext? Context);
@@ -99,6 +107,7 @@ public sealed class PluginManager : IPluginManager, IDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         _actionTimeout = actionTimeout;
         _actionBulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, maxAbandonedCallsPerPlugin, circuitCooldown, _timeProvider);
+        _activator = new PluginActivator(serviceProvider ?? EmptyServices.Instance, options?.Value.Plugins.AllowHostServices ?? false, logger);
     }
 
     public IReadOnlyCollection<IHttpDataSourcePlugin> GetAllPlugins() =>
@@ -220,6 +229,12 @@ public sealed class PluginManager : IPluginManager, IDisposable
         if (directory is null)
         {
             return 0;
+        }
+
+        if (_activator.AllowHostServices)
+        {
+            _logger.LogWarning(
+                "Gateway:Plugins:AllowHostServices is true: plugins are created with the full host configuration, the unrestricted secret provider and every host service. This compatibility switch is deprecated; move plugin configuration to Gateway:Plugins:Settings:<Name> and secrets to declared plugin secrets.");
         }
 
         var collectedAssemblies = new List<CollectedPluginAssembly>(directory.AssemblyFiles.Count);
@@ -358,25 +373,14 @@ public sealed class PluginManager : IPluginManager, IDisposable
 
     private object? InstantiatePluginType(Type type)
     {
-        object? instance = null;
-        if (_serviceProvider != null)
+        // #1935: plugins receive their own configuration section and the allow-listed plugin services, not the host provider.
+        var instance = _activator.Create(type);
+        if (instance is null)
         {
-            try
-            {
-                instance = Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance(_serviceProvider, type);
-            }
-            catch (Exception ex)
-            {
-                if (ex is SecurityException || ex.InnerException is SecurityException)
-                {
-                    throw ex as SecurityException ?? ex.InnerException!;
-                }
-
-                _logger.LogDebug(ex, "ActivatorUtilities could not instantiate plugin type '{Type}', falling back to default constructor.", type.FullName);
-            }
+            _logger.LogError("Plugin type '{TypeName}' has no usable constructor and is not loaded.", type.FullName);
         }
 
-        return instance ?? Activator.CreateInstance(type);
+        return instance;
     }
 
     private List<CollectedPluginAssembly> FilterCollidingAssemblies(List<CollectedPluginAssembly> collectedAssemblies)

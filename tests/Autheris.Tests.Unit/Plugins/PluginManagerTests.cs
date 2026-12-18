@@ -129,6 +129,7 @@ public sealed class PluginManagerTests
         var executor = new PluginHttpDataSourceExecutor(
             manager,
             httpClientFactory,
+            Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(),
             NullLogger<PluginHttpDataSourceExecutor>.Instance);
 
         var metadata = CreatePluginMetadata("TestBillingPlugin");
@@ -156,6 +157,7 @@ public sealed class PluginManagerTests
         var executor = new PluginHttpDataSourceExecutor(
             manager,
             httpClientFactory,
+            Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(),
             NullLogger<PluginHttpDataSourceExecutor>.Instance);
 
         var metadata = CreatePluginMetadata(null, sourceName: "TestBillingPlugin");
@@ -175,6 +177,7 @@ public sealed class PluginManagerTests
         var executor = new PluginHttpDataSourceExecutor(
             manager,
             httpClientFactory,
+            Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(),
             NullLogger<PluginHttpDataSourceExecutor>.Instance);
 
         var metadata = CreatePluginMetadata("NonExistentPlugin");

@@ -233,6 +233,79 @@ public sealed class PluginTableDefinitionEndpointTests
         Status(result).ShouldBe(StatusCodes.Status400BadRequest);
     }
 
+    private static CatalogDatasetDefinitionRequest WithPluginConfiguration(
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement>? settings,
+        IReadOnlyDictionary<string, string>? secrets = null)
+    {
+        var request = Request();
+        return request with { Plugin = request.Plugin! with { Settings = settings, Secrets = secrets } };
+    }
+
+    private static System.Text.Json.JsonElement Json(string raw) => System.Text.Json.JsonDocument.Parse(raw).RootElement.Clone();
+
+    [Fact]
+    public async Task Put_Issue1935_PluginSettings_AreStoredOnTheCallContract_AndAuditedAsCount()
+    {
+        var repo = new Repo();
+        var audit = new Audit();
+        var settings = new Dictionary<string, System.Text.Json.JsonElement>
+        {
+            ["baseUrl"] = Json("\"https://weather.example.com\""),
+            ["retries"] = Json("3"),
+            ["live"] = Json("true")
+        };
+
+        var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            DatasetId, WithPluginConfiguration(settings), repo, audit, Options_(), Context(false, "SampleWeatherPlugin"), CancellationToken.None);
+
+        Status(result).ShouldBe(StatusCodes.Status200OK);
+        var stored = repo.Stored!.Table.HttpEndpoint!.PluginSettings!;
+        stored["baseUrl"].ShouldBe("https://weather.example.com");
+        stored["retries"].ShouldBe("3");
+        stored["live"].ShouldBe("true");
+        audit.Entries.ShouldHaveSingleItem().DetailsJson.ShouldContain("\"settings\":3");
+        audit.Entries[0].DetailsJson.ShouldNotContain("weather.example.com");
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task Put_Issue1935_PluginSecrets_AreRefused_AlsoOnDryRun()
+    {
+        var secrets = new Dictionary<string, string> { ["apiKey"] = "datasource:ext:_plugin:weather:apikey" };
+
+        foreach (var dryRun in new[] { false, true })
+        {
+            var repo = new Repo();
+            var audit = new Audit();
+            var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+                DatasetId, WithPluginConfiguration(null, secrets), repo, audit, Options_(), Context(dryRun, "SampleWeatherPlugin"), CancellationToken.None);
+
+            Status(result).ShouldBe(StatusCodes.Status400BadRequest);
+            repo.UpsertCalls.ShouldBe(0);
+            audit.Entries.ShouldBeEmpty();
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Security")]
+    [InlineData("password", "\"plain\"")]
+    [InlineData("header", "\"Bearer abcdefghijklmnop\"")]
+    [InlineData("upstream", "\"https://user:pw@example.com\"")]
+    [InlineData("nested", "{\"a\":1}")]
+    [InlineData("list", "[1,2]")]
+    [InlineData("bad key", "\"x\"")]
+    public async Task Put_Issue1935_SecretShapedOrMalformedSettings_AreRefused(string key, string rawValue)
+    {
+        var repo = new Repo();
+        var settings = new Dictionary<string, System.Text.Json.JsonElement> { [key] = Json(rawValue) };
+
+        var result = await CatalogApiEndpoints.PutDatasetDefinitionHandler(
+            DatasetId, WithPluginConfiguration(settings), repo, new Audit(), Options_(), Context(false, "SampleWeatherPlugin"), CancellationToken.None);
+
+        Status(result).ShouldBe(StatusCodes.Status400BadRequest);
+        repo.UpsertCalls.ShouldBe(0);
+    }
+
     private sealed class Repo : ITableMetadataRepository
     {
         public TableMetadata? Stored { get; set; }

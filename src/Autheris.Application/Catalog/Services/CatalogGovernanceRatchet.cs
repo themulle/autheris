@@ -592,7 +592,9 @@ public static class CatalogGovernanceRatchet
             CompleteResponse = exTable.HttpEndpoint.CompleteResponse,
             ExpectedRows = exTable.HttpEndpoint.ExpectedRows,
             Pagination = mergedPagination,
-            Parameters = mergedParameters
+            Parameters = mergedParameters,
+            PluginSettings = exTable.HttpEndpoint.PluginSettings,
+            PluginSecretRefs = exTable.HttpEndpoint.PluginSecretRefs
         };
     }
 

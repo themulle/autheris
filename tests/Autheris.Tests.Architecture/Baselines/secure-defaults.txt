@@ -70,6 +70,7 @@ Gateway:IsWildcardCors=False
 Gateway:Logging:AllowStatementText=True
 Gateway:Mcp:EnableDeveloperCors=False
 Gateway:MssqlChangeTracking:AllowNonSnapshotRead=False
+Gateway:Plugins:AllowHostServices=False
 Gateway:Plugins:Auth:AllowAuthorizationHooks=True
 Gateway:Plugins:Auth:AllowRoleEnrichment=True
 Gateway:Plugins:Auth:Enabled=True

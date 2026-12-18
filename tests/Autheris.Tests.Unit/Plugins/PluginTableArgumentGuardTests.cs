@@ -130,7 +130,7 @@ public sealed class PluginTableArgumentGuardTests
         var recorder = new RecordingPlugin();
         var manager = Substitute.For<IPluginManager>();
         manager.GetPlugin("Recorder").Returns(recorder);
-        var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
+        var executor = new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(), NullLogger<PluginHttpDataSourceExecutor>.Instance);
         var decision = TableAccessDecision.Allowed(TableId, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
 
         await executor.ExecuteAsync(new DataSourceExecutionContext("ext", DeclaredTable(), new ClaimsPrincipal(), decision, Args(("city", "Berlin"), ("role", "admin")), []));

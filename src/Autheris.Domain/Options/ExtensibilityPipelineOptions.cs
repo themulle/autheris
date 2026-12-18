@@ -40,6 +40,14 @@ public sealed class PluginsOptions
     /// <summary>Map of trusted plugin assembly file names to expected hex-encoded SHA-256 digests.</summary>
     public Dictionary<string, string> TrustedPluginHashes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// #1935: deprecated compatibility switch. When true, data source plugins, event listeners and action handlers are created through the
+    /// host service provider as before (full host configuration, the unrestricted secret provider and every host service). Default false:
+    /// a plugin receives only its configuration section <c>Gateway:Plugins:Settings:&lt;Name&gt;</c>, logging, the SSRF-protected HTTP
+    /// client factory and the time provider. A warning is logged on every plugin load while it is true.
+    /// </summary>
+    public bool AllowHostServices { get; init; } = false;
+
     /// <summary>Authentication plugin capability and enablement settings (<c>Gateway:Plugins:Auth</c>).</summary>
     public Autheris.Domain.Options.Plugins.AuthPluginOptions Auth { get; init; } = new();
 }

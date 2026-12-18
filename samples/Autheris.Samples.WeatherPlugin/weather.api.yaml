@@ -4,6 +4,10 @@ sourceName: weather
 domain: weather
 schema: ext
 plugin: SampleWeatherPlugin
+settings:                       # non-secret, handed to the plugin as context.Settings
+  baseUrl: https://weather.example.com
+secrets:                        # references only; the file is mounted at /run/secrets/autheris-datasource/weather/_plugin/weather/apikey
+  apiKey: datasource:weather:_plugin:weather:apikey
 tags:
   - weather
 tables:

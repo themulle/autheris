@@ -46,7 +46,21 @@ internal static class HttpApiSyncPluginTables
                     $"tables.{declared.Name}: plugin '{HttpApiSyncFileParser.SanitizeSchemaKeyForDetail(plugin)}' is not loaded.");
             }
 
-            if (!PluginTableDefinition.TryBuild(declared.Spec, IsPluginLoaded, out var definition, out var error))
+            // #1935: settings and secret references get their specific reasons before the shared definition rules run.
+            var secretPrefix = PluginTableConfiguration.SecretPrefix(domain, entry.SourceName);
+            if (!PluginTableConfiguration.TryNormalizeSettings(declared.Spec.Settings, out _, out var configError) ||
+                !PluginTableConfiguration.TryNormalizeSecrets(declared.Spec.Secrets, secretPrefix, out _, out configError))
+            {
+                var reason = configError!.Kind switch
+                {
+                    PluginTableConfigurationErrorKind.PlaintextSecret => HttpApiSyncReasons.PlaintextSecretForbidden,
+                    PluginTableConfigurationErrorKind.SecretRefInvalid => HttpApiSyncReasons.SecretRefInvalid,
+                    _ => HttpApiSyncReasons.FieldInvalid
+                };
+                throw new HttpApiSyncRejectedException(reason, entry.MetadataFileIndex, $"tables.{declared.Name}: {configError.Message}");
+            }
+
+            if (!PluginTableDefinition.TryBuild(declared.Spec, IsPluginLoaded, secretPrefix, out var definition, out var error))
             {
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, entry.MetadataFileIndex, $"tables.{declared.Name}: {error}");
             }
@@ -112,6 +126,8 @@ internal static class HttpApiSyncPluginTables
         string.Equals(existing.Table.PluginName, candidate.Table.PluginName, StringComparison.Ordinal) &&
         existing.Table.HttpEndpoint?.MaxConcurrentRequests == candidate.Table.HttpEndpoint?.MaxConcurrentRequests &&
         existing.Table.HttpEndpoint?.Timeout == candidate.Table.HttpEndpoint?.Timeout &&
+        PluginTableConfiguration.MapsEqual(existing.Table.HttpEndpoint?.PluginSettings, candidate.Table.HttpEndpoint?.PluginSettings) &&
+        PluginTableConfiguration.MapsEqual(existing.Table.HttpEndpoint?.PluginSecretRefs, candidate.Table.HttpEndpoint?.PluginSecretRefs) &&
         (!candidate.ReplaceKeyDefinition || existing.PrimaryKeyColumns.SequenceEqual(candidate.PrimaryKeyColumns, StringComparer.OrdinalIgnoreCase)) &&
         SensitiveColumnsEqual(existing, candidate);
 
@@ -152,6 +168,18 @@ internal static class HttpApiSyncPluginTables
             TimeoutSeconds = contract?.Timeout.TotalSeconds,
             contract?.Parameters
         }));
+        // #1935: written only when declared, so plan hashes of plugin tables without settings or secrets do not change. Secret
+        // references are names of operator-mounted files, never values.
+        if (contract?.PluginSettings is { Count: > 0 } settings)
+        {
+            w.WriteString("pluginSettings", PluginTableConfiguration.Canonical(settings));
+        }
+
+        if (contract?.PluginSecretRefs is { Count: > 0 } secrets)
+        {
+            w.WriteString("pluginSecretRefs", PluginTableConfiguration.Canonical(secrets));
+        }
+
         w.WriteString("primaryKey", payload.ReplaceKeyDefinition ? string.Join(",", payload.PrimaryKeyColumns) : string.Empty);
         w.WriteString(
             "sensitiveColumns",
@@ -161,6 +189,11 @@ internal static class HttpApiSyncPluginTables
     /// <summary>The plugin part of the existing-state digest (empty for every other table).</summary>
     internal static string StateDigestPart(TableMetadata existing) =>
         existing.Table.DataSourceType == DataSourceType.HttpPlugin
-            ? $"|plugin:{existing.Table.PluginName}|{existing.Table.HttpEndpoint?.ExpectedRows}|{existing.Table.HttpEndpoint?.Parameters.Count}"
+            ? $"|plugin:{existing.Table.PluginName}|{existing.Table.HttpEndpoint?.ExpectedRows}|{existing.Table.HttpEndpoint?.Parameters.Count}{ConfigurationDigestPart(existing.Table.HttpEndpoint)}"
+            : string.Empty;
+
+    private static string ConfigurationDigestPart(HttpEndpointDescriptor? contract) =>
+        contract is { PluginSettings.Count: > 0 } or { PluginSecretRefs.Count: > 0 }
+            ? $"|settings:{PluginTableConfiguration.Canonical(contract.PluginSettings)}|secrets:{PluginTableConfiguration.Canonical(contract.PluginSecretRefs)}"
             : string.Empty;
 }
