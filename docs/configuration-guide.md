@@ -665,12 +665,23 @@ Manages dynamic C# extensions (`IHttpDataSourcePlugin`) in isolated `AssemblyLoa
 | Property | Type | Range | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `Directory` | `string` | Directory path | `"plugins"` | Relative or absolute path to the plugin folder containing DLLs. |
+| `Settings:<Name>` | section | any keys | *(none)* | #1935: the plugin's own configuration, injected as its `IConfiguration` (a detached copy with relative keys). `<Name>` is the data source plugin name, the action name of an action handler, or the type name of a pure event listener. Read raw; not an options property. |
+| `AllowHostServices` | `bool` | | `false` | #1935, deprecated compatibility switch: `true` creates plugins through the host service provider as before (full host configuration, unrestricted `IKeyVaultSecretProvider`, every host service) and logs a warning on every plugin load. Default: plugins receive only their `Settings:<Name>` section, logging, the SSRF-protected `IHttpClientFactory` and `TimeProvider`. |
 
 ```json
 "Plugins": {
-  "Directory": "/var/gql-gateway/plugins"
+  "Directory": "/var/gql-gateway/plugins",
+  "Settings": {
+    "SampleWeatherPlugin": { "BaseUrl": "https://weather.example.com" }
+  }
 }
 ```
+
+Per-source values and credentials belong into the plugin table declaration, not into `Settings:<Name>`: a `kind: plugin` declaration
+carries a non-secret `settings` map and a `secrets` map of references into the operator-provisioned namespace
+`datasource:{domain}:_plugin:{sourceName}:{key}` (file `/run/secrets/autheris-datasource/{domain}/_plugin/{sourceName}/{key}`). The plugin
+reads them through `PluginExecutionContext.Settings` and `PluginExecutionContext.Secrets`, which resolves only the secrets declared for
+the table it serves (F-EXT-02 section 3.4).
 
 Plugin tables route catalog tables to an `IHttpDataSourcePlugin`. They are declared through Git sync (`kind: plugin` in `*.api.yaml`) or
 the Catalog API (`kind: "plugin"`), carry declared operation arguments, and only declared, validated arguments reach the plugin. Every

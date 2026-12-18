@@ -106,6 +106,18 @@ public sealed class HttpEndpointDescriptor
     /// Explicit operation arguments (path placeholders and GET query parameters) exposed by the declarative HTTP table.
     /// </summary>
     public IReadOnlyList<HttpEndpointParameter> Parameters { get; init; } = [];
+
+    /// <summary>
+    /// #1935: non-secret settings of an HTTP plugin table (source settings merged with the table's overrides), handed to the plugin
+    /// read-only; null when none are declared. Never used by declarative HTTP tables.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? PluginSettings { get; init; }
+
+    /// <summary>
+    /// #1935: named secret references of an HTTP plugin table (references only, never values), each inside the source's plugin namespace
+    /// <c>datasource:{domain}:_plugin:{sourceName}:</c>; null when none are declared.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? PluginSecretRefs { get; init; }
 }
 
 /// <summary>Location of a declarative HTTP operation argument.</summary>

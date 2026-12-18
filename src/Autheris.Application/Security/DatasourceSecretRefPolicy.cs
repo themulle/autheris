@@ -51,6 +51,31 @@ public static class DatasourceSecretRefPolicy
         return $"{DomainPrefix(domain)}{GitSyncSegment}:{sourceName}:";
     }
 
+    /// <summary>
+    /// #1935: reserved segment of the HTTP plugin secret namespace inside a domain. Like <see cref="GitSyncSegment"/> it is operator-provisioned
+    /// (file mount only) and kept apart from it: credentials of a declarative HTTP source are bound to its base URL, while plugin code chooses
+    /// the destination itself.
+    /// </summary>
+    public const string PluginSegment = "_plugin";
+
+    /// <summary>Builds the plugin secret namespace prefix <c>datasource:{domain}:_plugin:{sourceName}:</c> of a Git-synced plugin source.</summary>
+    public static string PluginSourcePrefix(string domain, string sourceName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        if (sourceName.Contains(':', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Source name must not contain ':'.", nameof(sourceName));
+        }
+
+        return $"{DomainPrefix(domain)}{PluginSegment}:{sourceName}:";
+    }
+
+    /// <summary>True when the third segment of a <c>datasource:{domain}:{segment}:...</c> reference is the reserved plugin segment.</summary>
+    public static bool IsPluginRef(string? secretRef) => HasThirdSegment(secretRef, PluginSegment);
+
+    /// <summary>True for the operator-provisioned (file-mounted) namespaces: Git sync and HTTP plugins.</summary>
+    public static bool IsOperatorProvisionedRef(string? secretRef) => IsGitSyncRef(secretRef) || IsPluginRef(secretRef);
+
     /// <summary>Suffix of the client secret key that belongs to an OAuth2 password-grant reference (the reference itself holds the user password).</summary>
     public const string PasswordGrantClientSecretSuffix = "-client-secret";
 
@@ -93,7 +118,9 @@ public static class DatasourceSecretRefPolicy
     }
 
     /// <summary>True when the third segment of a <c>datasource:{domain}:{segment}:...</c> reference is the reserved Git-sync segment.</summary>
-    public static bool IsGitSyncRef(string? secretRef)
+    public static bool IsGitSyncRef(string? secretRef) => HasThirdSegment(secretRef, GitSyncSegment);
+
+    private static bool HasThirdSegment(string? secretRef, string segment)
     {
         if (string.IsNullOrEmpty(secretRef))
         {
@@ -103,12 +130,12 @@ public static class DatasourceSecretRefPolicy
         var parts = secretRef.Split(':', 4);
         return parts.Length >= 3 &&
                string.Equals(parts[0], "datasource", StringComparison.OrdinalIgnoreCase) &&
-               string.Equals(parts[2], GitSyncSegment, StringComparison.OrdinalIgnoreCase);
+               string.Equals(parts[2], segment, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
     /// <see cref="ValidateClientRef"/> for the API registration paths: additionally refuses non-canonical references and anything inside the
-    /// operator-provisioned Git-sync namespace, so an API caller can never bind such a secret to an API-registered descriptor.
+    /// operator-provisioned Git-sync and plugin namespaces, so an API caller can never bind such a secret to an API-registered descriptor.
     /// </summary>
     public static void ValidateApiClientRef(string? secretRef, string requiredPrefix)
     {
@@ -118,7 +145,7 @@ public static class DatasourceSecretRefPolicy
             return;
         }
 
-        if (!TryCanonicalize(secretRef, out var canonical) || IsGitSyncRef(canonical))
+        if (!TryCanonicalize(secretRef, out var canonical) || IsOperatorProvisionedRef(canonical))
         {
             throw new ArgumentException("Auth.SecretRef must be empty or inside the datasource's own secret namespace.", nameof(secretRef));
         }

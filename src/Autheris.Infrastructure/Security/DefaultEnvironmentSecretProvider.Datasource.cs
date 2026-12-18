@@ -22,6 +22,10 @@ public sealed partial class DefaultEnvironmentSecretProvider
     [GeneratedRegex(@"^datasource:(?<domain>[a-z0-9_-]{1,64}):_gitsync:(?<source>[a-z][a-z0-9_-]{0,62}):(?<key>[a-z0-9][a-z0-9_-]{0,63})\z", RegexOptions.CultureInvariant)]
     private static partial Regex GitSyncRefRegex();
 
+    // #1935: plugin refs resolve below {domain}/_plugin/{source}/{key}; a Git-sync source folder never starts with '_', so the two cannot collide.
+    [GeneratedRegex(@"^datasource:(?<domain>[a-z0-9_-]{1,64}):_plugin:(?<source>[a-z][a-z0-9_-]{0,62}):(?<key>[a-z0-9][a-z0-9_-]{0,63})\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PluginRefRegex();
+
     private DatasourceSecretCipher Cipher => _cipher ??= new DatasourceSecretCipher(this);
 
     private bool HasStore => _datasourceStore is not null || _datasourceStoreFactory is not null;
@@ -59,9 +63,9 @@ public sealed partial class DefaultEnvironmentSecretProvider
             throw new ArgumentException("The datasource secret reference is not a valid canonical reference.", nameof(secretRef));
         }
 
-        if (DatasourceSecretRefPolicy.IsGitSyncRef(canonical))
+        if (DatasourceSecretRefPolicy.IsOperatorProvisionedRef(canonical))
         {
-            throw new ArgumentException("Git-sync secret references are provisioned by the operator and cannot be set at runtime.", nameof(secretRef));
+            throw new ArgumentException("Git-sync and plugin secret references are provisioned by the operator and cannot be set at runtime.", nameof(secretRef));
         }
 
         if (secretBytes.Length > MaxPlaintextBytes)
@@ -108,6 +112,11 @@ public sealed partial class DefaultEnvironmentSecretProvider
         if (DatasourceSecretRefPolicy.IsGitSyncRef(canonical))
         {
             return ResolveGitSyncFile(canonical);
+        }
+
+        if (DatasourceSecretRefPolicy.IsPluginRef(canonical))
+        {
+            return ResolvePluginFile(canonical);
         }
 
         if (!HasStore || UseDevelopmentFallback())
@@ -200,8 +209,28 @@ public sealed partial class DefaultEnvironmentSecretProvider
             throw new KeyNotFoundException("datasource secret not found");
         }
 
+        return ReadMountedSecret(canonical, match.Groups["domain"].Value, match.Groups["source"].Value, match.Groups["key"].Value);
+    }
+
+    private byte[] ResolvePluginFile(string canonical)
+    {
+        var match = PluginRefRegex().Match(canonical);
+        if (!match.Success)
+        {
+            throw new KeyNotFoundException("datasource secret not found");
+        }
+
+        return ReadMountedSecret(
+            canonical,
+            match.Groups["domain"].Value,
+            Path.Combine(DatasourceSecretRefPolicy.PluginSegment, match.Groups["source"].Value),
+            match.Groups["key"].Value);
+    }
+
+    private byte[] ReadMountedSecret(string canonical, string domain, string source, string key)
+    {
         var root = Path.Combine(_secretsDirectory, GitSyncMountFolder);
-        var fullPath = Path.GetFullPath(Path.Combine(root, match.Groups["domain"].Value, match.Groups["source"].Value, match.Groups["key"].Value));
+        var fullPath = Path.GetFullPath(Path.Combine(root, domain, source, key));
         var allowedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (!fullPath.StartsWith(allowedRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(fullPath))
         {

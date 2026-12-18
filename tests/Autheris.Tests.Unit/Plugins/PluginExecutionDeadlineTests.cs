@@ -38,7 +38,7 @@ public sealed class PluginExecutionDeadlineTests
     {
         var manager = Substitute.For<IPluginManager>();
         manager.GetPlugin("Slow").Returns(plugin);
-        return new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), NullLogger<PluginHttpDataSourceExecutor>.Instance, TimeProvider.System, maxConcurrency);
+        return new PluginHttpDataSourceExecutor(manager, Substitute.For<IHttpClientFactory>(), Substitute.For<Autheris.Application.Common.Interfaces.IKeyVaultSecretProvider>(), NullLogger<PluginHttpDataSourceExecutor>.Instance, TimeProvider.System, maxConcurrency);
     }
 
     private static DataSourceExecutionContext Context(int timeoutSeconds = 30) => new(

@@ -1,0 +1,30 @@
+# Second source served by the same plugin: another upstream with its own base URL and API key (POST /api/v1/products/sync/apply, see docs/features/f-ext-02-http-plugin-tables.md).
+kind: plugin
+sourceName: meteo
+domain: weather
+schema: meteo
+plugin: SampleWeatherPlugin
+settings:                       # non-secret, handed to the plugin as context.Settings
+  baseUrl: https://api.meteo.example.eu
+secrets:                        # references only; the file is mounted at /run/secrets/autheris-datasource/weather/_plugin/meteo/apikey
+  apiKey: datasource:weather:_plugin:meteo:apikey
+tags:
+  - weather
+tables:
+  forecast:
+    description: Hourly temperature forecast per city (EU provider)
+    settings:                   # a table-level setting overrides the source-level one
+      units: metric
+    expectedRows: 24
+    maxConcurrentCalls: 4
+    timeoutSeconds: 10
+    primaryKey: [city, hour]
+    columns:
+      - { name: city, type: string, description: City name }
+      - { name: hour, type: integer, description: Hour of the day (0-23) }
+      - { name: temperature, type: number, description: Temperature in degrees Celsius }
+      - { name: reporter, type: string, description: Weather station operator, sensitive: true }
+    arguments:
+      - { name: city, type: string, description: One city }
+      - { name: cities, type: string, array: true, description: Several cities (WHERE city IN (...)) }
+      - { name: days, type: integer, description: Forecast days (1-7) }

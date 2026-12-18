@@ -25,6 +25,7 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor, IDisposa
 
     private readonly IPluginManager _pluginManager;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IKeyVaultSecretProvider _secretProvider;
     private readonly ILogger<PluginHttpDataSourceExecutor> _logger;
     private readonly PluginExecutionBulkhead _bulkhead;
     private readonly TimeProvider _timeProvider;
@@ -34,20 +35,24 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor, IDisposa
     public PluginHttpDataSourceExecutor(
         IPluginManager pluginManager,
         IHttpClientFactory httpClientFactory,
+        IKeyVaultSecretProvider secretProvider,
         ILogger<PluginHttpDataSourceExecutor> logger)
-        : this(pluginManager, httpClientFactory, logger, TimeProvider.System, PluginExecutionBulkhead.DefaultMaxConcurrencyPerPlugin)
+        : this(pluginManager, httpClientFactory, secretProvider, logger, TimeProvider.System, PluginExecutionBulkhead.DefaultMaxConcurrencyPerPlugin)
     {
     }
 
     internal PluginHttpDataSourceExecutor(
         IPluginManager pluginManager,
         IHttpClientFactory httpClientFactory,
+        IKeyVaultSecretProvider secretProvider,
         ILogger<PluginHttpDataSourceExecutor> logger,
         TimeProvider timeProvider,
         int maxConcurrencyPerPlugin)
     {
+        ArgumentNullException.ThrowIfNull(secretProvider);
         _pluginManager = pluginManager;
         _httpClientFactory = httpClientFactory;
+        _secretProvider = secretProvider;
         _logger = logger;
         _timeProvider = timeProvider;
         _bulkhead = new PluginExecutionBulkhead(maxConcurrencyPerPlugin, PluginExecutionBulkhead.DefaultMaxAbandonedCallsPerPlugin, timeProvider: timeProvider);
@@ -82,7 +87,20 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor, IDisposa
             Arguments: PluginTableArguments.Bind(context.Metadata, context.Arguments),
             HttpClientFactory: new SsrfProtectedHttpClientFactory(_httpClientFactory),
             RequestHeaders: context.RequestHeaders
-        );
+        )
+        {
+            // #1935: only the declared secrets of this table, resolved on demand.
+            Secrets = ScopedPluginSecrets.For(context.Metadata, _secretProvider)
+        };
+        if (context.Metadata.Table.HttpEndpoint?.PluginSettings is { Count: > 0 } settings)
+        {
+            // #1935: a read-only copy of the declared settings; the plugin cannot change the stored contract.
+            pluginContext = pluginContext with
+            {
+                Settings = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(
+                    new Dictionary<string, string>(settings, StringComparer.OrdinalIgnoreCase))
+            };
+        }
 
         var timeout = context.Metadata.Table.HttpEndpoint?.Timeout ?? DefaultTimeout;
         return await InvokeGuardedAsync(plugin, pluginName, pluginContext, timeout, ct).ConfigureAwait(false);
@@ -135,20 +153,4 @@ public sealed class PluginHttpDataSourceExecutor : IDataSourceExecutor, IDisposa
     }
 
     public void Dispose() => _bulkhead.Dispose();
-
-    private sealed class SsrfProtectedHttpClientFactory : IHttpClientFactory
-    {
-        private readonly IHttpClientFactory _inner;
-
-        public SsrfProtectedHttpClientFactory(IHttpClientFactory inner)
-        {
-            _inner = inner;
-        }
-
-        public HttpClient CreateClient(string name)
-        {
-            // Route all outbound plugin HTTP requests through the SSRF-hardened client with SocketsHttpHandler ConnectCallback
-            return _inner.CreateClient(Autheris.Application.Services.DeclarativeHttpDataSourceExecutor.HttpClientName);
-        }
-    }
 }

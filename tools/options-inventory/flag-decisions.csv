@@ -25,6 +25,7 @@ TelemetryOptions,Enabled,true,False,unconditional,Default-on telemetry; remove f
 AuthPluginOptions,AllowAuthorizationHooks,true,True,keep opt-in,SEC-SIMPL-32 auth plugin capability guard,PR 3,src/Autheris.Domain/Options/Plugins/AuthPluginOptions.cs
 AuthPluginOptions,AllowRoleEnrichment,true,True,keep opt-in,SEC-SIMPL-32 auth plugin capability guard,PR 3,src/Autheris.Domain/Options/Plugins/AuthPluginOptions.cs
 AuthPluginOptions,Enabled,true,True,keep opt-in,SEC-SIMPL-32 security-named auth plugin toggle,PR 3,src/Autheris.Domain/Options/Plugins/AuthPluginOptions.cs
+PluginsOptions,AllowHostServices,false,True,keep opt-in,#1935 deprecated compatibility switch: plugins get only their own configuration section by default,PR 3,src/Autheris.Domain/Options/ExtensibilityPipelineOptions.cs
 AppScopedTrustedDocumentsOptions,Enabled,,False,keep opt-in,SEC-SIMPL-32 / R13 trusted documents security control,PR 4,src/Autheris.Domain/Options/Protocols/AppScopedTrustedDocumentsOptions.cs
 CustomQueryPollerOptions,Enabled,false,False,keep opt-in,R13 default-off opt-in switch of kept feature,PR 5,src/Autheris.Domain/Options/Protocols/CustomQueryPollerOptions.cs
 SoftDeleteDefinition,Enabled,true,False,unconditional,Default-on soft-delete behavior; remove flag and make unconditional,PR 5,src/Autheris.Domain/Options/Protocols/CustomQueryPollerOptions.cs

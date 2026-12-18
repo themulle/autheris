@@ -27,9 +27,9 @@ using Xunit;
 /// <summary>#1930: the sample plugin in <c>samples/</c> compiles against this release and its sync declaration is accepted.</summary>
 public sealed class SampleWeatherPluginTests
 {
-    private static string SampleDeclaration()
+    private static string SampleDeclaration(string name = "weather")
     {
-        using var stream = typeof(SampleWeatherPluginTests).Assembly.GetManifestResourceStream("samples.weather.api.yaml")
+        using var stream = typeof(SampleWeatherPluginTests).Assembly.GetManifestResourceStream($"samples.{name}.api.yaml")
             ?? throw new InvalidOperationException("The sample declaration is not embedded.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
@@ -62,29 +62,67 @@ public sealed class SampleWeatherPluginTests
     public async Task SamplePlugin_ThroughTheGatewayExecutor_CallsTheApiPerCity_WithBoundArguments()
     {
         var handler = new FakeWeatherApi();
-        var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
-        var plugins = Substitute.For<IPluginManager>();
-        plugins.GetPlugin(SampleWeatherPlugin.PluginName).Returns(Plugin());
-        var executor = new PluginHttpDataSourceExecutor(plugins, factory, NullLogger<PluginHttpDataSourceExecutor>.Instance);
-        var table = await DeclaredForecastTableAsync();
-        var decision = TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true);
+        var executor = Executor(handler);
+        var table = (await DeclaredForecastTablesAsync()).Single(t => t.Identifier.Schema == "ext");
 
-        var rows = await executor.ExecuteAsync(new DataSourceExecutionContext(
-            "weather",
-            table,
-            new ClaimsPrincipal(),
-            decision,
-            new Dictionary<string, object?> { ["cities"] = new object[] { "Berlin", "Köln" }, ["days"] = "2", ["ignored"] = "x" },
-            []));
+        var rows = await executor.ExecuteAsync(Read(table, new Dictionary<string, object?> { ["cities"] = new object[] { "Berlin", "Köln" }, ["days"] = "2", ["ignored"] = "x" }));
 
-        handler.Requests.ShouldBe(["https://weather.test/api/forecast?city=Berlin&days=2", "https://weather.test/api/forecast?city=K%C3%B6ln&days=2"]);
+        handler.Requests.Select(r => r.Uri).ShouldBe(["https://weather.example.com/forecast?city=Berlin&days=2", "https://weather.example.com/forecast?city=K%C3%B6ln&days=2"]);
         rows.Count.ShouldBe(4);
         rows.Select(r => r["city"]).Distinct().ShouldBe(["Berlin", "Köln"]);
         rows[0]["temperature"].ShouldBe(3.5);
     }
 
-    private static async Task<TableMetadata> DeclaredForecastTableAsync()
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task SamplePlugin_TwoSources_UseTheirOwnBaseUrlAndCredential()
+    {
+        var handler = new FakeWeatherApi();
+        var executor = Executor(handler);
+        var tables = await DeclaredForecastTablesAsync();
+        tables.Select(t => t.Identifier.ToString()).OrderBy(t => t, StringComparer.Ordinal).ShouldBe(["weather.ext.forecast", "weather.meteo.forecast"]);
+
+        foreach (var table in tables.OrderBy(t => t.Identifier.Schema, StringComparer.Ordinal))
+        {
+            await executor.ExecuteAsync(Read(table, new Dictionary<string, object?> { ["city"] = "Berlin" }));
+        }
+
+        handler.Requests.ShouldBe(
+        [
+            ("https://weather.example.com/forecast?city=Berlin&days=1", "key-of-weather"),
+            ("https://api.meteo.example.eu/forecast?city=Berlin&days=1", "key-of-meteo")
+        ]);
+        tables.Single(t => t.Identifier.Schema == "meteo").Table.HttpEndpoint!.PluginSettings!["units"].ShouldBe("metric");
+    }
+
+    [Fact]
+    public void SamplePlugin_WithoutDeclaredBaseUrl_UsesItsOwnConfigurationSection()
+    {
+        Plugin().ShouldNotBeNull();
+        new SampleWeatherPlugin(configuration: null).Name.ShouldBe(SampleWeatherPlugin.PluginName);
+    }
+
+    private static PluginHttpDataSourceExecutor Executor(FakeWeatherApi handler)
+    {
+        var factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
+        var plugins = Substitute.For<IPluginManager>();
+        plugins.GetPlugin(SampleWeatherPlugin.PluginName).Returns(Plugin());
+        var secrets = Substitute.For<IKeyVaultSecretProvider>();
+        secrets.GetSecretBytes("datasource:weather:_plugin:weather:apikey").Returns(Encoding.UTF8.GetBytes("key-of-weather\n"));
+        secrets.GetSecretBytes("datasource:weather:_plugin:meteo:apikey").Returns(Encoding.UTF8.GetBytes("key-of-meteo"));
+        return new PluginHttpDataSourceExecutor(plugins, factory, secrets, NullLogger<PluginHttpDataSourceExecutor>.Instance);
+    }
+
+    private static DataSourceExecutionContext Read(TableMetadata table, Dictionary<string, object?> arguments) => new(
+        "weather",
+        table,
+        new ClaimsPrincipal(),
+        TableAccessDecision.Allowed(table.Identifier, new Dictionary<string, ColumnAccessLevel>(), null, hasUnconstrainedColumnAllow: true),
+        arguments,
+        []);
+
+    private static async Task<IReadOnlyList<TableMetadata>> DeclaredForecastTablesAsync()
     {
         var repo = new Repo();
         var plugins = Substitute.For<IPluginManager>();
@@ -92,19 +130,19 @@ public sealed class SampleWeatherPluginTests
         await new HttpApiSyncService(repo, Substitute.For<IAuditWriter>(), pluginManager: plugins).ApplyAsync(new HttpApiSyncRequest(
             new HttpApiSyncCaller(new Sid("S-1-5-21-1000-SYNC"), ViaSyncPath: true),
             "0123456789abcdef",
-            [new HttpApiSyncFile("apis/weather.api.yaml", SampleDeclaration())]));
-        return repo.Tables.Values.Single();
+            [new HttpApiSyncFile("apis/weather.api.yaml", SampleDeclaration()), new HttpApiSyncFile("apis/meteo.api.yaml", SampleDeclaration("meteo"))]));
+        return repo.Tables.Values.ToList();
     }
 
     private sealed class FakeWeatherApi : HttpMessageHandler
     {
-        public List<string> Requests { get; } = [];
+        public List<(string Uri, string? ApiKey)> Requests { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             lock (Requests)
             {
-                Requests.Add(request.RequestUri!.AbsoluteUri);
+                Requests.Add((request.RequestUri!.AbsoluteUri, request.Headers.TryGetValues("X-Api-Key", out var key) ? key.Single() : null));
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

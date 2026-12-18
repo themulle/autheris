@@ -17,6 +17,12 @@ internal static class HttpApiSyncPluginParser
     internal const string PluginKind = "plugin";
     internal const string HttpKind = "http";
 
+    /// <summary>#1935: non-secret plugin settings (root and per table; table keys override root keys).</summary>
+    internal const string SettingsKey = "settings";
+
+    /// <summary>#1935: named secret references (root and per table) into <c>datasource:{domain}:_plugin:{sourceName}:</c>.</summary>
+    internal const string SecretsKey = "secrets";
+
     private static readonly HashSet<string> AllowedPluginRootKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "kind",
@@ -26,7 +32,9 @@ internal static class HttpApiSyncPluginParser
         "plugin",
         "tags",
         "tables",
-        "removeAll"
+        "removeAll",
+        SettingsKey,
+        SecretsKey
     };
 
     private static readonly HashSet<string> AllowedPluginTableKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -38,7 +46,9 @@ internal static class HttpApiSyncPluginParser
         "primaryKey",
         "expectedRows",
         "maxConcurrentCalls",
-        "timeoutSeconds"
+        "timeoutSeconds",
+        SettingsKey,
+        SecretsKey
     };
 
     private static readonly HashSet<string> AllowedPluginColumnKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -78,15 +88,19 @@ internal static class HttpApiSyncPluginParser
             throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, "kind must be 'http' or 'plugin'.");
         }
 
-        // Fail-closed: plaintext secret keys, and any transport key (baseUrl, auth, oauth2, secretRef, pagination), are refused.
-        HttpApiSyncFileParser.RejectPlaintextSecretKeys(root, index);
+        // Fail-closed: plaintext secret keys, and any transport key (baseUrl, auth, oauth2, secretRef, pagination), are refused. The names
+        // under `secrets` are exempt from the key scan: their values must be references into the plugin namespace (#1935).
+        HttpApiSyncFileParser.RejectPlaintextSecretKeys(root, index, opaqueKey: SecretsKey);
         HttpApiSyncFileParser.RejectUnknownKeys(root, AllowedPluginRootKeys, index);
 
         var (sourceName, domain, schema) = HttpApiSyncFileParser.ParseScope(root, index);
         var defaultPlugin = HttpApiSyncFileParser.ReadOptionalString(root, "plugin", index)?.Trim();
         var tags = HttpApiSyncFileParser.ParseTags(root, index);
         var removeAll = HttpApiSyncFileParser.ReadOptionalBool(root, "removeAll", index) ?? false;
-        var tables = ParsePluginTables(root, defaultPlugin, index);
+        var sourceLevel = new PluginSourceLevel(
+            ReadScalarMap(root, SettingsKey, SettingsKey, index),
+            ReadScalarMap(root, SecretsKey, SecretsKey, index));
+        var tables = ParsePluginTables(root, defaultPlugin, sourceLevel, index);
 
         entry = new ParsedHttpApiEntry(
             MetadataFileIndex: index,
@@ -104,7 +118,9 @@ internal static class HttpApiSyncPluginParser
         return true;
     }
 
-    private static List<ParsedPluginTable> ParsePluginTables(YamlMappingNode root, string? defaultPlugin, int index)
+    private sealed record PluginSourceLevel(Dictionary<string, string?>? Settings, Dictionary<string, string?>? Secrets);
+
+    private static List<ParsedPluginTable> ParsePluginTables(YamlMappingNode root, string? defaultPlugin, PluginSourceLevel sourceLevel, int index)
     {
         var tables = new List<ParsedPluginTable>();
         var tablesNode = HttpApiSyncFileParser.GetOptionalMapping(root, "tables", index);
@@ -136,13 +152,13 @@ internal static class HttpApiSyncPluginParser
                 throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"tables.{tableName} must be a mapping.");
             }
 
-            tables.Add(ParsePluginTable(tableName!, table, defaultPlugin, index));
+            tables.Add(ParsePluginTable(tableName!, table, defaultPlugin, sourceLevel, index));
         }
 
         return tables;
     }
 
-    private static ParsedPluginTable ParsePluginTable(string tableName, YamlMappingNode table, string? defaultPlugin, int index)
+    private static ParsedPluginTable ParsePluginTable(string tableName, YamlMappingNode table, string? defaultPlugin, PluginSourceLevel sourceLevel, int index)
     {
         HttpApiSyncFileParser.RejectUnknownKeys(table, AllowedPluginTableKeys, index);
         var plugin = HttpApiSyncFileParser.ReadOptionalString(table, "plugin", index)?.Trim() ?? defaultPlugin;
@@ -185,8 +201,51 @@ internal static class HttpApiSyncPluginParser
             ReadScalarSequence(table, "primaryKey", tableName, index) ?? [],
             HttpApiSyncFileParser.ReadOptionalInt(table, "expectedRows", index),
             HttpApiSyncFileParser.ReadOptionalInt(table, "maxConcurrentCalls", index),
-            HttpApiSyncFileParser.ReadOptionalInt(table, "timeoutSeconds", index));
+            HttpApiSyncFileParser.ReadOptionalInt(table, "timeoutSeconds", index))
+        {
+            Settings = PluginTableConfiguration.Merge(sourceLevel.Settings, ReadScalarMap(table, SettingsKey, $"tables.{tableName}.{SettingsKey}", index)),
+            Secrets = PluginTableConfiguration.Merge(sourceLevel.Secrets, ReadScalarMap(table, SecretsKey, $"tables.{tableName}.{SecretsKey}", index))
+        };
         return new ParsedPluginTable(tableName, string.IsNullOrEmpty(description) ? null : description, spec);
+    }
+
+    /// <summary>
+    /// A mapping of scalar values (<c>settings</c>, <c>secrets</c>); null when absent. Keys must be unique (case-insensitive); values are taken
+    /// as written (YAML scalars stay text). Messages name the path and keys, never values.
+    /// </summary>
+    private static Dictionary<string, string?>? ReadScalarMap(YamlMappingNode map, string key, string path, int index)
+    {
+        if (!HttpApiSyncFileParser.TryGetChild(map, key, out var node) || node is YamlScalarNode { Value: null or "" })
+        {
+            return null;
+        }
+
+        if (node is not YamlMappingNode mapping)
+        {
+            throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{path} must be a mapping of scalar values.");
+        }
+
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (keyNode, valueNode) in mapping.Children)
+        {
+            var name = (keyNode as YamlScalarNode)?.Value?.Trim();
+            if (!PluginTableConfiguration.IsValidKey(name))
+            {
+                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{path} keys must match ^[A-Za-z][A-Za-z0-9_.-]{{0,63}}$.");
+            }
+
+            if (valueNode is not YamlScalarNode scalar)
+            {
+                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{path}.{name} must be a scalar value.");
+            }
+
+            if (!result.TryAdd(name!, scalar.Value ?? string.Empty))
+            {
+                throw new HttpApiSyncRejectedException(HttpApiSyncReasons.FieldInvalid, index, $"{path}.{name} is declared twice.");
+            }
+        }
+
+        return result;
     }
 
     private static List<YamlMappingNode> ReadMappingSequence(

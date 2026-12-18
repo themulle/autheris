@@ -91,7 +91,9 @@ internal static class HttpApiSyncTableSettings
             CompleteResponse = endpoint.CompleteResponse,
             ExpectedRows = endpoint.ExpectedRows,
             Pagination = endpoint.Pagination,
-            Parameters = endpoint.Parameters
+            Parameters = endpoint.Parameters,
+            PluginSettings = endpoint.PluginSettings,
+            PluginSecretRefs = endpoint.PluginSecretRefs
         };
     }
 
