@@ -22,11 +22,11 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
 
     private static readonly GovernanceSchemaShapeVerifier DefaultVerifier = new("sqlserver", new SqlServerSchemaCatalogReader());
 
-    private readonly GovernanceRepository _repository;
+    private readonly IGovernanceDbSession _repository;
     private readonly GovernanceSchemaShapeVerifier _verifier;
 
     public SqlServerGovernanceMigrationRunner(
-        GovernanceRepository repository,
+        IGovernanceDbSession repository,
         IOptions<GatewayOptions> options,
         ILogger<SqlServerGovernanceMigrationRunner>? logger = null,
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null)
@@ -42,7 +42,7 @@ public sealed class SqlServerGovernanceMigrationRunner : GovernanceMigrationRunn
 
     protected override bool RuntimeLoginRunsDdl => string.IsNullOrWhiteSpace(_repository.MigrationConnectionString);
 
-    protected override byte[]? AuditHmacKey => ((Autheris.Application.Audit.IAuditPurgeKeyProvider)_repository).GetLegacyAuditHmacKey();
+    protected override byte[]? AuditHmacKey => _repository.LegacyAuditHmacKey;
 
     protected override async Task<string?> DescribeExcessPrivilegeAsync(DbConnection connection, CancellationToken ct)
     {

@@ -5,6 +5,7 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
+using Autheris.Application.ConsentRequests.Events;
 using Autheris.Application.Governance.Caching;
 using Autheris.Application.State.Caching;
 using Autheris.Domain.Common;
@@ -152,6 +153,56 @@ public interface IGovernanceDbSession
         IReadOnlyDictionary<Guid, CatalogKeyDefinitionStore.TableKeyRows>? prefetchedKeys,
         CancellationToken ct,
         bool probeCache = true);
+
+    /// <summary>Separate DDL migration connection string, when configured.</summary>
+    internal string? MigrationConnectionString { get; }
+
+    /// <summary>Legacy HMAC key used to sign audit entries written during runtime migrations.</summary>
+    internal byte[]? LegacyAuditHmacKey { get; }
+
+    /// <summary>Opens a governance connection without checking readiness (used by migration runners before initialization).</summary>
+    internal ValueTask<DbConnection> OpenUncheckedConnectionAsync(CancellationToken ct = default);
+
+    /// <summary>Records an audit event outside an existing transaction.</summary>
+    internal Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default);
+
+    /// <summary>Runs rollback bookkeeping (clearing deferred audit entries) for <paramref name="tx"/>.</summary>
+    internal void OnTransactionRolledBack(DbTransaction tx);
+
+    /// <summary>Reads routing metadata and builds a consent event write payload inside <paramref name="tx"/>.</summary>
+    internal Task<ConsentEventWrite> BuildGrantEventWriteAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        string eventType,
+        string status,
+        Guid grantId,
+        Guid routingConsentId,
+        TableIdentifier tableId,
+        DateTimeOffset occurredAt,
+        Guid? previousGrantId,
+        bool requireRoutingRow,
+        CancellationToken ct);
+
+    /// <summary>Appends a consent event row inside <paramref name="tx"/>.</summary>
+    internal Task AppendConsentEventInTransactionAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        ConsentEventWrite entry,
+        CancellationToken ct);
+
+    /// <summary>Emits grant-revoked consent events for <paramref name="revokedEvents"/> inside <paramref name="tx"/>.</summary>
+    internal Task EmitGrantRevokedEventsInTransactionAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        IReadOnlyList<PendingGrantRevokedEvent> revokedEvents,
+        CancellationToken ct,
+        bool requireRoutingRow = false);
+
+    /// <summary>Loads a consent by id.</summary>
+    internal Task<Consent?> GetConsentByIdAsync(Guid consentId, CancellationToken ct);
+
+    /// <summary>Reads the current catalog version.</summary>
+    internal Task<CatalogVersion> GetCatalogVersionAsync(CancellationToken ct);
 }
 
 /// <summary>Command construction shared by the governance stores.</summary>

@@ -350,7 +350,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var changeStore = (Autheris.Application.Catalog.External.ICatalogChangeStore)Store.PolicyEpochs;
+        var changeStore = Store.CatalogChanges;
         var objectId = $"catalog.dbo.chg_{Guid.NewGuid():N}";
         var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
         var hash1 = new string('a', 64);

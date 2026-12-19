@@ -10,17 +10,45 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog.External;
 using Autheris.Infrastructure.Persistence.Dialects;
 
-public partial class GovernanceRepository : ICatalogChangeStore
+/// <summary>
+/// Standalone store implementing <see cref="ICatalogChangeStore"/> over <see cref="IGovernanceDbSession"/> (#1856).
+/// </summary>
+public sealed class GovernanceCatalogChangeStore(IGovernanceDbSession session) : ICatalogChangeStore
 {
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
+    private const string SelectObjectVersionsSql = @"SELECT object_id, content_hash, seq, removed
+FROM CATALOG_OBJECT_VERSIONS";
+
+    private const string MaxChangeSeqSql = @"SELECT COALESCE(MAX(seq), 0)
+FROM CATALOG_CHANGES";
+
+    private const string InsertChangeSql = @"INSERT INTO CATALOG_CHANGES (seq, object_id, kind, changed_at)
+VALUES (@seq, @objectId, @kind, @changedAt)";
+
+    private const string UpdateObjectVersionSql = @"UPDATE CATALOG_OBJECT_VERSIONS
+SET content_hash = @contentHash, seq = @seq, removed = @removed
+WHERE object_id = @objectId";
+
+    private const string InsertObjectVersionSql = @"INSERT INTO CATALOG_OBJECT_VERSIONS (object_id, content_hash, seq, removed)
+VALUES (@objectId, @contentHash, @seq, @removed)";
+
+    private const string SelectChangesPgSql = @"SELECT object_id, kind, seq, changed_at
+FROM CATALOG_CHANGES
+WHERE seq > @sinceSeq
+ORDER BY seq ASC
+LIMIT @limit";
+
+    private const string SelectChangesSqlServerSql = @"SELECT TOP (@limit) object_id, kind, seq, changed_at
+FROM CATALOG_CHANGES
+WHERE seq > @sinceSeq
+ORDER BY seq ASC";
+
     public async Task<IReadOnlyDictionary<string, CatalogObjectVersionRow>> GetObjectVersionsAsync(
         CancellationToken ct = default)
     {
-        const string selectSql = @"SELECT object_id, content_hash, seq, removed
-FROM CATALOG_OBJECT_VERSIONS";
-
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = selectSql;
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, SelectObjectVersionsSql);
 
         var rows = new Dictionary<string, CatalogObjectVersionRow>(StringComparer.OrdinalIgnoreCase);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -48,31 +76,17 @@ FROM CATALOG_OBJECT_VERSIONS";
             return 0;
         }
 
-        const string maxSeqSql = @"SELECT COALESCE(MAX(seq), 0)
-FROM CATALOG_CHANGES";
-
-        const string insertChangeSql = @"INSERT INTO CATALOG_CHANGES (seq, object_id, kind, changed_at)
-VALUES (@seq, @objectId, @kind, @changedAt)";
-
-        const string updateVersionSql = @"UPDATE CATALOG_OBJECT_VERSIONS
-SET content_hash = @contentHash, seq = @seq, removed = @removed
-WHERE object_id = @objectId";
-
-        const string insertVersionSql = @"INSERT INTO CATALOG_OBJECT_VERSIONS (object_id, content_hash, seq, removed)
-VALUES (@objectId, @contentHash, @seq, @removed)";
-
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
             // Replicas indexing the catalog would otherwise read the same MAX(seq) and collide on the primary key.
-            await AcquireTenantSequenceLockAsync(conn, tx, "catalog-changes", _dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
+            await GovernanceRepository.AcquireTenantSequenceLockAsync(
+                conn, tx, "catalog-changes", _session.Dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
 
             long currentSeq;
-            await using (var maxCmd = conn.CreateCommand())
+            await using (var maxCmd = conn.CreateGovernanceCommand(tx, MaxChangeSeqSql))
             {
-                maxCmd.Transaction = tx;
-                maxCmd.CommandText = maxSeqSql;
                 var raw = await maxCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 currentSeq = Convert.ToInt64(raw ?? 0L, CultureInfo.InvariantCulture);
             }
@@ -82,10 +96,8 @@ VALUES (@objectId, @contentHash, @seq, @removed)";
                 currentSeq++;
                 var kind = item.Removed ? "REMOVED" : "UPSERT";
 
-                await using (var insChange = conn.CreateCommand())
+                await using (var insChange = conn.CreateGovernanceCommand(tx, InsertChangeSql))
                 {
-                    insChange.Transaction = tx;
-                    insChange.CommandText = insertChangeSql;
                     insChange.AddBound("@seq", currentSeq, DbType.Int64);
                     insChange.AddBound("@objectId", item.ObjectId);
                     insChange.AddBound("@kind", kind);
@@ -94,10 +106,8 @@ VALUES (@objectId, @contentHash, @seq, @removed)";
                 }
 
                 int updated;
-                await using (var updVer = conn.CreateCommand())
+                await using (var updVer = conn.CreateGovernanceCommand(tx, UpdateObjectVersionSql))
                 {
-                    updVer.Transaction = tx;
-                    updVer.CommandText = updateVersionSql;
                     updVer.AddBound("@contentHash", item.ContentHash);
                     updVer.AddBound("@seq", currentSeq, DbType.Int64);
                     updVer.AddBound("@removed", item.Removed, DbType.Boolean);
@@ -107,9 +117,7 @@ VALUES (@objectId, @contentHash, @seq, @removed)";
 
                 if (updated == 0)
                 {
-                    await using var insVer = conn.CreateCommand();
-                    insVer.Transaction = tx;
-                    insVer.CommandText = insertVersionSql;
+                    await using var insVer = conn.CreateGovernanceCommand(tx, InsertObjectVersionSql);
                     insVer.AddBound("@objectId", item.ObjectId);
                     insVer.AddBound("@contentHash", item.ContentHash);
                     insVer.AddBound("@seq", currentSeq, DbType.Int64);
@@ -118,12 +126,12 @@ VALUES (@objectId, @contentHash, @seq, @removed)";
                 }
             }
 
-            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+            await _session.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return currentSeq;
         }
         catch
         {
-            await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+            await _session.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
             throw;
         }
     }
@@ -136,24 +144,13 @@ VALUES (@objectId, @contentHash, @seq, @removed)";
         int clampedLimit = Math.Clamp(limit, 1, 500);
         long normalizedSince = Math.Max(0L, sinceSeq);
 
-        const string selectPgSql = @"SELECT object_id, kind, seq, changed_at
-FROM CATALOG_CHANGES
-WHERE seq > @sinceSeq
-ORDER BY seq ASC
-LIMIT @limit";
-
-        const string selectSqlServerSql = @"SELECT TOP (@limit) object_id, kind, seq, changed_at
-FROM CATALOG_CHANGES
-WHERE seq > @sinceSeq
-ORDER BY seq ASC";
-
         // One statement, no separate MIN(seq) read: the expiry decision and the page come from the same snapshot, so a retention purge that
         // commits in between can never make a page silently skip changes. The sequence is dense (MAX + 1 under the sequence lock) and the purge
         // keeps the newest change, so a gap before the first row of a page can only be a purge, and a cursor at or beyond the
         // head reads an empty page (never expired).
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = _dialect is SqlServerGovernanceDialect ? selectSqlServerSql : selectPgSql;
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sql = _session.Dialect.Select(SelectChangesPgSql, SelectChangesSqlServerSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
         cmd.AddBound("@sinceSeq", normalizedSince, DbType.Int64);
         cmd.AddBound("@limit", clampedLimit, DbType.Int32);
 

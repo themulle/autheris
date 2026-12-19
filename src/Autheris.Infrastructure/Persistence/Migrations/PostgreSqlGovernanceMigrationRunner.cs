@@ -22,10 +22,10 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
 
     private static readonly GovernanceSchemaShapeVerifier Verifier = new("postgresql", new PostgreSqlSchemaCatalogReader());
 
-    private readonly GovernanceRepository _repository;
+    private readonly IGovernanceDbSession _repository;
 
     public PostgreSqlGovernanceMigrationRunner(
-        GovernanceRepository repository,
+        IGovernanceDbSession repository,
         IOptions<GatewayOptions> options,
         ILogger<PostgreSqlGovernanceMigrationRunner>? logger = null,
         Microsoft.Extensions.Hosting.IHostEnvironment? environment = null)
@@ -38,7 +38,7 @@ public sealed class PostgreSqlGovernanceMigrationRunner : GovernanceMigrationRun
 
     protected override bool RuntimeLoginRunsDdl => string.IsNullOrWhiteSpace(_repository.MigrationConnectionString);
 
-    protected override byte[]? AuditHmacKey => ((Autheris.Application.Audit.IAuditPurgeKeyProvider)_repository).GetLegacyAuditHmacKey();
+    protected override byte[]? AuditHmacKey => _repository.LegacyAuditHmacKey;
 
     protected override async Task<string?> DescribeExcessPrivilegeAsync(DbConnection connection, CancellationToken ct)
     {

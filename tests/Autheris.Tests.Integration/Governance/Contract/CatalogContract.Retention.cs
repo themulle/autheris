@@ -24,7 +24,7 @@ public abstract partial class CatalogContract
     {
         if (!Store.IsAvailable) return;
 
-        var changeStore = (ICatalogChangeStore)Store.PolicyEpochs;
+        var changeStore = Store.CatalogChanges;
         var retention = Store.Services.GetRequiredService<IGovernanceRetentionStore>();
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.a"), Upsert("src.dbo.b"), Upsert("src.dbo.gone", removed: true)], LongAgo);
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.c")], LongAgo.AddDays(1));
@@ -50,7 +50,7 @@ public abstract partial class CatalogContract
     {
         if (!Store.IsAvailable) return;
 
-        var changeStore = (ICatalogChangeStore)Store.PolicyEpochs;
+        var changeStore = Store.CatalogChanges;
         var retention = Store.Services.GetRequiredService<IGovernanceRetentionStore>();
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.a"), Upsert("src.dbo.b"), Upsert("src.dbo.c")], LongAgo);
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.d")], DateTimeOffset.UtcNow);

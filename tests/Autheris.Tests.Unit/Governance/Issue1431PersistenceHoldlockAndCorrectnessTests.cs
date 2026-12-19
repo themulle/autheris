@@ -120,7 +120,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         conn.ScalarResult = 1;
         var dialect = new SqlServerGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        IProfileAssignmentStore assignmentStore = repo;
+        IProfileAssignmentStore assignmentStore = new GovernanceProfileAssignmentStore(repo);
 
         var item = new ProfileAssignmentItemRow(
             RequestId: Guid.NewGuid(),

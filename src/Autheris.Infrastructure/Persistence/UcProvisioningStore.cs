@@ -19,17 +19,20 @@ namespace Autheris.Infrastructure.Persistence;
 /// PostgreSQL and SQL Server persistence of Unity Catalog provisioning (issue #1122): the desired-state read over the consents on
 /// one data source, the ledger of applied privileges (<c>uc_provisioned_privileges</c>) and the per-consent feedback
 /// (<c>uc_grant_provisioning</c>). Writes run in one governance transaction with their audit entries
-/// (<see cref="GovernanceRepository.WriteWithAuditAsync{T}"/>); a failing audit insert rolls the rows back. Every write first checks the
+/// (<see cref="IGovernanceDbSession.WriteWithAuditAsync{T}"/>); a failing audit insert rolls the rows back. Every write first checks the
 /// writer's cluster fencing token against the data source's fence row (<c>uc_provisioning_fences</c>), so a reconciler that lost its
 /// lease cannot change the ledger any more. Data source names and external ids are stored in lower case on both engines.
 /// </summary>
 public sealed class UcProvisioningStore(
-    GovernanceRepository repository,
+    IGovernanceDbSession repository,
     IGovernanceSqlDialect dialect,
     int consentPageSize = UcProvisioningStore.ConsentPageSize,
     TimeProvider? timeProvider = null)
     : IUcProvisioningStore
 {
+    /// <summary>One provisioning consent event to append: a grant became provisioned or its provisioning failed.</summary>
+    private readonly record struct UcProvisioningEventWrite(string EventType, string Status, Guid ConsentId, TableIdentifier Table, DateTimeOffset OccurredAt);
+
     /// <summary>Consents read per page of the desired-state read.</summary>
     public const int ConsentPageSize = 500;
 
@@ -93,7 +96,7 @@ public sealed class UcProvisioningStore(
         " WHERE c.is_revoked = 0 AND c.object_pattern IS NULL AND LOWER(t.source_name) = @dataSource" +
         " AND c.valid_to > @endedBefore AND c.id > @after";
 
-    private readonly GovernanceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IGovernanceDbSession _repository = repository ?? throw new ArgumentNullException(nameof(repository));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
@@ -485,7 +488,52 @@ public sealed class UcProvisioningStore(
                 e.Table,
                 e.OccurredAt))
             .ToList();
-        return _repository.WriteWithAuditAndConsentEventsAsync(WriteAsync, audit, writes, ct);
+        return WriteWithAuditAndConsentEventsAsync(WriteAsync, audit, writes, ct);
+    }
+
+    /// <summary>
+    /// Issue #1122: a provisioning feedback write, the routing reads of its events, its audit entries and then its consent events in
+    /// one transaction. The consent event lock is the last lock before the commit, as in a decision; the audit entries are appended at
+    /// the commit under the audit chain lock, which is the last lock of every transaction and whose holder waits for no other lock.
+    /// </summary>
+    private async Task WriteWithAuditAndConsentEventsAsync(
+        Func<DbConnection, DbTransaction, Task> write,
+        IReadOnlyList<AuditLogEntry> audit,
+        IReadOnlyList<UcProvisioningEventWrite> events,
+        CancellationToken ct)
+    {
+        await using var conn = await _repository.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await write(conn, tx).ConfigureAwait(false);
+
+            // Routing reads before the audit chain and the event lock; a consent not found rolls everything back.
+            var writes = new List<ConsentEventWrite>(events.Count);
+            foreach (var e in events)
+            {
+                writes.Add(await _repository.BuildGrantEventWriteAsync(
+                    conn, tx, e.EventType, e.Status, e.ConsentId, e.ConsentId, e.Table, e.OccurredAt, previousGrantId: null, requireRoutingRow: true, ct)
+                    .ConfigureAwait(false));
+            }
+
+            foreach (var entry in audit)
+            {
+                await _repository.EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+            }
+
+            foreach (var w in writes)
+            {
+                await _repository.AppendConsentEventInTransactionAsync(conn, tx, w, ct).ConfigureAwait(false);
+            }
+
+            await _repository.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await _repository.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+            throw;
+        }
     }
 
     // ---- writes ----
