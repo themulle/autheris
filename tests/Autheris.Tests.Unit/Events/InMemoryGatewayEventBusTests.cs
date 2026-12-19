@@ -142,7 +142,7 @@ public sealed class InMemoryGatewayEventBusTests : IDisposable
             token.Dispose();
         }
 
-        await Task.Delay(50);
+        await bus.DrainAsync();
 
         Should.NotThrow(() => bus.Dispose());
         // Subscribing after Dispose must return a no-op token and never throw.
