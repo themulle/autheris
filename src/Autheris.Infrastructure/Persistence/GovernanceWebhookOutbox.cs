@@ -9,13 +9,18 @@ using System.Threading.Tasks;
 using Autheris.Application.Webhooks;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
-using Microsoft.Data.SqlClient;
 
 /// <summary>Values of one fenced webhook outbox update; the dialect binder decides which of them reach the command (divergence D5).</summary>
 internal readonly record struct WebhookFencedValues(string SetClause, int? StatusCode, string? ErrorCode, long? Next, DateTimeOffset Now);
 
-public partial class GovernanceRepository : IWebhookOutbox
+/// <summary>
+/// Durable webhook outbox with leases in the governance database. A standalone store over
+/// <see cref="IGovernanceDbSession"/>, registered directly on <see cref="IWebhookOutbox"/>.
+/// </summary>
+public sealed class GovernanceWebhookOutbox(IGovernanceDbSession session) : IWebhookOutbox
 {
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     internal static class WebhookOutboxPostgreSql
     {
         public static string Enqueue => $@"
@@ -129,20 +134,14 @@ public partial class GovernanceRepository : IWebhookOutbox
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var isPg = _dialect is PostgreSqlGovernanceDialect;
-        var sql = isPg ? WebhookOutboxPostgreSql.Enqueue : WebhookOutboxSqlServer.Enqueue;
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.Enqueue, WebhookOutboxSqlServer.Enqueue);
 
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        if (isPg)
-        {
-            return await WebhookOutboxSql.EnqueueAsync(conn, sql, message, ct).ConfigureAwait(false);
-        }
-
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
             return await WebhookOutboxSql.EnqueueAsync(conn, sql, message, ct).ConfigureAwait(false);
         }
-        catch (SqlException ex) when (ex.Number is 2627 or 2601)
+        catch (DbException ex) when (_session.Dialect.IsUniqueViolation(ex))
         {
             return false;
         }
@@ -152,8 +151,8 @@ public partial class GovernanceRepository : IWebhookOutbox
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(leaseOwner);
 
-        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.ClaimBatch() : WebhookOutboxSqlServer.ClaimBatch();
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.ClaimBatch(), WebhookOutboxSqlServer.ClaimBatch());
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await WebhookOutboxSql.ClaimBatchAsync(conn, sql, limit, now, lease, leaseOwner, ct).ConfigureAwait(false);
     }
 
@@ -177,11 +176,12 @@ public partial class GovernanceRepository : IWebhookOutbox
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(leaseOwner);
 
-        var isPg = _dialect is PostgreSqlGovernanceDialect;
-        var sql = isPg ? WebhookOutboxPostgreSql.FencedUpdate(setClause) : WebhookOutboxSqlServer.FencedUpdate(setClause);
-        var binder = isPg ? (Action<DbCommand, WebhookFencedValues>)WebhookOutboxPostgreSql.BindFencedUpdate : WebhookOutboxSqlServer.BindFencedUpdate;
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.FencedUpdate(setClause), WebhookOutboxSqlServer.FencedUpdate(setClause));
+        var binder = _session.Dialect.Select(
+            (Action<DbCommand, WebhookFencedValues>)WebhookOutboxPostgreSql.BindFencedUpdate,
+            WebhookOutboxSqlServer.BindFencedUpdate);
 
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await WebhookOutboxSql.FencedUpdateAsync(
             conn, sql, id, leaseOwner, new WebhookFencedValues(setClause, statusCode, errorCode, next, now), binder, ct).ConfigureAwait(false);
     }
@@ -190,45 +190,44 @@ public partial class GovernanceRepository : IWebhookOutbox
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionId);
 
-        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.DeferSubscription : WebhookOutboxSqlServer.DeferSubscription;
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.DeferSubscription, WebhookOutboxSqlServer.DeferSubscription);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await WebhookOutboxSql.DeferSubscriptionAsync(conn, sql, source, subscriptionId, until, ct).ConfigureAwait(false);
     }
 
     /// <summary>Every dead letter of the single governance domain; the owner scope no longer narrows the listing.</summary>
     public async Task<IReadOnlyList<WebhookDeadLetter>> ListDeadLettersAsync(WebhookOwnerScope scope, int limit, CancellationToken ct = default)
     {
-        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.ListDeadLetters : WebhookOutboxSqlServer.ListDeadLetters;
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.ListDeadLetters, WebhookOutboxSqlServer.ListDeadLetters);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await WebhookOutboxSql.ListDeadLettersAsync(conn, sql, limit, ct).ConfigureAwait(false);
     }
 
     public async Task<long> CountPendingAsync(CancellationToken ct = default)
     {
-        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.CountPending : WebhookOutboxSqlServer.CountPending;
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.CountPending, WebhookOutboxSqlServer.CountPending);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await WebhookOutboxSql.CountPendingAsync(conn, sql, ct).ConfigureAwait(false);
     }
 
     public async Task<int> PurgeAsync(DateTimeOffset deliveredBefore, DateTimeOffset deadBefore, CancellationToken ct = default)
     {
-        var sql = _dialect is PostgreSqlGovernanceDialect ? WebhookOutboxPostgreSql.Purge : WebhookOutboxSqlServer.Purge;
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sql = _session.Dialect.SelectSql(WebhookOutboxPostgreSql.Purge, WebhookOutboxSqlServer.Purge);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await WebhookOutboxSql.PurgeAsync(conn, sql, deliveredBefore, deadBefore, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Engine-neutral binding, execution and row mapping of the webhook outbox. The dialect repositories own the SQL text, the
-    /// connection or write-gate acquisition, the SQL Server unique-violation catch and the dialect-specific fenced-update binding; this class
-    /// receives an open connection and never opens, commits, rolls back or disposes it. The claim and fence statements are system-queue
-    /// statements keyed by id and lease owner. Every read is bounded by the clamped limit.
+    /// Engine-neutral binding, execution and row mapping of the webhook outbox. The dialect helpers own the SQL text and
+    /// the dialect-specific fenced-update binding; this class receives an open connection and never opens, commits, rolls
+    /// back or disposes it. The claim and fence statements are system-queue statements keyed by id and lease owner.
+    /// Every read is bounded by the clamped limit.
     /// </summary>
     internal static class WebhookOutboxSql
     {
         public static async Task<bool> EnqueueAsync(DbConnection conn, string sql, WebhookOutboxMessage message, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             cmd.AddBound("@id", message.Id);
             cmd.AddBound("@source", (int)message.Source);
             cmd.AddBound("@sub", message.SubscriptionId);
@@ -248,8 +247,7 @@ public partial class GovernanceRepository : IWebhookOutbox
         public static async Task<IReadOnlyList<WebhookOutboxMessage>> ClaimBatchAsync(
             DbConnection conn, string sql, int limit, DateTimeOffset now, TimeSpan lease, string leaseOwner, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             cmd.AddBound("@now", WebhookOutboxMapping.Ms(now));
             cmd.AddBound("@leaseUntil", WebhookOutboxMapping.Ms(now + lease));
             cmd.AddBound("@owner", leaseOwner);
@@ -269,8 +267,7 @@ public partial class GovernanceRepository : IWebhookOutbox
         public static async Task<bool> FencedUpdateAsync(
             DbConnection conn, string sql, string id, string leaseOwner, WebhookFencedValues values, Action<DbCommand, WebhookFencedValues> bindRest, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             cmd.AddBound("@id", id);
             cmd.AddBound("@owner", leaseOwner);
             bindRest(cmd, values);
@@ -280,8 +277,7 @@ public partial class GovernanceRepository : IWebhookOutbox
         public static async Task<int> DeferSubscriptionAsync(
             DbConnection conn, string sql, WebhookSubscriptionSource source, string subscriptionId, DateTimeOffset until, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             cmd.AddBound("@until", WebhookOutboxMapping.Ms(until));
             cmd.AddBound("@source", (int)source);
             cmd.AddBound("@sub", subscriptionId);
@@ -291,8 +287,7 @@ public partial class GovernanceRepository : IWebhookOutbox
         public static async Task<IReadOnlyList<WebhookDeadLetter>> ListDeadLettersAsync(
             DbConnection conn, string sql, int limit, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             cmd.AddBound("@limit", WebhookOutboxMapping.ClampLimit(limit));
             var rows = new List<WebhookDeadLetter>();
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -306,15 +301,13 @@ public partial class GovernanceRepository : IWebhookOutbox
 
         public static async Task<long> CountPendingAsync(DbConnection conn, string sql, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
         }
 
         public static async Task<int> PurgeAsync(DbConnection conn, string sql, DateTimeOffset deliveredBefore, DateTimeOffset deadBefore, CancellationToken ct)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
+            await using var cmd = conn.CreateGovernanceCommand(null, sql);
             cmd.AddBound("@delivered", WebhookOutboxMapping.Ms(deliveredBefore));
             cmd.AddBound("@dead", WebhookOutboxMapping.Ms(deadBefore));
             return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

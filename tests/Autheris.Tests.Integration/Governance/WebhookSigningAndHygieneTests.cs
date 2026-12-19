@@ -42,7 +42,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
     private WebhookDispatcherService Service(WebhooksOptions webhooks, string environment = "Development", WebhookCapturingLogger<WebhookDispatcherService>? logger = null)
     {
         IHostEnvironment env = new TestHostEnvironment(environment);
-        return new WebhookDispatcherService(_repo, Options.Create(new GatewayOptions { Webhooks = webhooks }), logger ?? new WebhookCapturingLogger<WebhookDispatcherService>(), env);
+        return new WebhookDispatcherService(new GovernanceWebhookOutbox(_repo), Options.Create(new GatewayOptions { Webhooks = webhooks }), logger ?? new WebhookCapturingLogger<WebhookDispatcherService>(), env);
     }
 
     private static WebhooksOptions Config(string secret = Secret, bool? requireSecret = null, int maxAttempts = 3, int? maxPayloadBytes = null) => new()
@@ -89,9 +89,9 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
             "ce-1", $"https://ce.example.com/in?token={UrlToken}", "*", [CdcOperation.Insert], Secret,
             CustomHeaders: new Dictionary<string, string> { ["X-Api-Key"] = HeaderValue });
         var envelope = new CloudEventEnvelope("1.0", "ce-evt", "/autheris/cdc/t", "autheris.cdc.insert", DateTimeOffset.UtcNow, "application/json", new { id = 1 });
-        await ((IWebhookOutbox)_repo).EnqueueAsync(CloudEventOutboxMessageFactory.Create(ce, envelope, DateTimeOffset.UtcNow, 5));
+        await new GovernanceWebhookOutbox(_repo).EnqueueAsync(CloudEventOutboxMessageFactory.Create(ce, envelope, DateTimeOffset.UtcNow, 5));
 
-        (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(2);
+        (await new GovernanceWebhookOutbox(_repo).CountPendingAsync()).ShouldBe(2);
         var raw = RawRows();
         raw.ShouldNotContain(Secret);
         raw.ShouldNotContain(UrlToken);
@@ -111,7 +111,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
     {
         await Service(Config(maxAttempts: 7)).DispatchEventAsync(Event());
 
-        var rows = await ((IWebhookOutbox)_repo).ClaimBatchAsync(10, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), "w");
+        var rows = await new GovernanceWebhookOutbox(_repo).ClaimBatchAsync(10, DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), "w");
         var row = rows.ShouldHaveSingleItem();
         row.MaxAttempts.ShouldBe(7);
         row.Source.ShouldBe(WebhookSubscriptionSource.Configured);
@@ -126,7 +126,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         await service.DispatchEventAsync(Event("dup"));
         await service.DispatchEventAsync(Event("dup"));
 
-        (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(1);
+        (await new GovernanceWebhookOutbox(_repo).CountPendingAsync()).ShouldBe(1);
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
 
         await Service(Config(secret: string.Empty, requireSecret: true), logger: logger).DispatchEventAsync(Event());
 
-        (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(0);
+        (await new GovernanceWebhookOutbox(_repo).CountPendingAsync()).ShouldBe(0);
         logger.All.ShouldNotContain(UrlToken);
         logger.All.ShouldContain("https://receiver.internal/");
     }
@@ -147,7 +147,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         await Service(Config(secret: string.Empty), "Development").DispatchEventAsync(Event("dev"));
         await Service(Config(secret: string.Empty), "Production").DispatchEventAsync(Event("prod"));
 
-        (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(1);
+        (await new GovernanceWebhookOutbox(_repo).CountPendingAsync()).ShouldBe(1);
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         await Service(Config(maxPayloadBytes: 1024), logger: logger).DispatchEventAsync(
             new AccessPlanCreatedEvent(EventId: "big", PlanId: new string('p', 4000), DatasetId: "d", RequesterSid: "u", GrantCount: 1, Timestamp: DateTimeOffset.UtcNow));
 
-        (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(0);
+        (await new GovernanceWebhookOutbox(_repo).CountPendingAsync()).ShouldBe(0);
         logger.All.ShouldContain(WebhookDeliveryErrorCodes.PayloadTooLarge);
     }
 
@@ -169,7 +169,7 @@ public sealed class WebhookSigningAndHygieneTests : IDisposable
         typeof(WebhookDispatcherService).GetConstructors().Single().GetParameters()
             .ShouldNotContain(p => p.ParameterType == typeof(System.Net.Http.HttpClient));
         await Service(Config()).DispatchEventAsync(Event());
-        (await ((IWebhookOutbox)_repo).CountPendingAsync()).ShouldBe(1);
+        (await new GovernanceWebhookOutbox(_repo).CountPendingAsync()).ShouldBe(1);
     }
 
     [Fact]

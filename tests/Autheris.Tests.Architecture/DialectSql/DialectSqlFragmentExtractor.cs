@@ -8,7 +8,7 @@ namespace Autheris.Tests.Architecture.DialectSql;
 /// <param name="Name">Area name used in golden file names and in the <c>{Area}Sql</c> / <c>{Area}SqlCore</c> type names.</param>
 /// <param name="Roots">Root methods of the dialect repository, as <c>Name</c> or <c>Name(FirstParameterTypeName)</c> (overload disambiguation); a trailing <c>?</c> marks a root that only exists after a refactoring step (its strings join the set).</param>
 /// <param name="TypePrefix">Prefix of the nested <c>{TypePrefix}Sql</c> type and the <c>{TypePrefix}SqlCore</c> type; defaults to <paramref name="Name"/>.</param>
-internal sealed record DialectSqlArea(string Name, string[] Roots, string? TypePrefix = null)
+internal sealed record DialectSqlArea(string Name, string[] Roots, string? TypePrefix = null, string? StandaloneStoreTypeName = null)
 {
     public string TypeName => TypePrefix ?? Name;
 }
@@ -35,7 +35,8 @@ internal static class DialectSqlFragmentExtractor
         [
             "EnqueueAsync(WebhookOutboxMessage)", "ClaimBatchAsync", "CompleteAsync", "RescheduleAsync", "DeadLetterAsync", "FencedUpdateAsync",
             "DeferSubscriptionAsync", "ListDeadLettersAsync", "CountPendingAsync", "PurgeAsync(DateTimeOffset)", "BindFencedUpdate?"
-        ]),
+        ],
+        StandaloneStoreTypeName: "GovernanceWebhookOutbox"),
         new("ConsentGrants",
         [
             "UpdateConsentDescriptionInTransactionAsync", "RevokeConsentInTransactionAsync"
@@ -48,7 +49,10 @@ internal static class DialectSqlFragmentExtractor
     public static DialectSqlSnapshot Extract(string dialect, DialectSqlArea area)
     {
         var module = CecilModuleCache.For(typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly);
-        var unified = UnifiedRepositoryType();
+        var unified = area.StandaloneStoreTypeName is not null
+            ? module.GetType($"{InfrastructureNamespace}.{area.StandaloneStoreTypeName}")
+              ?? throw new InvalidOperationException($"Standalone store type '{area.StandaloneStoreTypeName}' not found.")
+            : UnifiedRepositoryType();
         var repo = module.GetType($"{InfrastructureNamespace}.{dialect}GovernanceRepository") ?? unified;
 
         var methods = new List<DialectSqlMethod>();
@@ -265,6 +269,12 @@ internal static class DialectSqlFragmentExtractor
             yield return nested;
         }
 
+        var topSql = module.GetType($"{InfrastructureNamespace}.{area.TypeName}Sql");
+        if (topSql is not null)
+        {
+            yield return topSql;
+        }
+
         var core = module.GetType($"{InfrastructureNamespace}.{area.TypeName}SqlCore");
         if (core is not null)
         {
@@ -430,7 +440,7 @@ internal static class DialectSqlFragmentExtractor
                     }
 
                     var type = definition.DeclaringType;
-                    var ownedByDialect = type.DeclaringType is null || type.DeclaringType.Name is "GovernanceRepository" || type.DeclaringType.Name == $"{dialect}GovernanceRepository";
+                    var ownedByDialect = type.DeclaringType is null || type.DeclaringType == owner || type.DeclaringType.Name is "GovernanceRepository" || type.DeclaringType.Name == $"{dialect}GovernanceRepository";
                     if (ownedByDialect && (type.Name == $"{area.TypeName}Sql" || type.Name == $"{area.TypeName}{dialect}" || type.Name == $"{area.TypeName}SqlCore"))
                     {
                         foreach (var helper in Bodies(type, definition))

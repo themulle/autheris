@@ -136,7 +136,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         using var conn = DialectKit.PostgreSql.NewConnection();
         var dialect = new PostgreSqlGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        ICloudEventSubscriptionStore store = repo;
+        ICloudEventSubscriptionStore store = new GovernanceCloudEventSubscriptionStore(repo);
 
         var sub = new CloudEventWebhookSubscription(
             "sub-1",
@@ -169,7 +169,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         conn.ScalarResult = null;
         var dialect = new PostgreSqlGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        ICloudEventSubscriptionStore store = repo;
+        ICloudEventSubscriptionStore store = new GovernanceCloudEventSubscriptionStore(repo);
 
         var sub = new CloudEventWebhookSubscription(
             "sub-overflow",
