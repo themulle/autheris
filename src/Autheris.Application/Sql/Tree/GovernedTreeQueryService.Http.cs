@@ -358,7 +358,7 @@ public sealed partial class GovernedTreeQueryService
             {
                 row.TryGetValue(colName, out var val);
                 var access = decision.GetEffectiveColumnAccess(colName, metadata);
-                if (access == ColumnAccessLevel.Mask && !_options.IsColumnMaskingDisabled)
+                if (access == ColumnAccessLevel.Mask && !decision.MaskingDisabled)
                 {
                     var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultHttpRedactRule;
                     var scopedRule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(rule, _options.DataMasking?.HmacKeyId);

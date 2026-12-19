@@ -89,7 +89,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
                 return new SubgraphLeafResult(SubgraphLeafOutcome.Clear, value);
             case ColumnAccessLevel.Mask:
             case ColumnAccessLevel.RowDependent:
-                if (_options.Value.IsColumnMaskingDisabled)
+                if (access.Decision.MaskingDisabled)
                 {
                     return new SubgraphLeafResult(SubgraphLeafOutcome.Clear, value);
                 }

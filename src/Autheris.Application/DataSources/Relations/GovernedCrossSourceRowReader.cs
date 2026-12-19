@@ -144,9 +144,16 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
         }
 
         var parameters = new List<(string Name, object Value)>();
+        var pushedPredicate = TryRenderRowPolicy(request.RowPolicy, dialect, out var rlsParameters);
         var sb = new StringBuilder("SELECT ");
         sb.Append(string.Join(", ", projected.Select(c => dialect.QuoteIdentifier(c))));
-        sb.Append(" FROM ").Append(dialect.FormatTableIdentifier(targetTable.Identifier)).Append(" WHERE (");
+        sb.Append(" FROM ").Append(dialect.FormatTableIdentifier(targetTable.Identifier));
+        if (pushedPredicate is not null)
+        {
+            sb.Append(' ').Append(dialect.QuoteIdentifier(TrinoSqlEngine.RowFilterAliases.Target));
+        }
+
+        sb.Append(" WHERE (");
 
         if (joinKeys.Count == 1)
         {
@@ -181,7 +188,60 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
 
         sb.Append(')');
 
+        if (pushedPredicate is not null)
+        {
+            sb.Append(" AND (").Append(pushedPredicate).Append(')');
+            parameters.AddRange(rlsParameters);
+        }
+
         return (sb.ToString(), parameters);
+    }
+
+    private static string? TryRenderRowPolicy(
+        Autheris.Domain.Interfaces.IRowPolicy? rowPolicy,
+        DatabaseDialect dialect,
+        out List<(string Name, object Value)> rlsParameters)
+    {
+        rlsParameters = [];
+        if (rowPolicy is not Autheris.Application.Policy.PolicyPredicateRowPolicy typed)
+        {
+            return null;
+        }
+
+        if (!Autheris.Application.Sql.SqlDialectMapper.TryToTargetDialect(dialect, out var targetDialect) ||
+            typed.Dialect != targetDialect)
+        {
+            return null;
+        }
+
+        Autheris.Application.Sql.Policy.RenderedPolicyPredicate rendered;
+        try
+        {
+            var renderer = new Autheris.Application.Sql.Policy.PolicyPredicateRenderer();
+            rendered = renderer.Render(typed.Predicate, targetDialect, TrinoSqlEngine.RowFilterAliases.Target);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(rendered.Sql))
+        {
+            return null;
+        }
+
+        // Re-key rendered @param markers into a disjoint __cs_rls_N namespace formatted for the target dialect.
+        var sql = rendered.Sql;
+        var index = 0;
+        foreach (var (rawName, value) in rendered.Parameters.OrderByDescending(static kv => kv.Key.Length))
+        {
+            var csName = string.Create(CultureInfo.InvariantCulture, $"__cs_rls_{index++}");
+            var marker = dialect.FormatParameterMarker(csName);
+            sql = sql.Replace(rawName, marker, StringComparison.Ordinal);
+            rlsParameters.Add((dialect.FormatParameterName(csName), value ?? DBNull.Value));
+        }
+
+        return sql;
     }
 
     private static string CatalogColumn(TableMetadata target, string requested) =>

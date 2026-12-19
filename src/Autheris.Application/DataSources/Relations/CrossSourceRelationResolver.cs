@@ -213,7 +213,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
                     relation.JoinKeysChild,
                     readColumns,
                     batch,
-                    UserSidOf(request.User)),
+                    UserSidOf(request.User)) { RowPolicy = childDecision.RowPolicy },
                 ct).ConfigureAwait(false);
 
             foreach (var rawRow in rawRows)

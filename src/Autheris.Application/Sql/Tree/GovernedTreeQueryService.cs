@@ -207,7 +207,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             treeAccess[table] = new TreeTableAccess(access.Metadata, access.Decision);
         }
 
-        return TreeSqlCompiler.CollectMaskedColumns(root, treeAccess, _options.IsColumnMaskingDisabled);
+        return TreeSqlCompiler.CollectMaskedColumns(root, treeAccess, treeAccess.Count > 0 && treeAccess.Values.All(static a => a.Decision.MaskingDisabled));
     }
 
     public void ClearOperation(string operationId)
@@ -439,7 +439,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
 
         // Policy-independent client errors (required filter columns, invalid filters) are reported with their stable code before any
         // row-policy support check, and without touching the policy (SQLA-06 follow-up ordering).
-        TreeSqlCompiler.Validate(primaryRootNode, treeAccess, dialect, _options.IsColumnMaskingDisabled);
+        TreeSqlCompiler.Validate(primaryRootNode, treeAccess, dialect, treeAccess.Count > 0 && treeAccess.Values.All(static a => a.Decision.MaskingDisabled));
 
         foreach (var tableId in sameSourceTables)
         {
@@ -454,7 +454,7 @@ public sealed partial class GovernedTreeQueryService : IGovernedTreeQueryService
             }
         }
 
-        var compiled = TreeSqlCompiler.Compile(primaryRootNode, treeAccess, dialect, _options.IsColumnMaskingDisabled);
+        var compiled = TreeSqlCompiler.Compile(primaryRootNode, treeAccess, dialect, treeAccess.Count > 0 && treeAccess.Values.All(static a => a.Decision.MaskingDisabled));
 
         // 4. Bounded concurrency per user and root table, then one round trip.
         using var lease = await AcquireReadSlotAsync(memo, rootAccess, ct).ConfigureAwait(false);

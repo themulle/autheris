@@ -27,7 +27,8 @@ internal sealed record GovernedRewrite(
     int MetricViewMinGroupSize = 0,
     IReadOnlyList<Autheris.Application.Sql.Tree.DatasetAccessFacts>? DatasetFacts = null,
     UnknownColumnProbe? ColumnProbe = null,
-    bool KeysetPage = false);
+    bool KeysetPage = false,
+    bool InDbColumnMaskingExecuted = true);
 
 /// <summary>
 /// What the executor needs to name an unknown column after the provider rejected the statement: the original client text and the catalog

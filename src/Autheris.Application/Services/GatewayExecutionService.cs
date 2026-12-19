@@ -422,7 +422,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
             new Autheris.Application.DataSources.Connectors.GovernedRowPolicy(
                 _maskingProvider,
                 _options?.DataMasking?.HmacKeyId,
-                MaskingDisabled: _options?.IsColumnMaskingDisabled == true,
+                MaskingDisabled: decision.MaskingDisabled,
                 MaxBytes: maxBytes,
                 RequestedColumns: (requestedFields != null && requestedFields.Count > 0) ? effectiveRequestedFields : null));
 

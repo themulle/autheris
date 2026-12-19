@@ -216,7 +216,7 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
                 var subtreeRowPolicy = new GovernedRowPolicy(
                     MaskingProvider: _maskingProvider,
                     HmacKeyId: _gatewayOptions.Value.DataMasking?.HmacKeyId,
-                    MaskingDisabled: _gatewayOptions.Value.IsColumnMaskingDisabled,
+                    MaskingDisabled: req.Decision.MaskingDisabled,
                     MaxRows: budget.MaxStagedRowsPerTable,
                     MaxBytes: budget.MaxStagedBytesPerTable);
 
@@ -385,7 +385,7 @@ public sealed partial class FederatedStagingService : IFederatedStagingService
             var rowPolicy = new GovernedRowPolicy(
                 MaskingProvider: _maskingProvider,
                 HmacKeyId: _gatewayOptions.Value.DataMasking?.HmacKeyId,
-                MaskingDisabled: _gatewayOptions.Value.IsColumnMaskingDisabled,
+                MaskingDisabled: req.Decision.MaskingDisabled,
                 MaxRows: budget.MaxStagedRowsPerTable,
                 MaxBytes: budget.MaxStagedBytesPerTable,
                 // F-GOV-14 (C-6): the enforcement travels as a typed parameter, never through session.Items. A skipped

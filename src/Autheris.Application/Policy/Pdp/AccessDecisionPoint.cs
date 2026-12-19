@@ -266,7 +266,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 decision = decision with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(decision, metadata, decision.ColumnMasks) };
             }
 
-            return decision with { EvaluatedByPdp = true };
+            return decision with { EvaluatedByPdp = true, MaskingDisabled = decision.IsAllowed && _options.Value.IsColumnMaskingDisabled };
         }
 
         if (consentBypassed)
@@ -293,7 +293,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                     ct).ConfigureAwait(false);
                 if (!allowed.IsAllowed)
                 {
-                    return allowed with { EvaluatedByPdp = true };
+                    return allowed with { EvaluatedByPdp = true, MaskingDisabled = allowed.IsAllowed && _options.Value.IsColumnMaskingDisabled };
                 }
             }
             else
@@ -323,7 +323,7 @@ public sealed partial class AccessDecisionPoint : IAccessDecisionPoint
                 allowed = allowed with { ColumnMasks = _typedPolicies.MaskPolicies.ForDecision(allowed, metadata) };
             }
 
-            return allowed with { EvaluatedByPdp = true };
+            return allowed with { EvaluatedByPdp = true, MaskingDisabled = allowed.IsAllowed && _options.Value.IsColumnMaskingDisabled };
         }
 
         return TableAccessDecision.Denied(table, $"Access to table '{table.ToQualifiedName()}' denied by policy (policy services unavailable).") with

@@ -97,7 +97,8 @@ public sealed partial class GovernedTreeQueryService
             [root.Table] = new TreeTableAccess(access.Metadata, access.Decision)
         };
 
-        TreeSqlCompiler.Validate(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
+        var maskingDisabled = access.Decision.MaskingDisabled;
+        TreeSqlCompiler.Validate(countRoot, treeAccess, dialect, maskingDisabled);
 
         if (TreeSqlCompiler.RowPolicyRequiresEnginePipeline(access.Decision)
             && access.Decision.RowPolicy is PolicyPredicateRowPolicy
@@ -107,7 +108,7 @@ public sealed partial class GovernedTreeQueryService
             treeAccess[root.Table] = treeAccess[root.Table] with { SecuredSource = securedSource };
         }
 
-        var compiled = TreeSqlCompiler.CompileCount(countRoot, treeAccess, dialect, _options.IsColumnMaskingDisabled);
+        var compiled = TreeSqlCompiler.CompileCount(countRoot, treeAccess, dialect, maskingDisabled);
 
         using var lease = await AcquireReadSlotAsync(memo, access, ct).ConfigureAwait(false);
         var text = await RunAsync(compiled, connOptions, dialect, new TreeStatementAudit(access, [root.Table], "tree_count"), access.UserSid.Value, purpose: null, ct).ConfigureAwait(false);

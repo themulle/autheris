@@ -521,7 +521,7 @@ public sealed partial class OlapStagingService(
                     new GovernedRowPolicy(
                         maskingProvider,
                         gatewayOptions.Value.DataMasking?.HmacKeyId,
-                        MaskingDisabled: gatewayOptions.Value.IsColumnMaskingDisabled,
+                        MaskingDisabled: table.Decision.MaskingDisabled,
                         MaxRows: options.MaxStagedRowsPerTable,
                         MaxBytes: ctx.MaxBytesPerTable),
                     token).ConfigureAwait(false);
