@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Common;
+using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Database operations for <c>CONSUMER_APP_QUERYNAME_DAILY</c>.
@@ -16,7 +17,7 @@ internal static class ConsumerAggregationStore
 {
     public static async Task RecordQueryNameAsync(
         DbConnection connection,
-        ConsumerAggregationDialect dialect,
+        IGovernanceSqlDialect dialect,
         DbTransaction? tx,
         TableIdentifier tableId,
         string day,

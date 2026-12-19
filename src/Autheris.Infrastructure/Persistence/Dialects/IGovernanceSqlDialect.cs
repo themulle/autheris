@@ -54,3 +54,25 @@ internal static class GovernanceSqlInput
         return Array.IndexOf(Separators, separator) >= 0 ? separator : throw new ArgumentException("Separator not allowed.", nameof(separator));
     }
 }
+
+/// <summary>Dialect-layer dispatch and codec helpers on <see cref="IGovernanceSqlDialect"/>.</summary>
+internal static class GovernanceSqlDialectExtensions
+{
+    public static string SelectSql(this IGovernanceSqlDialect dialect, string postgreSql, string sqlServer)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        return dialect is PostgreSqlGovernanceDialect ? postgreSql : sqlServer;
+    }
+
+    public static T Select<T>(this IGovernanceSqlDialect dialect, T postgreSql, T sqlServer)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        return dialect is PostgreSqlGovernanceDialect ? postgreSql : sqlServer;
+    }
+
+    public static SqlDialect ToSqlDialect(this IGovernanceSqlDialect dialect)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        return dialect.Select(SqlDialect.PostgreSql, SqlDialect.SqlServer);
+    }
+}

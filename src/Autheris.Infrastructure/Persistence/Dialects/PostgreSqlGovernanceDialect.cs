@@ -64,6 +64,10 @@ public sealed class PostgreSqlGovernanceDialect : IGovernanceSqlDialect
         return "LIMIT " + n;
     }
 
+    public string SelectSql(string postgreSql, string sqlServer) => postgreSql;
+
+    public T Select<T>(T postgreSql, T sqlServer) => postgreSql;
+
     public bool IsUniqueViolation(DbException ex)
     {
         return ex is PostgresException pg && pg.SqlState == "23505";

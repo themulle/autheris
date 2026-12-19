@@ -255,7 +255,6 @@ public static partial class GatewayGovernanceServiceExtensions
             IWebhookOutbox,
             IAuditChainExportSource,
             IAuditPurgeKeyProvider,
-            Autheris.Application.Catalog.Semantic.ISemanticManifestStore,
             ICloudEventSubscriptionStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore,
@@ -383,7 +382,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IConsumerAggregationRepository>(sp => new GovernanceConsumerAggregationRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // #112 A-9: persisted semantic manifest.
-        services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => new GovernanceSemanticManifestStore(sp.GetRequiredService<IGovernanceDbSession>()));
         // register durable CDC stream store and key store from the governance repository
         services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore>(sp => sp.GetRequiredService<TRepository>());

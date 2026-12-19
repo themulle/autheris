@@ -16,29 +16,25 @@ namespace Autheris.Tests.Architecture;
 public sealed class GovernancePersistenceDecompositionRatchetTests
 {
     // #1856: GovernanceRepository partial files (src/Autheris.Infrastructure/Persistence/GovernanceRepository*.cs).
-    internal const int MaxGovernanceRepositoryPartials = 45;
+    internal const int MaxGovernanceRepositoryPartials = 44;
 
     // #1856: interfaces implemented by GovernanceRepository (transitively, as reported by reflection).
-    internal const int MaxGovernanceRepositoryInterfaces = 37;
+    internal const int MaxGovernanceRepositoryInterfaces = 36;
 
     // #1856: places in src/Autheris.Api that resolve the concrete repository (GetRequiredService<TRepository>/<GovernanceRepository>).
-    internal const int MaxConcreteRepositoryResolutionsInApi = 34;
+    internal const int MaxConcreteRepositoryResolutionsInApi = 33;
 
     // #1856: Infrastructure parameters typed as the concrete GovernanceRepository outside its own partials.
     internal const int MaxConcreteRepositoryParametersInInfrastructure = 48;
 
     // #1856: engine type checks and private per-store dialect enum branches outside Persistence/Dialects.
-    internal const int MaxEngineTypeChecksOutsideDialects = 260;
+    internal const int MaxEngineTypeChecksOutsideDialects = 212;
 
     // #1856: interface members anywhere in src whose default body throws NotSupportedException.
-    internal const int MaxThrowingInterfaceDefaults = 13;
+    internal const int MaxThrowingInterfaceDefaults = 12;
 
-    // Shrink-only: inherited through ITableMetadataRepository from the catalog write scope; the write scope factory and its many fakes pass the
-    // table repository as the flusher, so splitting it off is a separate work package of #1856.
-    private static readonly HashSet<string> KnownThrowingGovernanceDefaults = new(StringComparer.Ordinal)
-    {
-        "ICatalogVersionFlusher.FlushCatalogVersionAsync",
-    };
+    // Shrink-only: no governance repository interface member may default to throwing NotSupportedException.
+    private static readonly HashSet<string> KnownThrowingGovernanceDefaults = new(StringComparer.Ordinal);
 
     private const string InfrastructureDirectory = "src/Autheris.Infrastructure";
     private const string DialectDirectory = "src/Autheris.Infrastructure/Persistence/Dialects/";

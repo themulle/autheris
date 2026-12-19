@@ -20,7 +20,7 @@ public sealed partial class AdvisoryRegressionTests
     [InlineData("case_06")]
     public void Ghsa_v77c_7rgr_regression(string bullet)
     {
-        var store = new AccessProfileStore(AccessProfileDialect.PostgreSql, (_, _) => throw new NotSupportedException());
+        var store = new AccessProfileStore(new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"), (_, _) => throw new NotSupportedException());
         var now = DateTimeOffset.UtcNow;
         var profile = new AccessProfile
         {

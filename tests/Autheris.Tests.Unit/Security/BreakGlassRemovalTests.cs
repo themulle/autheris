@@ -95,7 +95,7 @@ public sealed class BreakGlassRemovalTests
 
         var logger = new CapturingLogger<AccessProfileStore>();
         var store = new AccessProfileStore(
-            AccessProfileDialect.PostgreSql,
+            new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"),
             (_, _) => throw new NotSupportedException(),
             logger: logger);
 

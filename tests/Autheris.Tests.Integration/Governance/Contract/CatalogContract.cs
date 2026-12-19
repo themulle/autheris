@@ -338,7 +338,7 @@ public abstract partial class CatalogContract : GovernanceContractBase
         if (!Store.IsAvailable) return;
 
         var before = await Store.TableMetadata.GetCatalogVersionAsync();
-        await Store.TableMetadata.FlushCatalogVersionAsync(2, 3);
+        await Store.CatalogVersionFlusher.FlushCatalogVersionAsync(2, 3);
         var after = await Store.TableMetadata.GetCatalogVersionAsync();
 
         after.StructureVersion.Should().BeGreaterOrEqualTo(before.StructureVersion + 2);

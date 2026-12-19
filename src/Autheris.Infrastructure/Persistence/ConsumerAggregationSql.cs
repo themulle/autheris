@@ -1,13 +1,7 @@
 namespace Autheris.Infrastructure.Persistence;
 
 using System;
-
-/// <summary>SQL dialect of the governance store a consumer aggregation statement runs against (Issue #286).</summary>
-internal enum ConsumerAggregationDialect
-{
-    PostgreSql,
-    SqlServer
-}
+using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Issue #286, dialect specific upsert statements for <c>CONSUMER_APP_QUERYNAME_DAILY</c>.
@@ -16,8 +10,8 @@ internal enum ConsumerAggregationDialect
 /// </summary>
 internal sealed class ConsumerAggregationSql
 {
-    private static readonly ConsumerAggregationSql PostgreSqlSql = Build(ConsumerAggregationDialect.PostgreSql);
-    private static readonly ConsumerAggregationSql SqlServerSql = Build(ConsumerAggregationDialect.SqlServer);
+    private static readonly ConsumerAggregationSql PostgreSqlSql = BuildOnConflict(qualify: true);
+    private static readonly ConsumerAggregationSql SqlServerSql = BuildMerge();
 
     private ConsumerAggregationSql(string queryNameUpsert)
     {
@@ -26,18 +20,11 @@ internal sealed class ConsumerAggregationSql
 
     public string QueryNameUpsert { get; }
 
-    public static ConsumerAggregationSql For(ConsumerAggregationDialect dialect) => dialect switch
+    public static ConsumerAggregationSql For(IGovernanceSqlDialect dialect)
     {
-        ConsumerAggregationDialect.PostgreSql => PostgreSqlSql,
-        ConsumerAggregationDialect.SqlServer => SqlServerSql,
-        _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unknown consumer aggregation dialect.")
-    };
-
-    private static ConsumerAggregationSql Build(ConsumerAggregationDialect dialect) => dialect switch
-    {
-        ConsumerAggregationDialect.PostgreSql => BuildOnConflict(qualify: true),
-        _ => BuildMerge()
-    };
+        ArgumentNullException.ThrowIfNull(dialect);
+        return dialect.Select(PostgreSqlSql, SqlServerSql);
+    }
 
     // PostgreSQL reports an unqualified column in DO UPDATE SET as ambiguous.
     private static ConsumerAggregationSql BuildOnConflict(bool qualify)

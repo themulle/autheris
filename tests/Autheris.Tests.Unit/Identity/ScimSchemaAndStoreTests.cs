@@ -98,7 +98,7 @@ public sealed class ScimSchemaAndStoreTests
         };
 
         var store = new IdentityStore(
-            IdentityStoreDialect.SqlServer,
+            new Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect("Server=unused"),
             (_, _) => Task.FromResult(new IdentityStoreScope(
                 new FakeDbConnection(recorded, cmd => FakeDbDataReader.SingleRow(row)),
                 () => ValueTask.CompletedTask)));
@@ -122,7 +122,7 @@ public sealed class ScimSchemaAndStoreTests
     {
         var recorded = new List<RecordedCommand>();
         var store = new IdentityStore(
-            IdentityStoreDialect.PostgreSql,
+            new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"),
             (_, _) => Task.FromResult(new IdentityStoreScope(
                 new FakeDbConnection(recorded, cmd =>
                 {
@@ -150,7 +150,7 @@ public sealed class ScimSchemaAndStoreTests
     {
         var recorded = new List<RecordedCommand>();
         var store = new IdentityStore(
-            IdentityStoreDialect.SqlServer,
+            new Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect("Server=unused"),
             (_, _) => Task.FromResult(new IdentityStoreScope(
                 new FakeDbConnection(
                     recorded,
@@ -182,7 +182,7 @@ public sealed class ScimSchemaAndStoreTests
         var writeAt = DateTimeOffset.Parse("2026-11-14T11:05:00Z");
 
         var store = new IdentityStore(
-            IdentityStoreDialect.PostgreSql,
+            new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"),
             (_, _) => Task.FromResult(new IdentityStoreScope(
                 new FakeDbConnection(recorded, cmd =>
                 {

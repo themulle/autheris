@@ -19,7 +19,7 @@ public sealed class GovernanceFunctionalRightRepository(IGovernanceDbSession ses
     private RightsAndPoliciesStore? _store;
 
     private RightsAndPoliciesStore Store => _store ??= new RightsAndPoliciesStore(
-        _session.Dialect is PostgreSqlGovernanceDialect ? RightsAndPoliciesDialect.PostgreSql : RightsAndPoliciesDialect.SqlServer,
+        _session.Dialect,
         async (_, ct) =>
         {
             var connection = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);

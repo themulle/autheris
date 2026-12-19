@@ -110,6 +110,8 @@ public sealed partial class GovernanceRepositoryBatchUpsertTests
         public string JsonValue(string column, string path) => column;
         public string StringAggregate(string expr, string separator) => expr;
         public string LimitWithoutOrder(int n) => string.Empty;
+        public string SelectSql(string postgreSql, string sqlServer) => postgreSql;
+        public T Select<T>(T postgreSql, T sqlServer) => postgreSql;
         public bool IsUniqueViolation(DbException ex) => false;
         public bool IsTransient(DbException ex) => ex is FakeTransientDeadlockException;
         public IParameterBudgetProvider ParameterBudget => budget;

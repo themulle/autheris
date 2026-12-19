@@ -14,7 +14,7 @@ public partial class GovernanceRepository : IIdentityStoreRepository
     private IdentityStore? _identityStore;
 
     private IdentityStore IdentityStoreInstance => _identityStore ??= new IdentityStore(
-        _dialect is PostgreSqlGovernanceDialect ? IdentityStoreDialect.PostgreSql : IdentityStoreDialect.SqlServer,
+        _dialect,
         async (_, ct) =>
         {
             var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);

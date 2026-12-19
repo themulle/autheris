@@ -80,7 +80,7 @@ public sealed class AccessProfileStoreSnapshotReadTests
             OnBeginTransaction = begun.Add,
             OnCommandExecuting = (sql, tx) => commands.Add((sql, tx))
         };
-        var store = new AccessProfileStore(AccessProfileDialect.PostgreSql, (_, _) => Task.FromResult(new AccessProfileStoreScope(conn, () => ValueTask.CompletedTask)));
+        var store = new AccessProfileStore(new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"), (_, _) => Task.FromResult(new AccessProfileStoreScope(conn, () => ValueTask.CompletedTask)));
         return (store, begun, commands);
     }
 }

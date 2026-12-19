@@ -9,15 +9,10 @@ using Autheris.Application.Governance.Caching;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
+using Autheris.Infrastructure.Persistence.Dialects;
 using Microsoft.Extensions.Logging;
 
 namespace Autheris.Infrastructure.Persistence;
-
-internal enum AccessProfileDialect
-{
-    PostgreSql,
-    SqlServer
-}
 
 /// <summary>A connection for one store operation; disposing releases it .</summary>
 internal sealed class AccessProfileStoreScope(DbConnection connection, Func<ValueTask> dispose) : IAsyncDisposable
@@ -33,7 +28,7 @@ internal sealed class AccessProfileStoreScope(DbConnection connection, Func<Valu
 /// so a database outage denies. Which assignments are effective, and in what order, is decided by <see cref="AccessProfileAssignmentRules"/>.
 /// </summary>
 internal sealed class AccessProfileStore(
-    AccessProfileDialect dialect,
+    IGovernanceSqlDialect dialect,
     Func<bool, CancellationToken, Task<AccessProfileStoreScope>> open,
     TimeProvider? timeProvider = null,
     ILogger? logger = null,
@@ -523,7 +518,7 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
         return decided;
     }
 
-    internal static string ListPendingSql(AccessProfileDialect d, bool afterKey = false)
+    internal static string ListPendingSql(IGovernanceSqlDialect d, bool afterKey = false)
     {
         var select = $"a.profile_id, {AssignmentColumns}";
         // Only profiles that need an approver (exactly one PII classification row at level 2 = Unmasked) take page slots; the paging and HasMore therefore count approvable rows only.
@@ -534,9 +529,9 @@ string profileId, Guid assignmentId, bool approve, string actor, string? reason,
         const string keyset = " AND (a.assigned_at < @afterAt OR (a.assigned_at = @afterAt AND a.assignment_id > @afterId))";
         const string order = " ORDER BY a.assigned_at DESC, a.assignment_id";
         var tail = afterKey ? where + keyset + order : where + order;
-        return d == AccessProfileDialect.SqlServer
-            ? $"SELECT TOP (@take) {select}{tail}"
-            : $"SELECT {select}{tail} LIMIT @take";
+        return d.SelectSql(
+            $"SELECT {select}{tail} LIMIT @take",
+            $"SELECT TOP (@take) {select}{tail}");
     }
 
     public async Task<PendingAccessProfileAssignmentPage> ListPendingAssignmentsAsync(int max, PendingAssignmentKey? after, CancellationToken ct)
@@ -677,7 +672,7 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
 
     // Inside the write transaction: other replicas observe the change from the database even if the post-commit invalidation never runs.
     private Task BumpDomainEpochAsync(DbConnection conn, DbTransaction tx, CancellationToken ct) =>
-        PolicyEpochStore.BumpDomainEpochInTxAsync(conn, tx, dialect == AccessProfileDialect.SqlServer, _time.GetUtcNow(), ct);
+        PolicyEpochStore.BumpDomainEpochInTxAsync(conn, tx, dialect.Select(false, true), _time.GetUtcNow(), ct);
 
     private Task InvalidateAsync(CancellationToken ct) =>
         _writeInvalidator?.InvalidateWideAsync(invalidateAccessProfiles: true, ct: ct) ?? Task.CompletedTask;
@@ -726,37 +721,37 @@ string profileId, AccessProfileSubjectType type, string subject, DateTimeOffset 
 
     // ------------------------------------------------------------- dialect
 
-    private string ProfileUpsertSql => dialect == AccessProfileDialect.SqlServer
-        ? @"MERGE ACCESS_PROFILES WITH (HOLDLOCK) AS t
+    private string ProfileUpsertSql => dialect.SelectSql(
+        @"INSERT INTO ACCESS_PROFILES (profile_id, name, row_scope_json, justification, created_by, created_at, valid_to)
+            VALUES (@profileId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo)
+            ON CONFLICT (profile_id) DO UPDATE SET name = excluded.name,
+                row_scope_json = excluded.row_scope_json, justification = excluded.justification, created_by = excluded.created_by,
+                created_at = excluded.created_at, valid_to = excluded.valid_to",
+        @"MERGE ACCESS_PROFILES WITH (HOLDLOCK) AS t
             USING (SELECT @profileId AS profile_id) AS s ON t.profile_id = s.profile_id
             WHEN MATCHED THEN UPDATE SET name = @name, row_scope_json = @rowScopeJson,
                 justification = @justification, created_by = @createdBy, created_at = @createdAt, valid_to = @validTo
             WHEN NOT MATCHED THEN INSERT (profile_id, name, row_scope_json, justification, created_by, created_at, valid_to)
-                VALUES (@profileId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo);"
-        : @"INSERT INTO ACCESS_PROFILES (profile_id, name, row_scope_json, justification, created_by, created_at, valid_to)
-            VALUES (@profileId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo)
-            ON CONFLICT (profile_id) DO UPDATE SET name = excluded.name,
-                row_scope_json = excluded.row_scope_json, justification = excluded.justification, created_by = excluded.created_by,
-                created_at = excluded.created_at, valid_to = excluded.valid_to";
+                VALUES (@profileId, @name, @rowScopeJson, @justification, @createdBy, @createdAt, @validTo);");
 
     // The database keeps the id of a live (pending or approved) assignment whatever the caller passes; only a rejected row, which is history,
     // is replaced by a new assignment with a new id. The decision of the replaced row stays in ACCESS_PROFILE_ASSIGNMENT_DECISIONS.
-    private string AssignmentUpsertSql => dialect == AccessProfileDialect.SqlServer
-        ? @"MERGE ACCESS_PROFILE_ASSIGNMENTS WITH (HOLDLOCK) AS t
+    private string AssignmentUpsertSql => dialect.SelectSql(
+        @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
+            VALUES (@profileId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason)
+            ON CONFLICT (profile_id, subject_type, subject_norm) DO UPDATE SET assigned_at = excluded.assigned_at,
+                expires_at = excluded.expires_at, created_by = excluded.created_by, approved_by = excluded.approved_by, approved_at = excluded.approved_at,
+                justification = excluded.justification, kind = excluded.kind, renewal_count = excluded.renewal_count, deactivated_reason = NULL,
+                assignment_id = CASE WHEN ACCESS_PROFILE_ASSIGNMENTS.status = 'REJECTED' THEN excluded.assignment_id ELSE ACCESS_PROFILE_ASSIGNMENTS.assignment_id END,
+                status = excluded.status, rejected_by = excluded.rejected_by, rejected_at = excluded.rejected_at, reject_reason = excluded.reject_reason",
+        @"MERGE ACCESS_PROFILE_ASSIGNMENTS WITH (HOLDLOCK) AS t
             USING (SELECT @profileId AS profile_id, @subjectType AS subject_type, @subjectNorm AS subject_norm) AS s
               ON t.profile_id = s.profile_id AND t.subject_type = s.subject_type AND t.subject_norm = s.subject_norm
             WHEN MATCHED THEN UPDATE SET assigned_at = @assignedAt, expires_at = @expiresAt, created_by = @createdBy,
                 approved_by = @approvedBy, approved_at = @approvedAt, justification = @justification, kind = @kind, renewal_count = @renewalCount, deactivated_reason = NULL,
                 assignment_id = CASE WHEN t.status = 'REJECTED' THEN @assignmentId ELSE t.assignment_id END, status = @status, rejected_by = @rejectedBy, rejected_at = @rejectedAt, reject_reason = @rejectReason
             WHEN NOT MATCHED THEN INSERT (profile_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
-                VALUES (@profileId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason);"
-        : @"INSERT INTO ACCESS_PROFILE_ASSIGNMENTS (profile_id, subject, subject_type, subject_norm, assigned_at, expires_at, created_by, approved_by, approved_at, justification, kind, renewal_count, assignment_id, status, rejected_by, rejected_at, reject_reason)
-            VALUES (@profileId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason)
-            ON CONFLICT (profile_id, subject_type, subject_norm) DO UPDATE SET assigned_at = excluded.assigned_at,
-                expires_at = excluded.expires_at, created_by = excluded.created_by, approved_by = excluded.approved_by, approved_at = excluded.approved_at,
-                justification = excluded.justification, kind = excluded.kind, renewal_count = excluded.renewal_count, deactivated_reason = NULL,
-                assignment_id = CASE WHEN ACCESS_PROFILE_ASSIGNMENTS.status = 'REJECTED' THEN excluded.assignment_id ELSE ACCESS_PROFILE_ASSIGNMENTS.assignment_id END,
-                status = excluded.status, rejected_by = excluded.rejected_by, rejected_at = excluded.rejected_at, reject_reason = excluded.reject_reason";
+                VALUES (@profileId, @subject, @subjectType, @subjectNorm, @assignedAt, @expiresAt, @createdBy, @approvedBy, @approvedAt, @justification, @kind, @renewalCount, @assignmentId, @status, @rejectedBy, @rejectedAt, @rejectReason);");
 
     /// <summary>The database value of a timestamp: a UTC <see cref="DateTimeOffset"/>.</summary>
     private object Ts(DateTimeOffset? value) => value is not { } v

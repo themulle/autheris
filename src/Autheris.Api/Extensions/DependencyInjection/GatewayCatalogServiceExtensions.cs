@@ -45,10 +45,10 @@ public static class GatewayCatalogServiceExtensions
                 sp.GetService<IEventBus>()));
         services.TryAddSingleton<ICatalogSnapshotProvider, CatalogSnapshotProvider>();
         services.TryAddSingleton<ICatalogDirtyFlag, CatalogDirtyFlag>();
-        services.TryAddSingleton<ICatalogVersionFlusher>(sp => sp.GetRequiredService<ITableMetadataRepository>());
+        services.TryAddSingleton<ICatalogVersionFlusher>(sp => (ICatalogVersionFlusher)sp.GetRequiredService<ITableMetadataRepository>());
         services.TryAddSingleton<ICatalogWriteScopeFactory>(sp =>
             new CatalogWriteScopeFactory(
-                sp.GetRequiredService<ITableMetadataRepository>(),
+                sp.GetRequiredService<ICatalogVersionFlusher>(),
                 sp.GetRequiredService<ICatalogDirtyFlag>(),
                 sp.GetService<ILogger<CatalogWriteScopeFactory>>(),
                 sp.GetService<TimeProvider>()));
