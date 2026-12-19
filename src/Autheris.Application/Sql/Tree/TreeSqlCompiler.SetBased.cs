@@ -297,12 +297,12 @@ public static partial class TreeSqlCompiler
                 break;
 
             case DatabaseDialect.PostgreSql:
-                var pgObj = BuildPostgresObject(pairs, context);
+                var pgObj = BuildPostgresObject(pairs);
                 rootQuery = $"SELECT coalesce(jsonb_agg({pgObj}{(outerOrder.Length > 0 ? " ORDER BY " + outerOrder : string.Empty)}), '[]'::jsonb)::text FROM {fromBuilder}";
                 break;
 
             case DatabaseDialect.Databricks:
-                var dbxObj = BuildDatabricksStruct(pairs, context.Dialect);
+                var dbxObj = BuildDatabricksStruct(pairs);
                 rootQuery = BuildDatabricksProjectedRoot(fromBuilder.ToString(), rootAlias, dbxObj, rootOrderWithTieBreaks, context);
                 break;
 

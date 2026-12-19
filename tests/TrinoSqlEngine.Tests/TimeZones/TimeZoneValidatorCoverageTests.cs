@@ -80,7 +80,7 @@ public sealed class TimeZoneValidatorCoverageTests
         [
             "ArrayConstructorExpression", "BetweenExpression", "BinaryExpression", "CaseExpression", "CastExpression", "ColumnReference", "ColumnSelectItem", "CommonTableExpression",
             "DateFunctionExpression", "DeleteStatement", "ExistsExpression", "ExtractExpression", "FunctionCallExpression", "GroupByClause", "GroupingOperationExpression",
-            "InListExpression", "InSubqueryExpression", "InsertStatement", "IsDistinctFromExpression", "JoinedTableSource", "JsonExistsExpression", "JsonValueExpression", "LateralTableSource", "LikeExpression",
+            "InListExpression", "InSubqueryExpression", "InsertStatement", "IsDistinctFromExpression", "JoinedTableSource", "JsonArrayAggExpression", "JsonExistsExpression", "JsonValueExpression", "LateralTableSource", "LikeExpression",
             "MaskExpression", "MergeDeleteClause", "MergeInsertClause", "MergeStatement", "MergeUpdateClause", "NamedTableSource", "OnJoinCondition", "OrderByClause",
             "OrderByElement", "PaginationClause", "ParenthesizedExpression", "PositionExpression", "QuantifiedComparisonExpression", "QuerySpecification", "RowValueExpression",
             "ScalarSubqueryExpression", "SecurityPredicateExpression", "SelectStatement", "SetOperationQuery", "SqlQualifiedName", "SubqueryTableSource", "SubscriptExpression",

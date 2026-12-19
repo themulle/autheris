@@ -440,4 +440,58 @@ public sealed class DatabricksDialectGenerator : SqlDialectGeneratorBase
 
     private static SecurityException MissingArgument(MaskExpression mask, string argument) =>
         new($"The {mask.Kind} mask requires the {argument} argument.");
+
+    /// <summary>
+    /// Formats pre-validated key/expression pairs into Databricks <c>named_struct(...)</c> (or <c>named_struct()</c> when empty).
+    /// </summary>
+    public static string FormatStructSql(System.Collections.Generic.IEnumerable<(string Key, string Expression)> fields)
+    {
+        var sb = new System.Text.StringBuilder("named_struct(");
+        bool first = true;
+        foreach (var (key, expression) in fields)
+        {
+            if (!first) sb.Append(", ");
+            first = false;
+            sb.Append('\'').Append(JsonExpressionEmitter.EscapeJsonKeyLiteral(key)).Append("', ").Append(expression);
+        }
+
+        sb.Append(')');
+        return sb.ToString();
+    }
+
+    protected internal override void FormatJsonObject(ref ValueStringBuilder builder, JsonObjectExpression json, SqlEmitterContext context)
+    {
+        builder.Append("named_struct(");
+        for (int i = 0; i < json.Fields.Count; i++)
+        {
+            if (i > 0) builder.Append(", ");
+            JsonExpressionEmitter.AppendJsonKeyLiteral(ref builder, json.Fields[i].Key);
+            builder.Append(", ");
+            GenerateExpression(json.Fields[i].Value, ref builder, context);
+        }
+
+        builder.Append(')');
+    }
+
+    protected internal override void FormatJsonArrayAgg(ref ValueStringBuilder builder, JsonArrayAggExpression json, SqlEmitterContext context)
+    {
+        if (json.OrderBy is { Count: > 0 })
+        {
+            throw new NotSupportedException("Databricks collect_list does not support inline ORDER BY.");
+        }
+
+        if (json.CoalesceEmptyArray)
+        {
+            builder.Append("COALESCE(");
+        }
+
+        builder.Append("to_json(collect_list(");
+        GenerateExpression(json.Element, ref builder, context);
+        builder.Append("))");
+
+        if (json.CoalesceEmptyArray)
+        {
+            builder.Append(", '[]')");
+        }
+    }
 }

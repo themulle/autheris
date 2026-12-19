@@ -20,23 +20,19 @@ public static partial class TreeSqlCompiler
     }
 
     private static string DatabricksObject(NodePlan plan, CompileContext context, string? rowAlias = null) =>
-        BuildDatabricksStruct(ObjectPairs(plan, context, rowAlias), context.Dialect);
+        BuildDatabricksStruct(ObjectPairs(plan, context, rowAlias));
 
-    private static string BuildDatabricksStruct(IEnumerable<(string Key, string Expression)> pairs, DatabaseDialect dialect)
-    {
-        var args = new List<string>();
-        foreach (var (key, expr) in pairs)
-        {
-            if (!SqlIdentifierGuard.IsValidIdentifier(key))
+    private static string BuildDatabricksStruct(IEnumerable<(string Key, string Expression)> pairs) =>
+        TrinoSqlEngine.Ast.Generators.DatabricksDialectGenerator.FormatStructSql(
+            pairs.Select(p =>
             {
-                throw new GatewayInvalidQueryException("Invalid property name.");
-            }
+                if (!SqlIdentifierGuard.IsValidIdentifier(p.Key))
+                {
+                    throw new GatewayInvalidQueryException("Invalid property name.");
+                }
 
-            args.Add($"'{dialect.EscapeSqlLiteral(key)}', {expr}");
-        }
-
-        return args.Count == 0 ? "named_struct()" : $"named_struct({string.Join(", ", args)})";
-    }
+                return (p.Key, p.Expression);
+            }));
 
     private static string BuildDatabricksCorrelatedRoot(NodePlan plan, CompileContext context)
     {

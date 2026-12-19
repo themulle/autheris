@@ -778,24 +778,6 @@ public sealed partial class SecurityCoverageVerifier
             Convert.ToInt64(l, System.Globalization.CultureInfo.InvariantCulture) == 1 &&
             Convert.ToInt64(r, System.Globalization.CultureInfo.InvariantCulture) is 0 or 1;
 
-        /// <summary>
-        /// The operand of a one-operand expression. #1966: a JSON function is never part of a policy (the policy parser rejects it), and its argument
-        /// never holds a subquery (the builder rejects one); the proof does not trust either.
-        /// </summary>
-        private static Expression OnlyOperand(Expression e, bool inPolicy) => e switch
-        {
-            ParenthesizedExpression p => p.Expression,
-            UnaryExpression u => u.Operand,
-            CastExpression c => c.Operand,
-            ExtractExpression x => x.Source,
-            DateFunctionExpression d => d.Source,
-            JsonValueExpression or JsonExistsExpression when inPolicy => throw new SecurityCoverageException("An injected security predicate contains a JSON function."),
-            JsonValueExpression { Input: var input } when !ContainsSelect(input) => input,
-            JsonExistsExpression { Input: var input } when !ContainsSelect(input) => input,
-            JsonValueExpression or JsonExistsExpression => throw new SecurityCoverageException("A JSON function argument contains a subquery."),
-            _ => throw new SecurityCoverageException($"Expression node '{e.GetType().Name}' is not supported by the coverage verifier.")
-        };
-
         private static bool ContainsSelect(Expression e)
         {
             bool found = false;
@@ -854,7 +836,7 @@ public sealed partial class SecurityCoverageVerifier
                     break;
                 case ParenthesizedExpression or UnaryExpression or CastExpression or ExtractExpression or DateFunctionExpression
                     or JsonValueExpression or JsonExistsExpression:
-                    Expr(OnlyOperand(e, inPolicy: _insidePredicate > 0 || policyScope), cte, policyScope);
+                    Expr(CoverageOperands.OnlyOperand(e, inPolicy: _insidePredicate > 0 || policyScope), cte, policyScope);
                     break;
                 case BinaryExpression { Operator: BinaryOperator.Equal, Left: LiteralExpression { Type: LiteralType.Integer }, Right: LiteralExpression { Type: LiteralType.Integer } } canonical
                     when _insidePredicate > 0 && IsCanonicalConstant(canonical):
@@ -961,18 +943,8 @@ public sealed partial class SecurityCoverageVerifier
                     Expr(sub.Target, cte, policyScope);
                     Expr(sub.Index, cte, policyScope);
                     break;
-                case SubstringExpression ss:
-                    Expr(ss.Source, cte, policyScope);
-                    Expr(ss.Start, cte, policyScope);
-                    if (ss.Length != null) Expr(ss.Length, cte, policyScope);
-                    break;
-                case TrimExpression tr:
-                    Expr(tr.Source, cte, policyScope);
-                    if (tr.Characters != null) Expr(tr.Characters, cte, policyScope);
-                    break;
-                case PositionExpression pos:
-                    Expr(pos.Needle, cte, policyScope);
-                    Expr(pos.Haystack, cte, policyScope);
+                case SubstringExpression or TrimExpression or PositionExpression or JsonObjectExpression or JsonArrayAggExpression:
+                    ExprExtra(e, cte, policyScope);
                     break;
                 case GroupingOperationExpression g:
                     foreach (var gc in g.Columns) Expr(gc, cte, policyScope);
@@ -983,6 +955,31 @@ public sealed partial class SecurityCoverageVerifier
             }
 
             Exit();
+        }
+
+        private void ExprExtra(Expression e, ImmutableHashSet<string> cte, bool policyScope)
+        {
+            switch (e)
+            {
+                case SubstringExpression ss:
+                    Expr(ss.Source, cte, policyScope); Expr(ss.Start, cte, policyScope);
+                    if (ss.Length != null) Expr(ss.Length, cte, policyScope);
+                    break;
+                case TrimExpression tr:
+                    Expr(tr.Source, cte, policyScope);
+                    if (tr.Characters != null) Expr(tr.Characters, cte, policyScope);
+                    break;
+                case PositionExpression pos:
+                    Expr(pos.Needle, cte, policyScope); Expr(pos.Haystack, cte, policyScope);
+                    break;
+                case JsonObjectExpression jsonObj:
+                    foreach (var field in jsonObj.Fields) Expr(field.Value, cte, policyScope);
+                    break;
+                case JsonArrayAggExpression jsonArr:
+                    Expr(jsonArr.Element, cte, policyScope);
+                    if (jsonArr.OrderBy != null) foreach (var el in jsonArr.OrderBy) Expr(el.Expression, cte, policyScope);
+                    break;
+            }
         }
     }
 }

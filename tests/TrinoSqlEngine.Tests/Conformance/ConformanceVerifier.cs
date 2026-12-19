@@ -41,9 +41,20 @@ internal static class ConformanceVerifier
         }
     }
 
+    /// <summary>
+    /// Programmatically constructed AST nodes emitted by internal compilers (such as <c>TreeSqlCompiler</c>) that are not
+    /// yet produced by the SQL parser; covered directly by <c>JsonAggregateAstTests</c> until SQL/JSON parsing lands (#1966).
+    /// </summary>
+    private static readonly HashSet<Type> CompilerSynthesizedNodes =
+    [
+        typeof(JsonObjectExpression),
+        typeof(JsonArrayAggExpression)
+    ];
+
     /// <summary>The concrete node families that need a conformance fixture or an explicit rejection: expressions, statements and their structural parts.</summary>
     public static IReadOnlyList<Type> RequiredNodeTypes() => typeof(SqlNode).Assembly.GetTypes()
         .Where(t => t is { IsAbstract: false, IsClass: true } && typeof(SqlNode).IsAssignableFrom(t))
+        .Where(t => !CompilerSynthesizedNodes.Contains(t))
         .Where(t => typeof(Expression).IsAssignableFrom(t) || typeof(SqlStatement).IsAssignableFrom(t) || typeof(QueryBody).IsAssignableFrom(t)
                     || typeof(TableSource).IsAssignableFrom(t) || typeof(SelectItem).IsAssignableFrom(t) || typeof(MergeClause).IsAssignableFrom(t)
                     || typeof(JoinCondition).IsAssignableFrom(t))

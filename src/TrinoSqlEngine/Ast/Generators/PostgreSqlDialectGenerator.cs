@@ -547,4 +547,98 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
             GenerateStructuralInteger(pagination.Offset, ref builder, context);
         }
     }
+
+    public const int MaxJsonObjectFieldsPerChunk = 50;
+
+    /// <summary>
+    /// Formats pre-validated key/expression pairs into PostgreSQL <c>jsonb_build_object(...)</c> chunks
+    /// (50 fields per call, joined with <c>||</c>, or <c>'{}'::jsonb</c> when empty).
+    /// </summary>
+    public static string FormatJsonObjectSql(System.Collections.Generic.IEnumerable<(string Key, string Expression)> fields)
+    {
+        var chunks = new System.Collections.Generic.List<string>();
+        var current = new System.Text.StringBuilder();
+        int inChunk = 0;
+
+        foreach (var (key, expression) in fields)
+        {
+            if (inChunk == MaxJsonObjectFieldsPerChunk)
+            {
+                current.Append(')');
+                chunks.Add(current.ToString());
+                current.Clear();
+                inChunk = 0;
+            }
+
+            if (inChunk == 0)
+            {
+                current.Append("jsonb_build_object(");
+            }
+            else
+            {
+                current.Append(", ");
+            }
+
+            current.Append('\'').Append(JsonExpressionEmitter.EscapeJsonKeyLiteral(key)).Append("', ").Append(expression);
+            inChunk++;
+        }
+
+        if (inChunk > 0)
+        {
+            current.Append(')');
+            chunks.Add(current.ToString());
+        }
+
+        return chunks.Count == 0 ? "'{}'::jsonb" : string.Join(" || ", chunks);
+    }
+
+    protected internal override void FormatJsonObject(ref ValueStringBuilder builder, JsonObjectExpression json, SqlEmitterContext context)
+    {
+        if (json.Fields.Count == 0)
+        {
+            builder.Append("'{}'::jsonb");
+            return;
+        }
+
+        for (int i = 0; i < json.Fields.Count; i++)
+        {
+            int posInChunk = i % MaxJsonObjectFieldsPerChunk;
+            if (posInChunk == 0)
+            {
+                if (i > 0) builder.Append(") || ");
+                builder.Append("jsonb_build_object(");
+            }
+            else
+            {
+                builder.Append(", ");
+            }
+
+            JsonExpressionEmitter.AppendJsonKeyLiteral(ref builder, json.Fields[i].Key);
+            builder.Append(", ");
+            GenerateExpression(json.Fields[i].Value, ref builder, context);
+        }
+
+        builder.Append(')');
+    }
+
+    protected internal override void FormatJsonArrayAgg(ref ValueStringBuilder builder, JsonArrayAggExpression json, SqlEmitterContext context)
+    {
+        if (json.CoalesceEmptyArray)
+        {
+            builder.Append("COALESCE(");
+        }
+
+        builder.Append("jsonb_agg(");
+        GenerateExpression(json.Element, ref builder, context);
+        if (json.OrderBy is { Count: > 0 } orderBy)
+        {
+            JsonExpressionEmitter.FormatJsonOrderBy(this, ref builder, orderBy, context);
+        }
+        builder.Append(')');
+
+        if (json.CoalesceEmptyArray)
+        {
+            builder.Append(", '[]'::jsonb)");
+        }
+    }
 }

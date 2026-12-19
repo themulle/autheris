@@ -27,7 +27,6 @@ public static partial class TreeSqlCompiler
     public const int MaxFilterDepth = 15;
 
     /// <summary>Key/value pairs per JSON object function call (PostgreSQL allows 100 arguments).</summary>
-    private const int ObjectChunkSize = 50;
 
     private static readonly string TargetAlias = TrinoSqlEngine.RowFilterAliases.Target;
 
@@ -922,26 +921,19 @@ public static partial class TreeSqlCompiler
         string.Join(", ", ObjectPairs(plan, context).Select(p => $"{p.Expression} AS {Q(context, p.Key)}"));
 
     private static string PostgresObject(NodePlan plan, CompileContext context) =>
-        BuildPostgresObject(ObjectPairs(plan, context), context);
+        BuildPostgresObject(ObjectPairs(plan, context));
 
-    private static string BuildPostgresObject(IEnumerable<(string Key, string Expression)> pairs, CompileContext context)
-    {
-        var chunks = pairs
-            .Chunk(ObjectChunkSize)
-            .Select(chunk => "jsonb_build_object(" + string.Join(", ", chunk.Select(p => $"'{FormatPostgresJsonKey(p.Key, context.Dialect)}', {p.Expression}")) + ")")
-            .ToList();
-        return chunks.Count == 0 ? "'{}'::jsonb" : string.Join(" || ", chunks);
-    }
+    private static string BuildPostgresObject(IEnumerable<(string Key, string Expression)> pairs) =>
+        TrinoSqlEngine.Ast.Generators.PostgreSqlDialectGenerator.FormatJsonObjectSql(
+            pairs.Select(p =>
+            {
+                if (!SqlIdentifierGuard.IsValidIdentifier(p.Key))
+                {
+                    throw new GatewayInvalidQueryException("Invalid property name.");
+                }
 
-    private static string FormatPostgresJsonKey(string key, DatabaseDialect dialect)
-    {
-        if (!SqlIdentifierGuard.IsValidIdentifier(key))
-        {
-            throw new GatewayInvalidQueryException("Invalid property name.");
-        }
-
-        return dialect.EscapeSqlLiteral(key);
-    }
+                return (p.Key, p.Expression);
+            }));
 
     // ---------------------------------------------------------------- filters
 
