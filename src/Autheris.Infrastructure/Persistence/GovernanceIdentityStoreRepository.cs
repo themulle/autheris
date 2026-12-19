@@ -7,17 +7,21 @@ using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
-using Autheris.Infrastructure.Persistence.Dialects;
 
-public partial class GovernanceRepository : IIdentityStoreRepository
+/// <summary>
+/// SCIM users, groups, nesting edges, locks and realm sync state in the governance database. A standalone store over
+/// <see cref="IGovernanceDbSession"/>, registered directly on <see cref="IIdentityStoreRepository"/>.
+/// </summary>
+public sealed class GovernanceIdentityStoreRepository(IGovernanceDbSession session) : IIdentityStoreRepository
 {
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
     private IdentityStore? _identityStore;
 
     private IdentityStore IdentityStoreInstance => _identityStore ??= new IdentityStore(
-        _dialect,
+        _session.Dialect,
         async (_, ct) =>
         {
-            var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+            var connection = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
             return new IdentityStoreScope(connection, connection.DisposeAsync);
         });
 

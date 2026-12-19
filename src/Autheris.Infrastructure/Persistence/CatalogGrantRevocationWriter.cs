@@ -12,9 +12,9 @@ using Autheris.Domain.Model;
 /// caller-attribute writes carry their audit: the entry follows an applied revoke and commits with it; a failed audit write
 /// rolls the revoke back, and a revoke that did not apply writes no entry.
 /// </summary>
-public sealed class CatalogGrantRevocationWriter(GovernanceRepository repository, CatalogVisibilityGrantStore store) : ICatalogGrantRevocationWriter
+public sealed class CatalogGrantRevocationWriter(IGovernanceDbSession session, CatalogVisibilityGrantStore store) : ICatalogGrantRevocationWriter
 {
-    private readonly GovernanceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
     private readonly CatalogVisibilityGrantStore _store = store ?? throw new ArgumentNullException(nameof(store));
 
     public async Task<bool> RevokeWithAuditAsync(
@@ -27,7 +27,7 @@ public sealed class CatalogGrantRevocationWriter(GovernanceRepository repository
     {
         ArgumentNullException.ThrowIfNull(audit);
 
-        var (revoked, epoch) = await _repository.WriteWithAuditAsync(
+        var (revoked, epoch) = await _session.WriteWithAuditAsync(
             (conn, tx) => _store.RevokeInTransactionAsync(conn, tx, grantId, revokedBySid, reason, revokedAt, ct),
             static result => result.Revoked,
             [audit],

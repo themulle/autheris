@@ -16,10 +16,10 @@ namespace Autheris.Infrastructure.Persistence;
 /// <summary>
 /// PostgreSQL and SQL Server persistence of externally sourced deputy relations (<c>governance_deputy_relations</c>, issue #1126). A change
 /// set is written with its audit entries in one governance
-/// transaction (<see cref="GovernanceRepository.WriteWithAuditAsync{T}"/>): updates and deletes are compare-and-set on the "before"
+/// transaction (<see cref="IGovernanceDbSession.WriteWithAuditAsync{T}"/>): updates and deletes are compare-and-set on the "before"
 /// state, and any conflict, storage or audit failure rolls the whole set back.
 /// </summary>
-public sealed class DeputyRelationStore(GovernanceRepository repository, IGovernanceSqlDialect dialect) : IDeputyRelationRepository
+public sealed class DeputyRelationStore(IGovernanceDbSession session, IGovernanceSqlDialect dialect) : IDeputyRelationRepository
 {
     private const string PgTable = "governance_deputy_relations";
     private const string SsTable = "dbo.GOVERNANCE_DEPUTY_RELATIONS";
@@ -41,7 +41,7 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
         " deputy_lookup = @deputyKey, deputy_alt_lookup = @deputyAltKey, valid_from = @validFrom, valid_to = @validTo, updated_by = @updatedBy," +
         " updated_at = @updatedAt" + CasWhere;
 
-    private readonly GovernanceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
     private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
 
     private bool IsSqlServer => _dialect is SqlServerGovernanceDialect;
@@ -110,7 +110,7 @@ public sealed class DeputyRelationStore(GovernanceRepository repository, IGovern
             return Task.FromResult(true);
         }
 
-        return _repository.WriteWithAuditAsync((conn, tx) => WriteAsync(conn, tx, changes, ct), static applied => applied, audit, ct);
+        return _session.WriteWithAuditAsync((conn, tx) => WriteAsync(conn, tx, changes, ct), static applied => applied, audit, ct);
     }
 
     private async Task<bool> WriteAsync(DbConnection conn, DbTransaction tx, DeputyRelationChanges changes, CancellationToken ct)

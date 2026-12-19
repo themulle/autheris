@@ -22,7 +22,8 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // #1856 WP4 extracted functional rights, consumer aggregation, CDC watermarks, caller attributes and virtual filters into
     // standalone stores over IGovernanceDbSession (with WriteWithAuditAsync moved onto IGovernanceDbSession).
     // #1856 WP4 also extracted semantic manifests into GovernanceSemanticManifestStore.
-    public const int MaxAllowedLoc = 15_243;
+    // #1856 WP4 Batch 2 extracted data products and identity store into standalone stores over IGovernanceDbSession.
+    public const int MaxAllowedLoc = 15_136;
 
     [Fact]
     [Trait("Category", "Architecture")]

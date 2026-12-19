@@ -12,38 +12,38 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static class DataProductStoreOperations
 {
-    public static async Task<DataProduct?> GetAsync(GovernanceRepository repo, string schema, string name, CancellationToken ct)
+    public static async Task<DataProduct?> GetAsync(IGovernanceDbSession repo, string schema, string name, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ReadOneAsync(repo, conn, null, DataProductStoreSql.Normalize(schema), DataProductStoreSql.Normalize(name), ct).ConfigureAwait(false);
     }
 
-    public static async Task<DataProduct?> GetByIdAsync(GovernanceRepository repo, Guid productId, CancellationToken ct)
+    public static async Task<DataProduct?> GetByIdAsync(IGovernanceDbSession repo, Guid productId, CancellationToken ct)
     {
         if (productId == Guid.Empty)
         {
             return null;
         }
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateProductCommand(conn, null, DataProductStoreSql.GetByIdSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, DataProductStoreSql.GetByIdSql);
         cmd.AddBound("@id", productId.ToString("D"));
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.GetById", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r) : null;
     }
 
-    private static async Task<DataProduct?> ReadOneAsync(GovernanceRepository repo, DbConnection conn, DbTransaction? tx, string schema, string name, CancellationToken ct)
+    private static async Task<DataProduct?> ReadOneAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction? tx, string schema, string name, CancellationToken ct)
     {
-        await using var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.GetSql);
+        await using var cmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.GetSql);
         DataProductStoreSql.BindKey(cmd, schema, name);
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.Get", ct).ConfigureAwait(false);
         return await r.ReadAsync(ct).ConfigureAwait(false) ? DataProductStoreSql.ReadProduct(r) : null;
     }
 
-    public static async Task<IReadOnlyList<DataProduct>> ListAsync(GovernanceRepository repo, string? afterKey, int limit, CancellationToken ct)
+    public static async Task<IReadOnlyList<DataProduct>> ListAsync(IGovernanceDbSession repo, string? afterKey, int limit, CancellationToken ct)
     {
         var (afterSchema, afterName) = SplitKey(afterKey);
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateProductCommand(conn, null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListPgSql : DataProductStoreSql.ListSsSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListPgSql : DataProductStoreSql.ListSsSql);
         cmd.AddBound("@after_schema", afterSchema);
         cmd.AddBound("@after_name", afterName);
         cmd.AddBound("@limit", Math.Clamp(limit, 1, 200), DbType.Int32);
@@ -57,10 +57,10 @@ internal static class DataProductStoreOperations
         return items;
     }
 
-    public static async Task<IReadOnlyList<DataProduct>> ListScheduledAsync(GovernanceRepository repo, DataProduct? after, int limit, CancellationToken ct)
+    public static async Task<IReadOnlyList<DataProduct>> ListScheduledAsync(IGovernanceDbSession repo, DataProduct? after, int limit, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateProductCommand(conn, null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListScheduledPgSql : DataProductStoreSql.ListScheduledSsSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, repo.Dialect is PostgreSqlGovernanceDialect ? DataProductStoreSql.ListScheduledPgSql : DataProductStoreSql.ListScheduledSsSql);
         cmd.AddBound("@after_schema", after?.Schema ?? string.Empty);
         cmd.AddBound("@after_name", after?.Name ?? string.Empty);
         cmd.AddBound("@limit", Math.Clamp(limit, 1, 200), DbType.Int32);
@@ -85,13 +85,13 @@ internal static class DataProductStoreOperations
         return at < 0 ? (DataProductStoreSql.Normalize(key), string.Empty) : (DataProductStoreSql.Normalize(key[..at]), DataProductStoreSql.Normalize(key[(at + 1)..]));
     }
 
-    public static Task<ProductWriteOutcome> CreateAsync(GovernanceRepository repo, DataProduct product, DataProductVersion first, CancellationToken ct)
+    public static Task<ProductWriteOutcome> CreateAsync(IGovernanceDbSession repo, DataProduct product, DataProductVersion first, CancellationToken ct)
     {
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             try
             {
-                await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.InsertSql))
+                await using (var cmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.InsertSql))
                 {
                     DataProductStoreSql.BindProduct(cmd, product);
                     await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.Create", ct).ConfigureAwait(false);
@@ -108,12 +108,12 @@ internal static class DataProductStoreOperations
         }, ct);
     }
 
-    public static Task<ProductWriteOutcome> ReplaceAsync(GovernanceRepository repo, DataProduct product, int expectedVersion, DataProductVersion? revision, CancellationToken ct)
+    public static Task<ProductWriteOutcome> ReplaceAsync(IGovernanceDbSession repo, DataProduct product, int expectedVersion, DataProductVersion? revision, CancellationToken ct)
     {
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
-            await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.UpdateSql))
+            await using (var cmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.UpdateSql))
             {
                 DataProductStoreSql.BindProduct(cmd, product with { Version = expectedVersion + 1 });
                 cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
@@ -122,7 +122,7 @@ internal static class DataProductStoreOperations
 
             if (affected == 0)
             {
-                await using var probe = repo.CreateProductCommand(conn, tx, DataProductStoreSql.ExistsSql);
+                await using var probe = conn.CreateGovernanceCommand(tx, DataProductStoreSql.ExistsSql);
                 DataProductStoreSql.BindKey(probe, product.Schema, product.Name);
                 var exists = await repo.ExecuteScalarAsync(probe, "Governance.Products.Exists", ct).ConfigureAwait(false) is not null;
                 return (false, new ProductWriteOutcome(exists ? ProductWriteStatus.VersionMismatch : ProductWriteStatus.NotFound));
@@ -137,17 +137,17 @@ internal static class DataProductStoreOperations
         }, ct);
     }
 
-    private static async Task InsertVersionAsync(GovernanceRepository repo, DbConnection conn, DbTransaction tx, DataProductVersion version, CancellationToken ct)
+    private static async Task InsertVersionAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction tx, DataProductVersion version, CancellationToken ct)
     {
-        await using var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.InsertVersionSql);
+        await using var cmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.InsertVersionSql);
         DataProductStoreSql.BindVersion(cmd, version);
         await repo.ExecuteNonQueryAsync(cmd, "Governance.Products.InsertVersion", ct).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<DataProductVersion>> GetVersionsAsync(GovernanceRepository repo, Guid productId, CancellationToken ct)
+    public static async Task<IReadOnlyList<DataProductVersion>> GetVersionsAsync(IGovernanceDbSession repo, Guid productId, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = repo.CreateProductCommand(conn, null, DataProductStoreSql.SelectVersionsSql);
+        await using var cmd = conn.CreateGovernanceCommand(null, DataProductStoreSql.SelectVersionsSql);
         cmd.AddBound("@product_id", productId.ToString("D"));
         await using var r = await repo.ExecuteReaderAsync(cmd, "Governance.Products.GetVersions", ct).ConfigureAwait(false);
         var items = new List<DataProductVersion>();
@@ -159,12 +159,12 @@ internal static class DataProductStoreOperations
         return items;
     }
 
-    public static Task<bool> DeleteCreatedAsync(GovernanceRepository repo, Guid productId, int expectedVersion, CancellationToken ct)
+    public static Task<bool> DeleteCreatedAsync(IGovernanceDbSession repo, Guid productId, int expectedVersion, CancellationToken ct)
     {
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
-            await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteCreatedSql))
+            await using (var cmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.DeleteCreatedSql))
             {
                 cmd.AddBound("@id", productId.ToString("D"));
                 cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
@@ -176,7 +176,7 @@ internal static class DataProductStoreOperations
                 return (false, false);
             }
 
-            await using (var vcmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteAllVersionsSql))
+            await using (var vcmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.DeleteAllVersionsSql))
             {
                 vcmd.AddBound("@product_id", productId.ToString("D"));
                 await repo.ExecuteNonQueryAsync(vcmd, "Governance.Products.DeleteCreatedVersions", ct).ConfigureAwait(false);
@@ -186,12 +186,12 @@ internal static class DataProductStoreOperations
         }, ct);
     }
 
-    public static Task<bool> RevertReplacedAsync(GovernanceRepository repo, DataProduct previous, int expectedVersion, int? removeVersion, CancellationToken ct)
+    public static Task<bool> RevertReplacedAsync(IGovernanceDbSession repo, DataProduct previous, int expectedVersion, int? removeVersion, CancellationToken ct)
     {
         return RunInTxAsync(repo, async (conn, tx) =>
         {
             int affected;
-            await using (var cmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.UpdateSql))
+            await using (var cmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.UpdateSql))
             {
                 DataProductStoreSql.BindProduct(cmd, previous);
                 cmd.AddBound("@expected_version", expectedVersion, DbType.Int32);
@@ -205,7 +205,7 @@ internal static class DataProductStoreOperations
 
             if (removeVersion is { } versionToDelete)
             {
-                await using var vcmd = repo.CreateProductCommand(conn, tx, DataProductStoreSql.DeleteSingleVersionSql);
+                await using var vcmd = conn.CreateGovernanceCommand(tx, DataProductStoreSql.DeleteSingleVersionSql);
                 vcmd.AddBound("@product_id", previous.Id.ToString("D"));
                 vcmd.AddBound("@version", versionToDelete, DbType.Int32);
                 await repo.ExecuteNonQueryAsync(vcmd, "Governance.Products.DeleteRevertedVersion", ct).ConfigureAwait(false);
@@ -215,7 +215,7 @@ internal static class DataProductStoreOperations
         }, ct);
     }
 
-    private static async Task<T> RunInTxAsync<T>(GovernanceRepository repo, Func<DbConnection, DbTransaction, Task<(bool Commit, T Result)>> work, CancellationToken ct)
+    private static async Task<T> RunInTxAsync<T>(IGovernanceDbSession repo, Func<DbConnection, DbTransaction, Task<(bool Commit, T Result)>> work, CancellationToken ct)
     {
         await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
