@@ -24,7 +24,6 @@ using Autheris.Domain.Security;
 
 public sealed partial class GovernedTreeQueryService
 {
-    private static readonly MaskingRule DefaultHttpRedactRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
     private static readonly IReadOnlyDictionary<string, object?> EmptyHttpOperationArguments = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
     private async Task ValidateCrossSourceRelationsAsync(
@@ -278,7 +277,7 @@ public sealed partial class GovernedTreeQueryService
         var metadata = rootAccess.Metadata;
         var decision = rootAccess.Decision;
 
-        InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(decision);
+        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(decision);
         ValidateHttpRootQuery(root, metadata, decision);
 
         if (root.Relations.Count > 0)
@@ -342,7 +341,7 @@ public sealed partial class GovernedTreeQueryService
         sw.Stop();
 
         var enrichedRows = EnrichOmittedOperationColumns(rawRows, root.OperationArguments, metadata, decision);
-        var policyFiltered = InMemoryRowFilterEvaluator.FilterRows(enrichedRows, decision, metadata);
+        var policyFiltered = Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(enrichedRows, decision, metadata);
         var whereFiltered = root.Where is null
             ? policyFiltered
             : policyFiltered.Where(r => EvaluateTreeFilter(r, root.Where, metadata)).ToList();
@@ -357,13 +356,13 @@ public sealed partial class GovernedTreeQueryService
             foreach (var colName in projectedColumns)
             {
                 row.TryGetValue(colName, out var val);
-                var access = decision.GetEffectiveColumnAccess(colName, metadata);
-                if (access == ColumnAccessLevel.Mask && !decision.MaskingDisabled)
-                {
-                    var rule = metadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultHttpRedactRule;
-                    var scopedRule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(rule, _options.DataMasking?.HmacKeyId);
-                    val = _maskingProvider.MaskValue(colName, val, scopedRule);
-                }
+                val = Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.MaskValueIfRequired(
+                    colName,
+                    val,
+                    decision,
+                    metadata,
+                    _maskingProvider,
+                    _options.DataMasking?.HmacKeyId);
 
                 rowObj[colName] = ToJsonNode(val);
             }

@@ -29,6 +29,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     private readonly Autheris.Application.Usage.IUsageRecorder? _usageRecorder;
     private readonly Autheris.Application.DataSources.IDataSourceTransportGate _transportGate;
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _accessDecisionPoint;
+    private readonly Autheris.Application.Policy.Pdp.GovernedReadAuthorizer _readAuthorizer;
     private readonly Autheris.Application.Security.IHitLStepUpEnforcer? _hitlStepUpEnforcer;
 
     /// <summary>O10: Retry-After for a throttled read; the typical duration of a slow read is the query timeout.</summary>
@@ -93,6 +94,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         _cacheService = cacheService;
         _maskingProvider = maskingProvider;
         _options = options?.Value;
+        _readAuthorizer = new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options ?? new GatewayOptions());
         _drainController = drainController;
         _dataSourceExecutors = dataSourceExecutors ?? Array.Empty<IDataSourceExecutor>();
         _clientIpResolver = clientIpResolver;
@@ -552,13 +554,12 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
 
         var clientIp = _clientIpResolver?.ResolveClientIp();
         var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, clientIp: clientIp);
-        var accessRequest = new Autheris.Application.Policy.Pdp.AccessRequest(
+        var decision = await _readAuthorizer.DecideReadAsync(
             secContext,
             metadata,
-            Autheris.Application.Policy.Pdp.AccessOperation.Read,
             IngressChannels.DecisionTransportOf(_transportGate.Ingress, Autheris.Application.Policy.Pdp.AccessTransport.Rest),
-            Columns: requestedFields);
-        var decision = await _accessDecisionPoint.DecideAsync(accessRequest, ct).ConfigureAwait(false);
+            requestedFields,
+            ct).ConfigureAwait(false);
 
         return new ResolvedTableAccess(metadata, decision, userSid, principal);
     }
@@ -660,7 +661,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
     /// "no data"). Sources that filter in memory refuse the request instead (403 with reason).
     /// </summary>
     public static void EnsureInMemoryFilterIsEnforceable(TableAccessDecision decision) =>
-        InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(decision);
+        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(decision);
 
     public static List<IReadOnlyDictionary<string, object?>> FilterRows(
         List<IReadOnlyDictionary<string, object?>> rows,
@@ -674,7 +675,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         List<IReadOnlyDictionary<string, object?>> rows,
         TableAccessDecision decision,
         TableMetadata metadata) =>
-        InMemoryRowFilterEvaluator.FilterRows(rows, decision, metadata);
+        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rows, decision, metadata);
 
     internal static bool IsTypeStrictRowFilter(string normalizedSql, System.Data.DataTable table) =>
         InMemoryRowFilterEvaluator.IsTypeStrictRowFilter(normalizedSql, table);
@@ -730,12 +731,12 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         }
         var clientIp = _clientIpResolver?.ResolveClientIp();
         var secContext = Autheris.Domain.Security.SecurityPrincipalContext.FromPrincipal(principal, clientIp: clientIp);
-        var accessRequest = new Autheris.Application.Policy.Pdp.AccessRequest(
+        var decision = await _readAuthorizer.DecideReadAsync(
             secContext,
             metadata,
-            Autheris.Application.Policy.Pdp.AccessOperation.Read,
-            IngressChannels.DecisionTransportOf(_transportGate.Ingress, Autheris.Application.Policy.Pdp.AccessTransport.Rest));
-        var decision = await _accessDecisionPoint.DecideAsync(accessRequest, ct).ConfigureAwait(false);
+            IngressChannels.DecisionTransportOf(_transportGate.Ingress, Autheris.Application.Policy.Pdp.AccessTransport.Rest),
+            columns: null,
+            ct).ConfigureAwait(false);
 
         if (recordAudit)
         {
@@ -795,7 +796,7 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
 
         await _transportGate.EnsureCatalogSourceAsync(
             Autheris.Application.Sql.Services.DataSourceAllowlistGuard.LogicalDataSource(table), ct).ConfigureAwait(false);
-        InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(decision);
+        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(decision);
 
         var executor = _dataSourceExecutors?.FirstOrDefault(e => e.SupportedType == table.DataSourceType)
             ?? throw new GatewayNotImplementedException($"No executor is registered for DataSourceType '{table.DataSourceType}'.");

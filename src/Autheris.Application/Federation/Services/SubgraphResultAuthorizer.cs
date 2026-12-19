@@ -27,6 +27,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
     private static readonly MaskingRule RedactRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
 
     private readonly IAccessDecisionPoint _decisionPoint;
+    private readonly GovernedReadAuthorizer _readAuthorizer;
     private readonly ITableMetadataRepository _tables;
     private readonly ISubgraphResultMasker _masker;
     private readonly IOptions<GatewayOptions> _options;
@@ -45,6 +46,7 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
         _tables = tables ?? throw new ArgumentNullException(nameof(tables));
         _masker = masker ?? throw new ArgumentNullException(nameof(masker));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _readAuthorizer = new GovernedReadAuthorizer(_decisionPoint, _options.Value);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -149,9 +151,8 @@ public sealed class SubgraphResultAuthorizer : ISubgraphResultAuthorizer
             }
 
             var subject = SecurityPrincipalContext.FromPrincipal(principal);
-            var decision = await _decisionPoint.DecideAsync(
-                new AccessRequest(subject, metadata, AccessOperation.Read, AccessTransport.Federation),
-                ct).ConfigureAwait(false);
+            var decision = await _readAuthorizer.DecideReadAsync(
+                subject, metadata, AccessTransport.Federation, columns: null, ct).ConfigureAwait(false);
 
             // A row-level restriction cannot be enforced on rows a subgraph returned: the table is not readable through federation.
             if (!decision.IsAllowed ||

@@ -64,6 +64,19 @@ public sealed class GovernedReadAuthorizer
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(columns);
         var subject = SecurityPrincipalContext.FromPrincipal(user, clientIp: clientIp);
+        return DecideReadAsync(subject, table, transport, columns, ct);
+    }
+
+    /// <summary>The read decision for an already-resolved <paramref name="subject"/> on <paramref name="transport"/>.</summary>
+    public ValueTask<TableAccessDecision> DecideReadAsync(
+        SecurityPrincipalContext subject,
+        TableMetadata table,
+        AccessTransport transport,
+        IReadOnlyList<string>? columns = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        ArgumentNullException.ThrowIfNull(table);
         return _decisionPoint.DecideAsync(new AccessRequest(subject, table, AccessOperation.Read, transport, Columns: columns), ct);
     }
 }

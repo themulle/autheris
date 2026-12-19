@@ -32,7 +32,7 @@ public sealed partial class CrossSourceRelationResolver
         var executionService = _executionService
             ?? throw new GatewayNotImplementedException($"No execution service is configured for '{childMetadata.Identifier}'.");
 
-        InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(childDecision);
+        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(childDecision);
 
         var groupedByTargetKey = new Dictionary<CompositeKey, List<IReadOnlyDictionary<string, object?>>>();
         int batchesExecuted = 0;
