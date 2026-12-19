@@ -215,7 +215,7 @@ public sealed partial class CrossSourceRelationResolver
         TableAccessDecision childDecision)
     {
         // 129 (A-8): typed policy first (bound caller attributes), text only for a decision without one.
-        return InMemoryRowFilterEvaluator.RowPassesDecision(row, childDecision, childMetadata);
+        return Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.RowPassesDecision(row, childDecision, childMetadata);
     }
 
     private static string? UserSidOf(ClaimsPrincipal user) => user.GetUserSid()?.Value;
@@ -255,38 +255,14 @@ public sealed partial class CrossSourceRelationResolver
         IReadOnlyDictionary<string, object?> rawRow,
         IReadOnlyList<string> columnsToProject,
         TableMetadata childMetadata,
-        TableAccessDecision childDecision)
-    {
-        var projected = new Dictionary<string, object?>(columnsToProject.Count, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var colName in columnsToProject)
-        {
-            var access = childDecision.GetEffectiveColumnAccess(colName, childMetadata);
-            if (access == ColumnAccessLevel.Deny)
-            {
-                continue;
-            }
-
-            if (!TryGetColumnValue(rawRow, colName, out var val) || val is null or DBNull)
-            {
-                projected[colName] = null;
-                continue;
-            }
-
-            if (access == ColumnAccessLevel.Mask)
-            {
-                var rule = childMetadata.ColumnMaskingRules.TryGetValue(colName, out var r) ? r : DefaultRedactRule;
-                var scopedRule = GatewayExecutionService.WithEffectiveHmacKeyId(rule, _maskingProvider.DefaultHmacKeyId);
-                projected[colName] = _maskingProvider.MaskValue(colName, val, scopedRule);
-            }
-            else
-            {
-                projected[colName] = val;
-            }
-        }
-
-        return projected;
-    }
+        TableAccessDecision childDecision) =>
+        Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.ApplyColumnPolicy(
+            rawRow,
+            childDecision,
+            childMetadata,
+            _maskingProvider,
+            columnsToProject,
+            _maskingProvider.DefaultHmacKeyId);
 
     private Task RecordTargetAuditAsync(
         ClaimsPrincipal user,

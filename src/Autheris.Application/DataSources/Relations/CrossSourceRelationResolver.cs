@@ -19,7 +19,6 @@ using Microsoft.Extensions.Options;
 /// <remarks>Not used by the GraphQL path; replaced by 06.</remarks>
 public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationResolver
 {
-    private static readonly MaskingRule DefaultRedactRule = new() { RuleType = "REDACT", Replacement = "[REDACTED]" };
 
     private readonly ITableMetadataRepository _metadataRepository;
     private readonly Autheris.Application.Policy.Pdp.IAccessDecisionPoint _pdp;
@@ -157,7 +156,7 @@ public sealed partial class CrossSourceRelationResolver : ICrossSourceRelationRe
                 batchesExecuted: 0,
                 rowsMaterialized: 0,
                 ct).ConfigureAwait(false);
-            Autheris.Application.Services.InMemoryRowFilterEvaluator.EnsureInMemoryFilterIsEnforceable(childDecision);
+            Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.EnsureEnforceable(childDecision);
         }
 
         ValidateJoinKeysClear(relation, parentMetadata, parentDecision, childMetadata, childDecision);
