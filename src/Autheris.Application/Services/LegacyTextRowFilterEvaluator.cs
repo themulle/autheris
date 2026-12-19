@@ -254,45 +254,7 @@ internal static partial class LegacyTextRowFilterEvaluator
         normalized = DoubleQuotedIdentifierRegex().Replace(normalized, "[$1]");
 
         // 4. Expand Tuple-IN clauses: (col1, col2) IN ((v1, v2), (v3, v4)) -> ((([col1] = v1) AND ([col2] = v2)) OR ...)
-        var tupleInRegex = TupleInRegex();
-
-        while (true)
-        {
-            var match = tupleInRegex.Match(normalized);
-            if (!match.Success)
-            {
-                break;
-            }
-
-            var colNames = match.Groups[1].Value
-                .Split(',')
-                .Select(c => c.Trim().Trim('[', ']'))
-                .ToArray();
-
-            var tuples = ParseTuples(match.Groups[2].Value);
-            string replacement;
-
-            if (tuples.Count == 0)
-            {
-                replacement = "(1 = 0)";
-            }
-            else
-            {
-                var orClauses = new List<string>();
-                foreach (var tuple in tuples)
-                {
-                    var andClauses = new List<string>();
-                    for (int i = 0; i < colNames.Length && i < tuple.Count; i++)
-                    {
-                        andClauses.Add($"([{colNames[i]}] = {tuple[i]})");
-                    }
-                    orClauses.Add($"({string.Join(" AND ", andClauses)})");
-                }
-                replacement = $"({string.Join(" OR ", orClauses)})";
-            }
-
-            normalized = normalized.Remove(match.Index, match.Length).Insert(match.Index, replacement);
-        }
+        normalized = ExpandTupleIn(normalized, bracketIdentifiers: true);
 
         // Restore string literals
         for (int i = 0; i < literals.Count; i++)
@@ -353,5 +315,51 @@ internal static partial class LegacyTextRowFilterEvaluator
         }
 
         return tuples;
+    }
+
+    internal static string ExpandTupleIn(string sql, bool bracketIdentifiers)
+    {
+        var normalized = sql;
+        var tupleInRegex = TupleInRegex();
+        while (true)
+        {
+            var match = tupleInRegex.Match(normalized);
+            if (!match.Success)
+            {
+                break;
+            }
+
+            var colNames = match.Groups[1].Value
+                .Split(',')
+                .Select(c => c.Trim().Trim('[', ']'))
+                .ToArray();
+
+            var tuples = ParseTuples(match.Groups[2].Value);
+            string replacement;
+
+            if (tuples.Count == 0)
+            {
+                replacement = "(1 = 0)";
+            }
+            else
+            {
+                var orClauses = new List<string>();
+                foreach (var tuple in tuples)
+                {
+                    var andClauses = new List<string>();
+                    for (int i = 0; i < colNames.Length && i < tuple.Count; i++)
+                    {
+                        var colExpr = bracketIdentifiers ? $"[{colNames[i]}]" : colNames[i];
+                        andClauses.Add($"({colExpr} = {tuple[i]})");
+                    }
+                    orClauses.Add($"({string.Join(" AND ", andClauses)})");
+                }
+                replacement = $"({string.Join(" OR ", orClauses)})";
+            }
+
+            normalized = normalized.Remove(match.Index, match.Length).Insert(match.Index, replacement);
+        }
+
+        return normalized;
     }
 }
