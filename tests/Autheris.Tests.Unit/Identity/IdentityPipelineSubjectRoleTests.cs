@@ -131,7 +131,7 @@ public sealed class IdentityPipelineSubjectRoleTests
     }
 
     [Fact]
-    public void NoAuditWriter_ThrowsArgumentNullException()
+    public void NoAuditWriter_MappedRolesNotApplied()
     {
         Should.Throw<ArgumentNullException>(() => Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), null));
     }
