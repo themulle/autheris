@@ -339,7 +339,7 @@ public sealed partial class GovernedDataQueryService : IGovernedDataQueryService
             {
                 if (row.TryGetValue(colInfo.Name, out var val))
                 {
-                    if (colInfo.Masked && !sqlResult.InDbColumnMaskingExecuted && !_options.IsColumnMaskingDisabled)
+                    if (colInfo.Masked && !sqlResult.InDbColumnMaskingExecuted && !decision.MaskingDisabled)
                     {
                         var rule = metadata.ColumnMaskingRules.TryGetValue(colInfo.Name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
                         var scopedRule = Autheris.Application.Services.GatewayExecutionService.WithEffectiveHmacKeyId(

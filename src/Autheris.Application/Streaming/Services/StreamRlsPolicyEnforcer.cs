@@ -324,7 +324,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
 
         // 7. In-Stream Column Masking and Redaction (Consent level + catalog sensitivity)
         var maskedResult = new Dictionary<string, object?>(rawPayload.Count, StringComparer.OrdinalIgnoreCase);
-        bool maskingDisabled = _options.IsColumnMaskingDisabled;
+        bool maskingDisabled = pdpDecision.MaskingDisabled;
 
         foreach (var (columnName, rawValue) in rawPayload)
         {
@@ -393,7 +393,7 @@ public sealed class StreamRlsPolicyEnforcer : IStreamRlsPolicyEnforcer
         TableMetadata metadata,
         CancellationToken ct)
     {
-        if (_options.IsConsentBypassed)
+        if (!new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_decisionPoint, _options).RequiresConsentServices)
         {
             return TableAccessDecision.Allowed(table, new Dictionary<string, ColumnAccessLevel>(), rowFilterSql: null, hasUnconstrainedColumnAllow: true);
         }

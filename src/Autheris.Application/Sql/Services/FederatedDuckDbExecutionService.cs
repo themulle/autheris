@@ -284,7 +284,7 @@ public sealed partial class FederatedDuckDbExecutionService : IFederatedQueryExe
             rows.Count,
             (long)duckDbResult.ExecutionDuration.TotalMilliseconds,
             truncated,
-            InDbColumnMaskingExecuted: !_options.Value.IsColumnMaskingDisabled,
+            InDbColumnMaskingExecuted: !(plan.StagingRequests.Count > 0 && plan.StagingRequests.All(static r => r.Decision.MaskingDisabled)),
             PagingUnavailable: request.Page is not null && truncated ? "federated" : null,
             MaskedColumns: MaskedColumnFlags(duckDbResult, plan));
     }

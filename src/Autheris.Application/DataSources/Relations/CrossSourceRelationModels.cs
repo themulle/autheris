@@ -97,4 +97,7 @@ public sealed record CrossSourceKeyReadRequest(
     IReadOnlyList<string> JoinKeyColumns,
     IReadOnlyList<string> ProjectedColumns,
     IReadOnlyList<CompositeKey> Keys,
-    string? UserSid);
+    string? UserSid)
+{
+    public Autheris.Domain.Interfaces.IRowPolicy? RowPolicy { get; init; }
+}

@@ -95,6 +95,12 @@ public sealed record TableAccessDecision(
     /// </summary>
     public TableWriteDecision? WriteGrant { get; init; }
 
+    /// <summary>
+    /// True only when the unified policy decision point evaluated an allowed decision under the explicit
+    /// <c>IsColumnMaskingDisabled</c> development/test switch. Defaults to <c>false</c> (fail closed).
+    /// </summary>
+    public bool MaskingDisabled { get; init; }
+
     /// <summary>The typed Virtual Filter policy behind <see cref="MandatoryRowPredicateSql"/> (null when it was added as text).</summary>
     public IRowPolicy? MandatoryRowPolicy { get; internal init; }
 

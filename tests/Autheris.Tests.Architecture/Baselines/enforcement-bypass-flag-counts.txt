@@ -1,18 +1,3 @@
 # #1859: runtime reads of IsConsentBypassed / IsColumnMaskingDisabled outside the decision point. Format: path|count. Counts may only fall.
-src/Autheris.Application/Catalog/Discovery/DiscoveryService.AccessState.cs|1
-src/Autheris.Application/DataSources/Connectors/CrossDomain/DefaultCrossDomainAccessResolver.cs|1
-src/Autheris.Application/DataSources/Services/GovernedDataQueryService.cs|1
-src/Autheris.Application/Federation/Services/SubgraphResultAuthorizer.cs|1
 src/Autheris.Application/Federation/Services/SubgraphResultMasker.cs|2
-src/Autheris.Application/Olap/FederatedStagingService.cs|2
-src/Autheris.Application/Olap/OlapStagingService.cs|1
-src/Autheris.Application/Procedures/Services/GovernedProcedureExecutionService.cs|1
-src/Autheris.Application/Services/GatewayExecutionService.cs|1
-src/Autheris.Application/Services/SqlTableReadExecutor.cs|2
-src/Autheris.Application/Sql/Services/FederatedDuckDbExecutionService.cs|1
-src/Autheris.Application/Sql/Services/GovernedSqlExecutor.cs|1
-src/Autheris.Application/Sql/Tree/GovernedTreeQueryService.Count.cs|2
-src/Autheris.Application/Sql/Tree/GovernedTreeQueryService.Http.cs|1
-src/Autheris.Application/Sql/Tree/GovernedTreeQueryService.cs|3
-src/Autheris.Application/Streaming/Services/StreamRlsPolicyEnforcer.cs|2
 src/Autheris.GraphQL/Federation/SubgraphFieldMaskingTypeInterceptor.cs|1

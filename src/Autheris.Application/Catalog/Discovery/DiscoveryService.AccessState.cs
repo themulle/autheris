@@ -153,7 +153,7 @@ public sealed partial class DiscoveryService
 
     private Task<ReadGrantCandidates> LoadGrantCandidatesAsync(CatalogCaller caller, SecurityPrincipalContext subject, CancellationToken ct)
     {
-        if (_gatewayOptions.IsConsentBypassed)
+        if (!new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_decisionPoint, _gatewayOptions).RequiresConsentServices)
         {
             return Task.FromResult(ReadGrantCandidates.All);
         }

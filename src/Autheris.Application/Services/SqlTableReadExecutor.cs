@@ -177,7 +177,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
             context.Items[TableQueryItems.TotalCount] = await CountAsync(service, intent, metadata, decision, context, ct).ConfigureAwait(false);
         }
 
-        var inDbMaskingExecuted = _options?.Value?.IsColumnMaskingDisabled != true &&
+        var inDbMaskingExecuted = !decision.MaskingDisabled &&
             planned.ColumnsToSelect.Any(c => decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask);
         context.Attestation = new ConnectorSecurityAttestation(
             RlsPushdownExecuted: true,
@@ -233,7 +233,7 @@ public sealed class SqlTableReadExecutor : IDataSourceExecutor
         context.Items[TableQueryItems.Ordering] = planned.Ordering.ToString();
         var service = _executionService();
 
-        var inDbMaskingExecuted = _options?.Value?.IsColumnMaskingDisabled != true &&
+        var inDbMaskingExecuted = !decision.MaskingDisabled &&
             planned.ColumnsToSelect.Any(c => decision.GetEffectiveColumnAccess(c, metadata) == ColumnAccessLevel.Mask);
         context.Attestation = new ConnectorSecurityAttestation(
             RlsPushdownExecuted: true,

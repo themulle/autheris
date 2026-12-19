@@ -49,7 +49,7 @@ public sealed class DefaultCrossDomainAccessResolver : ICrossDomainAccessResolve
                 throw new GatewayUnauthorizedException("No valid user SID in the authentication token.");
             }
         }
-        else if (!_options.IsConsentBypassed)
+        else if (new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_pdp, _options).RequiresConsentServices)
         {
             throw new GatewayUnauthorizedException("Authentication is required to query tables.");
         }

@@ -144,7 +144,7 @@ public sealed partial class GovernedSqlExecutor
         var columns = new List<string>();
         IReadOnlyList<SqlResultColumn> columnDescriptions = Array.Empty<SqlResultColumn>();
         var maskedColumns = default(System.Collections.Immutable.ImmutableArray<bool>);
-        bool isTruncated = false;
+        bool inDbColumnMaskingExecuted = true, isTruncated = false;
         var sw = Stopwatch.StartNew();
 
         GovernedSqlPageOutcome? pageOutcome = null;
@@ -171,8 +171,7 @@ public sealed partial class GovernedSqlExecutor
             user,
             async (reader, info, token) =>
             {
-                columnDescriptions = info.Columns;
-                maskedColumns = info.MaskedColumns;
+                columnDescriptions = info.Columns; maskedColumns = info.MaskedColumns; inDbColumnMaskingExecuted = info.InDbColumnMaskingExecuted;
                 foreach (var column in columnDescriptions)
                 {
                     columns.Add(column.Name);
@@ -210,7 +209,7 @@ public sealed partial class GovernedSqlExecutor
 
         return new GovernedSqlResult(
             request.Sql, columns.AsReadOnly(), rows.AsReadOnly(), rows.Count, sw.ElapsedMilliseconds,
-            isTruncated, columnDescriptions, !_options.Value.IsColumnMaskingDisabled,
+            isTruncated, columnDescriptions, inDbColumnMaskingExecuted,
             pageOutcome?.Page, pageOutcome?.NextToken, pageOutcome?.PagingUnavailable, indexHints, sourceStats, maskedColumns)
         {
             ResumeAfter = resumeAfter,
@@ -791,7 +790,7 @@ public sealed partial class GovernedSqlExecutor
                             {
                                 throw new GovernedSqlException(GovernedSqlErrorCodes.CompilerInvariant, compiled.Dialect);
                             }
-                            var info = new GovernedResultInfo(columns, reader.FieldCount == 0 ? ImmutableArray<bool>.Empty : maskArray);
+                            var info = new GovernedResultInfo(columns, reader.FieldCount == 0 ? ImmutableArray<bool>.Empty : maskArray, InDbColumnMaskingExecuted: rewrite.InDbColumnMaskingExecuted);
                             var limitedReader = rewrite.DeliveredRowLimit > 0 ? new RowLimitedDataReader(reader, rewrite.DeliveredRowLimit) : null;
                             var toWrite = cacheFill is { IsLeader: true } ? await PrepareResultCacheReaderAsync(cacheFill, limitedReader ?? reader, info, execCt).ConfigureAwait(false) : limitedReader ?? reader;
                             keysetCapture = KeysetCaptureFor(request, pageRewrite, toWrite);

@@ -407,7 +407,7 @@ public sealed partial class GovernedProcedureExecutionService : IProcedureExecut
         var definition = registered.Definition;
         try
         {
-            bool consentBypassed = _options.Value.IsConsentBypassed;
+            bool consentBypassed = _accessDecisionPoint is not null && !new Autheris.Application.Policy.Pdp.GovernedReadAuthorizer(_accessDecisionPoint, _options.Value).RequiresConsentServices;
             var sidNullable = user.GetUserSid();
             if (sidNullable == null && !consentBypassed)
             {
