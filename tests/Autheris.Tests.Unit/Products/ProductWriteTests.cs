@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Procedures.Interfaces;
 using Autheris.Application.Procedures.Services;
@@ -242,14 +244,34 @@ public sealed class ProductWriteTests
     {
         var service = await CreateAsync([Grant(ExecuteWrite())]);
 
-        await RunAsync(service, inputs: new Dictionary<string, object?> { ["customer_id"] = 7, ["note"] = "sensitive-note-value" });
+        await RunAsync(service, inputs: new Dictionary<string, object?> { ["customer_id"] = CustomerIdSentinel, ["note"] = NoteSentinel });
 
         var intent = _entries.Single(e => e.EventType == "PROCEDURE_WRITE_INTENT");
         intent.DetailsJson.ShouldContain(_product.Id.ToString());
         intent.DetailsJson.ShouldContain("hash-1");
         intent.DetailsJson.ShouldContain("customer_id");
-        _entries.ShouldAllBe(e => !e.DetailsJson.Contains("sensitive-note-value") && !e.DetailsJson.Contains(":7"));
+        _entries.ShouldContain(e => e.EventType == "PROCEDURE_WRITE_OUTCOME");
+        foreach (var entry in _entries)
+        {
+            // Distinctive sentinels: incidental numbers such as "durationMs" can never collide with them (#1993).
+            entry.DetailsJson.ShouldNotContain(CustomerIdSentinel.ToString(CultureInfo.InvariantCulture), customMessage: $"{entry.EventType}: {entry.DetailsJson}");
+            entry.DetailsJson.ShouldNotContain(NoteSentinel, customMessage: $"{entry.EventType}: {entry.DetailsJson}");
+            using var details = JsonDocument.Parse(entry.DetailsJson);
+            PropertyNames(details.RootElement).ShouldNotContain(
+                name => name.Equals("customer_id", StringComparison.OrdinalIgnoreCase) || name.Equals("note", StringComparison.OrdinalIgnoreCase),
+                $"{entry.EventType}: no property named after an input may carry a value: {entry.DetailsJson}");
+        }
     }
+
+    private const int CustomerIdSentinel = 731_947_221;
+    private const string NoteSentinel = "sensitive-note-value-7c41e9";
+
+    private static IEnumerable<string> PropertyNames(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject().SelectMany(p => PropertyNames(p.Value).Prepend(p.Name)),
+        JsonValueKind.Array => element.EnumerateArray().SelectMany(PropertyNames),
+        _ => []
+    };
 
     [Fact]
     public async Task Write_audit_failure_aborts_call()
