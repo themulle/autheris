@@ -283,13 +283,31 @@ public sealed partial class GovernedSqlExecutor
         }, CancellationToken.None);
 
         bool completedEnumerating = false;
+        bool consumerFaulted = false;
+        await using var enumerator = channel.Reader.ReadAllAsync(ct).GetAsyncEnumerator(ct);
         try
         {
-            await foreach (var row in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            while (true)
             {
-                yield return row;
+                bool hasNext;
+                try
+                {
+                    hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                    consumerFaulted = true;
+                    throw;
+                }
+
+                if (!hasNext)
+                {
+                    completedEnumerating = true;
+                    break;
+                }
+
+                yield return enumerator.Current;
             }
-            completedEnumerating = true;
         }
         finally
         {
@@ -302,9 +320,13 @@ public sealed partial class GovernedSqlExecutor
             {
                 await executionTask.ConfigureAwait(false);
             }
-            catch (Exception) when (!completedEnumerating)
+            catch (OperationCanceledException) when (!completedEnumerating && !ct.IsCancellationRequested)
             {
-                // Already observed via channel or expected when enumeration stops early.
+                // Expected when enumeration stops early and we canceled the producer.
+            }
+            catch (Exception) when (consumerFaulted)
+            {
+                // Already observed via channel or consumer fault; avoid masking the active exception.
             }
         }
     }
