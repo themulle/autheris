@@ -820,7 +820,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         IReadOnlySet<Sid>? allUserSids,
         IReadOnlySet<string>? callerScopes)
     {
-        var denyRowPolicy = Autheris.Application.Policy.RowScopes.RowScopeCompiler.TryBuildTypedDenyRowPolicy(denyRecipe, dialect);
+        var denyRowPolicy = Autheris.Application.Policy.RowScopes.RowScopeDenyPolicyBuilder.TryBuildTypedDenyRowPolicy(denyRecipe, dialect);
 
         var clampedConsent = activeConsents
             .Where(c => c.GrantKind == PermissionGrantKind.Data &&

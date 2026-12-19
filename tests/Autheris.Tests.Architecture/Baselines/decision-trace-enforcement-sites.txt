@@ -15,7 +15,6 @@ src/Autheris.Application/Policy/TableAccessPolicy.Consent.cs|GrantRowScope
 src/Autheris.Application/Policy/TableAccessPolicy.Consent.cs|VirtualFilter
 src/Autheris.Application/Policy/TableAccessPolicy.Unmask.cs|ColumnMasking
 src/Autheris.Application/Policy/TableAccessPolicy.cs|AuthorizationHook
-src/Autheris.Application/Policy/TableAccessPolicy.cs|RowFilter
 src/Autheris.Application/Policy/TableAccessPolicy.cs|VirtualFilter
 src/Autheris.Application/Policy/WriteGrants/IWriteBudgetStore.cs|WriteBudget
 src/Autheris.Application/Procedures/Services/GovernedProcedureExecutionService.cs|VirtualFilter
