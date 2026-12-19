@@ -43,12 +43,19 @@ public sealed record PermissionAuditDetails(
             return PermissionAuditActorKind.User;
         }
 
+        var claims = context.Claims ?? context.Principal?.Claims;
+
+        // Issue #1990: an agent identity is an application identity of its own kind (validated token claims only).
+        if (claims is not null && AgentIdentityClaims.IsAgentIdentity(claims))
+        {
+            return PermissionAuditActorKind.Agent;
+        }
+
         if (context.Principal is not null && AppOnlyPrincipal.Is(context.Principal))
         {
             return PermissionAuditActorKind.ServicePrincipal;
         }
 
-        var claims = context.Claims ?? context.Principal?.Claims;
         if (claims is not null)
         {
             var claimList = claims as System.Collections.Generic.IReadOnlyCollection<System.Security.Claims.Claim> ?? claims.ToList();

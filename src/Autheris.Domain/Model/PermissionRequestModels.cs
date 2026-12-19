@@ -74,5 +74,8 @@ public sealed record GrantRecordHeadArchiveEntry(
 public enum PermissionAuditActorKind
 {
     User = 0,
-    ServicePrincipal = 1
+    ServicePrincipal = 1,
+
+    /// <summary>Issue #1990: a Microsoft Entra Agent ID agent identity (an application identity created by an agent identity blueprint).</summary>
+    Agent = 2
 }

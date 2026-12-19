@@ -332,6 +332,40 @@ public sealed class EntraIdAuthOptions
     /// (for example, a consent observer service principal).
     /// </summary>
     public List<string> AppOnlyClientIds { get; init; } = [];
+
+    /// <summary>
+    /// Microsoft Entra Agent ID blueprints whose autonomous agent identities are admitted (issue #1990). An app-only token is admitted
+    /// through an entry only when <c>idtyp</c> is <c>app</c>, <c>xms_act_fct</c> contains <c>11</c> (agent identity), <c>xms_sub_fct</c>
+    /// does not contain <c>13</c>, <c>xms_par_app_azp</c> names the entry's blueprint, <c>tid</c> is the configured tenant and the token
+    /// carries an application role. Such a token needs no <see cref="AllowedClientIds"/> entry and is independent of
+    /// <see cref="AppOnlyTokens"/>. The blueprint only admits: data access is decided by grants to the agent identity's own subject.
+    /// Agent identities get the application role through the blueprint's inheritable permissions, so a new agent identity needs no
+    /// manual role assignment. Each blueprint application id must be a GUID, listed once and not also listed in <see cref="AllowedClientIds"/>.
+    /// </summary>
+    public List<EntraAgentBlueprintConfig> AgentBlueprints { get; init; } = [];
+}
+
+/// <summary>One trusted Entra Agent ID blueprint of <see cref="EntraIdAuthOptions.AgentBlueprints"/> (issue #1990).</summary>
+public sealed class EntraAgentBlueprintConfig
+{
+    /// <summary>Application (client) id of the agent identity blueprint, as carried in <c>xms_par_app_azp</c>.</summary>
+    public string BlueprintAppId { get; init; } = string.Empty;
+
+    /// <summary>Whether the agent identities of this blueprint may write. Defaults to <see cref="AgentBlueprintAccess.ReadOnly"/>.</summary>
+    public AgentBlueprintAccess AccessMode { get; init; } = AgentBlueprintAccess.ReadOnly;
+
+    /// <summary>
+    /// Agent identities of this blueprint are restricted callers (<c>Gateway:Governance:RestrictedScopes</c>): they get the projection,
+    /// masking and limits of a delegated token holding the restricted scopes. Defaults to <c>true</c>; <c>false</c> is an explicit opt-out.
+    /// </summary>
+    public bool Restricted { get; init; } = true;
+}
+
+/// <summary>Write access of the agent identities of one Entra Agent ID blueprint.</summary>
+public enum AgentBlueprintAccess
+{
+    ReadOnly,
+    ReadWrite
 }
 
 public enum AppOnlyTokenAccess

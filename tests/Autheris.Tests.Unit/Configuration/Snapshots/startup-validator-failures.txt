@@ -46,6 +46,10 @@ ForwardAuth_TrustedProxyNotRequired [Production]: ValidationException: Security 
 ForwardAuth_InvalidTrustedNetwork [Production]: ValidationException: Configuration error ForwardAuth.TrustedNetworks: invalid IP network 'not-a-network'.
 ForwardAuth_WildcardTrustedNetwork [Production]: ValidationException: Sicherheitsverletzung (API-8): ForwardAuth.TrustedNetworks '0.0.0.0/0' ist ein Wildcard-Netzwerk (/0). Wildcard-Netzwerke sind verboten!
 ForwardAuth_InvalidTrustedProxy [Production]: ValidationException: Configuration error ForwardAuth.TrustedProxies: invalid IP address 'not-an-ip'.
+EntraAgentBlueprints_InvalidId [Development]: ValidationException: Configuration error EntraId.AgentBlueprints[0]: BlueprintAppId must be a non-empty GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).
+EntraAgentBlueprints_Duplicate [Production]: ValidationException: Configuration error EntraId.AgentBlueprints[1]: blueprint 30cf4c22-9985-4ef7-8756-91cc888176bd is listed more than once.
+EntraAgentBlueprints_AlsoAllowedClient [Production]: ValidationException: Configuration error EntraId.AgentBlueprints[0]: blueprint 30cf4c22-9985-4ef7-8756-91cc888176bd must not also be listed in AllowedClientIds or AppOnlyClientIds, nor be the gateway ClientId.
+EntraAgentBlueprints_UndefinedAccessMode [Development]: ValidationException: Configuration error EntraId.AgentBlueprints[0]: AccessMode must be ReadOnly or ReadWrite.
 ProductionGovernance_SeedDemoData [Production]: ValidationException: Sicherheitsverletzung: GovernanceDb.SeedDemoData darf AUSSCHLIESSLICH in der Development-Umgebung true sein!
 ProductionGovernance_MigrationsSkip [Production]: ValidationException: Security violation: GovernanceDb:Migrations:Mode = Skip is only allowed in the Development environment. Use Apply or Verify.
 ProductionGovernance_TestAuthHandler [Production]: ValidationException: Security violation: EnableTestAuthHandler may be true ONLY in the Development environment.

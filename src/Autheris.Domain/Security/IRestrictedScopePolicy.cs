@@ -13,7 +13,10 @@ public interface IRestrictedScopePolicy
     /// <summary>Stable fingerprint of the effective list (SHA-256 of the sorted names); <c>"off"</c> when disabled. Guards the shared decision cache.</summary>
     string Fingerprint { get; }
 
-    /// <summary>The restricted scopes held by the caller (bare names of <see cref="Scopes"/>); empty when none is held or <paramref name="callerScopes"/> is null.</summary>
+    /// <summary>
+    /// The restricted scopes held by the caller (bare names of <see cref="Scopes"/>); empty when none is held or <paramref name="callerScopes"/> is null.
+    /// <see cref="TokenAccessScope.AgentIdentityScope"/> holds every restricted scope.
+    /// </summary>
     IReadOnlySet<string> HeldBy(IReadOnlySet<string>? callerScopes);
 }
 
@@ -75,6 +78,12 @@ public sealed class RestrictedScopePolicy : IRestrictedScopePolicy
         if (_set.Count == 0 || callerScopes is null || callerScopes.Count == 0)
         {
             return NoScopes;
+        }
+
+        // Issue #1990: an agent identity whose restricted-scope claims are missing holds every restricted scope (fail closed).
+        if (callerScopes.Contains(TokenAccessScope.AgentIdentityScope))
+        {
+            return new HashSet<string>(_set, StringComparer.OrdinalIgnoreCase);
         }
 
         HashSet<string>? held = null;

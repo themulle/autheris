@@ -120,14 +120,25 @@ public sealed class AuditLogEntry
                     dict[prop.Name] = prop.Value.Clone();
                 }
 
-                dict["caller"] = new
-                {
-                    app = Caller.Application,
-                    ver = Caller.Version,
-                    query = Caller.QueryName,
-                    asserted = Caller.IsClientAsserted,
-                    clientId = Caller.ClientId
-                };
+                dict["caller"] = Caller.SubjectKind is null && Caller.AgentBlueprintAppId is null
+                    ? (object)new
+                    {
+                        app = Caller.Application,
+                        ver = Caller.Version,
+                        query = Caller.QueryName,
+                        asserted = Caller.IsClientAsserted,
+                        clientId = Caller.ClientId
+                    }
+                    : new
+                    {
+                        app = Caller.Application,
+                        ver = Caller.Version,
+                        query = Caller.QueryName,
+                        asserted = Caller.IsClientAsserted,
+                        clientId = Caller.ClientId,
+                        kind = Caller.SubjectKind,
+                        blueprint = Caller.AgentBlueprintAppId
+                    };
 
                 return System.Text.Json.JsonSerializer.Serialize(dict);
             }

@@ -42,7 +42,14 @@ public static class McpEndpoints
         IReadOnlyDictionary<string, string>? AdditionalClaims = null,
         DateTimeOffset? GroupsExpireAt = null,
         bool GroupsDegraded = false,
-        Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null);
+        Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null)
+    {
+        /// <summary>Issue #1990: the restricted scopes the gateway marked on an admitted agent identity (init-only, #1858).</summary>
+        public IReadOnlyList<string>? AgentRestrictedScopes { get; init; }
+
+        /// <summary>Issue #1990: the explicit opt-out of the agent identity's blueprint (init-only, #1858).</summary>
+        public bool AgentUnrestricted { get; init; }
+    }
 
     /// <summary>
     /// Autheris is a protected resource gateway, not an authorization server or OIDC provider: the two discovery
@@ -230,8 +237,16 @@ public static class McpEndpoints
 
         var groupsDegraded = isAuthenticated && Autheris.Domain.Identity.GroupResolutionClaims.Read(principal) != Autheris.Domain.Identity.GroupResolutionStatus.Complete;
         var identityFacts = isAuthenticated ? Autheris.Application.Security.IdentityFactsReader.ReadStamped(principal.Claims) : null;
+        // Issue #1990: the gateway's agent-identity markers travel as typed fields (never as additional claims), so the session principal
+        // re-issues them with the gateway issuer; a session without them is restricted by the agent-identity fallback.
+        var agentRestrictedScopes = isAuthenticated ? Autheris.Domain.Security.TokenAccessScope.GetRestrictedScopeMarkers(principal.Claims) : null;
+        var agentUnrestricted = isAuthenticated && Autheris.Domain.Security.TokenAccessScope.IsAgentUnrestricted(principal.Claims);
         return new McpCaller(principalId, userSid, roles, groupSids, clientIp, isReadOnly, additionalClaims,
-            Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded, identityFacts);
+            Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded, identityFacts)
+        {
+            AgentRestrictedScopes = agentRestrictedScopes is { Count: > 0 } ? agentRestrictedScopes : null,
+            AgentUnrestricted = agentUnrestricted,
+        };
     }
 
     internal static async Task ExecuteBatchGuardAsync(HttpContext context, RequestDelegate next)
