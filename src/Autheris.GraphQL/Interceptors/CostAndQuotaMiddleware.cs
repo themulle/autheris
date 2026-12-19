@@ -529,59 +529,9 @@ public sealed partial class CostAndQuotaMiddleware
 
         // Phase 2: Execute query with scope execution guard & post-execution settlement
         var scopeGuard = services?.GetService<IScopeQueryExecutionGuard>() ?? NullScopeQueryExecutionGuard.Instance;
-        int actualCost = calculatedCost;
-        try
-        {
-            var outcome = await ExecuteWithScopeGuardAsync(
-                context, httpContext, scopeGuard, principal, apiKey, clientIp, doc, services, gatewayOptions, admission, calculatedCost, indexHints)
-                .ConfigureAwait(false);
-            actualCost = outcome.ActualCost;
-            if (outcome.ShortCircuit)
-            {
-                return;
-            }
-        }
-        finally
-        {
-            if (admission.Outcome == QueryCostOutcome.Admitted && gatewayOptions?.QueryCost?.EnablePostExecutionSettlement != false)
-            {
-                UsageRequestScope.Current?.ApplyAnalysisCost(actualCost);
-                var settleResult = await _costQuota.SettleAsync(
-                    admission,
-                    actualCost,
-                    CancellationToken.None).ConfigureAwait(false);
-
-                if (settleResult is { } settle)
-                {
-                    // Update headers with settled figures
-                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost", actualCost.ToString(CultureInfo.InvariantCulture));
-                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost-Reserved", calculatedCost.ToString(CultureInfo.InvariantCulture));
-                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost-Actual", actualCost.ToString(CultureInfo.InvariantCulture));
-                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost-Refund", Math.Max(0, calculatedCost - actualCost).ToString(CultureInfo.InvariantCulture));
-                    HttpResponseGuard.SetHeader(httpContext, "X-RateLimit-Remaining", settle.RemainingTokens.ToString(CultureInfo.InvariantCulture));
-
-                    if (admission.Policy.ExposeCostExtensions && context.Result is OperationResult opResult)
-                    {
-                        var extensions = opResult.Extensions ?? HotChocolate.Collections.Immutable.ImmutableOrderedDictionary<string, object?>.Empty;
-                        opResult.Extensions = extensions.SetItem("cost", new Dictionary<string, object?>
-                        {
-                            ["requestedQueryCost"] = calculatedCost,
-                            ["actualQueryCost"] = actualCost,
-                            ["settlementDelta"] = calculatedCost - actualCost,
-                            ["clientTier"] = admission.Policy.Tier.ToString(),
-                            ["rateLimitRemaining"] = settle.RemainingTokens,
-                            ["rateLimitResetSeconds"] = settle.RetryAfterSeconds
-                        });
-                    }
-                }
-            }
-            else if (admission.Outcome == QueryCostOutcome.Admitted)
-            {
-                UsageRequestScope.Current?.ApplyAnalysisCost(calculatedCost);
-                HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost", calculatedCost.ToString(CultureInfo.InvariantCulture));
-                HttpResponseGuard.SetHeader(httpContext, "X-RateLimit-Remaining", admission.RemainingTokens.ToString(CultureInfo.InvariantCulture));
-            }
-        }
+        await ExecuteAndSettleAsync(
+            context, httpContext, scopeGuard, principal, apiKey, clientIp, doc, services, gatewayOptions, admission, calculatedCost, indexHints)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -799,10 +749,6 @@ public sealed partial class CostAndQuotaMiddleware
                 {
                     total += 1;
                 }
-                else if (kvp.Value is System.Collections.IEnumerable enumerable)
-                {
-                    total += CountListRows(enumerable, depth + 1);
-                }
                 else if (kvp.Value is IReadOnlyDictionary<string, object?> childDict)
                 {
                     total += 1 + CountNestedChildren(childDict, depth + 1);
@@ -810,6 +756,10 @@ public sealed partial class CostAndQuotaMiddleware
                 else if (kvp.Value is System.Collections.IDictionary childLegacy)
                 {
                     total += 1 + CountNestedChildren(childLegacy, depth + 1);
+                }
+                else if (kvp.Value is System.Collections.IEnumerable enumerable)
+                {
+                    total += CountListRows(enumerable, depth + 1);
                 }
                 else
                 {
@@ -828,10 +778,6 @@ public sealed partial class CostAndQuotaMiddleware
                 {
                     total += 1;
                 }
-                else if (entry.Value is System.Collections.IEnumerable enumerable)
-                {
-                    total += CountListRows(enumerable, depth + 1);
-                }
                 else if (entry.Value is IReadOnlyDictionary<string, object?> childDict)
                 {
                     total += 1 + CountNestedChildren(childDict, depth + 1);
@@ -839,6 +785,10 @@ public sealed partial class CostAndQuotaMiddleware
                 else if (entry.Value is System.Collections.IDictionary childLegacy)
                 {
                     total += 1 + CountNestedChildren(childLegacy, depth + 1);
+                }
+                else if (entry.Value is System.Collections.IEnumerable enumerable)
+                {
+                    total += CountListRows(enumerable, depth + 1);
                 }
                 else
                 {
@@ -886,17 +836,17 @@ public sealed partial class CostAndQuotaMiddleware
         foreach (var kvp in dict)
         {
             if (kvp.Value is null || kvp.Value is string) continue;
-            if (kvp.Value is System.Collections.IEnumerable enumerable)
-            {
-                count += CountListRows(enumerable, depth + 1);
-            }
-            else if (kvp.Value is IReadOnlyDictionary<string, object?> childDict)
+            if (kvp.Value is IReadOnlyDictionary<string, object?> childDict)
             {
                 count += 1 + CountNestedChildren(childDict, depth + 1);
             }
             else if (kvp.Value is System.Collections.IDictionary childLegacy)
             {
                 count += 1 + CountNestedChildren(childLegacy, depth + 1);
+            }
+            else if (kvp.Value is System.Collections.IEnumerable enumerable)
+            {
+                count += CountListRows(enumerable, depth + 1);
             }
         }
         return count;
@@ -909,17 +859,17 @@ public sealed partial class CostAndQuotaMiddleware
         foreach (System.Collections.DictionaryEntry entry in dict)
         {
             if (entry.Value is null || entry.Value is string) continue;
-            if (entry.Value is System.Collections.IEnumerable enumerable)
-            {
-                count += CountListRows(enumerable, depth + 1);
-            }
-            else if (entry.Value is System.Collections.IDictionary childLegacy)
+            if (entry.Value is System.Collections.IDictionary childLegacy)
             {
                 count += 1 + CountNestedChildren(childLegacy, depth + 1);
             }
             else if (entry.Value is IReadOnlyDictionary<string, object?> childDict)
             {
                 count += 1 + CountNestedChildren(childDict, depth + 1);
+            }
+            else if (entry.Value is System.Collections.IEnumerable enumerable)
+            {
+                count += CountListRows(enumerable, depth + 1);
             }
         }
         return count;

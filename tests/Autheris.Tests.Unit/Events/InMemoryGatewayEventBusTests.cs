@@ -131,4 +131,22 @@ public sealed class InMemoryGatewayEventBusTests : IDisposable
         // Assert
         invocationCount.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task SubscribeAndUnsubscribe_RepeatedCycles_DisposeLinkedCtsAndShutDownCleanly()
+    {
+        using var bus = new InMemoryGatewayEventBus(NullLogger<InMemoryGatewayEventBus>.Instance);
+        for (int i = 0; i < 200; i++)
+        {
+            var token = bus.Subscribe<AccessPlanCreatedEvent>((_, _) => Task.CompletedTask);
+            token.Dispose();
+        }
+
+        await bus.DrainAsync();
+
+        Should.NotThrow(() => bus.Dispose());
+        // Subscribing after Dispose must return a no-op token and never throw.
+        var afterDispose = bus.Subscribe<AccessPlanCreatedEvent>((_, _) => Task.CompletedTask);
+        Should.NotThrow(() => afterDispose.Dispose());
+    }
 }

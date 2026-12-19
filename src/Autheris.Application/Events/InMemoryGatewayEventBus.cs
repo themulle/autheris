@@ -50,6 +50,8 @@ public sealed class InMemoryGatewayEventBus : IGatewayEventBus, IGatewayEventBus
         public Channel<IGatewayEvent>? Queue { get; set; }
         public CancellationTokenSource? Cts { get; set; }
         public Task? Reader { get; set; }
+        public object CtsLock { get; } = new();
+        public bool CtsDisposed { get; set; }
     }
 
     public InMemoryGatewayEventBus(ILogger<InMemoryGatewayEventBus> logger, TimeSpan? handlerTimeout = null)
@@ -136,27 +138,25 @@ public sealed class InMemoryGatewayEventBus : IGatewayEventBus, IGatewayEventBus
 
         var sub = new Subscription(Guid.NewGuid(), eventType, handler);
 
-        if (_mode == EventBusDeliveryMode.Queued)
-        {
-            sub.Queue = Channel.CreateBounded<IGatewayEvent>(
-                new BoundedChannelOptions(_capacity)
-                {
-                    FullMode = BoundedChannelFullMode.DropOldest,
-                    SingleReader = true,
-                    SingleWriter = false,
-                },
-                OnItemDropped);
-            sub.Cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            sub.Reader = Task.Run(() => RunReaderAsync(sub));
-        }
-
         lock (_lock)
         {
             if (_disposed)
             {
-                sub.Queue?.Writer.TryComplete();
-                sub.Cts?.Cancel();
                 return new SubscriptionToken(() => { });
+            }
+
+            if (_mode == EventBusDeliveryMode.Queued)
+            {
+                sub.Queue = Channel.CreateBounded<IGatewayEvent>(
+                    new BoundedChannelOptions(_capacity)
+                    {
+                        FullMode = BoundedChannelFullMode.DropOldest,
+                        SingleReader = true,
+                        SingleWriter = false,
+                    },
+                    OnItemDropped);
+                sub.Cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+                sub.Reader = Task.Run(() => RunReaderAsync(sub));
             }
 
             var next = new Subscription[_all.Length + 1];
@@ -243,7 +243,18 @@ public sealed class InMemoryGatewayEventBus : IGatewayEventBus, IGatewayEventBus
             sub.Queue?.Writer.TryComplete();
         }
 
-        sub.Cts?.Cancel();
+        CancelSubscriptionCts(sub);
+    }
+
+    private static void CancelSubscriptionCts(Subscription sub)
+    {
+        lock (sub.CtsLock)
+        {
+            if (!sub.CtsDisposed)
+            {
+                sub.Cts?.Cancel();
+            }
+        }
     }
 
     private void OnItemDropped(IGatewayEvent dropped)
@@ -287,6 +298,12 @@ public sealed class InMemoryGatewayEventBus : IGatewayEventBus, IGatewayEventBus
             while (reader.TryRead(out _))
             {
                 Interlocked.Decrement(ref _pending);
+            }
+
+            lock (sub.CtsLock)
+            {
+                sub.CtsDisposed = true;
+                sub.Cts?.Dispose();
             }
         }
     }

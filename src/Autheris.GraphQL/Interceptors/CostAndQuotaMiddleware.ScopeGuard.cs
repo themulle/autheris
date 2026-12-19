@@ -91,6 +91,80 @@ public sealed partial class CostAndQuotaMiddleware
         }
     }
 
+    private async Task ExecuteAndSettleAsync(
+        RequestContext context,
+        HttpContext httpContext,
+        IScopeQueryExecutionGuard scopeGuard,
+        ClaimsPrincipal? principal,
+        string? apiKey,
+        string? clientIp,
+        DocumentNode doc,
+        IServiceProvider? services,
+        GatewayOptions? gatewayOptions,
+        QueryCostAdmission admission,
+        int calculatedCost,
+        IReadOnlyList<GraphQlIndexHint>? indexHints)
+    {
+        int actualCost = calculatedCost;
+        try
+        {
+            var outcome = await ExecuteWithScopeGuardAsync(
+                context, httpContext, scopeGuard, principal, apiKey, clientIp, doc, services, gatewayOptions, admission, calculatedCost, indexHints)
+                .ConfigureAwait(false);
+            actualCost = outcome.ActualCost;
+            if (outcome.ShortCircuit)
+            {
+                return;
+            }
+        }
+        catch
+        {
+            // Mandatory minimum fee on unhandled exception (rows already produced are still charged).
+            actualCost = ComputeFailedCost(context, gatewayOptions?.QueryCost, admission.Policy);
+            throw;
+        }
+        finally
+        {
+            if (admission.Outcome == QueryCostOutcome.Admitted && gatewayOptions?.QueryCost?.EnablePostExecutionSettlement != false)
+            {
+                UsageRequestScope.Current?.ApplyAnalysisCost(actualCost);
+                var settleResult = await _costQuota.SettleAsync(
+                    admission,
+                    actualCost,
+                    CancellationToken.None).ConfigureAwait(false);
+
+                if (settleResult is { } settle)
+                {
+                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost", actualCost.ToString(CultureInfo.InvariantCulture));
+                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost-Reserved", calculatedCost.ToString(CultureInfo.InvariantCulture));
+                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost-Actual", actualCost.ToString(CultureInfo.InvariantCulture));
+                    HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost-Refund", Math.Max(0, calculatedCost - actualCost).ToString(CultureInfo.InvariantCulture));
+                    HttpResponseGuard.SetHeader(httpContext, "X-RateLimit-Remaining", settle.RemainingTokens.ToString(CultureInfo.InvariantCulture));
+
+                    if (admission.Policy.ExposeCostExtensions && context.Result is OperationResult opResult)
+                    {
+                        var extensions = opResult.Extensions ?? HotChocolate.Collections.Immutable.ImmutableOrderedDictionary<string, object?>.Empty;
+                        opResult.Extensions = extensions.SetItem("cost", new Dictionary<string, object?>
+                        {
+                            ["requestedQueryCost"] = calculatedCost,
+                            ["actualQueryCost"] = actualCost,
+                            ["settlementDelta"] = calculatedCost - actualCost,
+                            ["clientTier"] = admission.Policy.Tier.ToString(),
+                            ["rateLimitRemaining"] = settle.RemainingTokens,
+                            ["rateLimitResetSeconds"] = settle.RetryAfterSeconds
+                        });
+                    }
+                }
+            }
+            else if (admission.Outcome == QueryCostOutcome.Admitted)
+            {
+                UsageRequestScope.Current?.ApplyAnalysisCost(calculatedCost);
+                HttpResponseGuard.SetHeader(httpContext, "X-Query-Cost", calculatedCost.ToString(CultureInfo.InvariantCulture));
+                HttpResponseGuard.SetHeader(httpContext, "X-RateLimit-Remaining", admission.RemainingTokens.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+    }
+
     private async Task<ScopeGuardOutcome> ExecuteWithScopeGuardAsync(
         RequestContext context,
         HttpContext httpContext,
@@ -139,12 +213,6 @@ public sealed partial class CostAndQuotaMiddleware
         {
             WriteScopeTimeoutError(context, httpContext);
             return new ScopeGuardOutcome(ComputeFailedCost(context, gatewayOptions?.QueryCost, admission.Policy), ShortCircuit: true);
-        }
-        catch
-        {
-            // Mandatory minimum fee on exception (rows already produced are still charged).
-            actualCost = ComputeFailedCost(context, gatewayOptions?.QueryCost, admission.Policy);
-            throw;
         }
     }
 
