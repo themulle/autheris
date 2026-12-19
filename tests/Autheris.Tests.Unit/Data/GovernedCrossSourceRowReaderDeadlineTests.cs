@@ -67,12 +67,7 @@ public sealed class GovernedCrossSourceRowReaderDeadlineTests
     public async Task ReadRowsByKeysAsync_WhenDeadlineExpiresDuringRead_ThrowsTimeoutException()
     {
         var conn = new FakeDbConnection(new StallingDataReader(waitOnSecondRead: true));
-        var factory = Substitute.For<ISqlConnectionFactory>();
-        factory.CreateOpenConnectionAsync(Arg.Any<DataSourceConnectionOptions>(), Arg.Any<CancellationToken>())
-            .Returns(conn);
-        var sessionInit = Substitute.For<IDbSessionContextInitializer>();
-
-        var reader = new GovernedCrossSourceRowReader(factory, GatewayOpts(), sessionInit)
+        var reader = new GovernedCrossSourceRowReader(new StubSqlConnectionFactory(conn), GatewayOpts(), new NoOpSessionInitializer())
         {
             DeadlineOverride = TimeSpan.FromMilliseconds(25)
         };
@@ -85,12 +80,7 @@ public sealed class GovernedCrossSourceRowReaderDeadlineTests
     {
         using var cts = new CancellationTokenSource();
         var conn = new FakeDbConnection(new StallingDataReader(waitOnSecondRead: true, onSecondRead: cts.Cancel));
-        var factory = Substitute.For<ISqlConnectionFactory>();
-        factory.CreateOpenConnectionAsync(Arg.Any<DataSourceConnectionOptions>(), Arg.Any<CancellationToken>())
-            .Returns(conn);
-        var sessionInit = Substitute.For<IDbSessionContextInitializer>();
-
-        var reader = new GovernedCrossSourceRowReader(factory, GatewayOpts(), sessionInit)
+        var reader = new GovernedCrossSourceRowReader(new StubSqlConnectionFactory(conn), GatewayOpts(), new NoOpSessionInitializer())
         {
             DeadlineOverride = TimeSpan.FromSeconds(30)
         };
@@ -102,12 +92,7 @@ public sealed class GovernedCrossSourceRowReaderDeadlineTests
     public async Task ReadRowsByKeysAsync_WithinDeadline_ReturnsAllRows()
     {
         var conn = new FakeDbConnection(new StallingDataReader(waitOnSecondRead: false));
-        var factory = Substitute.For<ISqlConnectionFactory>();
-        factory.CreateOpenConnectionAsync(Arg.Any<DataSourceConnectionOptions>(), Arg.Any<CancellationToken>())
-            .Returns(conn);
-        var sessionInit = Substitute.For<IDbSessionContextInitializer>();
-
-        var reader = new GovernedCrossSourceRowReader(factory, GatewayOpts(), sessionInit)
+        var reader = new GovernedCrossSourceRowReader(new StubSqlConnectionFactory(conn), GatewayOpts(), new NoOpSessionInitializer())
         {
             DeadlineOverride = TimeSpan.FromSeconds(5)
         };
@@ -117,6 +102,24 @@ public sealed class GovernedCrossSourceRowReaderDeadlineTests
         rows.Count.ShouldBe(1);
         rows[0]["Name"].ShouldBe("Alice");
         rows[0]["CustomerId"].ShouldBe(1);
+    }
+
+    private sealed class StubSqlConnectionFactory(DbConnection connection) : ISqlConnectionFactory
+    {
+        public Task<DbConnection> CreateOpenConnectionAsync(DataSourceConnectionOptions options, CancellationToken ct = default) =>
+            Task.FromResult(connection);
+    }
+
+    private sealed class NoOpSessionInitializer : IDbSessionContextInitializer
+    {
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, DatabaseDialect dialect, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            Task.FromResult<DbTransaction?>(null);
+
+        public Task<DbTransaction?> InitializeSessionAsync(DbConnection connection, string? provider, string? userSid = null, string? purpose = null, bool requireTransaction = true, CancellationToken ct = default) =>
+            Task.FromResult<DbTransaction?>(null);
+
+        public Task InitializeSessionAsync(DbConnection connection, DbTransaction? tx, DatabaseDialect dialect, string? userSid = null, string? purpose = null, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class FakeDbConnection(DbDataReader reader) : DbConnection

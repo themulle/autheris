@@ -87,6 +87,17 @@ public sealed class IngressStampingTests : IClassFixture<IngressStampingTests.Fi
                                 probe.FirstExecution.Release();
                                 return Task.FromException<GovernedSqlResult>(new InvalidOperationException("probe"));
                             });
+                        sub.ExecuteGovernedQueryAsync(
+                                default!,
+                                default!,
+                                (Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>)default!,
+                                default)
+                            .ReturnsForAnyArgs(_ =>
+                            {
+                                probe.Executed.Add(context.Current);
+                                probe.FirstExecution.Release();
+                                return Task.FromException(new InvalidOperationException("probe"));
+                            });
                         return sub;
                     });
                 });
