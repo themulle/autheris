@@ -50,6 +50,8 @@ public interface ISqlAstVisitor<out TResult>
     TResult VisitCastExpression(CastExpression node);
     TResult VisitRowValueExpression(RowValueExpression node);
     TResult VisitArrayConstructorExpression(ArrayConstructorExpression node);
+    TResult VisitJsonObject(JsonObjectExpression node);
+    TResult VisitJsonArrayAgg(JsonArrayAggExpression node);
     TResult VisitSubscriptExpression(SubscriptExpression node);
     TResult VisitExtractExpression(ExtractExpression node);
     TResult VisitOrderByClause(OrderByClause node);

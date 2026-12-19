@@ -320,11 +320,8 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
                 builder.Append('@');
                 builder.Append(marker.Name);
                 break;
-            case ExtractExpression ext:
-                FormatExtract(ref builder, CanonicalExtractField(ext.Field), ext.Source, context);
-                break;
-            default:
-                throw new NotSupportedException($"Unsupported expression: {expression.GetType().Name}");
+            case ExtractExpression ext: FormatExtract(ref builder, CanonicalExtractField(ext.Field), ext.Source, context); break;
+            default: JsonExpressionEmitter.FormatExtended(this, expression, ref builder, context); break;
         }
     }
 
@@ -543,16 +540,9 @@ public abstract partial class SqlDialectGeneratorBase : ISqlDialectGenerator
         GeneratePredicateOperand(dist.Right, ref builder, context);
     }
 
-    protected virtual void FormatArrayConstructor(ref ValueStringBuilder builder, ArrayConstructorExpression arr, SqlEmitterContext context)
-    {
-        builder.Append("ARRAY[");
-        for (int i = 0; i < arr.Elements.Count; i++)
-        {
-            if (i > 0) builder.Append(", ");
-            GenerateExpression(arr.Elements[i], ref builder, context);
-        }
-        builder.Append(']');
-    }
+    protected internal virtual void FormatJsonObject(ref ValueStringBuilder builder, JsonObjectExpression json, SqlEmitterContext context) => throw new NotSupportedException($"JSON object expression is not supported for dialect {TargetDialect}.");
+    protected internal virtual void FormatJsonArrayAgg(ref ValueStringBuilder builder, JsonArrayAggExpression json, SqlEmitterContext context) => throw new NotSupportedException($"JSON array aggregation is not supported for dialect {TargetDialect}.");
+    protected virtual void FormatArrayConstructor(ref ValueStringBuilder builder, ArrayConstructorExpression arr, SqlEmitterContext context) { builder.Append("ARRAY["); for (int i = 0; i < arr.Elements.Count; i++) { if (i > 0) builder.Append(", "); GenerateExpression(arr.Elements[i], ref builder, context); } builder.Append(']'); }
 
     protected virtual string GetBinaryOperatorString(BinaryOperator op) => op switch
     {

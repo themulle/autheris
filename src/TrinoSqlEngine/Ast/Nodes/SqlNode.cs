@@ -67,6 +67,10 @@ public abstract record SqlNode
                 return row.Elements;
             case ArrayConstructorExpression arr:
                 return arr.Elements;
+            case JsonObjectExpression jsonObj:
+                return EnumerateJsonObjectChildren(jsonObj);
+            case JsonArrayAggExpression jsonArr:
+                return EnumerateJsonArrayAggChildren(jsonArr);
             case ExistsExpression ex:
                 return [ex.Subquery];
             case ScalarSubqueryExpression sc:
@@ -101,6 +105,26 @@ public abstract record SqlNode
                 return wc.Ctes;
             default:
                 return ChildEnumerators.GetOrAdd(node.GetType(), BuildCompiledEnumerator)(node);
+        }
+    }
+
+    private static IEnumerable<SqlNode> EnumerateJsonObjectChildren(JsonObjectExpression jsonObj)
+    {
+        for (int i = 0; i < jsonObj.Fields.Count; i++)
+        {
+            yield return jsonObj.Fields[i].Value;
+        }
+    }
+
+    private static IEnumerable<SqlNode> EnumerateJsonArrayAggChildren(JsonArrayAggExpression jsonArr)
+    {
+        yield return jsonArr.Element;
+        if (jsonArr.OrderBy is not null)
+        {
+            for (int i = 0; i < jsonArr.OrderBy.Count; i++)
+            {
+                yield return jsonArr.OrderBy[i];
+            }
         }
     }
 

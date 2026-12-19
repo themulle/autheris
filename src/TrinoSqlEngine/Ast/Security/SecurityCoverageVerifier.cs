@@ -951,18 +951,8 @@ public sealed partial class SecurityCoverageVerifier
                 case ExtractExpression ext:
                     Expr(ext.Source, cte, policyScope);
                     break;
-                case SubstringExpression ss:
-                    Expr(ss.Source, cte, policyScope);
-                    Expr(ss.Start, cte, policyScope);
-                    if (ss.Length != null) Expr(ss.Length, cte, policyScope);
-                    break;
-                case TrimExpression tr:
-                    Expr(tr.Source, cte, policyScope);
-                    if (tr.Characters != null) Expr(tr.Characters, cte, policyScope);
-                    break;
-                case PositionExpression pos:
-                    Expr(pos.Needle, cte, policyScope);
-                    Expr(pos.Haystack, cte, policyScope);
+                case SubstringExpression or TrimExpression or PositionExpression or JsonObjectExpression or JsonArrayAggExpression:
+                    ExprExtra(e, cte, policyScope);
                     break;
                 case GroupingOperationExpression g:
                     foreach (var gc in g.Columns) Expr(gc, cte, policyScope);
@@ -976,6 +966,31 @@ public sealed partial class SecurityCoverageVerifier
             }
 
             Exit();
+        }
+
+        private void ExprExtra(Expression e, ImmutableHashSet<string> cte, bool policyScope)
+        {
+            switch (e)
+            {
+                case SubstringExpression ss:
+                    Expr(ss.Source, cte, policyScope); Expr(ss.Start, cte, policyScope);
+                    if (ss.Length != null) Expr(ss.Length, cte, policyScope);
+                    break;
+                case TrimExpression tr:
+                    Expr(tr.Source, cte, policyScope);
+                    if (tr.Characters != null) Expr(tr.Characters, cte, policyScope);
+                    break;
+                case PositionExpression pos:
+                    Expr(pos.Needle, cte, policyScope); Expr(pos.Haystack, cte, policyScope);
+                    break;
+                case JsonObjectExpression jsonObj:
+                    foreach (var field in jsonObj.Fields) Expr(field.Value, cte, policyScope);
+                    break;
+                case JsonArrayAggExpression jsonArr:
+                    Expr(jsonArr.Element, cte, policyScope);
+                    if (jsonArr.OrderBy != null) foreach (var el in jsonArr.OrderBy) Expr(el.Expression, cte, policyScope);
+                    break;
+            }
         }
     }
 }

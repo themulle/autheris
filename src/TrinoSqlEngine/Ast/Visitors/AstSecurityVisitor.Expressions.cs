@@ -43,6 +43,15 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         return base.VisitFunctionCallExpression(node);
     }
 
+    public override SqlNode VisitJsonObject(JsonObjectExpression node) => base.VisitJsonObject(node);
+
+    public override SqlNode VisitJsonArrayAgg(JsonArrayAggExpression node)
+    {
+        if (_options.RejectMaskedColumnsInPredicates)
+            JsonSecurityGuard.CheckOrderByMasked(node, _specTables, EnsureNoMaskedColumnReferencesInPredicate);
+        return base.VisitJsonArrayAgg(node);
+    }
+
     public override SqlNode VisitExistsExpression(ExistsExpression node) =>
         WithScope(SecurityScope.ExistsSubquery, () => base.VisitExistsExpression(node));
 
@@ -64,7 +73,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         stack.Push(root);
         while (stack.Count > 0)
         {
-            switch (stack.Pop())
+            var popped = stack.Pop();
+            switch (popped)
             {
                 case ColumnReference:
                     return true;
@@ -113,6 +123,9 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
                     break;
                 case FunctionCallExpression func:
                     foreach (var arg in func.Arguments) stack.Push(arg);
+                    break;
+                case JsonObjectExpression or JsonArrayAggExpression:
+                    JsonSecurityGuard.PushContainsColumnChildren(popped, stack);
                     break;
                 case SubstringExpression sub:
                     if (sub.Length != null) stack.Push(sub.Length);

@@ -105,21 +105,8 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             case ExtractExpression ext:
                 stack.Push(ext.Source);
                 break;
-            case SubstringExpression sub:
-                stack.Push(sub.Source);
-                stack.Push(sub.Start);
-                if (sub.Length != null) stack.Push(sub.Length);
-                break;
-            case TrimExpression trim:
-                stack.Push(trim.Source);
-                if (trim.Characters != null) stack.Push(trim.Characters);
-                break;
-            case DateFunctionExpression date:
-                stack.Push(date.Source);
-                break;
-            case PositionExpression pos:
-                stack.Push(pos.Needle);
-                stack.Push(pos.Haystack);
+            case SubstringExpression or TrimExpression or DateFunctionExpression or PositionExpression or JsonObjectExpression or JsonArrayAggExpression:
+                JsonSecurityGuard.TryPushExtraChildren(node, stack);
                 break;
             case SelectStatement s:
                 if (s.With != null) { foreach (var cte in s.With.Ctes) stack.Push(cte.Query); }
