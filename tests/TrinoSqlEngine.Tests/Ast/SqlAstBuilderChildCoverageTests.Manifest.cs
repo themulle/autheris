@@ -291,5 +291,24 @@ public sealed partial class SqlAstBuilderChildCoverageTests
         [typeof(P.UnboundedFrameContext)] = new() { ["UNBOUNDED()"] = S, ["PRECEDING()"] = R, ["FOLLOWING()"] = R, ["boundType"] = R },
         [typeof(P.CurrentRowBoundContext)] = new() { ["CURRENT()"] = S, ["ROW()"] = S },
         [typeof(P.BoundedFrameContext)] = new() { ["expression()"] = V, ["PRECEDING()"] = R, ["FOLLOWING()"] = R, ["boundType"] = R },
+
+        // #1966: the governed JSON_VALUE / JSON_EXISTS subset (SqlJsonFunctionBuilder)
+        [typeof(P.JsonValueContext)] = new()
+        {
+            ["JSON_VALUE()"] = S, ["jsonPathInvocation()"] = R, ["RETURNING()"] = S, ["type()"] = T, ["ON()"] = S, ["EMPTY()"] = S, ["ERROR()"] = S,
+            ["jsonValueBehavior()"] = R, ["emptyBehavior"] = R, ["errorBehavior"] = R,
+        },
+        [typeof(P.JsonExistsContext)] = new()
+        {
+            ["JSON_EXISTS()"] = S, ["jsonPathInvocation()"] = R, ["jsonExistsErrorBehavior()"] = R, ["ON()"] = S, ["ERROR()"] = S,
+        },
+        [typeof(P.JsonPathInvocationContext)] = new()
+        {
+            ["jsonValueExpression()"] = R, ["string()"] = R, ["path"] = R, ["AS()"] = X, ["identifier()"] = X, ["pathName"] = X, ["PASSING()"] = X,
+            ["jsonArgument()"] = X,
+        },
+        [typeof(P.JsonValueExpressionContext)] = new() { ["expression()"] = V, ["FORMAT()"] = X, ["jsonRepresentation()"] = X },
+        [typeof(P.JsonValueBehaviorContext)] = new() { ["NULL()"] = R, ["ERROR()"] = X, ["DEFAULT()"] = X, ["expression()"] = X },
+        [typeof(P.JsonExistsErrorBehaviorContext)] = new() { ["FALSE()"] = R, ["TRUE()"] = X, ["UNKNOWN()"] = X, ["ERROR()"] = X },
     };
 }
