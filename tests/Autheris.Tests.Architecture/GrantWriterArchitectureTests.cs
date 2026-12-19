@@ -24,7 +24,7 @@ public sealed class GrantWriterArchitectureTests
 
     private static readonly HashSet<string> AllowedInsertFiles = new(StringComparer.Ordinal)
     {
-        "Autheris.Infrastructure/Persistence/GovernanceRepository.GrantRecords.cs",
+        "Autheris.Infrastructure/Persistence/GrantRecordStore.cs",
         "Autheris.Application/Governance/Grants/Records/GrantWriter.cs"
     };
 

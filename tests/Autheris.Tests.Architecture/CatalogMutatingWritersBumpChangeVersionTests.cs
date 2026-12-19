@@ -26,7 +26,7 @@ public sealed class CatalogMutatingWritersBumpChangeVersionTests
         var root = RepositoryScan.FindRepositoryRoot();
         var batchSource = File.ReadAllText(Path.Combine(root, "src/Autheris.Infrastructure/Persistence/Catalog/CatalogBatchUpsertHelper.cs"));
 
-        var bumpIdx = batchSource.IndexOf("BumpCatalogVersionInternalAsync", StringComparison.Ordinal);
+        var bumpIdx = batchSource.IndexOf("BumpCatalogVersionAsync", StringComparison.Ordinal);
         var incIdx = batchSource.IndexOf("IncrementTableEpochsBatchAsync(repo, conn, tx, epochRows, changeVersion, ct)", StringComparison.Ordinal);
 
         bumpIdx.ShouldBeGreaterThan(0);

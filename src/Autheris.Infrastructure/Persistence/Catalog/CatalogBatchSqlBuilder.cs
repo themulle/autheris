@@ -80,10 +80,7 @@ internal static class CatalogBatchSqlBuilder
         IReadOnlyList<TableUpsertRow> rows,
         CancellationToken ct)
     {
-        if (rows.Count == 0)
-        {
-            return;
-        }
+        if (rows.Count == 0) return;
 
         var isPostgreSql = repo.Dialect.Select(true, false);
         var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
@@ -307,10 +304,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
         IReadOnlyList<ColumnUpsertRow> rows,
         CancellationToken ct)
     {
-        if (rows.Count == 0)
-        {
-            return;
-        }
+        if (rows.Count == 0) return;
 
         var isPostgreSql = repo.Dialect.Select(true, false);
         var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
@@ -417,10 +411,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
         IReadOnlyList<ClassificationInsertRow> rows,
         CancellationToken ct)
     {
-        if (rows.Count == 0)
-        {
-            return;
-        }
+        if (rows.Count == 0) return;
 
         var isPostgreSql = repo.Dialect.Select(true, false);
         var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
@@ -697,10 +688,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
         long? changeVersion,
         CancellationToken ct)
     {
-        if (rows.Count == 0)
-        {
-            return;
-        }
+        if (rows.Count == 0) return;
 
         var now = UtcTimestamp.Now();
         var isPostgreSql = repo.Dialect.Select(true, false);
