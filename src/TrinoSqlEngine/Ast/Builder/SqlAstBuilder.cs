@@ -10,6 +10,7 @@ using Antlr4.Runtime;
 using Antlr4.Runtime.Tree;
 using TrinoSqlEngine;
 using TrinoSqlEngine.Ast.Nodes;
+using static TrinoSqlEngine.Ast.Builder.SqlAstNames;
 
 /// <summary>
 /// Transforms an ANTLR4 ParseTree (from SqlBase.g4) into the strongly-typed immutable AST Intermediate Representation.
@@ -197,6 +198,9 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
                     throw new SecurityException($"WITH SESSION property '{name}' is not permitted.");
                 }
             }
+
+            // #1968: the AST has no session properties; a permitted one would be dropped from the emitted statement.
+            throw Unsupported("WITH SESSION properties");
         }
 
         return Visit(context.rootQuery());
@@ -208,6 +212,12 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
         if (functions != null && functions.Length > 0 && !_options.AllowInlineFunctionDefinitions)
         {
             throw new SecurityException("Inline function definitions (WITH FUNCTION) are not permitted.");
+        }
+
+        if (functions is { Length: > 0 })
+        {
+            // #1968: the AST has no inline functions; a permitted definition would be dropped and the name resolved elsewhere.
+            throw Unsupported("inline function definitions (WITH FUNCTION)");
         }
 
         return Visit(context.query());
@@ -264,11 +274,16 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
     /// </summary>
     private WindowFrame BuildWindowFrame(SqlBaseParser.WindowFrameContext frame)
     {
-        if (frame.measureDefinition().Length > 0 || frame.frameExclusion() != null || frame.skipTo() != null ||
+        if (frame.frameExclusion() is { } exclusion)
+        {
+            throw Unsupported("window frame EXCLUDE", SqlConstructCatalog.WindowFrameExclusion, exclusion.Start);
+        }
+
+        if (frame.measureDefinition().Length > 0 || frame.skipTo() != null ||
             frame.INITIAL() != null || frame.SEEK() != null || frame.rowPattern() != null ||
             frame.subsetDefinition().Length > 0 || frame.variableDefinition().Length > 0)
         {
-            throw Unsupported("row pattern recognition / frame exclusion in windows");
+            throw Unsupported("row pattern recognition in windows");
         }
 
         var extent = frame.frameExtent();
@@ -659,7 +674,8 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
                 NamedTableSource n => n with { Alias = alias },
                 SubqueryTableSource s => s with { Alias = alias, ColumnAliases = colAliases ?? s.ColumnAliases },
                 LateralTableSource l => l with { Alias = alias, ColumnAliases = colAliases ?? l.ColumnAliases },
-                _ => source
+                // #1968: a parenthesized join has no alias in the AST; the alias and its column list would be dropped.
+                _ => throw Unsupported("an alias on a parenthesized join")
             };
         }
 
@@ -669,9 +685,15 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
     public override SqlNode VisitTableName(SqlBaseParser.TableNameContext context)
     {
         using var _ = EnterScope();
-        if (context.queryPeriod() != null && _options.RejectTimeTravelQueries)
+        if (context.queryPeriod() != null)
         {
-            throw new SecurityException("Time-travel queries (FOR TIMESTAMP/VERSION AS OF) are not permitted.");
+            if (_options.RejectTimeTravelQueries)
+            {
+                throw new SecurityException("Time-travel queries (FOR TIMESTAMP/VERSION AS OF) are not permitted.");
+            }
+
+            // #1968: the AST has no query period; dropping it would read the current table version instead.
+            throw Unsupported("FOR TIMESTAMP/VERSION AS OF");
         }
 
         var qualifiedName = ToSqlQualifiedName(context.qualifiedName());
@@ -722,6 +744,12 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
         }
         else if (context.NATURAL() != null)
         {
+            // #1968: the AST has only an inner NATURAL JOIN; NATURAL LEFT/RIGHT/FULL JOIN would lose its outer side.
+            if (context.joinType() is { } naturalType && (naturalType.LEFT() ?? naturalType.RIGHT() ?? naturalType.FULL()) != null)
+            {
+                throw Unsupported("NATURAL LEFT/RIGHT/FULL JOIN");
+            }
+
             type = JoinType.Natural;
         }
         else if (context.joinType()?.LEFT() != null)
@@ -899,6 +927,12 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
                 }
             case SqlBaseParser.BetweenContext bet:
                 {
+                    // #1968: SYMMETRIC (and its explicit ASYMMETRIC counterpart) changes which bounds match; rejected, never dropped.
+                    if ((bet.SYMMETRIC() ?? bet.ASYMMETRIC()) is { } symmetry)
+                    {
+                        throw Unsupported("BETWEEN SYMMETRIC/ASYMMETRIC", SqlConstructCatalog.BetweenSymmetric, symmetry.Symbol);
+                    }
+
                     var lower = (Expression)Visit(bet.lower);
                     var upper = (Expression)Visit(bet.upper);
                     bool isNot = bet.NOT() != null;
@@ -949,6 +983,12 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
                 {
                     // SQLE-12: IS [NOT] TRUE|FALSE is a total (never NULL) test. CASE WHEN treats NULL as not matched, which gives the
                     // three-valued semantics on every dialect without comparing a predicate with a boolean literal.
+                    // #1968: IS [NOT] UNKNOWN is not IS [NOT] FALSE; it is rejected instead of being read as FALSE.
+                    if (bt.truthValue.Type == SqlBaseLexer.UNKNOWN)
+                    {
+                        throw Unsupported("IS [NOT] UNKNOWN");
+                    }
+
                     bool truth = bt.truthValue.Type == SqlBaseLexer.TRUE;
                     bool isNot = bt.NOT() != null;
                     Expression condition = truth ? left : new UnaryExpression(UnaryOperator.Not, left);
@@ -1182,6 +1222,12 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
                 }
             case SqlBaseParser.StringLiteralContext str:
                 {
+                    // #1968: a Unicode string literal (U&'...' [UESCAPE '...']) would keep its prefix and escapes as literal text.
+                    if (str.@string() is not SqlBaseParser.BasicStringLiteralContext)
+                    {
+                        throw Unsupported("Unicode string literal (U&'...')");
+                    }
+
                     string unquoted = SqlIdentifierHelper.UnquoteStringLiteral(SingleTokenText(str));
                     return new LiteralExpression(unquoted, LiteralType.String);
                 }
@@ -1489,9 +1535,13 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
         var whens = new List<WhenClause>();
         foreach (var sw in context.simpleWhenClause())
         {
-            var cond = sw.condition != null 
-                ? (Expression)Visit(sw.condition) 
-                : new LiteralExpression(null, LiteralType.Null);
+            // #1968: a partial predicate (WHEN < 0, WHEN IS NULL, ...) has no AST form; it is rejected instead of becoming WHEN NULL.
+            if (sw.partial != null)
+            {
+                throw Unsupported("partial WHEN predicate in a simple CASE", SqlConstructCatalog.SimpleCasePartialWhen, sw.partial.Start);
+            }
+
+            var cond = (Expression)Visit(sw.condition);
             var res = (Expression)Visit(sw.result);
             whens.Add(new WhenClause(cond, res));
         }
@@ -1579,82 +1629,5 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
         string field = TrinoSqlEngine.Ast.SqlSafeTokens.EnsureExtractField(context.identifier().GetText());
         var source = (Expression)Visit(context.valueExpression());
         return new ExtractExpression(field, source);
-    }
-
-    /// <summary>
-    /// The text of a rule that is a single token (every <c>identifier</c> alternative): the token text itself, without the
-    /// <c>StringBuilder</c> walk of <c>RuleContext.GetText()</c>. Anything else falls back to <c>GetText()</c>.
-    /// </summary>
-    private static string SingleTokenText(ParserRuleContext context) =>
-        context.Start is { } start && ReferenceEquals(start, context.Stop) ? start.Text : context.GetText();
-
-    private static SqlIdentifier ToSqlIdentifier(SqlBaseParser.IdentifierContext context)
-    {
-        string text = SingleTokenText(context);
-        bool isQuoted = IsQuotedIdentifier(text);
-        string normalized = UnquoteIdentifier(text, isQuoted);
-        return new SqlIdentifier(normalized, isQuoted);
-    }
-
-    private static SqlQualifiedName ToSqlQualifiedName(SqlBaseParser.QualifiedNameContext context)
-    {
-        // The identifier children are read straight from the parse tree: the generated identifier() accessor copies them into a list
-        // and an array first.
-        var children = context.children;
-        int count = 0;
-        if (children != null)
-        {
-            for (int i = 0; i < children.Count; i++)
-            {
-                if (children[i] is SqlBaseParser.IdentifierContext) count++;
-            }
-        }
-
-        if (count == 0)
-        {
-            string t = context.GetText();
-            bool isQ = IsQuotedIdentifier(t);
-            return new SqlQualifiedName(new[] { new SqlIdentifier(UnquoteIdentifier(t, isQ), isQ) });
-        }
-
-        var parts = new SqlIdentifier[count];
-        int next = 0;
-        for (int i = 0; i < children!.Count; i++)
-        {
-            if (children[i] is SqlBaseParser.IdentifierContext identifier)
-            {
-                parts[next++] = ToSqlIdentifier(identifier);
-            }
-        }
-
-        return new SqlQualifiedName(parts);
-    }
-
-    private static string UnquoteIdentifier(string text, bool isQuoted)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
-        text = text.Trim();
-        if (isQuoted && text.Length >= 2)
-        {
-            char first = text[0];
-            char last = text[^1];
-            if (first == '"' && last == '"') return text[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal);
-            if (first == '`' && last == '`') return text[1..^1].Replace("``", "`", StringComparison.Ordinal);
-            if (first == '[' && last == ']') return text[1..^1].Replace("]]", "]", StringComparison.Ordinal);
-        }
-        return text;
-    }
-
-    private static bool IsQuotedIdentifier(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        text = text.Trim();
-        if (text.Length >= 2)
-        {
-            return (text[0] == '"' && text[^1] == '"') ||
-                   (text[0] == '`' && text[^1] == '`') ||
-                   (text[0] == '[' && text[^1] == ']');
-        }
-        return false;
     }
 }

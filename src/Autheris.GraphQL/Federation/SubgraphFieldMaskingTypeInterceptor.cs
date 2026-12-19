@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using Autheris.Application.Federation.Interfaces;
 using Autheris.Application.Federation.Services;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Options;
 using HotChocolate;
 using HotChocolate.Configuration;
@@ -101,7 +102,7 @@ public sealed class SubgraphFieldMaskingTypeInterceptor : TypeInterceptor
                 return;
             }
 
-            if (context.Result == null || options.Value.Federation.EnableResultMasking != true || options.Value.IsColumnMaskingDisabled)
+            if (context.Result == null || !FederatedMaskingPolicy.IsUnmappedResultMaskingEnabled(options.Value))
             {
                 return;
             }
