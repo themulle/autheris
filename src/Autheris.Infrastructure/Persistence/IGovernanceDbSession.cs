@@ -221,6 +221,9 @@ public interface IGovernanceDbSession
 
     /// <summary>Loads the current end anchor if it exists and its signature is valid; otherwise <c>null</c>.</summary>
     internal Autheris.Application.Audit.AuditChainAnchor? TryLoadVerifiedAnchor();
+
+    /// <summary>Returns the configured grant-record writer, or throws <see cref="Autheris.Application.Governance.Grants.Records.GrantRecordUnavailableException"/>.</summary>
+    internal Autheris.Application.Governance.Grants.Records.IGrantWriter RequireGrantWriter();
 }
 
 /// <summary>Command construction shared by the governance stores.</summary>
