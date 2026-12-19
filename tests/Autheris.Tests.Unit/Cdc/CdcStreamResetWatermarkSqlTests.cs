@@ -17,8 +17,9 @@ public sealed class CdcStreamResetWatermarkSqlTests
         using var conn = DialectKit.SqlServer.NewConnection();
         conn.ScalarResult = 1; // the dialect asserts QUOTED_IDENTIFIER = 1 on every connection open
         await using var repo = new GovernanceRepository(new SqlServerGovernanceDialect(() => conn));
+        var store = new GovernanceCdcStreamStore(repo);
 
-        await repo.ResetWatermarkAsync(Id, "{}");
+        await store.ResetWatermarkAsync(Id, "{}");
 
         var sql = conn.Commands.Select(c => c.CommandText).Single(t => t.Contains("dbo.autheris_cdc_watermarks", StringComparison.Ordinal));
         sql.ShouldNotContain("JOIN", Case.Sensitive, "a join lets the plan lock the watermark and the stream row in either order");

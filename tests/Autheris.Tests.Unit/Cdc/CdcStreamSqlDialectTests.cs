@@ -18,9 +18,10 @@ public sealed class CdcStreamSqlDialectTests
         var dialect = Substitute.For<IGovernanceSqlDialect>();
         dialect.CreateConnection().Returns(_ => DialectKit.PostgreSql.NewConnection());
         var repo = new GovernanceRepository(dialect);
+        var store = new GovernanceCdcStreamStore(repo);
 
         await Should.ThrowAsync<NotSupportedException>(
-            () => repo.EnsureStreamAsync("src", new TableIdentifier("SALES", "DBO", "Orders")));
+            () => store.EnsureStreamAsync("src", new TableIdentifier("SALES", "DBO", "Orders")));
     }
 
     [Fact]
@@ -36,7 +37,8 @@ public sealed class CdcStreamSqlDialectTests
                 ? new SqlServerGovernanceDialect(() => conn)
                 : new PostgreSqlGovernanceDialect(() => conn);
             await using var repo = new GovernanceRepository(dialect);
-            await repo.ReadAsync(streamId, 0, 10);
+            var store = new GovernanceCdcStreamStore(repo);
+            await store.ReadAsync(streamId, 0, 10);
             var eventsSql = conn.Commands.Single(c => c.CommandText.Contains("autheris_cdc_stream_events", StringComparison.Ordinal)).CommandText;
             var boundsSql = conn.Commands.Single(c => c.CommandText.Contains("autheris_cdc_streams", StringComparison.Ordinal)).CommandText;
             return (eventsSql, boundsSql);

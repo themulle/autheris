@@ -6,8 +6,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Governance.Caching;
+using Autheris.Application.State.Caching;
+using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Domain.Options;
 using Autheris.Infrastructure.Persistence.Dialects;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// The shared connection and transaction seam of the governance stores. A store that owns one governance area is registered on its
@@ -76,6 +80,78 @@ public interface IGovernanceDbSession
 
     /// <summary>Writes a pre-validated batch of catalog table metadata entries.</summary>
     Task<IReadOnlyList<CatalogTableUpsertResult>> UpsertValidatedBatchAsync(TableMetadata[] validated, CancellationToken ct);
+
+    /// <summary>Key-definition SQL dialect for catalog key and index persistence.</summary>
+    internal KeyDefinitionDialect KeyDialect { get; }
+
+    /// <summary>Cached probe for catalog key-definition tables.</summary>
+    internal CatalogKeyDefinitionStore.KeyTableProbe KeyTableProbe { get; }
+
+    /// <summary>Engine-specific SQL for inserting a catalog column row.</summary>
+    internal string InsertColumnSql { get; }
+
+    /// <summary>Snapshot of the gateway options configured for this store.</summary>
+    internal GatewayOptions? OptionsSnapshot { get; }
+
+    /// <summary>Logger for catalog persistence notices.</summary>
+    internal ILogger? CatalogLogger { get; }
+
+    /// <summary>TTL in ticks for cached structural table metadata entries.</summary>
+    internal long MetadataCacheTtlTicks { get; }
+
+    /// <summary>Bounded cache of structural table metadata entries keyed by lower-case identifier.</summary>
+    internal BoundedCache<string, (TableMetadata? Metadata, long CachedAtTicks, long Epoch)> MetadataCache { get; }
+
+    /// <summary>Optional test hook invoked after reading a metadata snapshot during batch hydration.</summary>
+    internal Func<CancellationToken, Task>? AfterMetadataSnapshotForTesting { get; }
+
+    /// <summary>Returns the active <see cref="CatalogWriteScope"/> for this store, if any.</summary>
+    internal CatalogWriteScope? TryGetActiveCatalogWriteScope();
+
+    /// <summary>Emits a catalog persistence warning notice.</summary>
+    internal void LogCatalogNotice(string message);
+
+    /// <summary>Invalidates a single table metadata cache entry by lower-case key.</summary>
+    internal void InvalidateTableMetadata(string tableKey);
+
+    /// <summary>Increments a table's policy epoch inside <paramref name="tx"/>.</summary>
+    internal Task<long> IncrementTableEpochAsync(DbConnection conn, DbTransaction tx, TableIdentifier table, CancellationToken ct, long? changeVersion = null);
+
+    /// <summary>Records tables whose deferred <c>POLICY_EPOCHS.change_version</c> must be stamped on scope flush.</summary>
+    internal void RecordDeferredEpochTables(IEnumerable<TableIdentifier> tables);
+
+    /// <summary>Invalidates caches and notifies replicas after a single table's epoch bumps.</summary>
+    internal Task InvalidateTableEpochAsync(TableIdentifier table, CancellationToken ct);
+
+    /// <summary>Invalidates caches and notifies replicas after multiple tables' epochs bump.</summary>
+    internal Task InvalidateTableEpochsAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct);
+
+    /// <summary>Reads active table rows for the supplied command.</summary>
+    internal Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> LoadActiveTablesAsync(DbCommand cmd, CancellationToken ct);
+
+    /// <summary>Reads columns, masking rules and corrupted table ids for the supplied batch command.</summary>
+    internal Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)> LoadBatchTableColumnsAsync(DbCommand cmd, CancellationToken ct);
+
+    /// <summary>Assembles full <see cref="TableMetadata"/> objects from preloaded table and column batches.</summary>
+    internal Task<List<TableMetadata>> AssembleTableMetadataListAsync(
+        DbConnection conn,
+        List<(Guid Id, TableIdentifier Identifier, Table Table)> activeTables,
+        Dictionary<Guid, List<TableColumn>> columnsByTable,
+        Dictionary<Guid, Dictionary<string, MaskingRule>> maskingRulesByTable,
+        HashSet<Guid> corruptedTableIds,
+        Dictionary<Guid, long>? epochs,
+        Func<Guid, string, (bool Hit, TableMetadata? Metadata)>? tryGetCached,
+        CancellationToken ct);
+
+    /// <summary>Applies a fresh dataset catalog overlay to every row in <paramref name="result"/>.</summary>
+    internal Task<List<TableMetadata>> ApplyDatasetCatalogOverlayAsync(List<TableMetadata> result, CancellationToken ct);
+
+    /// <summary>Loads structural metadata for a single table, optionally probing the cache.</summary>
+    internal Task<TableMetadata?> GetTableMetadataCoreAsync(
+        TableIdentifier table,
+        IReadOnlyDictionary<Guid, CatalogKeyDefinitionStore.TableKeyRows>? prefetchedKeys,
+        CancellationToken ct,
+        bool probeCache = true);
 }
 
 /// <summary>Command construction shared by the governance stores.</summary>

@@ -70,7 +70,7 @@ public sealed class ConsentMaterializationGuardArchitectureTests
         var persistenceDir = Path.Combine(root, "src", "Autheris.Infrastructure", "Persistence");
         var violations = new List<string>();
 
-        // 1. All raw INSERT INTO CONSENTS SQL is centralized in GovernanceRepository.GrantRecords.cs and executed only by InsertConsentRowAsync.
+        // 1. All raw INSERT INTO CONSENTS SQL is centralized in GrantRecordStore.cs and executed only by InsertConsentRowAsync.
         var nonMigrationFiles = Directory.EnumerateFiles(persistenceDir, "*.cs", SearchOption.AllDirectories)
             .Where(p => !p.Replace('\\', '/').Contains("/Migrations/", StringComparison.Ordinal))
             .ToList();
@@ -78,9 +78,9 @@ public sealed class ConsentMaterializationGuardArchitectureTests
             .Where(f => File.ReadAllText(f).Contains("INSERT INTO CONSENTS", StringComparison.Ordinal))
             .Select(f => Path.GetFileName(f))
             .ToList();
-        rawInsertFiles.ShouldBe(["GovernanceRepository.GrantRecords.cs"]);
+        rawInsertFiles.ShouldBe(["GrantRecordStore.cs"]);
 
-        var grantCoreMethods = Methods(Path.Combine(persistenceDir, "GovernanceRepository.GrantRecords.cs"));
+        var grantCoreMethods = Methods(Path.Combine(persistenceDir, "GrantRecordStore.cs"));
         var rowInsertCallers = grantCoreMethods
             .Where(kv => kv.Value.Contains("InsertConsentSql", StringComparison.Ordinal))
             .Select(kv => kv.Key)

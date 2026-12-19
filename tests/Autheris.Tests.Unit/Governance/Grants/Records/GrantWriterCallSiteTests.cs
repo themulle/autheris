@@ -105,7 +105,7 @@ public sealed class GrantWriterCallSiteTests
         using var conn = new StubDbConnection();
         await using var tx = await conn.BeginTransactionAsync();
         var dialect = new PostgreSqlGovernanceDialect(() => conn);
-        var core = new GovernanceRepository.GrantRecordStore(dialect);
+        var core = new GrantRecordStore(dialect);
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
@@ -133,7 +133,7 @@ public sealed class GrantWriterCallSiteTests
     {
         using var conn = new StubDbConnection();
         await using var tx = await conn.BeginTransactionAsync();
-        var core = new GovernanceRepository.GrantRecordStore(new PostgreSqlGovernanceDialect(() => conn));
+        var core = new GrantRecordStore(new PostgreSqlGovernanceDialect(() => conn));
         var consent = new Consent
         {
             Id = Guid.NewGuid(),
@@ -213,7 +213,7 @@ public sealed class GrantWriterCallSiteTests
 
         await using var sp = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
-        sp.GetRequiredService<IGrantRecordStore>().ShouldBeOfType<GovernanceRepository.GrantRecordStore>();
+        sp.GetRequiredService<IGrantRecordStore>().ShouldBeOfType<GrantRecordStore>();
         sp.GetRequiredService<IGrantWriter>().ShouldBeOfType<GrantWriter>();
         sp.GetRequiredService<GovernanceRepository>().ShouldNotBeNull();
     }

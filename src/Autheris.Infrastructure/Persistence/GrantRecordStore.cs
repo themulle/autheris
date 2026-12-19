@@ -1,0 +1,184 @@
+namespace Autheris.Infrastructure.Persistence;
+
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
+using Autheris.Application.Governance.Grants.Records;
+using Autheris.Domain.Grants;
+using Autheris.Domain.Model;
+using Autheris.Infrastructure.Persistence.Dialects;
+
+/// <summary>Standalone grant record ledger store backed by the governance database dialect.</summary>
+public sealed class GrantRecordStore(IGovernanceSqlDialect dialect) : IGrantRecordStore
+{
+    private const string PgLockHeadSql = "INSERT INTO GRANT_RECORD_HEADS (id, last_seq, last_hash) VALUES (1, 0, @genesis) ON CONFLICT (id) DO NOTHING; SELECT last_seq, last_hash FROM GRANT_RECORD_HEADS WHERE id = 1 FOR UPDATE;";
+    private const string SqlServerLockHeadSql = "IF NOT EXISTS (SELECT 1 FROM dbo.GRANT_RECORD_HEADS WITH (UPDLOCK, HOLDLOCK) WHERE id = 1) INSERT INTO dbo.GRANT_RECORD_HEADS (id, last_seq, last_hash) VALUES (1, 0, @genesis); SELECT last_seq, last_hash FROM dbo.GRANT_RECORD_HEADS WITH (UPDLOCK, ROWLOCK) WHERE id = 1;";
+    private const string InsertRecordSql = "INSERT INTO GRANT_RECORDS (seq, id, record_type, consent_id, request_id, grant_source, profile_assignment_id, grantee_type, grantee_ref, object_id, scope_json, valid_from, valid_until, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id) VALUES (@seq, @id, @record_type, @consent_id, @request_id, @grant_source, @profile_assignment_id, @grantee_type, @grantee_ref, @object_id, @scope_json, @valid_from, @valid_until, @requested_by, @decision_json, @decided_at, @recorded_at, @prev_hash, @record_hash, @signature, @key_id);";
+    private const string InsertConsentSql = @"INSERT INTO CONSENTS (id, table_id, consent_request_id, effect, grantee_type, grantee_sid, grantee_sid_norm, valid_from, valid_to, is_revoked, description, grant_source, grant_record_seq, profile_assignment_id, expiry_notice_stage, object_pattern, data_source, column_set_mode, workflow_mode, profile_item_no, grant_kind, approver_capacity, self_grant, target_columns, renewal_count)
+                                VALUES (@id, @tid, @reqId, @effect, @granteeType, @granteeSid, @sidNorm, @validFrom, @validTo, 0, @description, @grantSource, @grantRecordSeq, @profileAssignmentId, @expiryNoticeStage, @objectPattern, @dataSource, @columnSetMode, @workflowMode, @profileItemNo, @grantKind, @approverCapacity, @selfGrant, @targetColumns, @renewalCount)";
+    private const string AdvanceHeadSql = "UPDATE GRANT_RECORD_HEADS SET last_seq = @seq, last_hash = @record_hash WHERE id = 1;";
+    private const string UpdateConsentSeqSql = "UPDATE CONSENTS SET grant_record_seq = @seq WHERE id = @id;";
+    private const string SelectChainSql = "SELECT seq, id, record_type, consent_id, request_id, grant_source, profile_assignment_id, grantee_type, grantee_ref, object_id, scope_json, valid_from, valid_until, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id FROM GRANT_RECORDS ORDER BY seq ASC;";
+    private const string SelectConsentChainSql = "SELECT seq, id, record_type, consent_id, request_id, grant_source, profile_assignment_id, grantee_type, grantee_ref, object_id, scope_json, valid_from, valid_until, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id FROM GRANT_RECORDS WHERE consent_id = @consent_id ORDER BY seq ASC;";
+    private const string SelectRecordBySeqSql = "SELECT seq, id, record_type, consent_id, request_id, grant_source, profile_assignment_id, grantee_type, grantee_ref, object_id, scope_json, valid_from, valid_until, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id FROM GRANT_RECORDS WHERE seq = @seq;";
+    private const string SelectRecordRangeSql = "SELECT seq, id, record_type, consent_id, request_id, grant_source, profile_assignment_id, grantee_type, grantee_ref, object_id, scope_json, valid_from, valid_until, requested_by, decision_json, decided_at, recorded_at, prev_hash, record_hash, signature, key_id FROM GRANT_RECORDS WHERE seq >= @from_seq AND (@to_seq IS NULL OR seq <= @to_seq) ORDER BY seq ASC;";
+    private readonly IGovernanceSqlDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
+
+    public async Task<(long LastSeq, string LastHash)> LockAndReadHeadAsync(DbTransaction transaction, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        using var cmd = CreateTxCommand(transaction, _dialect.SelectSql(PgLockHeadSql, SqlServerLockHeadSql));
+        cmd.AddBound("@genesis", GrantRecordChain.GenesisHash);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? (reader.GetInt64(0), reader.GetString(1)) : (0L, GrantRecordChain.GenesisHash);
+    }
+
+    public async Task AppendRecordAndAdvanceHeadAsync(DbTransaction transaction, GrantRecord record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(record);
+        using (var cmd = CreateTxCommand(transaction, InsertRecordSql))
+        {
+            BindRecord(cmd, record);
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        using var headCmd = CreateTxCommand(transaction, AdvanceHeadSql);
+        headCmd.AddBound("@seq", record.Seq, DbType.Int64);
+        headCmd.AddBound("@record_hash", record.RecordHash);
+        await headCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task UpdateConsentGrantRecordSeqAsync(DbTransaction transaction, Guid consentId, long seq, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        using var cmd = CreateTxCommand(transaction, UpdateConsentSeqSql);
+        cmd.AddBound("@id", consentId.ToString("D"));
+        cmd.AddBound("@seq", seq, DbType.Int64);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task InsertConsentRowAsync(DbTransaction transaction, Consent consent, long grantRecordSeq, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(consent);
+        using var cmd = CreateTxCommand(transaction, InsertConsentSql);
+        cmd.AddBound("@id", consent.Id.ToString());
+        cmd.AddBound("@tid", consent.IsPatternGrant ? (object)DBNull.Value : consent.TableId.ToString());
+        cmd.AddBound("@reqId", consent.ConsentRequestId.HasValue ? consent.ConsentRequestId.Value.ToString() : (object)DBNull.Value);
+        cmd.AddBound("@effect", PersistedVocabularies.ConsentEffect.ToStored(consent.Effect));
+        cmd.AddBound("@granteeType", PersistedVocabularies.GranteeType.ToStored(consent.GranteeType));
+        cmd.AddBound("@granteeSid", consent.GranteeSid.HasValue ? consent.GranteeSid.Value.Value : (object)DBNull.Value);
+        cmd.AddBound("@sidNorm", ConsentSubjectFilter.NormalizeParameter(consent.GranteeSid?.Value));
+        cmd.AddBound("@validFrom", UtcTimestamp.ToDb(consent.ValidFrom));
+        cmd.AddBound("@validTo", UtcTimestamp.ToDb(consent.ValidTo));
+        cmd.AddBound("@description", (object?)consent.Description ?? DBNull.Value);
+        cmd.AddBound("@renewalCount", consent.RenewalCount, DbType.Int32);
+        ConsentWorkflowSql.BindConsentParameters(
+            cmd,
+            consent.GrantSource,
+            grantRecordSeq,
+            consent.ProfileAssignmentId,
+            consent.ExpiryNoticeStage,
+            consent.GrantKind,
+            consent.ApproverCapacity,
+            consent.SelfGrant,
+            consent.TargetColumns);
+        GovernanceRepository.ConsentPatternSql.BindPatternParameters(cmd, consent);
+
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (consent.IsPatternGrant)
+        {
+            await GovernanceRepository.ConsentPatternSql.InsertApprovingOwnersAsync(transaction, consent, ct).ConfigureAwait(false);
+        }
+    }
+
+    public Task<IReadOnlyList<GrantRecord>> ReadChainAsync(CancellationToken ct = default) =>
+        ReadRecordListAsync(SelectChainSql, static _ => { }, ct);
+
+    public async Task<Autheris.Domain.Audit.LegacyChainHead?> ReadLegacyChainHeadAsync(CancellationToken ct = default)
+    {
+        await using var conn = _dialect.CreateConnection();
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
+        var rebase = await GovernanceRepository.ReadAuditChainRebaseAsync(conn, null, _dialect.Select(true, false), ct).ConfigureAwait(false);
+        return rebase?.LegacyGrantHead;
+    }
+
+    public Task<IReadOnlyList<GrantRecord>> ReadConsentChainAsync(Guid consentId, CancellationToken ct = default) =>
+        ReadRecordListAsync(SelectConsentChainSql, cmd =>
+        {
+            cmd.AddBound("@consent_id", consentId.ToString("D"));
+        }, ct);
+
+    public async Task<GrantRecord?> ReadBySeqAsync(long seq, CancellationToken ct = default)
+    {
+        await using var conn = _dialect.CreateConnection();
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateGovernanceCommand(null, SelectRecordBySeqSql);
+        cmd.AddBound("@seq", seq, DbType.Int64);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRecord(reader) : null;
+    }
+
+    public Task<IReadOnlyList<GrantRecord>> ReadRangeAsync(long fromSeq, long? toSeq, CancellationToken ct = default) =>
+        ReadRecordListAsync(SelectRecordRangeSql, cmd =>
+        {
+            cmd.AddBound("@from_seq", fromSeq, DbType.Int64);
+            cmd.AddBound("@to_seq", toSeq.HasValue ? toSeq.Value : (object)DBNull.Value, DbType.Int64);
+        }, ct);
+
+    private async Task<IReadOnlyList<GrantRecord>> ReadRecordListAsync(string sql, Action<DbCommand> bind, CancellationToken ct)
+    {
+        await using var conn = _dialect.CreateConnection();
+        await conn.OpenGovernanceAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateGovernanceCommand(null, sql);
+        bind(cmd);
+        var items = new List<GrantRecord>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            items.Add(ReadRecord(reader));
+        }
+
+        return items;
+    }
+
+    private static DbCommand CreateTxCommand(DbTransaction tx, string sql) =>
+        (tx.Connection ?? throw new InvalidOperationException("Transaction has no connection.")).CreateGovernanceCommand(tx, sql);
+
+    private static void BindRecord(DbCommand cmd, GrantRecord r)
+    {
+        cmd.AddBound("@seq", r.Seq, DbType.Int64);
+        cmd.AddBound("@id", r.Id.ToString("D"));
+        cmd.AddBound("@record_type", GrantRecordCanonicalizer.ToSqlString(r.RecordType));
+        cmd.AddBound("@consent_id", r.ConsentId?.ToString("D"));
+        cmd.AddBound("@request_id", r.RequestId?.ToString("D"));
+        cmd.AddBound("@grant_source", r.GrantSource.ToSqlString());
+        cmd.AddBound("@profile_assignment_id", r.ProfileAssignmentId?.ToString("D"));
+        cmd.AddBound("@grantee_type", r.GranteeType);
+        cmd.AddBound("@grantee_ref", r.GranteeRef);
+        cmd.AddBound("@object_id", r.ObjectId);
+        cmd.AddBound("@scope_json", r.ScopeJson);
+        cmd.AddBound("@valid_from", r.ValidFrom?.ToUniversalTime());
+        cmd.AddBound("@valid_until", r.ValidUntil?.ToUniversalTime());
+        cmd.AddBound("@requested_by", r.RequestedBy);
+        cmd.AddBound("@decision_json", r.DecisionJson);
+        cmd.AddBound("@decided_at", r.DecidedAt.ToUniversalTime());
+        cmd.AddBound("@recorded_at", r.RecordedAt.ToUniversalTime());
+        cmd.AddBound("@prev_hash", r.PrevHash);
+        cmd.AddBound("@record_hash", r.RecordHash);
+        cmd.AddBound("@signature", r.Signature);
+        cmd.AddBound("@key_id", r.KeyId);
+    }
+
+    private static GrantRecord ReadRecord(DbDataReader reader) =>
+        new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), GrantRecordCanonicalizer.ParseSqlString(reader.GetString(2)),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 3), ConsentWorkflowSql.ReadOptionalGuid(reader, 4), ConsentWorkflowSql.ReadGrantSource(reader, 5),
+            ConsentWorkflowSql.ReadOptionalGuid(reader, 6), reader.GetString(7), reader.GetString(8), reader.GetString(9), reader.GetString(10),
+            ConsentWorkflowSql.ReadOptionalTimestamp(reader, 11), ConsentWorkflowSql.ReadOptionalTimestamp(reader, 12), reader.GetString(13),
+            reader.GetString(14), ConsentWorkflowSql.ReadOptionalTimestamp(reader, 15) ?? DateTimeOffset.MinValue, ConsentWorkflowSql.ReadOptionalTimestamp(reader, 16) ?? DateTimeOffset.MinValue,
+            reader.GetString(17), reader.GetString(18), reader.GetString(19), reader.GetString(20));
+}

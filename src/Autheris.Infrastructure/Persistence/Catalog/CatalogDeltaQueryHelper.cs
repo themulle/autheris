@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Chunked batch helpers for delta catalog queries, stale-only catalog loads, keyset-paged catalog reads,
@@ -22,7 +23,7 @@ internal static class CatalogDeltaQueryHelper
     internal const int MaxIdentifiersPerChunk = 500;
 
     internal static async Task<IReadOnlyList<TableIdentifier>?> GetTablesChangedSinceAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         long sinceVersion,
         CancellationToken ct)
     {
@@ -55,7 +56,7 @@ internal static class CatalogDeltaQueryHelper
     }
 
     internal static async Task<IReadOnlyList<TableMetadata>> GetTablesAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         IReadOnlyCollection<TableIdentifier> identifiers,
         CancellationToken ct)
     {
@@ -104,7 +105,7 @@ internal static class CatalogDeltaQueryHelper
     }
 
     internal static async Task<List<TableMetadata>> LoadTablesByIdsAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         IReadOnlyList<Guid> tableIds,
         Dictionary<Guid, long>? epochs,
         CancellationToken ct)
@@ -139,7 +140,7 @@ internal static class CatalogDeltaQueryHelper
     }
 
     internal static async Task<CatalogTablePage> QueryTablesAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         CatalogTableQuery query,
         CancellationToken ct)
     {
@@ -208,9 +209,9 @@ internal static class CatalogDeltaQueryHelper
             sb.Append("1 = 1");
         }
 
-        sb.Append(repo.IsPostgreSql
-            ? " ORDER BY LOWER(source_name), LOWER(schema_name), LOWER(table_name) LIMIT @take"
-            : " ORDER BY LOWER(source_name), LOWER(schema_name), LOWER(table_name) OFFSET 0 ROWS FETCH NEXT @take ROWS ONLY");
+        sb.Append(repo.Dialect.SelectSql(
+            " ORDER BY LOWER(source_name), LOWER(schema_name), LOWER(table_name) LIMIT @take",
+            " ORDER BY LOWER(source_name), LOWER(schema_name), LOWER(table_name) OFFSET 0 ROWS FETCH NEXT @take ROWS ONLY"));
         cmd.AddBound("@take", limit + 1, DbType.Int32);
         cmd.CommandText = sb.ToString();
 
@@ -245,7 +246,7 @@ internal static class CatalogDeltaQueryHelper
     }
 
     private static async Task<List<TableMetadata>> HydrateTablesAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         List<(Guid Id, TableIdentifier Identifier, Table Table)> activeTables,
         Dictionary<Guid, long>? epochs,
@@ -273,9 +274,9 @@ internal static class CatalogDeltaQueryHelper
             }
 
             await using var cmd = conn.CreateCommand();
-            var prefix = repo.IsPostgreSql
-                ? GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixPg
-                : GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixSs;
+            var prefix = repo.Dialect.SelectSql(
+                GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixPg,
+                GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixSs);
             cmd.CommandText = prefix + ConsentSqlCore.BindIdInClause(cmd, "tid", idStrings) + ") ORDER BY c.table_id, c.ordinal, c.column_name";
 
             var (chunkCols, chunkMasks, chunkCorrupt) = await repo.LoadBatchTableColumnsAsync(cmd, ct).ConfigureAwait(false);
