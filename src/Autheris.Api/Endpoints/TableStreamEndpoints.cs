@@ -850,8 +850,19 @@ public static class TableStreamEndpoints
             {
                 return await ownership.IsAuthorizedApproverForTableAsync(tableId, userSid, ct).ConfigureAwait(false);
             }
-            catch
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var logger = httpContext.RequestServices?.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()
+                    ?.CreateLogger("Autheris.Api.Endpoints.TableStreamEndpoints");
+                if (logger is not null)
+                {
+                    Autheris.Application.Common.SafeLog.Warning(logger, ex, "Ownership visibility check failed for table stream.");
+                }
+
                 return false;
             }
         }

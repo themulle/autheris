@@ -152,7 +152,7 @@ internal static class MetricGraphQlTypes
             var result = await ctx.Service<ISemanticMetricQueryService>().QueryMetricsAsync(principal, request, ctx.RequestAborted).ConfigureAwait(false);
             return MetricResultMapper.Map(result);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException && AggregateFailureMapper.ForMetrics(ex) is { } mapped)
+        catch (Exception ex) when (ex is not OperationCanceledException and not GraphQLException && AggregateFailureMapper.ForMetrics(ex) is { } mapped)
         {
             throw mapped;
         }

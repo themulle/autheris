@@ -1,10 +1,13 @@
 namespace Autheris.Application.Federation.Services;
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Federation.Interfaces;
@@ -89,8 +92,8 @@ public sealed class SubgraphCanaryRouter : ISubgraphCanaryRouter
             // 3. Percentage-based canary weight
             if (rule.WeightPercent > 0)
             {
-                var hash = Math.Abs(identityKey.GetHashCode(StringComparison.Ordinal));
-                var bucket = hash % 100;
+                var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(identityKey));
+                var bucket = (int)(BinaryPrimitives.ReadUInt32LittleEndian(hashBytes) % 100);
                 if (bucket >= rule.WeightPercent)
                 {
                     continue;

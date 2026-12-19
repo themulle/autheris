@@ -49,7 +49,11 @@ public sealed class WriteGrantEvaluator : IWriteGrantEvaluator
         {
             return await EvaluateInternalAsync(query, ct).ConfigureAwait(false);
         }
-        catch
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
         {
             return WriteGrantDecision.Denied("evaluator_error");
         }
