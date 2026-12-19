@@ -202,7 +202,7 @@ TrinoSqlEngine.Ast.Generators.SqlDialectGeneratorBase.GenerateExpression(Express
 TrinoSqlEngine.Ast.Generators.SqlServerDialectGenerator.FormatMask(ValueStringBuilder,MaskExpression,SqlEmitterContext)|201
 TrinoSqlEngine.Ast.Security.DatabricksRegexPatternValidator.ConsumeEscape(string,int,char?)|181
 TrinoSqlEngine.Ast.Security.DatabricksRegexPatternValidator.ValidatePattern(string)|188
-TrinoSqlEngine.Ast.Security.SecurityCoverageVerifier.Walker.Expr(Expression,ImmutableHashSet<string>,bool)|183
+TrinoSqlEngine.Ast.Security.SecurityCoverageVerifier.Walker.Expr(Expression,ImmutableHashSet<string>,bool)|172
 TrinoSqlEngine.Ast.Visitors.AstSecurityVisitor.ComputeBodyOutputMaskShape(QueryBody?,IReadOnlyList<(stringTableName,string?Alias)>?,IReadOnlyList<(stringSourceName,string?Alias,HashSet<string>MaskedColumns)>?)|161
 TrinoSqlEngine.Ast.Visitors.AstSecurityVisitor.PushChildren(SqlNode,Stack<SqlNode>)|158
 TrinoSqlEngine.Ast.Visitors.AstSecurityVisitor.VisitSelectStatementCore(SelectStatement,string?)|166

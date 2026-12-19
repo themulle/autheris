@@ -152,6 +152,8 @@ internal sealed class RowPolicyCoercionGuard(ITableCatalog catalog, bool evaluat
                 or QuantifiedComparisonExpression: return Fam.Boolean;
             case ExtractExpression or PositionExpression: return Fam.Numeric;
             case SubstringExpression or TrimExpression: return Fam.Text;
+            case JsonValueExpression json: return json.ReturningType is null ? Fam.Text : OfType(json.ReturningType);
+            case JsonExistsExpression: return Fam.Boolean;
             case CaseExpression c:
                 return Combine(c.WhenClauses.Select(w => Of(w.Result)).Concat(c.ElseResult is null ? [] : [Of(c.ElseResult)]));
             case CastExpression cast: return OfType(cast.TargetType);

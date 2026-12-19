@@ -341,6 +341,53 @@ public sealed class AnsiDialectGenerator : SqlDialectGeneratorBase
 /// </summary>
 public sealed class DuckDbDialectGenerator : SqlDialectGeneratorBase
 {
+    /// <summary>#1966: the JSON functions have their own form on this dialect; everything else is the base emission.</summary>
+    public override void GenerateExpression(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        switch (expression)
+        {
+            case JsonValueExpression jsonValue:
+                FormatJsonValue(ref builder, jsonValue, context);
+                break;
+            case JsonExistsExpression jsonExists:
+                FormatJsonExists(ref builder, jsonExists, context);
+                break;
+            default:
+                base.GenerateExpression(expression, ref builder, context);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// #1966: DuckDB <c>json_value</c> returns NULL for an object or array; <c>json_extract_string(…, '$')</c> turns the scalar into text (JSON
+    /// null as NULL). A RETURNING type is a <c>TRY_CAST</c> of the text (NULL ON ERROR).
+    /// </summary>
+    private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
+    {
+        if (json.ReturningType is not null) builder.Append("TRY_CAST(");
+        builder.Append("json_extract_string(json_value(");
+        GenerateExpression(json.Input, ref builder, context);
+        builder.Append(", ");
+        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path));
+        builder.Append("), ");
+        AppendConstantFragment(ref builder, context, "'$'");
+        builder.Append(')');
+        if (json.ReturningType is null) return;
+        builder.Append(" AS ");
+        AppendStructural(ref builder, context, FormatTypeName(ParseTypeName(json.ReturningType)));
+        builder.Append(')');
+    }
+
+    /// <summary>#1966: DuckDB <c>json_exists</c>.</summary>
+    private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
+    {
+        builder.Append("json_exists(");
+        GenerateExpression(json.Input, ref builder, context);
+        builder.Append(", ");
+        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path));
+        builder.Append(')');
+    }
+
     public override TargetSqlDialect TargetDialect => TargetSqlDialect.DuckDb;
     protected override bool SupportsTryCast => true;
     protected override bool SupportsAggregateFilter => true;

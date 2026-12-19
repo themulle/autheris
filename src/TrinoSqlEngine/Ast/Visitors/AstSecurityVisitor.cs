@@ -109,6 +109,4 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             _securityScopes.Pop();
         }
     }
-
-    private static IEnumerable<SqlNode> VisitChildren(SqlNode node) => node.EnumerateChildren();
 }

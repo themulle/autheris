@@ -49,4 +49,13 @@ public sealed record AstBuilderOptions
 
     /// <summary>Translate the Trino date functions <c>date_add</c>, <c>date_trunc</c>, <c>now()</c> and <c>x ± INTERVAL</c> into the date arithmetic of the target dialect.</summary>
     public bool TranslateTrinoDateFunctions { get; init; }
+
+    /// <summary>
+    /// #1966: builds the governed <c>JSON_VALUE</c>/<c>JSON_EXISTS</c> subset. Only the governed compiler sets it (it runs the JSON mask guards and the
+    /// dialect capability checks); every other parser keeps rejecting both constructs.
+    /// </summary>
+    internal bool AllowJsonFunctions { get; private init; }
+
+    /// <summary>A copy that builds the governed JSON_VALUE/JSON_EXISTS subset (#1966). Only for parsers whose tree goes through the governed compiler.</summary>
+    public AstBuilderOptions WithJsonFunctionsAllowed() => this with { AllowJsonFunctions = true };
 }

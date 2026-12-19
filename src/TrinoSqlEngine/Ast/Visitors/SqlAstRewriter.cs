@@ -95,6 +95,8 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
             SubstringExpression substring => VisitSubstring(substring),
             TrimExpression trim => VisitTrim(trim),
             PositionExpression position => VisitPosition(position),
+            JsonValueExpression jsonValue => VisitJsonValue(jsonValue),
+            JsonExistsExpression jsonExists => VisitJsonExists(jsonExists),
             GroupingOperationExpression grouping => VisitGroupingOperation(grouping),
             IntervalLiteralExpression interval => interval,
             DateFunctionExpression date => VisitDateFunction(date),
@@ -621,6 +623,19 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
         var needle = (Expression)Visit(node.Needle);
         var haystack = (Expression)Visit(node.Haystack);
         return needle == node.Needle && haystack == node.Haystack ? node : node with { Needle = needle, Haystack = haystack };
+    }
+
+    /// <summary>#1966: only the input is rewritten; the validated path and returning type are kept.</summary>
+    public virtual SqlNode VisitJsonValue(JsonValueExpression node)
+    {
+        var input = (Expression)Visit(node.Input);
+        return ReferenceEquals(input, node.Input) ? node : node with { Input = input };
+    }
+
+    public virtual SqlNode VisitJsonExists(JsonExistsExpression node)
+    {
+        var input = (Expression)Visit(node.Input);
+        return ReferenceEquals(input, node.Input) ? node : node with { Input = input };
     }
 
     public virtual SqlNode VisitDateFunction(DateFunctionExpression node)

@@ -4023,6 +4023,78 @@
       "ExceptionType": "SecurityException"
     },
     {
+      "Id": "json-001",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT json_extract_string(json_value(\"a\", '$.\"k\"'), '$') AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-002",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, 'lax $.k.\"x y\"' RETURNING bigint) AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT TRY_CAST(json_extract_string(json_value(\"a\", '$.\"k\".\"x y\"'), '$') AS bigint) AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-003",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k[0]' RETURNING double) AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT TRY_CAST(json_extract_string(json_value(\"a\", '$.\"k\"[0]'), '$') AS double) AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-004",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k' RETURNING boolean) AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT TRY_CAST(json_extract_string(json_value(\"a\", '$.\"k\"'), '$') AS boolean) AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-005",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'",
+      "Outcome": "ok",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE json_extract_string(json_value(\"a\", '$.\"k\"'), '$') = $1",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "x"
+        }
+      ]
+    },
+    {
+      "Id": "json-006",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE JSON_EXISTS(a, '$.k')",
+      "Outcome": "ok",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE json_exists(\"a\", '$.\"k\"')",
+      "Parameters": []
+    },
+    {
+      "Id": "json-007",
+      "Group": "json",
+      "Sql": "SELECT JSON_EXISTS(a, '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT json_exists(\"a\", '$.\"k\"') AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-008",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k' PASSING 1 AS x) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
+    },
+    {
       "Id": "agg-001",
       "Group": "agg",
       "Sql": "SELECT count(*) AS r FROM t",

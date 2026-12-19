@@ -9,7 +9,8 @@ using System.Collections.Generic;
 /// an exception message, a policy or a client literal can be added. Expression-level constructs (casts, literals, intervals, masks,
 /// policy predicates) are deliberately absent: a row policy or a mask can contain them. The exceptions, <see cref="LikePatternExpression"/>
 /// and <see cref="TryCast"/>, are raised only by the security visitor on the client tree (never by the generator, which also emits policy
-/// and mask trees).
+/// and mask trees). <see cref="JsonValue"/> and <see cref="JsonExists"/> name nodes that only the client tree can hold (the policy parser
+/// rejects them and masks never produce them), so the builder, the capability validator and the generator may raise them.
 /// </summary>
 public static class SqlConstructCatalog
 {
@@ -36,6 +37,12 @@ public static class SqlConstructCatalog
     public const string LikePatternExpression = "like_pattern_expression";
     public const string ParenthesizedQuery = "parenthesized query";
     public const string TryCast = "TRY_CAST";
+
+    /// <summary>#1966: a <c>JSON_VALUE</c> outside the supported subset (path syntax, clauses, returning type, dialect). Policies never contain it.</summary>
+    public const string JsonValue = "JSON_VALUE";
+
+    /// <summary>#1966: a <c>JSON_EXISTS</c> outside the supported subset (path syntax, clauses, dialect). Policies never contain it.</summary>
+    public const string JsonExists = "JSON_EXISTS";
 
     private static readonly string[] NoAnchor = [];
 
@@ -65,6 +72,8 @@ public static class SqlConstructCatalog
         [LikePatternExpression] = ["LIKE"],
         [ParenthesizedQuery] = NoAnchor,
         [TryCast] = [TryCast],
+        [JsonValue] = [JsonValue],
+        [JsonExists] = [JsonExists],
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="label"/> is exactly one of the catalogued labels.</summary>

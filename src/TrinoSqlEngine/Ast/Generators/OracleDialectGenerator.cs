@@ -607,14 +607,31 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
             bool prevPred = context.InPredicateContext;
             context.InProjectionContext = false;
             context.InPredicateContext = true;
-            base.GenerateExpression(expression, ref builder, context);
+            GenerateJsonOrBase(expression, ref builder, context);
             context.InProjectionContext = prevProj;
             context.InPredicateContext = prevPred;
             AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
             return;
         }
 
-        base.GenerateExpression(expression, ref builder, context);
+        GenerateJsonOrBase(expression, ref builder, context);
+    }
+
+    /// <summary>#1966: the JSON functions have their own form on this dialect; everything else is the base emission.</summary>
+    private void GenerateJsonOrBase(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        switch (expression)
+        {
+            case JsonValueExpression jsonValue:
+                FormatJsonValue(ref builder, jsonValue, context);
+                break;
+            case JsonExistsExpression jsonExists:
+                FormatJsonExists(ref builder, jsonExists, context);
+                break;
+            default:
+                base.GenerateExpression(expression, ref builder, context);
+                break;
+        }
     }
 
     protected override bool RequiresCustomBinaryFormat(BinaryExpression b) =>
@@ -655,9 +672,40 @@ public sealed class OracleDialectGenerator : SqlDialectGeneratorBase
         InSubqueryExpression => true,
         BetweenExpression => true,
         ExistsExpression => true,
+        JsonExistsExpression => true,
         IsDistinctFromExpression => true,
         _ => false
     };
+
+    /// <summary>
+    /// #1966: native <c>JSON_VALUE</c> with the Trino defaults spelled out. The path is a literal (Oracle requires one). RETURNING BOOLEAN needs
+    /// Oracle 23ai, which the gateway does not model, so it is refused.
+    /// </summary>
+    private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
+    {
+        if (json.ReturningType == JsonValueReturningTypes.Boolean)
+        {
+            throw UnsupportedConstruct("JSON_VALUE RETURNING boolean", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonValue);
+        }
+
+        builder.Append("JSON_VALUE(");
+        GenerateExpression(json.Input, ref builder, context);
+        builder.Append(", ");
+        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path));
+        builder.Append(" RETURNING ");
+        AppendStructural(ref builder, context, FormatTypeName(ParseTypeName(json.ReturningType ?? JsonValueReturningTypes.Varchar)));
+        builder.Append(" NULL ON EMPTY NULL ON ERROR)");
+    }
+
+    /// <summary>#1966: native <c>JSON_EXISTS</c> condition with the Trino default <c>FALSE ON ERROR</c>.</summary>
+    private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
+    {
+        builder.Append("JSON_EXISTS(");
+        GenerateExpression(json.Input, ref builder, context);
+        builder.Append(", ");
+        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path));
+        builder.Append(" FALSE ON ERROR)");
+    }
 
     protected override void GenerateWithClause(WithClause with, ref ValueStringBuilder builder, SqlEmitterContext context)
     {

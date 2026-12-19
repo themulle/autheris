@@ -30,6 +30,6 @@ Autheris.Infrastructure.Persistence.GovernanceRepository|11640
 Autheris.Modules.Dbt.DbtArtifactStreamingParser|2278
 Autheris.Modules.Dbt.DbtMetadataIngestionService|3993
 Autheris.Modules.Dbt.DbtSemanticManifestIngestionService|2420
-TrinoSqlEngine.Ast.Builder.SqlAstBuilder|1839
+TrinoSqlEngine.Ast.Builder.SqlAstBuilder|1829
 TrinoSqlEngine.Ast.Generators.SqlDialectGeneratorBase|2446
 TrinoSqlEngine.Ast.Visitors.AstSecurityVisitor|4975

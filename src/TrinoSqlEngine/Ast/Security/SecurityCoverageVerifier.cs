@@ -778,6 +778,24 @@ public sealed partial class SecurityCoverageVerifier
             Convert.ToInt64(l, System.Globalization.CultureInfo.InvariantCulture) == 1 &&
             Convert.ToInt64(r, System.Globalization.CultureInfo.InvariantCulture) is 0 or 1;
 
+        /// <summary>
+        /// The operand of a one-operand expression. #1966: a JSON function is never part of a policy (the policy parser rejects it), and its argument
+        /// never holds a subquery (the builder rejects one); the proof does not trust either.
+        /// </summary>
+        private static Expression OnlyOperand(Expression e, bool inPolicy) => e switch
+        {
+            ParenthesizedExpression p => p.Expression,
+            UnaryExpression u => u.Operand,
+            CastExpression c => c.Operand,
+            ExtractExpression x => x.Source,
+            DateFunctionExpression d => d.Source,
+            JsonValueExpression or JsonExistsExpression when inPolicy => throw new SecurityCoverageException("An injected security predicate contains a JSON function."),
+            JsonValueExpression { Input: var input } when !ContainsSelect(input) => input,
+            JsonExistsExpression { Input: var input } when !ContainsSelect(input) => input,
+            JsonValueExpression or JsonExistsExpression => throw new SecurityCoverageException("A JSON function argument contains a subquery."),
+            _ => throw new SecurityCoverageException($"Expression node '{e.GetType().Name}' is not supported by the coverage verifier.")
+        };
+
         private static bool ContainsSelect(Expression e)
         {
             bool found = false;
@@ -834,8 +852,9 @@ public sealed partial class SecurityCoverageVerifier
                 case ColumnReference or ParameterReference or PolicyParameterExpression or PageOffsetParameterExpression or KeysetSeekParameterExpression
                     or TypedLiteralExpression or IntervalLiteralExpression or CurrentDateTimeExpression:
                     break;
-                case ParenthesizedExpression p:
-                    Expr(p.Expression, cte, policyScope);
+                case ParenthesizedExpression or UnaryExpression or CastExpression or ExtractExpression or DateFunctionExpression
+                    or JsonValueExpression or JsonExistsExpression:
+                    Expr(OnlyOperand(e, inPolicy: _insidePredicate > 0 || policyScope), cte, policyScope);
                     break;
                 case BinaryExpression { Operator: BinaryOperator.Equal, Left: LiteralExpression { Type: LiteralType.Integer }, Right: LiteralExpression { Type: LiteralType.Integer } } canonical
                     when _insidePredicate > 0 && IsCanonicalConstant(canonical):
@@ -871,9 +890,6 @@ public sealed partial class SecurityCoverageVerifier
                         Expr(b.Right, cte, policyScope);
                     }
 
-                    break;
-                case UnaryExpression u:
-                    Expr(u.Operand, cte, policyScope);
                     break;
                 case LikeExpression l:
                     Expr(l.Operand, cte, policyScope);
@@ -935,9 +951,6 @@ public sealed partial class SecurityCoverageVerifier
                     }
 
                     break;
-                case CastExpression c:
-                    Expr(c.Operand, cte, policyScope);
-                    break;
                 case RowValueExpression row:
                     foreach (var el in row.Elements) Expr(el, cte, policyScope);
                     break;
@@ -947,9 +960,6 @@ public sealed partial class SecurityCoverageVerifier
                 case SubscriptExpression sub:
                     Expr(sub.Target, cte, policyScope);
                     Expr(sub.Index, cte, policyScope);
-                    break;
-                case ExtractExpression ext:
-                    Expr(ext.Source, cte, policyScope);
                     break;
                 case SubstringExpression ss:
                     Expr(ss.Source, cte, policyScope);
@@ -966,9 +976,6 @@ public sealed partial class SecurityCoverageVerifier
                     break;
                 case GroupingOperationExpression g:
                     foreach (var gc in g.Columns) Expr(gc, cte, policyScope);
-                    break;
-                case DateFunctionExpression date:
-                    Expr(date.Source, cte, policyScope);
                     break;
                 default:
                     // Unknown expression node: fail closed (INV-1).

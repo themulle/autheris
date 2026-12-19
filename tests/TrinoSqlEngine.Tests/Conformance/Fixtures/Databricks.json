@@ -3964,6 +3964,70 @@
       "ExceptionType": "SecurityException"
     },
     {
+      "Id": "json-001",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k') AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-002",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, 'lax $.k.\"x y\"' RETURNING bigint) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-003",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k[0]' RETURNING double) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-004",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k' RETURNING boolean) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-005",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-006",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE JSON_EXISTS(a, '$.k')",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-007",
+      "Group": "json",
+      "Sql": "SELECT JSON_EXISTS(a, '$.k') AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "NotSupportedException"
+    },
+    {
+      "Id": "json-008",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k' PASSING 1 AS x) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
+    },
+    {
       "Id": "agg-001",
       "Group": "agg",
       "Sql": "SELECT count(*) AS r FROM t",

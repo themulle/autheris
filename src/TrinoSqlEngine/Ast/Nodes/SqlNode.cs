@@ -53,6 +53,10 @@ public abstract record SqlNode
                 return [pos.Needle, pos.Haystack];
             case ExtractExpression ext:
                 return [ext.Source];
+            case JsonValueExpression jv:
+                return [jv.Input];
+            case JsonExistsExpression je:
+                return [je.Input];
             case DateFunctionExpression dt:
                 return [dt.Source];
             case BetweenExpression bt:

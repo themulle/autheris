@@ -130,6 +130,8 @@ public class SecurityCoverageVerifierMutationTests
             ("position-needle", e => Root(new PositionExpression(e, Ok()))),
             ("position-haystack", e => Root(new PositionExpression(Ok(), e))),
             ("date-function", e => Root(new DateFunctionExpression(DateFunctionKind.Add, DateUnit.Day, 1, e))),
+            ("json-value-input", e => Root(new JsonValueExpression(e, "$"))),
+            ("json-exists-input", e => Root(new JsonExistsExpression(e, "$"))),
         };
 
         return cases.Select(c => new object[] { c.Name, c.Build });

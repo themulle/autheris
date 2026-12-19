@@ -4031,6 +4031,78 @@
       "ExceptionType": "SecurityException"
     },
     {
+      "Id": "json-001",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT (jsonb_path_query_first(CAST(\"a\" AS jsonb), 'strict $.\"k\" ? (@.type() != \"object\" && @.type() != \"array\")', '{}', true) #>> '{}') AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-002",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, 'lax $.k.\"x y\"' RETURNING bigint) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
+    },
+    {
+      "Id": "json-003",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k[0]' RETURNING double) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
+    },
+    {
+      "Id": "json-004",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k' RETURNING boolean) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
+    },
+    {
+      "Id": "json-005",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'",
+      "Outcome": "ok",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE (jsonb_path_query_first(CAST(\"a\" AS jsonb), 'strict $.\"k\" ? (@.type() != \"object\" && @.type() != \"array\")', '{}', true) #>> '{}') = $1",
+      "Parameters": [
+        {
+          "Marker": "$1",
+          "Type": "String",
+          "Origin": "QueryLiteral",
+          "ValueType": "String",
+          "Value": "x"
+        }
+      ]
+    },
+    {
+      "Id": "json-006",
+      "Group": "json",
+      "Sql": "SELECT a FROM t WHERE JSON_EXISTS(a, '$.k')",
+      "Outcome": "ok",
+      "Expected": "SELECT \"a\" FROM \"t\" WHERE jsonb_path_exists(CAST(\"a\" AS jsonb), 'lax $.\"k\"', '{}', true)",
+      "Parameters": []
+    },
+    {
+      "Id": "json-007",
+      "Group": "json",
+      "Sql": "SELECT JSON_EXISTS(a, '$.k') AS r FROM t",
+      "Outcome": "ok",
+      "Expected": "SELECT jsonb_path_exists(CAST(\"a\" AS jsonb), 'lax $.\"k\"', '{}', true) AS \"r\" FROM \"t\"",
+      "Parameters": []
+    },
+    {
+      "Id": "json-008",
+      "Group": "json",
+      "Sql": "SELECT JSON_VALUE(a, '$.k' PASSING 1 AS x) AS r FROM t",
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
+    },
+    {
       "Id": "agg-001",
       "Group": "agg",
       "Sql": "SELECT count(*) AS r FROM t",

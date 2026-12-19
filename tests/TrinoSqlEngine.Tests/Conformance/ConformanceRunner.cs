@@ -66,7 +66,7 @@ internal static class ConformanceRunner
                 ? SqlFunctionAllowlists.CompilerNames(dialect)
                 : SqlFunctionAllowlists.WithoutDateTranslation(dialect, SqlFunctionAllowlists.CompilerNames(dialect)),
             TranslateTrinoDateFunctions = group == "date-translated"
-        }).BuildStatement(tree);
+        }.WithJsonFunctionsAllowed()).BuildStatement(tree);
         new AstValidationVisitor().Validate(ast);
         return (SqlStatement)new AstSimplificationVisitor().Visit(ast);
     }

@@ -1519,25 +1519,15 @@ public sealed partial class SqlAstBuilder : SqlBaseBaseVisitor<SqlNode>
         var operand = (Expression)Visit(context.expression());
         // SQL-3: GetText() drops whitespace and keeps quoted identifiers; rebuild from tokens and allow plain type names only.
         var tokens = new List<string>();
-        CollectTerminalTexts(context.type(), tokens);
+        ParseTreeText.CollectTerminalTexts(context.type(), tokens);
         string targetType = TrinoSqlEngine.Ast.SqlSafeTokens.EnsureTypeName(string.Join(' ', tokens));
         bool isTryCast = context.TRY_CAST() != null;
         return new CastExpression(operand, targetType, isTryCast);
     }
 
-    private static void CollectTerminalTexts(Antlr4.Runtime.Tree.IParseTree node, List<string> tokens)
-    {
-        if (node is Antlr4.Runtime.Tree.ITerminalNode terminal)
-        {
-            tokens.Add(terminal.GetText());
-            return;
-        }
+    public override SqlNode VisitJsonValue(SqlBaseParser.JsonValueContext context) => new SqlJsonFunctionBuilder(_options, e => (Expression)Visit(e), Unsupported).Value(context);
 
-        for (var i = 0; i < node.ChildCount; i++)
-        {
-            CollectTerminalTexts(node.GetChild(i), tokens);
-        }
-    }
+    public override SqlNode VisitJsonExists(SqlBaseParser.JsonExistsContext context) => new SqlJsonFunctionBuilder(_options, e => (Expression)Visit(e), Unsupported).Exists(context);
 
     public override SqlNode VisitArrayConstructor(SqlBaseParser.ArrayConstructorContext context)
     {

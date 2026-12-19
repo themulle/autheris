@@ -25,6 +25,13 @@ public class ClientListPositionCompletenessTests
 
     private static readonly ParameterReference Marker = new("l", null, true);
 
+    /// <summary>Text parameters that a node validates in its constructor (#1966: the canonical JSON path, the optional returning type).</summary>
+    private static readonly Dictionary<string, string?> ValidatedTextDefaults = new(StringComparer.Ordinal)
+    {
+        ["path"] = "$",
+        ["returningType"] = null,
+    };
+
     private static IEnumerable<(Type Node, ConstructorInfo Constructor, ParameterInfo[] Slots)> Positions()
     {
         foreach (var type in typeof(SqlNode).Assembly.GetTypes().Where(t => t.IsClass && !t.IsAbstract && typeof(SqlNode).IsAssignableFrom(t) && t.Namespace == typeof(SqlNode).Namespace))
@@ -71,7 +78,9 @@ public class ClientListPositionCompletenessTests
         for (int i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
-            arguments[i] = p.Name == slotName ? Fill(p.ParameterType) : DefaultFor(p.ParameterType, nullability.Create(p).WriteState != NullabilityState.Nullable);
+            arguments[i] = p.Name == slotName ? Fill(p.ParameterType)
+                : ValidatedTextDefaults.TryGetValue(p.Name!, out var text) ? text
+                : DefaultFor(p.ParameterType, nullability.Create(p).WriteState != NullabilityState.Nullable);
         }
 
         var node = (SqlNode)constructor.Invoke(arguments);

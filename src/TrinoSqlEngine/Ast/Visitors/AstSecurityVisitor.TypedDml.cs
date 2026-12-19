@@ -49,6 +49,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var masked = MaskedColumnsOf(entry);
         var targetNames = new List<string> { entry.Identity.Table, node.TargetTable.Name.SimpleName };
 
+        JsonArgumentMaskGuard.CheckDml(masked, targetNames, node.Where);
         RejectMaskedReads(masked, targetNames, node.Where);
         RejectUnsupportedSubquery(node.Where);
         EnsureFilteredDml(node.Where, "DELETE");
@@ -88,6 +89,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
         var masked = MaskedColumnsOf(entry);
         var targetNames = new List<string> { entry.Identity.Table, node.TargetTable.Name.SimpleName };
 
+        JsonArgumentMaskGuard.CheckDml(masked, targetNames, [node.Where, .. node.Assignments]);
         var assignments = SecureAssignments(entry, node.Assignments, masked, targetNames);
         RejectMaskedReads(masked, targetNames, node.Where);
         RejectUnsupportedSubquery(node.Where);
