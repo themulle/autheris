@@ -277,7 +277,7 @@ public sealed partial class AccessDecisionPoint
             && _authPluginHost != null
             && _authPluginHost.HasAuthorizationHooks)
         {
-            decision = await TableAccessPolicy.ApplyAuthorizationHooksAsync(decision, query, _authPluginHost, ct).ConfigureAwait(false);
+            decision = await TableAccessPolicy.ApplyAuthorizationHooksAsync(decision, query, _authPluginHost, ct, _typedPolicies?.RowPolicies).ConfigureAwait(false);
             if (!decision.IsAllowed)
             {
                 return decision with { EvaluatedByPdp = true };

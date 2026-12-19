@@ -2,20 +2,28 @@ namespace Autheris.Application.Services;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Autheris.Application.Policy;
+using Autheris.Application.Policy.Lint;
+using Autheris.Application.Sql.Policy;
 using Autheris.Application.Streaming.Services;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using TrinoSqlEngine;
+using TrinoSqlEngine.Governance;
 
 /// <summary>
 /// Applies row-level security filters in memory for non-SQL or mock data sources. A decision that carries a typed
 /// <see cref="IRowPolicy"/> is evaluated from its typed predicate (<see cref="PolicyPredicateRowEvaluator"/>); no SQL text is parsed for
-/// it. Only a decision that still has no typed policy (string-only legacy sources) falls back to the isolated
-/// <see cref="LegacyTextRowFilterEvaluator"/>. Everything is fail closed.
+/// it. A string-only decision is parsed into a typed predicate (<see cref="PolicyExpressionParser"/>) or evaluated by
+/// <see cref="StreamingRowFilterAstEvaluator"/> without touching <see cref="System.Data.DataTable"/>. Only the direct text entry point
+/// retains <see cref="LegacyTextRowFilterEvaluator"/> for pinned text-consumer compatibility. Everything is fail closed.
 /// </summary>
 public static class InMemoryRowFilterEvaluator
 {
+    private static readonly IPolicyExpressionParser PolicyParser = PolicyParserSetup.CreateParser();
+
     /// <summary>
     /// Virtual filters: an in-memory row filter cannot evaluate their subqueries (it would return nothing and look like
     /// "no data"). Sources that filter in memory refuse the request instead (403 with reason).
@@ -33,7 +41,8 @@ public static class InMemoryRowFilterEvaluator
     /// <summary>
     /// Filters <paramref name="rows"/> by the row filter of <paramref name="decision"/>. Typed policy first; a typed policy whose text
     /// projection no longer equals the decision's filter text (drift, see <see cref="TableAccessDecision.RequireTypedRowPolicy"/>) and
-    /// a policy this evaluator does not know deny every row.
+    /// a policy this evaluator does not know deny every row. String-only decisions are evaluated through the typed predicate parser or AST
+    /// evaluator (never <see cref="System.Data.DataTable"/>).
     /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FilterRows(
         List<IReadOnlyDictionary<string, object?>> rows,
@@ -54,9 +63,83 @@ public static class InMemoryRowFilterEvaluator
             return FilterRows(rows, policy, metadata);
         }
 
-        return string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql)
-            ? rows
-            : LegacyTextRowFilterEvaluator.FilterRows(rows, decision.CombinedRowFilterSql, metadata, decision.RowFilterParameters);
+        if (string.IsNullOrWhiteSpace(decision.CombinedRowFilterSql))
+        {
+            return rows;
+        }
+
+        return FilterRowsViaAstOrTyped(rows, decision.CombinedRowFilterSql, metadata, decision.RowFilterParameters);
+    }
+
+    private static List<IReadOnlyDictionary<string, object?>> FilterRowsViaAstOrTyped(
+        List<IReadOnlyDictionary<string, object?>> rows,
+        string rowFilterSql,
+        TableMetadata metadata,
+        IReadOnlyDictionary<string, object?>? parameters)
+    {
+        if (rows.Count == 0)
+        {
+            return rows;
+        }
+
+        string inlined;
+        try
+        {
+            inlined = PolicyMarkerInliner.Inline(rowFilterSql, parameters);
+        }
+        catch (System.Security.SecurityException)
+        {
+            return [];
+        }
+
+        if (TryParseTypedPredicate(inlined, metadata, out var predicate))
+        {
+            return PolicyPredicateRowEvaluator.Filter(rows, predicate, metadata);
+        }
+
+        var result = new List<IReadOnlyDictionary<string, object?>>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (StreamingRowFilterAstEvaluator.Matches(row, inlined, metadata.Dialect))
+            {
+                result.Add(row);
+            }
+        }
+
+        return result;
+    }
+
+    private static bool TryParseTypedPredicate(
+        string filterSql,
+        TableMetadata metadata,
+        [NotNullWhen(true)] out PolicyPredicate? predicate)
+    {
+        predicate = null;
+        try
+        {
+            var target = PolicyParameterNamer.ToTargetDialect(metadata.Dialect);
+            var columns = new string[metadata.Columns.Count];
+            for (int i = 0; i < metadata.Columns.Count; i++)
+            {
+                columns[i] = metadata.Columns[i].ColumnName;
+            }
+
+            var context = new PolicyParseContext(
+                new TableIdentity(metadata.Table.SchemaName, metadata.Table.TableName),
+                columns,
+                SqlFunctionAllowlists.BuildForPolicy(target, null),
+                new Dictionary<string, PolicyValue>(),
+                CatalogVersion: 0)
+            {
+                TargetDialect = target
+            };
+            predicate = PolicyParser.Parse(filterSql, context);
+            return true;
+        }
+        catch (Exception ex) when (ex is PolicyParseException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Filters <paramref name="rows"/> by a typed row policy. An unknown policy kind or an unimplemented predicate node denies every row.</summary>

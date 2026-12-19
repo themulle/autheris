@@ -385,7 +385,7 @@ public sealed partial class TableAccessPolicy
         // Extension Point 2: Custom Authorization Hooks
         if (decision.IsAllowed && AuthorizationHooksActive)
         {
-            decision = await ApplyAuthorizationHooksAsync(decision, query, _authPluginHost!, ct).ConfigureAwait(false);
+            decision = await ApplyAuthorizationHooksAsync(decision, query, _authPluginHost!, ct, _rowPolicyFactory).ConfigureAwait(false);
         }
 
         return decision;
@@ -507,7 +507,8 @@ public sealed partial class TableAccessPolicy
         TableAccessDecision decision,
         TableAccessQuery query,
         IAuthPluginHost authPluginHost,
-        CancellationToken ct)
+        CancellationToken ct,
+        RowPolicyFactory? rowPolicyFactory = null)
     {
         var table = query.Metadata.Identifier;
         var authzContext = new PluginAuthorizationContext
@@ -544,19 +545,11 @@ public sealed partial class TableAccessPolicy
 
             if (!string.IsNullOrWhiteSpace(hookResult.AdditionalRowFilterSql))
             {
-                try
+                decision = HookRowPolicyHelper.ApplyAdditionalRowFilter(decision, hookResult.AdditionalRowFilterSql, query.Metadata, rowPolicyFactory);
+                if (!decision.IsAllowed)
                 {
-                    Autheris.Application.Sql.SqlSecurityValidator.ValidatePredicateSql(
-                        hookResult.AdditionalRowFilterSql,
-                        nameof(hookResult.AdditionalRowFilterSql),
-                        allowSubqueries: false);
+                    return decision;
                 }
-                catch (Exception)
-                {
-                    return TableAccessDecision.Denied(table, "AUTH_HOOK_INVALID_FILTER: Additional row filter SQL failed validation.");
-                }
-
-                decision = decision.WithAdditionalRowFilter($"({hookResult.AdditionalRowFilterSql.Trim()})");
             }
 
             if (hookResult.DeniedColumns is { Count: > 0 } || !string.IsNullOrWhiteSpace(hookResult.AdditionalRowFilterSql))
