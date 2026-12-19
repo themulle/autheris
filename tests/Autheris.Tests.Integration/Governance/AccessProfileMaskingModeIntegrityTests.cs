@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
+using Autheris.Infrastructure.Persistence;
 using Npgsql;
 using NSubstitute;
 using Shouldly;
@@ -19,6 +20,7 @@ public sealed class AccessProfileMaskingModeIntegrityTests
     public async Task PostgreSqlStore_UndefinedMaskingMode_IsRefusedOnWrite_AndMissingLevelRowReadsAsStrict()
     {
         using var repo = GovernanceTestDatabase.CreateRepository(Substitute.For<IEpochValidationService>(), out var connectionString);
+        var profiles = new GovernanceAccessProfileRepository(repo);
 
         AccessProfile Profile(MaskingPolicyMode mode) => new()
         {
@@ -30,11 +32,11 @@ public sealed class AccessProfileMaskingModeIntegrityTests
             CreatedBy = "admin@autheris.internal"
         };
 
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => repo.UpsertProfileAsync(Profile((MaskingPolicyMode)7)));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => profiles.UpsertProfileAsync(Profile((MaskingPolicyMode)7)));
 
         // The mode is a PII level row with a CHECK 0..2; a profile left without that row (another writer) reads as the most restrictive mode.
-        await repo.UpsertProfileAsync(Profile(MaskingPolicyMode.Default));
-        (await repo.GetProfileAsync("prof-mode"))!.MaskingMode.ShouldBe(MaskingPolicyMode.Default);
+        await profiles.UpsertProfileAsync(Profile(MaskingPolicyMode.Default));
+        (await profiles.GetProfileAsync("prof-mode"))!.MaskingMode.ShouldBe(MaskingPolicyMode.Default);
         await using (var raw = new NpgsqlConnection(connectionString))
         {
             await raw.OpenAsync();
@@ -43,7 +45,7 @@ public sealed class AccessProfileMaskingModeIntegrityTests
             (await cmd.ExecuteNonQueryAsync()).ShouldBe(1);
         }
 
-        var fetched = await repo.GetProfileAsync("prof-mode");
+        var fetched = await profiles.GetProfileAsync("prof-mode");
         fetched.ShouldNotBeNull();
         fetched.MaskingMode.ShouldBe(MaskingPolicyMode.Strict);
     }

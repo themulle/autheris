@@ -221,11 +221,12 @@ public sealed class AuthPluginHostDisposalTests
 
         var disposeTask = Task.Run(() => host.Dispose());
 
-        // Wait until Dispose() has flipped _disposed and entered the drain loop; new callers fail closed immediately.
+        // Wait until Dispose() has flipped _disposed and entered the drain loop; probe authz hooks (no blocking hook registered)
+        // so the probe itself never blocks on BlockingRoleProvider if it runs before _disposed flips.
         await WaitHelper.WaitUntil(async () =>
         {
-            var probe = await host.EnrichRolesAsync(CreateSecurityContext(), CancellationToken.None);
-            return !probe.IsSuccess;
+            var probe = await host.EvaluateAuthorizationHooksAsync(CreateAuthorizationContext(), CancellationToken.None);
+            return probe.Outcome == PluginAuthorizationOutcome.Deny;
         }, WaitHelper.HangGuard, "Dispose did not enter draining state in time.");
 
         disposeTask.IsCompleted.ShouldBeFalse();

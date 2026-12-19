@@ -11,14 +11,6 @@ using Autheris.Application.Mcp.Interfaces;
 
 internal static class GoldenQueryStoreOperations
 {
-    private static DbCommand CreateCommand(DbConnection conn, DbTransaction? tx, string sql)
-    {
-        var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = sql;
-        return cmd;
-    }
-
     private const string GoldenDeleteSql = "DELETE FROM GOLDEN_QUERIES WHERE table_id = @table_id AND source = @source";
 
     private const string GoldenInsertSql = "INSERT INTO GOLDEN_QUERIES (id, table_id, source, source_key, title, description, query_text, variables_json, content_hash, updated_at) VALUES (@id, @table_id, @source, @source_key, @title, @description, @query_text, @variables_json, @content_hash, @updated_at)";
@@ -26,7 +18,7 @@ internal static class GoldenQueryStoreOperations
     private const string GoldenSelectSql = "SELECT g.id, g.table_id, t.source_name, t.schema_name, t.table_name, g.source, g.source_key, g.title, g.description, g.query_text, g.variables_json, g.content_hash, g.updated_at FROM GOLDEN_QUERIES g INNER JOIN TABLES t ON t.id = g.table_id WHERE t.is_active = 1 ORDER BY g.table_id, g.source, g.source_key";
 
     public static async Task ReplaceForTableAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession session,
         string tableId,
         GoldenQuerySource source,
         IReadOnlyList<GoldenQueryStoreEntry> entries,
@@ -47,21 +39,21 @@ internal static class GoldenQueryStoreOperations
         var sourceCode = ToSourceCode(source);
         var now = TimeProvider.System.GetUtcNow().ToUniversalTime();
         CatalogVersion newVersion;
-        await using (var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false))
+        await using (var conn = await session.OpenConnectionAsync(ct).ConfigureAwait(false))
         {
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
-                await using (var del = CreateCommand(conn, tx, GoldenDeleteSql))
+                await using (var del = conn.CreateGovernanceCommand(tx, GoldenDeleteSql))
                 {
                     del.AddBound("@table_id", tableId);
                     del.AddBound("@source", sourceCode);
-                    await repo.ExecuteNonQueryAsync(del, "GoldenQueries.Delete", ct).ConfigureAwait(false);
+                    await session.ExecuteNonQueryAsync(del, "GoldenQueries.Delete", ct).ConfigureAwait(false);
                 }
 
                 foreach (var entry in entries)
                 {
-                    await using var ins = CreateCommand(conn, tx, GoldenInsertSql);
+                    await using var ins = conn.CreateGovernanceCommand(tx, GoldenInsertSql);
                     ins.AddBound("@id", Guid.NewGuid().ToString("D"));
                     ins.AddBound("@table_id", tableId);
                     ins.AddBound("@source", sourceCode);
@@ -72,30 +64,30 @@ internal static class GoldenQueryStoreOperations
                     ins.AddBound("@variables_json", entry.VariablesJson, DbType.String);
                     ins.AddBound("@content_hash", entry.ComputeContentHash());
                     ins.AddBound("@updated_at", now, DbType.DateTimeOffset);
-                    await repo.ExecuteNonQueryAsync(ins, "GoldenQueries.Insert", ct).ConfigureAwait(false);
+                    await session.ExecuteNonQueryAsync(ins, "GoldenQueries.Insert", ct).ConfigureAwait(false);
                 }
 
-                newVersion = await repo.BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
-                await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+                newVersion = await session.BumpCatalogVersionAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
+                await session.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             }
             catch
             {
-                await repo.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+                await session.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
                 throw;
             }
         }
 
-        await repo.PublishCatalogChangedEventAsync(newVersion, ct).ConfigureAwait(false);
-        await repo.FlushGoldenScopeAsync(ct).ConfigureAwait(false);
+        await session.PublishCatalogChangedEventAsync(newVersion, ct).ConfigureAwait(false);
+        await session.FlushScopePendingAsync(ct).ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(GovernanceRepository repo, CancellationToken ct)
+    public static async Task<IReadOnlyList<GoldenQueryStoreRecord>> GetAllEntriesAsync(IGovernanceDbSession session, CancellationToken ct)
     {
-        await using var conn = await repo.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = CreateCommand(conn, null, GoldenSelectSql);
+        await using var conn = await session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, GoldenSelectSql);
 
         var list = new List<GoldenQueryStoreRecord>();
-        await using var reader = await repo.ExecuteReaderAsync(cmd, "GoldenQueries.GetForTenant", ct).ConfigureAwait(false);
+        await using var reader = await session.ExecuteReaderAsync(cmd, "GoldenQueries.GetForTenant", ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(new GoldenQueryStoreRecord(

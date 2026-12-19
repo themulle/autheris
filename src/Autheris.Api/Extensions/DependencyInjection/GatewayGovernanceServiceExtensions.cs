@@ -263,8 +263,7 @@ public static partial class GatewayGovernanceServiceExtensions
             Autheris.Application.Catalog.External.ICatalogChangeStore,
             IClassificationRepository,
             Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter,
-            Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore,
-            Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository
+            Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore
         where TMigrationRunner : class, IGovernanceMigrationRunner
     {
         services.AddSingleton<TRepository>();
@@ -300,7 +299,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<ICallerAttributeRepository>(sp => new GovernanceCallerAttributeRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<ITrustedDocumentRepository>(sp => new GovernanceTrustedDocumentRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // every engine persists access profiles; the in-memory repository is a test double only.
-        services.AddSingleton<IAccessProfileRepository>(sp => (IAccessProfileRepository)sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IAccessProfileRepository>(sp => new GovernanceAccessProfileRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IIdentityStoreRepository>(sp => new GovernanceIdentityStoreRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IFunctionalRightRepository>(sp => new GovernanceFunctionalRightRepository(sp.GetRequiredService<IGovernanceDbSession>()));
@@ -311,7 +310,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IClassificationRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton(sp => new Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocumentRepository>(sp => sp.GetRequiredService<Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore>());
-        services.AddSingleton<Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Mcp.Interfaces.IGoldenQueryRepository>(sp => new GovernanceGoldenQueryRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Products.IDataProductRepository>(sp => new Autheris.Infrastructure.Persistence.Products.GovernanceDataProductRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Docs.Interfaces.IDocLinkRepository>(sp => sp.GetRequiredService<Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore>());
         services.AddSingleton<Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter>(sp => sp.GetRequiredService<TRepository>());
