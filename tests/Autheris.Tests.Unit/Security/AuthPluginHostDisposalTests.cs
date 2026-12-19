@@ -52,6 +52,7 @@ public sealed class AuthPluginHostDisposalTests
         services.AddSingleton<IHostEnvironment>(new DevEnvironment());
         return new AuthPluginHost(
             Options.Create(options),
+            NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             NullLogger<AuthPluginHost>.Instance,
             serviceProvider: services.BuildServiceProvider());
     }
