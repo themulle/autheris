@@ -57,12 +57,11 @@ public sealed class CatalogCallerMigrationBatch4Tests
         var repo = Substitute.For<IGovernanceRepository>();
         repo.QueryTablesAsync(Arg.Any<CatalogTableQuery>(), Arg.Any<CancellationToken>())
             .Returns(call => catalog.QueryTablesAsync(call.Arg<CatalogTableQuery>(), call.Arg<CancellationToken>()));
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>()));
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
         var versions = Substitute.For<ICatalogVersionProvider>();
         versions.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<CatalogVersion>(new CatalogVersion(1, 1)));
 
-        await using var provider = new CatalogSnapshotProvider(repo, versions);
+        await using var provider = new CatalogSnapshotProvider(repo, versions, relationRepository: relationRepo);
         var snapshot = await provider.GetSnapshotAsync();
 
         snapshot.TableCount.ShouldBe(5);

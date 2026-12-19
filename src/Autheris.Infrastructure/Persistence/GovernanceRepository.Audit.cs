@@ -22,7 +22,7 @@ using Autheris.Infrastructure.Persistence.Dialects;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
-public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExportSource, IDisposable, IAsyncDisposable
+public partial class GovernanceRepository : IAuditLogRepository, IDisposable, IAsyncDisposable
 {
     private readonly SemaphoreSlim _auditLock = new(1, 1);
     private volatile bool _isAuditPipelineFaulted;
@@ -755,23 +755,6 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
         return true;
     }
-
-    public async Task<AuditChainRange?> GetAuditChainRangeAsync(DateTimeOffset windowFrom, DateTimeOffset windowTo, CancellationToken ct = default)
-    {
-        await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await AuditSqlCore.GetAuditChainRangeAsync(conn, AuditSql.SelectChainRangeMinMax, AuditSql.SelectChainRangeCount, windowFrom, windowTo, ct).ConfigureAwait(false);
-    }
-
-    public async Task<IReadOnlyList<AuditChainRecord>> GetAuditChainPageAsync(long afterRowId, long lastRowIdInclusive, int pageSize, CancellationToken ct = default)
-    {
-        await FlushAuditChannelAsync(ct).ConfigureAwait(false);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var sql = IsPostgreSql ? AuditSql.SelectChainPagePg : AuditSql.SelectChainPageSs;
-        return await AuditSqlCore.GetAuditChainPageAsync(conn, sql, afterRowId, lastRowIdInclusive, pageSize, ct).ConfigureAwait(false);
-    }
-
-    public AuditChainAnchor? GetVerifiedChainAnchor() => TryLoadVerifiedAnchor(out _);
 
     public async Task<AuditPurgeCheckpoint?> GetLatestPurgeCheckpointAsync(CancellationToken ct = default)
     {

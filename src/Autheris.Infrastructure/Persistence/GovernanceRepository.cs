@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 /// Persists and queries governance metadata across supported engines using <see cref="IGovernanceSqlDialect"/>.
 /// Enforces safe parameterization and confidentiality in logging.
 /// </summary>
-public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IColumnCatalogVersionWriter, IGovernanceDbSession, Autheris.Application.Catalog.ICatalogVersionFlusher
+public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IColumnCatalogVersionWriter, IGovernanceDbSession, Autheris.Application.Catalog.ICatalogVersionFlusher
 {
     private readonly IIndividualGrantLimits _grantLimits;
     internal long MetadataCacheTtlTicks { get; }
@@ -321,6 +321,19 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
     string IGovernanceDbSession.SelectRequestStatusForUpdateSql => SelectRequestStatusForUpdateSql;
 
     Func<DbConnection, DbTransaction, CancellationToken, Task>? IGovernanceDbSession.ConsentStatusUpdateSeam => ConsentStatusUpdateSeam;
+
+    Task IGovernanceDbSession.FlushAuditChannelAsync(CancellationToken ct) =>
+        FlushAuditChannelAsync(ct);
+
+    AuditChainAnchor? IGovernanceDbSession.TryLoadVerifiedAnchor() =>
+        TryLoadVerifiedAnchor(out _);
+
+    internal Task<long> AppendConsentEventInTransactionAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        Autheris.Application.ConsentRequests.Events.ConsentEventWrite entry,
+        CancellationToken ct) =>
+        GovernanceConsentEventOutbox.AppendConsentEventInTransactionAsync(conn, tx, entry, _dialect, ct);
 
     private GovernanceConsentWorkflowConfigRepository? _consentWorkflowConfigStore;
 

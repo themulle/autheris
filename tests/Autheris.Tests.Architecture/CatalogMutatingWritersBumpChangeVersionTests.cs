@@ -39,7 +39,7 @@ public sealed class CatalogMutatingWritersBumpChangeVersionTests
     {
         var root = RepositoryScan.FindRepositoryRoot();
         var catalogSource = File.ReadAllText(Path.Combine(root, "src/Autheris.Infrastructure/Persistence/GovernanceRepository.Catalog.cs"));
-        var relationsSource = File.ReadAllText(Path.Combine(root, "src/Autheris.Infrastructure/Persistence/GovernanceRepository.CatalogRelations.cs"));
+        var relationsSource = File.ReadAllText(Path.Combine(root, "src/Autheris.Infrastructure/Persistence/GovernanceTableRelationRepository.cs"));
 
         var writeCatalogSettings = ExtractMethod(catalogSource, "WriteCatalogSettingsAsync");
         writeCatalogSettings.ShouldContain("BumpCatalogVersionInternalAsync");
@@ -59,7 +59,7 @@ public sealed class CatalogMutatingWritersBumpChangeVersionTests
         setCrossSource.ShouldContain("BumpRelationTableEpochsInternalAsync");
         setCrossSource.ShouldContain("InvalidateRelationEpochsAsync");
 
-        var flushCatalogVersion = ExtractMethod(relationsSource, "FlushCatalogVersionAsync");
+        var flushCatalogVersion = ExtractMethod(catalogSource, "FlushCatalogVersionAsync");
         flushCatalogVersion.ShouldContain("SnapshotDeferredEpochTables");
         flushCatalogVersion.ShouldContain("StampDeferredChangeVersionsAsync");
         flushCatalogVersion.ShouldContain("ClearDeferredEpochTables");

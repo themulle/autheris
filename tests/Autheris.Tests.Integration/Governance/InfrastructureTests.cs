@@ -177,7 +177,7 @@ public class InfrastructureTests : IDisposable
     public async Task GetRelationsForTable_ReturnsConfiguredRelation()
     {
         var parentTable = new TableIdentifier("finance", "dbo", "finance_table_1");
-        var relations = await _repository.GetRelationsForTableAsync(parentTable);
+        var relations = await new GovernanceTableRelationRepository(_repository).GetRelationsForTableAsync(parentTable);
 
         relations.ShouldNotBeNull();
         relations.Count.ShouldBeGreaterThanOrEqualTo(1);

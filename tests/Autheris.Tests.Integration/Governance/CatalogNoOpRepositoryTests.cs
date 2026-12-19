@@ -166,17 +166,18 @@ public sealed class CatalogNoOpRepositoryTests : IDisposable
             JoinKeysChild = ["id"]
         };
 
-        var created = await _repo.CreateRelationAsync(relation);
+        var relationRepo = new GovernanceTableRelationRepository(_repo);
+        var created = await relationRepo.CreateRelationAsync(relation);
         created.Created.ShouldBeTrue();
         var versionAfterCreate = await _repo.GetCatalogVersionAsync();
 
-        var second = await _repo.CreateRelationAsync(relation);
+        var second = await relationRepo.CreateRelationAsync(relation);
         second.StoredId.ShouldBe(created.StoredId);
         second.Created.ShouldBeFalse();
         second.KeysChanged.ShouldBeFalse();
         (await _repo.GetCatalogVersionAsync()).ShouldBe(versionAfterCreate);
 
-        var updatedCardinality = await _repo.CreateRelationAsync(new TableRelation
+        var updatedCardinality = await relationRepo.CreateRelationAsync(new TableRelation
         {
             Id = relation.Id,
             ParentTableIdentifier = parentId,

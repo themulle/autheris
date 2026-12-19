@@ -251,9 +251,6 @@ public static partial class GatewayGovernanceServiceExtensions
             IAuditLogRepository,
             IPolicyEpochRepository,
             IConsentApprovalRepository,
-            ITableRelationRepository,
-            IAuditChainExportSource,
-            Autheris.Application.ConsentRequests.Events.IConsentEventOutbox,
             Autheris.Application.Governance.Grants.IGrantExpiryStore,
             IClassificationRepository,
             Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter
@@ -283,10 +280,10 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IConsentApprovalRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>(sp => new GovernanceConsentWorkflowConfigRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository>(sp => new GovernanceConsentWorkflowAdminRepository(sp.GetRequiredService<IGovernanceDbSession>()));
-        services.AddSingleton<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(sp => new GovernanceConsentEventOutbox(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Governance.Grants.IGrantExpiryStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IConsentDescriptionRepository>(sp => sp.GetRequiredService<Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository>()); // INC1 (same validating decorator instance as IConsentRepository)
-        services.AddSingleton<ITableRelationRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<ITableRelationRepository>(sp => new GovernanceTableRelationRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IWebhookOutbox>(sp => new GovernanceWebhookOutbox(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IVirtualFilterRepository>(sp => new GovernanceVirtualFilterRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<ICallerAttributeRepository>(sp => new GovernanceCallerAttributeRepository(sp.GetRequiredService<IGovernanceDbSession>()));
@@ -357,7 +354,7 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetRequiredService<IGovernanceSqlDialect>(),
                 sp.GetService<TimeProvider>()));
         services.AddSingleton<Autheris.Infrastructure.Health.GovernanceSchemaVersionReadinessCheck>();
-        services.AddSingleton<IAuditChainExportSource>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IAuditChainExportSource>(sp => new GovernanceAuditChainExportSource(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<ICdcWatermarkRepository>(sp => new GovernanceCdcWatermarkRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IConsumerAggregationRepository>(sp => new GovernanceConsumerAggregationRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
