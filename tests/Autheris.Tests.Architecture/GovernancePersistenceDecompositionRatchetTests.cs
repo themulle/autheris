@@ -22,7 +22,7 @@ public sealed class GovernancePersistenceDecompositionRatchetTests
     internal const int MaxGovernanceRepositoryInterfaces = 16;
 
     // #1856: places in src/Autheris.Api that resolve the concrete repository (GetRequiredService<TRepository>/<GovernanceRepository>).
-    internal const int MaxConcreteRepositoryResolutionsInApi = 9;
+    internal const int MaxConcreteRepositoryResolutionsInApi = 0;
 
     // #1856: Infrastructure parameters typed as the concrete GovernanceRepository outside its own partials.
     internal const int MaxConcreteRepositoryParametersInInfrastructure = 0;
