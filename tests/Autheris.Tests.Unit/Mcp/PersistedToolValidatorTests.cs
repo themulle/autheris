@@ -65,7 +65,7 @@ public sealed class PersistedToolValidatorTests
     public void Array_arguments_rejected(string json)
     {
         Validate(json, out var reason).ShouldBeFalse();
-        reason.ShouldBe(PersistedToolValidator.InvalidArgumentsCode);
+        reason.ShouldBe("invalid_arguments: arguments must be a JSON object");
     }
 
     [Fact]
@@ -105,7 +105,8 @@ public sealed class PersistedToolValidatorTests
     public void Nested_undeclared_property_rejected()
     {
         Validate("""{"dataset":"a.b.c","filter":{"column":"x","bypassRls":true}}""", out var reason).ShouldBeFalse();
-        reason.ShouldBe(PersistedToolValidator.InvalidArgumentsCode);
+        // Issue #1987: the declared parent is named, the undeclared member is not.
+        reason.ShouldBe("invalid_arguments: filter: has a member that the input schema does not declare");
         Validate("""{"dataset":"a.b.c","extra":1}""", out _).ShouldBeFalse();
         Validate("""{"dataset":"a.b.c","tags":[{"a":1}]}""", out _).ShouldBeFalse();
     }
@@ -178,7 +179,9 @@ public sealed class PersistedToolValidatorTests
         {
             Validate(json, out var reason).ShouldBeFalse();
             reason.ShouldNotBeNull();
-            reason.ShouldBe("invalid_arguments");
+            // Issue #1987: the fixed code, optionally followed by a declared argument name and a fixed rule.
+            reason.ShouldStartWith("invalid_arguments");
+            PersistedToolValidator.FailureDetail(reason).ShouldBe(reason);
             reason.ShouldNotContain("S3CRET");
             reason.ShouldNotContain("dataset");
             reason.ShouldNotContain("secretParam");

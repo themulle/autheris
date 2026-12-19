@@ -350,6 +350,46 @@ public sealed class McpDatasetToolsEndToEndTests : IClassFixture<McpDatasetTools
         mutation.ShouldContain("DATASET_NOT_FOUND");
     }
 
+    [Fact]
+    public async Task Describe_EmptyOptionalArguments_MeanNotGiven_AndARealViolationNamesTheArgument()
+    {
+        // Issue #1987: a client that sends every optional argument, empty when not needed.
+        await SeedCatalogAndConsentAsync();
+        var client = Client();
+
+        var (fullError, full) = await CallAsync(client, "describe_dataset", new
+        {
+            dataset = "default.main.mcp_cranes",
+            sqlName = "",
+            relations = "",
+            columns = Array.Empty<string>(),
+            columnOffset = 0,
+            columnLimit = 500,
+            include = new[] { "columns", "keys", "indexes" },
+            datasets = Array.Empty<string>(),
+            brief = false,
+            format = "full",
+            language = "de"
+        });
+        fullError.ShouldBeFalse(full.ToString());
+        full.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString())
+            .ShouldBe(["id", "serial_number", "crane_type", "tonnage"]);
+
+        var (compactError, compact) = await CallAsync(client, "describe_dataset", new
+        {
+            format = "compact",
+            datasets = new[] { "default.main.mcp_cranes" },
+            dataset = "",
+            sqlName = ""
+        });
+        compactError.ShouldBeFalse(compact.ToString());
+        compact.GetProperty("tables").EnumerateArray().Select(t => t.GetProperty("dataset").GetString()).ShouldBe(["default.main.mcp_cranes"]);
+
+        var tooMany = AssertEnvelope(await ToolAsync(client, "describe_dataset", new { dataset = "default.main.mcp_cranes", sqlName = "", columnLimit = 900 }));
+        tooMany.GetProperty("code").GetString().ShouldBe("INVALID_PARAMS");
+        tooMany.GetProperty("detail").GetString().ShouldBe("invalid_arguments: columnLimit: must be at most 500");
+    }
+
     private static string TextOf(ModelContextProtocol.Protocol.CallToolResult result) =>
         string.Concat(result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(c => c.Text));
 

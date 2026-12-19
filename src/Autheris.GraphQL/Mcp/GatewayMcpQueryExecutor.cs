@@ -114,17 +114,18 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         if (System.Text.Encoding.UTF8.GetByteCount(effectiveArguments) > PersistedToolValidator.MaxArgumentsBytes)
         {
             _logger.LogWarning("MCP tool '{ToolName}' rejected: arguments exceed the size limit.", tool.Name);
-            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "invalid_arguments: arguments are too large or too deeply nested");
         }
 
         try
         {
             using var doc = JsonDocument.Parse(effectiveArguments);
-            // F-AI-11: Validate tool parameters and prompt injection shield. The failure text is the fixed code only.
-            if (!_persistedToolValidator.ValidateToolInvocation(tool, doc.RootElement, out _))
+            // F-AI-11: Validate tool parameters and prompt injection shield. Issue #1987: the detail names the argument (a name the schema
+            // declares) and the violated rule; FailureDetail lets only that shape through, never a client value.
+            if (!_persistedToolValidator.ValidateToolInvocation(tool, doc.RootElement, out var failureReason))
             {
                 _logger.LogWarning("MCP tool '{ToolName}' failed persisted tool validation.", tool.Name);
-                return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+                return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.FailureDetail(failureReason));
             }
 
             if (doc.RootElement.ValueKind == JsonValueKind.Object)
@@ -375,29 +376,10 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             }
 
             McpDescribeNarrowing.Request? describeNarrowing = null;
-            if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(tool.Name, McpDatasetTools.DescribeDataset, StringComparison.OrdinalIgnoreCase)
+                && DescribeNarrowingError(tool.Name, variables, Number("columnOffset"), Number("columnLimit"), Bool("brief") ?? false, out describeNarrowing) is { } narrowingError)
             {
-                var columnOffset = Number("columnOffset");
-                var columnLimit = Number("columnLimit");
-                if ((variables.GetValueOrDefault("columnOffset") is not null && columnOffset is null) ||
-                    (variables.GetValueOrDefault("columnLimit") is not null && columnLimit is null) ||
-                    !McpDescribeNarrowing.TryParse(
-                        variables.GetValueOrDefault("include"),
-                        variables.GetValueOrDefault("columns"),
-                        columnOffset,
-                        columnLimit,
-                        variables.GetValueOrDefault("relations"),
-                        out var parsedNarrowing))
-                {
-                    return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
-                }
-
-                if ((Bool("brief") ?? false) && parsedNarrowing.ConflictsWithBrief)
-                {
-                    return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
-                }
-
-                describeNarrowing = parsedNarrowing;
+                return narrowingError;
             }
 
             // Issues #798 / #804: a present accessStatus is a known status string; non-string, blank and unknown values are rejected with
@@ -787,6 +769,58 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         return System.Text.Encoding.UTF8.GetString(writer.WrittenSpan);
     }
 
+    /// <summary>
+    /// Reads the <c>describe_dataset</c> narrowing arguments; returns the INVALID_PARAMS result of the first violation, else null. Issue #1987:
+    /// each failure names the argument and the rule (fixed texts, never the value).
+    /// </summary>
+    private static string? DescribeNarrowingError(
+        string toolName,
+        Dictionary<string, object?> variables,
+        int? columnOffset,
+        int? columnLimit,
+        bool brief,
+        out McpDescribeNarrowing.Request? narrowing)
+    {
+        narrowing = null;
+        if (variables.GetValueOrDefault("columnOffset") is not null && columnOffset is null)
+        {
+            return CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: columnOffset: must be an integer");
+        }
+
+        if (variables.GetValueOrDefault("columnLimit") is not null && columnLimit is null)
+        {
+            return CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: columnLimit: must be an integer");
+        }
+
+        if (!McpDescribeNarrowing.TryParse(
+                variables.GetValueOrDefault("include"),
+                variables.GetValueOrDefault("columns"),
+                columnOffset,
+                columnLimit,
+                variables.GetValueOrDefault("relations"),
+                out var parsed,
+                out var invalidArgument))
+        {
+            return invalidArgument switch
+            {
+                "include" => CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: include: must list known section names (at most 200)"),
+                "columns" => CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: columns: must list non-blank column names (at most 200)"),
+                "columnOffset" => CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: columnOffset: must be at least 0"),
+                "columnLimit" => CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: columnLimit: must be between 1 and 500"),
+                "relations" => CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: relations: must be a non-blank term of at most 200 characters"),
+                _ => CreateErrorResult(toolName, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode)
+            };
+        }
+
+        if (brief && parsed.ConflictsWithBrief)
+        {
+            return CreateErrorResult(toolName, McpErrorCodes.InvalidParams, "invalid_arguments: brief: cannot be combined with include graphql or relations");
+        }
+
+        narrowing = parsed;
+        return null;
+    }
+
     internal static ClaimsPrincipal BuildPrincipal(McpSessionContext sessionContext) =>
         GraphQlCallerPrincipal.BuildMcpSessionPrincipal(sessionContext);
 
@@ -811,7 +845,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         int? days = variables.TryGetValue("durationDays", out var d) ? d switch { int i => i, long l when l is >= 1 and <= int.MaxValue => (int)l, double x when x >= 1 && x <= int.MaxValue && x == Math.Floor(x) => (int)x, _ => 0 } : null;
         if (days is 0)
         {
-            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+            return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "invalid_arguments: durationDays: must be a positive integer");
         }
 
         List<string>? clearColumns = null;
@@ -819,7 +853,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
         {
             if (cc is not System.Collections.IEnumerable items || cc is string)
             {
-                return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, PersistedToolValidator.InvalidArgumentsCode);
+                return CreateErrorResult(tool.Name, McpErrorCodes.InvalidParams, "invalid_arguments: clearColumns: must be an array");
             }
 
             clearColumns = [];

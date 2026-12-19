@@ -68,10 +68,11 @@ public sealed class McpPersistedToolSecurityTests
         // Act
         var isValid = _validator.ValidateToolInvocation(tool, argsDoc.RootElement, out var failureReason);
 
-        // Assert
+        // Assert: issue #1987 names the rule, never the undeclared name or a value.
         isValid.ShouldBeFalse();
         failureReason.ShouldNotBeNull();
-        failureReason.ShouldBe("invalid_arguments");
+        failureReason.ShouldBe("invalid_arguments: unknown argument (not declared in the input schema)");
+        failureReason.ShouldNotContain("bypassRls");
     }
 
     [Theory]
