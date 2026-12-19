@@ -463,19 +463,19 @@ internal static class ConnectionGraphQlTypes
             throw;
         }
 
-        if (deferredError != null)
-        {
-            throw deferredError;
-        }
-
-        int? totalCount = null;
-        if (first > 0 && !keysetUnavailable && IsTotalCountSelected(ctx))
-        {
-            totalCount = await TryCountAsync(ctx, treeService, principal, queryNode, whereFilter, headers, opId).ConfigureAwait(false);
-        }
-
         using (doc)
         {
+            if (deferredError != null)
+            {
+                throw deferredError;
+            }
+
+            int? totalCount = null;
+            if (first > 0 && !keysetUnavailable && IsTotalCountSelected(ctx))
+            {
+                totalCount = await TryCountAsync(ctx, treeService, principal, queryNode, whereFilter, headers, opId).ConfigureAwait(false);
+            }
+
             var root = doc.RootElement.Clone();
             var list = new List<JsonElement>();
             if (root.ValueKind == JsonValueKind.Array)

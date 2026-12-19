@@ -74,6 +74,15 @@ public static class CdcStreamEventSource
         finally
         {
             await cts.CancelAsync().ConfigureAwait(false);
+            merged.Writer.TryComplete();
+            try
+            {
+                await Task.WhenAll(pumps).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Pump faults have already been surfaced on the merged channel.
+            }
         }
     }
 
@@ -106,7 +115,14 @@ public static class CdcStreamEventSource
         {
             // The first failing source ends the whole merge with its exception; the other sources are stopped.
             writer.TryComplete(ex);
-            await cts.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await cts.CancelAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // CancellationTokenSource already disposed as merge is tearing down.
+            }
         }
     }
 }

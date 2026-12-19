@@ -158,22 +158,22 @@ public sealed class ParquetGraphQLResponseMiddleware
             return;
         }
 
-        var sourceBytes = capture.GetBufferedBytes();
+        var sourceMemory = capture.WrittenMemory;
         if (context.Response.StatusCode != StatusCodes.Status200OK || !IsJsonContentType(context.Response.ContentType))
         {
-            await WriteOriginalAsync(context, sourceBytes, ct);
+            await WriteOriginalAsync(context, sourceMemory, ct);
             return;
         }
 
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(sourceBytes);
+            document = JsonDocument.Parse(sourceMemory);
         }
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "GraphQL response could not be parsed for Parquet conversion. TraceId={TraceId}", context.TraceIdentifier);
-            await WriteOriginalAsync(context, sourceBytes, ct);
+            await WriteOriginalAsync(context, sourceMemory, ct);
             return;
         }
 
@@ -182,7 +182,7 @@ public sealed class ParquetGraphQLResponseMiddleware
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                await WriteOriginalAsync(context, sourceBytes, ct);
+                await WriteOriginalAsync(context, sourceMemory, ct);
                 return;
             }
 
@@ -192,7 +192,7 @@ public sealed class ParquetGraphQLResponseMiddleware
                 !(errors.ValueKind == JsonValueKind.Array && errors.GetArrayLength() == 0))
             {
                 context.Response.Headers[ConversionHeader] = "skipped-errors";
-                await WriteOriginalAsync(context, sourceBytes, ct);
+                await WriteOriginalAsync(context, sourceMemory, ct);
                 return;
             }
 
@@ -412,7 +412,7 @@ public sealed class ParquetGraphQLResponseMiddleware
                mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task WriteOriginalAsync(HttpContext context, byte[] body, CancellationToken ct)
+    private static async Task WriteOriginalAsync(HttpContext context, ReadOnlyMemory<byte> body, CancellationToken ct)
     {
         context.Response.ContentLength = body.Length;
         if (body.Length > 0)

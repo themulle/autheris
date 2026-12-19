@@ -302,9 +302,9 @@ public sealed partial class GovernedSqlExecutor
             {
                 await executionTask.ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!completedEnumerating)
+            catch (Exception) when (!completedEnumerating)
             {
-                // Expected when enumeration stops early (consumer break, consumer exception, or caller cancellation).
+                // Already observed via channel or expected when enumeration stops early.
             }
         }
     }
