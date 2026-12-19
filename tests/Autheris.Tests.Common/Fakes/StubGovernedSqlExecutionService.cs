@@ -27,22 +27,75 @@ public sealed class StubGovernedSqlExecutionService : IGovernedSqlExecutionServi
         ClaimsPrincipal user,
         Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
-        => ExecuteGovernedQueryAsync(
+    {
+        if (OnStream is null && OnBuffered is not null)
+        {
+            return ExecuteBufferedAsStreamAsync(request, user, rowWriter, ct);
+        }
+
+        return ExecuteGovernedQueryAsync(
             request,
             user,
             (reader, token) => rowWriter(reader, new GovernedResultInfo(SqlResultColumns.Describe(reader), ImmutableArray<bool>.Empty), token),
             ct);
+    }
 
-    public Task ExecuteGovernedQueryAsync(
+    private async Task ExecuteBufferedAsStreamAsync(
+        GovernedSqlQueryRequest request,
+        ClaimsPrincipal user,
+        Func<DbDataReader, GovernedResultInfo, CancellationToken, Task> rowWriter,
+        CancellationToken ct)
+    {
+        _requests.Add(request);
+        var result = await OnBuffered!(request, user, ct).ConfigureAwait(false);
+        var rows = new object?[result.Rows.Count][];
+        for (int r = 0; r < result.Rows.Count; r++)
+        {
+            var values = new object?[result.Columns.Count];
+            for (int c = 0; c < result.Columns.Count; c++)
+            {
+                values[c] = result.Rows[r].TryGetValue(result.Columns[c], out var v) ? v : null;
+            }
+
+            rows[r] = values;
+        }
+
+        var columns = result.Columns.Select(static name => new SqlResultColumn(name, typeof(object))).ToArray();
+        await using var reader = new StubDbDataReader(result.Columns, rows);
+        await rowWriter(reader, new GovernedResultInfo(columns, ImmutableArray<bool>.Empty), ct).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteGovernedQueryAsync(
         GovernedSqlQueryRequest request,
         ClaimsPrincipal user,
         Func<DbDataReader, CancellationToken, Task> rowWriter,
         CancellationToken ct = default)
     {
         _requests.Add(request);
-        return OnStream is not null
-            ? OnStream(request, user, rowWriter, ct)
-            : Task.CompletedTask;
+        if (OnStream is not null)
+        {
+            await OnStream(request, user, rowWriter, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (OnBuffered is not null)
+        {
+            var result = await OnBuffered(request, user, ct).ConfigureAwait(false);
+            var rows = new object?[result.Rows.Count][];
+            for (int r = 0; r < result.Rows.Count; r++)
+            {
+                var values = new object?[result.Columns.Count];
+                for (int c = 0; c < result.Columns.Count; c++)
+                {
+                    values[c] = result.Rows[r].TryGetValue(result.Columns[c], out var v) ? v : null;
+                }
+
+                rows[r] = values;
+            }
+
+            await using var reader = new StubDbDataReader(result.Columns, rows);
+            await rowWriter(reader, ct).ConfigureAwait(false);
+        }
     }
 
     public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(

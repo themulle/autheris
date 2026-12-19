@@ -172,9 +172,12 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
     {
         var manager = new AsyncQueryJobManager(_auditLogRepo, environment: _environment);
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
-        sqlService.ExecuteQueryBufferedAsync(
-            Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<GovernedSqlResult>(failure));
+        sqlService.ExecuteGovernedQueryAsync(
+            Arg.Any<GovernedSqlQueryRequest>(),
+            Arg.Any<ClaimsPrincipal>(),
+            Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
+            Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(failure));
         var services = new ServiceCollection();
         services.AddScoped(_ => sqlService);
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
@@ -231,22 +234,23 @@ public sealed class AsyncQueryJobManagerTests : IDisposable
         var user = CreateUser("alice");
 
         var sqlService = Substitute.For<IGovernedSqlExecutionService>();
-        var rows = new List<IReadOnlyDictionary<string, object?>>
-        {
-            new Dictionary<string, object?> { ["id"] = 1, ["email"] = "a***@example.com" }
-        };
-        var governedResult = new GovernedSqlResult(
-            OriginalSql: "SELECT id, email FROM users",
-            Columns: new[] { "id", "email" },
-            Rows: rows,
-            RowCount: 1,
-            ElapsedMilliseconds: 15);
-
-        sqlService.ExecuteQueryBufferedAsync(
+        sqlService.ExecuteGovernedQueryAsync(
             Arg.Any<GovernedSqlQueryRequest>(),
             Arg.Any<ClaimsPrincipal>(),
+            Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
             Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(governedResult));
+            .Returns(async call =>
+            {
+                var writer = call.ArgAt<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(2);
+                var ct = call.ArgAt<CancellationToken>(3);
+                await using var reader = new Autheris.Tests.Common.Fakes.StubDbDataReader(["id", "email"], [[1, "a***@example.com"]]);
+                await writer(
+                    reader,
+                    new Autheris.Application.Sql.GovernedResultInfo(
+                        [new Autheris.Application.Sql.SqlResultColumn("id", typeof(int)), new Autheris.Application.Sql.SqlResultColumn("email", typeof(string))],
+                        System.Collections.Immutable.ImmutableArray<bool>.Empty),
+                    ct);
+            });
 
         var services = new ServiceCollection();
         services.AddScoped(_ => sqlService);

@@ -573,6 +573,19 @@ public sealed class Issue1097RuntimeAuthAndAtomicityTests
 
     private sealed class StaticBufferedSqlService : IGovernedSqlExecutionService
     {
+        public async Task ExecuteGovernedQueryAsync(
+            GovernedSqlQueryRequest request,
+            ClaimsPrincipal user,
+            Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task> rowWriter,
+            CancellationToken ct = default)
+        {
+            await using var reader = new Autheris.Tests.Common.Fakes.StubDbDataReader(["id", "ssn"], [[1, "123-45-6789"]]);
+            var info = new Autheris.Application.Sql.GovernedResultInfo(
+                [new Autheris.Application.Sql.SqlResultColumn("id", typeof(int)), new Autheris.Application.Sql.SqlResultColumn("ssn", typeof(string))],
+                System.Collections.Immutable.ImmutableArray<bool>.Empty);
+            await rowWriter(reader, info, ct);
+        }
+
         public Task<GovernedSqlResult> ExecuteQueryBufferedAsync(GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default)
             => Task.FromResult(new GovernedSqlResult("s", ["id", "ssn"], [new Dictionary<string, object?> { ["id"] = 1, ["ssn"] = "123-45-6789" }], 1, 1));
 

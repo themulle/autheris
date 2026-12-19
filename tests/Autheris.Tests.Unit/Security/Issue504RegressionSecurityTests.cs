@@ -294,10 +294,23 @@ public sealed class CsvExportTests : IDisposable
             ["safe_col"] = "normal"
         };
         var sqlResult = new GovernedSqlResult("SELECT 1", columns, [row], 1, 1);
-        var sqlService = NullFake.Create<IGovernedSqlExecutionService>((method, _) =>
-            method.Name == nameof(IGovernedSqlExecutionService.ExecuteQueryBufferedAsync)
+        var sqlService = NullFake.Create<IGovernedSqlExecutionService>((method, args) =>
+        {
+            if (method.Name == nameof(IGovernedSqlExecutionService.ExecuteGovernedQueryAsync))
+            {
+                var writer = (Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>)args![2]!;
+                var ct = (CancellationToken)args[3]!;
+                var reader = new Autheris.Tests.Common.Fakes.StubDbDataReader(columns, [["v1", "v2", "v3", "v4", "normal"]]);
+                var info = new Autheris.Application.Sql.GovernedResultInfo(
+                    columns.Select(c => new Autheris.Application.Sql.SqlResultColumn(c, typeof(string))).ToArray(),
+                    System.Collections.Immutable.ImmutableArray<bool>.Empty);
+                return writer(reader, info, ct);
+            }
+
+            return method.Name == nameof(IGovernedSqlExecutionService.ExecuteQueryBufferedAsync)
                 ? Task.FromResult(sqlResult)
-                : NullFake.UseDefault);
+                : NullFake.UseDefault;
+        });
 
         var services = new ServiceCollection();
         services.AddScoped(_ => sqlService);

@@ -1,3 +1,4 @@
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Common;
 namespace Autheris.Tests.Unit.Jobs;
 
@@ -55,8 +56,18 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: options);
         var sql = Substitute.For<IGovernedSqlExecutionService>();
         GovernedSqlQueryRequest? captured = null;
-        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1)));
+        sql.ExecuteGovernedQueryAsync(
+                Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var writer = call.ArgAt<Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task>>(2);
+                var ct = call.ArgAt<CancellationToken>(3);
+                await using var reader = new StubDbDataReader(["id"], []);
+                await writer(reader, new GovernedResultInfo([new SqlResultColumn("id", typeof(int))], System.Collections.Immutable.ImmutableArray<bool>.Empty), ct);
+            });
         var services = new ServiceCollection();
         services.AddScoped(_ => sql);
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance, options);
@@ -100,8 +111,18 @@ public sealed class AsyncJobSr_H_05Tests : IDisposable
         var options = Opts();
         var sql = Substitute.For<IGovernedSqlExecutionService>();
         GovernedSqlQueryRequest? captured = null;
-        sql.ExecuteQueryBufferedAsync(Arg.Do<GovernedSqlQueryRequest>(r => captured = r), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1)));
+        sql.ExecuteGovernedQueryAsync(
+                Arg.Do<GovernedSqlQueryRequest>(r => captured = r),
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var writer = call.ArgAt<Func<System.Data.Common.DbDataReader, GovernedResultInfo, CancellationToken, Task>>(2);
+                var ct = call.ArgAt<CancellationToken>(3);
+                await using var reader = new StubDbDataReader(["id"], []);
+                await writer(reader, new GovernedResultInfo([new SqlResultColumn("id", typeof(int))], System.Collections.Immutable.ImmutableArray<bool>.Empty), ct);
+            });
         var manager = new AsyncQueryJobManager(_audit, environment: _env, options: options);
         var services = new ServiceCollection();
         services.AddScoped(_ => sql);

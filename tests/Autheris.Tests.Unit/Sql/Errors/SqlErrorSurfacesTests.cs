@@ -343,8 +343,12 @@ public sealed class SqlErrorSurfacesTests
             var audit = new InMemoryAuditLogRepository();
             var manager = new AsyncQueryJobManager(audit, environment: env);
             var sql = Substitute.For<IGovernedSqlExecutionService>();
-            sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-                .Returns<Task<GovernedSqlResult>>(_ => throw new WebSqlPolicyException(HostileMarker + " password=hunter2"));
+            sql.ExecuteGovernedQueryAsync(
+                    Arg.Any<GovernedSqlQueryRequest>(),
+                    Arg.Any<ClaimsPrincipal>(),
+                    Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
+                    Arg.Any<CancellationToken>())
+                .Returns<Task>(_ => throw new WebSqlPolicyException(HostileMarker + " password=hunter2"));
             var services = new ServiceCollection();
             services.AddScoped(_ => sql);
             var worker = new AsyncQueryJobBackgroundWorker(
