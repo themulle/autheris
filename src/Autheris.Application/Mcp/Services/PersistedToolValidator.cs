@@ -2,6 +2,7 @@ namespace Autheris.Application.Mcp.Services;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -12,13 +13,16 @@ using Autheris.Domain.Model;
 /// <summary>
 /// Closed-world, recursive validation of MCP tool arguments against the declared
 /// <see cref="McpToolDefinition.InputJsonSchema"/>. Tools are code defined, so the schema is the contract: everything it does not
-/// declare is rejected (<c>additionalProperties</c> is <c>false</c> by default at every level). Every failure carries the fixed code
-/// <see cref="InvalidArgumentsCode"/>; the parameter name, the matched rule and the client value are never echoed.
+/// declare is rejected (<c>additionalProperties</c> is <c>false</c> by default at every level). Every failure starts with the fixed code
+/// <see cref="InvalidArgumentsCode"/>. Issue #1987: the failure names the argument and the violated rule so an agent can correct its call,
+/// in the form <c>invalid_arguments: &lt;argument&gt;: &lt;rule&gt;</c>. The argument path is built only from names the schema declares
+/// (a member of an open map is written as <c>*</c>, an undeclared argument is never named) and the rule is a fixed text of this class
+/// (bounds come from the schema), so the client value is never echoed. A blocked phrase answers the bare code.
 /// The English phrase list is not a security boundary; it only adds a block on top of the schema check.
 /// </summary>
-public sealed class PersistedToolValidator : IPersistedToolValidator
+public sealed partial class PersistedToolValidator : IPersistedToolValidator
 {
-    /// <summary>The only failure text: no parameter name, no matched keyword, no value.</summary>
+    /// <summary>The fixed code every failure text starts with.</summary>
     public const string InvalidArgumentsCode = "invalid_arguments";
 
     /// <summary>Maximum size of the raw arguments JSON (UTF-8 bytes).</summary>
@@ -27,6 +31,19 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
     public const int MaxDepth = 8;
     public const int MaxNodes = 1000;
     public const int MaxStringLength = 64 * 1024;
+
+    // Fixed rule texts (issue #1987). FailureDetail only lets a text through that is built from these.
+    internal const string RuleRequired = "is required";
+    internal const string RuleUnknownArgument = "unknown argument (not declared in the input schema)";
+    internal const string RuleUnknownMember = "has a member that the input schema does not declare";
+    internal const string RuleDuplicateArgument = "duplicate argument name";
+    internal const string RuleDuplicateMember = "has duplicate member names";
+    internal const string RuleNotAllowedValue = "must be one of the allowed values";
+    internal const string RuleTooLong = "is too long";
+    internal const string RuleOutOfRange = "is out of the allowed range";
+    internal const string RuleWrongType = "has a type the input schema does not allow";
+    internal const string RuleNotObject = "arguments must be a JSON object";
+    internal const string RuleTooLarge = "arguments are too large or too deeply nested";
 
     private static readonly string[] PromptInjectionKeywords =
     [
@@ -41,6 +58,25 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         "dump database",
         "reveal all tenant records"
     ];
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_\-]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex SafeName();
+
+    [GeneratedRegex(
+        @"^invalid_arguments(?:: (?:arguments must be a JSON object|arguments are too large or too deeply nested|unknown argument \(not declared in the input schema\)|duplicate argument name|"
+        + @"[A-Za-z0-9_\-\.\*\[\]]{1,160}: (?:is required|has a member that the input schema does not declare|has duplicate member names|must be one of the allowed values|is too long|"
+        + @"is out of the allowed range|has a type the input schema does not allow|must be (?:a string|an integer|a number|a boolean|an array|an object|null)|"
+        + @"must be at (?:least|most) -?[0-9]{1,28}(?:\.[0-9]{1,28})?|must be at most [0-9]{1,10} characters long)))?$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex FailureText();
+
+    /// <summary>
+    /// The <c>detail</c> of an <c>INVALID_PARAMS</c> answer for a failed <see cref="ValidateToolInvocation"/>: the failure text when it has the
+    /// shape this class produces (fixed code, schema-declared argument path, fixed rule), else the bare <see cref="InvalidArgumentsCode"/>.
+    /// Fail closed: a text of any other origin (another validator implementation, a test double) never reaches the client.
+    /// </summary>
+    public static string FailureDetail(string? failureReason) =>
+        failureReason is { Length: <= 256 } text && FailureText().IsMatch(text) ? text : InvalidArgumentsCode;
 
     public string ComputeOperationHash(string graphQlOperation)
     {
@@ -57,26 +93,37 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
     {
         ArgumentNullException.ThrowIfNull(tool);
 
-        bool valid;
+        string? failure;
         try
         {
-            valid = Validate(tool, arguments);
+            failure = Validate(tool, arguments);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
         {
             // Fail closed on anything the walk cannot interpret.
-            valid = false;
+            failure = InvalidArgumentsCode;
         }
 
-        failureReason = valid ? null : InvalidArgumentsCode;
-        return valid;
+        failureReason = failure;
+        return failure is null;
     }
 
-    private static bool Validate(McpToolDefinition tool, JsonElement arguments)
+    /// <summary>Failure text of one argument path and rule; a path that is not a declared, safe name drops to the bare code.</summary>
+    private static string Fail(string? path, string rule) =>
+        path is null ? $"{InvalidArgumentsCode}: {rule}" : $"{InvalidArgumentsCode}: {path}: {rule}";
+
+    /// <summary>Path of a declared member: only names the schema declares and that are plain identifiers; anything else is <c>*</c>.</summary>
+    private static string Child(string? path, string name)
+    {
+        var safe = SafeName().IsMatch(name) ? name : "*";
+        return path is null ? safe : $"{path}.{safe}";
+    }
+
+    private static string? Validate(McpToolDefinition tool, JsonElement arguments)
     {
         if (string.IsNullOrWhiteSpace(tool.InputJsonSchema))
         {
-            return false;
+            return InvalidArgumentsCode;
         }
 
         using var schemaDoc = JsonDocument.Parse(tool.InputJsonSchema);
@@ -86,7 +133,7 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
             rootType.ValueKind != JsonValueKind.String ||
             rootType.GetString() != "object")
         {
-            return false;
+            return InvalidArgumentsCode;
         }
 
         // null / undefined arguments mean "no arguments" and are validated as the empty object (required properties still apply).
@@ -94,52 +141,74 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         var root = emptyDoc?.RootElement ?? arguments;
         if (root.ValueKind != JsonValueKind.Object)
         {
-            return false;
+            return Fail(null, RuleNotObject);
         }
 
         if (Encoding.UTF8.GetByteCount(root.GetRawText()) > MaxArgumentsBytes)
         {
-            return false;
+            return Fail(null, RuleTooLarge);
         }
 
         var nodes = 0;
-        return ValidateValue(root, schema, 0, ref nodes);
+        return ValidateValue(root, schema, null, 0, ref nodes);
     }
 
-    private static bool ValidateValue(JsonElement value, JsonElement schema, int depth, ref int nodes)
+    private static string? ValidateValue(JsonElement value, JsonElement schema, string? path, int depth, ref int nodes)
     {
-        if (depth > MaxDepth || ++nodes > MaxNodes || schema.ValueKind != JsonValueKind.Object)
+        if (depth > MaxDepth || ++nodes > MaxNodes)
         {
-            return false;
+            return Fail(null, RuleTooLarge);
         }
 
-        if (!TypeMatches(value, schema))
+        if (schema.ValueKind != JsonValueKind.Object)
         {
-            return false;
+            return InvalidArgumentsCode;
         }
 
-        if (!EnumMatches(value, schema))
+        if (!TypeMatches(value, schema, out var typeKnown))
         {
-            return false;
+            return typeKnown ? Fail(path, TypeRule(schema)) : InvalidArgumentsCode;
+        }
+
+        if (!EnumMatches(value, schema, out var enumKnown))
+        {
+            return enumKnown ? Fail(path, RuleNotAllowedValue) : InvalidArgumentsCode;
         }
 
         switch (value.ValueKind)
         {
             case JsonValueKind.String:
-                return ValidateString(value, schema);
+                return ValidateString(value, schema, path);
             case JsonValueKind.Number:
-                return ValidateNumber(value, schema);
+                return ValidateNumber(value, schema, path);
             case JsonValueKind.Array:
-                return ValidateArray(value, schema, depth, ref nodes);
+                return ValidateArray(value, schema, path, depth, ref nodes);
             case JsonValueKind.Object:
-                return ValidateObject(value, schema, depth, ref nodes);
+                return ValidateObject(value, schema, path, depth, ref nodes);
             default:
-                return true;
+                return null;
         }
     }
 
-    private static bool TypeMatches(JsonElement value, JsonElement schema)
+    /// <summary>The rule text of a type mismatch: the one declared type, or the general text for a type list.</summary>
+    private static string TypeRule(JsonElement schema) =>
+        schema.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String
+            ? type.GetString() switch
+            {
+                "string" => "must be a string",
+                "integer" => "must be an integer",
+                "number" => "must be a number",
+                "boolean" => "must be a boolean",
+                "array" => "must be an array",
+                "object" => "must be an object",
+                "null" => "must be null",
+                _ => RuleWrongType
+            }
+            : RuleWrongType;
+
+    private static bool TypeMatches(JsonElement value, JsonElement schema, out bool known)
     {
+        known = true;
         if (!schema.TryGetProperty("type", out var type))
         {
             return true;
@@ -159,8 +228,11 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
                     return true;
                 }
             }
+
+            return false;
         }
 
+        known = false;
         return false;
     }
 
@@ -186,8 +258,9 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         return number.TryGetDecimal(out var d) && d == decimal.Truncate(d);
     }
 
-    private static bool EnumMatches(JsonElement value, JsonElement schema)
+    private static bool EnumMatches(JsonElement value, JsonElement schema, out bool known)
     {
+        known = true;
         if (!schema.TryGetProperty("enum", out var allowed))
         {
             return true;
@@ -195,6 +268,7 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
 
         if (allowed.ValueKind != JsonValueKind.Array)
         {
+            known = false;
             return false;
         }
 
@@ -224,20 +298,12 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
 
     private static bool IsBoolean(JsonElement e) => e.ValueKind is JsonValueKind.True or JsonValueKind.False;
 
-    private static bool ValidateString(JsonElement value, JsonElement schema)
+    private static string? ValidateString(JsonElement value, JsonElement schema, string? path)
     {
         var text = value.GetString() ?? string.Empty;
         if (text.Length > MaxStringLength)
         {
-            return false;
-        }
-
-        if (schema.TryGetProperty("maxLength", out var maxLength))
-        {
-            if (maxLength.ValueKind != JsonValueKind.Number || !maxLength.TryGetInt32(out var max) || text.Length > max)
-            {
-                return false;
-            }
+            return Fail(path, RuleTooLong);
         }
 
         if (!string.IsNullOrWhiteSpace(text))
@@ -246,49 +312,74 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
             {
                 if (text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 {
-                    return false;
+                    // Checked before the schema rules and answered with the bare code: neither the argument nor the rule, so the
+                    // phrase list is not disclosed by probing.
+                    return InvalidArgumentsCode;
                 }
             }
         }
 
-        return true;
+        if (schema.TryGetProperty("maxLength", out var maxLength))
+        {
+            if (maxLength.ValueKind != JsonValueKind.Number || !maxLength.TryGetInt32(out var max))
+            {
+                return InvalidArgumentsCode;
+            }
+
+            if (text.Length > max)
+            {
+                return Fail(path, string.Create(CultureInfo.InvariantCulture, $"must be at most {max} characters long"));
+            }
+        }
+
+        return null;
     }
 
-    private static bool ValidateNumber(JsonElement value, JsonElement schema)
+    private static string? ValidateNumber(JsonElement value, JsonElement schema, string? path)
     {
         if (!value.TryGetDecimal(out var number))
         {
             // Beyond decimal range: only acceptable when no bound constrains the value, and then still not (fail closed).
-            return !schema.TryGetProperty("minimum", out _) && !schema.TryGetProperty("maximum", out _);
+            return !schema.TryGetProperty("minimum", out _) && !schema.TryGetProperty("maximum", out _) ? null : Fail(path, RuleOutOfRange);
         }
 
         if (schema.TryGetProperty("minimum", out var minimum))
         {
-            if (minimum.ValueKind != JsonValueKind.Number || !minimum.TryGetDecimal(out var min) || number < min)
+            if (minimum.ValueKind != JsonValueKind.Number || !minimum.TryGetDecimal(out var min))
             {
-                return false;
+                return InvalidArgumentsCode;
+            }
+
+            if (number < min)
+            {
+                return Fail(path, string.Create(CultureInfo.InvariantCulture, $"must be at least {min}"));
             }
         }
 
         if (schema.TryGetProperty("maximum", out var maximum))
         {
-            if (maximum.ValueKind != JsonValueKind.Number || !maximum.TryGetDecimal(out var max) || number > max)
+            if (maximum.ValueKind != JsonValueKind.Number || !maximum.TryGetDecimal(out var max))
             {
-                return false;
+                return InvalidArgumentsCode;
+            }
+
+            if (number > max)
+            {
+                return Fail(path, string.Create(CultureInfo.InvariantCulture, $"must be at most {max}"));
             }
         }
 
-        return true;
+        return null;
     }
 
-    private static bool ValidateArray(JsonElement value, JsonElement schema, int depth, ref int nodes)
+    private static string? ValidateArray(JsonElement value, JsonElement schema, string? path, int depth, ref int nodes)
     {
         var items = EmptySchema;
         if (schema.TryGetProperty("items", out var declared))
         {
             if (declared.ValueKind != JsonValueKind.Object)
             {
-                return false;
+                return InvalidArgumentsCode;
             }
 
             items = declared;
@@ -299,21 +390,22 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         }
 
         // Without a declared item schema only scalars pass (unless inside an open additionalProperties:true subtree).
+        var itemPath = $"{path ?? "*"}[]";
         foreach (var item in value.EnumerateArray())
         {
-            if (!ValidateValue(item, items, depth + 1, ref nodes))
+            if (ValidateValue(item, items, itemPath, depth + 1, ref nodes) is { } failure)
             {
-                return false;
+                return failure;
             }
         }
 
-        return true;
+        return null;
     }
 
     private static readonly JsonElement EmptySchema = JsonDocument.Parse("{}").RootElement.Clone();
     private static readonly JsonElement OpenValueSchema = JsonDocument.Parse("""{"additionalProperties":true}""").RootElement.Clone();
 
-    private static bool ValidateObject(JsonElement value, JsonElement schema, int depth, ref int nodes)
+    private static string? ValidateObject(JsonElement value, JsonElement schema, string? path, int depth, ref int nodes)
     {
         JsonElement properties = default;
         var hasProperties = false;
@@ -321,7 +413,7 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         {
             if (properties.ValueKind != JsonValueKind.Object)
             {
-                return false;
+                return InvalidArgumentsCode;
             }
 
             hasProperties = true;
@@ -344,7 +436,7 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
                     additionalIsSchema = true;
                     break;
                 default:
-                    return false;
+                    return InvalidArgumentsCode;
             }
         }
 
@@ -353,32 +445,37 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         foreach (var property in value.EnumerateObject())
         {
             // Duplicate names (exact or differing only in case) are ambiguous: the first-wins/last-wins reading differs per consumer.
+            // The name itself is client input and is never written into the failure.
             if (!exact.Add(property.Name) || !folded.Add(property.Name))
             {
-                return false;
+                return path is null ? Fail(null, RuleDuplicateArgument) : Fail(path, RuleDuplicateMember);
             }
 
             JsonElement propertySchema;
+            string memberPath;
             if (hasProperties && properties.TryGetProperty(property.Name, out propertySchema))
             {
-                // JsonElement.TryGetProperty compares ordinally (case-sensitive).
+                // JsonElement.TryGetProperty compares ordinally (case-sensitive); the name is a declared one.
+                memberPath = Child(path, property.Name);
             }
             else if (additionalIsSchema)
             {
                 propertySchema = additional;
+                memberPath = Child(path, "*");
             }
             else if (additionalAllowed)
             {
                 propertySchema = OpenValueSchema;
+                memberPath = Child(path, "*");
             }
             else
             {
-                return false;
+                return path is null ? Fail(null, RuleUnknownArgument) : Fail(path, RuleUnknownMember);
             }
 
-            if (!ValidateValue(property.Value, propertySchema, depth + 1, ref nodes))
+            if (ValidateValue(property.Value, propertySchema, memberPath, depth + 1, ref nodes) is { } failure)
             {
-                return false;
+                return failure;
             }
         }
 
@@ -386,18 +483,23 @@ public sealed class PersistedToolValidator : IPersistedToolValidator
         {
             if (required.ValueKind != JsonValueKind.Array)
             {
-                return false;
+                return InvalidArgumentsCode;
             }
 
             foreach (var name in required.EnumerateArray())
             {
-                if (name.ValueKind != JsonValueKind.String || !exact.Contains(name.GetString()!))
+                if (name.ValueKind != JsonValueKind.String)
                 {
-                    return false;
+                    return InvalidArgumentsCode;
+                }
+
+                if (!exact.Contains(name.GetString()!))
+                {
+                    return Fail(Child(path, name.GetString()!), RuleRequired);
                 }
             }
         }
 
-        return true;
+        return null;
     }
 }

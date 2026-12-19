@@ -65,15 +65,24 @@ public static class McpDescribeNarrowing
     /// Reads the narrowing arguments. Returns false (invalid parameters) for an unknown <c>include</c> value, a malformed list,
     /// a negative offset or a limit outside 1..<see cref="MaxColumnLimit"/>.
     /// </summary>
-    public static bool TryParse(object? include, object? columns, int? columnOffset, int? columnLimit, object? relations, out Request request)
+    public static bool TryParse(object? include, object? columns, int? columnOffset, int? columnLimit, object? relations, out Request request) =>
+        TryParse(include, columns, columnOffset, columnLimit, relations, out request, out _);
+
+    /// <summary>
+    /// As <see cref="TryParse(object?, object?, int?, int?, object?, out Request)"/>; on failure <paramref name="invalidArgument"/> is the name
+    /// of the argument that failed (<c>include</c>, <c>columns</c>, <c>columnOffset</c>, <c>columnLimit</c> or <c>relations</c>, issue #1987).
+    /// </summary>
+    public static bool TryParse(object? include, object? columns, int? columnOffset, int? columnLimit, object? relations, out Request request, out string? invalidArgument)
     {
         request = new Request(null, null, 0, null, null);
+        invalidArgument = null;
 
         HashSet<string>? includeSet = null;
         if (include is not null)
         {
             if (!TryReadNames(include, out var names))
             {
+                invalidArgument = "include";
                 return false;
             }
 
@@ -82,6 +91,7 @@ public static class McpDescribeNarrowing
             {
                 if (!Sections.Contains(name))
                 {
+                    invalidArgument = "include";
                     return false;
                 }
 
@@ -94,6 +104,7 @@ public static class McpDescribeNarrowing
         {
             if (!TryReadNames(columns, out var names))
             {
+                invalidArgument = "columns";
                 return false;
             }
 
@@ -102,11 +113,13 @@ public static class McpDescribeNarrowing
 
         if (columnOffset is < 0)
         {
+            invalidArgument = "columnOffset";
             return false;
         }
 
         if (columnLimit is { } limit && (limit < 1 || limit > MaxColumnLimit))
         {
+            invalidArgument = "columnLimit";
             return false;
         }
 
@@ -115,12 +128,14 @@ public static class McpDescribeNarrowing
         {
             if (relations is not string text)
             {
+                invalidArgument = "relations";
                 return false;
             }
 
             term = text.Trim();
             if (term.Length == 0 || term.Length > 200)
             {
+                invalidArgument = "relations";
                 return false;
             }
         }

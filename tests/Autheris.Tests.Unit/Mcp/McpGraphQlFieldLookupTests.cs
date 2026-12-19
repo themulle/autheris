@@ -96,7 +96,7 @@ public sealed class McpGraphQlFieldLookupTests
         return map;
     }
 
-    private static GatewayMcpQueryExecutor CreateExecutor(bool useDiscovery = true, bool secretVisible = false)
+    internal static GatewayMcpQueryExecutor CreateExecutor(bool useDiscovery = true, bool secretVisible = false)
     {
         var ordersMeta = MakeTable(OrdersId);
         var secretMeta = MakeTable(SecretId, discoveryHidden: !secretVisible);

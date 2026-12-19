@@ -218,6 +218,14 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return McpToolError.Fail(McpErrorCodes.ToolNotAvailable);
         }
 
+        // Issue #1987: an empty optional argument ("", [], null) of a built-in tool means "not given". Normalized once, here, so the input
+        // guardrail, the target gates, the validator and the tool all read the same arguments.
+        var normalizedArguments = McpOptionalArguments.Normalize(tool, request.ArgumentsJson);
+        if (!ReferenceEquals(normalizedArguments, request.ArgumentsJson))
+        {
+            request = request with { ArgumentsJson = normalizedArguments! };
+        }
+
         var promptEvaluation = _promptGuardrail.EvaluatePrompt(request.ToolName, request.ArgumentsJson);
 
         // A tool whose caller-specific denial answers TOOL_NOT_AVAILABLE (a curated tool) is blocked by the input guardrail only after
