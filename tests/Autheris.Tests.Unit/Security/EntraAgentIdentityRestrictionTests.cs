@@ -9,11 +9,16 @@ using System.Threading.Tasks;
 using Autheris.Api.Security;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Services;
+using Autheris.Application.Sql.View;
+using Autheris.Application.State.Caching.Services;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.Domain.Security;
+using Autheris.GraphQL.Interceptors;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 using static Autheris.Tests.Unit.Mcp.ScopeLevelTestKit;
@@ -236,6 +241,110 @@ public sealed class EntraAgentIdentityRestrictionTests
         // A grant to the blueprint's own principal (by application id or by its service principal) gives the agent identity nothing.
         Resolve([GrantTo("token-realm|" + Blueprint)], agent, subject).IsAllowed.ShouldBeFalse();
         Resolve([GrantTo("token-realm|" + BlueprintObjectId)], agent, subject).IsAllowed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AgentIdentityWithoutMarkers_MatchesRestrictedDelegatedToken_ForTableRootsOnly()
+    {
+        var configuredScopes = new[] { Restricted };
+        var rawAgent = Principal(AgentClaims());
+        var delegated = DelegatedRestricted();
+
+        TableRootsOnlyScopeMiddleware.IsRestricted(rawAgent, configuredScopes).ShouldBe(true);
+        TableRootsOnlyScopeMiddleware.IsRestricted(rawAgent, configuredScopes)
+            .ShouldBe(TableRootsOnlyScopeMiddleware.IsRestricted(delegated, configuredScopes));
+        TableRootsOnlyScopeMiddleware.IsRestricted(rawAgent, []).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AgentIdentityWithoutMarkers_MatchesRestrictedDelegatedToken_ForWebSqlView()
+    {
+        var configuredScopes = new[] { Restricted };
+        var rawAgent = Principal(AgentClaims());
+        var delegated = DelegatedRestricted();
+
+        WebSqlViewScopePolicy.IsViewDisabled(rawAgent, configuredScopes).ShouldBe(true);
+        WebSqlViewScopePolicy.IsViewDisabled(rawAgent, configuredScopes)
+            .ShouldBe(WebSqlViewScopePolicy.IsViewDisabled(delegated, configuredScopes));
+        WebSqlViewScopePolicy.IsViewDisabled(rawAgent, []).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AgentIdentityWithoutMarkers_GetsMostRestrictiveConfiguredTier_AndDefaultWhenNoneConfigured()
+    {
+        const string otherRestricted = "Other.Restricted";
+        var policy = RestrictedScopePolicy.FromOptions(new RestrictedScopeOptions { Scopes = [Restricted, otherRestricted] });
+        var options = new GatewayOptions
+        {
+            RateLimiting = new RateLimitingOptions
+            {
+                ClientTiers = new ClientTierOptions
+                {
+                    ScopeTierMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [Restricted] = "Enterprise",
+                        [otherRestricted] = "Free"
+                    },
+                    ScopeLimits = new Dictionary<string, ClientTierLimitOverride>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [Restricted] = new() { MaxConcurrentQueries = 5 },
+                        [otherRestricted] = new() { MaxConcurrentQueries = 1 }
+                    }
+                }
+            }
+        };
+        var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance, Microsoft.Extensions.Options.Options.Create(options), policy);
+        var rawAgent = Principal(AgentClaims());
+        var delegatedMostRestrictive = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("azp", OrdinaryClient),
+            new Claim("idtyp", "user"),
+            new Claim("oid", "user-oid"),
+            new Claim("scp", otherRestricted)
+        ], "Bearer"));
+
+        var agentContext = await resolver.ResolveAsync(rawAgent, null, null);
+        var delegatedContext = await resolver.ResolveAsync(delegatedMostRestrictive, null, null);
+
+        agentContext.Tier.ShouldBe(ClientTier.Free);
+        agentContext.Tier.ShouldBe(delegatedContext.Tier);
+        agentContext.Policy.MaxConcurrentQueries.ShouldBe(1);
+
+        var unmappedResolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance, Microsoft.Extensions.Options.Options.Create(new GatewayOptions()), policy);
+        var unmappedContext = await unmappedResolver.ResolveAsync(rawAgent, null, null);
+        unmappedContext.Tier.ShouldBe(ClientTier.Standard);
+        unmappedContext.Policy.MaxConcurrentQueries.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExplicitOptOut_LiftsTableRootsOnly_WebSqlView_AndTierRestrictions()
+    {
+        var configuredScopes = new[] { Restricted };
+        var optedOut = AdmittedAgent(Options(restricted: false), Policy);
+        var options = new GatewayOptions
+        {
+            RateLimiting = new RateLimitingOptions
+            {
+                ClientTiers = new ClientTierOptions
+                {
+                    ScopeTierMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [Restricted] = "Free"
+                    },
+                    ScopeLimits = new Dictionary<string, ClientTierLimitOverride>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [Restricted] = new() { MaxConcurrentQueries = 1 }
+                    }
+                }
+            }
+        };
+        var resolver = new ClientTierResolver(NullLogger<ClientTierResolver>.Instance, Microsoft.Extensions.Options.Options.Create(options), Policy);
+
+        TableRootsOnlyScopeMiddleware.IsRestricted(optedOut, configuredScopes).ShouldBeFalse();
+        WebSqlViewScopePolicy.IsViewDisabled(optedOut, configuredScopes).ShouldBeFalse();
+        var tierContext = await resolver.ResolveAsync(optedOut, null, null);
+        tierContext.Tier.ShouldBe(ClientTier.Standard);
+        tierContext.Policy.MaxConcurrentQueries.ShouldBeNull();
     }
 
     private static Consent Retarget(Consent consent, string grantee) => new()

@@ -13,12 +13,14 @@ using Autheris.Application.State.Caching.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
+using Autheris.Domain.Security;
 using Microsoft.Extensions.Logging;
 
 public sealed class ClientTierResolver : IClientTierResolver
 {
     private readonly ILogger<ClientTierResolver> _logger;
     private readonly Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>? _gatewayOptions;
+    private readonly IRestrictedScopePolicy _restrictedScopes;
     private readonly ConcurrentDictionary<string, (ClientTier Tier, DateTimeOffset Expiry)> _apiKeyCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ClientTier> _registeredKeys = new(StringComparer.Ordinal);
 
@@ -27,9 +29,28 @@ public sealed class ClientTierResolver : IClientTierResolver
     public ClientTierResolver(
         ILogger<ClientTierResolver> logger,
         Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>? gatewayOptions = null)
+        : this(logger, gatewayOptions, RestrictedScopePolicy.Default, isInternal: true)
     {
+    }
+
+    public ClientTierResolver(
+        ILogger<ClientTierResolver> logger,
+        Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions> gatewayOptions,
+        IRestrictedScopePolicy restrictedScopes)
+        : this(logger, gatewayOptions, restrictedScopes ?? throw new ArgumentNullException(nameof(restrictedScopes)), isInternal: true)
+    {
+    }
+
+    private ClientTierResolver(
+        ILogger<ClientTierResolver> logger,
+        Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>? gatewayOptions,
+        IRestrictedScopePolicy restrictedScopes,
+        bool isInternal)
+    {
+        _ = isInternal;
         _logger = logger;
         _gatewayOptions = gatewayOptions;
+        _restrictedScopes = restrictedScopes;
 
         var configuredKeys = gatewayOptions?.Value?.RateLimiting?.ClientTiers?.ApiKeys;
         if (configuredKeys != null)
@@ -77,7 +98,8 @@ public sealed class ClientTierResolver : IClientTierResolver
         // 2. Check JWT Claims, Scopes, or RoleTierMappings from Principal
         if (principal?.Identity?.IsAuthenticated == true)
         {
-            var canonicalScope = GetCanonicalScopeIdentifier(principal, tierOptions);
+            var scopes = ResolveEffectiveScopes(principal, out var isAgentIdentityFallback);
+            var canonicalScope = GetCanonicalScopeIdentifierCore(scopes, tierOptions, matchConfiguredOnly: true);
             var subjectId = BuildAuthenticatedSubjectId(principal, canonicalScope);
 
             // Determine user/role ceiling (anti-escalation maximum tier)
@@ -125,7 +147,6 @@ public sealed class ClientTierResolver : IClientTierResolver
             };
 
             // Check Scope-to-Tier mappings and ScopeLimits (prioritize scope mapping ahead of default role fallback, clamped by anti-escalation ceiling)
-            var scopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims);
             ClientTier? matchedScopeTier = null;
             List<ClientTierLimitOverride>? matchedScopeLimits = null;
 
@@ -141,7 +162,8 @@ public sealed class ClientTierResolver : IClientTierResolver
                     {
                         if (Enum.TryParse<ClientTier>(mappedTierStr, true, out var mappedScopeTierVal))
                         {
-                            if (matchedScopeTier == null || mappedScopeTierVal > matchedScopeTier.Value)
+                            if (matchedScopeTier == null
+                                || (isAgentIdentityFallback ? mappedScopeTierVal < matchedScopeTier.Value : mappedScopeTierVal > matchedScopeTier.Value))
                             {
                                 matchedScopeTier = mappedScopeTierVal;
                             }
@@ -196,11 +218,34 @@ public sealed class ClientTierResolver : IClientTierResolver
     internal static string? GetCanonicalScopeIdentifier(ClaimsPrincipal? principal, ClientTierOptions? tierOptions) =>
         GetCanonicalScopeIdentifierCore(principal, tierOptions, matchConfiguredOnly: true);
 
+    private IReadOnlySet<string> ResolveEffectiveScopes(ClaimsPrincipal principal, out bool isAgentIdentityFallback)
+    {
+        var rawScopes = TokenAccessScope.GetScopeSet(principal.Claims);
+        isAgentIdentityFallback = rawScopes.Contains(TokenAccessScope.AgentIdentityScope);
+        if (!isAgentIdentityFallback)
+        {
+            return rawScopes;
+        }
+
+        // Issue #2000: an agent identity without restricted-scope markers and without opt-out holds every configured restricted scope.
+        var expanded = new HashSet<string>(rawScopes, StringComparer.OrdinalIgnoreCase);
+        expanded.Remove(TokenAccessScope.AgentIdentityScope);
+        foreach (var restricted in TokenAccessScope.GetHeldRestrictedScopes(principal, _restrictedScopes.Scopes))
+        {
+            expanded.Add(restricted);
+        }
+
+        return expanded;
+    }
+
     private static string? GetCanonicalScopeIdentifierCore(ClaimsPrincipal? principal, ClientTierOptions? tierOptions, bool matchConfiguredOnly)
     {
         if (principal == null) return null;
+        return GetCanonicalScopeIdentifierCore(TokenAccessScope.GetScopeSet(principal.Claims), tierOptions, matchConfiguredOnly);
+    }
 
-        var rawScopes = Autheris.Domain.Security.TokenAccessScope.GetScopeSet(principal.Claims);
+    private static string? GetCanonicalScopeIdentifierCore(IReadOnlySet<string>? rawScopes, ClientTierOptions? tierOptions, bool matchConfiguredOnly)
+    {
         if (rawScopes == null || rawScopes.Count == 0) return null;
 
         var selectedScopes = new HashSet<string>(StringComparer.Ordinal);

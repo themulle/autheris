@@ -71,27 +71,12 @@ public sealed class TableRootsOnlyScopeMiddleware(RequestDelegate next)
         };
     }
 
-    /// <summary>True when any scope claim of the principal matches a configured entry (bare name, case-insensitive).</summary>
-    internal static bool IsRestricted(ClaimsPrincipal? principal, IReadOnlyList<string> scopes)
-    {
-        if (principal is null || scopes.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var tokenScope in TokenAccessScope.GetTokenScopes(principal))
-        {
-            foreach (var configured in scopes)
-            {
-                if (TokenAccessScope.IsSameScope(configured, tokenScope))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
+    /// <summary>
+    /// True when any scope held by the principal (including the agent-identity fallback when markers are absent and not opted out)
+    /// matches a configured entry (bare name, case-insensitive).
+    /// </summary>
+    internal static bool IsRestricted(ClaimsPrincipal? principal, IReadOnlyList<string> scopes) =>
+        TokenAccessScope.GetHeldRestrictedScopes(principal, scopes).Count > 0;
 
     /// <summary>
     /// Returns a fixed rejection reason category if a disallowed root is present in document order, or null when none is found.

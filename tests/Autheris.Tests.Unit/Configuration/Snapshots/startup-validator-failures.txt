@@ -50,6 +50,8 @@ EntraAgentBlueprints_InvalidId [Development]: ValidationException: Configuration
 EntraAgentBlueprints_Duplicate [Production]: ValidationException: Configuration error EntraId.AgentBlueprints[1]: blueprint 30cf4c22-9985-4ef7-8756-91cc888176bd is listed more than once.
 EntraAgentBlueprints_AlsoAllowedClient [Production]: ValidationException: Configuration error EntraId.AgentBlueprints[0]: blueprint 30cf4c22-9985-4ef7-8756-91cc888176bd must not also be listed in AllowedClientIds or AppOnlyClientIds, nor be the gateway ClientId.
 EntraAgentBlueprints_UndefinedAccessMode [Development]: ValidationException: Configuration error EntraId.AgentBlueprints[0]: AccessMode must be ReadOnly or ReadWrite.
+EntraAgentBlueprints_NonGuidTenantId [Development]: ValidationException: Configuration error EntraId.TenantId: must be a non-empty GUID when AgentBlueprints is configured (values like 'common', 'organizations', or 'consumers' are not allowed).
+EntraAgentBlueprints_OrganizationsTenantId [Production]: ValidationException: Configuration error EntraId.TenantId: must be a non-empty GUID when AgentBlueprints is configured (values like 'common', 'organizations', or 'consumers' are not allowed).
 ProductionGovernance_SeedDemoData [Production]: ValidationException: Sicherheitsverletzung: GovernanceDb.SeedDemoData darf AUSSCHLIESSLICH in der Development-Umgebung true sein!
 ProductionGovernance_MigrationsSkip [Production]: ValidationException: Security violation: GovernanceDb:Migrations:Mode = Skip is only allowed in the Development environment. Use Apply or Verify.
 ProductionGovernance_TestAuthHandler [Production]: ValidationException: Security violation: EnableTestAuthHandler may be true ONLY in the Development environment.
