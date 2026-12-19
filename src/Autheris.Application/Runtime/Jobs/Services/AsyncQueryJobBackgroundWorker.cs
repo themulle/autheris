@@ -368,42 +368,22 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
                 RowLimit: AsyncJobLimits.ResolveRowLimit(item.Request, options),
                 Transport: SqlTransports.AsyncJob);
 
-            cost.StartTimestamp = Stopwatch.GetTimestamp();
-            cost.Ran = true;
-            var result = await sqlExec.ExecuteQueryBufferedAsync(
-                queryRequest,
-                item.User,
-                linkedCts.Token).ConfigureAwait(false);
-            cost.Rows = result.RowCount;
-            cost.Failed = false;
-
             // Persist output to scratch directory (Pre-Storage DDM & RLS applied by GovernedSqlExecutionService)
-            var scratchDir = _queue.ScratchDirectory;
-            Directory.CreateDirectory(scratchDir);
-
             var ext = item.Job.Format.Equals("csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "json";
-            var filePath = Path.Combine(scratchDir, $"{item.Job.JobId}.{ext}");
+            var filePath = Path.Combine(_queue.ScratchDirectory, $"{item.Job.JobId}.{ext}");
             writtenPath = filePath;
 
-            if (ext == "csv")
-            {
-                await WriteCsvResultAsync(filePath, result, linkedCts.Token).ConfigureAwait(false);
-            }
-            else
-            {
-                await WriteJsonResultAsync(filePath, result, linkedCts.Token).ConfigureAwait(false);
-            }
-
-            var fileInfo = new FileInfo(filePath);
-            usageBytes = fileInfo.Length;
+            var (rowCount, truncated, byteCount) = await ExecuteAndStreamResultAsync(
+                sqlExec, queryRequest, item.User, ext, filePath, cost, linkedCts.Token).ConfigureAwait(false);
+            usageBytes = byteCount;
             var completed = runningJob with
             {
                 State = AsyncJobState.Completed,
                 CompletedAt = DateTimeOffset.UtcNow,
                 ResultFilePath = filePath,
-                RowsProduced = result.RowCount,
-                BytesProduced = fileInfo.Length,
-                Truncated = result.Truncated,
+                RowsProduced = rowCount,
+                BytesProduced = byteCount,
+                Truncated = truncated,
                 SubmittedTableSnapshots = tableSnapshots ?? runningJob.SubmittedTableSnapshots
             };
             if (!await _queue.TryTransitionAsync(completed, writeCt).ConfigureAwait(false))
@@ -469,6 +449,38 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
         }
     }
 
+    private async Task<(int RowCount, bool Truncated, long ByteCount)> ExecuteAndStreamResultAsync(
+        IGovernedSqlExecutionService sqlExec,
+        GovernedSqlQueryRequest queryRequest,
+        ClaimsPrincipal user,
+        string ext,
+        string filePath,
+        JobCostOutcome cost,
+        CancellationToken ct)
+    {
+        Directory.CreateDirectory(_queue.ScratchDirectory);
+        int rowCount = 0;
+        bool truncated = false;
+
+        cost.StartTimestamp = Stopwatch.GetTimestamp();
+        cost.Ran = true;
+        await sqlExec.ExecuteGovernedQueryAsync(
+            queryRequest,
+            user,
+            async (reader, info, token) =>
+            {
+                rowCount = ext == "csv"
+                    ? await AsyncJobResultStreamWriter.WriteCsvAsync(filePath, reader, info, token).ConfigureAwait(false)
+                    : await AsyncJobResultStreamWriter.WriteJsonAsync(filePath, reader, info, token).ConfigureAwait(false);
+                truncated = reader is IRowLimitProbe { HasMoreRows: true };
+            },
+            ct).ConfigureAwait(false);
+
+        cost.Rows = rowCount;
+        cost.Failed = false;
+        return (rowCount, truncated, new FileInfo(filePath).Length);
+    }
+
     private void DeletePartialResult(string? path)
     {
         if (path is null)
@@ -478,15 +490,6 @@ public sealed class AsyncQueryJobBackgroundWorker : BackgroundService
 
         try { File.Delete(path); }
         catch (Exception ex) { _logger.LogWarning(ex, "Could not delete partial job result."); }
-    }
-
-    private static async Task WriteJsonResultAsync(
-        string filePath,
-        GovernedSqlResult result,
-        CancellationToken ct)
-    {
-        await using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await JsonSerializer.SerializeAsync(stream, result.Rows, cancellationToken: ct).ConfigureAwait(false);
     }
 
     internal static async Task WriteCsvResultAsync(

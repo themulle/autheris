@@ -58,11 +58,19 @@ public sealed class AsyncJobIngressBindingTests : IDisposable
         {
             var context = sp.GetRequiredService<IIngressTransportContext>();
             var sql = Substitute.For<IGovernedSqlExecutionService>();
-            sql.ExecuteQueryBufferedAsync(default!, default!, default).ReturnsForAnyArgs(_ =>
-            {
-                seen = context.Current;
-                return Task.FromResult(new GovernedSqlResult("s", ["id"], new List<IReadOnlyDictionary<string, object?>>(), 0, 1));
-            });
+            sql.ExecuteGovernedQueryAsync(
+                    default!,
+                    default!,
+                    default(Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>)!,
+                    default)
+                .ReturnsForAnyArgs(async call =>
+                {
+                    seen = context.Current;
+                    var writer = call.ArgAt<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(2);
+                    var ct = call.ArgAt<CancellationToken>(3);
+                    await using var reader = new Autheris.Tests.Common.Fakes.StubDbDataReader(["id"], []);
+                    await writer(reader, new Autheris.Application.Sql.GovernedResultInfo([new Autheris.Application.Sql.SqlResultColumn("id", typeof(int))], System.Collections.Immutable.ImmutableArray<bool>.Empty), ct);
+                });
             return sql;
         });
         var worker = new AsyncQueryJobBackgroundWorker(

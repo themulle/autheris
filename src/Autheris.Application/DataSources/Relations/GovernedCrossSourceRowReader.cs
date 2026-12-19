@@ -28,6 +28,8 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
     private readonly IOptions<GatewayOptions> _gatewayOptions;
     private readonly IDbSessionContextInitializer _sessionInitializer;
 
+    internal TimeSpan? DeadlineOverride { get; init; }
+
     public GovernedCrossSourceRowReader(
         ISqlConnectionFactory connectionFactory,
         IOptions<GatewayOptions> gatewayOptions,
@@ -66,64 +68,76 @@ public sealed class GovernedCrossSourceRowReader : ICrossSourceRowReader
 
         var dialect = targetTable.Dialect;
         var (sql, parameters) = BuildStatement(request);
+        var timeoutSeconds = Math.Max(1, connOptions.CommandTimeoutSeconds);
 
-        await using var connection = await _connectionFactory.CreateOpenConnectionAsync(connOptions, ct).ConfigureAwait(false);
+        using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadlineCts.CancelAfter(DeadlineOverride ?? TimeSpan.FromSeconds(timeoutSeconds));
+        var execCt = deadlineCts.Token;
 
-        // PostgreSQL: read-only transaction (a relation read must not change data), never committed.
-        await using DbTransaction? tx = dialect == DatabaseDialect.PostgreSql
-            ? await connection.BeginTransactionAsync(ct).ConfigureAwait(false)
-            : null;
-        if (tx != null)
+        try
         {
-            await using var readOnly = connection.CreateCommand();
-            readOnly.Transaction = tx;
-            readOnly.CommandText = "SET TRANSACTION READ ONLY";
-            await readOnly.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
+            await using var connection = await _connectionFactory.CreateOpenConnectionAsync(connOptions, execCt).ConfigureAwait(false);
 
-        // Fail closed: a failing session initialization fails the request; there is no unscoped read.
-        await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, request.UserSid, purpose: null, ct: ct).ConfigureAwait(false);
-
-        await using var command = connection.CreateCommand();
-        command.Transaction = tx;
-        command.CommandType = CommandType.Text;
-        command.CommandTimeout = Math.Max(1, connOptions.CommandTimeoutSeconds);
-        command.CommandText = sql;
-        foreach (var (name, value) in parameters)
-        {
-            var p = command.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value;
-            command.Parameters.Add(p);
-        }
-
-        var rows = new List<IReadOnlyDictionary<string, object?>>();
-        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
-        {
-            var colNames = new string[reader.FieldCount];
-            for (int i = 0; i < reader.FieldCount; i++)
+            // PostgreSQL: read-only transaction (a relation read must not change data), never committed.
+            await using DbTransaction? tx = dialect == DatabaseDialect.PostgreSql
+                ? await connection.BeginTransactionAsync(execCt).ConfigureAwait(false)
+                : null;
+            if (tx != null)
             {
-                colNames[i] = reader.GetName(i);
+                await using var readOnly = connection.CreateCommand();
+                readOnly.Transaction = tx;
+                readOnly.CommandText = "SET TRANSACTION READ ONLY";
+                await readOnly.ExecuteNonQueryAsync(execCt).ConfigureAwait(false);
             }
 
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            // Fail closed: a failing session initialization fails the request; there is no unscoped read.
+            await _sessionInitializer.InitializeSessionAsync(connection, tx, dialect, request.UserSid, purpose: null, ct: execCt).ConfigureAwait(false);
+
+            await using var command = connection.CreateCommand();
+            command.Transaction = tx;
+            command.CommandType = CommandType.Text;
+            command.CommandTimeout = timeoutSeconds;
+            command.CommandText = sql;
+            foreach (var (name, value) in parameters)
             {
-                var dict = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+                var p = command.CreateParameter();
+                p.ParameterName = name;
+                p.Value = value;
+                command.Parameters.Add(p);
+            }
+
+            var rows = new List<IReadOnlyDictionary<string, object?>>();
+            await using (var reader = await command.ExecuteReaderAsync(execCt).ConfigureAwait(false))
+            {
+                var colNames = new string[reader.FieldCount];
                 for (int i = 0; i < reader.FieldCount; i++)
                 {
-                    dict[colNames[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    colNames[i] = reader.GetName(i);
                 }
 
-                rows.Add(dict);
+                while (await reader.ReadAsync(execCt).ConfigureAwait(false))
+                {
+                    var dict = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < reader.FieldCount; i++)
+                    {
+                        dict[colNames[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    }
+
+                    rows.Add(dict);
+                }
             }
-        }
 
-        if (tx != null)
+            if (tx != null)
+            {
+                await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return rows;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && deadlineCts.IsCancellationRequested)
         {
-            await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw new TimeoutException("The cross-source relation read exceeded its statement deadline.", ex);
         }
-
-        return rows;
     }
 
     /// <summary>The statement and its parameters for <paramref name="request"/>; every identifier is the quoted catalog spelling, every value is a parameter.</summary>

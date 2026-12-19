@@ -182,13 +182,60 @@ public sealed class TruncationSignalTests : IDisposable
             GovernedSqlQueryRequest request, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.FromResult(result);
 
+        public async Task ExecuteGovernedQueryAsync(
+            GovernedSqlQueryRequest request,
+            ClaimsPrincipal user,
+            Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task> rowWriter,
+            CancellationToken ct = default)
+        {
+            await using var reader = new TruncatingStubReader(result.Truncated);
+            await rowWriter(reader, new Autheris.Application.Sql.GovernedResultInfo([new Autheris.Application.Sql.SqlResultColumn("id", typeof(int))], System.Collections.Immutable.ImmutableArray<bool>.Empty), ct);
+        }
+
         public Task ExecuteGovernedQueryAsync(
             GovernedSqlQueryRequest request,
             ClaimsPrincipal user,
             Func<System.Data.Common.DbDataReader, CancellationToken, Task> rowWriter,
-            CancellationToken ct = default) => throw new NotSupportedException();
+            CancellationToken ct = default) =>
+            ExecuteGovernedQueryAsync(request, user, (reader, _, token) => rowWriter(reader, token), ct);
 
         public Task ValidateAsync(string rawSql, ClaimsPrincipal user, CancellationToken ct = default) =>
             Task.CompletedTask;
+    }
+
+    private sealed class TruncatingStubReader(bool hasMoreRows) : System.Data.Common.DbDataReader, Autheris.Application.Sql.IRowLimitProbe
+    {
+        public bool HasMoreRows => hasMoreRows;
+        public override int FieldCount => 1;
+        public override int Depth => 0;
+        public override bool HasRows => false;
+        public override bool IsClosed => false;
+        public override int RecordsAffected => 0;
+        public override object this[int ordinal] => throw new NotSupportedException();
+        public override object this[string name] => throw new NotSupportedException();
+        public override string GetName(int ordinal) => "id";
+        public override int GetOrdinal(string name) => 0;
+        public override object GetValue(int ordinal) => throw new NotSupportedException();
+        public override bool IsDBNull(int ordinal) => true;
+        public override bool Read() => false;
+        public override bool NextResult() => false;
+        public override bool GetBoolean(int ordinal) => throw new NotSupportedException();
+        public override byte GetByte(int ordinal) => throw new NotSupportedException();
+        public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) => throw new NotSupportedException();
+        public override char GetChar(int ordinal) => throw new NotSupportedException();
+        public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) => throw new NotSupportedException();
+        public override string GetDataTypeName(int ordinal) => "int";
+        public override DateTime GetDateTime(int ordinal) => throw new NotSupportedException();
+        public override decimal GetDecimal(int ordinal) => throw new NotSupportedException();
+        public override double GetDouble(int ordinal) => throw new NotSupportedException();
+        public override System.Collections.IEnumerator GetEnumerator() => throw new NotSupportedException();
+        public override Type GetFieldType(int ordinal) => typeof(int);
+        public override float GetFloat(int ordinal) => throw new NotSupportedException();
+        public override Guid GetGuid(int ordinal) => throw new NotSupportedException();
+        public override short GetInt16(int ordinal) => throw new NotSupportedException();
+        public override int GetInt32(int ordinal) => throw new NotSupportedException();
+        public override long GetInt64(int ordinal) => throw new NotSupportedException();
+        public override string GetString(int ordinal) => throw new NotSupportedException();
+        public override int GetValues(object[] values) => 0;
     }
 }

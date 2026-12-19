@@ -86,8 +86,18 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         Directory.CreateDirectory(scratch);
         var queue = new FakeQueue { ScratchDirectory = scratch };
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(EmptyResult()));
+        sql.ExecuteGovernedQueryAsync(
+                Arg.Any<GovernedSqlQueryRequest>(),
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var writer = call.ArgAt<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(2);
+                var ct = call.ArgAt<CancellationToken>(3);
+                await using var reader = new Autheris.Tests.Common.Fakes.StubDbDataReader(["id"], []);
+                await writer(reader, new Autheris.Application.Sql.GovernedResultInfo([new Autheris.Application.Sql.SqlResultColumn("id", typeof(int))], System.Collections.Immutable.ImmutableArray<bool>.Empty), ct);
+            });
         var manager = new AsyncQueryJobManager(_audit, environment: _env);
         var worker = new AsyncQueryJobBackgroundWorker(manager, queue, Scopes(sql), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
         var job = new AsyncJobDescriptor(Guid.NewGuid().ToString("D"), "alice", "SELECT 1", "json", AsyncJobState.Queued, DateTimeOffset.UtcNow);
@@ -128,12 +138,19 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
+        sql.ExecuteGovernedQueryAsync(
+                Arg.Any<GovernedSqlQueryRequest>(),
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async call =>
             {
                 started.TrySetResult();
                 await release.Task; // ignores the token: models a driver that finishes after the cancel
-                return EmptyResult();
+                var writer = call.ArgAt<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(2);
+                var ct = call.ArgAt<CancellationToken>(3);
+                await using var reader = new Autheris.Tests.Common.Fakes.StubDbDataReader(["id"], []);
+                await writer(reader, new Autheris.Application.Sql.GovernedResultInfo([new Autheris.Application.Sql.SqlResultColumn("id", typeof(int))], System.Collections.Immutable.ImmutableArray<bool>.Empty), ct);
             });
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, Scopes(sql), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
         var job = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
@@ -324,8 +341,12 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
             jobOptions: Options.Create(new AsyncJobOptions { MaxConcurrentJobs = 1 }));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(async call => { started.TrySetResult(); await Autheris.Tests.Common.Hang.UntilCancelledAsync(call.Arg<CancellationToken>()); return EmptyResult(); });
+        sql.ExecuteGovernedQueryAsync(
+                Arg.Any<GovernedSqlQueryRequest>(),
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async call => { started.TrySetResult(); await Autheris.Tests.Common.Hang.UntilCancelledAsync(call.ArgAt<CancellationToken>(3)); });
         var worker = new AsyncQueryJobBackgroundWorker(manager, manager, Scopes(sql), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance,
             jobOptions: Options.Create(new AsyncJobOptions { MaxConcurrentJobs = 1 }));
         var first = await manager.SubmitJobAsync(new AsyncQueryJobRequest("SELECT 1"), User());
@@ -400,8 +421,12 @@ public sealed class AsyncJobWorkerConcurrencyTests : IDisposable
         Directory.CreateDirectory(queue.ScratchDirectory);
         var sqlCalls = 0;
         var sql = Substitute.For<IGovernedSqlExecutionService>();
-        sql.ExecuteQueryBufferedAsync(Arg.Any<GovernedSqlQueryRequest>(), Arg.Any<ClaimsPrincipal>(), Arg.Any<CancellationToken>())
-            .Returns(_ => { Interlocked.Increment(ref sqlCalls); return Task.FromResult(EmptyResult()); });
+        sql.ExecuteGovernedQueryAsync(
+                Arg.Any<GovernedSqlQueryRequest>(),
+                Arg.Any<ClaimsPrincipal>(),
+                Arg.Any<Func<System.Data.Common.DbDataReader, Autheris.Application.Sql.GovernedResultInfo, CancellationToken, Task>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => { Interlocked.Increment(ref sqlCalls); return Task.CompletedTask; });
         var manager = new AsyncQueryJobManager(_audit, environment: _env);
         var worker = new AsyncQueryJobBackgroundWorker(manager, queue, Scopes(sql), _audit, NullLogger<AsyncQueryJobBackgroundWorker>.Instance);
         var item = Item();
