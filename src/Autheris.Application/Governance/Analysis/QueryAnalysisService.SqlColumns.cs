@@ -9,18 +9,6 @@ using TrinoSqlEngine.Ast.Nodes;
 
 public sealed partial class QueryAnalysisService
 {
-    private static readonly Regex SqlJoinOnColumnRegex = new(
-        @"\bJOIN\b[\s\S]*?\bON\b\s+([\s\S]+?)(?=\b(?:WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|HAVING|JOIN|INNER|LEFT|RIGHT|FULL)\b|;|$)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly Regex SqlWhereClauseRegex = new(
-        @"\bWHERE\b\s+([\s\S]+?)(?=\b(?:GROUP\s+BY|ORDER\s+BY|LIMIT|HAVING)\b|;|$)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly Regex IdentifierTokenRegex = new(
-        @"\b([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?\b",
-        RegexOptions.Compiled);
-
     private static bool ExtractSqlProjections(
         SqlStatement? parsedStatement,
         SqlQueryMetadata metadata,
@@ -438,14 +426,21 @@ public sealed partial class QueryAnalysisService
         Dictionary<string, HashSet<string>> visibleColumnsByTable,
         Dictionary<string, List<string>> filterColumnsByTable)
     {
-        foreach (Match match in SqlJoinOnColumnRegex.Matches(sql))
+        try
         {
-            ExtractColumnTokensFromClause(match.Groups[1].Value, referencedTables, aliasToTable, visibleColumnsByTable, filterColumnsByTable);
-        }
+            foreach (Match match in SqlFilterColumnRegexes.JoinOnColumn.Matches(sql))
+            {
+                ExtractColumnTokensFromClause(match.Groups[1].Value, referencedTables, aliasToTable, visibleColumnsByTable, filterColumnsByTable);
+            }
 
-        foreach (Match match in SqlWhereClauseRegex.Matches(sql))
+            foreach (Match match in SqlFilterColumnRegexes.WhereClause.Matches(sql))
+            {
+                ExtractColumnTokensFromClause(match.Groups[1].Value, referencedTables, aliasToTable, visibleColumnsByTable, filterColumnsByTable);
+            }
+        }
+        catch (RegexMatchTimeoutException)
         {
-            ExtractColumnTokensFromClause(match.Groups[1].Value, referencedTables, aliasToTable, visibleColumnsByTable, filterColumnsByTable);
+            // Abort supplemental regex extraction on pathological SQL input rather than stalling the request thread.
         }
     }
 
@@ -456,8 +451,8 @@ public sealed partial class QueryAnalysisService
         Dictionary<string, HashSet<string>> visibleColumnsByTable,
         Dictionary<string, List<string>> filterColumnsByTable)
     {
-        var withoutStrings = Regex.Replace(clause, @"'[^']*'", " ");
-        foreach (Match token in IdentifierTokenRegex.Matches(withoutStrings))
+        var withoutStrings = SqlFilterColumnRegexes.StringLiteral.Replace(clause, " ");
+        foreach (Match token in SqlFilterColumnRegexes.IdentifierToken.Matches(withoutStrings))
         {
             var full = token.Value;
             if (IsSqlKeyword(full))
@@ -496,19 +491,25 @@ public sealed partial class QueryAnalysisService
     private static HashSet<string> ExtractSqlEqualityFilterColumns(string sql)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var match = SqlWhereClauseRegex.Match(sql);
-        if (!match.Success)
+        try
         {
-            return result;
-        }
+            var match = SqlFilterColumnRegexes.WhereClause.Match(sql);
+            if (!match.Success)
+            {
+                return result;
+            }
 
-        var clause = match.Groups[1].Value;
-        var eqRegex = new Regex(@"([a-zA-Z_][a-zA-Z0-9_.]*)\s*=\s*('[^']*'|:[a-zA-Z_][a-zA-Z0-9_]*|@[a-zA-Z_][a-zA-Z0-9_]*|[0-9]+)", RegexOptions.IgnoreCase);
-        foreach (Match eq in eqRegex.Matches(clause))
+            var clause = match.Groups[1].Value;
+            foreach (Match eq in SqlFilterColumnRegexes.EqualityFilter.Matches(clause))
+            {
+                var rawCol = eq.Groups[1].Value;
+                var col = ExtractUnqualifiedName(rawCol);
+                result.Add(col);
+            }
+        }
+        catch (RegexMatchTimeoutException)
         {
-            var rawCol = eq.Groups[1].Value;
-            var col = ExtractUnqualifiedName(rawCol);
-            result.Add(col);
+            // Return only columns collected before timeout; callers treat missing columns as unprovided (fail-closed).
         }
 
         return result;

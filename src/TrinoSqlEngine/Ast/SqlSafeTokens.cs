@@ -19,10 +19,16 @@ public static partial class SqlSafeTokens
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Words separated by single spaces, optional numeric parameters, ARRAY brackets; no quotes or symbols.</summary>
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z][A-Za-z0-9_]*)*(?:\(\d{1,4}(?:, ?\d{1,4})?\))?(?: [A-Za-z][A-Za-z0-9_]*)*(?:\[\d{1,6}\])?$")]
+    [GeneratedRegex(
+        @"^[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z][A-Za-z0-9_]*)*(?:\(\d{1,4}(?:, ?\d{1,4})?\)(?: [A-Za-z][A-Za-z0-9_]*)*)?(?:\[\d{0,6}\])?$",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 100)]
     private static partial Regex TypeNameRegex();
 
-    [GeneratedRegex(@"^X'(?:[0-9A-Fa-f]{2}| )*'$")]
+    [GeneratedRegex(
+        @"^X'(?:[0-9A-Fa-f]{2}| )*'$",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 100)]
     private static partial Regex BinaryLiteralRegex();
 
     public static string EnsureTypeName(string typeName)
