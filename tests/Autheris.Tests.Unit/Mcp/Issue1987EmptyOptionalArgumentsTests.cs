@@ -9,17 +9,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.DataSources.Interfaces;
-using Autheris.Application.Lineage;
 using Autheris.Application.Mcp.Interfaces;
 using Autheris.Application.Mcp.Services;
 using Autheris.Application.Mcp.Tools;
-using Autheris.Application.Sql.Interfaces;
 using Autheris.Domain.Common;
-using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
 using Autheris.GraphQL.Mcp;
+using Autheris.Tests.Common.Fakes;
 using Autheris.Tests.Unit.TestSupport;
 using HotChocolate.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -366,15 +363,15 @@ public sealed class Issue1987EmptyOptionalArgumentsTests
         }
 
         var handler = new McpToolExecutionHandler(
-            Substitute.For<IGovernedSqlExecutionService>(),
-            Substitute.For<IGovernedDataQueryService>(),
+            StubGovernedSqlExecutionService.Empty,
+            new RecordingDataQueryService(),
             discovery,
-            Substitute.For<IApiDispatcherService>(),
-            Substitute.For<ILineageGraphStore>(),
-            Substitute.For<ITableMetadataRepository>());
+            new UnusedApiDispatcherService(),
+            new InMemoryLineageGraphStore(),
+            new InMemoryTableMetadataRepository());
         var executor = new GatewayMcpQueryExecutor(
             Substitute.For<IRequestExecutorProvider>(),
-            Substitute.For<IGatewayExecutionService>(),
+            new StubGatewayExecutionService(),
             NullLogger<GatewayMcpQueryExecutor>.Instance,
             McpRowCapTests.Options(100),
             persistedToolValidator: new PersistedToolValidator(),

@@ -126,6 +126,13 @@ public static class McpOptionalArguments
         }
     }
 
+    /// <summary>The request with <paramref name="argumentsJson"/>; the same instance when the arguments are the same reference.</summary>
+    public static Autheris.Domain.Model.McpToolCallRequest WithArguments(Autheris.Domain.Model.McpToolCallRequest request, string? argumentsJson)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ReferenceEquals(argumentsJson, request.ArgumentsJson) ? request : request with { ArgumentsJson = argumentsJson! };
+    }
+
     /// <summary><c>""</c>, <c>[]</c> or <c>null</c>.</summary>
     internal static bool IsEmpty(JsonElement value) => value.ValueKind switch
     {

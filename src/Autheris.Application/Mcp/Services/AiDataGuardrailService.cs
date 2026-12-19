@@ -218,14 +218,8 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
             return McpToolError.Fail(McpErrorCodes.ToolNotAvailable);
         }
 
-        // Issue #1987: an empty optional argument ("", [], null) of a built-in tool means "not given". Normalized once, here, so the input
-        // guardrail, the target gates, the validator and the tool all read the same arguments.
-        var normalizedArguments = McpOptionalArguments.Normalize(tool, request.ArgumentsJson);
-        if (!ReferenceEquals(normalizedArguments, request.ArgumentsJson))
-        {
-            request = request with { ArgumentsJson = normalizedArguments! };
-        }
-
+        // #1987: empty optional arguments ("", [], null) of a built-in tool mean "not given"; every gate below and the tool read the result.
+        request = McpOptionalArguments.WithArguments(request, McpOptionalArguments.Normalize(tool, request.ArgumentsJson));
         var promptEvaluation = _promptGuardrail.EvaluatePrompt(request.ToolName, request.ArgumentsJson);
 
         // A tool whose caller-specific denial answers TOOL_NOT_AVAILABLE (a curated tool) is blocked by the input guardrail only after
@@ -300,11 +294,7 @@ public sealed partial class AiDataGuardrailService : IAiDataGuardrailService
         }
 
         // Short dataset names (products.<schema>.<name>, semantic.<model>, a bare model name) are put into their catalog form once, so the target gates below and the executor decide on the same object.
-        var expandedArguments = McpDatasetNameArguments.Expand(request.ArgumentsJson);
-        if (!ReferenceEquals(expandedArguments, request.ArgumentsJson))
-        {
-            request = request with { ArgumentsJson = expandedArguments! };
-        }
+        request = McpOptionalArguments.WithArguments(request, McpDatasetNameArguments.Expand(request.ArgumentsJson));
 
         if (string.Equals(tool.Name, McpDatasetTools.SampleRows, StringComparison.OrdinalIgnoreCase))
         {
