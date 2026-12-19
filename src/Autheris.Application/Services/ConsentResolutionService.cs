@@ -135,48 +135,22 @@ public sealed class ConsentResolutionService : IConsentResolutionService
                 : new ConsentRowFilterRecipe(
                     [],
                     orderedDenies.Where(static c => c.RowFilters.Count > 0).Select(static c => c.RowFilters).ToList());
-
-            var clampedConsent = activeConsents
-                .Where(c => c.GrantKind == PermissionGrantKind.Data &&
-                            c.Effect == ConsentEffect.Allow &&
-                            (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0) &&
-                            IsTableTargetMatch(c, table) &&
-                            !(isHiddenTable && c.IsPatternGrant) &&
-                            !c.IsRevoked &&
-                            c.ValidFrom <= now &&
-                            now < c.ValidTo &&
-                            now >= c.EffectiveValidTo(_grantLimits) &&
-                            IsSubjectMatch(c, userSid, subjectGroupSids, allUserSids))
-                .OrderByDescending(c => c.EffectiveValidTo(_grantLimits))
-                .FirstOrDefault();
-
-            var defaultDenyReason = clampedConsent != null
-                ? new DecisionReason(DecisionStep.DefaultDeny, "GRANT_EXPIRED", MapGrantSourceKind(clampedConsent).ToString(), clampedConsent.Id.ToString("D"))
-                : new DecisionReason(DecisionStep.DefaultDeny, "NO_GRANT", "Consent", null);
-            var missingReasons = new List<DecisionReason> { defaultDenyReason };
-            AppendExplicitDenyReasons(missingReasons, orderedDenies, denyColAccess, denyHardCols, denyMaskedCols, callerScopes);
-
-            if (clampedConsent != null)
-            {
-                return TableAccessDecision.Denied(table,
-                    $"Zero Trust: No active ALLOW consent granted to subject (consent expired on {clampedConsent.EffectiveValidTo(_grantLimits):yyyy-MM-dd} due to maximum duration clamp).") with
-                {
-                    DenialKind = TableAccessDenialKind.ConsentMissing,
-                    ColumnAccess = denyColAccess,
-                    CombinedRowFilterSql = denyRowFilterSql,
-                    ConsentFilterRecipe = denyRecipe,
-                    Reasons = missingReasons
-                };
-            }
-
-            return TableAccessDecision.Denied(table, "Zero Trust: No active ALLOW consent granted to subject.") with
-            {
-                DenialKind = TableAccessDenialKind.ConsentMissing,
-                ColumnAccess = denyColAccess,
-                CombinedRowFilterSql = denyRowFilterSql,
-                ConsentFilterRecipe = denyRecipe,
-                Reasons = missingReasons
-            };
+            return BuildConsentMissingDecision(
+                table,
+                activeConsents,
+                orderedDenies,
+                denyColAccess,
+                denyHardCols,
+                denyMaskedCols,
+                denyRowFilterSql,
+                denyRecipe,
+                dialect,
+                isHiddenTable,
+                now,
+                userSid,
+                subjectGroupSids,
+                allUserSids,
+                callerScopes);
         }
 
         // Check for Column Hard-DENYs and Mask rules in D
@@ -827,6 +801,60 @@ public sealed class ConsentResolutionService : IConsentResolutionService
 
         return Autheris.Application.Policy.RowScopes.ObjectPatternMatcher.TryParse(consent.ObjectPattern, out var matcher, out _) &&
                matcher!.Matches(table);
+    }
+
+    private TableAccessDecision BuildConsentMissingDecision(
+        TableIdentifier table,
+        IReadOnlyList<Consent> activeConsents,
+        IReadOnlyList<Consent> orderedDenies,
+        Dictionary<string, ColumnAccessLevel> denyColAccess,
+        HashSet<string> denyHardCols,
+        HashSet<string> denyMaskedCols,
+        string? denyRowFilterSql,
+        ConsentRowFilterRecipe? denyRecipe,
+        DatabaseDialect dialect,
+        bool isHiddenTable,
+        DateTimeOffset now,
+        Sid userSid,
+        IReadOnlySet<Sid> subjectGroupSids,
+        IReadOnlySet<Sid>? allUserSids,
+        IReadOnlySet<string>? callerScopes)
+    {
+        var denyRowPolicy = Autheris.Application.Policy.RowScopes.RowScopeDenyPolicyBuilder.TryBuildTypedDenyRowPolicy(denyRecipe, dialect);
+
+        var clampedConsent = activeConsents
+            .Where(c => c.GrantKind == PermissionGrantKind.Data &&
+                        c.Effect == ConsentEffect.Allow &&
+                        (c.WriteRules.Count == 0 || c.ColumnRules.Count > 0) &&
+                        IsTableTargetMatch(c, table) &&
+                        !(isHiddenTable && c.IsPatternGrant) &&
+                        !c.IsRevoked &&
+                        c.ValidFrom <= now &&
+                        now < c.ValidTo &&
+                        now >= c.EffectiveValidTo(_grantLimits) &&
+                        IsSubjectMatch(c, userSid, subjectGroupSids, allUserSids))
+            .OrderByDescending(c => c.EffectiveValidTo(_grantLimits))
+            .FirstOrDefault();
+
+        var defaultDenyReason = clampedConsent != null
+            ? new DecisionReason(DecisionStep.DefaultDeny, "GRANT_EXPIRED", MapGrantSourceKind(clampedConsent).ToString(), clampedConsent.Id.ToString("D"))
+            : new DecisionReason(DecisionStep.DefaultDeny, "NO_GRANT", "Consent", null);
+        var missingReasons = new List<DecisionReason> { defaultDenyReason };
+        AppendExplicitDenyReasons(missingReasons, orderedDenies, denyColAccess, denyHardCols, denyMaskedCols, callerScopes);
+
+        var reason = clampedConsent != null
+            ? $"Zero Trust: No active ALLOW consent granted to subject (consent expired on {clampedConsent.EffectiveValidTo(_grantLimits):yyyy-MM-dd} due to maximum duration clamp)."
+            : "Zero Trust: No active ALLOW consent granted to subject.";
+
+        return TableAccessDecision.Denied(table, reason) with
+        {
+            DenialKind = TableAccessDenialKind.ConsentMissing,
+            ColumnAccess = denyColAccess,
+            CombinedRowFilterSql = denyRowFilterSql,
+            RowPolicy = denyRowPolicy,
+            ConsentFilterRecipe = denyRecipe,
+            Reasons = missingReasons
+        };
     }
 
     private static bool IsSubjectMatch(
