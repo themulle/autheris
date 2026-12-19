@@ -190,4 +190,132 @@ public sealed class AuthFailureAggregatorTests
 
         _recorded.Count.ShouldBe(beforeNewWindow + 1);
     }
+
+    [Fact]
+    public async Task FlushAsync_FailureRecordedDuringInFlightFlush_IsNotLostAndAppearsInNextFlush()
+    {
+        var flushStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFlush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var localRecorded = new List<AuditLogEntry>();
+        int firstAggregateSeen = 0;
+
+        var repo = new CallbackAuditRepository(async (entry, _) =>
+        {
+            lock (localRecorded)
+            {
+                localRecorded.Add(entry);
+            }
+
+            if (entry.TargetTable == "auth/aggregate" && Interlocked.Exchange(ref firstAggregateSeen, 1) == 0)
+            {
+                flushStarted.TrySetResult();
+                await releaseFlush.Task;
+            }
+        });
+
+        var aggregator = new AuthFailureAggregator(
+            repo,
+            Microsoft.Extensions.Options.Options.Create(new GatewayOptions()),
+            NullLogger<AuthFailureAggregator>.Instance,
+            bruteForceThreshold: int.MaxValue);
+
+        await aggregator.RecordFailureAsync("10.0.1.1", "BAD_PASSWORD", "user1");
+        await aggregator.RecordFailureAsync("10.0.1.1", "BAD_PASSWORD", "user1");
+
+        var flushTask = aggregator.FlushAsync();
+        await flushStarted.Task;
+
+        // Record new failures while the first FlushAsync is awaiting DB I/O.
+        await aggregator.RecordFailureAsync("10.0.1.1", "BAD_PASSWORD", "user1");
+        await aggregator.RecordFailureAsync("10.0.1.1", "BAD_PASSWORD", "user1");
+
+        releaseFlush.SetResult();
+        await flushTask;
+
+        await aggregator.FlushAsync();
+
+        List<AuditLogEntry> snapshot;
+        lock (localRecorded)
+        {
+            snapshot = [.. localRecorded];
+        }
+
+        snapshot.FindAll(e => e.TargetTable == "auth/aggregate").Count.ShouldBe(2);
+        snapshot.FindAll(e => e.TargetTable == "auth/session").Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task RecordFailureAsync_DistinctKeysBeyondMaxBuckets_RouteToOverflowBucket()
+    {
+        var localRecorded = new List<AuditLogEntry>();
+        var repo = new CallbackAuditRepository((entry, _) =>
+        {
+            lock (localRecorded)
+            {
+                localRecorded.Add(entry);
+            }
+            return Task.CompletedTask;
+        });
+
+        var aggregator = new AuthFailureAggregator(
+            repo,
+            Microsoft.Extensions.Options.Options.Create(new GatewayOptions()),
+            NullLogger<AuthFailureAggregator>.Instance,
+            bruteForceThreshold: int.MaxValue);
+
+        const int totalDistinctKeys = 5200;
+        for (int i = 0; i < totalDistinctKeys; i++)
+        {
+            await aggregator.RecordFailureAsync($"invalid-host-{i}", "BAD_PASSWORD", "user");
+        }
+
+        await aggregator.FlushAsync();
+
+        List<AuditLogEntry> snapshot;
+        lock (localRecorded)
+        {
+            snapshot = [.. localRecorded];
+        }
+
+        // First 5000 unique keys + 1 overflow bucket = 5001 immediate auth/session events,
+        // and the overflow bucket aggregates the remaining 199 failures on flush.
+        snapshot.FindAll(e => e.TargetTable == "auth/session").Count.ShouldBe(5001);
+        var overflowAggregate = snapshot.FindAll(e => e.TargetTable == "auth/aggregate" && e.DetailsJson.Contains("__overflow__"));
+        overflowAggregate.Count.ShouldBe(1);
+        overflowAggregate[0].DetailsJson.ShouldContain("\"totalFailuresInWindow\":200");
+    }
+
+    private sealed class CallbackAuditRepository : IAuditLogRepository
+    {
+        private readonly Func<AuditLogEntry, CancellationToken, Task> _onRecord;
+
+        public CallbackAuditRepository(Func<AuditLogEntry, CancellationToken, Task> onRecord)
+        {
+            _onRecord = onRecord;
+        }
+
+        public Task RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct = default) => _onRecord(entry, ct);
+
+        public Task RecordAuditEventAsync(AuditLogEntry entry, System.Data.Common.DbTransaction existingTx, CancellationToken ct = default) =>
+            _onRecord(entry, ct);
+
+        public Task<IReadOnlyList<AuditLogEntry>> GetAuditLogEntriesAsync(int limit = 100, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+
+        public Task<IReadOnlyList<AuditLogEntry>> QueryAuditLogsAsync(
+            string? targetTable = null,
+            Sid? actorSid = null,
+            DateTimeOffset? since = null,
+            int limit = 1000,
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<AuditLogEntry>>([]);
+
+        public Task<bool> VerifyAuditHashChainAsync(CancellationToken ct = default) =>
+            Task.FromResult(true);
+
+        public Task<Autheris.Application.Governance.Paging.AuditLogPage> QueryAuditLogPageAsync(
+            Autheris.Application.Governance.Paging.AuditLogPageQuery query,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
 }

@@ -66,4 +66,28 @@ public sealed class SafeTokenEmissionSql3Tests
             Assert.Throws<SecurityException>(() => TrinoSqlEngine.Ast.SqlSafeTokens.EnsureBinaryLiteral(literal));
         }
     }
+
+    [Theory]
+    [InlineData("DOUBLE PRECISION")]
+    [InlineData("TIMESTAMP(3) WITH TIME ZONE")]
+    [InlineData("VARCHAR(255)")]
+    [InlineData("INTEGER[]")]
+    [InlineData("DECIMAL(10, 2)")]
+    public void EnsureTypeName_AcceptsValidSqlTypes(string typeName)
+    {
+        var result = TrinoSqlEngine.Ast.SqlSafeTokens.EnsureTypeName(typeName);
+        Assert.False(string.IsNullOrWhiteSpace(result));
+    }
+
+    [Fact]
+    public void EnsureTypeName_RejectsAdversarialLongInputWithoutBacktracking()
+    {
+        var adversarial = string.Join(' ', System.Linq.Enumerable.Repeat("A", 80)) + "!";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Throws<SecurityException>(() => TrinoSqlEngine.Ast.SqlSafeTokens.EnsureTypeName(adversarial));
+
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 50, $"Expected < 50ms, took {sw.ElapsedMilliseconds}ms");
+    }
 }

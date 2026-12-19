@@ -13,6 +13,8 @@ using Autheris.Domain.Options.Observability;
 /// </summary>
 public static class OtlpHttpClientFactory
 {
+    private static readonly TimeSpan DefaultPooledConnectionLifetime = TimeSpan.FromMinutes(15);
+
     public static Func<HttpClient> Create(TelemetryOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -20,26 +22,60 @@ public static class OtlpHttpClientFactory
 
         return () =>
         {
+            var hasCertPath = !string.IsNullOrWhiteSpace(otlp.ClientCertificatePath);
+            var hasKeyPath = !string.IsNullOrWhiteSpace(otlp.ClientKeyPath);
+            if (hasCertPath != hasKeyPath)
+            {
+                throw new InvalidOperationException(
+                    "Both OTLP ClientCertificatePath and ClientKeyPath must be configured together for mTLS.");
+            }
+
             var handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
                 UseProxy = otlp.UseSystemProxy,
+                PooledConnectionLifetime = DefaultPooledConnectionLifetime,
                 SslOptions = new System.Net.Security.SslClientAuthenticationOptions
                 {
                     EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
                 }
             };
 
-            if (!string.IsNullOrWhiteSpace(otlp.ClientCertificatePath) && !string.IsNullOrWhiteSpace(otlp.ClientKeyPath))
+            HttpMessageHandler rootHandler = handler;
+            if (hasCertPath && hasKeyPath)
             {
-                if (File.Exists(otlp.ClientCertificatePath) && File.Exists(otlp.ClientKeyPath))
+                if (!File.Exists(otlp.ClientCertificatePath))
                 {
-                    var cert = X509Certificate2.CreateFromPemFile(otlp.ClientCertificatePath, otlp.ClientKeyPath);
+                    handler.Dispose();
+                    throw new FileNotFoundException(
+                        "Configured OTLP client certificate file was not found.",
+                        otlp.ClientCertificatePath);
+                }
+
+                if (!File.Exists(otlp.ClientKeyPath))
+                {
+                    handler.Dispose();
+                    throw new FileNotFoundException(
+                        "Configured OTLP client key file was not found.",
+                        otlp.ClientKeyPath);
+                }
+
+                X509Certificate2? cert = null;
+                try
+                {
+                    cert = X509Certificate2.CreateFromPemFile(otlp.ClientCertificatePath, otlp.ClientKeyPath);
                     handler.SslOptions.ClientCertificates = new X509CertificateCollection { cert };
+                    rootHandler = new CertificateOwningHandler(handler, cert);
+                }
+                catch
+                {
+                    cert?.Dispose();
+                    handler.Dispose();
+                    throw;
                 }
             }
 
-            var client = new HttpClient(handler, disposeHandler: true);
+            var client = new HttpClient(rootHandler, disposeHandler: true);
             if (otlp.Timeout > TimeSpan.Zero)
             {
                 client.Timeout = otlp.Timeout;
@@ -47,5 +83,26 @@ public static class OtlpHttpClientFactory
 
             return client;
         };
+    }
+
+    private sealed class CertificateOwningHandler : DelegatingHandler
+    {
+        private readonly X509Certificate2 _certificate;
+
+        public CertificateOwningHandler(HttpMessageHandler innerHandler, X509Certificate2 certificate)
+            : base(innerHandler)
+        {
+            _certificate = certificate;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _certificate.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

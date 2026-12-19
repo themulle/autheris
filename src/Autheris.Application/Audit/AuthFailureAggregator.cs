@@ -33,6 +33,7 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
     private readonly ConcurrentDictionary<ForbiddenBucketKey, ForbiddenBucket> _forbiddenBuckets = new(ForbiddenBucketKeyComparer.Instance);
 
     private const int MaxBuckets = 5000;
+    private const string OverflowBucketKey = "__overflow__|OVERFLOW";
 
     private readonly record struct ForbiddenBucketKey(long MinuteBucket, string Actor, string Path);
 
@@ -311,11 +312,19 @@ public sealed class AuthFailureAggregator : IAuthFailureAggregator
 
     private string BuildKey(string ip, string reasonCode)
     {
-        if (_buckets.Count >= MaxBuckets)
+        var key = $"{ip}|{reasonCode}";
+        if (_buckets.Count >= MaxBuckets && !_buckets.ContainsKey(key))
         {
-            ip = ToSubnetPrefix(ip);
+            var subnetKey = $"{ToSubnetPrefix(ip)}|{reasonCode}";
+            if (_buckets.ContainsKey(subnetKey))
+            {
+                return subnetKey;
+            }
+
+            return OverflowBucketKey;
         }
-        return $"{ip}|{reasonCode}";
+
+        return key;
     }
 
     private static string ToSubnetPrefix(string ipString)

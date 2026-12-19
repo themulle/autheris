@@ -38,7 +38,7 @@ public sealed class BasicAuthenticationHandler : AuthenticationHandler<Authentic
     private static readonly object _semaphoreLock = new();
     private static int _lastConfiguredMaxConcurrency = -1;
 
-    private static SemaphoreSlim GetOrCreateSemaphore(int maxConcurrency)
+    internal static SemaphoreSlim GetOrCreateSemaphore(int maxConcurrency)
     {
         if (maxConcurrency <= 0)
         {
@@ -49,7 +49,8 @@ public sealed class BasicAuthenticationHandler : AuthenticationHandler<Authentic
         {
             if (_hashSemaphore == null || _lastConfiguredMaxConcurrency != maxConcurrency)
             {
-                _hashSemaphore?.Dispose();
+                // Do not dispose the previous SemaphoreSlim while in-flight callers may still hold a reference to it.
+                // AvailableWaitHandle is never accessed, so no unmanaged OS handle is allocated and GC reclaims it safely.
                 _hashSemaphore = new SemaphoreSlim(maxConcurrency, maxConcurrency);
                 _lastConfiguredMaxConcurrency = maxConcurrency;
             }

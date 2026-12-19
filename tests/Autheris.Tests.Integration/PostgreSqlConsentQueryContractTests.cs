@@ -16,30 +16,34 @@ using Xunit;
 
 /// <summary>WP-SC-01 on PostgreSQL: result parity of the indexed consent query and index usage.</summary>
 [Collection(SerialIntegrationCollection.Name)]
-public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTestsBase
+public sealed class PostgreSqlConsentQueryContractTests(PostgreSqlConsentQueryContractTemplate template) : ConsentQueryContractTestsBase, IClassFixture<PostgreSqlConsentQueryContractTemplate>
 {
     private PostgreSqlTestDatabase? _db;
     private PostgreSqlGovernanceRepository? _repo;
 
     protected override async Task<IGovernanceRepository?> CreateRepositoryAsync()
     {
-        _db = await PostgreSqlTestDatabase.CreateAsync();
+        // Every test still gets its own database: a copy of the class template (#1994). The repository under test runs the migration
+        // check and the initialization on it as on any database.
+        _db = await template.CreateDatabaseAsync();
         if (!_db.IsAvailable)
         {
             return null;
         }
 
-        IHostEnvironment env = new TestHostEnvironment("Development");
-        var options = Options.Create(new GatewayOptions
-        {
-            GovernanceDb = new GovernanceDbOptions
-            {
-                Provider = "PostgreSql", ConnectionString = _db.ConnectionString, SeedDemoData = false
-            }
-        });
-        _repo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), options, env, individualGrantLimits: GrantLimits);
+        _repo = GovernanceStoreFactory.CreatePostgreSql(Substitute.For<IEpochValidationService>(), GovernanceOptions(_db.ConnectionString), DevelopmentEnvironment(), individualGrantLimits: GrantLimits);
         return _repo;
     }
+
+    internal static IHostEnvironment DevelopmentEnvironment() => new TestHostEnvironment("Development");
+
+    internal static IOptions<GatewayOptions> GovernanceOptions(string connectionString) => Options.Create(new GatewayOptions
+    {
+        GovernanceDb = new GovernanceDbOptions
+        {
+            Provider = "PostgreSql", ConnectionString = connectionString, SeedDemoData = false
+        }
+    });
 
     protected override async Task DisposeRepositoryAsync()
     {
@@ -147,5 +151,17 @@ public sealed class PostgreSqlConsentQueryContractTests : ConsentQueryContractTe
         cmd.Parameters.AddWithValue("@n", index);
 
         Convert.ToInt64(await cmd.ExecuteScalarAsync()).ShouldBe(1);
+    }
+}
+
+/// <summary>The schema of <see cref="PostgreSqlConsentQueryContractTests"/>: migrated and initialized once by the repository factory, copied per test (#1994).</summary>
+public sealed class PostgreSqlConsentQueryContractTemplate : PostgreSqlTemplateFixture
+{
+    protected override async Task PrepareAsync(string connectionString)
+    {
+        await using var repository = GovernanceStoreFactory.CreatePostgreSql(
+            Substitute.For<IEpochValidationService>(),
+            PostgreSqlConsentQueryContractTests.GovernanceOptions(connectionString),
+            PostgreSqlConsentQueryContractTests.DevelopmentEnvironment());
     }
 }
