@@ -18,21 +18,21 @@ public sealed class PostgreSqlTestDatabase : IAsyncDisposable
     public bool IsAvailable { get; private set; }
     public string ConnectionString { get; private set; } = string.Empty;
 
-    public static async Task<PostgreSqlTestDatabase> CreateAsync()
+    public static Task<PostgreSqlTestDatabase> CreateAsync() =>
+        CreateCoreAsync(static (admin, name) => ExecuteAsync(admin, $"CREATE DATABASE \"{name}\""));
+
+    /// <summary>
+    /// Creates the database object for <paramref name="createDatabase"/> (server connection string, database name) on the shared
+    /// server. A failure marks it unavailable or, when the run requires its databases, fails the startup (<see cref="ContainerStartup"/>).
+    /// </summary>
+    internal static async Task<PostgreSqlTestDatabase> CreateCoreAsync(Func<string, string, Task> createDatabase)
     {
         var db = new PostgreSqlTestDatabase();
         try
         {
             db._server = await SharedDatabaseServers.PostgreSqlServerAsync();
             db._name = "autheris_" + Guid.NewGuid().ToString("N");
-            await using (var admin = new NpgsqlConnection(db._server))
-            {
-                await admin.OpenAsync();
-                await using var create = admin.CreateCommand();
-                create.CommandText = $"CREATE DATABASE \"{db._name}\"";
-                await create.ExecuteNonQueryAsync();
-            }
-
+            await createDatabase(db._server, db._name);
             db.ConnectionString = new NpgsqlConnectionStringBuilder(db._server) { Database = db._name }.ConnectionString;
             db.IsAvailable = true;
         }
@@ -45,6 +45,28 @@ public sealed class PostgreSqlTestDatabase : IAsyncDisposable
         return db;
     }
 
+    internal static async Task ExecuteAsync(string server, string sql)
+    {
+        await using var admin = new NpgsqlConnection(server);
+        await admin.OpenAsync();
+        await using var cmd = admin.CreateCommand();
+        cmd.CommandText = sql;
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>Best effort: a leftover database only costs space on the shared server, which is removed at process exit anyway.</summary>
+    internal static async Task DropDatabaseAsync(string server, string name)
+    {
+        try
+        {
+            await ExecuteAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
+        }
+        catch (Exception)
+        {
+            // Best effort.
+        }
+    }
+
     /// <summary>Drops the database so idle pooled connections do not exhaust the shared server's connection limit.</summary>
     public async ValueTask DisposeAsync()
     {
@@ -53,18 +75,7 @@ public sealed class PostgreSqlTestDatabase : IAsyncDisposable
             return;
         }
 
-        try
-        {
-            NpgsqlConnection.ClearPool(new NpgsqlConnection(ConnectionString));
-            await using var admin = new NpgsqlConnection(_server);
-            await admin.OpenAsync();
-            await using var drop = admin.CreateCommand();
-            drop.CommandText = $"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)";
-            await drop.ExecuteNonQueryAsync();
-        }
-        catch (Exception)
-        {
-            // Best effort: the shared container is removed at process exit anyway.
-        }
+        NpgsqlConnection.ClearPool(new NpgsqlConnection(ConnectionString));
+        await DropDatabaseAsync(_server!, _name!);
     }
 }

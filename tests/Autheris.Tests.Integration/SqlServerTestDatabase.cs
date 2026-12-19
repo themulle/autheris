@@ -24,7 +24,21 @@ public sealed class SqlServerTestDatabase : IAsyncDisposable
 
     /// <param name="server">A server connection string, or null/empty to use the shared container.</param>
     /// <param name="required">When true (CI), a startup failure throws instead of marking the database unavailable.</param>
-    public static async Task<SqlServerTestDatabase> CreateAsync(string? server, bool required)
+    public static Task<SqlServerTestDatabase> CreateAsync(string? server, bool required) =>
+        CreateCoreAsync(server, required, static async (admin, name) =>
+        {
+            await using var conn = new SqlConnection(admin);
+            await conn.OpenAsync();
+            await using var create = conn.CreateCommand();
+            create.CommandText = $"CREATE DATABASE [{name}]";
+            await create.ExecuteNonQueryAsync();
+        });
+
+    /// <summary>
+    /// Creates the database object for <paramref name="createDatabase"/> (server connection string, database name). A failure marks
+    /// it unavailable or, when <paramref name="required"/>, fails the startup (<see cref="ContainerStartup"/>).
+    /// </summary>
+    internal static async Task<SqlServerTestDatabase> CreateCoreAsync(string? server, bool required, Func<string, string, Task> createDatabase)
     {
         var db = new SqlServerTestDatabase();
         try
@@ -36,14 +50,7 @@ public sealed class SqlServerTestDatabase : IAsyncDisposable
 
             db._server = server;
             db._name = "autheris_gov_" + Guid.NewGuid().ToString("N");
-            await using (var admin = new SqlConnection(server))
-            {
-                await admin.OpenAsync();
-                await using var create = admin.CreateCommand();
-                create.CommandText = $"CREATE DATABASE [{db._name}]";
-                await create.ExecuteNonQueryAsync();
-            }
-
+            await createDatabase(server, db._name);
             db.ConnectionString = new SqlConnectionStringBuilder(server) { InitialCatalog = db._name }.ConnectionString;
             db.IsAvailable = true;
         }

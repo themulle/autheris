@@ -15,30 +15,34 @@ using Xunit;
 
 /// <summary>WP-SC-01 on SQL Server: result parity of the indexed consent query, chunking and baseline indexes.</summary>
 [Collection(SerialIntegrationCollection.Name)]
-public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTestsBase
+public sealed class SqlServerConsentQueryContractTests(SqlServerConsentQueryContractTemplate template) : ConsentQueryContractTestsBase, IClassFixture<SqlServerConsentQueryContractTemplate>
 {
     private SqlServerTestDatabase? _db;
     private SqlServerGovernanceRepository? _repo;
 
     protected override async Task<IGovernanceRepository?> CreateRepositoryAsync()
     {
-        _db = await SqlServerTestDatabase.CreateAsync();
+        // Every test still gets its own database: a copy of the class template (#1994). The repository under test runs the migration
+        // check and the initialization on it as on any database.
+        _db = await template.CreateDatabaseAsync();
         if (!_db.IsAvailable)
         {
             return null;
         }
 
-        IHostEnvironment env = new TestHostEnvironment("Development");
-        var options = Options.Create(new GatewayOptions
-        {
-            GovernanceDb = new GovernanceDbOptions
-            {
-                Provider = "SqlServer", ConnectionString = _db.ConnectionString, SeedDemoData = false
-            }
-        });
-        _repo = GovernanceStoreFactory.CreateSqlServer(Substitute.For<IEpochValidationService>(), options, env, individualGrantLimits: GrantLimits);
+        _repo = GovernanceStoreFactory.CreateSqlServer(Substitute.For<IEpochValidationService>(), GovernanceOptions(_db.ConnectionString), DevelopmentEnvironment(), individualGrantLimits: GrantLimits);
         return _repo;
     }
+
+    internal static IHostEnvironment DevelopmentEnvironment() => new TestHostEnvironment("Development");
+
+    internal static IOptions<GatewayOptions> GovernanceOptions(string connectionString) => Options.Create(new GatewayOptions
+    {
+        GovernanceDb = new GovernanceDbOptions
+        {
+            Provider = "SqlServer", ConnectionString = connectionString, SeedDemoData = false
+        }
+    });
 
     protected override async Task DisposeRepositoryAsync()
     {
@@ -81,5 +85,17 @@ public sealed class SqlServerConsentQueryContractTests : ConsentQueryContractTes
         cmd.Parameters.AddWithValue("@t", "dbo." + table);
 
         Convert.ToInt64(await cmd.ExecuteScalarAsync()).ShouldBe(1);
+    }
+}
+
+/// <summary>The schema of <see cref="SqlServerConsentQueryContractTests"/>: migrated and initialized once by the repository factory, copied per test (#1994).</summary>
+public sealed class SqlServerConsentQueryContractTemplate : SqlServerTemplateFixture
+{
+    protected override async Task PrepareAsync(string connectionString)
+    {
+        await using var repository = GovernanceStoreFactory.CreateSqlServer(
+            Substitute.For<IEpochValidationService>(),
+            SqlServerConsentQueryContractTests.GovernanceOptions(connectionString),
+            SqlServerConsentQueryContractTests.DevelopmentEnvironment());
     }
 }
