@@ -810,17 +810,9 @@
       "Id": "literal-019",
       "Group": "literal",
       "Sql": "SELECT U&'\\0041' FROM t",
-      "Outcome": "ok",
-      "Expected": "SELECT :p1 FROM `t`",
-      "Parameters": [
-        {
-          "Marker": ":p1",
-          "Type": "String",
-          "Origin": "QueryLiteral",
-          "ValueType": "String",
-          "Value": "U&'\\0041'"
-        }
-      ]
+      "Outcome": "rejected",
+      "Parameters": [],
+      "ExceptionType": "AstBuildException"
     },
     {
       "Id": "literal-020",

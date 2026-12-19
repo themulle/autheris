@@ -38,13 +38,22 @@ public sealed record AstBuilderOptions
     /// <summary>Explicitly permitted table-valued SQL function names.</summary>
     public IReadOnlySet<string>? AllowedTableFunctions { get; init; }
 
-    /// <summary>Explicitly permitted Trino session property names.</summary>
+    /// <summary>
+    /// Explicitly permitted Trino session property names. A property outside the set is a security rejection; the AST has no session
+    /// properties, so a permitted one is still rejected as unsupported instead of being dropped.
+    /// </summary>
     public IReadOnlySet<string>? AllowedSessionProperties { get; init; }
 
-    /// <summary>When true, permits inline SQL function definitions in statements.</summary>
+    /// <summary>
+    /// When false, inline SQL function definitions are a security rejection. The AST has no inline functions, so with true they are
+    /// still rejected as unsupported instead of being dropped.
+    /// </summary>
     public bool AllowInlineFunctionDefinitions { get; init; } = false;
 
-    /// <summary>When true, rejects SQL time-travel (<c>FOR SYSTEM_TIME</c> / <c>AS OF</c>) clauses.</summary>
+    /// <summary>
+    /// When true, SQL time-travel (<c>FOR TIMESTAMP/VERSION AS OF</c>) clauses are a security rejection. The AST has no query period,
+    /// so with false they are still rejected as unsupported instead of being dropped.
+    /// </summary>
     public bool RejectTimeTravelQueries { get; init; } = true;
 
     /// <summary>Translate the Trino date functions <c>date_add</c>, <c>date_trunc</c>, <c>now()</c> and <c>x ± INTERVAL</c> into the date arithmetic of the target dialect.</summary>

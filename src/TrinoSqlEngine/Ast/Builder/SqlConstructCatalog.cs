@@ -5,11 +5,12 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 
 /// <summary>
-/// The closed set of statement-structure constructs a rejection may name. Every label is a constant of this type; nothing derived from
-/// an exception message, a policy or a client literal can be added. Expression-level constructs (casts, literals, intervals, masks,
-/// policy predicates) are deliberately absent: a row policy or a mask can contain them. The exceptions, <see cref="LikePatternExpression"/>
-/// and <see cref="TryCast"/>, are raised only by the security visitor on the client tree (never by the generator, which also emits policy
-/// and mask trees).
+/// The closed set of constructs a rejection may name. Every label is a constant of this type; nothing derived from an exception message,
+/// a policy or a client literal can be added. Emit-time expression constructs (casts, literals, intervals, masks, policy predicates) are
+/// deliberately absent: a row policy or a mask can contain them. The exceptions, <see cref="LikePatternExpression"/> and
+/// <see cref="TryCast"/>, are raised only by the security visitor on the client tree (never by the generator, which also emits policy
+/// and mask trees). The expression-level labels the builder raises (for example <see cref="BetweenSymmetric"/> or
+/// <see cref="JsonQuery"/>) are named only by a builder that parses client statement text; a policy-text builder keeps them unnamed.
 /// </summary>
 public static class SqlConstructCatalog
 {
@@ -36,6 +37,14 @@ public static class SqlConstructCatalog
     public const string LikePatternExpression = "like_pattern_expression";
     public const string ParenthesizedQuery = "parenthesized query";
     public const string TryCast = "TRY_CAST";
+    public const string BetweenSymmetric = "BETWEEN SYMMETRIC / ASYMMETRIC";
+    public const string SimpleCasePartialWhen = "partial WHEN predicate in a simple CASE";
+    public const string AtLocal = "AT LOCAL";
+    public const string WindowFrameExclusion = "window frame EXCLUDE";
+    public const string JsonQuery = "JSON_QUERY";
+    public const string JsonTable = "JSON_TABLE";
+    public const string JsonObject = "JSON_OBJECT";
+    public const string JsonArray = "JSON_ARRAY";
 
     private static readonly string[] NoAnchor = [];
 
@@ -65,6 +74,14 @@ public static class SqlConstructCatalog
         [LikePatternExpression] = ["LIKE"],
         [ParenthesizedQuery] = NoAnchor,
         [TryCast] = [TryCast],
+        [BetweenSymmetric] = NoAnchor,
+        [SimpleCasePartialWhen] = NoAnchor,
+        [AtLocal] = ["AT", "LOCAL"],
+        [WindowFrameExclusion] = ["EXCLUDE"],
+        [JsonQuery] = [JsonQuery],
+        [JsonTable] = [JsonTable],
+        [JsonObject] = [JsonObject],
+        [JsonArray] = [JsonArray],
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="label"/> is exactly one of the catalogued labels.</summary>
