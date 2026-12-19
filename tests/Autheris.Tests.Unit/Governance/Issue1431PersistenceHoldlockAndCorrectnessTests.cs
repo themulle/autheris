@@ -37,7 +37,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         conn.ScalarResult = 1;
         var dialect = new SqlServerGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        IIdentityStoreRepository identityRepo = repo;
+        IIdentityStoreRepository identityRepo = new GovernanceIdentityStoreRepository(repo);
 
         await identityRepo.UpsertRealmSyncStateAsync("realm-1", T0, T0);
         await identityRepo.IncrementRealmDeprovisionEpochAsync("realm-1");
