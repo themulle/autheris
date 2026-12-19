@@ -90,4 +90,19 @@ public sealed partial class EnforcementBypassFlagRatchetTests
         var revalidation = text[start..];
         revalidation.ShouldNotContain("ITableAccessResolver");
     }
+
+    [Fact]
+    public void LegacyTextRowFilterEvaluator_does_not_exist()
+    {
+        RepositoryScan.ProductionFiles
+            .ShouldNotContain(f => f.RelativePath.EndsWith("LegacyTextRowFilterEvaluator.cs", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void InMemoryRowFilterEvaluator_does_not_reference_DataTable()
+    {
+        var text = RepositoryScan.ReadText("src/Autheris.Application/Services/InMemoryRowFilterEvaluator.cs");
+        text.ShouldNotContain("System.Data.DataTable");
+        text.ShouldNotContain("new DataTable");
+    }
 }

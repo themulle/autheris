@@ -45,19 +45,19 @@ public class PostgreSqlGovernanceRepository : GovernanceRepository
     {
     }
 
-    public new static class WebhookOutboxSql
+    public static class WebhookOutboxSql
     {
-        public static string ClaimBatch() => GovernanceRepository.WebhookOutboxPostgreSql.ClaimBatch();
-        public static string Enqueue => GovernanceRepository.WebhookOutboxPostgreSql.Enqueue;
-        public static string FencedUpdate(string setClause) => GovernanceRepository.WebhookOutboxPostgreSql.FencedUpdate(setClause);
-        public static string DeferSubscription => GovernanceRepository.WebhookOutboxPostgreSql.DeferSubscription;
-        public static string ListDeadLetters => GovernanceRepository.WebhookOutboxPostgreSql.ListDeadLetters;
-        public static string CountPending => GovernanceRepository.WebhookOutboxPostgreSql.CountPending;
-        public static string Purge => GovernanceRepository.WebhookOutboxPostgreSql.Purge;
+        public static string ClaimBatch() => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.ClaimBatch();
+        public static string Enqueue => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.Enqueue;
+        public static string FencedUpdate(string setClause) => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.FencedUpdate(setClause);
+        public static string DeferSubscription => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.DeferSubscription;
+        public static string ListDeadLetters => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.ListDeadLetters;
+        public static string CountPending => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.CountPending;
+        public static string Purge => GovernanceWebhookOutbox.WebhookOutboxPostgreSql.Purge;
     }
 
     internal static void BindFencedUpdate(DbCommand cmd, WebhookFencedValues v) =>
-        GovernanceRepository.WebhookOutboxPostgreSql.BindFencedUpdate(cmd, v);
+        GovernanceWebhookOutbox.WebhookOutboxPostgreSql.BindFencedUpdate(cmd, v);
 
     public static class ConsentGrantSql
     {
@@ -99,19 +99,19 @@ public class SqlServerGovernanceRepository : GovernanceRepository
     {
     }
 
-    public new static class WebhookOutboxSql
+    public static class WebhookOutboxSql
     {
-        public static string ClaimBatch() => GovernanceRepository.WebhookOutboxSqlServer.ClaimBatch();
-        public static string Enqueue => GovernanceRepository.WebhookOutboxSqlServer.Enqueue;
-        public static string FencedUpdate(string setClause) => GovernanceRepository.WebhookOutboxSqlServer.FencedUpdate(setClause);
-        public static string DeferSubscription => GovernanceRepository.WebhookOutboxSqlServer.DeferSubscription;
-        public static string ListDeadLetters => GovernanceRepository.WebhookOutboxSqlServer.ListDeadLetters;
-        public static string CountPending => GovernanceRepository.WebhookOutboxSqlServer.CountPending;
-        public static string Purge => GovernanceRepository.WebhookOutboxSqlServer.Purge;
+        public static string ClaimBatch() => GovernanceWebhookOutbox.WebhookOutboxSqlServer.ClaimBatch();
+        public static string Enqueue => GovernanceWebhookOutbox.WebhookOutboxSqlServer.Enqueue;
+        public static string FencedUpdate(string setClause) => GovernanceWebhookOutbox.WebhookOutboxSqlServer.FencedUpdate(setClause);
+        public static string DeferSubscription => GovernanceWebhookOutbox.WebhookOutboxSqlServer.DeferSubscription;
+        public static string ListDeadLetters => GovernanceWebhookOutbox.WebhookOutboxSqlServer.ListDeadLetters;
+        public static string CountPending => GovernanceWebhookOutbox.WebhookOutboxSqlServer.CountPending;
+        public static string Purge => GovernanceWebhookOutbox.WebhookOutboxSqlServer.Purge;
     }
 
     internal static void BindFencedUpdate(DbCommand cmd, WebhookFencedValues v) =>
-        GovernanceRepository.WebhookOutboxSqlServer.BindFencedUpdate(cmd, v);
+        GovernanceWebhookOutbox.WebhookOutboxSqlServer.BindFencedUpdate(cmd, v);
 
     public static class ConsentGrantSql
     {
