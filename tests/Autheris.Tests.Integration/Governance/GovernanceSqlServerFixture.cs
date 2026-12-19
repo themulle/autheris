@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
@@ -48,7 +47,7 @@ public sealed class GovernanceSqlServer3Collection : ICollectionFixture<Governan
 /// Starts one container per test run (or connects to <c>AUTHERIS_TEST_MSSQL</c>) and provisions
 /// isolated per-test databases migrated via <see cref="SqlServerGovernanceMigrationRunner"/>.
 /// The migration runs once per test process into a template database; every requested database is a restore of
-/// that template's backup (SQL Server has no <c>CREATE DATABASE ... TEMPLATE</c>), which yields the same migrated
+/// that template's backup (<see cref="SqlServerBackupTemplate"/>), which yields the same migrated
 /// schema and seed rows as migrating each database on its own, without repeating the migration per test.
 /// </summary>
 public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlServerFixture
@@ -57,7 +56,7 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
 
     private static readonly Lazy<Task<SharedServer>> Shared = new(StartSharedAsync);
     private static readonly SemaphoreSlim TemplateGate = new(1, 1);
-    private static MigratedTemplate? _template;
+    private static SqlServerBackupTemplate? _template;
 
     private string? _adminConnectionString;
     private readonly ConcurrentBag<string> _createdDatabases = new();
@@ -92,7 +91,7 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
         var template = await GetTemplateAsync(_adminConnectionString).ConfigureAwait(false);
         var dbName = GovernanceSqlServerDatabaseName.Sanitize(name);
         _createdDatabases.Add(dbName);
-        await RestoreTemplateAsync(_adminConnectionString, template, dbName).ConfigureAwait(false);
+        await template.RestoreAsync(dbName).ConfigureAwait(false);
 
         var dbBuilder = new SqlConnectionStringBuilder(_adminConnectionString)
         {
@@ -115,7 +114,7 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
             {
                 try
                 {
-                    await DropDatabaseAsync(_adminConnectionString, db).ConfigureAwait(false);
+                    await SqlServerBackupTemplate.DropDatabaseAsync(_adminConnectionString, db).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -234,20 +233,11 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
         }
     }
 
-    private static async Task DropDatabaseAsync(string adminConnectionString, string dbName)
-    {
-        await using var conn = new SqlConnection(adminConnectionString);
-        await conn.OpenAsync().ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"IF DB_ID(N'{dbName}') IS NOT NULL BEGIN ALTER DATABASE [{dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{dbName}]; END";
-        await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Returns the migrated template backup of this test process, building it on first use. A failed build is not cached:
     /// the next request tries again, like the per-database migration did before.
     /// </summary>
-    private static async Task<MigratedTemplate> GetTemplateAsync(string adminConnectionString)
+    private static async Task<SqlServerBackupTemplate> GetTemplateAsync(string adminConnectionString)
     {
         if (Volatile.Read(ref _template) is { } ready)
         {
@@ -260,10 +250,11 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
             var current = _template;
             if (current is null)
             {
-                current = await BuildTemplateAsync(adminConnectionString).ConfigureAwait(false);
+                current = await SqlServerBackupTemplate.CaptureAsync(
+                    adminConnectionString,
+                    GovernanceSqlServerDatabaseName.Sanitize("template"),
+                    MigrateDatabaseAsync).ConfigureAwait(false);
                 Volatile.Write(ref _template, current);
-                var backupFile = current.BackupFile;
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteBackupFile(adminConnectionString, backupFile);
             }
 
             return current;
@@ -273,134 +264,6 @@ public sealed class GovernanceSqlServerFixture : IAsyncLifetime, IGovernanceSqlS
             TemplateGate.Release();
         }
     }
-
-    private static async Task<MigratedTemplate> BuildTemplateAsync(string adminConnectionString)
-    {
-        var templateName = GovernanceSqlServerDatabaseName.Sanitize("template");
-        await using (var conn = new SqlConnection(adminConnectionString))
-        {
-            await conn.OpenAsync().ConfigureAwait(false);
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"CREATE DATABASE [{templateName}]";
-            await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-        }
-
-        try
-        {
-            var templateConnectionString = new SqlConnectionStringBuilder(adminConnectionString)
-            {
-                InitialCatalog = templateName,
-                TrustServerCertificate = true
-            }.ConnectionString;
-            await MigrateDatabaseAsync(templateConnectionString).ConfigureAwait(false);
-            SqlConnection.ClearPool(new SqlConnection(templateConnectionString));
-
-            await using var conn = new SqlConnection(adminConnectionString);
-            await conn.OpenAsync().ConfigureAwait(false);
-
-            string dataDirectory;
-            string logDirectory;
-            string backupDirectory;
-            await using (var paths = conn.CreateCommand())
-            {
-                paths.CommandText =
-                    "SELECT CONVERT(nvarchar(4000), SERVERPROPERTY('InstanceDefaultDataPath')), " +
-                    "CONVERT(nvarchar(4000), SERVERPROPERTY('InstanceDefaultLogPath')), " +
-                    "CONVERT(nvarchar(4000), SERVERPROPERTY('InstanceDefaultBackupPath'))";
-                await using var reader = await paths.ExecuteReaderAsync().ConfigureAwait(false);
-                await reader.ReadAsync().ConfigureAwait(false);
-                dataDirectory = reader.GetString(0);
-                logDirectory = reader.IsDBNull(1) ? dataDirectory : reader.GetString(1);
-                backupDirectory = reader.IsDBNull(2) ? dataDirectory : reader.GetString(2);
-            }
-
-            var files = new List<(string LogicalName, bool IsLog)>();
-            await using (var fileList = conn.CreateCommand())
-            {
-                fileList.CommandText = $"SELECT name, type FROM [{templateName}].sys.database_files ORDER BY file_id";
-                await using var reader = await fileList.ExecuteReaderAsync().ConfigureAwait(false);
-                while (await reader.ReadAsync().ConfigureAwait(false))
-                {
-                    files.Add((reader.GetString(0), reader.GetByte(1) == 1));
-                }
-            }
-
-            var backupFile = InDirectory(backupDirectory, templateName + ".bak");
-            await using (var backup = conn.CreateCommand())
-            {
-                backup.CommandTimeout = 300;
-                backup.CommandText = $"BACKUP DATABASE [{templateName}] TO DISK = N'{Quote(backupFile)}' WITH INIT, COPY_ONLY";
-                await backup.ExecuteNonQueryAsync().ConfigureAwait(false);
-            }
-
-            return new MigratedTemplate(backupFile, dataDirectory, logDirectory, files);
-        }
-        finally
-        {
-            try
-            {
-                await DropDatabaseAsync(adminConnectionString, templateName).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort cleanup: only the backup is needed once it exists.
-            }
-        }
-    }
-
-    private static async Task RestoreTemplateAsync(string adminConnectionString, MigratedTemplate template, string dbName)
-    {
-        var moves = new List<string>(template.Files.Count);
-        for (var i = 0; i < template.Files.Count; i++)
-        {
-            var (logicalName, isLog) = template.Files[i];
-            var physical = isLog
-                ? InDirectory(template.LogDirectory, $"{dbName}_{i}.ldf")
-                : InDirectory(template.DataDirectory, $"{dbName}_{i}.mdf");
-            moves.Add($"MOVE N'{Quote(logicalName)}' TO N'{Quote(physical)}'");
-        }
-
-        await using var conn = new SqlConnection(adminConnectionString);
-        await conn.OpenAsync().ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandTimeout = 300;
-        cmd.CommandText = $"RESTORE DATABASE [{dbName}] FROM DISK = N'{Quote(template.BackupFile)}' WITH {string.Join(", ", moves)}, RECOVERY";
-        await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
-    }
-
-    private static void DeleteBackupFile(string adminConnectionString, string backupFile)
-    {
-        // Best effort at process exit: an ephemeral container takes the file with it; a reused container or an
-        // AUTHERIS_TEST_MSSQL server would otherwise keep one small backup per test process.
-        try
-        {
-            var builder = new SqlConnectionStringBuilder(adminConnectionString) { ConnectTimeout = 5 };
-            using var conn = new SqlConnection(builder.ConnectionString);
-            conn.Open();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandTimeout = 5;
-            cmd.CommandText = $"EXEC master.sys.xp_delete_files N'{Quote(backupFile)}'";
-            cmd.ExecuteNonQuery();
-        }
-        catch
-        {
-            // Best-effort cleanup.
-        }
-    }
-
-    private static string InDirectory(string directory, string fileName)
-    {
-        var separator = directory.Contains('\\') && !directory.Contains('/') ? '\\' : '/';
-        return directory.EndsWith('/') || directory.EndsWith('\\') ? directory + fileName : directory + separator + fileName;
-    }
-
-    private static string Quote(string literal) => literal.Replace("'", "''", StringComparison.Ordinal);
-
-    private sealed record MigratedTemplate(
-        string BackupFile,
-        string DataDirectory,
-        string LogDirectory,
-        IReadOnlyList<(string LogicalName, bool IsLog)> Files);
 
     private static string NewPassword()
     {
