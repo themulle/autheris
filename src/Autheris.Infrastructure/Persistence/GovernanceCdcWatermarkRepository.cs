@@ -54,8 +54,7 @@ public sealed class GovernanceCdcWatermarkRepository(IGovernanceDbSession sessio
     {
         var sql = _session.Dialect is PostgreSqlGovernanceDialect ? SelectWatermarkPg : SelectWatermarkSs;
         await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
         cmd.AddBound("@source", source);
         cmd.AddBound("@domain", domain);
         cmd.AddBound("@schema", schema);
@@ -69,8 +68,7 @@ public sealed class GovernanceCdcWatermarkRepository(IGovernanceDbSession sessio
     {
         var isPg = _session.Dialect is PostgreSqlGovernanceDialect;
         await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = isPg ? TryAdvancePg : TryAdvanceSs;
+        await using var cmd = conn.CreateGovernanceCommand(null, isPg ? TryAdvancePg : TryAdvanceSs);
         cmd.AddBound("@source", source);
         cmd.AddBound("@domain", domain);
         cmd.AddBound("@schema", schema);
