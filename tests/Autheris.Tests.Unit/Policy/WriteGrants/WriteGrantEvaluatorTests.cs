@@ -601,10 +601,29 @@ public sealed class WriteGrantEvaluatorTests
         decision.DenyCode.ShouldBe("write_protected_column");
     }
 
+    [Fact]
+    public async Task EvaluateAsync_WhenCancellationRequested_PropagatesOperationCanceledException()
+    {
+        var meta = CreateTableMetadata(("colA", false));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var repo = new TestConsentRepository { ThrowOnCancel = true };
+        var sut = new WriteGrantEvaluator(repo);
+        var query = new WriteGrantQuery(
+            CreateUserPrincipal(),
+            meta,
+            WriteOperation.Update,
+            new HashSet<string>(["colA"]));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.EvaluateAsync(query, cts.Token));
+    }
+
     private sealed class TestConsentRepository : IConsentRepository
     {
         private readonly List<Consent> _consents = [];
         public bool ShouldThrow { get; set; }
+        public bool ThrowOnCancel { get; set; }
 
         public TestConsentRepository(params Consent[] consents)
         {
@@ -614,6 +633,11 @@ public sealed class WriteGrantEvaluatorTests
         public Task<IReadOnlyList<Consent>> GetActiveConsentsForSubjectsAsync(
             IEnumerable<Sid> subjects, TableIdentifier table, DateTimeOffset atTime, CancellationToken ct = default)
         {
+            if (ThrowOnCancel)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
             if (ShouldThrow)
             {
                 throw new InvalidOperationException("Simulated database failure");

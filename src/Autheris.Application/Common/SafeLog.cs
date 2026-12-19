@@ -1,6 +1,7 @@
 namespace Autheris.Application.Common;
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -11,14 +12,14 @@ using Microsoft.Extensions.Logging;
 public static class SafeLog
 {
     /// <summary>Logs at <see cref="LogLevel.Warning"/>: <paramref name="template"/> plus the exception type name.</summary>
-    public static void Warning(this ILogger logger, Exception? ex, string template, params object?[] args) =>
+    public static void Warning(this ILogger logger, Exception? ex, [ConstantExpected] string template, params object?[] args) =>
         Write(logger, LogLevel.Warning, ex, template, args);
 
     /// <summary>Logs at <see cref="LogLevel.Error"/>: <paramref name="template"/> plus the exception type name.</summary>
-    public static void Error(this ILogger logger, Exception? ex, string template, params object?[] args) =>
+    public static void Error(this ILogger logger, Exception? ex, [ConstantExpected] string template, params object?[] args) =>
         Write(logger, LogLevel.Error, ex, template, args);
 
-    private static void Write(ILogger logger, LogLevel level, Exception? ex, string template, object?[] args)
+    private static void Write(ILogger logger, LogLevel level, Exception? ex, [ConstantExpected] string template, object?[] args)
     {
         var withType = new object?[args.Length + 1];
         args.CopyTo(withType, 0);

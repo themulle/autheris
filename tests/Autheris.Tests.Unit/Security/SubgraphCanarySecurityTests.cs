@@ -97,6 +97,32 @@ public sealed class SubgraphCanarySecurityTests
     }
 
     [Fact]
+    public async Task ResolveTarget_PercentageRollout_ProducesDeterministicBucketInRange()
+    {
+        var defaultUri = new Uri("https://subgraph-orders.internal:4000/graphql");
+        var canaryUri = "https://subgraph-orders-canary.internal:4004/graphql";
+
+        _router.RegisterRule(new SubgraphCanaryRule(
+            RuleId: "rule-bucket-100",
+            SubgraphName: "orders-bucket",
+            VariantName: "canary-all",
+            TargetUrl: canaryUri,
+            WeightPercent: 100));
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "user-42")], "Bearer"));
+
+        var dec1 = await _router.ResolveTargetAsync("orders-bucket", defaultUri, principal, null);
+        var dec2 = await _router.ResolveTargetAsync("orders-bucket", defaultUri, principal, null);
+
+        dec1.IsCanary.ShouldBeTrue();
+        dec1.Reason.ShouldBe(dec2.Reason);
+        dec1.Reason.ShouldStartWith("Deterministic weight rollout (");
+        var bucketText = dec1.Reason["Deterministic weight rollout (".Length..].Split(' ')[0];
+        var bucket = int.Parse(bucketText, System.Globalization.CultureInfo.InvariantCulture);
+        bucket.ShouldBeInRange(0, 99);
+    }
+
+    [Fact]
     public async Task ResolveTarget_RequiresAllConfiguredCriteria_LogicalAnd()
     {
         // SG-23: When multiple criteria (header, role) are defined on a rule,

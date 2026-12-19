@@ -60,7 +60,7 @@ internal static class AggregateExecutionCore
             var bucketColumns = parsed.TimeBuckets?.Select(b => b.Column).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return map(result, parsed, bucketColumns);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException && AggregateFailureMapper.ForAggregate(ex) is { } mapped)
+        catch (Exception ex) when (ex is not OperationCanceledException and not HotChocolate.GraphQLException && AggregateFailureMapper.ForAggregate(ex) is { } mapped)
         {
             throw mapped;
         }

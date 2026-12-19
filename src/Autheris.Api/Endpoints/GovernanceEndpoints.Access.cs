@@ -238,11 +238,10 @@ public static partial class GovernanceEndpoints
         var profileId = $"prof-{trimmedSubject.ToLowerInvariant()}-{mode.ToString().ToLowerInvariant()}-{now:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
         var targetTables = req.Tables.Select(t => t.Trim()).ToList();
 
-        // Calculate matched tables
-        int tablesMatched = 0;
+        // Calculate matched tables (fallback to pattern count if repository is absent or query fails)
+        int tablesMatched = targetTables.Count;
         IReadOnlyList<TableMetadata>? matchedTables = null; // null = classification unavailable (fail closed to Sensitive)
-        var metaRepo = context.RequestServices.GetService<ITableMetadataRepository>();
-        if (metaRepo != null)
+        if (context.RequestServices.GetService<ITableMetadataRepository>() is { } metaRepo)
         {
             try
             {
@@ -253,15 +252,12 @@ public static partial class GovernanceEndpoints
                     ct: ct).ConfigureAwait(false)).ToList();
                 tablesMatched = matchedTables.Count;
             }
-            catch
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
             {
-                // Fallback to table count if metadata repository query fails
-                tablesMatched = targetTables.Count;
+                if (context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Autheris.Api.Endpoints.GovernanceEndpoints") is { } logger)
+                    Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, ex, "Failed to query table metadata repository for access profile preview.");
             }
-        }
-        else
-        {
-            tablesMatched = targetTables.Count;
         }
 
         var subjectType = string.IsNullOrWhiteSpace(req.SubjectType) ? "User" : req.SubjectType.Trim();

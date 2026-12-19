@@ -219,6 +219,52 @@ public sealed class SubgraphFederationSecurityTests
         capturing.CapturedRequest.Headers.Contains("Authorization").ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("/mcp")]
+    [InlineData("/MCP")]
+    [InlineData("/Mcp/tools")]
+    public async Task SubgraphDelegatingHandler_McpPath_CaseInsensitive_NeverForwardsBearerToken(string requestPath)
+    {
+        var options = new GatewayOptions
+        {
+            Insecure = new InsecureGettingStartedOptions { danger_allow_insecure_transport = true },
+            Federation = new FederationOptions
+            {
+                Enabled = true,
+                SigningKey = Secret,
+                Subgraphs = [new SubgraphEndpointOptions { Name = "products", Url = "https://products.internal/graphql", ForwardClientBearerToken = true }]
+            }
+        };
+
+        var propService = new SubgraphContextPropagationService(Options.Create(options), NullLogger<SubgraphContextPropagationService>.Instance);
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        httpContext.Request.Path = requestPath;
+        httpContext.Request.Headers["Authorization"] = "Bearer mcp-secret-token";
+        var httpContextAccessor = new Microsoft.AspNetCore.Http.HttpContextAccessor
+        {
+            HttpContext = httpContext
+        };
+
+        var capturing = new CapturingHandler();
+        var handler = new SubgraphSecurityDelegatingHandler(
+            "products",
+            propService,
+            httpContextAccessor,
+            NullLogger<SubgraphSecurityDelegatingHandler>.Instance,
+            Options.Create(options))
+        {
+            InnerHandler = capturing
+        };
+
+        var client = new HttpClient(handler);
+        var request = new HttpRequestMessage(HttpMethod.Post, "https://products.internal/graphql");
+
+        await client.SendAsync(request);
+
+        capturing.CapturedRequest.ShouldNotBeNull();
+        capturing.CapturedRequest.Headers.Contains("Authorization").ShouldBeFalse();
+    }
+
     [Fact]
     public async Task SubgraphDelegatingHandler_WhenExplicitlyAllowed_ForwardsBearerToken()
     {
