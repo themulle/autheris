@@ -37,7 +37,7 @@ internal static class TestWritePermits
         {
             using var _ = CompilerHooks.Use(NoOpCompilerHooks.Instance);
             var (tree, _) = ParseEngine.Parse(sql.AsMemory(), SqlTokenSecurityOptions.None);
-            statement = new SqlAstBuilder(new AstBuilderOptions { EnforceReadOnlyQueries = false, EnforceFunctionPolicy = false }).BuildStatement(tree);
+            statement = new SqlAstBuilder(new AstBuilderOptions { EnforceReadOnlyQueries = false, EnforceFunctionPolicy = false }.WithJsonFunctionsAllowed()).BuildStatement(tree);
         }
         catch (Exception)
         {

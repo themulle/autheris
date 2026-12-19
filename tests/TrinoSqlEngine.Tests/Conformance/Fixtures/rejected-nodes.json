@@ -15,10 +15,13 @@
     "ArrayConstructorExpression": "T-SQL has no array type; the generator rejects the construct (SqlCompileNotSupportedException).",
     "SubscriptExpression": "T-SQL has no array subscripts; the generator rejects the construct (SqlCompileNotSupportedException).",
     "IntervalLiteralExpression": "SQL Server has no interval type; the builder rejects the construct.",
-    "UsingJoinCondition": "T-SQL has no JOIN ... USING; the builder rejects the construct."
+    "UsingJoinCondition": "T-SQL has no JOIN ... USING; the builder rejects the construct.",
+    "JsonExistsExpression": "JSON_PATH_EXISTS exists from SQL Server 2022; the portable 2017 generator rejects JSON_EXISTS (#1966, AstBuildException)."
   },
   "Databricks": {
     "ArrayConstructorExpression": "Array constructors and subscripts are not supported for Databricks; the builder rejects the construct.",
-    "SubscriptExpression": "Array constructors and subscripts are not supported for Databricks; the builder rejects the construct."
+    "SubscriptExpression": "Array constructors and subscripts are not supported for Databricks; the builder rejects the construct.",
+    "JsonValueExpression": "get_json_object returns objects and arrays as text, so no form has the lax JSON_VALUE meaning; the capability check and the generator reject it (#1966).",
+    "JsonExistsExpression": "get_json_object yields NULL for a present JSON null, so no form has the JSON_EXISTS meaning; the capability check and the generator reject it (#1966)."
   }
 }

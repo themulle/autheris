@@ -726,14 +726,14 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
             bool prevPred = context.InPredicateContext;
             context.InProjectionContext = false;
             context.InPredicateContext = true;
-            base.GenerateExpression(expression, ref builder, context);
+            GenerateJsonOrBase(expression, ref builder, context);
             context.InProjectionContext = prevProj;
             context.InPredicateContext = prevPred;
             AppendStructural(ref builder, context, " THEN 1 ELSE 0 END");
             return;
         }
 
-        base.GenerateExpression(expression, ref builder, context);
+        GenerateJsonOrBase(expression, ref builder, context);
     }
 
     private static bool IsPredicateExpression(Expression expr) => expr switch
@@ -748,6 +748,7 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         InSubqueryExpression => true,
         BetweenExpression => true,
         ExistsExpression => true,
+        JsonExistsExpression => true,
         IsDistinctFromExpression => true,
         _ => false
     };

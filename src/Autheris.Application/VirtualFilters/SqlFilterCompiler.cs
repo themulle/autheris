@@ -569,6 +569,12 @@ public static partial class SqlFilterCompiler
             case ExtractExpression ext:
                 return ReferencesTarget(ext.Source);
 
+            case JsonValueExpression jsonValue:
+                return ReferencesTarget(jsonValue.Input);
+
+            case JsonExistsExpression jsonExists:
+                return ReferencesTarget(jsonExists.Input);
+
             default:
                 return false;
         }

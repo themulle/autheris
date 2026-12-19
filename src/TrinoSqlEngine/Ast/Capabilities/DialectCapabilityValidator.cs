@@ -48,6 +48,12 @@ public static class DialectCapabilityValidator
                 case LikeExpression lk when capabilities.LikeIsCaseInsensitive && LikePatternEscaper.ContainsPolicyParameter(lk.Pattern):
                     // the dialect LIKE is looser than the policy author expects.
                     throw new SqlCompileNotSupportedException(SqlCompileNotSupportedReason.Construct, "policy LIKE on a case-insensitive LIKE dialect");
+                case JsonValueExpression when !capabilities.SupportsJsonValue:
+                    throw new SqlCompileNotSupportedException(
+                        SqlCompileNotSupportedReason.Construct, $"JSON_VALUE on {capabilities.Dialect}", TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonValue);
+                case JsonExistsExpression when !capabilities.SupportsJsonExists:
+                    throw new SqlCompileNotSupportedException(
+                        SqlCompileNotSupportedReason.Construct, $"JSON_EXISTS on {capabilities.Dialect}", TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonExists);
                 case FunctionCallExpression fn when capabilities.Dialect == TargetSqlDialect.Databricks:
                     DatabricksRegexPatternValidator.ValidateIfRegexpReplace(fn);
                     break;

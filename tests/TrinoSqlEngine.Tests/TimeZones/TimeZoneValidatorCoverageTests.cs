@@ -41,6 +41,7 @@ public sealed class TimeZoneValidatorCoverageTests
             ("set operation left arm", $"SELECT {e} FROM dbo.Events e UNION ALL SELECT o.OccurredAt FROM dbo.Other o", StatementPermissions.ReadOnly),
             ("set operation right arm", $"SELECT o.OccurredAt FROM dbo.Other o UNION ALL SELECT {e} FROM dbo.Events e", StatementPermissions.ReadOnly),
             ("join condition", $"SELECT e.Id FROM dbo.Events e JOIN dbo.Other o ON {e} = o.OccurredAt", StatementPermissions.ReadOnly),
+            ("json argument", $"SELECT e.Id FROM dbo.Events e WHERE JSON_EXISTS(CAST({e} AS varchar), '$.a')", StatementPermissions.ReadOnly),
             ("insert select", $"INSERT INTO dbo.Events (Id, TenantId, OccurredAt) SELECT o.Id, o.TenantId, {o} FROM dbo.Other o", StatementPermissions.Insert),
             ("update set", "UPDATE dbo.Events SET OccurredAt = convert_timezone('Mars/Base', 'UTC', OccurredAt) WHERE Id = 1", StatementPermissions.Update),
             ("update where", $"UPDATE dbo.Events SET Label = 'x' WHERE convert_timezone('Mars/Base', 'UTC', OccurredAt) > {Ts}", StatementPermissions.Update),
@@ -79,7 +80,7 @@ public sealed class TimeZoneValidatorCoverageTests
         [
             "ArrayConstructorExpression", "BetweenExpression", "BinaryExpression", "CaseExpression", "CastExpression", "ColumnReference", "ColumnSelectItem", "CommonTableExpression",
             "DateFunctionExpression", "DeleteStatement", "ExistsExpression", "ExtractExpression", "FunctionCallExpression", "GroupByClause", "GroupingOperationExpression",
-            "InListExpression", "InSubqueryExpression", "InsertStatement", "IsDistinctFromExpression", "JoinedTableSource", "JsonArrayAggExpression", "LateralTableSource", "LikeExpression",
+            "InListExpression", "InSubqueryExpression", "InsertStatement", "IsDistinctFromExpression", "JoinedTableSource", "JsonArrayAggExpression", "JsonExistsExpression", "JsonValueExpression", "LateralTableSource", "LikeExpression",
             "MaskExpression", "MergeDeleteClause", "MergeInsertClause", "MergeStatement", "MergeUpdateClause", "NamedTableSource", "OnJoinCondition", "OrderByClause",
             "OrderByElement", "PaginationClause", "ParenthesizedExpression", "PositionExpression", "QuantifiedComparisonExpression", "QuerySpecification", "RowValueExpression",
             "ScalarSubqueryExpression", "SecurityPredicateExpression", "SelectStatement", "SetOperationQuery", "SqlQualifiedName", "SubqueryTableSource", "SubscriptExpression",

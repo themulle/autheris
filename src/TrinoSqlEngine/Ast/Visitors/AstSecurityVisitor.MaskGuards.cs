@@ -562,6 +562,7 @@ public sealed partial class AstSecurityVisitor : SqlAstRewriter
             return false;
         }
 
+        JsonArgumentMaskGuard.Check(node, scope => CheckAggregationScope(_specTables, _specDerived, scope));   // #1966, before the aggregate guard
         EnsureNoMaskedColumnsInAggregatesAndGrouping(node);
         EnsureNoWholeRowReferencesInProjections(node);
         return true;

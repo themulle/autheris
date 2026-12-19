@@ -371,6 +371,14 @@ fn-misc;fn-misc-039;SELECT reduce(arr, 0, (s, x) -> s + x, s -> s) AS r FROM t
 fn-misc;fn-misc-040;SELECT any_match(arr, x -> x > 1) AS r FROM t
 fn-misc;fn-misc-041;SELECT zip(arr1, arr2) AS r FROM t
 fn-misc;fn-misc-042;SELECT flatten(arr) AS r FROM t
+json;json-001;SELECT JSON_VALUE(a, '$.k') AS r FROM t
+json;json-002;SELECT JSON_VALUE(a, 'lax $.k."x y"' RETURNING bigint) AS r FROM t
+json;json-003;SELECT JSON_VALUE(a, '$.k[0]' RETURNING double) AS r FROM t
+json;json-004;SELECT JSON_VALUE(a, '$.k' RETURNING boolean) AS r FROM t
+json;json-005;SELECT a FROM t WHERE JSON_VALUE(a, '$.k') = 'x'
+json;json-006;SELECT a FROM t WHERE JSON_EXISTS(a, '$.k')
+json;json-007;SELECT JSON_EXISTS(a, '$.k') AS r FROM t
+json;json-008;SELECT JSON_VALUE(a, '$.k' PASSING 1 AS x) AS r FROM t
 agg;agg-001;SELECT count(*) AS r FROM t
 agg;agg-002;SELECT count(a) AS r FROM t
 agg;agg-003;SELECT count(DISTINCT a) AS r FROM t

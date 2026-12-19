@@ -29,6 +29,59 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
         _ => StandardTypeName(type)
     };
 
+    /// <summary>#1966: the JSON functions have their own form on this dialect; everything else is the base emission.</summary>
+    public override void GenerateExpression(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
+    {
+        switch (expression)
+        {
+            case JsonValueExpression jsonValue:
+                FormatJsonValue(ref builder, jsonValue, context);
+                break;
+            case JsonExistsExpression jsonExists:
+                FormatJsonExists(ref builder, jsonExists, context);
+                break;
+            default:
+                base.GenerateExpression(expression, ref builder, context);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// #1966: <c>jsonb_path_query_first</c> (PostgreSQL 12+) in silent mode, so a missing item or an error is NULL. The path runs in strict mode
+    /// with a final filter that drops objects and arrays: JSON_VALUE returns scalars only, and a lax filter would unwrap an array result.
+    /// <c>#&gt;&gt; '{}'</c> yields the scalar as text (JSON null as NULL). A RETURNING type other than varchar has no conversion without a
+    /// data-dependent error on PostgreSQL (no TRY_CAST), so it is refused.
+    /// </summary>
+    private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
+    {
+        if (json.ReturningType is not null && json.ReturningType != JsonValueReturningTypes.Varchar)
+        {
+            throw UnsupportedConstruct("JSON_VALUE RETURNING a non-text type", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonValue);
+        }
+
+        builder.Append("(jsonb_path_query_first(CAST(");
+        GenerateExpression(json.Input, ref builder, context);
+        builder.Append(" AS jsonb), ");
+        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path, prefix: "strict ", suffix: " ? (@.type() != \"object\" && @.type() != \"array\")"));
+        builder.Append(", ");
+        AppendConstantFragment(ref builder, context, "'{}'");
+        builder.Append(", true) #>> ");
+        AppendConstantFragment(ref builder, context, "'{}'");
+        builder.Append(')');
+    }
+
+    /// <summary>#1966: <c>jsonb_path_exists</c> (PostgreSQL 12+) in lax mode; silent, so an error is FALSE (Trino: FALSE ON ERROR).</summary>
+    private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
+    {
+        builder.Append("jsonb_path_exists(CAST(");
+        GenerateExpression(json.Input, ref builder, context);
+        builder.Append(" AS jsonb), ");
+        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path, prefix: "lax "));
+        builder.Append(", ");
+        AppendConstantFragment(ref builder, context, "'{}'");
+        builder.Append(", true)");
+    }
+
     /// <summary>Trino <c>replace(s, search)</c> removes the search string; <c>substr</c>/<c>substring</c> match Trino <c>start &lt;= 0</c> rules.</summary>
     protected override void GenerateFunctionCall(FunctionCallExpression fn, ref ValueStringBuilder builder, SqlEmitterContext context)
     {

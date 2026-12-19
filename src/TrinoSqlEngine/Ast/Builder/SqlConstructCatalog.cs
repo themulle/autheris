@@ -11,6 +11,8 @@ using System.Collections.Generic;
 /// <see cref="TryCast"/>, are raised only by the security visitor on the client tree (never by the generator, which also emits policy
 /// and mask trees). The expression-level labels the builder raises (for example <see cref="BetweenSymmetric"/> or
 /// <see cref="JsonQuery"/>) are named only by a builder that parses client statement text; a policy-text builder keeps them unnamed.
+/// <see cref="JsonValue"/> and <see cref="JsonExists"/> (#1966) name nodes that only the client tree can hold (the policy parser rejects them
+/// and masks never produce them), so the capability validator and the generator may raise them as well.
 /// </summary>
 public static class SqlConstructCatalog
 {
@@ -45,6 +47,12 @@ public static class SqlConstructCatalog
     public const string JsonTable = "JSON_TABLE";
     public const string JsonObject = "JSON_OBJECT";
     public const string JsonArray = "JSON_ARRAY";
+
+    /// <summary>#1966: a <c>JSON_VALUE</c> outside the supported subset (path syntax, clauses, returning type, dialect). Policies never contain it.</summary>
+    public const string JsonValue = "JSON_VALUE";
+
+    /// <summary>#1966: a <c>JSON_EXISTS</c> outside the supported subset (path syntax, clauses, dialect). Policies never contain it.</summary>
+    public const string JsonExists = "JSON_EXISTS";
 
     private static readonly string[] NoAnchor = [];
 
@@ -82,6 +90,8 @@ public static class SqlConstructCatalog
         [JsonTable] = [JsonTable],
         [JsonObject] = [JsonObject],
         [JsonArray] = [JsonArray],
+        [JsonValue] = [JsonValue],
+        [JsonExists] = [JsonExists],
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when <paramref name="label"/> is exactly one of the catalogued labels.</summary>

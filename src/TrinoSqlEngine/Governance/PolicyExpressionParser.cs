@@ -421,7 +421,8 @@ public sealed class PolicyExpressionParser : IPolicyExpressionParser
                 throw new PolicyParseException("The policy predicate exceeds the maximum number of nodes.");
             }
 
-            if (node is CurrentDateTimeExpression or TypedLiteralExpression or IntervalLiteralExpression or DateFunctionExpression or NamedBindMarkerExpression)
+            if (node is CurrentDateTimeExpression or TypedLiteralExpression or IntervalLiteralExpression or DateFunctionExpression or NamedBindMarkerExpression
+                or JsonValueExpression or JsonExistsExpression)
             {
                 // Typed date literals and clocks would either embed a value in the cached shape or be non-deterministic.
                 throw Reject("The policy predicate uses a construct that is not permitted in policies.");

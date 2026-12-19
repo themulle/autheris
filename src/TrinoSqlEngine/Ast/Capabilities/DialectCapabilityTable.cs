@@ -63,7 +63,9 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         DmlStatements: AllDml,
         SupportsTimeZoneConversion: true,
         IntersectBindsTighter: true,
-        HasEvaluationFence: true);   // convert_timezone has a generator rule
+        HasEvaluationFence: true,   // convert_timezone has a generator rule
+        SupportsJsonValue: true,                                   // #1966: JSON_VALUE + TRY_CAST
+        SupportsJsonExists: true);                                 // #1966: JSON_PATH_EXISTS, emitted only for SQL Server 2022 (the generator rejects older versions)
 
     private static readonly DialectCapabilities DuckDb = new(
         Dialect: TargetSqlDialect.DuckDb,
@@ -95,6 +97,8 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         DmlStatements: AllDml,
         SupportsTimeZoneConversion: true,
         IntersectBindsTighter: true,
+        SupportsJsonValue: true,                                   // #1966: json_value (non-scalars are NULL) + TRY_CAST
+        SupportsJsonExists: true,                                  // #1966: json_exists
         HasEvaluationFence: false);   // empirically proven: DuckDB StatisticsPropagator leaks hidden-row stats across OFFSET 0 and AS MATERIALIZED allows filter pushdown
 
     private static readonly DialectCapabilities PostgreSql = new(
@@ -127,7 +131,9 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         DmlStatements: AllDml,
         SupportsTimeZoneConversion: true,
         IntersectBindsTighter: true,
-        HasEvaluationFence: true);   // convert_timezone has a generator rule
+        HasEvaluationFence: true,   // convert_timezone has a generator rule
+        SupportsJsonValue: true,                                   // #1966: jsonb_path_query_first (PostgreSQL 12+), RETURNING varchar only
+        SupportsJsonExists: true);                                 // #1966: jsonb_path_exists (PostgreSQL 12+)
 
     private static readonly DialectCapabilities Oracle = new(
         Dialect: TargetSqlDialect.Oracle,
@@ -158,7 +164,9 @@ public sealed class DialectCapabilityTable : IDialectCapabilityProvider
         LimitSource: "JOOQ",
         DmlStatements: AllDml,
         MergeShape: MergeClauseShape.OracleSingleClause,
-        HasEvaluationFence: true);
+        HasEvaluationFence: true,
+        SupportsJsonValue: true,                                   // #1966: native JSON_VALUE (no RETURNING BOOLEAN before 23ai)
+        SupportsJsonExists: true);                                 // #1966: native JSON_EXISTS
 
     private static readonly DialectCapabilities Databricks = new(
         Dialect: TargetSqlDialect.Databricks,

@@ -208,7 +208,7 @@ internal sealed class GovernedSqlCompiler
             AllowedTableFunctions = request.AllowedTableFunctions,
             TranslateTrinoDateFunctions = request.TranslateTrinoDateFunctions,
             RejectTimeTravelQueries = true
-        }.WithRejectionDetailsExposed();
+        }.WithRejectionDetailsExposed().WithJsonFunctionsAllowed();
         var ast = new SqlAstBuilder(builderOptions).BuildStatement(tree);
         Pass("validate");
         new AstValidationVisitor { CancellationToken = token }.Validate(ast);
