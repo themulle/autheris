@@ -97,6 +97,7 @@ public sealed class GovernanceTestStore : IAsyncDisposable
     public IAuditPurgeKeyProvider AuditPurgeKey => Services.GetRequiredService<IAuditPurgeKeyProvider>();
     public IAuditChainAnchorStore AuditAnchorStore => Services.GetRequiredService<IAuditChainAnchorStore>();
     public IPolicyEpochRepository PolicyEpochs => Services.GetRequiredService<IPolicyEpochRepository>();
+    public Autheris.Application.Catalog.External.ICatalogChangeStore CatalogChanges => Services.GetRequiredService<Autheris.Application.Catalog.External.ICatalogChangeStore>();
     public ITableRelationRepository TableRelations => Services.GetRequiredService<ITableRelationRepository>();
     public IVirtualFilterRepository VirtualFilters => Services.GetRequiredService<IVirtualFilterRepository>();
     public ICallerAttributeRepository CallerAttributes => Services.GetRequiredService<ICallerAttributeRepository>();

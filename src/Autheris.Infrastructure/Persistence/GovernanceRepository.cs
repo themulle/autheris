@@ -265,6 +265,54 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
         bool probeCache) =>
         GetTableMetadataCoreAsync(table, prefetchedKeys, ct, probeCache);
 
+    string? IGovernanceDbSession.MigrationConnectionString => MigrationConnectionString;
+
+    byte[]? IGovernanceDbSession.LegacyAuditHmacKey => ((Autheris.Application.Audit.IAuditPurgeKeyProvider)this).GetLegacyAuditHmacKey();
+
+    ValueTask<DbConnection> IGovernanceDbSession.OpenUncheckedConnectionAsync(CancellationToken ct) =>
+        OpenUncheckedConnectionAsync(ct);
+
+    Task IGovernanceDbSession.RecordAuditEventAsync(AuditLogEntry entry, CancellationToken ct) =>
+        RecordAuditEventAsync(entry, ct);
+
+    void IGovernanceDbSession.OnTransactionRolledBack(DbTransaction tx) =>
+        OnTransactionRolledBack(tx);
+
+    Task<Autheris.Application.ConsentRequests.Events.ConsentEventWrite> IGovernanceDbSession.BuildGrantEventWriteAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        string eventType,
+        string status,
+        Guid grantId,
+        Guid routingConsentId,
+        TableIdentifier tableId,
+        DateTimeOffset occurredAt,
+        Guid? previousGrantId,
+        bool requireRoutingRow,
+        CancellationToken ct) =>
+        BuildGrantEventWriteAsync(conn, tx, eventType, status, grantId, routingConsentId, tableId, occurredAt, previousGrantId, requireRoutingRow, ct);
+
+    Task IGovernanceDbSession.AppendConsentEventInTransactionAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        Autheris.Application.ConsentRequests.Events.ConsentEventWrite entry,
+        CancellationToken ct) =>
+        AppendConsentEventInTransactionAsync(conn, tx, entry, ct);
+
+    Task IGovernanceDbSession.EmitGrantRevokedEventsInTransactionAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        IReadOnlyList<PendingGrantRevokedEvent> revokedEvents,
+        CancellationToken ct,
+        bool requireRoutingRow) =>
+        EmitGrantRevokedEventsInTransactionAsync(conn, tx, revokedEvents, ct, requireRoutingRow);
+
+    Task<Consent?> IGovernanceDbSession.GetConsentByIdAsync(Guid consentId, CancellationToken ct) =>
+        GetConsentByIdAsync(consentId, ct);
+
+    Task<Autheris.Application.Catalog.CatalogVersion> IGovernanceDbSession.GetCatalogVersionAsync(CancellationToken ct) =>
+        GetCatalogVersionAsync(ct);
+
     /// <summary>A write and its audit entries in one transaction: entries follow an applied write and commit with it (fail closed both ways).</summary>
     internal async Task<T> WriteWithAuditAsync<T>(
         Func<DbConnection, DbTransaction, Task<T>> write,

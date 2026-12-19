@@ -16,22 +16,27 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 
-public partial class GovernanceRepository : IProfileAssignmentStore
+/// <summary>
+/// Standalone store implementing <see cref="IProfileAssignmentStore"/> over <see cref="IGovernanceDbSession"/> (#1856).
+/// </summary>
+public sealed class GovernanceProfileAssignmentStore(IGovernanceDbSession session) : IProfileAssignmentStore
 {
-    private sealed class ProfileAssignmentDbTx(GovernanceRepository repo, DbConnection conn, DbTransaction tx) : IProfileAssignmentTransaction
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
+    private sealed class ProfileAssignmentDbTx(IGovernanceDbSession session, DbConnection conn, DbTransaction tx) : IProfileAssignmentTransaction
     {
         private bool _completed;
         public DbTransaction Transaction => tx;
 
         public async Task CommitAsync(CancellationToken ct = default)
         {
-            await repo.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+            await session.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             _completed = true;
         }
 
         public async Task RollbackAsync(CancellationToken ct = default)
         {
-            await repo.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+            await session.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
             _completed = true;
         }
 
@@ -40,7 +45,7 @@ public partial class GovernanceRepository : IProfileAssignmentStore
             if (!_completed)
             {
                 try { await tx.RollbackAsync().ConfigureAwait(false); } catch { }
-                repo.OnTransactionRolledBack(tx);
+                session.OnTransactionRolledBack(tx);
             }
 
             await tx.DisposeAsync().ConfigureAwait(false);
@@ -102,31 +107,31 @@ LEFT JOIN TABLES t ON c.table_id = t.id
 WHERE c.profile_assignment_id = @assignmentId
   AND c.is_revoked = 0";
 
-    async Task<IProfileAssignmentTransaction> IProfileAssignmentStore.BeginTransactionAsync(CancellationToken ct)
+    private const string SelectMaxApprovalStepSql = "SELECT COALESCE(MAX(step_number), 0) + 1 FROM APPROVAL_STEPS WHERE consent_request_id = @id";
+
+    public async Task<IProfileAssignmentTransaction> BeginTransactionAsync(CancellationToken ct = default)
     {
-        var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        return new ProfileAssignmentDbTx(this, conn, tx);
+        return new ProfileAssignmentDbTx(_session, conn, tx);
     }
 
-    async Task IProfileAssignmentStore.UpsertAssignmentItemsAsync(
-        DbTransaction? transaction, IReadOnlyList<ProfileAssignmentItemRow> items, CancellationToken ct)
+    public async Task UpsertAssignmentItemsAsync(
+        DbTransaction? transaction, IReadOnlyList<ProfileAssignmentItemRow> items, CancellationToken ct = default)
     {
         if (items.Count == 0)
         {
             return;
         }
 
-        var ownedConn = transaction is null ? await OpenConnectionAsync(ct).ConfigureAwait(false) : null;
+        var ownedConn = transaction is null ? await _session.OpenConnectionAsync(ct).ConfigureAwait(false) : null;
         var conn = transaction?.Connection ?? ownedConn!;
-        var sql = _dialect is PostgreSqlGovernanceDialect ? PgUpsertProfileItemSql : SsUpsertProfileItemSql;
+        var sql = _session.Dialect.Select(PgUpsertProfileItemSql, SsUpsertProfileItemSql);
         try
         {
             foreach (var item in items)
             {
-                await using var cmd = conn.CreateCommand();
-                cmd.Transaction = transaction;
-                cmd.CommandText = sql;
+                await using var cmd = conn.CreateGovernanceCommand(transaction, sql);
                 cmd.AddBound("@requestId", item.RequestId.ToString("D"));
                 cmd.AddBound("@itemNo", item.ItemNo, DbType.Int32);
                 cmd.AddBound("@objectRef", item.ObjectRef);
@@ -146,16 +151,14 @@ WHERE c.profile_assignment_id = @assignmentId
         }
     }
 
-    async Task<IReadOnlyList<ProfileAssignmentItemRow>> IProfileAssignmentStore.GetAssignmentItemsAsync(
-        DbTransaction? transaction, Guid requestId, CancellationToken ct)
+    public async Task<IReadOnlyList<ProfileAssignmentItemRow>> GetAssignmentItemsAsync(
+        DbTransaction? transaction, Guid requestId, CancellationToken ct = default)
     {
-        var ownedConn = transaction is null ? await OpenConnectionAsync(ct).ConfigureAwait(false) : null;
+        var ownedConn = transaction is null ? await _session.OpenConnectionAsync(ct).ConfigureAwait(false) : null;
         var conn = transaction?.Connection ?? ownedConn!;
         try
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = SelectProfileItemsSql;
+            await using var cmd = conn.CreateGovernanceCommand(transaction, SelectProfileItemsSql);
             cmd.AddBound("@requestId", requestId.ToString("D"));
 
             var list = new List<ProfileAssignmentItemRow>();
@@ -183,16 +186,14 @@ WHERE c.profile_assignment_id = @assignmentId
         }
     }
 
-    async Task<int> IProfileAssignmentStore.DecideAssignmentItemsAsync(
+    public async Task<int> DecideAssignmentItemsAsync(
         DbTransaction transaction, Guid requestId, IReadOnlyCollection<string> targetOwnerSids,
-        string decision, string decidedBy, DateTimeOffset decidedAt, bool decideAllPending, CancellationToken ct)
+        string decision, string decidedBy, DateTimeOffset decidedAt, bool decideAllPending, CancellationToken ct = default)
     {
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
         if (decideAllPending)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = DecideProfileItemsAllSql;
+            await using var cmd = conn.CreateGovernanceCommand(transaction, DecideProfileItemsAllSql);
             cmd.AddBound("@decision", decision);
             cmd.AddBound("@decidedBy", decidedBy);
             cmd.AddBound("@decidedAt", decidedAt.ToUniversalTime(), DbType.DateTimeOffset);
@@ -203,9 +204,7 @@ WHERE c.profile_assignment_id = @assignmentId
         int updated = 0;
         foreach (var ownerSid in targetOwnerSids)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = DecideProfileItemsByOwnerSql;
+            await using var cmd = conn.CreateGovernanceCommand(transaction, DecideProfileItemsByOwnerSql);
             cmd.AddBound("@decision", decision);
             cmd.AddBound("@decidedBy", decidedBy);
             cmd.AddBound("@decidedAt", decidedAt.ToUniversalTime(), DbType.DateTimeOffset);
@@ -217,16 +216,14 @@ WHERE c.profile_assignment_id = @assignmentId
         return updated;
     }
 
-    async Task<IReadOnlyList<Consent>> IProfileAssignmentStore.GetConsentsByProfileAssignmentAsync(
-        DbTransaction? transaction, Guid profileAssignmentId, CancellationToken ct)
+    public async Task<IReadOnlyList<Consent>> GetConsentsByProfileAssignmentAsync(
+        DbTransaction? transaction, Guid profileAssignmentId, CancellationToken ct = default)
     {
-        var ownedConn = transaction is null ? await OpenConnectionAsync(ct).ConfigureAwait(false) : null;
+        var ownedConn = transaction is null ? await _session.OpenConnectionAsync(ct).ConfigureAwait(false) : null;
         var conn = transaction?.Connection ?? ownedConn!;
         try
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = SelectActiveProfileConsentsSql;
+            await using var cmd = conn.CreateGovernanceCommand(transaction, SelectActiveProfileConsentsSql);
             cmd.AddBound("@assignmentId", profileAssignmentId.ToString("D"));
 
             var list = new List<Consent>();
@@ -240,12 +237,12 @@ WHERE c.profile_assignment_id = @assignmentId
             {
                 if (transaction is null)
                 {
-                    await HydrateConsentsBatchAsync(conn, list, ct).ConfigureAwait(false);
+                    await ConsentSqlCore.HydrateConsentsBatchAsync(conn, list, ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    await using var readConn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-                    await HydrateConsentsBatchAsync(readConn, list, ct).ConfigureAwait(false);
+                    await using var readConn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+                    await ConsentSqlCore.HydrateConsentsBatchAsync(readConn, list, ct).ConfigureAwait(false);
                 }
             }
 
@@ -260,19 +257,19 @@ WHERE c.profile_assignment_id = @assignmentId
         }
     }
 
-    Task<Consent?> IProfileAssignmentStore.GetConsentByIdInTransactionAsync(
-        DbTransaction transaction, Guid consentId, CancellationToken ct) =>
-        GetConsentByIdAsync(consentId, ct);
+    public Task<Consent?> GetConsentByIdInTransactionAsync(
+        DbTransaction transaction, Guid consentId, CancellationToken ct = default) =>
+        _session.GetConsentByIdAsync(consentId, ct);
 
-    async Task<bool> IProfileAssignmentStore.MarkConsentRevokedInTransactionAsync(
-        DbTransaction transaction, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> MarkConsentRevokedInTransactionAsync(
+        DbTransaction transaction, Guid consentId, Sid actorSid, string reason, DateTimeOffset now, CancellationToken ct = default)
     {
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
         return await ConsentGrantSqlCore.MarkRevokedAsync(conn, transaction, consentId, actorSid, reason, now, ct).ConfigureAwait(false);
     }
 
-    async Task IProfileAssignmentStore.AppendGrantRevokedEventsInTransactionAsync(
-        DbTransaction transaction, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct)
+    public async Task AppendGrantRevokedEventsInTransactionAsync(
+        DbTransaction transaction, IReadOnlyList<RevokedProfileGrant> revokedGrants, DateTimeOffset occurredAt, CancellationToken ct = default)
     {
         if (revokedGrants.Count == 0)
         {
@@ -286,37 +283,39 @@ WHERE c.profile_assignment_id = @assignmentId
             pending.Add(new PendingGrantRevokedEvent(grant.ConsentId, grant.Table, occurredAt));
         }
 
-        await EmitGrantRevokedEventsInTransactionAsync(conn, transaction, pending, ct, requireRoutingRow: true).ConfigureAwait(false);
+        await _session.EmitGrantRevokedEventsInTransactionAsync(conn, transaction, pending, ct, requireRoutingRow: true).ConfigureAwait(false);
     }
 
-    async Task IProfileAssignmentStore.AddApprovingOwnersInTransactionAsync(
-        DbTransaction transaction, Consent consent, IReadOnlyCollection<string> ownerSids, CancellationToken ct)
+    public async Task AddApprovingOwnersInTransactionAsync(
+        DbTransaction transaction, Consent consent, IReadOnlyCollection<string> ownerSids, CancellationToken ct = default)
     {
         consent.ApprovingOwners = [.. ownerSids];
-        await ConsentPatternSql.InsertApprovingOwnersAsync(transaction, consent, ct).ConfigureAwait(false);
+        await GovernanceRepository.ConsentPatternSql.InsertApprovingOwnersAsync(transaction, consent, ct).ConfigureAwait(false);
     }
 
     // A pattern consent (no table) advances the catalog version instead of a table epoch, as its direct create and revoke do.
     // The domain governance epoch is bumped in the same transaction, so other replicas observe the grant from the database.
-    Task IProfileAssignmentStore.IncrementTableEpochInTransactionAsync(DbTransaction transaction, TableIdentifier table, CancellationToken ct) =>
+    public Task IncrementTableEpochInTransactionAsync(DbTransaction transaction, TableIdentifier table, CancellationToken ct = default) =>
         PolicyEpochStore.BumpDomainEpochAfterAsync(
-            string.IsNullOrWhiteSpace(table.TableName) ? BumpCatalogVersionInternalAsync(transaction.Connection!, transaction, 0, 1, ct) : IncrementTableEpochInternalAsync(transaction.Connection!, transaction, table, ct),
-            transaction, _dialect is SqlServerGovernanceDialect, ct);
+            string.IsNullOrWhiteSpace(table.TableName)
+                ? _session.BumpCatalogVersionAsync(transaction.Connection!, transaction, 0, 1, ct)
+                : _session.IncrementTableEpochAsync(transaction.Connection!, transaction, table, ct),
+            transaction,
+            _session.Dialect is SqlServerGovernanceDialect,
+            ct);
 
-    Task IProfileAssignmentStore.RecordAuditInTransactionAsync(
-        DbTransaction transaction, AuditLogEntry entry, CancellationToken ct) =>
-        EnlistAuditEventAsync(entry, transaction, ct);
+    public Task RecordAuditInTransactionAsync(
+        DbTransaction transaction, AuditLogEntry entry, CancellationToken ct = default) =>
+        _session.EnlistAuditEventAsync(entry, transaction, ct);
 
-    async Task IProfileAssignmentStore.ApplyRequestStepAndStatusInTransactionAsync(
+    public async Task ApplyRequestStepAndStatusInTransactionAsync(
         DbTransaction transaction, ConsentRequest req, string? newStatus, Sid approverSid,
-        string stepDecision, string? reason, DateTimeOffset decidedAt, CancellationToken ct)
+        string stepDecision, string? reason, DateTimeOffset decidedAt, CancellationToken ct = default)
     {
         var conn = transaction.Connection ?? throw new InvalidOperationException("Transaction connection unavailable.");
         if (stepDecision == "APPROVED")
         {
-            await using var maxCmd = conn.CreateCommand();
-            maxCmd.Transaction = transaction;
-            maxCmd.CommandText = "SELECT COALESCE(MAX(step_number), 0) + 1 FROM APPROVAL_STEPS WHERE consent_request_id = @id";
+            await using var maxCmd = conn.CreateGovernanceCommand(transaction, SelectMaxApprovalStepSql);
             maxCmd.AddBound("@id", req.Id.ToString());
             int stepNumber = Convert.ToInt32(await maxCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
             await ConsentSqlCore.InsertApprovedStepAsync(conn, transaction, Guid.NewGuid(), req.Id, stepNumber, approverSid, decidedAt, ct).ConfigureAwait(false);
@@ -332,14 +331,14 @@ WHERE c.profile_assignment_id = @assignmentId
         }
     }
 
-    async Task IProfileAssignmentStore.InvalidateTablesAfterCommitAsync(
-        IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct)
+    public async Task InvalidateTablesAfterCommitAsync(
+        IReadOnlyCollection<TableIdentifier> tables, CancellationToken ct = default)
     {
         var specific = tables.Where(static t => !string.IsNullOrWhiteSpace(t.TableName)).ToArray();
         if (specific.Length < tables.Count)
-            await _writeInvalidator.InvalidateWideAsync(await GetCatalogVersionAsync(ct).ConfigureAwait(false), invalidateAccessProfiles: true, ct: ct).ConfigureAwait(false);
+            await _session.WriteInvalidator.InvalidateWideAsync(await _session.GetCatalogVersionAsync(ct).ConfigureAwait(false), invalidateAccessProfiles: true, ct: ct).ConfigureAwait(false);
         if (specific.Length > 0)
-            await _writeInvalidator.InvalidateTablesAsync(specific, metadataInvalidator: InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
+            await _session.WriteInvalidator.InvalidateTablesAsync(specific, metadataInvalidator: _session.InvalidateTableMetadata, ct: ct).ConfigureAwait(false);
     }
 
     private static Consent ReadConsentRowWithTable(DbDataReader reader, bool hasPatternCols)

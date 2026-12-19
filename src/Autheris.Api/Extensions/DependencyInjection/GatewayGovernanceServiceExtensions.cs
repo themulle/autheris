@@ -258,10 +258,8 @@ public static partial class GatewayGovernanceServiceExtensions
             Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository,
             Autheris.Application.ConsentRequests.Events.IConsentEventOutbox,
             Autheris.Application.Governance.Grants.IGrantExpiryStore,
-            Autheris.Application.Catalog.External.ICatalogChangeStore,
             IClassificationRepository,
-            Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter,
-            Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore
+            Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter
         where TMigrationRunner : class, IGovernanceMigrationRunner
     {
         services.AddSingleton<TRepository>();
@@ -299,9 +297,9 @@ public static partial class GatewayGovernanceServiceExtensions
         // every engine persists access profiles; the in-memory repository is a test double only.
         services.AddSingleton<IAccessProfileRepository>(sp => new GovernanceAccessProfileRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IIdentityStoreRepository>(sp => new GovernanceIdentityStoreRepository(sp.GetRequiredService<IGovernanceDbSession>()));
-        services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => new GovernanceProfileAssignmentStore(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IFunctionalRightRepository>(sp => new GovernanceFunctionalRightRepository(sp.GetRequiredService<IGovernanceDbSession>()));
-        services.AddSingleton<Autheris.Application.Catalog.External.ICatalogChangeStore>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Catalog.External.ICatalogChangeStore>(sp => new GovernanceCatalogChangeStore(sp.GetRequiredService<IGovernanceDbSession>()));
         // Retention of the catalog change feed and the manifest proposals (DB-backed stores only; GovernanceRetentionHostedService).
         services.AddSingleton<Autheris.Application.Governance.Retention.IGovernanceRetentionStore>(sp => new GovernanceRetentionStore(sp.GetRequiredService<IGovernanceDbSession>()));
 
@@ -327,9 +325,7 @@ public static partial class GatewayGovernanceServiceExtensions
             new ManifestProposalStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
         // Issue #1122: Unity Catalog provisioning ledger and feedback (writes carry their audit in the governance transaction).
         services.AddSingleton<Autheris.Application.Governance.Provisioning.IUcProvisioningStore>(sp =>
-            sp.GetRequiredService<TRepository>() is GovernanceRepository provisioningRepository
-                ? new UcProvisioningStore(provisioningRepository, sp.GetRequiredService<IGovernanceSqlDialect>(), timeProvider: sp.GetService<TimeProvider>())
-                : Autheris.Application.Governance.Provisioning.UnavailableUcProvisioningStore.Instance);
+            new UcProvisioningStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>(), timeProvider: sp.GetService<TimeProvider>()));
         // Issue #1126: externally sourced deputy relations (writes carry their audit in the governance transaction).
         services.AddSingleton<Autheris.Application.Governance.Ownership.IDeputyRelationRepository>(sp =>
             new DeputyRelationStore(sp.GetRequiredService<IGovernanceDbSession>(), sp.GetRequiredService<IGovernanceSqlDialect>()));

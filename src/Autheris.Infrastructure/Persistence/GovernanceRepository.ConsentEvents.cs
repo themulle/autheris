@@ -148,7 +148,7 @@ SELECT last_seq FROM @advanced";
     /// Serialises the sequence allocation of a feed table (head row or <c>MAX(seq) + 1</c>) for the rest of the transaction: a
     /// PostgreSQL transaction-scoped advisory lock or a SQL Server transaction-owned app lock on <paramref name="lockKey"/>.
     /// </summary>
-    private static async Task AcquireTenantSequenceLockAsync(
+    internal static async Task AcquireTenantSequenceLockAsync(
         DbConnection conn,
         DbTransaction tx,
         string lockKey,

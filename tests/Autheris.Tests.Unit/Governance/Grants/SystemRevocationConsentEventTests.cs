@@ -421,7 +421,7 @@ public sealed class SystemRevocationConsentEventTests
     {
         var conn = DialectKit.Of(dialect).NewConnection();
         await using var repo = CreateRepo(dialect, conn, []);
-        IProfileAssignmentStore store = repo;
+        IProfileAssignmentStore store = new GovernanceProfileAssignmentStore(repo);
         var system = Guid.NewGuid();
         var externalRequest = Guid.NewGuid();
         var internalRequest = Guid.NewGuid();
@@ -461,7 +461,7 @@ public sealed class SystemRevocationConsentEventTests
     {
         var conn = DialectKit.Of(dialect).NewConnection();
         await using var repo = CreateRepo(dialect, conn, []);
-        IProfileAssignmentStore store = repo;
+        IProfileAssignmentStore store = new GovernanceProfileAssignmentStore(repo);
         await using var tx = await conn.BeginTransactionAsync();
 
         await store.AppendGrantRevokedEventsInTransactionAsync(tx, [], Now);
@@ -475,7 +475,7 @@ public sealed class SystemRevocationConsentEventTests
     {
         var conn = DialectKit.Of(dialect).NewConnection();
         await using var repo = CreateRepo(dialect, conn, []);
-        IProfileAssignmentStore store = repo;
+        IProfileAssignmentStore store = new GovernanceProfileAssignmentStore(repo);
         await using var tx = await conn.BeginTransactionAsync();
 
         conn.NonQueryResult = 1;
@@ -493,7 +493,7 @@ public sealed class SystemRevocationConsentEventTests
     {
         var conn = DialectKit.Of(dialect).NewConnection();
         await using var repo = CreateRepo(dialect, conn, []);
-        IProfileAssignmentStore store = repo;
+        IProfileAssignmentStore store = new GovernanceProfileAssignmentStore(repo);
         var grant = Grant(PermissionGrantKind.Data);
         conn.EnqueueReader(new DataTable());
         await using var tx = await conn.BeginTransactionAsync();

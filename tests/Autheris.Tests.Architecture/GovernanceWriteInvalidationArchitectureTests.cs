@@ -71,7 +71,7 @@ public sealed class GovernanceWriteInvalidationArchitectureTests
         "Autheris.Infrastructure.Persistence.GovernanceRepository::ActivateConsentAsync",
         "Autheris.Infrastructure.Persistence.GovernanceRepository::ActivateConsentForAutoApproveAsync",
         "Autheris.Infrastructure.Persistence.GovernanceRepository::RecordGrantExpiryAsync",
-        "Autheris.Infrastructure.Persistence.GovernanceRepository::Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore.InvalidateTablesAfterCommitAsync",
+        "Autheris.Infrastructure.Persistence.GovernanceProfileAssignmentStore::InvalidateTablesAfterCommitAsync",
         "Autheris.Infrastructure.Persistence.GovernanceRepository::UpsertClassificationAsync",
         "Autheris.Infrastructure.Persistence.GovernanceRepository::UpsertClassificationMaskRuleAsync",
         "Autheris.Infrastructure.Persistence.GovernanceRepository::UpsertColumnMaskOverrideAsync",
