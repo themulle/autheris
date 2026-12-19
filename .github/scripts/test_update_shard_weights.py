@@ -98,6 +98,17 @@ class UpdateShardWeightsTests(unittest.TestCase):
         trx = _write(self.tmp, "a.trx", [("Keep", 0, 5), ("Gone", 5, 9)])
         self.assertEqual({"Keep": 5}, usw.compute_weights([trx], known_classes={"Keep", "Other"}))
 
+    def test_main_keeps_only_test_classes_of_the_shared_discovery(self):
+        isf = usw._load_shard_filter()
+        helper = "Governance.GovernanceSqlServerCollection"
+        test_class = isf.classes()[0]
+        self.assertIn(helper, isf.declared_classes(), "self-check: the helper exists in the sources")
+        self.assertNotIn(helper, isf.classes())
+        trx = _write(self.tmp, "a.trx", [(test_class, 0, 5), (helper, 5, 9)])
+        out = self.tmp / "weights.json"
+        self.assertEqual(0, usw.main(["--output", str(out), str(trx)]))
+        self.assertEqual({test_class: 5}, json.loads(out.read_text(encoding="utf-8")))
+
     def test_malformed_trx_is_skipped_with_warning(self):
         good = _write(self.tmp, "good.trx", [("A", 0, 5)])
         bad = self.tmp / "bad.trx"
@@ -247,6 +258,19 @@ class ShardReportTests(unittest.TestCase):
         out = io.StringIO()
         usw.shard_report(0, 1, self.tmp, names=["A", "New"], weights={"A": 10}, lanes={}, serial=frozenset(), threads=1, out=out, err=io.StringIO())
         self.assertIn("New", out.getvalue())
+
+    def test_shard_report_prediction_is_the_planner_estimate(self):
+        isf = usw._load_shard_filter()
+        names = ["A", "B", "C", "D"]
+        weights = {"A": 100, "B": 60, "C": 50, "D": 10}
+        lanes = {"A": "L1", "B": "L2", "C": "L1", "D": "S"}
+        serial = frozenset({"S"})
+        shards = isf.assign(names, weights, 2, lanes=lanes, serial_lanes=serial, threads=4)
+        expected = isf.shard_estimate(shards[0], weights, lanes, serial, 4, isf.default_weight(weights, names))
+        _write(self.tmp, "x.trx", [("A", 0, 30)])
+        out = io.StringIO()
+        usw.shard_report(0, 2, self.tmp, names=names, weights=weights, lanes=lanes, serial=serial, threads=4, out=out, err=io.StringIO())
+        self.assertIn(f"| {expected:.0f} | 30 |", out.getvalue())
 
     def test_shard_report_without_trx_exits_zero(self):
         out, err = io.StringIO(), io.StringIO()

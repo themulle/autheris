@@ -10,7 +10,9 @@ Weights are gap-attributed: the results of a timeline are sorted by (start, end)
 (the first one `end - start`), so in a serial run the class weights sum to the shard wall time including fixture and
 collection start. TRX `duration` is never used (it excludes per-test async setup). A TRX whose results overlap (parallel
 collections) is split into one timeline per lane (xUnit collection from the test sources). The weight of a class is the median
-across the supplied runs, rounded to 0.1 s (integers for whole seconds), restricted to classes that exist in the sources.
+across the supplied runs, rounded to 0.1 s (integers for whole seconds), restricted to the test classes of the sources. Class
+discovery, lanes and the shard model are shared with integration-shard-filter.py (`scan`, `classes`, `class_lanes`,
+`planned_classes`, `shard_estimate`), so the weights, the plan and the report see the same classes.
 
 `--from-run` is a local maintenance mode: it asks `gh` (argv list, no shell) for successful `ci.yml` push runs on `main` and
 downloads their integration TRX artifacts. `--shard-report` prints a Markdown predicted-vs-measured table for one shard and
@@ -307,11 +309,7 @@ def shard_report(
         isf = _load_shard_filter()
         shards = isf.assign(names, weights, count, lanes=lanes, serial_lanes=serial, threads=threads)
         members = shards[index]
-        fallback = isf.default_weight(weights)
-        lane_loads: dict[str, float] = defaultdict(float)
-        for name in members:
-            lane_loads[lanes.get(name, "default")] += isf.class_weight(name, weights, fallback)
-        predicted = isf.estimate(dict(lane_loads), serial, threads)
+        predicted = isf.shard_estimate(members, weights, lanes, serial, threads, isf.default_weight(weights, names))
         measured = (max(r[1] for r in results) - min(r[0] for r in results)).total_seconds()
         ratio = measured / predicted if predicted > 0 else float("inf")
         unweighted = sorted(n for n in members if n not in weights)
@@ -356,18 +354,27 @@ def main(argv: list[str] | None = None, run_cmd=subprocess.run) -> int:
         try:
             index, count, trx_dir = int(args.shard_report[0]), int(args.shard_report[1]), pathlib.Path(args.shard_report[2])
             isf = _load_shard_filter()
-            lanes, serial = isf.class_lanes()
+            scanned = isf.scan()
+            lanes, serial = isf.class_lanes(scanned=scanned)
             weights = isf.load_weights(isf.project / "ci-shard-weights.json")
             return shard_report(
-                index, count, trx_dir, names=isf.classes(), weights=weights, lanes=lanes, serial=serial, threads=isf.runner_threads()
+                index,
+                count,
+                trx_dir,
+                names=isf.planned_classes(weights, scanned=scanned),
+                weights=weights,
+                lanes=lanes,
+                serial=serial,
+                threads=isf.runner_threads(),
             )
         except (Exception, SystemExit) as exc:  # non-blocking by contract
             print(f"Shard timing report unavailable: {type(exc).__name__}")
             return 0
 
     isf = _load_shard_filter()
-    lanes, _ = isf.class_lanes()
-    known = isf.classes()
+    scanned = isf.scan()
+    lanes, _ = isf.class_lanes(scanned=scanned)
+    known = isf.classes(scanned=scanned)
     if args.from_run:
         with tempfile.TemporaryDirectory() as tmp:
             try:
