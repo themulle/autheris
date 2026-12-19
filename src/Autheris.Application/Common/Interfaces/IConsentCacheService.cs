@@ -91,6 +91,7 @@ public interface IConsentCacheService
 /// <param name="ClusterTenantGeneration">Not set by the cache (always 0).</param>
 /// <param name="ClusterGenerationsKnown">False when the cluster generations could not be read; the decision is then not shared.</param>
 /// <param name="Catalog">The catalog version, when the cache keys decisions by catalog version.</param>
+/// <param name="IsDelegatedSource">Whether the decision targets a delegated (OBO) source that gets zero epoch staleness budget.</param>
 public readonly record struct ConsentCacheLoadSnapshot(
     long Epoch,
     long LocalGlobalGeneration = 0,
@@ -98,4 +99,5 @@ public readonly record struct ConsentCacheLoadSnapshot(
     long ClusterGlobalGeneration = 0,
     long ClusterTenantGeneration = 0,
     bool ClusterGenerationsKnown = true,
-    Autheris.Application.Catalog.CatalogVersion? Catalog = null);
+    Autheris.Application.Catalog.CatalogVersion? Catalog = null,
+    bool IsDelegatedSource = false);

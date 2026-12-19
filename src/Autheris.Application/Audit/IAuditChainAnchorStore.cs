@@ -34,6 +34,14 @@ public interface IAuditChainAnchorStore
     /// <summary>Atomically replaces the persisted anchor.</summary>
     void Save(AuditChainAnchor anchor);
 
+    /// <summary>Asynchronously replaces the persisted anchor without blocking a thread on cross-process lock contention.</summary>
+    Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Save(anchor);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Returns the last persisted purge checkpoint anchor or <c>null</c> if none exists yet.</summary>
     AuditPurgeCheckpoint? LoadPurgeCheckpoint() => null;
 

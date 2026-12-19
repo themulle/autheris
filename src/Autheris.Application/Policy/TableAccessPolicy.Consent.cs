@@ -145,7 +145,7 @@ public sealed partial class TableAccessPolicy
                                  ? query.Protection.TableClass > Autheris.Domain.Security.ProtectionClass.Internal
                                  : _protectionProvider is null);
                 var ttl = ConsentResolutionService.ComputeDecisionCacheTtl(isHigh, activeConsents, _timeProvider.GetUtcNow(), _grantLimits);
-                await _cacheService!.SetCachedDecisionAsync(query.UserSid, table, decision, ttl, contextHash!, loadSnapshot, ct).ConfigureAwait(false);
+                await _cacheService!.SetCachedDecisionAsync(query.UserSid, table, decision, ttl, contextHash!, loadSnapshot is { } s ? s with { IsDelegatedSource = query.Metadata.IsDelegatedSource } : null, ct).ConfigureAwait(false);
             }
         }
 

@@ -70,7 +70,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         using var conn = DialectKit.PostgreSql.NewConnection();
         var dialect = new PostgreSqlGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        ICallerAttributeRepository attrRepo = repo;
+        ICallerAttributeRepository attrRepo = new GovernanceCallerAttributeRepository(repo);
 
         var def = new CallerAttributeDefinition(
             Guid.NewGuid(),
@@ -105,7 +105,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
         conn.ScalarResult = 1;
         var dialect = new SqlServerGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        ICallerAttributeRepository attrRepo = repo;
+        ICallerAttributeRepository attrRepo = new GovernanceCallerAttributeRepository(repo);
 
         var def = new CallerAttributeDefinition(
             Guid.NewGuid(),

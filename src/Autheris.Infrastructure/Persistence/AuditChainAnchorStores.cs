@@ -18,10 +18,11 @@ namespace Autheris.Infrastructure.Persistence;
 /// governance database. For real tamper resistance the file should live on a different volume / identity
 /// than the database (or be kept in an append-only directory, see WormDirectoryAuditChainAnchorStore).
 /// </summary>
-public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
+public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore, IDisposable
 {
     private readonly string _path;
     private readonly object _ioLock = new();
+    private readonly SemaphoreSlim _saveLock = new(1, 1);
 
     public FileAuditChainAnchorStore(string path)
     {
@@ -30,6 +31,8 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
     }
 
     public string FilePath => _path;
+
+    public void Dispose() => _saveLock.Dispose();
     private string PurgeFilePath => _path + ".purge.json";
     private string PurgeLockPath => _path + ".purge.lock";
 
@@ -96,7 +99,50 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
     public void Save(AuditChainAnchor anchor)
     {
         ArgumentNullException.ThrowIfNull(anchor);
-        lock (_ioLock)
+        _saveLock.Wait();
+        try
+        {
+            lock (_ioLock)
+            {
+                var directory = Path.GetDirectoryName(_path);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                using var processLock = AcquireProcessLock(_path + ".lock");
+
+                var current = ReadCurrentSequence();
+                if (current.HasValue && current.Value > anchor.Sequence)
+                {
+                    return;
+                }
+
+                // Unique temp file: replicas sharing one anchor path must not write the same temp file.
+                var tempPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllText(tempPath, JsonSerializer.Serialize(anchor));
+                    File.Move(tempPath, _path, overwrite: true);
+                }
+                catch
+                {
+                    try { File.Delete(tempPath); } catch (IOException) { }
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _saveLock.Release();
+        }
+    }
+
+    public async Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        await _saveLock.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
             var directory = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(directory))
@@ -104,9 +150,9 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
                 Directory.CreateDirectory(directory);
             }
 
-            using var processLock = AcquireProcessLock(_path + ".lock");
+            await using var processLock = await AcquireProcessLockAsync(_path + ".lock", ct).ConfigureAwait(false);
 
-            var current = ReadCurrentSequence();
+            var current = await ReadCurrentSequenceAsync(ct).ConfigureAwait(false);
             if (current.HasValue && current.Value > anchor.Sequence)
             {
                 return;
@@ -116,7 +162,7 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
             var tempPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(tempPath, JsonSerializer.Serialize(anchor));
+                await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(anchor), ct).ConfigureAwait(false);
                 File.Move(tempPath, _path, overwrite: true);
             }
             catch
@@ -124,6 +170,10 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
                 try { File.Delete(tempPath); } catch (IOException) { }
                 throw;
             }
+        }
+        finally
+        {
+            _saveLock.Release();
         }
     }
 
@@ -214,18 +264,59 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
         }
     }
 
+    private async Task<long?> ReadCurrentSequenceAsync(CancellationToken ct)
+    {
+        if (!File.Exists(_path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            var existing = JsonSerializer.Deserialize<AuditChainAnchor>(json);
+            return existing is { Sequence: >= 0 } ? existing.Sequence : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static FileStream AcquireProcessLock(string lockPath)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = Environment.TickCount64 + 10_000;
         while (true)
         {
             try
             {
                 return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException) when (DateTime.UtcNow < deadline)
+            catch (IOException) when (Environment.TickCount64 < deadline)
             {
                 Thread.Sleep(10);
+            }
+        }
+    }
+
+    private static async Task<FileStream> AcquireProcessLockAsync(string lockPath, CancellationToken ct)
+    {
+        var deadline = Environment.TickCount64 + 10_000;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                await Task.Delay(10, ct).ConfigureAwait(false);
             }
         }
     }
@@ -604,6 +695,27 @@ public sealed class CompositeAuditChainAnchorStore : IAuditChainAnchorStore
         }
     }
 
+    public async Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        List<Exception>? errors = null;
+        foreach (var store in _stores)
+        {
+            try
+            {
+                await store.SaveAsync(anchor, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                (errors ??= []).Add(ex);
+            }
+        }
+
+        if (errors != null)
+        {
+            throw new AggregateException("Failed to persist the audit chain anchor to at least one store.", errors);
+        }
+    }
+
     public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint)
     {
         List<Exception>? errors = null;
@@ -689,6 +801,12 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
     {
         ArgumentNullException.ThrowIfNull(anchor);
         _inner.Save(anchor with { ExternalSignature = _signer.Sign(Payload(anchor)) });
+    }
+
+    public Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        return _inner.SaveAsync(anchor with { ExternalSignature = _signer.Sign(Payload(anchor)) }, ct);
     }
 
     public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint)
@@ -777,171 +895,7 @@ public sealed class GovernanceAuditChainAnchorStore : IAuditChainAnchorStore
 
     public AuditChainAnchor? Load() => _inner.Load();
     public void Save(AuditChainAnchor anchor) => _inner.Save(anchor);
+    public Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default) => _inner.SaveAsync(anchor, ct);
     public AuditPurgeCheckpoint? LoadPurgeCheckpoint() => _inner.LoadPurgeCheckpoint();
     public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint) => _inner.SavePurgeCheckpoint(checkpoint);
-}
-
-public static class AuditChainAnchorStoreFactory
-{
-    /// <param name="primary">Local anchor store (file or in-memory) as before.</param>
-    public static IAuditChainAnchorStore Create(
-        AuditOptions? options,
-        IAuditChainAnchorStore primary,
-        IKeyVaultSecretProvider? secrets,
-        IAuditAnchorSigner? signer = null,
-        ILogger? logger = null)
-    {
-        signer ??= CreateSigner(options, secrets);
-        Func<AuditChainAnchor, bool>? verify = signer == null
-            ? null
-            : a => !string.IsNullOrEmpty(a.ExternalSignature) && signer.Verify(SigningAuditChainAnchorStore.Payload(a), a.ExternalSignature);
-        Func<AuditPurgeCheckpoint, bool>? verifyPurge = signer == null
-            ? null
-            : cp => !string.IsNullOrEmpty(cp.ExternalSignature) && signer.Verify(SigningAuditChainAnchorStore.PurgePayload(cp), cp.ExternalSignature);
-        var stores = new List<IAuditChainAnchorStore> { primary };
-        if (options != null)
-        {
-            foreach (var mirror in options.ChainAnchorMirrorPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
-            {
-                stores.Add(new FileAuditChainAnchorStore(mirror));
-            }
-
-            if (!string.IsNullOrWhiteSpace(options.ChainAnchorWormDirectory))
-            {
-                if (signer == null)
-                {
-                    throw new System.ComponentModel.DataAnnotations.ValidationException(
-                        "Security violation: ChainAnchorWormDirectory is configured, but no external audit anchor signer is registered. " +
-                        "WORM directory anchors require external cryptographic signatures to prevent unsigned file injection.");
-                }
-                stores.Add(new WormDirectoryAuditChainAnchorStore(options.ChainAnchorWormDirectory, verify, logger, verifyPurge));
-            }
-        }
-
-        IAuditChainAnchorStore result = stores.Count == 1 ? primary : new CompositeAuditChainAnchorStore(stores);
-
-        return signer == null ? result : new SigningAuditChainAnchorStore(result, signer);
-    }
-
-    internal static IAuditChainAnchorStore CreateForGovernance(
-        Dialects.IGovernanceSqlDialect dialect,
-        GatewayOptions options,
-        Microsoft.Extensions.Hosting.IHostEnvironment environment,
-        IKeyVaultSecretProvider secrets,
-        IAuditAnchorSigner? signer,
-        ILogger? logger,
-        IGatewayStatePaths? statePaths = null)
-    {
-        ArgumentNullException.ThrowIfNull(dialect);
-        var inner = CreateForGovernance(options, environment, secrets, signer, logger, statePaths);
-        return new GovernanceAuditChainAnchorStore(dialect, inner);
-    }
-
-    /// <summary>
-    /// The startup error raised outside Development/Test when no persistent anchor store is configured. A signer only signs the
-    /// anchors of a store and never replaces one.
-    /// </summary>
-    public const string MissingPersistentStoreMessage =
-        "CRITICAL AUDIT MISCONFIGURATION (AU-01/AU-03): In production environments, " +
-        "a persistent audit anchor store (Audit:ChainAnchorPath on durable storage or Audit:ChainAnchorWormDirectory) " +
-        "is mandatory. An anchor signer (Audit:ChainAnchorSignerKeyVaultRef or a registered IAuditAnchorSigner) only signs anchors " +
-        "and is not a store. In-memory anchor stores are strictly prohibited outside Development/Test.";
-
-    /// <summary>
-    /// True when <paramref name="audit"/> names a store that survives a restart: the anchor file (<c>Audit:ChainAnchorPath</c>) or the
-    /// WORM directory (<c>Audit:ChainAnchorWormDirectory</c>). Mirrors only copy the anchor file and a signer is never a store.
-    /// </summary>
-    public static bool HasPersistentStore(AuditOptions? audit) =>
-        audit is not null &&
-        (!string.IsNullOrWhiteSpace(audit.ChainAnchorPath) || !string.IsNullOrWhiteSpace(audit.ChainAnchorWormDirectory));
-
-    /// <summary>
-    /// True when every copy of the anchor that <paramref name="store"/> keeps lives only in process memory (looking through the
-    /// governance, signing and composite wrappers), so the anchor is lost on restart.
-    /// </summary>
-    public static bool IsProcessLocalOnly(IAuditChainAnchorStore? store) => store switch
-    {
-        InMemoryAuditChainAnchorStore => true,
-        GovernanceAuditChainAnchorStore g => IsProcessLocalOnly(g.Inner),
-        SigningAuditChainAnchorStore s => IsProcessLocalOnly(s.Inner),
-        CompositeAuditChainAnchorStore c => c.Stores.All(IsProcessLocalOnly),
-        _ => false,
-    };
-
-    /// <summary>
-    /// Builds the anchor store of the governance repository for the configured provider (AU-01/AU-03, ARC-I-13). Outside
-    /// Development/Test a persistent anchor store (file or WORM directory) is mandatory whether or not a signer is configured.
-    /// Only PostgreSQL and SQL Server have an anchor store; every other provider throws.
-    /// </summary>
-    public static IAuditChainAnchorStore CreateForGovernance(
-        GatewayOptions options,
-        Microsoft.Extensions.Hosting.IHostEnvironment environment,
-        IKeyVaultSecretProvider secrets,
-        IAuditAnchorSigner? signer,
-        ILogger? logger,
-        IGatewayStatePaths? statePaths = null)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(environment);
-        ArgumentNullException.ThrowIfNull(secrets);
-
-        var audit = options.Audit;
-        var isDevOrTest = string.Equals(environment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase) ||
-                          string.Equals(environment.EnvironmentName, "Test", StringComparison.OrdinalIgnoreCase);
-
-        // AU-01 & AU-03: fail closed outside Dev/Test without a persistent anchor store; a signer alone keeps the anchor in memory.
-        if (!isDevOrTest && !HasPersistentStore(audit))
-        {
-            throw new InvalidOperationException(MissingPersistentStoreMessage);
-        }
-
-        // only PostgreSQL and SQL Server have an anchor store; no provider (null/empty/whitespace included) and no
-        // other provider gets a default, file or in-memory fallback.
-        var provider = options.GovernanceDb?.Provider;
-        if (string.IsNullOrWhiteSpace(provider) ||
-            !(DataSourceProvider.Is(provider, DatabaseDialect.PostgreSql) || DataSourceProvider.Is(provider, DatabaseDialect.SqlServer)))
-        {
-            throw new InvalidOperationException(
-                "No audit chain anchor store exists for the configured governance provider. Supported providers are PostgreSql and SqlServer.");
-        }
-
-        IAuditChainAnchorStore primary = !string.IsNullOrWhiteSpace(audit?.ChainAnchorPath)
-            ? new FileAuditChainAnchorStore(audit.ChainAnchorPath)
-            : new InMemoryAuditChainAnchorStore();
-
-        var store = Create(audit, primary, secrets, signer, logger);
-        if (!isDevOrTest && IsProcessLocalOnly(store))
-        {
-            throw new InvalidOperationException(MissingPersistentStoreMessage);
-        }
-
-        return store;
-    }
-
-    internal static IAuditAnchorSigner? CreateSigner(AuditOptions? options, IKeyVaultSecretProvider? secrets, Func<string, IAsymmetricSigner>? keyVaultSignerFactory = null)
-    {
-        if (options == null || string.IsNullOrWhiteSpace(options.ChainAnchorSignerKeyVaultRef))
-        {
-            return null;
-        }
-
-        // A Key Vault key reference signs remotely (the private key never enters the process); the public key comes from the vault.
-        if (AzureKeyVaultAsymmetricSigner.IsKeyReference(options.ChainAnchorSignerKeyVaultRef))
-        {
-            AzureKeyVaultAsymmetricSigner.ParseKeyReference(options.ChainAnchorSignerKeyVaultRef);
-            var factory = keyVaultSignerFactory ?? (r => AzureKeyVaultAsymmetricSigner.Create(r));
-            return new AsymmetricAuditAnchorSigner(factory(options.ChainAnchorSignerKeyVaultRef));
-        }
-
-        if (secrets == null)
-        {
-            throw new InvalidOperationException("Audit:ChainAnchorSignerKeyVaultRef is configured but no IKeyVaultSecretProvider is available.");
-        }
-
-        var priv = secrets.GetSecretBytes(options.ChainAnchorSignerKeyVaultRef);
-        var pub = string.IsNullOrWhiteSpace(options.ChainAnchorVerifyKeyVaultRef)
-            ? null
-            : secrets.GetSecretBytes(options.ChainAnchorVerifyKeyVaultRef);
-        return new AsymmetricAuditAnchorSigner(priv, pub);
-    }
 }

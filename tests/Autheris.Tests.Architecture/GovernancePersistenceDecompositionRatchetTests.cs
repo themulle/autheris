@@ -16,13 +16,13 @@ namespace Autheris.Tests.Architecture;
 public sealed class GovernancePersistenceDecompositionRatchetTests
 {
     // #1856: GovernanceRepository partial files (src/Autheris.Infrastructure/Persistence/GovernanceRepository*.cs).
-    internal const int MaxGovernanceRepositoryPartials = 51;
+    internal const int MaxGovernanceRepositoryPartials = 45;
 
     // #1856: interfaces implemented by GovernanceRepository (transitively, as reported by reflection).
-    internal const int MaxGovernanceRepositoryInterfaces = 42;
+    internal const int MaxGovernanceRepositoryInterfaces = 37;
 
     // #1856: places in src/Autheris.Api that resolve the concrete repository (GetRequiredService<TRepository>/<GovernanceRepository>).
-    internal const int MaxConcreteRepositoryResolutionsInApi = 39;
+    internal const int MaxConcreteRepositoryResolutionsInApi = 34;
 
     // #1856: Infrastructure parameters typed as the concrete GovernanceRepository outside its own partials.
     internal const int MaxConcreteRepositoryParametersInInfrastructure = 48;

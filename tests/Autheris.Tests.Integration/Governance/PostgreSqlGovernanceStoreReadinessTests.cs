@@ -43,13 +43,13 @@ public sealed class PostgreSqlGovernanceStoreReadinessTests
         "GetTableMetadata" => repository.GetTableMetadataAsync(new TableIdentifier("default", "public", "orders")),
         "GetConsentRequest" => repository.GetConsentRequestAsync(Guid.NewGuid()),
         "RejectConsentRequest" => repository.RejectConsentRequestAsync(Guid.NewGuid(), new Sid("S-1-5-21-APPROVER"), "not ready"),
-        "LoadSnapshot" => repository.LoadSnapshotAsync(),
+        "LoadSnapshot" => new GovernanceVirtualFilterRepository(repository).LoadSnapshotAsync(),
         "RecordAuditTierA" => repository.RecordAuditEventAsync(new AuditLogEntry { EventType = "ADMIN_ACTION", ActorSid = new Sid("S-1-5-21-A"), TargetTable = "t" }),
         "RecordAuditTierB" => repository.RecordAuditEventAsync(new AuditLogEntry { EventType = AuditEventTypes.TableQuery, ActorSid = new Sid("S-1-5-21-A"), TargetTable = "t" }),
         "WebhookOutboxClaim" => ((Autheris.Application.Webhooks.IWebhookOutbox)repository).ClaimBatchAsync(5, FixedNow, TimeSpan.FromMinutes(1), "worker"),
         "WebhookOutboxCount" => ((Autheris.Application.Webhooks.IWebhookOutbox)repository).CountPendingAsync(),
-        "CdcWatermarkGet" => ((ICdcWatermarkRepository)repository).GetAsync("cdc", "d", "s", "t"),
-        "CdcWatermarkAdvance" => ((ICdcWatermarkRepository)repository).TryAdvanceAsync("cdc", "d", "s", "t", 1, 1),
+        "CdcWatermarkGet" => new GovernanceCdcWatermarkRepository(repository).GetAsync("cdc", "d", "s", "t"),
+        "CdcWatermarkAdvance" => new GovernanceCdcWatermarkRepository(repository).TryAdvanceAsync("cdc", "d", "s", "t", 1, 1),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 

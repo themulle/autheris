@@ -253,11 +253,8 @@ public static partial class GatewayGovernanceServiceExtensions
             IConsentApprovalRepository,
             ITableRelationRepository,
             IWebhookOutbox,
-            IVirtualFilterRepository,
-            ICallerAttributeRepository,
             IAuditChainExportSource,
             IAuditPurgeKeyProvider,
-            ICdcWatermarkRepository,
             Autheris.Application.Catalog.Semantic.ISemanticManifestStore,
             ICloudEventSubscriptionStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamStore,
@@ -267,7 +264,6 @@ public static partial class GatewayGovernanceServiceExtensions
             Autheris.Application.ConsentRequests.Events.IConsentEventOutbox,
             Autheris.Application.Governance.Grants.IGrantExpiryStore,
             IIdentityStoreRepository,
-            IFunctionalRightRepository,
             Autheris.Application.Catalog.External.ICatalogChangeStore,
             IClassificationRepository,
             Autheris.Infrastructure.Persistence.IColumnCatalogVersionWriter,
@@ -305,14 +301,14 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IConsentDescriptionRepository>(sp => sp.GetRequiredService<Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository>()); // INC1 (same validating decorator instance as IConsentRepository)
         services.AddSingleton<ITableRelationRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IWebhookOutbox>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IVirtualFilterRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<ICallerAttributeRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IVirtualFilterRepository>(sp => new GovernanceVirtualFilterRepository(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<ICallerAttributeRepository>(sp => new GovernanceCallerAttributeRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<ITrustedDocumentRepository>(sp => new GovernanceTrustedDocumentRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // every engine persists access profiles; the in-memory repository is a test double only.
         services.AddSingleton<IAccessProfileRepository>(sp => (IAccessProfileRepository)sp.GetRequiredService<TRepository>());
         services.AddSingleton<IIdentityStoreRepository>(sp => (IIdentityStoreRepository)sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.ConsentRequests.ProfileAssignments.IProfileAssignmentStore>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IFunctionalRightRepository>(sp => (IFunctionalRightRepository)sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IFunctionalRightRepository>(sp => new GovernanceFunctionalRightRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Catalog.External.ICatalogChangeStore>(sp => sp.GetRequiredService<TRepository>());
         // Retention of the catalog change feed and the manifest proposals (DB-backed stores only; GovernanceRetentionHostedService).
         if (typeof(Autheris.Application.Governance.Retention.IGovernanceRetentionStore).IsAssignableFrom(typeof(TRepository)))
@@ -383,8 +379,8 @@ public static partial class GatewayGovernanceServiceExtensions
                 sp.GetService<TimeProvider>()));
         services.AddSingleton<Autheris.Infrastructure.Health.GovernanceSchemaVersionReadinessCheck>();
         services.AddSingleton<IAuditChainExportSource>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<ICdcWatermarkRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IConsumerAggregationRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<ICdcWatermarkRepository>(sp => new GovernanceCdcWatermarkRepository(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<IConsumerAggregationRepository>(sp => new GovernanceConsumerAggregationRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // #112 A-9: persisted semantic manifest.
         services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => sp.GetRequiredService<TRepository>());

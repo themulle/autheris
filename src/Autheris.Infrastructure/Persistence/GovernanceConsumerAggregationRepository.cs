@@ -7,10 +7,16 @@ using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Infrastructure.Persistence.Dialects;
 
-public partial class GovernanceRepository : IConsumerAggregationRepository
+/// <summary>
+/// Consumer query-name aggregation metrics in the governance database. A standalone store over <see cref="IGovernanceDbSession"/>,
+/// registered directly on <see cref="IConsumerAggregationRepository"/>.
+/// </summary>
+public sealed class GovernanceConsumerAggregationRepository(IGovernanceDbSession session) : IConsumerAggregationRepository
 {
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     private ConsumerAggregationDialect ConsumerDialect =>
-        _dialect is PostgreSqlGovernanceDialect
+        _session.Dialect is PostgreSqlGovernanceDialect
             ? ConsumerAggregationDialect.PostgreSql
             : ConsumerAggregationDialect.SqlServer;
 
@@ -22,19 +28,17 @@ public partial class GovernanceRepository : IConsumerAggregationRepository
         long calls,
         CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         await ConsumerAggregationStore.RecordQueryNameAsync(
             conn, ConsumerDialect, null, tableId, day, application, queryName, calls, ct).ConfigureAwait(false);
     }
-
-    // QueryConsumerAppDailyAsync and QueryDistinctActorCountsAsync moved to GovernanceRepository.Usage.cs (over USAGE_DAILY).
 
     public async Task<int> PurgeExpiredConsumerMetricsAsync(
         int retentionDays,
         DateTimeOffset asOfUtc,
         CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ConsumerAggregationStore.PurgeExpiredConsumerMetricsAsync(
             conn, null, retentionDays, asOfUtc, ct).ConfigureAwait(false);
     }

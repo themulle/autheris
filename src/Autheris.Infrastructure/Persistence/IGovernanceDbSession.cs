@@ -3,6 +3,7 @@ namespace Autheris.Infrastructure.Persistence;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
@@ -38,6 +39,13 @@ public interface IGovernanceDbSession
 
     /// <summary>Rolls <paramref name="tx"/> back and runs the rollback bookkeeping.</summary>
     Task RollbackTransactionAsync(DbTransaction tx, CancellationToken ct = default);
+
+    /// <summary>A write and its audit entries in one transaction: entries follow an applied write and commit with it (fail closed both ways).</summary>
+    Task<T> WriteWithAuditAsync<T>(
+        Func<DbConnection, DbTransaction, Task<T>> write,
+        Func<T, bool> applied,
+        IReadOnlyList<AuditLogEntry> audit,
+        CancellationToken ct = default);
 }
 
 /// <summary>Command construction shared by the governance stores.</summary>

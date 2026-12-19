@@ -180,6 +180,45 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
 
     Task IGovernanceDbSession.RollbackTransactionAsync(DbTransaction tx, CancellationToken ct) => RollbackTransactionAsync(tx, ct);
 
+    Task<T> IGovernanceDbSession.WriteWithAuditAsync<T>(
+        Func<DbConnection, DbTransaction, Task<T>> write,
+        Func<T, bool> applied,
+        IReadOnlyList<AuditLogEntry> audit,
+        CancellationToken ct) => WriteWithAuditAsync(write, applied, audit, ct);
+
+    /// <summary>A write and its audit entries in one transaction: entries follow an applied write and commit with it (fail closed both ways).</summary>
+    internal async Task<T> WriteWithAuditAsync<T>(
+        Func<DbConnection, DbTransaction, Task<T>> write,
+        Func<T, bool> applied,
+        IReadOnlyList<AuditLogEntry> audit,
+        CancellationToken ct)
+    {
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await write(conn, tx).ConfigureAwait(false);
+            if (!applied(result))
+            {
+                await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+                return result;
+            }
+
+            foreach (var entry in audit)
+            {
+                await EnlistAuditEventAsync(entry, tx, ct).ConfigureAwait(false);
+            }
+
+            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+            return result;
+        }
+        catch
+        {
+            await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
+
     internal IGovernanceWriteInvalidator WriteInvalidator => _writeInvalidator;
 
     internal ILogger? CatalogLogger => _logger;

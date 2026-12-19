@@ -33,7 +33,7 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etag = await SeedFilterAsync();
         etag.ShouldNotBeEmpty();
-        var before = (await _repository.LoadSnapshotAsync()).Filters.Single();
+        var before = (await _filters.LoadSnapshotAsync()).Filters.Single();
 
         var stale = Context(DavidFilterBody(evaluationMode: "KEY_SET", keySetMaxKeys: 250), "FilterAdmin");
         stale.Request.Headers.Remove("If-None-Match");
@@ -41,7 +41,7 @@ public sealed partial class VirtualFilterEndpointsTests
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, stale, _service), stale)).ShouldBe(StatusCodes.Status412PreconditionFailed);
         stale.Response.Headers.ETag.ToString().ShouldBeEmpty();
-        var after = await _repository.LoadSnapshotAsync();
+        var after = await _filters.LoadSnapshotAsync();
         after.Filters.Single().ComputeDefinitionHash().ShouldBe(before.ComputeDefinitionHash());
     }
 
@@ -97,7 +97,7 @@ public sealed partial class VirtualFilterEndpointsTests
         put.Request.Headers.IfMatch = "*";
 
         (await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync(FilterName, put, _service), put)).ShouldBe(StatusCodes.Status412PreconditionFailed);
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -106,14 +106,14 @@ public sealed partial class VirtualFilterEndpointsTests
     {
         var etag = await SeedProfileAsync();
         etag.ShouldNotBeEmpty();
-        var before = (await _repository.LoadSnapshotAsync()).Profiles.Single();
+        var before = (await _filters.LoadSnapshotAsync()).Profiles.Single();
 
         var stale = Context(DavidProfileBody(), "GovernanceAdmin");
         stale.Request.Headers.Remove("If-None-Match");
         stale.Request.Headers.IfMatch = StaleTag;
 
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", stale, _service), stale)).ShouldBe(StatusCodes.Status412PreconditionFailed);
-        (await _repository.LoadSnapshotAsync()).Profiles.Single().ComputeDefinitionHash().ShouldBe(before.ComputeDefinitionHash());
+        (await _filters.LoadSnapshotAsync()).Profiles.Single().ComputeDefinitionHash().ShouldBe(before.ComputeDefinitionHash());
     }
 
     [Fact]

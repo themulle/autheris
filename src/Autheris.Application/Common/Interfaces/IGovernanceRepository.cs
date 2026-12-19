@@ -661,8 +661,7 @@ public interface IGovernanceRepository :
     IAuditLogRepository,
     IPolicyEpochRepository,
     IConsentApprovalRepository,
-    ITableRelationRepository,
-    IConsumerAggregationRepository
+    ITableRelationRepository
 {
 }
 

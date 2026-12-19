@@ -11,8 +11,7 @@ public interface IEpochValidationService
     Task<bool> IsEpochValidAsync(TableIdentifier table, long cachedEpoch, CancellationToken ct = default);
 
     /// <summary>
-    /// Single-table validation that honours <see cref="EpochCheck.IsDelegatedSource"/>a delegated (OBO) source gets zero staleness budget.
-    /// TODO(callers): <c>ConsentCacheService</c> still validates with the overload above because the cached envelope does not carry the delegation flag; pass it once it does.
+    /// Single-table validation that honours <see cref="EpochCheck.IsDelegatedSource"/>; a delegated (OBO) source gets zero staleness budget.
     /// </summary>
     async Task<bool> IsEpochValidAsync(TableIdentifier table, long cachedEpoch, bool isDelegatedSource, CancellationToken ct = default)
     {
@@ -62,7 +61,7 @@ public interface IEpochValidationService
         var dict = new Dictionary<TableIdentifier, bool>();
         foreach (var check in checks)
         {
-            dict[check.Table] = true;
+            dict[check.Table] = false;
         }
         return ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, bool>>(dict);
     }

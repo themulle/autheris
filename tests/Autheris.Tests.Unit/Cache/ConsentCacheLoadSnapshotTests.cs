@@ -171,6 +171,9 @@ public sealed class ConsentCacheLoadSnapshotTests
 
         public Task<bool> IsEpochValidAsync(TableIdentifier table, long cachedEpoch, CancellationToken ct = default) => Task.FromResult(cachedEpoch == Epoch);
 
+        public ValueTask<IReadOnlyDictionary<TableIdentifier, bool>> AreEpochsValidAsync(IReadOnlyList<EpochCheck> checks, CancellationToken ct = default) =>
+            ValueTask.FromResult<IReadOnlyDictionary<TableIdentifier, bool>>(checks.ToDictionary(c => c.Table, c => c.CachedEpoch == Epoch));
+
         public Task InvalidateEpochAsync(TableIdentifier table, CancellationToken ct = default)
         {
             Invalidations++;

@@ -1,13 +1,16 @@
 namespace Autheris.Infrastructure.Persistence;
 
 using System;
-using System.Data.Common;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Infrastructure.Persistence.Dialects;
 
-public partial class GovernanceRepository : ICdcWatermarkRepository
+/// <summary>
+/// Durable fenced CDC watermarks in the governance database. A standalone store over <see cref="IGovernanceDbSession"/>,
+/// registered directly on <see cref="ICdcWatermarkRepository"/>.
+/// </summary>
+public sealed class GovernanceCdcWatermarkRepository(IGovernanceDbSession session) : ICdcWatermarkRepository
 {
     private const string SelectWatermarkPg = "SELECT watermark FROM autheris_cdc_watermarks WHERE source = @source AND domain_name = @domain AND schema_name = @schema AND table_name = @table;";
     private const string SelectWatermarkSs = "SELECT watermark FROM dbo.autheris_cdc_watermarks WHERE source = @source AND domain_name = @domain AND schema_name = @schema AND table_name = @table;";
@@ -45,27 +48,27 @@ public partial class GovernanceRepository : ICdcWatermarkRepository
             COMMIT;
             SELECT @affected;";
 
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     public async Task<long?> GetAsync(string source, string domain, string schema, string table, CancellationToken ct = default)
     {
-        var sql = _dialect is PostgreSqlGovernanceDialect ? SelectWatermarkPg : SelectWatermarkSs;
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
+        var sql = _session.Dialect is PostgreSqlGovernanceDialect ? SelectWatermarkPg : SelectWatermarkSs;
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
         cmd.AddBound("@source", source);
         cmd.AddBound("@domain", domain);
         cmd.AddBound("@schema", schema);
         cmd.AddBound("@table", table);
 
-        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        var result = await _session.ExecuteScalarAsync(cmd, "CdcWatermarks.Get", ct).ConfigureAwait(false);
         return result is null or DBNull ? null : Convert.ToInt64(result, CultureInfo.InvariantCulture);
     }
 
     public async Task<bool> TryAdvanceAsync(string source, string domain, string schema, string table, long watermark, long fencingToken, CancellationToken ct = default)
     {
-        var isPg = _dialect is PostgreSqlGovernanceDialect;
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = isPg ? TryAdvancePg : TryAdvanceSs;
+        var isPg = _session.Dialect is PostgreSqlGovernanceDialect;
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, isPg ? TryAdvancePg : TryAdvanceSs);
         cmd.AddBound("@source", source);
         cmd.AddBound("@domain", domain);
         cmd.AddBound("@schema", schema);
@@ -77,10 +80,10 @@ public partial class GovernanceRepository : ICdcWatermarkRepository
 
         if (isPg)
         {
-            return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+            return await _session.ExecuteNonQueryAsync(cmd, "CdcWatermarks.TryAdvance", ct).ConfigureAwait(false) > 0;
         }
 
-        var affected = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        var affected = await _session.ExecuteScalarAsync(cmd, "CdcWatermarks.TryAdvance", ct).ConfigureAwait(false);
         return Convert.ToInt32(affected, CultureInfo.InvariantCulture) > 0;
     }
 }

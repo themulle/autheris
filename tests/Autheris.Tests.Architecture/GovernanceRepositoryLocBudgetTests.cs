@@ -19,7 +19,9 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // catalog overlay once per table (+10 LOC).
     // #1856 extracted the document, doc link, usage and trusted document facades and the discovery artifact members into standalone
     // stores over IGovernanceDbSession and replaced the unused IGovernanceSqlDialect.Upsert by UpsertBound (-374 LOC against main).
-    public const int MaxAllowedLoc = 15_613;
+    // #1856 WP4 extracted functional rights, consumer aggregation, CDC watermarks, caller attributes and virtual filters into
+    // standalone stores over IGovernanceDbSession (with WriteWithAuditAsync moved onto IGovernanceDbSession).
+    public const int MaxAllowedLoc = 15_340;
 
     [Fact]
     [Trait("Category", "Architecture")]

@@ -47,12 +47,16 @@ public partial class CachedConsentEnvelope
 
     public long ClusterGlobalGeneration { get; set; }
 
+    /// <summary>Whether the cached decision belongs to a delegated (OBO) source, which never uses the epoch staleness budget. Appended last (MemoryPack layout).</summary>
+    public bool IsDelegatedSource { get; set; }
+
     public static CachedConsentEnvelope FromDecision(
         TableAccessDecision decision,
         long epoch,
         string? restrictionFingerprint = null,
         DateTimeOffset validUntil = default,
-        long clusterGlobalGeneration = 0)
+        long clusterGlobalGeneration = 0,
+        bool isDelegatedSource = false)
     {
         ArgumentNullException.ThrowIfNull(decision);
 
@@ -73,7 +77,8 @@ public partial class CachedConsentEnvelope
             RestrictedScopesHeld = decision.ScopeClearance is { } clearance ? [.. clearance.RestrictedScopesHeld] : null,
             ScopeClearedColumns = decision.ScopeClearance is { } cleared ? [.. cleared.ClearedColumns] : null,
             ValidUntil = validUntil,
-            ClusterGlobalGeneration = clusterGlobalGeneration
+            ClusterGlobalGeneration = clusterGlobalGeneration,
+            IsDelegatedSource = isDelegatedSource
         };
 
         foreach (var (col, level) in decision.ColumnAccess)

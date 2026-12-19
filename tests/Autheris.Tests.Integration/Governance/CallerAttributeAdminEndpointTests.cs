@@ -32,14 +32,16 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
         Substitute.For<IEpochValidationService>(),
         Options.Create(new GatewayOptions()));
 
+    private readonly GovernanceCallerAttributeRepository _attributes;
     private readonly CallerAttributeAdministrationService _service;
     private readonly CallerAttributeRegistry _registry;
 
     public CallerAttributeAdminEndpointTests()
     {
         var options = Options.Create(new GatewayOptions { CallerAttributes = new CallerAttributeOptions { Enabled = true, Claims = CallerAttributeTestSupport.Options().Claims } });
-        _registry = new CallerAttributeRegistry(_store, options);
-        _service = new CallerAttributeAdministrationService(_store, _registry, Substitute.For<IAuditLogRepository>(), options, TimeProvider.System,
+        _attributes = new GovernanceCallerAttributeRepository(_store);
+        _registry = new CallerAttributeRegistry(_attributes, options);
+        _service = new CallerAttributeAdministrationService(_attributes, _registry, Substitute.For<IAuditLogRepository>(), options, TimeProvider.System,
             [new ClaimsAttributeDefinitionValidator(options)]);
     }
 
@@ -103,7 +105,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     {
         var context = Context("alice", ClaimsBody(), roles: role);
         (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", context, _service), context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await _store.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
+        (await _attributes.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -112,7 +114,7 @@ public sealed class CallerAttributeAdminEndpointTests : IDisposable
     {
         var context = Context("alice", ClaimsBody(), roles: "ItAdmin");
         (await Run(await CallerAttributeAdminEndpoints.PutDefinitionAsync("cost_center", context, _service), context)).Status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await _store.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
+        (await _attributes.LoadCallerAttributeSnapshotAsync()).Attributes.ShouldBeEmpty();
     }
 
     [Fact]
