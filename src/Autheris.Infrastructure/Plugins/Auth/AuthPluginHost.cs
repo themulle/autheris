@@ -23,7 +23,7 @@ using Microsoft.Extensions.Options;
 
 public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 {
-    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ILogger<AuthPluginHost> _logger;
     private readonly IOptions<GatewayOptions> _options;
@@ -42,6 +42,13 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
     private readonly object _lock = new();
     private int _inFlightInvocations;
     private int _disposed;
+
+    /// <summary>
+    /// Upper bound for <see cref="Dispose"/> to wait for in-flight plugin invocations before it unloads plugins and disposes
+    /// the invoker. Internal seam so tests can use <see cref="Timeout.InfiniteTimeSpan"/> and observe the drain without racing
+    /// the wall clock; production always uses <see cref="DefaultDrainTimeout"/>.
+    /// </summary>
+    internal TimeSpan DrainTimeout { get; init; } = DefaultDrainTimeout;
 
     internal int LoadedContextCount
     {
@@ -500,8 +507,9 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             return;
         }
 
+        var drainForever = DrainTimeout == Timeout.InfiniteTimeSpan;
         var deadline = Environment.TickCount64 + (long)DrainTimeout.TotalMilliseconds;
-        while (Volatile.Read(ref _inFlightInvocations) > 0 && Environment.TickCount64 < deadline)
+        while (Volatile.Read(ref _inFlightInvocations) > 0 && (drainForever || Environment.TickCount64 < deadline))
         {
             Thread.Sleep(20);
         }
