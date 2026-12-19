@@ -14,6 +14,7 @@ using Autheris.Application.Catalog;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
+using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static class CatalogBatchSqlBuilder
 {
@@ -73,7 +74,7 @@ internal static class CatalogBatchSqlBuilder
         TableIdentifier Identifier);
 
     internal static async Task UpsertTablesBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<TableUpsertRow> rows,
@@ -84,7 +85,8 @@ internal static class CatalogBatchSqlBuilder
             return;
         }
 
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var isPostgreSql = repo.Dialect.Select(true, false);
+        var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 24, 0, dbDialect, 50);
 
         for (var offset = 0; offset < rows.Count; offset += subChunkSize)
@@ -94,7 +96,7 @@ internal static class CatalogBatchSqlBuilder
             cmd.Transaction = tx;
 
             var sb = new StringBuilder();
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append(@"INSERT INTO TABLES (id, source_type, source_name, schema_name, table_name, display_name, is_active, data_source_type, http_endpoint_json, plugin_name, description, long_description, doc_source, required_filter_columns_json, texts_json, min_group_size, non_personal, dbt_unique_id, object_kind, metric_view_count_measure, source_description, source_meta_json) VALUES ");
             }
@@ -172,7 +174,7 @@ internal static class CatalogBatchSqlBuilder
                 cmd.AddBound("@sourceMetaJson" + suffix, (object?)CatalogTablePersistedProjection.SerializeSourceMeta(metadata.Table.SourceMeta) ?? DBNull.Value);
             }
 
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append(@" ON CONFLICT (id) DO UPDATE SET
     source_type = EXCLUDED.source_type,
@@ -233,7 +235,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
     }
 
     internal static async Task DeleteRemovedColumnsBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<Guid> columnIds,
@@ -244,7 +246,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             return;
         }
 
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var dbDialect = repo.Dialect.Select(DatabaseDialect.PostgreSql, DatabaseDialect.SqlServer);
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(columnIds.Count, 1, 0, dbDialect, 50);
 
         for (var offset = 0; offset < columnIds.Count; offset += subChunkSize)
@@ -263,7 +265,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
     }
 
     internal static async Task<Dictionary<Guid, int>> LoadMaxColumnOrdinalsAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<Guid> tableIds,
@@ -275,7 +277,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             return result;
         }
 
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var dbDialect = repo.Dialect.Select(DatabaseDialect.PostgreSql, DatabaseDialect.SqlServer);
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(tableIds.Count, 1, 0, dbDialect, 50);
 
         for (var offset = 0; offset < tableIds.Count; offset += subChunkSize)
@@ -299,7 +301,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
     }
 
     internal static async Task UpsertColumnsBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<ColumnUpsertRow> rows,
@@ -310,7 +312,8 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             return;
         }
 
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var isPostgreSql = repo.Dialect.Select(true, false);
+        var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 14, 0, dbDialect, 50);
 
         for (var offset = 0; offset < rows.Count; offset += subChunkSize)
@@ -320,7 +323,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
             cmd.Transaction = tx;
 
             var sb = new StringBuilder();
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append(@"INSERT INTO TABLE_COLUMNS (id, table_id, column_name, data_type, description, long_description, doc_source, meta_json, display_name, texts_json, ""collation"", length_semantics, column_role, ordinal) VALUES ");
             }
@@ -369,7 +372,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
                 cmd.AddBound("@ordinal" + suffix, row.Ordinal, DbType.Int32);
             }
 
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append(@" ON CONFLICT (id) DO UPDATE SET
     data_type = EXCLUDED.data_type,
@@ -408,7 +411,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
     }
 
     internal static async Task InsertGlobalClassificationsBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<ClassificationInsertRow> rows,
@@ -419,7 +422,8 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
             return;
         }
 
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var isPostgreSql = repo.Dialect.Select(true, false);
+        var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 4, 0, dbDialect, 50);
 
         for (var offset = 0; offset < rows.Count; offset += subChunkSize)
@@ -429,7 +433,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
             cmd.Transaction = tx;
 
             var sb = new StringBuilder();
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append("INSERT INTO COLUMN_CLASSIFICATIONS (scope, table_column_id, code, source, assigned_by, assigned_at) VALUES ");
             }
@@ -446,7 +450,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
                 }
 
                 var suffix = i.ToString(CultureInfo.InvariantCulture);
-                if (repo.IsPostgreSql)
+                if (isPostgreSql)
                 {
                     sb.Append("('*', @colId").Append(suffix)
                       .Append(", @code").Append(suffix)
@@ -469,7 +473,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
                 cmd.AddBound("@assignedBy" + suffix, row.AssignedBy);
             }
 
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append(" ON CONFLICT (scope, table_column_id, code) DO NOTHING");
             }
@@ -484,14 +488,14 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
     }
 
     internal static async Task ReplaceGlobalMaskOverridesBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<Guid> deleteColumnIds,
         IReadOnlyList<MaskOverrideInsertRow> insertRows,
         CancellationToken ct)
     {
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var dbDialect = repo.Dialect.Select(DatabaseDialect.PostgreSql, DatabaseDialect.SqlServer);
 
         if (deleteColumnIds.Count > 0)
         {
@@ -548,7 +552,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
     }
 
     internal static async Task ReplaceKeyDefinitionsBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<Guid> replaceTableIds,
@@ -563,7 +567,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
         }
 
         var dialect = repo.KeyDialect;
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var dbDialect = repo.Dialect.Select(DatabaseDialect.PostgreSql, DatabaseDialect.SqlServer);
 
         var delChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(replaceTableIds.Count, 1, 0, dbDialect, 50);
         for (var offset = 0; offset < replaceTableIds.Count; offset += delChunkSize)
@@ -686,7 +690,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
     }
 
     internal static async Task IncrementTableEpochsBatchAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         IReadOnlyList<EpochUpsertRow> rows,
@@ -699,7 +703,8 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
         }
 
         var now = UtcTimestamp.Now();
-        var dbDialect = repo.IsPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
+        var isPostgreSql = repo.Dialect.Select(true, false);
+        var dbDialect = isPostgreSql ? DatabaseDialect.PostgreSql : DatabaseDialect.SqlServer;
         var subChunkSize = DatabaseParameterBudgetProvider.Instance.CalculateEffectiveChunkSize(rows.Count, 4, 2, dbDialect, 50);
 
         for (var offset = 0; offset < rows.Count; offset += subChunkSize)
@@ -709,7 +714,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
             cmd.Transaction = tx;
 
             var sb = new StringBuilder();
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append("INSERT INTO POLICY_EPOCHS (table_id, domain, schema_name, table_name, epoch, change_version, updated_at) VALUES ");
             }
@@ -726,7 +731,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
                 }
 
                 var suffix = i.ToString(CultureInfo.InvariantCulture);
-                if (repo.IsPostgreSql)
+                if (isPostgreSql)
                 {
                     sb.Append("(@tid").Append(suffix)
                       .Append(", @d").Append(suffix)
@@ -753,7 +758,7 @@ WHEN NOT MATCHED THEN INSERT (id, table_id, column_name, data_type, description,
             cmd.AddBound("@changeVersion", (object?)changeVersion ?? DBNull.Value, DbType.Int64);
             cmd.AddBound("@now", now);
 
-            if (repo.IsPostgreSql)
+            if (isPostgreSql)
             {
                 sb.Append(@" ON CONFLICT (table_id) DO UPDATE SET
     epoch = POLICY_EPOCHS.epoch + 1,

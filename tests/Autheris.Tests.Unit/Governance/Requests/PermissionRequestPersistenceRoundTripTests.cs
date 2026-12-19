@@ -163,7 +163,7 @@ public sealed class PermissionRequestPersistenceRoundTripTests
             options: Options.Create(new GatewayOptions()),
             logger: NullLogger<GovernanceRepository>.Instance,
             auditAnchorStore: new InMemoryAuditChainAnchorStore(),
-            grantWriter: new DirectGrantWriter(new GovernanceRepository.GrantRecordStore(dialect)));
+            grantWriter: new DirectGrantWriter(new GrantRecordStore(dialect)));
         repo.InitializeAudit();
         return repo;
     }

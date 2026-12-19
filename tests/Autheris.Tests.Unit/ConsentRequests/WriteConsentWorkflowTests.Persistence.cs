@@ -34,7 +34,7 @@ public sealed partial class WriteConsentWorkflowTests
         var store = new FakeGovernanceStore(tableId);
         var dialect = new PostgreSqlGovernanceDialect(() => new FakeGovernanceDbConnection(store));
         var extrasWriter = new PermissionRequestStore(dialect);
-        var grantWriter = new DirectConsentGrantWriter(new GovernanceRepository.GrantRecordStore(dialect));
+        var grantWriter = new DirectConsentGrantWriter(new GrantRecordStore(dialect));
 
         var metaRepo = NullFake.Create<ITableMetadataRepository>((m, _) =>
             m.Name == nameof(ITableMetadataRepository.GetTableMetadataAsync)
@@ -131,7 +131,7 @@ public sealed partial class WriteConsentWorkflowTests
             options: Options.Create(new GatewayOptions()),
             logger: NullLogger<GovernanceRepository>.Instance,
             auditAnchorStore: new InMemoryAuditChainAnchorStore(),
-            grantWriter: new DirectConsentGrantWriter(new GovernanceRepository.GrantRecordStore(dialect)));
+            grantWriter: new DirectConsentGrantWriter(new GrantRecordStore(dialect)));
         repo.InitializeAudit();
 
         var rule = new WriteRule(Guid.NewGuid(), WriteOperation.Insert, ["id", "status"], WriteRowScope.AllRows, null, 50);
@@ -156,7 +156,7 @@ public sealed partial class WriteConsentWorkflowTests
 
         var permissionStore = new PermissionRequestStore(dialect);
         var applier = new DataGrantApplier(
-            new DirectConsentGrantWriter(new GovernanceRepository.GrantRecordStore(dialect)),
+            new DirectConsentGrantWriter(new GrantRecordStore(dialect)),
             extrasWriter: permissionStore);
 
         var decidedAt = DateTimeOffset.UtcNow;
@@ -208,7 +208,7 @@ public sealed partial class WriteConsentWorkflowTests
         var store = new FakeGovernanceStore(tableId);
         var dialect = new PostgreSqlGovernanceDialect(() => new FakeGovernanceDbConnection(store));
         var permissionStore = new PermissionRequestStore(dialect);
-        var grantWriter = new DirectConsentGrantWriter(new GovernanceRepository.GrantRecordStore(dialect));
+        var grantWriter = new DirectConsentGrantWriter(new GrantRecordStore(dialect));
 
         var profile = new AccessProfile
         {

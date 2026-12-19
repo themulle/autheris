@@ -25,7 +25,8 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // #1856 WP4 Batch 2 extracted data products and identity store into standalone stores over IGovernanceDbSession.
     // #1856 WP3 extracted audit pipeline configuration; WP4 Batch 3 extracted CloudEvent subscriptions, retention and webhook outbox into standalone stores over IGovernanceDbSession.
     // #1856 WP4 Batch 4 extracted access profiles, golden queries, webhook secret rewrap and authz migration report into standalone stores over IGovernanceDbSession.
-    public const int MaxAllowedLoc = 14_130;
+    // #1856 WP4 Batch 5 decoupled the 4 catalog helpers, un-nested GrantRecordStore, decoupled GovernanceDomainIdentity, and extracted CDC stream & key stores over IGovernanceDbSession.
+    public const int MaxAllowedLoc = 13_166;
 
     [Fact]
     [Trait("Category", "Architecture")]

@@ -20,7 +20,7 @@ internal static class CatalogMetadataBatchReader
     /// structural (epoch-validated) metadata without the per-table dataset catalog overlay reads.
     /// </summary>
     internal static async Task<IReadOnlyList<TableMetadata?>> ReadAsync(
-        GovernanceRepository repo, IReadOnlyList<TableIdentifier> tables, CancellationToken ct, bool applyOverlay = true)
+        IGovernanceDbSession repo, IReadOnlyList<TableIdentifier> tables, CancellationToken ct, bool applyOverlay = true)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var result = new TableMetadata?[tables.Count];
@@ -91,7 +91,7 @@ internal static class CatalogMetadataBatchReader
     }
 
     /// <summary>The current epoch, or null when it cannot be read (the cache is then bypassed and the table is loaded from the database).</summary>
-    internal static async Task<long?> TryReadEpochAsync(GovernanceRepository repo, Guid tableId, CancellationToken ct)
+    internal static async Task<long?> TryReadEpochAsync(IGovernanceDbSession repo, Guid tableId, CancellationToken ct)
     {
         try
         {
@@ -106,7 +106,7 @@ internal static class CatalogMetadataBatchReader
     }
 
     /// <summary>Applies a fresh tier/tags overlay to every row (cached structural rows and freshly loaded rows alike; `with`, no mutation).</summary>
-    internal static async Task<List<TableMetadata>> ApplyOverlayAsync(GovernanceRepository repo, List<TableMetadata> result, CancellationToken ct)
+    internal static async Task<List<TableMetadata>> ApplyOverlayAsync(IGovernanceDbSession repo, List<TableMetadata> result, CancellationToken ct)
     {
         if (result.Count == 0)
         {
@@ -118,7 +118,7 @@ internal static class CatalogMetadataBatchReader
     }
 
     internal static async Task<List<TableMetadata>> ApplyOverlayAsync(
-        GovernanceRepository repo, DbConnection conn, List<TableMetadata> result, CancellationToken ct)
+        IGovernanceDbSession repo, DbConnection conn, List<TableMetadata> result, CancellationToken ct)
     {
         if (result.Count == 0)
         {
