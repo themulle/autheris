@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
+using Autheris.Infrastructure.Persistence.Dialects;
 using Microsoft.Data.SqlClient;
 using Npgsql;
 

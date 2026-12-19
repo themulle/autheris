@@ -4,6 +4,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
+using Autheris.Infrastructure.Persistence.Dialects;
 
 /// <summary>
 /// Persisted semantic manifest in the governance database. A standalone store over <see cref="IGovernanceDbSession"/>,
