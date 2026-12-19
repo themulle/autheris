@@ -97,9 +97,11 @@ public sealed partial class Mutation
         var scopes = TokenAccessScope.GetScopeSet(principal?.Claims);
         if (scopes.Count == 0) return;
 
+        // Issue #1990: the review scope must be a delegated scope of the token; the restricted scopes of an agent identity never count.
+        var delegatedScopes = TokenAccessScope.GetDelegatedScopeSet(principal?.Claims);
         var configuredReviewScopes = entraId?.AccessReviewScopes;
         var reviewScopes = configuredReviewScopes is { Count: > 0 } ? configuredReviewScopes : ["data.access.review"];
-        if (!reviewScopes.Any(s => scopes.Contains(s)))
+        if (!reviewScopes.Any(s => delegatedScopes.Contains(s)))
         {
             var formattedScopes = string.Join("', '", reviewScopes);
             throw new GraphQLException(ErrorBuilder.New()

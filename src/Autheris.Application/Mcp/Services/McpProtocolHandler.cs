@@ -48,6 +48,7 @@ public static class McpProtocolHandler
         !string.Equals(claimType, "autheris:subject_kind", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, Autheris.Application.Security.IdentityFactsReader.ClaimType, StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, Autheris.Domain.Security.TokenAccessScope.ClaimType, StringComparison.Ordinal) &&
+        !string.Equals(claimType, Autheris.Domain.Security.TokenAccessScope.RestrictedScopeClaimType, StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, "client_id", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, "azp", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(claimType, "appid", StringComparison.OrdinalIgnoreCase);
@@ -128,6 +129,15 @@ public static class McpProtocolHandler
         if (session.IsReadOnly)
         {
             Autheris.Domain.Security.TokenAccessScope.MarkReadOnly(identity);
+        }
+        // Issue #1990: re-issue the agent-identity markers the gateway set on the request principal (see McpSessionContext).
+        if (session.AgentUnrestricted)
+        {
+            Autheris.Domain.Security.TokenAccessScope.MarkAgentUnrestricted(identity);
+        }
+        else if (session.AgentRestrictedScopes is { Count: > 0 } agentScopes)
+        {
+            Autheris.Domain.Security.TokenAccessScope.MarkRestrictedScopes(identity, agentScopes);
         }
         return new System.Security.Claims.ClaimsPrincipal(identity);
     }

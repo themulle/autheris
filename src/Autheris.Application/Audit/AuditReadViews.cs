@@ -71,8 +71,9 @@ public static class AuditReadViews
 
     public static bool Matches(AuditReadView view, AuditLogEntry entry) => view switch
     {
-        AuditReadView.DecisionsByServicePrincipals =>
-            string.Equals(AuditActorKindReader.Read(entry), nameof(PermissionAuditActorKind.ServicePrincipal), StringComparison.Ordinal),
+        // Issue #1990: agent identities are application identities, so the view covers them too.
+        AuditReadView.DecisionsByServicePrincipals => AuditActorKindReader.Read(entry) is
+            nameof(PermissionAuditActorKind.ServicePrincipal) or nameof(PermissionAuditActorKind.Agent),
         _ => true
     };
 }

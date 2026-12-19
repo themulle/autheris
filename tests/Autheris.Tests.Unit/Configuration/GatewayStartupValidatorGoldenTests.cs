@@ -129,6 +129,12 @@ public sealed class GatewayStartupValidatorGoldenTests : IDisposable
             Prod("ForwardAuth_WildcardTrustedNetwork", ("Authentication:ForwardAuth:Enabled", "true"), ("Authentication:ForwardAuth:SharedSecretKeyVaultRef", "kv://fwd"), ("Authentication:ForwardAuth:TrustedNetworks:0", "0.0.0.0/0")),
             Prod("ForwardAuth_InvalidTrustedProxy", ("Authentication:ForwardAuth:Enabled", "true"), ("Authentication:ForwardAuth:SharedSecretKeyVaultRef", "kv://fwd"), ("Authentication:ForwardAuth:TrustedProxies:0", "not-an-ip")),
 
+            // EntraAgentBlueprints (#1990, all environments)
+            Dev("EntraAgentBlueprints_InvalidId", ("Authentication:EntraId:AgentBlueprints:0:BlueprintAppId", "not-a-guid")),
+            Prod("EntraAgentBlueprints_Duplicate", ("Authentication:EntraId:AgentBlueprints:0:BlueprintAppId", "30cf4c22-9985-4ef7-8756-91cc888176bd"), ("Authentication:EntraId:AgentBlueprints:1:BlueprintAppId", "30CF4C22-9985-4EF7-8756-91CC888176BD")),
+            Prod("EntraAgentBlueprints_AlsoAllowedClient", ("Authentication:EntraId:AgentBlueprints:0:BlueprintAppId", "30cf4c22-9985-4ef7-8756-91cc888176bd"), ("Authentication:EntraId:AllowedClientIds:0", "30cf4c22-9985-4ef7-8756-91cc888176bd")),
+            Dev("EntraAgentBlueprints_UndefinedAccessMode", ("Authentication:EntraId:AgentBlueprints:0:BlueprintAppId", "30cf4c22-9985-4ef7-8756-91cc888176bd"), ("Authentication:EntraId:AgentBlueprints:0:AccessMode", "7")),
+
             // 15 ProductionGovernance
             Prod("ProductionGovernance_SeedDemoData", ("GovernanceDb:SeedDemoData", "true")),
             Prod("ProductionGovernance_MigrationsSkip", ("GovernanceDb:Migrations:Mode", "Skip")),

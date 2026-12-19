@@ -20,6 +20,7 @@ OperationalInvariants
 BasicAuthSession
 BasicAuthUsers
 ForwardAuth
+EntraAgentBlueprints
 ProductionGovernance
 ProductionTransportAndOrigins
 ProductionAuthentication

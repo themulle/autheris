@@ -466,7 +466,8 @@ public static partial class GatewayServiceCollectionExtensions
                 if (useEntra && entraIssuers.Contains(issuer))
                 {
                     var resolver = ctx.HttpContext.RequestServices.GetRequiredService<IIdentitySubjectResolver>();
-                    failure = EntraTokenPolicy.Apply(ctx.Principal, entraConfig, resolver);
+                    var restrictedScopes = ctx.HttpContext.RequestServices.GetService<Autheris.Domain.Security.IRestrictedScopePolicy>();
+                    failure = EntraTokenPolicy.Apply(ctx.Principal, entraConfig, resolver, restrictedScopes);
                 }
                 else if (useAdfs && adfsIssuers.Contains(issuer))
                 {

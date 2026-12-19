@@ -16,6 +16,24 @@ public static class TokenAccessScope
     public const string ConsentOnlyValue = "consent_only";
     public const string Issuer = "Autheris:TokenAccessScope";
 
+    /// <summary>
+    /// Issue #1990: marker value (under <see cref="ClaimType"/>) of an agent identity whose blueprint explicitly opted out of the restriction.
+    /// </summary>
+    public const string AgentUnrestrictedValue = "agent_unrestricted";
+
+    /// <summary>
+    /// Issue #1990: gateway claim (issuer <see cref="Issuer"/>) naming one restricted scope (<c>Gateway:Governance:RestrictedScopes</c>) an
+    /// admitted agent identity holds. It counts as a token scope for governance decisions only, never as a delegated permission.
+    /// </summary>
+    public const string RestrictedScopeClaimType = "autheris:restricted_scope";
+
+    /// <summary>
+    /// Issue #1990: scope-set marker of an agent identity whose restricted-scope claims are not on the principal (for example a principal
+    /// rebuilt from a session). <see cref="IRestrictedScopePolicy.HeldBy"/> reads it as holding every configured restricted scope; it matches
+    /// no consent rule scope.
+    /// </summary>
+    public const string AgentIdentityScope = "autheris:agent-identity";
+
     /// <summary>Capability scope a token must carry for DML (read from validated claims only); it is not a data scope.</summary>
     public const string WriteScope = "Sql.Write";
 
@@ -53,6 +71,28 @@ public static class TokenAccessScope
     public static bool IsConsentOnly(this ClaimsPrincipal? principal) =>
         principal?.HasClaim(c => c.Type == ClaimType && c.Value == ConsentOnlyValue && c.Issuer == Issuer) == true;
 
+    /// <summary>Issue #1990: true when the gateway marked the caller as an agent identity whose blueprint opted out of the restriction.</summary>
+    public static bool IsAgentUnrestricted(IEnumerable<Claim>? claims) =>
+        claims?.Any(c => c.Type == ClaimType && c.Value == AgentUnrestrictedValue && c.Issuer == Issuer) == true;
+
+    /// <summary>Issue #1990: the restricted scopes the gateway granted to an admitted agent identity (gateway-issued claims only).</summary>
+    public static IReadOnlyList<string> GetRestrictedScopeMarkers(IEnumerable<Claim>? claims) =>
+        claims is null
+            ? Array.Empty<string>()
+            : claims.Where(c => c.Type == RestrictedScopeClaimType && c.Issuer == Issuer && !string.IsNullOrWhiteSpace(c.Value))
+                .Select(c => c.Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+    /// <summary>
+    /// Issue #1990: true when the claims describe an agent identity that counts as a restricted caller: an agent identity
+    /// (<see cref="AgentIdentityClaims.IsAgentIdentity"/>) without the explicit opt-out marker.
+    /// </summary>
+    public static bool IsRestrictedAgentIdentity(IEnumerable<Claim>? claims)
+    {
+        return claims is not null && AgentIdentityClaims.IsAgentIdentity(claims) && !IsAgentUnrestricted(claims);
+    }
+
     /// <summary>
     /// Checks whether the principal carries the specified delegated scope (comparing bare names).
     /// </summary>
@@ -83,6 +123,44 @@ public static class TokenAccessScope
         }
     }
 
+    /// <summary>Issue #1990: marks an admitted agent identity whose blueprint explicitly opted out of the restriction.</summary>
+    public static void MarkAgentUnrestricted(ClaimsIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        if (!identity.HasClaim(c => c.Type == ClaimType && c.Value == AgentUnrestrictedValue && c.Issuer == Issuer))
+        {
+            identity.AddClaim(new Claim(ClaimType, AgentUnrestrictedValue, ClaimValueTypes.String, Issuer));
+        }
+    }
+
+    /// <summary>
+    /// Issue #1990: gives an admitted agent identity the restricted scopes (bare names). The DML capability scope is never marked, so a
+    /// marker can never grant a write.
+    /// </summary>
+    public static void MarkRestrictedScopes(ClaimsIdentity identity, IEnumerable<string> scopes)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(scopes);
+        foreach (var scope in scopes)
+        {
+            if (string.IsNullOrWhiteSpace(scope))
+            {
+                continue;
+            }
+
+            var bare = ScopeNames.ToBareName(scope.Trim());
+            if (bare.Length == 0 || IsWriteScope(bare) || bare.Contains(' ', StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!identity.HasClaim(c => c.Type == RestrictedScopeClaimType && string.Equals(c.Value, bare, StringComparison.OrdinalIgnoreCase) && c.Issuer == Issuer))
+            {
+                identity.AddClaim(new Claim(RestrictedScopeClaimType, bare, ClaimValueTypes.String, Issuer));
+            }
+        }
+    }
+
     public static void MarkConsentOnly(ClaimsIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -102,10 +180,12 @@ public static class TokenAccessScope
     /// Token scopes across <c>scp</c>, its JwtBearer-mapped URI, and RFC 9068 <c>scope</c> (space-separated,
     /// deduplicated by bare name case-insensitively). Retains all scopes including <see cref="WriteScope"/>.
     /// </summary>
+    /// Issue #1990: includes the restricted scopes the gateway marked on an admitted agent identity.
     public static IReadOnlyList<string> GetTokenScopes(ClaimsPrincipal? principal) =>
         principal == null
             ? Array.Empty<string>()
             : SplitScopeClaims(principal, OidcScopeClaimTypes)
+                .Concat(GetRestrictedScopeMarkers(principal.Claims))
                 .DistinctBy(ScopeNames.ToBareName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -131,15 +211,58 @@ public static class TokenAccessScope
             && string.Equals(configuredBare, tokenBare, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The scope set of governance decisions: the delegated scopes and, issue #1990, the restricted scopes of an admitted agent identity
+    /// (or <see cref="AgentIdentityScope"/> when the agent identity's restricted-scope claims are missing).
+    /// </summary>
     public static IReadOnlySet<string> GetScopeSet(ClaimsPrincipal? principal)
     {
         if (principal == null) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return WithoutWriteScope(new HashSet<string>(GetScopes(principal), StringComparer.OrdinalIgnoreCase));
+        var set = WithoutWriteScope(new HashSet<string>(GetScopes(principal), StringComparer.OrdinalIgnoreCase));
+        AddAgentIdentityScopes(set, principal.Claims);
+        return set;
     }
 
+    /// <inheritdoc cref="GetScopeSet(ClaimsPrincipal?)"/>
     public static IReadOnlySet<string> GetScopeSet(IEnumerable<Claim>? claims)
     {
         if (claims == null) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var set = WithoutWriteScope(GetDelegatedScopes(claims));
+        AddAgentIdentityScopes(set, claims);
+        return set;
+    }
+
+    /// <summary>
+    /// The scopes the token itself carries (<c>scp</c>, its URI form and <c>scope</c>), without the gateway's agent-identity scopes. Used where a
+    /// scope is a delegated permission rather than a governance input.
+    /// </summary>
+    public static IReadOnlySet<string> GetDelegatedScopeSet(IEnumerable<Claim>? claims)
+    {
+        if (claims == null) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return WithoutWriteScope(GetDelegatedScopes(claims));
+    }
+
+    private static void AddAgentIdentityScopes(HashSet<string> set, IEnumerable<Claim> claims)
+    {
+        var marked = false;
+        foreach (var claim in claims)
+        {
+            if (claim.Type == RestrictedScopeClaimType && claim.Issuer == Issuer && !string.IsNullOrWhiteSpace(claim.Value))
+            {
+                set.Add(claim.Value);
+                marked = true;
+            }
+        }
+
+        // Fail closed: an agent identity without the opt-out marker is restricted even when its restricted-scope claims were lost.
+        if (!marked && IsRestrictedAgentIdentity(claims))
+        {
+            set.Add(AgentIdentityScope);
+        }
+    }
+
+    private static HashSet<string> GetDelegatedScopes(IEnumerable<Claim> claims)
+    {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var claim in claims)
         {
@@ -153,7 +276,7 @@ public static class TokenAccessScope
                 }
             }
         }
-        return WithoutWriteScope(set);
+        return set;
     }
 
     // Fail closed: filtering must never turn a delegated (non-empty) set into an empty, "unrestricted" one.

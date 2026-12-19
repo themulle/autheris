@@ -1,6 +1,7 @@
 namespace Autheris.Api.Security;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using Autheris.Application.Common.Interfaces;
@@ -11,12 +12,17 @@ using Autheris.Domain.Security;
 /// <summary>
 /// Finding 3.3 / R13: applies scope and token-kind rules to a validated Entra token.
 /// App-only tokens follow <see cref="EntraIdAuthOptions.AppOnlyTokens"/>; user tokens limited to
-/// <see cref="EntraIdAuthOptions.ReadOnlyScopes"/> become read-only.
+/// <see cref="EntraIdAuthOptions.ReadOnlyScopes"/> become read-only. Issue #1990: an autonomous Entra Agent ID agent identity of a listed
+/// blueprint (<see cref="EntraIdAuthOptions.AgentBlueprints"/>) is admitted by its blueprint with the blueprint's access mode and restriction.
 /// </summary>
 public static class EntraTokenPolicy
 {
     /// <returns>A failure reason when the token must be rejected, otherwise <c>null</c>.</returns>
-    public static string? Apply(ClaimsPrincipal principal, EntraIdAuthOptions options, IIdentitySubjectResolver subjectResolver)
+    public static string? Apply(
+        ClaimsPrincipal principal,
+        EntraIdAuthOptions options,
+        IIdentitySubjectResolver subjectResolver,
+        IRestrictedScopePolicy? restrictedScopes = null)
     {
         ArgumentNullException.ThrowIfNull(principal);
         if (principal.Identity is not ClaimsIdentity identity)
@@ -57,6 +63,14 @@ public static class EntraTokenPolicy
         if (scopes.Count == 0 && roles.Count == 0)
         {
             return "Token without scopes ('scp') or roles ('roles') is not accepted as an API access token.";
+        }
+
+        // Issue #1990: an agent identity of a listed blueprint is admitted by the blueprint path; any token that does not meet every
+        // condition of that path is handled by the rules below, unchanged.
+        if (options.AgentBlueprints is { Count: > 0 } && MatchAgentBlueprint(principal, options, roles, subjectResolver) is { } blueprint)
+        {
+            AdmitAgentIdentity(principal, identity, blueprint, restrictedScopes ?? RestrictedScopePolicy.Default);
+            return null;
         }
 
         var isAppOnly = scopes.Count == 0 && subjectResolver.ResolveSubject(principal).Type == SubjectType.ServicePrincipal;
@@ -127,5 +141,150 @@ public static class EntraTokenPolicy
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Issue #1990: the configured blueprint that admits this token, or null. Every condition must hold: <c>idtyp</c> is <c>app</c> (and nothing
+    /// else), <c>xms_act_fct</c> is well-formed and lists <c>11</c>, <c>xms_sub_fct</c> is absent or well-formed without <c>13</c>,
+    /// <c>xms_par_app_azp</c> is one GUID of exactly one configured blueprint, the client id (<c>azp</c>/<c>appid</c>) is one GUID other than the
+    /// blueprint, the issuer and <c>tid</c> belong to the configured tenant, the token carries an application role, it carries no delegated
+    /// scope other than the unscoped value <c>/</c>, and the subject is a service principal.
+    /// </summary>
+    internal static EntraAgentBlueprintConfig? MatchAgentBlueprint(
+        ClaimsPrincipal principal,
+        EntraIdAuthOptions options,
+        IReadOnlyCollection<string> roles,
+        IIdentitySubjectResolver subjectResolver)
+    {
+        if (roles.Count == 0 || !AllValuesEqual(principal, "idtyp", "app"))
+        {
+            return null;
+        }
+
+        if (AgentIdentityClaims.ReadFacets(principal, AgentIdentityClaims.ActorFactsClaimType, out var actorFacets) != AgentIdentityClaims.FacetState.Present
+            || !actorFacets.Contains(11))
+        {
+            return null;
+        }
+
+        var subjectFacetState = AgentIdentityClaims.ReadFacets(principal, AgentIdentityClaims.SubjectFactsClaimType, out var subjectFacets);
+        if (subjectFacetState == AgentIdentityClaims.FacetState.Malformed || subjectFacets.Contains(13))
+        {
+            return null;
+        }
+
+        if (AgentIdentityClaims.ReadBlueprintAppId(principal.Claims) is not { } blueprintId || !Guid.TryParseExact(blueprintId, "D", out var blueprintGuid))
+        {
+            return null;
+        }
+
+        EntraAgentBlueprintConfig? match = null;
+        foreach (var entry in options.AgentBlueprints)
+        {
+            if (entry is not null && Guid.TryParseExact(entry.BlueprintAppId?.Trim(), "D", out var configured) && configured == blueprintGuid)
+            {
+                if (match is not null)
+                {
+                    return null;
+                }
+
+                match = entry;
+            }
+        }
+
+        if (match is null)
+        {
+            return null;
+        }
+
+        if (SingleGuid(principal, "azp", "appid") is not { } clientGuid || clientGuid == blueprintGuid)
+        {
+            return null;
+        }
+
+        if (!Guid.TryParseExact(options.TenantId?.Trim(), "D", out var tenant)
+            || SingleGuid(principal, "tid", "http://schemas.microsoft.com/identity/claims/tenantid") != tenant)
+        {
+            return null;
+        }
+
+        var issuers = principal.FindAll("iss").Select(c => c.Value).ToList();
+        var entraIssuers = TokenPolicySelector.EntraIssuers(options);
+        if (issuers.Count == 0 || !issuers.All(entraIssuers.Contains))
+        {
+            return null;
+        }
+
+        if (TokenAccessScope.GetTokenScopes(principal).Any(s => !string.Equals(s, UnscopedValue, StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        return subjectResolver.ResolveSubject(principal).Type == SubjectType.ServicePrincipal ? match : null;
+    }
+
+    /// <summary>The value Entra puts in <c>scp</c> of an unscoped app-only agent token.</summary>
+    private const string UnscopedValue = "/";
+
+    private static void AdmitAgentIdentity(ClaimsPrincipal principal, ClaimsIdentity identity, EntraAgentBlueprintConfig blueprint, IRestrictedScopePolicy restrictedScopes)
+    {
+        // The unscoped "/" value carries no permission; removing it keeps the token app-only for every later decision.
+        foreach (var source in principal.Identities)
+        {
+            foreach (var claim in source.Claims.Where(c => TokenAccessScope.IsScopeClaimType(c.Type)).ToList())
+            {
+                source.TryRemoveClaim(claim);
+            }
+        }
+
+        if (blueprint.AccessMode != AgentBlueprintAccess.ReadWrite)
+        {
+            TokenAccessScope.MarkReadOnly(identity);
+        }
+
+        if (blueprint.Restricted)
+        {
+            TokenAccessScope.MarkRestrictedScopes(identity, restrictedScopes.Scopes);
+        }
+        else
+        {
+            TokenAccessScope.MarkAgentUnrestricted(identity);
+        }
+    }
+
+    private static bool AllValuesEqual(ClaimsPrincipal principal, string claimType, string expected)
+    {
+        var any = false;
+        foreach (var claim in principal.FindAll(claimType))
+        {
+            if (!string.Equals(claim.Value?.Trim(), expected, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>The GUID when every claim of the given types carries the same GUID (at least one claim); otherwise null.</summary>
+    private static Guid? SingleGuid(ClaimsPrincipal principal, params string[] claimTypes)
+    {
+        Guid? found = null;
+        foreach (var type in claimTypes)
+        {
+            foreach (var claim in principal.FindAll(type))
+            {
+                if (!Guid.TryParseExact(claim.Value?.Trim(), "D", out var value) || value == Guid.Empty || (found is { } prior && prior != value))
+                {
+                    return null;
+                }
+
+                found = value;
+            }
+        }
+
+        return found;
     }
 }

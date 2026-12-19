@@ -23,10 +23,11 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
     private readonly ILogger<JwtSocketTokenValidator> _logger;
     private readonly IIdentitySubjectResolver _subjectResolver;
     private readonly IIdentityPipeline _pipeline;
+    private readonly Autheris.Domain.Security.IRestrictedScopePolicy _restrictedScopes;
     private readonly JsonWebTokenHandler _tokenHandler = new();
 
     /// <summary>
-    /// The token policy resolver and the identity pipeline are required: there is no path that accepts a token without the Entra or AD FS
+    /// The token policy resolver, the identity pipeline and the restricted-scope policy (issue #1990: restricted agent identities) are required: there is no path that accepts a token without the Entra or AD FS
     /// policy and without the same group resolution as HTTP.
     /// </summary>
     public JwtSocketTokenValidator(
@@ -35,7 +36,8 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
         IHostEnvironment environment,
         ILogger<JwtSocketTokenValidator> logger,
         IIdentitySubjectResolver subjectResolver,
-        IIdentityPipeline pipeline)
+        IIdentityPipeline pipeline,
+        Autheris.Domain.Security.IRestrictedScopePolicy restrictedScopes)
     {
         _jwtOptionsMonitor = jwtOptionsMonitor ?? throw new ArgumentNullException(nameof(jwtOptionsMonitor));
         _gatewayOptions = gatewayOptions ?? throw new ArgumentNullException(nameof(gatewayOptions));
@@ -43,6 +45,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _subjectResolver = subjectResolver ?? throw new ArgumentNullException(nameof(subjectResolver));
         _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
+        _restrictedScopes = restrictedScopes ?? throw new ArgumentNullException(nameof(restrictedScopes));
     }
 
     public async Task<(bool IsValid, ClaimsPrincipal? Principal)> ValidateTokenAsync(string token, CancellationToken cancellationToken = default)
@@ -97,7 +100,7 @@ public sealed class JwtSocketTokenValidator : ISocketTokenValidator
             // The token policy is selected by the issuer exactly like on the HTTP path: Entra tokens meet the Entra policy, AD FS tokens the
             // AD FS client allowlist.
             var rawPrincipal = new ClaimsPrincipal(validationResult.ClaimsIdentity);
-            var failure = TokenPolicySelector.Apply(rawPrincipal, validationResult.SecurityToken?.Issuer, _gatewayOptions.Value.Authentication, _subjectResolver);
+            var failure = TokenPolicySelector.Apply(rawPrincipal, validationResult.SecurityToken?.Issuer, _gatewayOptions.Value.Authentication, _subjectResolver, _restrictedScopes);
             if (failure != null)
             {
                 _logger.LogWarning("WebSocket connection rejected: token policy validation failed: {Reason}", failure);

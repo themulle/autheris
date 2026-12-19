@@ -40,7 +40,12 @@ public static class TokenPolicySelector
     }
 
     /// <returns>A failure reason when the token must be rejected, otherwise <c>null</c>.</returns>
-    public static string? Apply(ClaimsPrincipal principal, string? issuer, AuthenticationOptions auth, IIdentitySubjectResolver subjectResolver)
+    public static string? Apply(
+        ClaimsPrincipal principal,
+        string? issuer,
+        AuthenticationOptions auth,
+        IIdentitySubjectResolver subjectResolver,
+        Autheris.Domain.Security.IRestrictedScopePolicy? restrictedScopes = null)
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(auth);
@@ -48,7 +53,7 @@ public static class TokenPolicySelector
         var value = issuer ?? string.Empty;
         if (auth.EntraId.Enabled && EntraIssuers(auth.EntraId).Contains(value))
         {
-            return EntraTokenPolicy.Apply(principal, auth.EntraId, subjectResolver);
+            return EntraTokenPolicy.Apply(principal, auth.EntraId, subjectResolver, restrictedScopes);
         }
 
         if (auth.Adfs.Enabled && AdfsIssuers(auth.Adfs).Contains(value))
