@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Federation.Interfaces;
+using Autheris.Application.Policy.Pdp;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
@@ -128,8 +129,7 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
     {
         if (data == null) return null;
 
-        var fedOptions = _options.Value.Federation;
-        if (!fedOptions.EnableResultMasking || _options.Value.IsColumnMaskingDisabled)
+        if (!FederatedMaskingPolicy.IsUnmappedResultMaskingEnabled(_options.Value))
         {
             return data;
         }
@@ -163,8 +163,7 @@ public sealed class SubgraphResultMasker : ISubgraphResultMasker
             return null;
         }
 
-        var fedOptions = _options.Value.Federation;
-        if (!fedOptions.EnableResultMasking || _options.Value.IsColumnMaskingDisabled)
+        if (!FederatedMaskingPolicy.IsUnmappedResultMaskingEnabled(_options.Value))
         {
             masked = false;
             return value;

@@ -677,9 +677,6 @@ public sealed partial class GatewayExecutionService : IGatewayExecutionService, 
         TableMetadata metadata) =>
         Autheris.Application.Policy.Enforcement.InMemoryDecisionApplier.FilterRows(rows, decision, metadata);
 
-    internal static bool IsTypeStrictRowFilter(string normalizedSql, System.Data.DataTable table) =>
-        InMemoryRowFilterEvaluator.IsTypeStrictRowFilter(normalizedSql, table);
-
     public async Task<TableAccessDecision> CheckTableAccessAsync(
         ClaimsPrincipal? principal,
         TableIdentifier table,

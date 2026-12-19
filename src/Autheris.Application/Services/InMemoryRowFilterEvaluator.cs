@@ -3,6 +3,9 @@ namespace Autheris.Application.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using Autheris.Application.Policy;
 using Autheris.Application.Policy.Lint;
 using Autheris.Application.Sql.Policy;
@@ -16,13 +19,15 @@ using TrinoSqlEngine.Governance;
 /// <summary>
 /// Applies row-level security filters in memory for non-SQL or mock data sources. A decision that carries a typed
 /// <see cref="IRowPolicy"/> is evaluated from its typed predicate (<see cref="PolicyPredicateRowEvaluator"/>); no SQL text is parsed for
-/// it. A string-only decision is parsed into a typed predicate (<see cref="PolicyExpressionParser"/>) or evaluated by
-/// <see cref="StreamingRowFilterAstEvaluator"/> without touching <see cref="System.Data.DataTable"/>. Only the direct text entry point
-/// retains <see cref="LegacyTextRowFilterEvaluator"/> for pinned text-consumer compatibility. Everything is fail closed.
+/// it. A string-only decision or text filter is parsed into a typed predicate (<see cref="PolicyExpressionParser"/>) or evaluated by
+/// <see cref="StreamingRowFilterAstEvaluator"/>. Everything is fail closed.
 /// </summary>
-public static class InMemoryRowFilterEvaluator
+public static partial class InMemoryRowFilterEvaluator
 {
     private static readonly IPolicyExpressionParser PolicyParser = PolicyParserSetup.CreateParser();
+
+    [GeneratedRegex(@"\(\s*([a-zA-Z0-9_, \[\]""]+)\s*\)\s+IN\s*\(\s*(\(.*?\))\s*\)", RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TupleInRegex();
 
     /// <summary>
     /// Virtual filters: an in-memory row filter cannot evaluate their subqueries (it would return nothing and look like
@@ -42,7 +47,7 @@ public static class InMemoryRowFilterEvaluator
     /// Filters <paramref name="rows"/> by the row filter of <paramref name="decision"/>. Typed policy first; a typed policy whose text
     /// projection no longer equals the decision's filter text (drift, see <see cref="TableAccessDecision.RequireTypedRowPolicy"/>) and
     /// a policy this evaluator does not know deny every row. String-only decisions are evaluated through the typed predicate parser or AST
-    /// evaluator (never <see cref="System.Data.DataTable"/>).
+    /// evaluator.
     /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FilterRows(
         List<IReadOnlyDictionary<string, object?>> rows,
@@ -77,7 +82,7 @@ public static class InMemoryRowFilterEvaluator
         TableMetadata metadata,
         IReadOnlyDictionary<string, object?>? parameters)
     {
-        if (rows.Count == 0)
+        if (rows.Count == 0 || string.IsNullOrWhiteSpace(rowFilterSql))
         {
             return rows;
         }
@@ -92,7 +97,8 @@ public static class InMemoryRowFilterEvaluator
             return [];
         }
 
-        var expanded = LegacyTextRowFilterEvaluator.ExpandTupleIn(inlined, bracketIdentifiers: false);
+        var normalized = NormalizeBracketedIdentifiersOutsideStrings(inlined);
+        var expanded = ExpandTupleIn(normalized);
         if (TryParseTypedPredicate(expanded, metadata, out var predicate))
         {
             return PolicyPredicateRowEvaluator.Filter(rows, predicate, metadata);
@@ -108,6 +114,97 @@ public static class InMemoryRowFilterEvaluator
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Converts SQL Server bracketed identifiers (e.g. <c>[region]</c>) outside quoted literals to standard double-quoted identifiers
+    /// (e.g. <c>"region"</c>) and strips SQL Server Unicode string prefixes (<c>N'...'</c> to <c>'...'</c>) outside quotes so both the
+    /// typed predicate parser and the AST evaluator handle them uniformly without touching patterns inside string literals such as
+    /// <c>'a[b]%'</c>.
+    /// </summary>
+    private static string NormalizeBracketedIdentifiersOutsideStrings(string sql)
+    {
+        if (!sql.Contains('[', StringComparison.Ordinal) &&
+            !sql.Contains("N'", StringComparison.OrdinalIgnoreCase))
+        {
+            return sql;
+        }
+
+        var sb = new StringBuilder(sql.Length);
+        bool inSingleQuote = false;
+        bool inDoubleQuote = false;
+
+        for (int i = 0; i < sql.Length; i++)
+        {
+            char c = sql[i];
+            if (!inSingleQuote && !inDoubleQuote &&
+                (c == 'N' || c == 'n') &&
+                i + 1 < sql.Length && sql[i + 1] == '\'' &&
+                (i == 0 || (!char.IsLetterOrDigit(sql[i - 1]) && sql[i - 1] != '_')))
+            {
+                // Skip SQL Server Unicode literal prefix N'...' so the parser sees a plain string literal '...'.
+                continue;
+            }
+
+            if (c == '\'' && !inDoubleQuote)
+            {
+                sb.Append(c);
+                if (inSingleQuote && i + 1 < sql.Length && sql[i + 1] == '\'')
+                {
+                    sb.Append('\'');
+                    i++;
+                }
+                else
+                {
+                    inSingleQuote = !inSingleQuote;
+                }
+            }
+            else if (c == '"' && !inSingleQuote)
+            {
+                sb.Append(c);
+                if (inDoubleQuote && i + 1 < sql.Length && sql[i + 1] == '"')
+                {
+                    sb.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inDoubleQuote = !inDoubleQuote;
+                }
+            }
+            else if (c == '[' && !inSingleQuote && !inDoubleQuote)
+            {
+                int close = sql.IndexOf(']', i + 1, StringComparison.Ordinal);
+                if (close > i + 1)
+                {
+                    sb.Append('"');
+                    for (int j = i + 1; j < close; j++)
+                    {
+                        if (sql[j] == '"')
+                        {
+                            sb.Append("\"\"");
+                        }
+                        else
+                        {
+                            sb.Append(sql[j]);
+                        }
+                    }
+
+                    sb.Append('"');
+                    i = close;
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static bool TryParseTypedPredicate(
@@ -180,14 +277,118 @@ public static class InMemoryRowFilterEvaluator
                (string.IsNullOrWhiteSpace(decision.MandatoryRowPredicateSql) || StreamingRowFilterAstEvaluator.Matches(row, decision.MandatoryRowPredicateSql));
     }
 
-    /// <summary>Text entry point for the listed text consumers and legacy string-only decisions; see <see cref="LegacyTextRowFilterEvaluator"/>.</summary>
+    /// <summary>
+    /// Filters <paramref name="rows"/> by a SQL row-filter string through the typed predicate parser or AST evaluator (never fails open).
+    /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FilterRows(
         List<IReadOnlyDictionary<string, object?>> rows,
         string rowFilterSql,
         TableMetadata metadata,
-        IReadOnlyDictionary<string, object?>? parameters = null) =>
-        LegacyTextRowFilterEvaluator.FilterRows(rows, rowFilterSql, metadata, parameters);
+        IReadOnlyDictionary<string, object?>? parameters = null)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(metadata);
 
-    internal static bool IsTypeStrictRowFilter(string normalizedSql, System.Data.DataTable table) =>
-        LegacyTextRowFilterEvaluator.IsTypeStrictRowFilter(normalizedSql, table);
+        return FilterRowsViaAstOrTyped(rows, rowFilterSql, metadata, parameters);
+    }
+
+    private static List<List<string>> ParseTuples(string tupleString)
+    {
+        var tuples = new List<List<string>>();
+        var currentTuple = new List<string>();
+        var currentVal = new StringBuilder();
+        bool inQuote = false;
+        bool inTuple = false;
+
+        for (int i = 0; i < tupleString.Length; i++)
+        {
+            char c = tupleString[i];
+
+            if (c == '\'' && (i == 0 || tupleString[i - 1] != '\\'))
+            {
+                inQuote = !inQuote;
+                currentVal.Append(c);
+            }
+            else if (!inQuote && c == '(')
+            {
+                inTuple = true;
+                currentTuple = new List<string>();
+                currentVal.Clear();
+            }
+            else if (!inQuote && c == ')')
+            {
+                if (inTuple)
+                {
+                    var trimmed = currentVal.ToString().Trim();
+                    if (trimmed.Length > 0)
+                    {
+                        currentTuple.Add(trimmed);
+                    }
+
+                    tuples.Add(currentTuple);
+                    inTuple = false;
+                    currentVal.Clear();
+                }
+            }
+            else if (!inQuote && c == ',' && inTuple)
+            {
+                var trimmed = currentVal.ToString().Trim();
+                currentTuple.Add(trimmed);
+                currentVal.Clear();
+            }
+            else if (inTuple)
+            {
+                currentVal.Append(c);
+            }
+        }
+
+        return tuples;
+    }
+
+    private static string ExpandTupleIn(string sql)
+    {
+        var normalized = sql;
+        var tupleInRegex = TupleInRegex();
+        while (true)
+        {
+            var match = tupleInRegex.Match(normalized);
+            if (!match.Success)
+            {
+                break;
+            }
+
+            var colNames = match.Groups[1].Value
+                .Split(',')
+                .Select(c => c.Trim().Trim('[', ']', '"'))
+                .ToArray();
+
+            var tuples = ParseTuples(match.Groups[2].Value);
+            string replacement;
+
+            if (tuples.Count == 0)
+            {
+                replacement = "(1 = 0)";
+            }
+            else
+            {
+                var orClauses = new List<string>();
+                foreach (var tuple in tuples)
+                {
+                    var andClauses = new List<string>();
+                    for (int i = 0; i < colNames.Length && i < tuple.Count; i++)
+                    {
+                        andClauses.Add($"({colNames[i]} = {tuple[i]})");
+                    }
+
+                    orClauses.Add($"({string.Join(" AND ", andClauses)})");
+                }
+
+                replacement = $"({string.Join(" OR ", orClauses)})";
+            }
+
+            normalized = normalized.Remove(match.Index, match.Length).Insert(match.Index, replacement);
+        }
+
+        return normalized;
+    }
 }

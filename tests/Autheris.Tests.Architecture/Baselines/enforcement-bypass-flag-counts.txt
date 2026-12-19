@@ -1,3 +1,1 @@
 # #1859: runtime reads of IsConsentBypassed / IsColumnMaskingDisabled outside the decision point. Format: path|count. Counts may only fall.
-src/Autheris.Application/Federation/Services/SubgraphResultMasker.cs|2
-src/Autheris.GraphQL/Federation/SubgraphFieldMaskingTypeInterceptor.cs|1
