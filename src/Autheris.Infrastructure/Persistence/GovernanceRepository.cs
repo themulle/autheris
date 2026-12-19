@@ -162,7 +162,6 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
         _grantWriter = grantWriter;
         _writeInvalidator = writeInvalidator ?? new GovernanceWriteInvalidator(epochValidationService, eventBus: eventBus, noticeLogger: LogCatalogNotice);
         _ready = environment == null;
-        _cdcCore = CreateCdcCore(dialect);
         InitializeAuditFields(options, auditAnchorStore, secretProvider, environment, callerContextProvider);
     }
 
@@ -206,6 +205,65 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
 
     Task<IReadOnlyList<Autheris.Application.Catalog.CatalogTableUpsertResult>> IGovernanceDbSession.UpsertValidatedBatchAsync(TableMetadata[] validated, CancellationToken ct) =>
         UpsertValidatedBatchAsync(validated, ct);
+
+    KeyDefinitionDialect IGovernanceDbSession.KeyDialect => KeyDialect;
+
+    CatalogKeyDefinitionStore.KeyTableProbe IGovernanceDbSession.KeyTableProbe => KeyTableProbe;
+
+    string IGovernanceDbSession.InsertColumnSql => InsertColumnSql;
+
+    GatewayOptions? IGovernanceDbSession.OptionsSnapshot => OptionsSnapshot;
+
+    ILogger? IGovernanceDbSession.CatalogLogger => CatalogLogger;
+
+    long IGovernanceDbSession.MetadataCacheTtlTicks => MetadataCacheTtlTicks;
+
+    Autheris.Application.State.Caching.BoundedCache<string, (TableMetadata? Metadata, long CachedAtTicks, long Epoch)> IGovernanceDbSession.MetadataCache => MetadataCache;
+
+    Func<CancellationToken, Task>? IGovernanceDbSession.AfterMetadataSnapshotForTesting => AfterMetadataSnapshotForTesting;
+
+    Autheris.Application.Catalog.CatalogWriteScope? IGovernanceDbSession.TryGetActiveCatalogWriteScope() =>
+        Autheris.Application.Catalog.CatalogWriteScopeContext.TryGetActive(this);
+
+    void IGovernanceDbSession.LogCatalogNotice(string message) => LogCatalogNotice(message);
+
+    void IGovernanceDbSession.InvalidateTableMetadata(string tableKey) => InvalidateTableMetadata(tableKey);
+
+    Task<long> IGovernanceDbSession.IncrementTableEpochAsync(DbConnection conn, DbTransaction tx, TableIdentifier table, CancellationToken ct, long? changeVersion) =>
+        IncrementTableEpochInternalAsync(conn, tx, table, ct, changeVersion);
+
+    void IGovernanceDbSession.RecordDeferredEpochTables(IEnumerable<TableIdentifier> tables) => RecordDeferredEpochTables(tables);
+
+    Task IGovernanceDbSession.InvalidateTableEpochAsync(TableIdentifier table, CancellationToken ct) => InvalidateTableEpochAsync(table, ct);
+
+    Task IGovernanceDbSession.InvalidateTableEpochsAsync(IReadOnlyList<TableIdentifier> tables, CancellationToken ct) => InvalidateTableEpochsAsync(tables, ct);
+
+    Task<List<(Guid Id, TableIdentifier Identifier, Table Table)>> IGovernanceDbSession.LoadActiveTablesAsync(DbCommand cmd, CancellationToken ct) =>
+        LoadActiveTablesAsync(cmd, ct);
+
+    Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)> IGovernanceDbSession.LoadBatchTableColumnsAsync(DbCommand cmd, CancellationToken ct) =>
+        LoadBatchTableColumnsAsync(cmd, ct);
+
+    Task<List<TableMetadata>> IGovernanceDbSession.AssembleTableMetadataListAsync(
+        DbConnection conn,
+        List<(Guid Id, TableIdentifier Identifier, Table Table)> activeTables,
+        Dictionary<Guid, List<TableColumn>> columnsByTable,
+        Dictionary<Guid, Dictionary<string, MaskingRule>> maskingRulesByTable,
+        HashSet<Guid> corruptedTableIds,
+        Dictionary<Guid, long>? epochs,
+        Func<Guid, string, (bool Hit, TableMetadata? Metadata)>? tryGetCached,
+        CancellationToken ct) =>
+        AssembleTableMetadataListAsync(conn, activeTables, columnsByTable, maskingRulesByTable, corruptedTableIds, epochs, tryGetCached, ct);
+
+    Task<List<TableMetadata>> IGovernanceDbSession.ApplyDatasetCatalogOverlayAsync(List<TableMetadata> result, CancellationToken ct) =>
+        ApplyDatasetCatalogOverlayAsync(result, ct);
+
+    Task<TableMetadata?> IGovernanceDbSession.GetTableMetadataCoreAsync(
+        TableIdentifier table,
+        IReadOnlyDictionary<Guid, CatalogKeyDefinitionStore.TableKeyRows>? prefetchedKeys,
+        CancellationToken ct,
+        bool probeCache) =>
+        GetTableMetadataCoreAsync(table, prefetchedKeys, ct, probeCache);
 
     /// <summary>A write and its audit entries in one transaction: entries follow an applied write and commit with it (fail closed both ways).</summary>
     internal async Task<T> WriteWithAuditAsync<T>(

@@ -16,6 +16,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
+using Autheris.Infrastructure.Persistence.Dialects;
 
 internal static class CatalogBatchUpsertHelper
 {
@@ -40,7 +41,7 @@ internal static class CatalogBatchUpsertHelper
         Dictionary<Guid, Dictionary<string, IReadOnlyList<ColumnClassification>>> ClassificationsByTable);
 
     internal static async Task<ChunkItemOutcome[]> ExecuteChunkWithRetryAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         IReadOnlyList<TableMetadata> chunk,
         CatalogWriteScope? writeScope,
         Func<Exception, bool> isTransient,
@@ -60,7 +61,7 @@ internal static class CatalogBatchUpsertHelper
     }
 
     internal static async Task<CatalogTableUpsertResult> InsertIfAbsentAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         TableMetadata metadata,
         Func<Exception, bool> isTransient,
         CancellationToken ct)
@@ -71,7 +72,7 @@ internal static class CatalogBatchUpsertHelper
         SemanticVirtualTables.EnsureNamespaceRespected(metadata);
         var item = metadata.ReplaceKeyDefinition ? TableKeyDefinitionValidator.Validate(metadata) : metadata;
         var chunk = new[] { item };
-        var writeScope = CatalogWriteScopeContext.TryGetActive(repo);
+        var writeScope = repo.TryGetActiveCatalogWriteScope();
 
         ChunkItemOutcome outcome;
         for (var attempt = 1; ; attempt++)
@@ -91,7 +92,7 @@ internal static class CatalogBatchUpsertHelper
     }
 
     private static async Task<ChunkItemOutcome> ExecuteInsertIfAbsentAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         TableMetadata item,
         TableMetadata[] chunk,
         CatalogWriteScope? writeScope,
@@ -116,7 +117,7 @@ internal static class CatalogBatchUpsertHelper
                 item.Table.Description,
                 item.Table.LongDescription,
                 item.Table.DocumentationSource);
-            var insertSql = repo.IsPostgreSql ? InsertTableIfAbsentSqlPg : InsertTableIfAbsentSqlSs;
+            var insertSql = repo.Dialect.SelectSql(InsertTableIfAbsentSqlPg, InsertTableIfAbsentSqlSs);
             var affected = await ExecuteTableWriteRowAsync(conn, tx, insertSql, tableId, item, docs, ct).ConfigureAwait(false);
             if (affected == 0)
             {
@@ -141,11 +142,11 @@ internal static class CatalogBatchUpsertHelper
             long? changeVersion = null;
             if (!deferVersionToScope)
             {
-                newVersion = await repo.BumpCatalogVersionInternalAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
+                newVersion = await repo.BumpCatalogVersionAsync(conn, tx, 1, 0, ct).ConfigureAwait(false);
                 changeVersion = newVersion.Value.StructureVersion + newVersion.Value.ContentVersion;
             }
 
-            await repo.IncrementTableEpochInternalAsync(conn, tx, item.Identifier, ct, changeVersion).ConfigureAwait(false);
+            await repo.IncrementTableEpochAsync(conn, tx, item.Identifier, ct, changeVersion).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
 
             if (deferVersionToScope)
@@ -178,7 +179,7 @@ internal static class CatalogBatchUpsertHelper
     }
 
     private static async Task<ChunkItemOutcome[]> ExecuteChunkAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         IReadOnlyList<TableMetadata> chunk,
         CatalogWriteScope? writeScope,
         CancellationToken ct)
@@ -560,7 +561,7 @@ internal static class CatalogBatchUpsertHelper
                 long? changeVersion = null;
                 if (!deferVersionToScope)
                 {
-                    newVersion = await repo.BumpCatalogVersionInternalAsync(conn, tx, totalStructureDelta, totalContentDelta, ct).ConfigureAwait(false);
+                    newVersion = await repo.BumpCatalogVersionAsync(conn, tx, totalStructureDelta, totalContentDelta, ct).ConfigureAwait(false);
                     changeVersion = newVersion.Value.StructureVersion + newVersion.Value.ContentVersion;
                 }
 
@@ -637,7 +638,7 @@ internal static class CatalogBatchUpsertHelper
     }
 
     internal static async Task<CatalogTableUpsertResult[]> HydrateChunkResultsAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         IReadOnlyList<TableMetadata> chunk,
         ChunkItemOutcome[] outcomes,
         CancellationToken ct)
@@ -719,7 +720,7 @@ internal static class CatalogBatchUpsertHelper
     }
 
     private static async Task<ChunkColumnKeySnapshot> LoadChunkDetailsAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction? tx,
         IReadOnlyList<Guid> tableIds,
@@ -748,7 +749,7 @@ internal static class CatalogBatchUpsertHelper
             : new Dictionary<string, IReadOnlyList<ColumnClassification>>(StringComparer.OrdinalIgnoreCase);
 
     private static async Task<Dictionary<Guid, Dictionary<string, IReadOnlyList<ColumnClassification>>>> LoadChunkClassificationsAsync(
-        GovernanceRepository repo, DbConnection conn, DbTransaction? tx, IReadOnlyList<Guid> tableIds, CancellationToken ct)
+        IGovernanceDbSession repo, DbConnection conn, DbTransaction? tx, IReadOnlyList<Guid> tableIds, CancellationToken ct)
     {
         var idStrings = new string[tableIds.Count];
         for (var i = 0; i < tableIds.Count; i++)
@@ -764,7 +765,7 @@ internal static class CatalogBatchUpsertHelper
     }
 
     private static async Task<CatalogTablePersistedProjection?> TryProjectFromSnapshotAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction tx,
         TableIdentifier identifier,
@@ -860,7 +861,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
     }
 
     private static async Task<Dictionary<NormalizedIdentifierKey, Table>> SelectChunkTablesAsync(
-        GovernanceRepository repo,
+        IGovernanceDbSession repo,
         DbConnection conn,
         DbTransaction? tx,
         IReadOnlyList<TableMetadata> chunk,
@@ -876,10 +877,11 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
         var where = BindTableTupleOrClause(cmd, chunk);
+        var isPostgreSql = repo.Dialect.Select(true, false);
         var prefix = lockForUpdate
-            ? (repo.IsPostgreSql ? GovernanceRepository.CatalogSql.SelectTablesWherePrefix : GovernanceRepository.CatalogSql.SelectTablesWithUpdLockWherePrefix)
+            ? (isPostgreSql ? GovernanceRepository.CatalogSql.SelectTablesWherePrefix : GovernanceRepository.CatalogSql.SelectTablesWithUpdLockWherePrefix)
             : GovernanceRepository.CatalogSql.SelectTablesWherePrefix;
-        var suffix = lockForUpdate && repo.IsPostgreSql
+        var suffix = lockForUpdate && isPostgreSql
             ? " ORDER BY LOWER(source_name), LOWER(schema_name), LOWER(table_name) FOR UPDATE"
             : " ORDER BY LOWER(source_name), LOWER(schema_name), LOWER(table_name)";
         cmd.CommandText = prefix + where + suffix;
@@ -894,7 +896,7 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
     }
 
     private static async Task<(Dictionary<Guid, List<TableColumn>> ColumnsByTable, Dictionary<Guid, Dictionary<string, MaskingRule>> MaskingRulesByTable, HashSet<Guid> CorruptedTableIds)>
-        LoadChunkColumnsAsync(GovernanceRepository repo, DbConnection conn, DbTransaction? tx, IReadOnlyList<Guid> tableIds, CancellationToken ct)
+        LoadChunkColumnsAsync(IGovernanceDbSession repo, DbConnection conn, DbTransaction? tx, IReadOnlyList<Guid> tableIds, CancellationToken ct)
     {
         if (tableIds.Count == 0)
         {
@@ -909,9 +911,9 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
 
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        var prefix = repo.IsPostgreSql
-            ? GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixPg
-            : GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixSs;
+        var prefix = repo.Dialect.SelectSql(
+            GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixPg,
+            GovernanceRepository.CatalogSql.SelectColumnsByTableIdsPrefixSs);
         cmd.CommandText = prefix + ConsentSqlCore.BindIdInClause(cmd, "tid", idStrings) + ") ORDER BY c.table_id, c.ordinal, c.column_name";
         return await repo.LoadBatchTableColumnsAsync(cmd, ct).ConfigureAwait(false);
     }

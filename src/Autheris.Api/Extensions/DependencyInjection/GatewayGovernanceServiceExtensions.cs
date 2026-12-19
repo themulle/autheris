@@ -254,8 +254,6 @@ public static partial class GatewayGovernanceServiceExtensions
             ITableRelationRepository,
             IAuditChainExportSource,
             IAuditPurgeKeyProvider,
-            Autheris.Application.Streaming.Interfaces.ICdcStreamStore,
-            Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore,
             Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository,
             Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository,
             Autheris.Application.ConsentRequests.Events.IConsentEventOutbox,
@@ -372,9 +370,9 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // #112 A-9: persisted semantic manifest.
         services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => new GovernanceSemanticManifestStore(sp.GetRequiredService<IGovernanceDbSession>()));
-        // register durable CDC stream store and key store from the governance repository
-        services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamStore>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore>(sp => sp.GetRequiredService<TRepository>());
+        // register durable CDC stream store and key store over IGovernanceDbSession
+        services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamStore>(sp => new GovernanceCdcStreamStore(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore>(sp => new GovernanceCdcStreamKeyStore(sp.GetRequiredService<IGovernanceDbSession>()));
         if (cdcWebhooksEnabled)
         {
             services.AddSingleton<ICloudEventSubscriptionStore>(sp => new GovernanceCloudEventSubscriptionStore(sp.GetRequiredService<IGovernanceDbSession>()));

@@ -34,9 +34,9 @@ public sealed class GovernanceMigrationHostedService : IHostedService
         {
             await _runner.RunAsync(cancellationToken).ConfigureAwait(false);
             await _initializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-            if (_domainIdentity is not null && _initializer is GovernanceRepository repository)
+            if (_domainIdentity is not null && _initializer is IGovernanceDbSession session)
             {
-                await _domainIdentity.LoadAsync(repository, cancellationToken).ConfigureAwait(false);
+                await _domainIdentity.LoadAsync(session, cancellationToken).ConfigureAwait(false);
             }
 
             await _runner.EmitPendingAuditAsync(cancellationToken).ConfigureAwait(false);
