@@ -92,7 +92,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
 
-        var inserted = await GovernanceRepository.WebhookOutboxSql.EnqueueAsync(conn, EnqueueSql(dialect), Message(), CancellationToken.None);
+        var inserted = await GovernanceWebhookOutbox.WebhookOutboxSql.EnqueueAsync(conn, EnqueueSql(dialect), Message(), CancellationToken.None);
 
         inserted.ShouldBeTrue();
         var command = conn.Commands.Single();
@@ -114,7 +114,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         using var conn = kit.NewConnection();
         var lease = TimeSpan.FromSeconds(30);
 
-        var rows = await GovernanceRepository.WebhookOutboxSql.ClaimBatchAsync(conn, ClaimSql(dialect), 5000, Now, lease, "worker-1", CancellationToken.None);
+        var rows = await GovernanceWebhookOutbox.WebhookOutboxSql.ClaimBatchAsync(conn, ClaimSql(dialect), 5000, Now, lease, "worker-1", CancellationToken.None);
 
         rows.ShouldBeEmpty();
         var command = conn.Commands.Single();
@@ -156,7 +156,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         };
         var values = new WebhookFencedValues(setClause, status, error, next, Now);
 
-        var updated = await GovernanceRepository.WebhookOutboxSql.FencedUpdateAsync(conn, FencedSql(dialect, setClause), "w1", "worker-1", values, Binder(dialect), CancellationToken.None);
+        var updated = await GovernanceWebhookOutbox.WebhookOutboxSql.FencedUpdateAsync(conn, FencedSql(dialect, setClause), "w1", "worker-1", values, Binder(dialect), CancellationToken.None);
 
         updated.ShouldBeTrue();
         var command = conn.Commands.Single();
@@ -214,7 +214,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
 
-        var affected = await GovernanceRepository.WebhookOutboxSql.DeferSubscriptionAsync(conn, DeferSql(dialect), WebhookSubscriptionSource.CloudEvent, "sub1", Later, CancellationToken.None);
+        var affected = await GovernanceWebhookOutbox.WebhookOutboxSql.DeferSubscriptionAsync(conn, DeferSql(dialect), WebhookSubscriptionSource.CloudEvent, "sub1", Later, CancellationToken.None);
 
         affected.ShouldBe(1);
         var command = conn.Commands.Single();
@@ -230,7 +230,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
 
-        await GovernanceRepository.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect), 0, CancellationToken.None);
+        await GovernanceWebhookOutbox.WebhookOutboxSql.ListDeadLettersAsync(conn, ListSql(dialect), 0, CancellationToken.None);
 
         var command = conn.Commands.Single();
         command.CommandText.ShouldBe(ListSql(dialect));
@@ -247,7 +247,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         using var conn = kit.NewConnection();
         conn.ScalarResult = 7;
 
-        var count = await GovernanceRepository.WebhookOutboxSql.CountPendingAsync(conn, CountSql(dialect), CancellationToken.None);
+        var count = await GovernanceWebhookOutbox.WebhookOutboxSql.CountPendingAsync(conn, CountSql(dialect), CancellationToken.None);
 
         count.ShouldBe(7L);
         conn.Commands.Single().CommandText.ShouldBe(kit.Golden(Area).Fragment("CountPendingAsync", "SELECT COUNT(*)"));
@@ -261,7 +261,7 @@ public sealed class WebhookOutboxSqlCoreGoldenTests
         var kit = DialectKit.Of(dialect);
         using var conn = kit.NewConnection();
 
-        await GovernanceRepository.WebhookOutboxSql.PurgeAsync(conn, PurgeSql(dialect), Now, Later, CancellationToken.None);
+        await GovernanceWebhookOutbox.WebhookOutboxSql.PurgeAsync(conn, PurgeSql(dialect), Now, Later, CancellationToken.None);
 
         var command = conn.Commands.Single();
         command.CommandText.ShouldBe(kit.Golden(Area).Fragment("PurgeAsync(DateTimeOffset)", "DELETE FROM"));

@@ -8,8 +8,11 @@ using System.Threading.Tasks;
 using Autheris.Application.Governance.Retention;
 using Autheris.Infrastructure.Persistence.Dialects;
 
-/// <summary>Retention deletes of the catalog change feed, the manifest proposals and the terminal consents and consent requests (batched, idempotent).</summary>
-public partial class GovernanceRepository : IGovernanceRetentionStore
+/// <summary>
+/// Retention deletes of the catalog change feed, the manifest proposals and the terminal consents and consent requests (batched, idempotent).
+/// A standalone store over <see cref="IGovernanceDbSession"/>, registered directly on <see cref="IGovernanceRetentionStore"/>.
+/// </summary>
+public sealed class GovernanceRetentionStore(IGovernanceDbSession session) : IGovernanceRetentionStore
 {
     // The newest change is never deleted: the next change continues at MAX(seq) + 1, so the sequence never restarts.
     private const string PurgeCatalogChangesPg = @"DELETE FROM CATALOG_CHANGES
@@ -120,48 +123,47 @@ WHERE r.status IN ('APPROVED', 'REJECTED', 'WITHDRAWN', 'EXPIRED') AND r.updated
 DELETE i FROM dbo.PROFILE_ASSIGNMENT_ITEMS i INNER JOIN @victims v ON v.id = i.request_id;
 SELECT COUNT(*) FROM @victims;";
 
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     public async Task<int> PurgeCatalogChangesAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default)
     {
-        var sqlServer = _dialect is SqlServerGovernanceDialect;
-        var changes = await ExecutePurgeAsync(sqlServer ? PurgeCatalogChangesSs : PurgeCatalogChangesPg, cutoff, batchSize, withCutoff: true, ct).ConfigureAwait(false);
-        var tombstones = await ExecutePurgeAsync(sqlServer ? PurgeCatalogTombstonesSs : PurgeCatalogTombstonesPg, cutoff, batchSize, withCutoff: false, ct).ConfigureAwait(false);
+        var changes = await ExecutePurgeAsync(_session.Dialect.SelectSql(PurgeCatalogChangesPg, PurgeCatalogChangesSs), cutoff, batchSize, withCutoff: true, ct).ConfigureAwait(false);
+        var tombstones = await ExecutePurgeAsync(_session.Dialect.SelectSql(PurgeCatalogTombstonesPg, PurgeCatalogTombstonesSs), cutoff, batchSize, withCutoff: false, ct).ConfigureAwait(false);
         return changes + tombstones;
     }
 
     public Task<int> PurgeManifestProposalsAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default) =>
-        ExecutePurgeAsync(_dialect is SqlServerGovernanceDialect ? PurgeManifestProposalsSs : PurgeManifestProposalsPg, cutoff, batchSize, withCutoff: true, ct);
+        ExecutePurgeAsync(_session.Dialect.SelectSql(PurgeManifestProposalsPg, PurgeManifestProposalsSs), cutoff, batchSize, withCutoff: true, ct);
 
     public Task<int> PurgeTerminalConsentsAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default) =>
-        ExecuteCountedPurgeAsync(_dialect is SqlServerGovernanceDialect ? PurgeTerminalConsentsSs : PurgeTerminalConsentsPg, cutoff, batchSize, ct);
+        ExecuteCountedPurgeAsync(_session.Dialect.SelectSql(PurgeTerminalConsentsPg, PurgeTerminalConsentsSs), cutoff, batchSize, ct);
 
     public Task<int> PurgeTerminalConsentRequestsAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct = default) =>
-        ExecuteCountedPurgeAsync(_dialect is SqlServerGovernanceDialect ? PurgeTerminalRequestsSs : PurgeTerminalRequestsPg, cutoff, batchSize, ct);
+        ExecuteCountedPurgeAsync(_session.Dialect.SelectSql(PurgeTerminalRequestsPg, PurgeTerminalRequestsSs), cutoff, batchSize, ct);
 
     /// <summary>Runs a purge that deletes parent rows and their non-FK children in one transaction and returns the deleted parent count.</summary>
     private async Task<int> ExecuteCountedPurgeAsync(string sql, DateTimeOffset cutoff, int batchSize, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
             int deleted;
-            await using (var cmd = conn.CreateCommand())
+            await using (var cmd = conn.CreateGovernanceCommand(tx, sql))
             {
-                cmd.Transaction = tx;
-                cmd.CommandText = sql;
                 cmd.AddBound("@cutoff", cutoff.ToUniversalTime(), DbType.DateTimeOffset);
                 cmd.AddBound("@batch", batchSize, DbType.Int32);
                 var value = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
                 deleted = value is null or DBNull ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
             }
 
-            await CommitTransactionAsync(tx, ct).ConfigureAwait(false);
+            await _session.CommitTransactionAsync(tx, ct).ConfigureAwait(false);
             return deleted;
         }
         catch
         {
-            await RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
+            await _session.RollbackTransactionAsync(tx, ct).ConfigureAwait(false);
             throw;
         }
     }
@@ -169,9 +171,8 @@ SELECT COUNT(*) FROM @victims;";
     private async Task<int> ExecutePurgeAsync(string sql, DateTimeOffset cutoff, int batchSize, bool withCutoff, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
         if (withCutoff)
         {
             cmd.AddBound("@cutoff", cutoff.ToUniversalTime(), DbType.DateTimeOffset);

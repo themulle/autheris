@@ -5,6 +5,7 @@ using Autheris.Application.Catalog.External;
 using Autheris.Application.Governance.Retention;
 using Autheris.Tests.Common;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Autheris.Tests.Integration.Governance.Contract;
@@ -24,7 +25,7 @@ public abstract partial class CatalogContract
         if (!Store.IsAvailable) return;
 
         var changeStore = (ICatalogChangeStore)Store.PolicyEpochs;
-        var retention = (IGovernanceRetentionStore)Store.PolicyEpochs;
+        var retention = Store.Services.GetRequiredService<IGovernanceRetentionStore>();
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.a"), Upsert("src.dbo.b"), Upsert("src.dbo.gone", removed: true)], LongAgo);
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.c")], LongAgo.AddDays(1));
 
@@ -50,7 +51,7 @@ public abstract partial class CatalogContract
         if (!Store.IsAvailable) return;
 
         var changeStore = (ICatalogChangeStore)Store.PolicyEpochs;
-        var retention = (IGovernanceRetentionStore)Store.PolicyEpochs;
+        var retention = Store.Services.GetRequiredService<IGovernanceRetentionStore>();
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.a"), Upsert("src.dbo.b"), Upsert("src.dbo.c")], LongAgo);
         await changeStore.ApplyVersionChangesAsync([Upsert("src.dbo.d")], DateTimeOffset.UtcNow);
         while (await retention.PurgeCatalogChangesAsync(RetentionCutoff, 100) > 0)

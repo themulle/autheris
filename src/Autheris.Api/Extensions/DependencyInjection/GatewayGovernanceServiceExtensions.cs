@@ -252,10 +252,8 @@ public static partial class GatewayGovernanceServiceExtensions
             IPolicyEpochRepository,
             IConsentApprovalRepository,
             ITableRelationRepository,
-            IWebhookOutbox,
             IAuditChainExportSource,
             IAuditPurgeKeyProvider,
-            ICloudEventSubscriptionStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore,
             Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository,
@@ -297,7 +295,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Governance.Grants.IGrantExpiryStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IConsentDescriptionRepository>(sp => sp.GetRequiredService<Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository>()); // INC1 (same validating decorator instance as IConsentRepository)
         services.AddSingleton<ITableRelationRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IWebhookOutbox>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IWebhookOutbox>(sp => new GovernanceWebhookOutbox(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IVirtualFilterRepository>(sp => new GovernanceVirtualFilterRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<ICallerAttributeRepository>(sp => new GovernanceCallerAttributeRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<ITrustedDocumentRepository>(sp => new GovernanceTrustedDocumentRepository(sp.GetRequiredService<IGovernanceDbSession>()));
@@ -308,10 +306,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IFunctionalRightRepository>(sp => new GovernanceFunctionalRightRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Catalog.External.ICatalogChangeStore>(sp => sp.GetRequiredService<TRepository>());
         // Retention of the catalog change feed and the manifest proposals (DB-backed stores only; GovernanceRetentionHostedService).
-        if (typeof(Autheris.Application.Governance.Retention.IGovernanceRetentionStore).IsAssignableFrom(typeof(TRepository)))
-        {
-            services.AddSingleton(sp => (Autheris.Application.Governance.Retention.IGovernanceRetentionStore)sp.GetRequiredService<TRepository>());
-        }
+        services.AddSingleton<Autheris.Application.Governance.Retention.IGovernanceRetentionStore>(sp => new GovernanceRetentionStore(sp.GetRequiredService<IGovernanceDbSession>()));
 
         services.AddSingleton<IClassificationRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton(sp => new Autheris.Infrastructure.Persistence.Docs.GovernanceDocumentStore(sp.GetRequiredService<IGovernanceDbSession>()));
@@ -383,7 +378,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore>(sp => sp.GetRequiredService<TRepository>());
         if (cdcWebhooksEnabled)
         {
-            services.AddSingleton<ICloudEventSubscriptionStore>(sp => sp.GetRequiredService<TRepository>());
+            services.AddSingleton<ICloudEventSubscriptionStore>(sp => new GovernanceCloudEventSubscriptionStore(sp.GetRequiredService<IGovernanceDbSession>()));
         }
     }
 }

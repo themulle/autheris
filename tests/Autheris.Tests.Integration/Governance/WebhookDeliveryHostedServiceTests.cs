@@ -36,7 +36,7 @@ public sealed class WebhookDeliveryHostedServiceTests : IDisposable
     private readonly InMemoryCloudEventSubscriptionStore _ceStore = new();
     private readonly WebhookCapturingLogger<WebhookDeliveryClient> _clientLogger = new();
     private WebhookDeliveryHostedService _service = null!;
-    private IWebhookOutbox Outbox => _repo;
+    private IWebhookOutbox Outbox => new GovernanceWebhookOutbox(_repo);
 
     public WebhookDeliveryHostedServiceTests()
     {

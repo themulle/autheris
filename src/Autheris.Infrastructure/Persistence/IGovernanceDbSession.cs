@@ -55,7 +55,11 @@ internal static class GovernanceDbCommands
     public static DbCommand CreateGovernanceCommand(this DbConnection connection, DbTransaction? transaction, string sql)
     {
         var cmd = connection.CreateCommand();
-        cmd.Transaction = transaction;
+        if (transaction is not null)
+        {
+            cmd.Transaction = transaction;
+        }
+
         cmd.CommandText = sql;
         return cmd;
     }

@@ -32,7 +32,6 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
     private readonly CancellationTokenSource _auditCts = new();
     private Task? _auditProcessorTask;
     private string _lastAuditHash = AuditSqlCore.AuditGenesisHash;
-    private static readonly byte[] ProcessEphemeralAuditHmacKey = RandomNumberGenerator.GetBytes(32);
     private long _lastAuditSeq;
     private byte[] _auditHmacKey = null!;
     private byte[] _auditAnchorKey = null!;
@@ -54,102 +53,16 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
         IHostEnvironment? environment,
         ICallerContextProvider? callerContextProvider)
     {
-        _callerContextProvider = callerContextProvider;
-
-        var channelOptions = new BoundedChannelOptions(Math.Max(1, options?.Value?.Audit?.QueryAuditChannelCapacity ?? 5000))
-        {
-            FullMode = BoundedChannelFullMode.Wait,
-            SingleReader = true,
-            SingleWriter = false
-        };
-        _auditChannel = Channel.CreateBounded<AuditLogEntry>(channelOptions);
-
-        var envName = environment?.EnvironmentName ??
-                      Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ??
-                      Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
-        _isDevOrTest = environment == null ||
-                       string.Equals(envName, "Development", StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(envName, "Test", StringComparison.OrdinalIgnoreCase);
-
-        byte[]? key = null;
-        var auditSecretRef = options?.Value?.GovernanceDb?.AuditHmacKeyVaultRef;
-        if (secretProvider != null && !string.IsNullOrWhiteSpace(auditSecretRef))
-        {
-            try
-            {
-                key = secretProvider.GetSecretBytes(auditSecretRef);
-            }
-            catch (Exception)
-            {
-                if (!_isDevOrTest)
-                {
-                    throw new InvalidOperationException("Security critical: Failed to load AuditHmacKeyVaultRef from Key Vault in non-development environment.");
-                }
-            }
-        }
-
-        if (key != null)
-        {
-            Autheris.Application.Security.SecretKeyRequirements.EnsureMinimumLength(key, "The audit HMAC key (AuditHmacKeyVaultRef)", _isDevOrTest);
-        }
-
-        if (key == null && secretProvider != null && !string.IsNullOrWhiteSpace(options?.Value?.DataMasking?.HmacSecretKeyVaultRef))
-        {
-            byte[]? masterKey = null;
-            try
-            {
-                masterKey = secretProvider.GetSecretBytes(options.Value.DataMasking.HmacSecretKeyVaultRef);
-            }
-            catch (Exception)
-            {
-                if (!_isDevOrTest)
-                {
-                    throw new InvalidOperationException("Security critical: Failed to load DataMasking:HmacSecretKeyVaultRef from Key Vault in non-development environment.");
-                }
-            }
-
-            if (masterKey != null && masterKey.Length > 0)
-            {
-                Autheris.Application.Security.SecretKeyRequirements.EnsureMinimumLength(masterKey, "The HMAC master key (HmacSecretKeyVaultRef)", _isDevOrTest);
-                try
-                {
-                    key = HKDF.DeriveKey(
-                        HashAlgorithmName.SHA256,
-                        masterKey,
-                        32,
-                        info: "Autheris:AuditChain:v1"u8.ToArray());
-                }
-                catch
-                {
-                    // Fallback below
-                }
-            }
-        }
-
-        if (key == null || key.Length == 0)
-        {
-            if (!_isDevOrTest)
-            {
-                throw new InvalidOperationException(
-                    "Security critical: No AuditHmacKeyVaultRef or HmacSecretKeyVaultRef configured in non-development environment. Cannot ensure audit log integrity.");
-            }
-
-            key = ProcessEphemeralAuditHmacKey;
-        }
-
-        _auditHmacKey = key;
-        _auditKeyRing = AuditHmacKeyRing.FromOptions(options?.Value?.GovernanceDb, key, secretProvider, _isDevOrTest);
-        _auditPurgeVerificationKeys = [.. _auditKeyRing.VerificationKeys()];
-        _auditAnchorVerificationKeys = [.. _auditKeyRing.VerificationKeys().Select(AuditHmacKeyRing.DeriveAnchorKey)];
-        _auditAnchorKey = _auditAnchorVerificationKeys[0];
-
-        // A signing, governance or composite wrapper around in-memory stores still loses the anchor on restart.
-        if (!_isDevOrTest && AuditChainAnchorStoreFactory.IsProcessLocalOnly(auditAnchorStore))
-        {
-            throw new InvalidOperationException(AuditChainAnchorStoreFactory.MissingPersistentStoreMessage);
-        }
-
-        _auditAnchorStore = auditAnchorStore;
+        var config = GovernanceAuditPipelineConfig.Create(options, auditAnchorStore, secretProvider, environment, callerContextProvider);
+        _callerContextProvider = config.CallerContextProvider;
+        _auditChannel = config.Channel;
+        _isDevOrTest = config.IsDevOrTest;
+        _auditHmacKey = config.HmacKey;
+        _auditKeyRing = config.KeyRing;
+        _auditPurgeVerificationKeys = config.PurgeVerificationKeys;
+        _auditAnchorVerificationKeys = config.AnchorVerificationKeys;
+        _auditAnchorKey = config.AnchorKey;
+        _auditAnchorStore = config.AnchorStore;
     }
 
     internal static class AuditSql
