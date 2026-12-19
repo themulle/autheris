@@ -30,7 +30,7 @@ using Xunit;
 [Trait("Category", "Security")]
 public sealed class AuthPluginHostDisposalTests
 {
-    private static AuthPluginHost CreateDevHost(string? dir = null)
+    private static AuthPluginHost CreateDevHost(string? dir = null, int executionTimeoutMilliseconds = 30000, TimeSpan? drainTimeout = null)
     {
         var options = new GatewayOptions
         {
@@ -43,7 +43,7 @@ public sealed class AuthPluginHostDisposalTests
                     Enabled = true,
                     AllowRoleEnrichment = true,
                     AllowAuthorizationHooks = true,
-                    ExecutionTimeoutMilliseconds = 30000
+                    ExecutionTimeoutMilliseconds = executionTimeoutMilliseconds
                 }
             }
         };
@@ -54,7 +54,10 @@ public sealed class AuthPluginHostDisposalTests
             Options.Create(options),
             NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             NullLogger<AuthPluginHost>.Instance,
-            serviceProvider: services.BuildServiceProvider());
+            serviceProvider: services.BuildServiceProvider())
+        {
+            DrainTimeout = drainTimeout ?? AuthPluginHost.DefaultDrainTimeout
+        };
     }
 
     private static PluginSecurityContext CreateSecurityContext() => new()
@@ -213,13 +216,20 @@ public sealed class AuthPluginHostDisposalTests
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var host = CreateDevHost();
+
+        // Only `release` may end the in-flight invocation (#1981). With a finite execution timeout or the 5 s production drain
+        // bound, a starved thread pool can delay the probe loop below until the invocation has timed out or Dispose() has
+        // stopped draining, and Dispose() then completes legitimately before the assertion runs. An effectively unbounded
+        // execution timeout (Timeout.Infinite is fail-closed and cancels immediately) and an infinite drain make the
+        // assertion deterministic: Dispose() cannot complete, and so cannot dispose the invoker, until `release` is set.
+        var host = CreateDevHost(executionTimeoutMilliseconds: int.MaxValue, drainTimeout: Timeout.InfiniteTimeSpan);
         host.RegisterRoleProvider(new BlockingRoleProvider(entered, release));
 
         var enrichTask = host.EnrichRolesAsync(CreateSecurityContext(), CancellationToken.None).AsTask();
         await entered.Task.WaitAsync(WaitHelper.HangGuard);
 
-        var disposeTask = Task.Run(() => host.Dispose());
+        // Dispose() blocks while it drains; a dedicated thread keeps it from occupying a thread-pool thread the probe loop needs.
+        var disposeTask = Task.Factory.StartNew(host.Dispose, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         // Wait until Dispose() has flipped _disposed and entered the drain loop; probe authz hooks (no blocking hook registered)
         // so the probe itself never blocks on BlockingRoleProvider if it runs before _disposed flips.
