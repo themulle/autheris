@@ -72,10 +72,9 @@ public sealed class CatalogSnapshotProviderCoalescingTests
                 Interlocked.Increment(ref tableLoadCount);
                 return Task.FromResult<IReadOnlyList<TableMetadata>>([CreateTable($"t_{version.StructureVersion}")]);
             });
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>()));
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
 
-        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, bus, timeProvider: time);
+        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, relationRepo, bus, timeProvider: time);
         await provider.RefreshAsync();
         Volatile.Read(ref tableLoadCount).ShouldBe(1);
 
@@ -112,10 +111,9 @@ public sealed class CatalogSnapshotProviderCoalescingTests
 
         var repo = Substitute.For<IGovernanceRepository>();
         repo.StubAllTables(_ => Task.FromResult<IReadOnlyList<TableMetadata>>([CreateTable($"t_{version.StructureVersion}")]));
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>()));
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
 
-        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, bus, timeProvider: time);
+        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, relationRepo, bus, timeProvider: time);
 
         // Emit a 1000-event burst where the last event carries the final version.
         for (var i = 6; i <= 1005; i++)
@@ -162,10 +160,9 @@ public sealed class CatalogSnapshotProviderCoalescingTests
 
                 return (IReadOnlyList<TableMetadata>)[CreateTable($"orders_v{version.StructureVersion}")];
             });
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>()));
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
 
-        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, bus, timeProvider: time);
+        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, relationRepo, bus, timeProvider: time);
 
         // Event 1 begins refresh #1.
         await bus.PublishAsync(ICatalogVersionProvider.CatalogChangedEventChannel, new object());
@@ -209,12 +206,11 @@ public sealed class CatalogSnapshotProviderCoalescingTests
         repo.StubAllTables(_ => tableFailure is null
                 ? Task.FromResult<IReadOnlyList<TableMetadata>>([initialTable])
                 : Task.FromException<IReadOnlyList<TableMetadata>>(tableFailure));
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(_ => relationFailure is null
-                ? Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>())
-                : Task.FromException<IReadOnlyList<TableRelation>>(relationFailure));
+        var relationRepo = new DelegateRelationRepository(() => relationFailure is null
+            ? Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>())
+            : Task.FromException<IReadOnlyList<TableRelation>>(relationFailure));
 
-        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, timeProvider: time);
+        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, timeProvider: time, relationRepository: relationRepo);
         await provider.RefreshAsync();
         provider.IsDegraded.ShouldBeFalse();
         provider.CurrentSnapshot.Version.ShouldBe(new CatalogVersion(1, 1));
@@ -268,10 +264,9 @@ public sealed class CatalogSnapshotProviderCoalescingTests
                 var n = Interlocked.Increment(ref loadCount);
                 return Task.FromResult<IReadOnlyList<TableMetadata>>([CreateTable($"orders_{n}")]);
             });
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>()));
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
 
-        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, timeProvider: time);
+        await using var provider = new CatalogSnapshotProvider(repo, versionProvider, timeProvider: time, relationRepository: relationRepo);
         await provider.RefreshAsync();
         Volatile.Read(ref loadCount).ShouldBe(1);
 
@@ -374,5 +369,19 @@ public sealed class CatalogSnapshotProviderCoalescingTests
         {
             public void Dispose() { }
         }
+    }
+
+    private sealed class DelegateRelationRepository(Func<Task<IReadOnlyList<TableRelation>>> getAll) : ITableRelationRepository
+    {
+        public Task<IReadOnlyList<TableRelation>> GetRelationsForTableAsync(Autheris.Domain.Common.TableIdentifier parentTable, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>());
+
+        public Task<IReadOnlyList<TableRelation>> GetAllRelationsAsync(CancellationToken ct = default) => getAll();
+
+        public Task<RelationWriteResult> CreateRelationAsync(TableRelation relation, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> SetRelationCrossDataSourceOptInAsync(Guid relationId, bool allowCrossDataSource, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }

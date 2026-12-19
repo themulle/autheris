@@ -1,9 +1,13 @@
 namespace Autheris.Infrastructure.Persistence;
 
+using System;
+using System.Collections.Generic;
 using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
-using Autheris.Infrastructure.Persistence.Dialects;
+
 public partial class GovernanceRepository
 {
     public async Task DeleteConsentRequestAsync(Guid requestId, CancellationToken ct = default)

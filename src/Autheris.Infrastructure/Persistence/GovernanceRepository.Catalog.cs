@@ -534,4 +534,71 @@ public partial class GovernanceRepository
     }
 
     internal void LogCatalogNotice(string message) => _logger?.LogWarning("Catalog notice: {Notice}", message);
+
+    public async Task<Autheris.Application.Catalog.CatalogVersion> GetCatalogVersionAsync(CancellationToken ct = default)
+    {
+        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await CatalogRowHydrator.GetCatalogVersionAsync(conn, CatalogVersionSql, ct).ConfigureAwait(false);
+    }
+
+    private Task FlushScopePendingAsync(CancellationToken ct) =>
+        CatalogWriteScopeContext.TryGetActive(this)?.FlushPendingAsync(ct) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// Flushes one catalog version bump and its <c>catalog:changed</c> event in its own short transaction. Used by catalog
+    /// write scopes (chunk and end-of-scope flush) and by the snapshot poll to repair a failed flush.
+    /// </summary>
+    public async Task FlushCatalogVersionAsync(long structureDelta, long contentDelta, CancellationToken ct = default)
+    {
+        var deferred = SnapshotDeferredEpochTables();
+        Autheris.Application.Catalog.CatalogVersion version;
+        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
+            {
+                version = await BumpCatalogVersionInternalAsync(conn, tx, structureDelta, contentDelta, ct).ConfigureAwait(false);
+                if (deferred.Count > 0)
+                {
+                    var changeVersion = version.StructureVersion + version.ContentVersion;
+                    await CatalogDeltaQueryHelper.StampDeferredChangeVersionsAsync(conn, tx, deferred, changeVersion, ct).ConfigureAwait(false);
+                }
+
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                ClearDeferredEpochTables(deferred);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct).ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        await PublishCatalogChangedEventAsync(version, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<Autheris.Application.Catalog.CatalogVersion> BumpCatalogVersionInternalAsync(
+        DbConnection conn,
+        DbTransaction tx,
+        long structureDelta,
+        long contentDelta,
+        CancellationToken ct)
+    {
+        ValidateVersionDeltas(structureDelta, contentDelta);
+
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = BumpCatalogVersionSql;
+        cmd.AddBound("@structureDelta", structureDelta);
+        cmd.AddBound("@contentDelta", contentDelta);
+        cmd.AddBound("@now", TimeProvider.System.GetUtcNow(), System.Data.DbType.DateTimeOffset);
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            return new Autheris.Application.Catalog.CatalogVersion(reader.GetInt64(0), reader.GetInt64(1));
+        }
+
+        return new Autheris.Application.Catalog.CatalogVersion(1, 1);
+    }
 }

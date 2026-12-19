@@ -146,16 +146,16 @@ public sealed class CatalogAtScaleSecurityTests : IAsyncDisposable
     public async Task T_CAT138_23_CatalogSnapshotProvider_MonotonicityGuardRejectsStaleVersions()
     {
         var mockRepo = Substitute.For<IGovernanceRepository>();
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
         var verProvider = Substitute.For<ICatalogVersionProvider>();
 
         mockRepo.StubAllTables(Array.Empty<TableMetadata>());
-        mockRepo.GetAllRelationsAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<TableRelation>());
 
         // Initial version (5, 5)
         verProvider.GetCatalogVersionAsync(Arg.Any<CancellationToken>())
             .Returns(new CatalogVersion(5, 5));
 
-        using var provider = new CatalogSnapshotProvider(mockRepo, verProvider);
+        using var provider = new CatalogSnapshotProvider(mockRepo, verProvider, relationRepository: relationRepo);
         await provider.RefreshAsync();
         provider.CurrentSnapshot.Version.StructureVersion.ShouldBe(5);
         provider.CurrentSnapshot.Version.ContentVersion.ShouldBe(5);
@@ -417,7 +417,7 @@ public sealed class CatalogAtScaleSecurityTests : IAsyncDisposable
             JoinKeysChild = new[] { "customer_id" }
         };
 
-        var relResult = await _repo.CreateRelationAsync(rel);
+        var relResult = await new GovernanceTableRelationRepository(_repo).CreateRelationAsync(rel);
         relResult.Created.ShouldBeTrue();
 
         var postRelationVer = await _repo.GetCatalogVersionAsync();

@@ -81,8 +81,8 @@ ORDER BY seq ASC";
         try
         {
             // Replicas indexing the catalog would otherwise read the same MAX(seq) and collide on the primary key.
-            await GovernanceRepository.AcquireTenantSequenceLockAsync(
-                conn, tx, "catalog-changes", _session.Dialect is PostgreSqlGovernanceDialect, ct).ConfigureAwait(false);
+            await GovernanceConsentEventOutbox.AcquireTenantSequenceLockAsync(
+                conn, tx, "catalog-changes", _session.Dialect.Select(true, false), ct).ConfigureAwait(false);
 
             long currentSeq;
             await using (var maxCmd = conn.CreateGovernanceCommand(tx, MaxChangeSeqSql))
