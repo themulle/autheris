@@ -86,6 +86,8 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
             CastExpression cast => VisitCastExpression(cast),
             RowValueExpression row => VisitRowValueExpression(row),
             ArrayConstructorExpression arr => VisitArrayConstructorExpression(arr),
+            JsonObjectExpression jsonObj => VisitJsonObject(jsonObj),
+            JsonArrayAggExpression jsonArr => VisitJsonArrayAgg(jsonArr),
             SubscriptExpression sub => VisitSubscriptExpression(sub),
             ExtractExpression ext => VisitExtractExpression(ext),
             ParenthesizedExpression paren => VisitParenthesizedExpression(paren),
@@ -653,6 +655,28 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
         var parts = RewriteNodes(node.Parts);
         if (parts == node.Parts) return node;
         return new SqlQualifiedName(parts);
+    }
+
+    public virtual SqlNode VisitJsonObject(JsonObjectExpression node)
+    {
+        var fields = RewriteList(node.Fields, field =>
+        {
+            var value = (Expression)Visit(field.Value);
+            return ReferenceEquals(value, field.Value) ? field : field with { Value = value };
+        });
+
+        return ReferenceEquals(fields, node.Fields) ? node : node with { Fields = fields };
+    }
+
+    public virtual SqlNode VisitJsonArrayAgg(JsonArrayAggExpression node)
+    {
+        var element = (Expression)Visit(node.Element);
+        var orderBy = node.OrderBy != null ? RewriteNodes(node.OrderBy) : null;
+
+        if (ReferenceEquals(element, node.Element) && ReferenceEquals(orderBy, node.OrderBy))
+            return node;
+
+        return node with { Element = element, OrderBy = orderBy };
     }
 
     /// <summary>Visits every item with <see cref="Visit"/> (no delegate per call); returns the same list when nothing changed.</summary>
