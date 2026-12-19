@@ -5,6 +5,7 @@ using Autheris.Application.Governance.Declarative;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Tests.Common;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
 
@@ -157,7 +158,7 @@ public abstract class ManifestProposalContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
 
-        var retention = (Autheris.Application.Governance.Retention.IGovernanceRetentionStore)Store.PolicyEpochs;
+        var retention = Store.Services.GetRequiredService<Autheris.Application.Governance.Retention.IGovernanceRetentionStore>();
         var old = NewProposal("retention-old", expiresAt: DateTimeOffset.Parse("2020-01-01T00:00:00Z"));
         var current = NewProposal("retention-current");
         await Repo.CreateAsync(old);
