@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 /// Persists and queries governance metadata across supported engines using <see cref="IGovernanceSqlDialect"/>.
 /// Enforces safe parameterization and confidentiality in logging.
 /// </summary>
-public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IAuditPurgeKeyProvider, IColumnCatalogVersionWriter, IGovernanceDbSession, Autheris.Application.Catalog.ICatalogVersionFlusher
+public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IAuditChainExportSource, IColumnCatalogVersionWriter, IGovernanceDbSession, Autheris.Application.Catalog.ICatalogVersionFlusher
 {
     private readonly IIndividualGrantLimits _grantLimits;
     internal long MetadataCacheTtlTicks { get; }
@@ -267,7 +267,9 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
 
     string? IGovernanceDbSession.MigrationConnectionString => MigrationConnectionString;
 
-    byte[]? IGovernanceDbSession.LegacyAuditHmacKey => ((Autheris.Application.Audit.IAuditPurgeKeyProvider)this).GetLegacyAuditHmacKey();
+    byte[]? IGovernanceDbSession.AuditHmacKey => _auditHmacKey;
+
+    byte[]? IGovernanceDbSession.LegacyAuditHmacKey => _auditKeyRing.LegacyKey;
 
     ValueTask<DbConnection> IGovernanceDbSession.OpenUncheckedConnectionAsync(CancellationToken ct) =>
         OpenUncheckedConnectionAsync(ct);
@@ -312,6 +314,31 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
 
     Task<Autheris.Application.Catalog.CatalogVersion> IGovernanceDbSession.GetCatalogVersionAsync(CancellationToken ct) =>
         GetCatalogVersionAsync(ct);
+
+    Task<ConsentRequest?> IGovernanceDbSession.GetConsentRequestAsync(Guid requestId, CancellationToken ct) =>
+        GetConsentRequestAsync(requestId, ct);
+
+    string IGovernanceDbSession.SelectRequestStatusForUpdateSql => SelectRequestStatusForUpdateSql;
+
+    Func<DbConnection, DbTransaction, CancellationToken, Task>? IGovernanceDbSession.ConsentStatusUpdateSeam => ConsentStatusUpdateSeam;
+
+    private GovernanceConsentWorkflowConfigRepository? _consentWorkflowConfigStore;
+
+    public Task<ConsentRequest?> GetConsentRequestByExternalReferenceAsync(Guid externalSystemId, string externalReference, CancellationToken ct = default) =>
+        (_consentWorkflowConfigStore ??= new GovernanceConsentWorkflowConfigRepository(this)).GetConsentRequestByExternalReferenceAsync(externalSystemId, externalReference, ct);
+
+    public Task<ConsentRequest> RejectExternalConsentRequestAsync(
+        Guid requestId,
+        ExternalDecisionAttribution attribution,
+        Sid effectiveApproverSid,
+        string reason,
+        CancellationToken ct = default) =>
+        (_consentWorkflowConfigStore ??= new GovernanceConsentWorkflowConfigRepository(this)).RejectExternalConsentRequestAsync(requestId, attribution, effectiveApproverSid, reason, ct);
+
+    public Task<Autheris.Application.Common.Interfaces.ConsentRequestPage> QueryConsentRequestsAsync(
+        Autheris.Application.Common.Interfaces.ConsentRequestPageQuery query,
+        CancellationToken ct = default) =>
+        (_consentWorkflowConfigStore ??= new GovernanceConsentWorkflowConfigRepository(this)).QueryConsentRequestsAsync(query, ct);
 
     /// <summary>A write and its audit entries in one transaction: entries follow an applied write and commit with it (fail closed both ways).</summary>
     internal async Task<T> WriteWithAuditAsync<T>(

@@ -16,7 +16,7 @@ public sealed class ConsentMaterializationGuardArchitectureTests
     private static readonly string[] RepositoryFiles =
     [
         "GovernanceRepository.Consent.cs",
-        "GovernanceRepository.ConsentWorkflow.cs",
+        "GovernanceConsentWorkflowConfigRepository.cs",
         "GovernanceRepository.ConsentGrants.cs"
     ];
 

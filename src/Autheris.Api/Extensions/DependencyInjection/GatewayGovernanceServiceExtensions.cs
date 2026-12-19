@@ -253,9 +253,6 @@ public static partial class GatewayGovernanceServiceExtensions
             IConsentApprovalRepository,
             ITableRelationRepository,
             IAuditChainExportSource,
-            IAuditPurgeKeyProvider,
-            Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository,
-            Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository,
             Autheris.Application.ConsentRequests.Events.IConsentEventOutbox,
             Autheris.Application.Governance.Grants.IGrantExpiryStore,
             IClassificationRepository,
@@ -281,11 +278,11 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>()));
         services.AddSingleton<IConsentRepository>(sp => sp.GetRequiredService<Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository>());
         services.AddSingleton<IAuditLogRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IAuditPurgeKeyProvider>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IAuditPurgeKeyProvider>(sp => new GovernanceAuditPurgeKeyProvider(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<IPolicyEpochRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IConsentApprovalRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>(sp => new GovernanceConsentWorkflowConfigRepository(sp.GetRequiredService<IGovernanceDbSession>()));
+        services.AddSingleton<Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository>(sp => new GovernanceConsentWorkflowAdminRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Governance.Grants.IGrantExpiryStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IConsentDescriptionRepository>(sp => sp.GetRequiredService<Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository>()); // INC1 (same validating decorator instance as IConsentRepository)

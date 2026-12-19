@@ -27,7 +27,8 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // #1856 WP4 Batch 4 extracted access profiles, golden queries, webhook secret rewrap and authz migration report into standalone stores over IGovernanceDbSession.
     // #1856 WP4 Batch 5 decoupled the 4 catalog helpers, un-nested GrantRecordStore, decoupled GovernanceDomainIdentity, and extracted CDC stream & key stores over IGovernanceDbSession.
     // #1856 WP4 Batch 6 migrated migration runners and UcProvisioningStore to IGovernanceDbSession (concrete Infra params = 0), moved WriteWithAuditAndConsentEventsAsync off GovernanceRepository, and extracted GovernanceProfileAssignmentStore and GovernanceCatalogChangeStore.
-    public const int MaxAllowedLoc = 12_585;
+    // #1856 WP4 Batch 7 extracted GovernanceAuditPurgeKeyProvider, GovernanceConsentWorkflowConfigRepository, and GovernanceConsentWorkflowAdminRepository over IGovernanceDbSession (and folded the 4 IAuditLogRepository purge methods into GovernanceRepository.Audit.cs).
+    public const int MaxAllowedLoc = 11_557;
 
     [Fact]
     [Trait("Category", "Architecture")]

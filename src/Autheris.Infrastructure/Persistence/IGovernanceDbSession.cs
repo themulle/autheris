@@ -157,6 +157,9 @@ public interface IGovernanceDbSession
     /// <summary>Separate DDL migration connection string, when configured.</summary>
     internal string? MigrationConnectionString { get; }
 
+    /// <summary>Active HMAC key used to sign audit entries and purge checkpoints.</summary>
+    internal byte[]? AuditHmacKey { get; }
+
     /// <summary>Legacy HMAC key used to sign audit entries written during runtime migrations.</summary>
     internal byte[]? LegacyAuditHmacKey { get; }
 
@@ -203,6 +206,15 @@ public interface IGovernanceDbSession
 
     /// <summary>Reads the current catalog version.</summary>
     internal Task<CatalogVersion> GetCatalogVersionAsync(CancellationToken ct);
+
+    /// <summary>Loads a consent request by id.</summary>
+    internal Task<Autheris.Domain.Model.ConsentRequest?> GetConsentRequestAsync(Guid requestId, CancellationToken ct);
+
+    /// <summary>Engine-specific SQL for reading a consent request status with a row lock.</summary>
+    internal string SelectRequestStatusForUpdateSql { get; }
+
+    /// <summary>Test seam invoked inside decision transactions between locked read and guarded state transition.</summary>
+    internal Func<DbConnection, DbTransaction, CancellationToken, Task>? ConsentStatusUpdateSeam { get; }
 }
 
 /// <summary>Command construction shared by the governance stores.</summary>

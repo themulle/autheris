@@ -59,8 +59,9 @@ public sealed class RestMcpHitlGovernanceTests
             ExternalReference = extRef
         });
 
-        (await repo.GetConsentRequestByExternalReferenceAsync(Guid.NewGuid(), extRef)).ShouldBeNull();
-        (await repo.GetConsentRequestByExternalReferenceAsync(extSysId, extRef)).ShouldNotBeNull();
+        var workflowConfig = new GovernanceConsentWorkflowConfigRepository(repo);
+        (await workflowConfig.GetConsentRequestByExternalReferenceAsync(Guid.NewGuid(), extRef)).ShouldBeNull();
+        (await workflowConfig.GetConsentRequestByExternalReferenceAsync(extSysId, extRef)).ShouldNotBeNull();
 
         await repo.ActivateConsentForAutoApproveAsync(created.Id);
         await repo.ActivateConsentForAutoApproveAsync(created.Id);
