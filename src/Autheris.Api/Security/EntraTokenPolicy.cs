@@ -215,12 +215,38 @@ public static class EntraTokenPolicy
             return null;
         }
 
-        if (TokenAccessScope.GetTokenScopes(principal).Any(s => !string.Equals(s, UnscopedValue, StringComparison.Ordinal)))
+        if (CarriesAnyScopeButUnscoped(principal))
         {
             return null;
         }
 
         return subjectResolver.ResolveSubject(principal).Type == SubjectType.ServicePrincipal ? match : null;
+    }
+
+    /// <summary>
+    /// True when the token carries any scope other than the unscoped <c>"/"</c>: a value of <c>scp</c>, its WS-Federation URI form or RFC 9068
+    /// <c>scope</c>, or a restricted-scope marker of the gateway. Reads the raw claims rather than <see cref="TokenAccessScope.GetTokenScopes"/>
+    /// so <see cref="RealmTokenScopePolicy"/> stays its scope-policy caller (enforced by architecture test).
+    /// </summary>
+    private static bool CarriesAnyScopeButUnscoped(ClaimsPrincipal principal)
+    {
+        foreach (var claim in principal.Claims)
+        {
+            if (!TokenAccessScope.IsScopeClaimType(claim.Type))
+            {
+                continue;
+            }
+
+            foreach (var scope in claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!string.Equals(scope, UnscopedValue, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return TokenAccessScope.GetRestrictedScopeMarkers(principal.Claims).Any(s => !string.Equals(s, UnscopedValue, StringComparison.Ordinal));
     }
 
     /// <summary>The value Entra puts in <c>scp</c> of an unscoped app-only agent token.</summary>

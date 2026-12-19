@@ -52,6 +52,7 @@ public sealed class EntraAgentIdentityAuditTests
     }
 
     [Fact]
+    [Trait("Category", "Security")]
     public void AuditRecord_OfAnOrdinaryApplication_IsUnchanged()
     {
         var context = SecurityContextFactory.CreateFromHttpContext(Context(OrdinaryApp()));

@@ -178,8 +178,10 @@ public sealed class EntraAgentIdentityRestrictionTests
                 ["xms_par_app_azp"] = Blueprint,
                 [TokenAccessScope.RestrictedScopeClaimType] = "Forged.Scope"
             },
-            IsAppOnly: true,
-            AgentRestrictedScopes: TokenAccessScope.GetRestrictedScopeMarkers(agent.Claims));
+            IsAppOnly: true)
+        {
+            AgentRestrictedScopes = TokenAccessScope.GetRestrictedScopeMarkers(agent.Claims),
+        };
 
         var principal = McpProtocolHandler.BuildPrincipalFromSession(session)!;
 

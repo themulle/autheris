@@ -42,9 +42,14 @@ public static class McpEndpoints
         IReadOnlyDictionary<string, string>? AdditionalClaims = null,
         DateTimeOffset? GroupsExpireAt = null,
         bool GroupsDegraded = false,
-        Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null,
-        IReadOnlyList<string>? AgentRestrictedScopes = null,
-        bool AgentUnrestricted = false);
+        Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null)
+    {
+        /// <summary>Issue #1990: the restricted scopes the gateway marked on an admitted agent identity (init-only, #1858).</summary>
+        public IReadOnlyList<string>? AgentRestrictedScopes { get; init; }
+
+        /// <summary>Issue #1990: the explicit opt-out of the agent identity's blueprint (init-only, #1858).</summary>
+        public bool AgentUnrestricted { get; init; }
+    }
 
     /// <summary>
     /// Autheris is a protected resource gateway, not an authorization server or OIDC provider: the two discovery
@@ -237,8 +242,11 @@ public static class McpEndpoints
         var agentRestrictedScopes = isAuthenticated ? Autheris.Domain.Security.TokenAccessScope.GetRestrictedScopeMarkers(principal.Claims) : null;
         var agentUnrestricted = isAuthenticated && Autheris.Domain.Security.TokenAccessScope.IsAgentUnrestricted(principal.Claims);
         return new McpCaller(principalId, userSid, roles, groupSids, clientIp, isReadOnly, additionalClaims,
-            Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded, identityFacts,
-            agentRestrictedScopes is { Count: > 0 } ? agentRestrictedScopes : null, agentUnrestricted);
+            Autheris.Domain.Identity.GroupResolutionClaims.ReadExpiresAt(principal), groupsDegraded, identityFacts)
+        {
+            AgentRestrictedScopes = agentRestrictedScopes is { Count: > 0 } ? agentRestrictedScopes : null,
+            AgentUnrestricted = agentUnrestricted,
+        };
     }
 
     internal static async Task ExecuteBatchGuardAsync(HttpContext context, RequestDelegate next)

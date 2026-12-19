@@ -61,9 +61,15 @@ public sealed record McpSessionContext(
     [property: System.Text.Json.Serialization.JsonIgnore] Autheris.Domain.Interfaces.IMcpEffectiveSwitches? EffectiveSwitches = null,
     // The identity facts the pipeline stamped on the request principal; re-stamped on the session principal. Never persisted: a session
     // restored from the store has no facts (fail closed).
-    [property: System.Text.Json.Serialization.JsonIgnore] Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] Autheris.Domain.Identity.IdentityFacts? IdentityFacts = null
+)
+{
     // Issue #1990: the restricted scopes the gateway marked on an admitted agent identity, and the explicit opt-out of its blueprint. Never
-    // persisted: a restored session has neither, so an agent identity is restricted by the fallback (fail closed).
-    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<string>? AgentRestrictedScopes = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool AgentUnrestricted = false
-);
+    // persisted: a restored session has neither, so an agent identity is restricted by the fallback (fail closed). Init-only members rather
+    // than optional constructor parameters, so the constructor surface does not grow (#1858).
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string>? AgentRestrictedScopes { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AgentUnrestricted { get; init; }
+}

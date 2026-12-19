@@ -709,9 +709,11 @@ public static partial class GatewayMcpServer
             caller.GroupsExpireAt,
             caller.GroupsDegraded,
             IsAppOnly: string.IsNullOrWhiteSpace(caller.UserSid),
-            IdentityFacts: caller.IdentityFacts,
-            AgentRestrictedScopes: caller.AgentRestrictedScopes,
-            AgentUnrestricted: caller.AgentUnrestricted);
+            IdentityFacts: caller.IdentityFacts)
+        {
+            AgentRestrictedScopes = caller.AgentRestrictedScopes,
+            AgentUnrestricted = caller.AgentUnrestricted,
+        };
     }
 
     private static McpSessionContext? TryBuildSession(HttpContext httpContext, GatewayOptions options, TimeProvider? timeProvider)
