@@ -133,11 +133,11 @@ public sealed class JsonAggregateAstTests
 
         Assert.Equal(
             "COALESCE(jsonb_agg(jsonb_build_object('id', \"id\")), '[]'::jsonb)",
-            Emit(TargetSqlDialect.PostgreSql, new JsonArrayAggExpression(elem)));
+            Emit(TargetSqlDialect.PostgreSql, new JsonArrayAggExpression(elem, OrderBy: [])));
 
         Assert.Equal(
             "jsonb_agg(jsonb_build_object('id', \"id\"))",
-            Emit(TargetSqlDialect.PostgreSql, new JsonArrayAggExpression(elem, CoalesceEmptyArray: false)));
+            Emit(TargetSqlDialect.PostgreSql, new JsonArrayAggExpression(elem, OrderBy: [], CoalesceEmptyArray: false)));
 
         Assert.Equal(
             "COALESCE(jsonb_agg(jsonb_build_object('id', \"id\") ORDER BY \"created_at\" DESC NULLS LAST), '[]'::jsonb)",
@@ -152,11 +152,11 @@ public sealed class JsonAggregateAstTests
 
         Assert.Equal(
             "COALESCE(to_json(collect_list(named_struct('id', `id`))), '[]')",
-            Emit(TargetSqlDialect.Databricks, new JsonArrayAggExpression(elem)));
+            Emit(TargetSqlDialect.Databricks, new JsonArrayAggExpression(elem, OrderBy: [])));
 
         Assert.Equal(
             "to_json(collect_list(named_struct('id', `id`)))",
-            Emit(TargetSqlDialect.Databricks, new JsonArrayAggExpression(elem, CoalesceEmptyArray: false)));
+            Emit(TargetSqlDialect.Databricks, new JsonArrayAggExpression(elem, OrderBy: [], CoalesceEmptyArray: false)));
 
         Assert.Throws<NotSupportedException>(() =>
             Emit(TargetSqlDialect.Databricks, new JsonArrayAggExpression(elem, OrderBy: orderBy)));
@@ -170,11 +170,11 @@ public sealed class JsonAggregateAstTests
 
         Assert.Equal(
             "COALESCE(JSON_ARRAYAGG(JSON_OBJECT('id': [id])), '[]')",
-            Emit(TargetSqlDialect.SqlServer, new JsonArrayAggExpression(elem)));
+            Emit(TargetSqlDialect.SqlServer, new JsonArrayAggExpression(elem, OrderBy: [])));
 
         Assert.Equal(
             "JSON_ARRAYAGG(JSON_OBJECT('id': [id]))",
-            Emit(TargetSqlDialect.SqlServer, new JsonArrayAggExpression(elem, CoalesceEmptyArray: false)));
+            Emit(TargetSqlDialect.SqlServer, new JsonArrayAggExpression(elem, OrderBy: [], CoalesceEmptyArray: false)));
 
         Assert.Equal(
             "COALESCE(JSON_ARRAYAGG(JSON_OBJECT('id': [id]) ORDER BY [id] DESC), '[]')",
@@ -187,7 +187,7 @@ public sealed class JsonAggregateAstTests
     [InlineData(TargetSqlDialect.Oracle)]
     public void JsonArrayAgg_UnsupportedDialect_ThrowsNotSupportedException(TargetSqlDialect dialect)
     {
-        var expr = new JsonArrayAggExpression(Col("id"));
+        var expr = new JsonArrayAggExpression(Col("id"), OrderBy: []);
         Assert.Throws<NotSupportedException>(() => Emit(dialect, expr));
     }
 

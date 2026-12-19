@@ -25,5 +25,5 @@ public sealed record JsonObjectExpression(IReadOnlyList<JsonObjectField> Fields)
 /// </summary>
 public sealed record JsonArrayAggExpression(
     Expression Element,
-    IReadOnlyList<OrderByElement>? OrderBy = null,
+    IReadOnlyList<OrderByElement> OrderBy,
     bool CoalesceEmptyArray = true) : Expression;

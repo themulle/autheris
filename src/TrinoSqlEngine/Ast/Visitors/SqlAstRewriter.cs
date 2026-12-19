@@ -671,7 +671,7 @@ public class SqlAstRewriter : ISqlAstVisitor<SqlNode>
     public virtual SqlNode VisitJsonArrayAgg(JsonArrayAggExpression node)
     {
         var element = (Expression)Visit(node.Element);
-        var orderBy = node.OrderBy != null ? RewriteNodes(node.OrderBy) : null;
+        var orderBy = RewriteNodes(node.OrderBy);
 
         if (ReferenceEquals(element, node.Element) && ReferenceEquals(orderBy, node.OrderBy))
             return node;
