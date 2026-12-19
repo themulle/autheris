@@ -314,6 +314,64 @@ public sealed class JsonAggregateAstTests
         Assert.Throws<MaskedColumnPredicateException>(() => visitor.Visit(stmtWithMaskedInAggOrderBy));
     }
 
+    // ---- Static SQL helper formatters (used by TreeSqlCompiler) ----
+
+    [Fact]
+    public void PostgreSql_FormatJsonArrayAggSql_CoversOrderCoalesceAndCast()
+    {
+        Assert.Equal(
+            "coalesce(jsonb_agg(obj), '[]'::jsonb)",
+            PostgreSqlDialectGenerator.FormatJsonArrayAggSql("obj"));
+
+        Assert.Equal(
+            "coalesce(jsonb_agg(obj ORDER BY \"id\" DESC), '[]'::jsonb)::text",
+            PostgreSqlDialectGenerator.FormatJsonArrayAggSql("obj", "\"id\" DESC", coalesceEmptyArray: true, castToText: true));
+
+        Assert.Equal(
+            "jsonb_agg(x.\"autheris_row\" ORDER BY x.\"autheris_rn\")",
+            PostgreSqlDialectGenerator.FormatJsonArrayAggSql("x.\"autheris_row\"", "x.\"autheris_rn\"", coalesceEmptyArray: false));
+
+        Assert.Equal(
+            "(jsonb_agg(obj))::text",
+            PostgreSqlDialectGenerator.FormatJsonArrayAggSql("obj", orderBySql: null, coalesceEmptyArray: false, castToText: true));
+    }
+
+    [Fact]
+    public void SqlServer_FormatForJsonPathSql_CoversRootChildAndSingleObject()
+    {
+        Assert.Equal(
+            "ISNULL((SELECT [id] AS [id] FROM [Orders] FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')",
+            SqlServerDialectGenerator.FormatForJsonPathSql("SELECT [id] AS [id] FROM [Orders]", includeNullValues: true, coalesceEmptyArray: true));
+
+        Assert.Equal(
+            "JSON_QUERY(ISNULL((SELECT [id] AS [id] FROM [Items] FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]'))",
+            SqlServerDialectGenerator.FormatForJsonPathSql("SELECT [id] AS [id] FROM [Items]", includeNullValues: true, coalesceEmptyArray: true, wrapJsonQuery: true));
+
+        Assert.Equal(
+            "JSON_QUERY((SELECT [id] AS [id] FROM [Profile] FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER))",
+            SqlServerDialectGenerator.FormatForJsonPathSql("SELECT [id] AS [id] FROM [Profile]", includeNullValues: true, withoutArrayWrapper: true, wrapJsonQuery: true));
+
+        Assert.Equal(
+            "(SELECT [id] AS [id] FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER)",
+            SqlServerDialectGenerator.FormatForJsonPathSql("SELECT [id] AS [id]", includeNullValues: true, withoutArrayWrapper: true));
+    }
+
+    [Fact]
+    public void Databricks_FormatCollectListSql_And_FormatToJsonArraySql()
+    {
+        Assert.Equal(
+            "collect_list(named_struct('id', `id`))",
+            DatabricksDialectGenerator.FormatCollectListSql("named_struct('id', `id`)"));
+
+        Assert.Equal(
+            "coalesce(to_json(arr, map('ignoreNullFields', 'false')), '[]')",
+            DatabricksDialectGenerator.FormatToJsonArraySql("arr"));
+
+        Assert.Equal(
+            "coalesce(to_json(arr), '[]')",
+            DatabricksDialectGenerator.FormatToJsonArraySql("arr", ignoreNullFieldsFalse: false));
+    }
+
     private sealed class DictMaskLookup(string table, string column) : IMaskedColumnLookup
     {
         public bool HasMask(string normalizedTableName, string columnName) =>

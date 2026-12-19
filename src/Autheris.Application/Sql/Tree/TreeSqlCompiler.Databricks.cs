@@ -3,6 +3,7 @@ using System.Text;
 using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Model;
+using TrinoSqlEngine.Ast.Generators;
 
 namespace Autheris.Application.Sql.Tree;
 
@@ -23,7 +24,7 @@ public static partial class TreeSqlCompiler
         BuildDatabricksStruct(ObjectPairs(plan, context, rowAlias));
 
     private static string BuildDatabricksStruct(IEnumerable<(string Key, string Expression)> pairs) =>
-        TrinoSqlEngine.Ast.Generators.DatabricksDialectGenerator.FormatStructSql(
+        DatabricksDialectGenerator.FormatStructSql(
             pairs.Select(p =>
             {
                 if (!SqlIdentifierGuard.IsValidIdentifier(p.Key))
@@ -46,7 +47,7 @@ public static partial class TreeSqlCompiler
                 plan.Order,
                 limit: null,
                 context);
-            return $"SELECT coalesce(to_json({directArr}, map('ignoreNullFields', 'false')), '[]') FROM ({inner}) AS {alias}";
+            return $"SELECT {DatabricksDialectGenerator.FormatToJsonArraySql(directArr)} FROM ({inner}) AS {alias}";
         }
 
         return BuildDatabricksProjectedRoot(
@@ -71,7 +72,7 @@ public static partial class TreeSqlCompiler
             order,
             limit: null,
             context);
-        return $"SELECT coalesce(to_json({arrExpr}, map('ignoreNullFields', 'false')), '[]') FROM ({projSql}) AS {aggAlias}";
+        return $"SELECT {DatabricksDialectGenerator.FormatToJsonArraySql(arrExpr)} FROM ({projSql}) AS {aggAlias}";
     }
 
     private static string BuildDatabricksChild(
@@ -152,26 +153,20 @@ public static partial class TreeSqlCompiler
     {
         if (limit == 0)
         {
-            return $"slice(collect_list({structExpr}), 1, 0)";
+            return $"slice({DatabricksDialectGenerator.FormatCollectListSql(structExpr)}, 1, 0)";
         }
 
         if (order.Count == 0)
         {
-            var listExpr = $"collect_list({structExpr})";
+            var listExpr = DatabricksDialectGenerator.FormatCollectListSql(structExpr);
             return limit is { } cap
                 ? $"slice({listExpr}, 1, {cap.ToString(CultureInfo.InvariantCulture)})"
                 : listExpr;
         }
 
-        var fields = new StringBuilder();
-        for (int i = 0; i < order.Count; i++)
-        {
-            var key = "__o" + i.ToString(CultureInfo.InvariantCulture);
-            fields.Append('\'').Append(key).Append("', ").Append(rowAlias).Append('.').Append(Q(context, order[i].Column)).Append(", ");
-        }
-
-        fields.Append("'__v', ").Append(structExpr);
-        var sorted = $"array_sort(collect_list(named_struct({fields})), (l, r) -> {BuildDatabricksComparator(order, context)})";
+        var structFields = order.Select((o, i) => ("__o" + i.ToString(CultureInfo.InvariantCulture), $"{rowAlias}.{Q(context, o.Column)}")).Append(("__v", structExpr));
+        var collected = DatabricksDialectGenerator.FormatCollectListSql(DatabricksDialectGenerator.FormatStructSql(structFields));
+        var sorted = $"array_sort({collected}, (l, r) -> {BuildDatabricksComparator(order, context)})";
         if (limit is { } maxItems)
         {
             sorted = $"slice({sorted}, 1, {maxItems.ToString(CultureInfo.InvariantCulture)})";

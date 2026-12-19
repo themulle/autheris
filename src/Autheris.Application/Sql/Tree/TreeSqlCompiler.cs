@@ -6,6 +6,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Exceptions;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using TrinoSqlEngine.Ast.Generators;
 
 namespace Autheris.Application.Sql.Tree;
 
@@ -876,11 +877,9 @@ public static partial class TreeSqlCompiler
         return context.Dialect switch
         {
             DatabaseDialect.SqlServer =>
-                $"SELECT ISNULL((SELECT {SqlServerSelectList(plan, context)} FROM ({inner}) AS {alias}" +
-                (order.Length > 0 ? $" ORDER BY {order}" : string.Empty) +
-                " FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')",
+                $"SELECT {SqlServerDialectGenerator.FormatForJsonPathSql($"SELECT {SqlServerSelectList(plan, context)} FROM ({inner}) AS {alias}{(order.Length > 0 ? " ORDER BY " + order : string.Empty)}", coalesceEmptyArray: true)}",
             DatabaseDialect.PostgreSql =>
-                $"SELECT coalesce(jsonb_agg({PostgresObject(plan, context)}{(order.Length > 0 ? " ORDER BY " + order : string.Empty)}), '[]'::jsonb)::text FROM ({inner}) AS {alias}",
+                $"SELECT {PostgreSqlDialectGenerator.FormatJsonArrayAggSql(PostgresObject(plan, context), order.Length > 0 ? order : null, coalesceEmptyArray: true, castToText: true)} FROM ({inner}) AS {alias}",
             _ => throw new NotSupportedException($"Tree SQL compiler does not support dialect '{context.Dialect}'.")
         };
     }
@@ -899,17 +898,14 @@ public static partial class TreeSqlCompiler
         switch (context.Dialect)
         {
             case DatabaseDialect.SqlServer:
-                if (!relation.IsList)
-                {
-                    return $"JSON_QUERY((SELECT {SqlServerSelectList(plan, context)} FROM ({inner}) AS {alias} FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER))";
-                }
-                return $"JSON_QUERY(ISNULL((SELECT {SqlServerSelectList(plan, context)} FROM ({inner}) AS {alias}" +
-                       (order.Length > 0 ? $" ORDER BY {order}" : string.Empty) +
-                       " FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]'))";
+                var childSelect = $"SELECT {SqlServerSelectList(plan, context)} FROM ({inner}) AS {alias}";
+                return relation.IsList
+                    ? SqlServerDialectGenerator.FormatForJsonPathSql(childSelect + (order.Length > 0 ? " ORDER BY " + order : string.Empty), coalesceEmptyArray: true, wrapJsonQuery: true)
+                    : SqlServerDialectGenerator.FormatForJsonPathSql(childSelect, withoutArrayWrapper: true, wrapJsonQuery: true);
 
             case DatabaseDialect.PostgreSql:
                 return relation.IsList
-                    ? $"(SELECT coalesce(jsonb_agg({PostgresObject(plan, context)}{(order.Length > 0 ? " ORDER BY " + order : string.Empty)}), '[]'::jsonb) FROM ({inner}) AS {alias})"
+                    ? $"(SELECT {PostgreSqlDialectGenerator.FormatJsonArrayAggSql(PostgresObject(plan, context), order.Length > 0 ? order : null, coalesceEmptyArray: true)} FROM ({inner}) AS {alias})"
                     : $"(SELECT {PostgresObject(plan, context)} FROM ({inner}) AS {alias})";
 
             default:
@@ -924,7 +920,7 @@ public static partial class TreeSqlCompiler
         BuildPostgresObject(ObjectPairs(plan, context));
 
     private static string BuildPostgresObject(IEnumerable<(string Key, string Expression)> pairs) =>
-        TrinoSqlEngine.Ast.Generators.PostgreSqlDialectGenerator.FormatJsonObjectSql(
+        PostgreSqlDialectGenerator.FormatJsonObjectSql(
             pairs.Select(p =>
             {
                 if (!SqlIdentifierGuard.IsValidIdentifier(p.Key))

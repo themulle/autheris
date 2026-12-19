@@ -539,6 +539,29 @@ public sealed class PostgreSqlDialectGenerator : SqlDialectGeneratorBase
         return chunks.Count == 0 ? "'{}'::jsonb" : string.Join(" || ", chunks);
     }
 
+    /// <summary>
+    /// Formats a PostgreSQL <c>jsonb_agg(...)</c> expression with optional <c>ORDER BY</c>,
+    /// <c>coalesce(..., '[]'::jsonb)</c> wrapping, and <c>::text</c> cast.
+    /// </summary>
+    public static string FormatJsonArrayAggSql(
+        string elementSql,
+        string? orderBySql = null,
+        bool coalesceEmptyArray = true,
+        bool castToText = false)
+    {
+        var agg = string.IsNullOrWhiteSpace(orderBySql)
+            ? $"jsonb_agg({elementSql})"
+            : $"jsonb_agg({elementSql} ORDER BY {orderBySql})";
+
+        if (!coalesceEmptyArray)
+        {
+            return castToText ? $"({agg})::text" : agg;
+        }
+
+        var coalesced = $"coalesce({agg}, '[]'::jsonb)";
+        return castToText ? $"{coalesced}::text" : coalesced;
+    }
+
     protected internal override void FormatJsonObject(ref ValueStringBuilder builder, JsonObjectExpression json, SqlEmitterContext context)
     {
         if (json.Fields.Count == 0)
