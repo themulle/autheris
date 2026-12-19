@@ -68,8 +68,7 @@ public sealed class ProtectionStoreAccessArchitectureTests
             typeof(GovernanceDomainService).Assembly,
             typeof(GovernanceDomainStore).Assembly,
             typeof(GovernanceDomainEndpoints).Assembly,
-            typeof(Autheris.GraphQL.Types.Mutation).Assembly,
-            typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly
+            typeof(Autheris.GraphQL.Types.Mutation).Assembly
         };
 
         var directCallers = new List<string>();

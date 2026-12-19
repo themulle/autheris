@@ -226,7 +226,7 @@ public sealed class RealmRoleOriginTests
         // End-to-end through GroupSidResolver + IdentityPipeline
         var options = Options.Create(new GatewayOptions());
         var groupResolver = new GroupSidResolver(roleResolver, [provider, customProvider], options);
-        var pipeline = new IdentityPipeline(registry, groupResolver, roleResolver, options: options);
+        var pipeline = new IdentityPipeline(registry, groupResolver, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), roleResolver, options: options);
         var raw = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "user-1"), new Claim("sub", "user-1")], "Bearer"));
 
         var processed = await pipeline.ProcessAsync(raw, "Bearer", null, CancellationToken.None);

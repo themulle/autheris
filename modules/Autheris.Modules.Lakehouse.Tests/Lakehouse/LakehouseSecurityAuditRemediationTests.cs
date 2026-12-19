@@ -1,10 +1,6 @@
 #pragma warning disable CA2012 // NSubstitute .Returns(...) configures a ValueTask member; the instance is not consumed here.
-namespace Autheris.Extensions.Tests;
+namespace Autheris.Modules.Lakehouse.Tests.Lakehouse;
 
-using Autheris.Modules.Lakehouse.Models;
-using Autheris.Application.Sql.Catalog;
-using Autheris.Application.Audit;
-using Autheris.Tests.Common;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,22 +9,18 @@ using System.Net;
 using System.Net.Http;
 using System.Security;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Catalog.Interfaces;
-using Autheris.Application.Catalog.Semantic;
 using Autheris.Application.Common.Interfaces;
-using Autheris.Application.State;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Modules.Dbt;
 using Autheris.Extensions.Lakehouse.Interfaces;
 using Autheris.Extensions.Lakehouse.Services;
-using Autheris.Tests.Common.Fakes;
+using Autheris.Modules.Lakehouse.Models;
+using Autheris.Tests.Common;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -38,35 +30,12 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// Regression tests for the extension findings of security review 2026-10-02 (H-18 .. H-20, M-32 .. M-35, low findings).
+/// Regression tests for the Lakehouse extension findings migrated from Autheris.Extensions.Tests.
 /// </summary>
 [Trait("Category", "Security")]
-public sealed class LakehouseAndCatalogExtensionsSecurityTests
+public sealed class LakehouseSecurityAuditRemediationTests
 {
     private static readonly string AzureKey = Convert.ToBase64String(Encoding.UTF8.GetBytes("12345678901234567890123456789012"));
-
-    private sealed class RecordingHandler : HttpMessageHandler
-    {
-        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
-        public List<HttpRequestMessage> Requests { get; } = [];
-
-        public RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage>? responder = null)
-        {
-            _responder = responder ?? (_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Requests.Add(request);
-            return Task.FromResult(_responder(request));
-        }
-    }
-
-    private sealed class PassThroughMaskingProvider : IColumnMaskingProvider
-    {
-        public object? MaskValue(string columnName, object? rawValue, MaskingRule rule) =>
-            rawValue == null ? null : $"MASKED[{rule.RuleType}]";
-    }
 
     private static IOptions<GatewayOptions> AzureOptions(string account = "prodaccount") => Options.Create(new GatewayOptions
     {
@@ -81,8 +50,26 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         }
     });
 
-    private static string Hmac(string content, string secret) =>
-        Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(content)));
+    [Fact]
+    public void Iceberg_ValidateManifestLocation_RejectsTraversalAndRestrictedPaths()
+    {
+        // CRIT-07: Iceberg manifest location must reject null bytes, restricted paths, and directory traversal
+        Should.Throw<SecurityException>(() =>
+            IcebergMetadataReader.ValidateManifestLocation("metadata.json\0", null));
+
+        Should.Throw<SecurityException>(() =>
+            IcebergMetadataReader.ValidateManifestLocation("/etc/passwd", null));
+
+        Should.Throw<SecurityException>(() =>
+            IcebergMetadataReader.ValidateManifestLocation("/var/run/secrets/token", null));
+
+        // When tableLocation is specified, manifest must reside within table directory
+        Should.Throw<SecurityException>(() =>
+            IcebergMetadataReader.ValidateManifestLocation("/data/other_table/metadata.json", "/data/my_table"));
+
+        // Valid inside table location
+        IcebergMetadataReader.ValidateManifestLocation("/data/my_table/metadata.json", "/data/my_table");
+    }
 
     // ------------------------------------------------------------------ H-18
 
@@ -423,25 +410,6 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         }
     }
 
-    // ------------------------------------------------------------------ M-34
-
-    [Fact]
-    public async Task M34_DbtWebhook_WithoutTimestampOrEventId_IsRejected()
-    {
-        const string secret = "dbt-secret-m34";
-        var receiver = new DbtWebhookReceiver(
-            Options.Create(new GatewayOptions { Dbt = new DbtOptions { WebhookSecret = secret } }),
-            Substitute.For<IDbtHealthCircuitBreaker>(),
-            NullLogger<DbtWebhookReceiver>.Instance,
-            clusterState: new InMemoryClusterStateProvider());
-
-        var noTimestamp = $"{{\"eventId\":\"evt_{Guid.NewGuid():N}\",\"eventType\":\"job_run.completed\"}}";
-        var noEventId = $"{{\"eventType\":\"job_run.completed\",\"timestamp\":\"{DateTimeOffset.UtcNow:O}\"}}";
-
-        (await receiver.HandleVerifiedAsync(noTimestamp)).Success.ShouldBeFalse();
-        (await receiver.HandleVerifiedAsync(noEventId)).Success.ShouldBeFalse();
-    }
-
     // ------------------------------------------------------------------ Low findings
 
     [Fact]
@@ -543,21 +511,26 @@ public sealed class LakehouseAndCatalogExtensionsSecurityTests
         matchRows[0]["region"].ShouldBe("MASKED[REDACT]");
     }
 
-    private sealed class UnfilteredSingleTableRepo(TableMetadata stored) : ITableMetadataRepository
+    private sealed class RecordingHandler : HttpMessageHandler
     {
-        public TableMetadata? Upserted { get; private set; }
-        public Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default)
-            => Task.FromResult<TableMetadata?>(table == stored.Identifier ? stored : null);
-        public Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<TableMetadata>>([stored]);
-        public Task<TableMetadata> UpsertTableMetadataAsync(TableMetadata metadata, CancellationToken ct = default)
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+        public List<HttpRequestMessage> Requests { get; } = [];
+
+        public RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage>? responder = null)
         {
-            Upserted = metadata;
-            return Task.FromResult(metadata);
+            _responder = responder ?? (_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
         }
-        public Task<TableKeyDefinitionChange?> ReplaceTableKeyDefinitionAsync(
-            TableIdentifier table, IReadOnlyList<string> primaryKey, IReadOnlyList<TableIndexDefinition> indexes,
-            IReadOnlyList<KeyColumnDirection>? primaryKeyDirections = null, CancellationToken ct = default)
-            => throw new NotSupportedException();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return Task.FromResult(_responder(request));
+        }
+    }
+
+    private sealed class PassThroughMaskingProvider : IColumnMaskingProvider
+    {
+        public object? MaskValue(string columnName, object? rawValue, MaskingRule rule) =>
+            rawValue == null ? null : $"MASKED[{rule.RuleType}]";
     }
 }

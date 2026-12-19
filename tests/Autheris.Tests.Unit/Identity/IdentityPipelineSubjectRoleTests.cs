@@ -35,8 +35,8 @@ public sealed class IdentityPipelineSubjectRoleTests
     private static IdentityPipeline Pipeline(IdentityRealm realm, IRoleResolver resolver, IAuditWriter? audit, FakeIdentityRealmRegistry? registry = null)
     {
         return new IdentityPipeline(
-            registry ?? new FakeIdentityRealmRegistry(realm), new FakeGroupResolver(), resolver, null,
-            Options.Create(new GatewayOptions()), null, null, audit);
+            registry ?? new FakeIdentityRealmRegistry(realm), new FakeGroupResolver(), audit!, resolver, null,
+            Options.Create(new GatewayOptions()), null, null);
     }
 
     private static async Task<ClaimsPrincipal> Run(IdentityPipeline pipeline, ClaimsIdentity token) =>
@@ -131,11 +131,9 @@ public sealed class IdentityPipelineSubjectRoleTests
     }
 
     [Fact]
-    public async Task NoAuditWriter_MappedRolesNotApplied()
+    public void NoAuditWriter_MappedRolesNotApplied()
     {
-        var principal = await Run(Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), null), SubjectRoleMappingTests.Token());
-
-        Roles(principal).ShouldBeEmpty();
+        Should.Throw<ArgumentNullException>(() => Pipeline(SubjectRoleMappingTests.Realm(), Resolver(), null));
     }
 
     [Fact]

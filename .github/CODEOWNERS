@@ -79,7 +79,6 @@ src/Autheris.Api/UI/  @themulle
 src/Autheris.Infrastructure/  @themulle
 src/Autheris.Application/  @themulle
 src/Autheris.Domain/  @themulle
-src/Autheris.Extensions/  @themulle
 deploy/  @themulle
 .github/  @themulle
 Dockerfile*  @themulle

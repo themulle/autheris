@@ -514,6 +514,7 @@ public sealed class ProductSyncProcedureTests : IDisposable
             TrinoSqlEngine.FastSqlEngine.Default,
             new StubContainerOwnership(),
             _h.Audit,
+            _h.Outbox,
             catalogStore: catalogStore);
         var sync = new ProductSyncService(
             service,

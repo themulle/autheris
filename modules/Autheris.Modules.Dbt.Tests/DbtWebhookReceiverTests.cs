@@ -287,6 +287,26 @@ public sealed class DbtWebhookReceiverTests
         res.Message.ShouldBe("Webhook deduplication unavailable.");
     }
 
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task M34_DbtWebhook_WithoutTimestampOrEventId_IsRejected()
+    {
+        const string secret = "dbt-secret-m34";
+        var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-14T12:00:00Z"));
+        var receiver = new DbtWebhookReceiver(
+            Options.Create(new GatewayOptions { Dbt = new DbtOptions { WebhookSecret = secret } }),
+            Substitute.For<IDbtHealthCircuitBreaker>(),
+            NullLogger<DbtWebhookReceiver>.Instance,
+            clusterState: new InMemoryClusterStateProvider(time),
+            timeProvider: time);
+
+        var noTimestamp = $"{{\"eventId\":\"evt_{Guid.NewGuid():N}\",\"eventType\":\"job_run.completed\"}}";
+        var noEventId = $"{{\"eventType\":\"job_run.completed\",\"timestamp\":\"{time.GetUtcNow():O}\"}}";
+
+        (await receiver.HandleVerifiedAsync(noTimestamp)).Success.ShouldBeFalse();
+        (await receiver.HandleVerifiedAsync(noEventId)).Success.ShouldBeFalse();
+    }
+
     private sealed class NoopCircuitBreaker : IDbtHealthCircuitBreaker
     {
         public ValueTask<DbtHealthState> GetTableHealthAsync(TableIdentifier table, CancellationToken ct = default)

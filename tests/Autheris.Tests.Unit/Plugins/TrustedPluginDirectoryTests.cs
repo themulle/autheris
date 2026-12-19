@@ -104,7 +104,7 @@ public sealed class TrustedPluginDirectoryTests : IDisposable
         Should.Throw<SecurityException>(() =>
             new PluginManager(NullLogger<PluginManager>.Instance, DevelopmentServices(), options).LoadPluginsFromDirectory(_dir));
         Should.Throw<SecurityException>(() =>
-            new AuthPluginHost(options, NullLogger<AuthPluginHost>.Instance, DevelopmentServices()).LoadPluginsFromDirectory(_dir));
+            new AuthPluginHost(options, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, DevelopmentServices()).LoadPluginsFromDirectory(_dir));
     }
 
     [Fact]

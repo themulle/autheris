@@ -73,7 +73,6 @@ Autheris maintains a comprehensive test suite of **5,600+ automated tests** veri
 | [`TrinoSqlEngine.Tests`](../tests/TrinoSqlEngine.Tests) | Parser & Compiler | **1,421** | SQL AST generation, dialect pushdown (T-SQL, PostgreSQL, DuckDB, Oracle, Snowflake), constant folding, keyword support, and injection prevention. |
 | [`Autheris.Tests.Architecture`](../tests/Autheris.Tests.Architecture) | Architecture & Layering | **13** | Clean / Onion Architecture constraints, zero-dependency domain, no foreign SDK leaks into core, and isolation rules. |
 | [`Autheris.Tests.Integration`](../tests/Autheris.Tests.Integration) | End-to-End Integration | **239** | HTTP endpoints via `WebApplicationFactory<Program>`, PostgreSQL flows, OData, WebSQL, and ForwardAuth. |
-| [`Autheris.Extensions.Tests`](../tests/Autheris.Extensions.Tests) | Foreign Connectors | **60+** | Iceberg Lakehouse, DataCatalog orchestration, and OpenLineage. |
 | [`Autheris.Modules.Dbt.Tests`](../modules/Autheris.Modules.Dbt.Tests) | dbt Module | **40+** | dbt manifest sync, model contracts, proposals, exposures, and Cloud webhooks. |
 
 ### 2.2 Executing Tests Locally

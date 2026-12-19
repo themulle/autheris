@@ -111,6 +111,7 @@ public sealed class GatewayRoleEvaluatorTests
         var pipeline = new IdentityPipeline(
             registry,
             new GroupSidResolver(null, [], options),
+            NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             options: options);
 
         var raw = new ClaimsPrincipal(new ClaimsIdentity(

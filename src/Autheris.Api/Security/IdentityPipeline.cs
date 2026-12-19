@@ -84,19 +84,19 @@ public sealed class IdentityPipeline : IIdentityPipeline
     private readonly IOptions<GatewayOptions>? _options;
     private readonly ILogger<IdentityPipeline> _logger;
     private readonly TimeProvider _time;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
 
     public IdentityPipeline(
         IIdentityRealmRegistry? realmRegistry,
         IGroupSidResolver groupResolver,
+        IAuditWriter auditWriter,
         IRoleResolver? roleResolver = null,
         IFunctionalRightMapper? functionalRightMapper = null,
         IOptions<GatewayOptions>? options = null,
         ILogger<IdentityPipeline>? logger = null,
-        TimeProvider? timeProvider = null,
-        IAuditWriter? auditWriter = null)
+        TimeProvider? timeProvider = null)
     {
-        _auditWriter = auditWriter;
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _time = timeProvider ?? TimeProvider.System;
         _realmRegistry = realmRegistry;
         _groupResolver = groupResolver ?? throw new ArgumentNullException(nameof(groupResolver));
@@ -523,12 +523,6 @@ public sealed class IdentityPipeline : IIdentityPipeline
         for (var i = 0; i < names.Length; i++)
         {
             names[i] = mapped[i].ToString();
-        }
-
-        if (_auditWriter is null)
-        {
-            _logger.LogWarning("Workload role mapping for realm {RealmId} is not applied: no audit writer (fail-closed).", realmId);
-            return [];
         }
 
         var subject = identity.FindFirst("sub")?.Value ?? string.Empty;

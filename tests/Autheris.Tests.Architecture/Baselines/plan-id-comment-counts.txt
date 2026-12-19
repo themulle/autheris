@@ -2,7 +2,6 @@
 Autheris.Api|0
 Autheris.Application|0
 Autheris.Domain|0
-Autheris.Extensions|0
 Autheris.GraphQL|0
 Autheris.Infrastructure|0
 TrinoSqlEngine|0

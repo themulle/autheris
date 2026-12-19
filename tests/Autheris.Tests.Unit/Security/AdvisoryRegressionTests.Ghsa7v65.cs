@@ -86,7 +86,7 @@ public sealed partial class AdvisoryRegressionTests
         var roleProvider = new StaticRoleProvider("stub-role-provider", ["realm:oidc-b:team-4001"]);
         var roleResolver = new RoleResolver(registry, [roleProvider], roleCache, options);
         var groupResolver = new GroupSidResolver(roleResolver, [roleProvider], options);
-        var pipeline = new IdentityPipeline(registry, groupResolver, roleResolver, options: options);
+        var pipeline = new IdentityPipeline(registry, groupResolver, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), roleResolver, options: options);
 
         const string victimAdSid = "S-1-5-21-1000-2000-3000-1001";
         var forgedOidcPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
@@ -159,7 +159,7 @@ public sealed partial class AdvisoryRegressionTests
                 RealmProvisioningMode.None,
                 issuers: ["https://strict.example"],
                 userKeyClaim: "sub");
-            var strictPipeline = new IdentityPipeline(new FakeIdentityRealmRegistry(strictRealm), groupResolver, options: options);
+            var strictPipeline = new IdentityPipeline(new FakeIdentityRealmRegistry(strictRealm), groupResolver, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), options: options);
             var missingSubPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
                 [
                     new Claim("iss", "https://strict.example"),
@@ -226,7 +226,7 @@ public sealed partial class AdvisoryRegressionTests
             scimGroupStore: scimStore,
             scimProvisioningStore: scimStore,
             roleCache: cache);
-        var pipeline = new IdentityPipeline(registry, groupResolver, roleResolver, options: options);
+        var pipeline = new IdentityPipeline(registry, groupResolver, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), roleResolver, options: options);
 
         // OIDC SCIM realm without onprem_sid: synthesized PrimarySid must not collide with ScimIdentityCorrelator objectSid check.
         var oidcPrincipal = new ClaimsPrincipal(new ClaimsIdentity(

@@ -58,7 +58,7 @@ public static partial class GatewayGovernanceServiceExtensions
             sp.GetRequiredService<TrinoSqlEngine.ISqlEngine>(),
             sp.GetRequiredService<IContainerOwnership>(),
             sp.GetRequiredService<IAuditWriter>(),
-            sp.GetService<IConsentEventOutbox>(),
+            sp.GetRequiredService<IConsentEventOutbox>(),
             sp.GetService<TimeProvider>(),
             sp.GetService<ILogger<DataProductService>>(),
             sp.GetService<IProductCatalogStore>(),

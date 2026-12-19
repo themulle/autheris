@@ -142,6 +142,7 @@ public sealed class DataProductContainerTests
         var cols = new StubCatalogColumns();
         var service = new DataProductService(
             store, authority, cols, FastSqlEngine.Default, ownershipRepo, audit,
+            NSubstitute.Substitute.For<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(),
             timeProvider: new FakeTimeProvider(T0),
             downgradeGuard: new ViewDowngradeGuard(caps, audit, new FakeTimeProvider(T0)),
             policyProvider: policyProvider);
@@ -223,6 +224,7 @@ public sealed class DataProductContainerTests
         var authority = new ProductAuthorityService(ownershipRepo, store, new FakeTimeProvider(T0), caps, domainRepo, tableRepo);
         var service = new DataProductService(
             store, authority, new StubCatalogColumns(), FastSqlEngine.Default, ownershipRepo, audit,
+            NSubstitute.Substitute.For<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(),
             timeProvider: new FakeTimeProvider(T0),
             downgradeGuard: new ViewDowngradeGuard(caps, audit, new FakeTimeProvider(T0)));
 

@@ -892,7 +892,9 @@ w.Item.Schema, w.Item.Name, commit, _time.GetUtcNow(), ct).ConfigureAwait(false)
             ? declared with { TimeoutSeconds = maxTimeout }
             : declared;
 
-        var policyRejection = _procedureLoader.CheckPolicy(effective);
+        var policyRejection = filterSnapshot is not null
+            ? _procedureLoader.CheckPolicy(effective, filterSnapshot)
+            : await _procedureLoader.CheckPolicyAsync(effective, ct).ConfigureAwait(false);
         if (policyRejection is not null)
         {
             throw new ProductSyncRejectedException(ProductSyncReasons.ForProcedurePolicy(policyRejection), entry.FileIndex);

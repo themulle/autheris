@@ -19,7 +19,6 @@ public sealed class HostedServiceCoordinationRatchetTests
         typeof(HostedServiceCoordinationAttribute).Assembly,
         typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
         typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
         typeof(Program).Assembly,
         typeof(Autheris.Modules.Abstractions.IAutherisModule).Assembly,
         typeof(Autheris.Modules.Dbt.DbtModule).Assembly,

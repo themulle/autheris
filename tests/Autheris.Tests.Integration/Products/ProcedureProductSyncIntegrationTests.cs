@@ -234,6 +234,7 @@ public abstract class ProcedureProductSyncIntegrationTestsBase : IAsyncLifetime
             FastSqlEngine.Default,
             ownership,
             auditWriter,
+            Store.Services.GetRequiredService<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(),
             catalogStore: toggleCatalogStore,
             writeInvalidator: Store.Services.GetService<IGovernanceWriteInvalidator>());
 

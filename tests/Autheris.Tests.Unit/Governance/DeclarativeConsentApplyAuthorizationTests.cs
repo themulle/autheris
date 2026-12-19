@@ -347,6 +347,7 @@ public sealed class DeclarativeConsentApplyAuthorizationTests
         var pipeline = new Autheris.Api.Security.IdentityPipeline(
             registry,
             new Autheris.Application.Identity.GroupSidResolver(null, [], options),
+            Autheris.Tests.Unit.Security.NullFake.Create<Autheris.Application.Audit.IAuditWriter>(),
             options: options);
 
         var raw = new ClaimsPrincipal(new ClaimsIdentity(
