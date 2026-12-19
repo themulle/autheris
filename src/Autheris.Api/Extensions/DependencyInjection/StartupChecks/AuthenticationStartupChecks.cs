@@ -156,6 +156,11 @@ internal static class AuthenticationStartupChecks
                 throw new ValidationException($"Configuration error EntraId.AgentBlueprints[{i}]: blueprint {id:D} must not also be listed in AllowedClientIds or AppOnlyClientIds, nor be the gateway ClientId.");
             }
         }
+
+        if (!Guid.TryParse(entra.TenantId?.Trim(), out var tenantId) || tenantId == Guid.Empty)
+        {
+            throw new ValidationException("Configuration error EntraId.TenantId: must be a non-empty GUID when AgentBlueprints is configured (values like 'common', 'organizations', or 'consumers' are not allowed).");
+        }
     }
 
     private static bool IsSameClientId(Guid id, IEnumerable<string>? clientIds) =>

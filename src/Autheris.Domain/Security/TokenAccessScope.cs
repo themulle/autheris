@@ -211,6 +211,60 @@ public static class TokenAccessScope
             && string.Equals(configuredBare, tokenBare, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly HashSet<string> EmptyScopeSet = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Issue #2000: returns the configured restricted scopes held by <paramref name="principal"/> (bare names, case-insensitive).
+    /// An agent identity whose restricted-scope markers are absent (and without the explicit opt-out marker) holds every configured
+    /// restricted scope (fail closed). Returns an empty set when <paramref name="principal"/> is null or
+    /// <paramref name="restrictedScopes"/> is null or empty.
+    /// </summary>
+    public static IReadOnlySet<string> GetHeldRestrictedScopes(ClaimsPrincipal? principal, IEnumerable<string>? restrictedScopes)
+    {
+        if (principal is null || restrictedScopes is null)
+        {
+            return EmptyScopeSet;
+        }
+
+        var configured = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var scope in restrictedScopes)
+        {
+            if (string.IsNullOrWhiteSpace(scope))
+            {
+                continue;
+            }
+
+            var bare = ScopeNames.ToBareName(scope.Trim());
+            if (bare.Length > 0)
+            {
+                configured.Add(bare);
+            }
+        }
+
+        if (configured.Count == 0)
+        {
+            return EmptyScopeSet;
+        }
+
+        // Fail closed: an agent identity without restricted-scope markers and without opt-out holds every configured restricted scope.
+        if (GetRestrictedScopeMarkers(principal.Claims).Count == 0 && IsRestrictedAgentIdentity(principal.Claims))
+        {
+            return configured;
+        }
+
+        HashSet<string>? held = null;
+        foreach (var tokenScope in GetTokenScopes(principal))
+        {
+            var bare = ScopeNames.ToBareName(tokenScope.Trim());
+            if (bare.Length > 0 && configured.TryGetValue(bare, out var match))
+            {
+                (held ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(match);
+            }
+        }
+
+        return held ?? EmptyScopeSet;
+    }
+
     /// <summary>
     /// The scope set of governance decisions: the delegated scopes and, issue #1990, the restricted scopes of an admitted agent identity
     /// (or <see cref="AgentIdentityScope"/> when the agent identity's restricted-scope claims are missing).

@@ -14,25 +14,10 @@ public static class WebSqlViewScopePolicy
     public const string RefusalMessage =
         "Structured WebSQL views are not allowed for this token scope; send a fixed SQL statement without 'view'.";
 
-    /// <summary>True when the caller holds any scope listed in <paramref name="restrictedScopes"/> (bare name, case-insensitive).</summary>
-    public static bool IsViewDisabled(ClaimsPrincipal? principal, IReadOnlyList<string>? restrictedScopes)
-    {
-        if (principal is null || restrictedScopes is null || restrictedScopes.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var tokenScope in TokenAccessScope.GetTokenScopes(principal))
-        {
-            foreach (var configured in restrictedScopes)
-            {
-                if (TokenAccessScope.IsSameScope(configured, tokenScope))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
+    /// <summary>
+    /// True when the caller holds any scope listed in <paramref name="restrictedScopes"/> (bare name, case-insensitive),
+    /// including the agent-identity fallback when markers are absent and not opted out.
+    /// </summary>
+    public static bool IsViewDisabled(ClaimsPrincipal? principal, IReadOnlyList<string>? restrictedScopes) =>
+        TokenAccessScope.GetHeldRestrictedScopes(principal, restrictedScopes).Count > 0;
 }
