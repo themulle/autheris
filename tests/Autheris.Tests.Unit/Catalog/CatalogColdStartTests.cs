@@ -22,12 +22,11 @@ public sealed class CatalogColdStartTests
     private static CatalogSnapshotProvider CreateProvider(Func<CatalogVersion> version, IReadOnlyList<TableMetadata>? tables = null)
     {
         var repo = Substitute.For<IGovernanceRepository>();
+        var relationRepo = new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository();
         repo.StubAllTables(tables ?? []);
-        repo.GetAllRelationsAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<TableRelation>>(Array.Empty<TableRelation>()));
         var versions = Substitute.For<ICatalogVersionProvider>();
         versions.GetCatalogVersionAsync(Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<CatalogVersion>(version()));
-        return new CatalogSnapshotProvider(repo, versions);
+        return new CatalogSnapshotProvider(repo, versions, relationRepository: relationRepo);
     }
 
     [Trait("Category", "Security")]

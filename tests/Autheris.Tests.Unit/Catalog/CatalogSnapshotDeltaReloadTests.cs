@@ -50,7 +50,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var versionProvider = new FakeVersionProvider(new CatalogVersion(1, 1));
         var time = new FakeTimeProvider(StartUtc);
 
-        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, null, null, time);
+        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository(), null, null, time);
         var initial = await provider.GetSnapshotAsync();
         initial.TableCount.ShouldBe(3);
         repo.GetAllTablesCallCount.ShouldBe(1);
@@ -84,7 +84,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var versionProvider = new FakeVersionProvider(new CatalogVersion(1, 1));
         var time = new FakeTimeProvider(StartUtc);
 
-        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, null, null, time);
+        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository(), null, null, time);
         await provider.GetSnapshotAsync();
 
         // Commit version (1, 2) for t1; during GetTablesChangedSinceAsync, a concurrent writer commits (1, 3) for t2.
@@ -123,7 +123,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var versionProvider = new FakeVersionProvider(new CatalogVersion(1, 1));
         var time = new FakeTimeProvider(StartUtc);
 
-        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, null, null, time);
+        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository(), null, null, time);
         await provider.GetSnapshotAsync();
         repo.GetAllTablesCallCount.ShouldBe(1);
 
@@ -151,7 +151,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var versionProvider = new FakeVersionProvider(new CatalogVersion(1, 1));
         var time = new FakeTimeProvider(StartUtc);
 
-        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, null, null, time);
+        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository(), null, null, time);
         await provider.GetSnapshotAsync();
         repo.GetAllTablesCallCount.ShouldBe(1);
 
@@ -189,7 +189,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var versionProvider = new FakeVersionProvider(new CatalogVersion(1, 1));
         var time = new FakeTimeProvider(StartUtc);
 
-        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, null, null, time);
+        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository(), null, null, time);
         await provider.GetSnapshotAsync();
         provider.CurrentSnapshot.FindTable(t1.Identifier)!.CatalogView.ShouldBe(CatalogView.Unmarked);
 
@@ -214,7 +214,7 @@ public sealed class CatalogSnapshotDeltaReloadTests
         var versionProvider = new FakeVersionProvider(new CatalogVersion(1, 1));
         var time = new FakeTimeProvider(StartUtc);
 
-        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, null, null, time);
+        await using var provider = new CatalogSnapshotProvider(repo.Proxy, versionProvider, new Autheris.Tests.Common.Fakes.InMemoryTableRelationRepository(), null, null, time);
         var readerSnapshot = await provider.GetSnapshotAsync();
         readerSnapshot.TableCount.ShouldBe(2);
         readerSnapshot.FindTable(t1.Identifier)!.CatalogView.ShouldBe(CatalogView.Unmarked);

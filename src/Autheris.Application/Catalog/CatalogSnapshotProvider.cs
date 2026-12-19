@@ -18,6 +18,7 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
     public const int MaxDeltaVersionSpan = 500;
 
     private readonly IGovernanceRepository _governanceRepo;
+    private readonly ITableRelationRepository _relationRepo;
     private readonly ICatalogVersionProvider _versionProvider;
     private readonly IEventBus? _eventBus;
     private readonly ILogger<CatalogSnapshotProvider>? _logger;
@@ -54,12 +55,14 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
     public CatalogSnapshotProvider(
         IGovernanceRepository governanceRepo,
         ICatalogVersionProvider versionProvider,
+        ITableRelationRepository relationRepository,
         IEventBus? eventBus = null,
         ILogger<CatalogSnapshotProvider>? logger = null,
         TimeProvider? timeProvider = null,
         ICatalogDirtyFlag? dirtyFlag = null)
     {
         _governanceRepo = governanceRepo ?? throw new ArgumentNullException(nameof(governanceRepo));
+        _relationRepo = relationRepository ?? throw new ArgumentNullException(nameof(relationRepository));
         _versionProvider = versionProvider ?? throw new ArgumentNullException(nameof(versionProvider));
         _eventBus = eventBus;
         _logger = logger;
@@ -209,7 +212,7 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
             IReadOnlyList<TableRelation> relations;
             try
             {
-                relations = await _governanceRepo.GetAllRelationsAsync(ct).ConfigureAwait(false);
+                relations = await RequireRelationRepository().GetAllRelationsAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -286,7 +289,7 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
                 : Array.Empty<TableMetadata>();
 
             IReadOnlyList<TableRelation>? relations = dbVersion.StructureVersion > current.Version.StructureVersion
-                ? await _governanceRepo.GetAllRelationsAsync(ct).ConfigureAwait(false)
+                ? await RequireRelationRepository().GetAllRelationsAsync(ct).ConfigureAwait(false)
                 : null;
 
             var capturedAt = _timeProvider.GetUtcNow();
@@ -465,4 +468,6 @@ public sealed class CatalogSnapshotProvider : ICatalogSnapshotProvider, IDisposa
         _disposeCts.Dispose();
         _refreshLock.Dispose();
     }
+
+    private ITableRelationRepository RequireRelationRepository() => _relationRepo;
 }

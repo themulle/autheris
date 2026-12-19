@@ -36,7 +36,7 @@ public sealed class CatalogGraphQlScale4500StabilityTests
         var store = new ScaleCatalogStore(tables, relations, new CatalogVersion(13345, 44726));
         var time = new FakeTimeProvider();
         var versionProvider = new FakeVersionProvider(store);
-        using var snapshotProvider = new CatalogSnapshotProvider(store.GovernanceRepo, versionProvider, timeProvider: time);
+        using var snapshotProvider = new CatalogSnapshotProvider(store.GovernanceRepo, versionProvider, timeProvider: time, relationRepository: store);
         await snapshotProvider.RefreshAsync();
 
         // Snapshot refresh should page at MaxLimit (500 -> 10 queries for 4,516 tables, not 46).
@@ -86,7 +86,7 @@ public sealed class CatalogGraphQlScale4500StabilityTests
         var store = new ScaleCatalogStore(tables, relations, new CatalogVersion(13345, 44726));
         var time = new FakeTimeProvider();
         var versionProvider = new FakeVersionProvider(store);
-        using var snapshotProvider = new CatalogSnapshotProvider(store.GovernanceRepo, versionProvider, timeProvider: time);
+        using var snapshotProvider = new CatalogSnapshotProvider(store.GovernanceRepo, versionProvider, timeProvider: time, relationRepository: store);
         await snapshotProvider.RefreshAsync();
 
         using var module = new CatalogGraphQlTypeModule(
@@ -298,7 +298,6 @@ public sealed class CatalogGraphQlScale4500StabilityTests
                 targetMethod?.Name switch
                 {
                     nameof(IGovernanceRepository.QueryTablesAsync) => _target!.QueryTablesAsync((CatalogTableQuery)args![0]!, (CancellationToken)args[1]!),
-                    nameof(IGovernanceRepository.GetAllRelationsAsync) => _target!.GetAllRelationsAsync((CancellationToken)args![0]!),
                     nameof(IGovernanceRepository.GetCatalogVersionAsync) => _target!.GetCatalogVersionAsync((CancellationToken)args![0]!),
                     _ => throw new NotSupportedException(targetMethod?.Name)
                 };
