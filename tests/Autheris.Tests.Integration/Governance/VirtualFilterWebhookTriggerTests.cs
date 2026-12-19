@@ -38,7 +38,7 @@ public sealed class VirtualFilterWebhookTriggerTests : IDisposable
                 GitRef = "refs/heads/main"
             }
         });
-        _service = new VirtualFilterAdministrationService(_repository, Substitute.For<IAuditLogRepository>(), _options);
+        _service = new VirtualFilterAdministrationService(new GovernanceVirtualFilterRepository(_repository), Substitute.For<IAuditLogRepository>(), _options);
     }
 
     public void Dispose() => _repository.Dispose();

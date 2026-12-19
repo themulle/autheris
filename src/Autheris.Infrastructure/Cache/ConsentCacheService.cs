@@ -54,7 +54,8 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         TableAccessDecision Decision,
         long Epoch,
         DateTimeOffset ValidUntil,
-        long GlobalGeneration = 0);
+        long GlobalGeneration = 0,
+        bool IsDelegatedSource = false);
 
     public ConsentCacheService(
         IMemoryCache memoryCache,
@@ -131,7 +132,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         var localGlobalBefore = CaptureLocalGeneration();
         var now = _timeProvider.GetUtcNow();
         var keyPrefix = BuildCacheKeyPrefix(userSid, contextHash);
-        var candidateEntries = new Dictionary<TableIdentifier, (string CacheKey, long Epoch, TableAccessDecision Decision, DateTimeOffset ValidUntil, bool FromL2, TimeSpan? L1PromotionTtl, RedisKey? L2Key)>();
+        var candidateEntries = new Dictionary<TableIdentifier, (string CacheKey, long Epoch, TableAccessDecision Decision, DateTimeOffset ValidUntil, bool FromL2, TimeSpan? L1PromotionTtl, RedisKey? L2Key, bool IsDelegatedSource)>();
         var missingTables = new List<(TableIdentifier Table, string CacheKey)>();
 
         foreach (var table in tables)
@@ -147,7 +148,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                 }
                 else
                 {
-                    candidateEntries[table] = (cacheKey, envelope.Epoch, envelope.Decision, envelope.ValidUntil, false, null, null);
+                    candidateEntries[table] = (cacheKey, envelope.Epoch, envelope.Decision, envelope.ValidUntil, false, null, null, envelope.IsDelegatedSource);
                 }
             }
             else
@@ -205,7 +206,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                         }
 
                         var l1Ttl = ComputeL1PromotionTtl(item.ExpiresAt, item.Env.ValidUntil, now);
-                        candidateEntries[item.Table] = (item.CacheKey, item.Env.Epoch, item.Decision, item.Env.ValidUntil, true, l1Ttl > TimeSpan.Zero ? l1Ttl : null, item.L2Key);
+                        candidateEntries[item.Table] = (item.CacheKey, item.Env.Epoch, item.Decision, item.Env.ValidUntil, true, l1Ttl > TimeSpan.Zero ? l1Ttl : null, item.L2Key, item.Env.IsDelegatedSource);
                     }
                 }
             }
@@ -240,7 +241,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         }
 
         // Validate candidate epochs in batch
-        var checks = candidateEntries.Select(kv => new EpochCheck(kv.Key, kv.Value.Epoch, false)).ToList();
+        var checks = candidateEntries.Select(kv => new EpochCheck(kv.Key, kv.Value.Epoch, false, kv.Value.IsDelegatedSource)).ToList();
         var validationResults = await _epochValidationService.AreEpochsValidAsync(checks, ct).ConfigureAwait(false);
 
         foreach (var (table, candidate) in candidateEntries)
@@ -254,7 +255,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                     SetL1Internal(
                         table,
                         candidate.CacheKey,
-                        new CacheEntryEnvelope(candidate.Decision, candidate.Epoch, candidate.ValidUntil, localGlobalBefore),
+                        new CacheEntryEnvelope(candidate.Decision, candidate.Epoch, candidate.ValidUntil, localGlobalBefore, candidate.IsDelegatedSource),
                         candidate.L1PromotionTtl.Value);
                 }
 
@@ -307,8 +308,10 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                 return null;
             }
 
-            // Validate epoch
-            var isValid = await _epochValidationService.IsEpochValidAsync(table, envelope.Epoch, ct).ConfigureAwait(false);
+            // Validate epoch (non-delegated entries use the 3-arg overload directly).
+            var isValid = envelope.IsDelegatedSource
+                ? await _epochValidationService.IsEpochValidAsync(table, envelope.Epoch, isDelegatedSource: true, ct).ConfigureAwait(false)
+                : await _epochValidationService.IsEpochValidAsync(table, envelope.Epoch, ct).ConfigureAwait(false);
             if (!isValid || !IsGenerationCurrent(envelope))
             {
                 RecordCacheMiss();
@@ -332,7 +335,9 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                 {
                     var clusterGlobal = await GetClusterGenerationAsync(ct).ConfigureAwait(false);
                     var isClusterCurrent = entry.Env.ClusterGlobalGeneration == clusterGlobal;
-                    var isL2EpochValid = isClusterCurrent && await _epochValidationService.IsEpochValidAsync(table, entry.Env.Epoch, ct).ConfigureAwait(false);
+                    var isL2EpochValid = isClusterCurrent && (entry.Env.IsDelegatedSource
+                        ? await _epochValidationService.IsEpochValidAsync(table, entry.Env.Epoch, isDelegatedSource: true, ct).ConfigureAwait(false)
+                        : await _epochValidationService.IsEpochValidAsync(table, entry.Env.Epoch, ct).ConfigureAwait(false));
                     if (!isClusterCurrent || !isL2EpochValid)
                     {
                         await _redisDb.KeyDeleteAsync(l2Key).ConfigureAwait(false);
@@ -344,7 +349,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
                             SetL1Internal(
                                 table,
                                 cacheKey,
-                                new CacheEntryEnvelope(entry.Decision, entry.Env.Epoch, entry.Env.ValidUntil, localGlobalBefore),
+                                new CacheEntryEnvelope(entry.Decision, entry.Env.Epoch, entry.Env.ValidUntil, localGlobalBefore, entry.Env.IsDelegatedSource),
                                 l1Ttl);
                         RecordCacheHit();
                         return entry.Decision;
@@ -440,7 +445,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
         SetL1Internal(
             table,
             cacheKey,
-            new CacheEntryEnvelope(decision, loaded.Epoch, validUntil, loaded.LocalGlobalGeneration),
+            new CacheEntryEnvelope(decision, loaded.Epoch, validUntil, loaded.LocalGlobalGeneration, loaded.IsDelegatedSource),
             ttl);
 
         // Store in L2 Distributed Cache (Redis / Garnet via MemoryPack)
@@ -455,7 +460,7 @@ public sealed class ConsentCacheService : IConsentCacheService, IGovernanceCache
 
                 var l2Key = BuildL2Key(cacheKey);
                 var l2Dto = CachedConsentEnvelope.FromDecision(
-                    decision, loaded.Epoch, _restrictionFingerprint, validUntil, loaded.ClusterGlobalGeneration);
+                    decision, loaded.Epoch, _restrictionFingerprint, validUntil, loaded.ClusterGlobalGeneration, loaded.IsDelegatedSource);
                 var binaryPayload = _serializer.Serialize(l2Dto);
                 var protectedPayload = ProtectL2Payload(l2Key.ToString(), binaryPayload, validUntil);
                 await _redisDb.StringSetAsync(l2Key, protectedPayload, ttl).ConfigureAwait(false);

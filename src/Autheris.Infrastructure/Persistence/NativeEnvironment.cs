@@ -49,8 +49,11 @@ internal static partial class NativeEnvironment
             return Environment.GetEnvironmentVariable(name);
         }
 
-        nint ptr = NativeGetEnv(name);
-        return ptr == 0 ? null : Marshal.PtrToStringUTF8(ptr);
+        lock (Sync)
+        {
+            nint ptr = NativeGetEnv(name);
+            return ptr == 0 ? null : Marshal.PtrToStringUTF8(ptr);
+        }
     }
 
     [LibraryImport("libc", EntryPoint = "setenv", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]

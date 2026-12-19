@@ -969,15 +969,16 @@ WHEN NOT MATCHED THEN INSERT (id, source_type, source_name, schema_name, table_n
         }
     }
 
-    private static async Task SafeRollbackAsync(DbTransaction tx, CancellationToken ct)
+    internal static async Task SafeRollbackAsync(DbTransaction tx, CancellationToken ct)
     {
+        _ = ct;
         try
         {
-            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception)
         {
-            // Ignore rollback errors when a transient conflict has already aborted the transaction.
+            // Ignore rollback errors so the original exception is never masked, even when the caller's token is already canceled.
         }
     }
 }

@@ -40,10 +40,12 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         Substitute.For<IEpochValidationService>(),
         Options.Create(new GatewayOptions()));
 
+    private readonly GovernanceVirtualFilterRepository _filters;
     private readonly VirtualFilterAdministrationService _service;
 
     public VirtualFilterBindingServiceValidationTests()
     {
+        _filters = new GovernanceVirtualFilterRepository(_repository);
         var catalog = Substitute.For<ITableMetadataRepository>();
         catalog.StubTables(new System.Collections.Generic.List<TableMetadata>
         {
@@ -54,7 +56,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         {
             VirtualFilters = new VirtualFilterOptions { Federation = new VirtualFilterFederationOptions { MaxPushdownKeys = 50 } }
         });
-        _service = new VirtualFilterAdministrationService(_repository, Substitute.For<IAuditLogRepository>(), options, catalog: catalog);
+        _service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>(), options, catalog: catalog);
     }
 
     public void Dispose() => _repository.Dispose();
@@ -74,7 +76,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
             _service.SaveProfileAsync(ProfileWith(b => b with { MaxPushdownKeys = 51 }), DbtActor));
 
         ex.Code.ShouldBe(VirtualFilterErrorCodes.PushdownKeyBudgetInvalid);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -86,7 +88,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
             _service.SaveProfileAsync(ProfileWith(b => b with { PushdownFormat = PushdownParameterFormat.ODataIn }), DbtActor));
 
         ex.Code.ShouldBe(VirtualFilterErrorCodes.PushdownFormatUnsupported);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -96,7 +98,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
 
         await _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile(), DbtActor);
 
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem()
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem()
             .Bindings.ShouldHaveSingleItem().MaxPushdownKeys.ShouldBe(FilterBinding.DefaultMaxPushdownKeys);
     }
 
@@ -111,7 +113,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         await Should.ThrowAsync<VirtualFilterBindingException>(() => _service.ApplySyncAsync(request, DbtActor));
         await Should.ThrowAsync<VirtualFilterBindingException>(() => _service.PlanSyncAsync(request));
 
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -139,7 +141,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
 
         result.AccessProfilesCount.ShouldBe(1);
         result.Warnings.ShouldBeEmpty();
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -153,7 +155,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
             Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.Table("md", "crane", "serial_number", "is_delivered")
         });
         var approvalService = new VirtualFilterAdministrationService(
-            _repository,
+            _filters,
             Substitute.For<IAuditLogRepository>(),
             Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions() }),
             catalog: catalog);
@@ -179,7 +181,7 @@ public sealed class VirtualFilterBindingServiceValidationTests : IDisposable
         // Not the sync actor: the save of the import caller activates the profile.
         result.Success.ShouldBeTrue();
         result.Warnings.ShouldBeEmpty();
-        var profile = (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
+        var profile = (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
         profile.Status.ShouldBe(FilterApprovalStatus.Active);
         profile.CreatedBy.ShouldBe(ImportCaller.Actor.Sid);
     }

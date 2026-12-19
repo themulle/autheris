@@ -36,17 +36,19 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         Options.Create(new GatewayOptions()));
 
     private readonly IAuditLogRepository _audit = Substitute.For<IAuditLogRepository>();
+    private readonly GovernanceVirtualFilterRepository _filters;
     private readonly VirtualFilterAdministrationService _service;
 
     public VirtualFilterAdministrationServiceTests()
     {
+        _filters = new GovernanceVirtualFilterRepository(_repository);
         var catalog = Substitute.For<ITableMetadataRepository>();
         catalog.StubTables(new System.Collections.Generic.List<TableMetadata>
         {
             Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.Table("conf", "client", "client_id", "crane_serial_number"),
             Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.Table("md", "crane", "serial_number", "is_delivered")
         });
-        _service = new VirtualFilterAdministrationService(_repository, _audit,
+        _service = new VirtualFilterAdministrationService(_filters, _audit,
             Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions { MaxRemovals = 2 } }), catalog: catalog);
     }
 
@@ -65,7 +67,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter(), Admin);
         await _service.SaveProfileAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile(), Admin);
 
-        var snapshot = await _repository.LoadSnapshotAsync();
+        var snapshot = await _filters.LoadSnapshotAsync();
         snapshot.Filters.ShouldHaveSingleItem();
         snapshot.Profiles.ShouldHaveSingleItem();
         await AuditedAsync("VIRTUAL_FILTER_CREATED");
@@ -95,7 +97,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await _service.DeleteFilterAsync("only_filter", Admin);
 
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
         await AuditedAsync("VIRTUAL_FILTER_DELETED");
     }
 
@@ -104,7 +106,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     public async Task A_conflicting_change_leaves_no_audit_entry()
     {
         await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter("conflict_filter"), Admin);
-        var stale = await _repository.LoadSnapshotAsync();
+        var stale = await _filters.LoadSnapshotAsync();
         await _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter("bump"), Admin);
         var entry = new AuditLogEntry
         {
@@ -116,14 +118,14 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
             DetailsJson = "{}"
         };
 
-        await Should.ThrowAsync<VirtualFilterConflictException>(() => _repository.ApplyAsync(new VirtualFilterChangeSet
+        await Should.ThrowAsync<VirtualFilterConflictException>(() => _filters.ApplyAsync(new VirtualFilterChangeSet
         {
             DeleteFilters = ["conflict_filter"],
             AuditEntries = [entry],
             ExpectedGeneration = stale.Generation
         }));
 
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldContain(f => f.Name == "conflict_filter");
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldContain(f => f.Name == "conflict_filter");
         (await _repository.GetAuditLogEntriesAsync(500)).ShouldNotContain(e => e.EventType == "VIRTUAL_FILTER_DELETED_STALE");
     }
 
@@ -131,7 +133,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     public async Task InvalidFilter_IsRejectedWithoutWriting()
     {
         await Should.ThrowAsync<ArgumentException>(() => _service.SaveFilterAsync(Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter("Bad-Name"), Admin));
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -193,7 +195,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     public async Task SyncPlan_ListsCreates_ThenApplyCreatesInOneGenerationAndAudits()
     {
         var request = Desired("c1", Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter(), Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile());
-        var start = await _repository.GetGenerationAsync();
+        var start = await _filters.GetGenerationAsync();
 
         var plan = await _service.PlanSyncAsync(request);
         plan.CreateFilters.ShouldBe(["nicht_ausgelieferte_krane"]);
@@ -202,7 +204,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await _service.ApplySyncAsync(request, Sync);
 
-        var snapshot = await _repository.LoadSnapshotAsync();
+        var snapshot = await _filters.LoadSnapshotAsync();
         snapshot.Generation.ShouldBe(start + 1);
         snapshot.Filters.Single().ManagedBy.ShouldBe(new ManagedBy("governance/access", "c1"));
         snapshot.Profiles.Single().ManagedBy.ShouldNotBeNull();
@@ -223,7 +225,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         plan.RemovedBindings.ShouldBe(0);
 
         await _service.ApplySyncAsync(next, Sync);
-        (await _repository.LoadSnapshotAsync()).Filters.Select(f => f.Name).ShouldBe(["nicht_ausgelieferte_krane"]);
+        (await _filters.LoadSnapshotAsync()).Filters.Select(f => f.Name).ShouldBe(["nicht_ausgelieferte_krane"]);
     }
 
     [Fact]
@@ -258,13 +260,13 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     [Fact]
     public async Task Sync_InvalidContent_WritesNothing()
     {
-        var start = await _repository.GetGenerationAsync();
+        var start = await _filters.GetGenerationAsync();
 
         await Should.ThrowAsync<ArgumentException>(() =>
             _service.ApplySyncAsync(Desired("c1", Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidFilter(), Autheris.Tests.Unit.VirtualFilters.VirtualFilterTestData.DavidProfile("david", "gibt_es_nicht")), Sync));
 
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
-        (await _repository.GetGenerationAsync()).ShouldBe(start);
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        (await _filters.GetGenerationAsync()).ShouldBe(start);
     }
 
     [Fact]
@@ -289,10 +291,10 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         plan.RemovedBindings.ShouldBe(3);
         plan.RequiresForce.ShouldBeTrue();
         await Should.ThrowAsync<VirtualFilterConflictException>(() => _service.ApplySyncAsync(Desired("c2", [.. filters, shrunk]), Sync));
-        (await _repository.LoadSnapshotAsync()).Profiles.Single().Bindings.Count.ShouldBe(4);
+        (await _filters.LoadSnapshotAsync()).Profiles.Single().Bindings.Count.ShouldBe(4);
 
         await _service.ApplySyncAsync(Desired("c2", [.. filters, shrunk]), Sync, force: true);
-        (await _repository.LoadSnapshotAsync()).Profiles.Single().Bindings.Count.ShouldBe(1);
+        (await _filters.LoadSnapshotAsync()).Profiles.Single().Bindings.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -332,7 +334,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         // Applying with force succeeds
         await _service.ApplySyncAsync(Desired("c3", [.. filters, step2]), Sync, force: true);
-        (await _repository.LoadSnapshotAsync()).Profiles.Single().Bindings.Count.ShouldBe(2);
+        (await _filters.LoadSnapshotAsync()).Profiles.Single().Bindings.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -388,7 +390,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
     {
         await _service.SaveFilterAsync(SqlFilter("from conf.client client where target.client_id = client.client_id and target.ts > date_add('day', -1, current_timestamp)"), Admin);
 
-        var stored = (await _repository.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem();
+        var stored = (await _filters.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem();
         stored.Sql.ShouldNotBeNull();
         stored.SqlTargetColumns.ShouldBe(["client_id", "ts"], ignoreOrder: true);
         stored.StoredDefinitionHash.ShouldBe(stored.ComputeDefinitionHash());
@@ -401,7 +403,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
 
         await Should.ThrowAsync<ArgumentException>(() => _service.SaveFilterAsync(invalid, Admin));
         await Should.ThrowAsync<ArgumentException>(() => _service.ApplySyncAsync(Desired("c1", invalid), Sync));
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -445,7 +447,7 @@ public sealed class VirtualFilterAdministrationServiceTests : IDisposable
         });
 
         // Allowlist only permits conf.client, not md.crane
-        var serviceWithAllowlist = new VirtualFilterAdministrationService(_repository, _audit,
+        var serviceWithAllowlist = new VirtualFilterAdministrationService(_filters, _audit,
             Options.Create(new GatewayOptions
             {
                 VirtualFilters = new VirtualFilterOptions

@@ -26,7 +26,7 @@ public sealed partial class VirtualFilterEndpointsTests
             VirtualFilterTestData.Table("md", "crane", "serial_number", "is_delivered")
         ]);
         var options = Options.Create(new GatewayOptions { VirtualFilters = new VirtualFilterOptions() });
-        var service = new VirtualFilterAdministrationService(_repository, Substitute.For<IAuditLogRepository>(), options, catalog: catalog);
+        var service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>(), options, catalog: catalog);
 
         var sqlBody = new
         {

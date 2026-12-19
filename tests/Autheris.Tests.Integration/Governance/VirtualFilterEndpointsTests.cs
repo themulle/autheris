@@ -35,11 +35,13 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         Substitute.For<IEpochValidationService>(),
         Options.Create(new GatewayOptions()));
 
+    private readonly GovernanceVirtualFilterRepository _filters;
     private readonly VirtualFilterAdministrationService _service;
 
     public VirtualFilterEndpointsTests()
     {
-        _service = new VirtualFilterAdministrationService(_repository, Substitute.For<IAuditLogRepository>());
+        _filters = new GovernanceVirtualFilterRepository(_repository);
+        _service = new VirtualFilterAdministrationService(_filters, Substitute.For<IAuditLogRepository>());
     }
 
     public void Dispose() => _repository.Dispose();
@@ -114,7 +116,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var status = await StatusAsync(await VirtualFilterEndpoints.PutFilterAsync("nicht_ausgelieferte_krane", context, _service), context);
 
         status.ShouldBe(StatusCodes.Status403Forbidden);
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -126,18 +128,18 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         var putProfile = Context(DavidProfileBody(), "FilterAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", putProfile, _service), putProfile)).ShouldBe(StatusCodes.Status403Forbidden);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
 
         var dgPut = Context(DavidProfileBody(), "GovernanceAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", dgPut, _service), dgPut)).ShouldBe(StatusCodes.Status200OK);
 
         var deleteProfile = Context(null, "FilterAdmin", "GatewayAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.DeleteProfileAsync("david", deleteProfile, _service), deleteProfile)).ShouldBe(StatusCodes.Status403Forbidden);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
 
         var dgDelete = Context(null, "GovernanceAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.DeleteProfileAsync("david", dgDelete, _service), dgDelete)).ShouldBe(StatusCodes.Status204NoContent);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -149,7 +151,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var putProfile = Context(DavidProfileBody(), "GovernanceAdmin");
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", putProfile, _service), putProfile)).ShouldBe(StatusCodes.Status200OK);
 
-        var snapshot = await _repository.LoadSnapshotAsync();
+        var snapshot = await _filters.LoadSnapshotAsync();
         var filter = snapshot.Filters.ShouldHaveSingleItem();
         filter.Structured!.From.ShouldBe(new TableIdentifier("lwetem_prod", "conf", "client"));
         filter.Structured.Where.ShouldHaveSingleItem().Operator.ShouldBe(FilterConditionOperator.IsNull);
@@ -218,7 +220,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         var apply = Context(SyncBody("c1"), "FilterSync");
         (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(apply, _service), apply)).ShouldBe(StatusCodes.Status200OK);
-        var snapshot = await _repository.LoadSnapshotAsync();
+        var snapshot = await _filters.LoadSnapshotAsync();
         snapshot.Filters.ShouldHaveSingleItem().ManagedBy.ShouldBe(new ManagedBy("governance/access", "c1"));
         snapshot.Profiles.ShouldHaveSingleItem();
     }
@@ -227,13 +229,13 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
     [Trait("Category", "Security")]
     public async Task DryRun_does_not_change_state_or_generation()
     {
-        var before = await _repository.LoadSnapshotAsync();
+        var before = await _filters.LoadSnapshotAsync();
         var plan = Context(SyncBody("c1"), "FilterAdmin");
         plan.Request.QueryString = new QueryString("?dryRun=true");
 
         (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(plan, _service), plan)).ShouldBe(StatusCodes.Status200OK);
 
-        var after = await _repository.LoadSnapshotAsync();
+        var after = await _filters.LoadSnapshotAsync();
         after.Generation.ShouldBe(before.Generation);
         after.Filters.ShouldBeEmpty();
         after.Profiles.ShouldBeEmpty();
@@ -262,7 +264,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var forcedBySyncAndAdmin = Context(emptied, "FilterSync", "FilterAdmin");
         forcedBySyncAndAdmin.Request.QueryString = new QueryString("?force=true");
         (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(forcedBySyncAndAdmin, _service), forcedBySyncAndAdmin)).ShouldBe(StatusCodes.Status200OK);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -315,7 +317,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         using var doc = await JsonDocument.ParseAsync(createContext.Response.Body);
         doc.RootElement.GetProperty("status").GetString().ShouldBe("ACTIVE");
         doc.RootElement.TryGetProperty("pending_hash", out _).ShouldBeFalse();
-        (await _repository.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem().Status.ShouldBe(FilterApprovalStatus.Active);
+        (await _filters.LoadSnapshotAsync()).Filters.ShouldHaveSingleItem().Status.ShouldBe(FilterApprovalStatus.Active);
     }
 
     [Fact]
@@ -376,7 +378,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         configure?.Invoke(services);
         var provider = services.BuildServiceProvider();
         return new VirtualFilterAdministrationService(
-            _repository,
+            _filters,
             Substitute.For<IAuditLogRepository>(),
             provider.GetService<IOptions<GatewayOptions>>(),
             snapshots: null,
@@ -433,7 +435,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         (await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id" })).Status.ShouldBe(StatusCodes.Status200OK);
 
-        var binding = (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Bindings.ShouldHaveSingleItem();
+        var binding = (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Bindings.ShouldHaveSingleItem();
         binding.Strategy.ShouldBe(VirtualFilterExecutionStrategy.Adaptive);
         binding.PushdownFormat.ShouldBeNull();
         binding.MaxPushdownKeys.ShouldBe(100);
@@ -448,7 +450,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
             new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", strategy = "pushdown_only", pushdown_format = "comma_separated", max_pushdown_keys = 250 });
 
         status.ShouldBe(StatusCodes.Status200OK);
-        var binding = (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Bindings.ShouldHaveSingleItem();
+        var binding = (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Bindings.ShouldHaveSingleItem();
         binding.Strategy.ShouldBe(VirtualFilterExecutionStrategy.PushdownOnly);
         binding.PushdownFormat.ShouldBe(PushdownParameterFormat.CommaSeparated);
         binding.MaxPushdownKeys.ShouldBe(250);
@@ -478,7 +480,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().ShouldBe("VF_BINDING_INVALID");
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -489,7 +491,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var (status, body) = await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", strategy = 2 });
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -514,7 +516,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var (status, _) = await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id", max_pushdown_keys = keys });
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -547,7 +549,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var (status, _) = await PutBindingAsync(new { filter = "nicht_ausgelieferte_krane", target = "web_crm.*.*.id" }, Configure);
 
         status.ShouldBe(StatusCodes.Status200OK);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Bindings.ShouldHaveSingleItem()
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Bindings.ShouldHaveSingleItem()
             .MaxPushdownKeys.ShouldBe(FilterBinding.DefaultMaxPushdownKeys);
     }
 
@@ -573,7 +575,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().ShouldBe("VF_PUSHDOWN_KEY_BUDGET_INVALID");
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -590,7 +592,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var context = Context(body, "FilterSync");
 
         (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(context, ServiceWith(Configure)), context)).ShouldBe(StatusCodes.Status400BadRequest);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Theory]
@@ -612,7 +614,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var context = Context(body, "GovernanceAdmin");
 
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", context, ServiceWith(null)), context)).ShouldBe(StatusCodes.Status200OK);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Uncovered.ShouldBe(expected);
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem().Uncovered.ShouldBe(expected);
     }
 
     [Theory]
@@ -634,7 +636,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         (await StatusAsync(await VirtualFilterEndpoints.PutProfileAsync("david", context, ServiceWith(null)), context)).ShouldBe(StatusCodes.Status400BadRequest);
         context.Response.Body.Position = 0;
         JsonDocument.Parse(await new StreamReader(context.Response.Body).ReadToEndAsync()).RootElement.GetProperty("code").GetString().ShouldBe("VF_BINDING_INVALID");
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Fact]
@@ -651,7 +653,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var context = Context(body, "FilterSync");
 
         (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(context, ServiceWith(Configure)), context)).ShouldBe(StatusCodes.Status200OK);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldHaveSingleItem();
     }
 
     [Theory]
@@ -665,7 +667,7 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
 
         status.ShouldBe(StatusCodes.Status400BadRequest);
         JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().ShouldBe("VF_PUSHDOWN_FORMAT_UNSUPPORTED");
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 
     [Theory]
@@ -728,6 +730,6 @@ public sealed partial class VirtualFilterEndpointsTests : IDisposable
         var apply = Context(body, "FilterSync");
 
         (await StatusAsync(await VirtualFilterEndpoints.ApplySyncAsync(apply, _service), apply)).ShouldBe(StatusCodes.Status400BadRequest);
-        (await _repository.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
+        (await _filters.LoadSnapshotAsync()).Profiles.ShouldBeEmpty();
     }
 }

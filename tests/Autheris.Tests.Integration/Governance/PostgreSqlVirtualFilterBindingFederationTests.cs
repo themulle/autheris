@@ -27,7 +27,7 @@ public sealed class PostgreSqlVirtualFilterBindingFederationTests : IDisposable
 
     public void Dispose() => _repository.Dispose();
 
-    private IVirtualFilterRepository Repository => _repository;
+    private IVirtualFilterRepository Repository => new GovernanceVirtualFilterRepository(_repository);
 
     [Theory]
     [InlineData(null)]

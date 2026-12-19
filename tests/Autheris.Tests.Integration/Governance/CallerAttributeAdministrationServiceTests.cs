@@ -45,8 +45,9 @@ public sealed class CallerAttributeAdministrationServiceTests : IDisposable
     private (CallerAttributeAdministrationService Service, CallerAttributeRegistry Registry) Create(bool enabled = true, bool separateRole = true)
     {
         var options = Options.Create(new GatewayOptions { CallerAttributes = new CallerAttributeOptions { Enabled = enabled, RequireSeparateApproverRole = separateRole } });
-        var registry = new CallerAttributeRegistry(_store, options, _time);
-        return (new CallerAttributeAdministrationService(_store, registry, _audit, options, _time, []), registry);
+        var attributes = new GovernanceCallerAttributeRepository(_store);
+        var registry = new CallerAttributeRegistry(attributes, options, _time);
+        return (new CallerAttributeAdministrationService(attributes, registry, _audit, options, _time, []), registry);
     }
 
     private static CallerAttributeDefinition Claims(string name = "cost_center", string description = "v1") =>

@@ -702,7 +702,7 @@ public partial class GovernanceRepository : IAuditLogRepository, IAuditChainExpo
 
                 if (current == null || current.Sequence < anchor.Sequence)
                 {
-                    _auditAnchorStore.Save(anchor);
+                    await _auditAnchorStore.SaveAsync(anchor, ct).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)

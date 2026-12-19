@@ -18,10 +18,11 @@ namespace Autheris.Infrastructure.Persistence;
 /// governance database. For real tamper resistance the file should live on a different volume / identity
 /// than the database (or be kept in an append-only directory, see WormDirectoryAuditChainAnchorStore).
 /// </summary>
-public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
+public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore, IDisposable
 {
     private readonly string _path;
     private readonly object _ioLock = new();
+    private readonly SemaphoreSlim _saveLock = new(1, 1);
 
     public FileAuditChainAnchorStore(string path)
     {
@@ -30,6 +31,8 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
     }
 
     public string FilePath => _path;
+
+    public void Dispose() => _saveLock.Dispose();
     private string PurgeFilePath => _path + ".purge.json";
     private string PurgeLockPath => _path + ".purge.lock";
 
@@ -96,7 +99,50 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
     public void Save(AuditChainAnchor anchor)
     {
         ArgumentNullException.ThrowIfNull(anchor);
-        lock (_ioLock)
+        _saveLock.Wait();
+        try
+        {
+            lock (_ioLock)
+            {
+                var directory = Path.GetDirectoryName(_path);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                using var processLock = AcquireProcessLock(_path + ".lock");
+
+                var current = ReadCurrentSequence();
+                if (current.HasValue && current.Value > anchor.Sequence)
+                {
+                    return;
+                }
+
+                // Unique temp file: replicas sharing one anchor path must not write the same temp file.
+                var tempPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllText(tempPath, JsonSerializer.Serialize(anchor));
+                    File.Move(tempPath, _path, overwrite: true);
+                }
+                catch
+                {
+                    try { File.Delete(tempPath); } catch (IOException) { }
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _saveLock.Release();
+        }
+    }
+
+    public async Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        await _saveLock.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
             var directory = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(directory))
@@ -104,9 +150,9 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
                 Directory.CreateDirectory(directory);
             }
 
-            using var processLock = AcquireProcessLock(_path + ".lock");
+            await using var processLock = await AcquireProcessLockAsync(_path + ".lock", ct).ConfigureAwait(false);
 
-            var current = ReadCurrentSequence();
+            var current = await ReadCurrentSequenceAsync(ct).ConfigureAwait(false);
             if (current.HasValue && current.Value > anchor.Sequence)
             {
                 return;
@@ -116,7 +162,7 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
             var tempPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(tempPath, JsonSerializer.Serialize(anchor));
+                await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(anchor), ct).ConfigureAwait(false);
                 File.Move(tempPath, _path, overwrite: true);
             }
             catch
@@ -124,6 +170,10 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
                 try { File.Delete(tempPath); } catch (IOException) { }
                 throw;
             }
+        }
+        finally
+        {
+            _saveLock.Release();
         }
     }
 
@@ -214,18 +264,59 @@ public sealed class FileAuditChainAnchorStore : IAuditChainAnchorStore
         }
     }
 
+    private async Task<long?> ReadCurrentSequenceAsync(CancellationToken ct)
+    {
+        if (!File.Exists(_path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            var existing = JsonSerializer.Deserialize<AuditChainAnchor>(json);
+            return existing is { Sequence: >= 0 } ? existing.Sequence : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static FileStream AcquireProcessLock(string lockPath)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = Environment.TickCount64 + 10_000;
         while (true)
         {
             try
             {
                 return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException) when (DateTime.UtcNow < deadline)
+            catch (IOException) when (Environment.TickCount64 < deadline)
             {
                 Thread.Sleep(10);
+            }
+        }
+    }
+
+    private static async Task<FileStream> AcquireProcessLockAsync(string lockPath, CancellationToken ct)
+    {
+        var deadline = Environment.TickCount64 + 10_000;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                await Task.Delay(10, ct).ConfigureAwait(false);
             }
         }
     }
@@ -604,6 +695,27 @@ public sealed class CompositeAuditChainAnchorStore : IAuditChainAnchorStore
         }
     }
 
+    public async Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        List<Exception>? errors = null;
+        foreach (var store in _stores)
+        {
+            try
+            {
+                await store.SaveAsync(anchor, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                (errors ??= []).Add(ex);
+            }
+        }
+
+        if (errors != null)
+        {
+            throw new AggregateException("Failed to persist the audit chain anchor to at least one store.", errors);
+        }
+    }
+
     public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint)
     {
         List<Exception>? errors = null;
@@ -689,6 +801,12 @@ public sealed class SigningAuditChainAnchorStore : IAuditChainAnchorStore
     {
         ArgumentNullException.ThrowIfNull(anchor);
         _inner.Save(anchor with { ExternalSignature = _signer.Sign(Payload(anchor)) });
+    }
+
+    public Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        return _inner.SaveAsync(anchor with { ExternalSignature = _signer.Sign(Payload(anchor)) }, ct);
     }
 
     public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint)
@@ -777,6 +895,7 @@ public sealed class GovernanceAuditChainAnchorStore : IAuditChainAnchorStore
 
     public AuditChainAnchor? Load() => _inner.Load();
     public void Save(AuditChainAnchor anchor) => _inner.Save(anchor);
+    public Task SaveAsync(AuditChainAnchor anchor, CancellationToken ct = default) => _inner.SaveAsync(anchor, ct);
     public AuditPurgeCheckpoint? LoadPurgeCheckpoint() => _inner.LoadPurgeCheckpoint();
     public void SavePurgeCheckpoint(AuditPurgeCheckpoint checkpoint) => _inner.SavePurgeCheckpoint(checkpoint);
 }

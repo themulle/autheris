@@ -180,12 +180,13 @@ public sealed class SqlServerGovernanceLeastPrivilegeTests : IClassFixture<SqlSe
         }
 
         var usage = new Autheris.Infrastructure.Usage.GovernanceUsageRepository(repository);
+        var consumerAggregation = new Autheris.Infrastructure.Persistence.GovernanceConsumerAggregationRepository(repository);
         await usage.AccumulateAsync(aggregator.Swap());
-        await repository.RecordQueryNameAsync(table, day, "powerbi", "GetReadings", 4);
+        await consumerAggregation.RecordQueryNameAsync(table, day, "powerbi", "GetReadings", 4);
 
         var rows = await usage.QueryConsumerAppDailyAsync(table, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         var actors = await usage.QueryDistinctActorCountsAsync(table, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        await repository.PurgeExpiredConsumerMetricsAsync(400, DateTimeOffset.UtcNow);
+        await consumerAggregation.PurgeExpiredConsumerMetricsAsync(400, DateTimeOffset.UtcNow);
 
         var row = rows.ShouldHaveSingleItem();
         row.Calls.ShouldBe(5);

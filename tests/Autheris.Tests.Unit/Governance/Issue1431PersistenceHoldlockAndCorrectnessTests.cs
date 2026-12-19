@@ -93,7 +93,7 @@ public sealed class Issue1431PersistenceHoldlockAndCorrectnessTests
         conn.ScalarResult = 1;
         var dialect = new SqlServerGovernanceDialect(() => conn);
         await using var repo = new GovernanceRepository(dialect);
-        IFunctionalRightRepository rightsRepo = repo;
+        IFunctionalRightRepository rightsRepo = new GovernanceFunctionalRightRepository(repo);
 
         var mapping = new FunctionalRightMapping(
             RealmId: "realm-1",

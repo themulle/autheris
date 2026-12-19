@@ -160,20 +160,8 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
             }
             catch (Exception openEx) when (dialect == DatabaseDialect.SqlServer)
             {
-                var managedProvider = sqlServerSspiProvider as ManagedNtlmSspiContextProvider;
-                var classified = SqlServerWindowsAuthConfigurator.ClassifyOpenException(
-                    openEx, options, managedNtlmUsed: managedProvider is not null, managedNtlmFailure: managedProvider?.LastFailure);
-                _loginBreaker.RecordFailure(options, classified);
-                if (managedProvider is not null && classified is SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation })
-                {
-                    // the client could not build the NTLM token: drop the pool (rate-limited) and, with it, the shared provider of that
-                    // pool, so the next open starts from a fresh pool and provider and no state of this login is kept
-                    if (recovery?.ObserveSspiFailure(connection, openEx) == true)
-                    {
-                        ManagedNtlmProviderCache.Shared.Invalidate(managedProvider);
-                    }
-                }
-
+                var classified = HandleSqlServerOpenFailure(openEx, options, connection, sqlServerSspiProvider, recovery);
+                if (ReferenceEquals(classified, openEx)) throw;
                 throw classified;
             }
 
@@ -266,6 +254,30 @@ public sealed class SqlConnectionFactory : ISqlConnectionFactory
         }
 
         return await CreateOpenConnectionAsync(options, retryFailedProbe: false, ct).ConfigureAwait(false);
+    }
+
+    private Exception HandleSqlServerOpenFailure(
+        Exception openEx,
+        DataSourceConnectionOptions options,
+        DbConnection connection,
+        SspiContextProvider? sqlServerSspiProvider,
+        SqlServerConnectionRecovery? recovery)
+    {
+        var managedProvider = sqlServerSspiProvider as ManagedNtlmSspiContextProvider;
+        var classified = SqlServerWindowsAuthConfigurator.ClassifyOpenException(
+            openEx, options, managedNtlmUsed: managedProvider is not null, managedNtlmFailure: managedProvider?.LastFailure);
+        _loginBreaker.RecordFailure(options, classified);
+        if (managedProvider is not null && classified is SqlServerWindowsAuthException { Category: SqlServerWindowsAuthFailureCategory.NtlmNegotiation })
+        {
+            // The client could not build the NTLM token: drop the pool (rate-limited) and, with it, the shared provider of that
+            // pool, so the next open starts from a fresh pool and provider and no state of this login is kept.
+            if (recovery?.ObserveSspiFailure(connection, openEx) == true)
+            {
+                ManagedNtlmProviderCache.Shared.Invalidate(managedProvider);
+            }
+        }
+
+        return classified;
     }
 
     /// <summary>Npgsql loads types from <c>pg_type</c>/<c>pg_catalog</c> on first open; that is a metadata read on Autheris's behalf and stays off.</summary>
