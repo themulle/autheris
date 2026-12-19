@@ -266,7 +266,7 @@ public class InfrastructureTests : IDisposable
         string targetColumn = meta.Columns[0].ColumnName;
         string policyName = $"finance_ch_{Guid.NewGuid():N}";
 
-        await ((Autheris.Application.VirtualFilters.IVirtualFilterRepository)_repository).ApplyAsync(
+        await new GovernanceVirtualFilterRepository(_repository).ApplyAsync(
             new Autheris.Application.VirtualFilters.VirtualFilterChangeSet
             {
                 SaveFilters =
