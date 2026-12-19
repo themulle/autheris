@@ -29,7 +29,8 @@ public sealed class AccessProfileUndefinedModeTests : IDisposable
             CreatedBy = "admin@autheris.internal"
         };
 
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => _repo.UpsertProfileAsync(profile));
+        var profiles = new GovernanceAccessProfileRepository(_repo);
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => profiles.UpsertProfileAsync(profile));
     }
 
     [Theory]

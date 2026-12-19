@@ -1,8 +1,11 @@
 namespace Autheris.Infrastructure.Persistence;
 
+using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using Autheris.Application.Catalog;
+using Autheris.Application.Governance.Caching;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence.Dialects;
 
@@ -46,6 +49,33 @@ public interface IGovernanceDbSession
         Func<T, bool> applied,
         IReadOnlyList<AuditLogEntry> audit,
         CancellationToken ct = default);
+
+    /// <summary>The write invalidator shared by stores that mutate governance tables.</summary>
+    IGovernanceWriteInvalidator WriteInvalidator { get; }
+
+    /// <summary>Operator-configured limits for individual access-profile grants.</summary>
+    IIndividualGrantLimits GrantLimits { get; }
+
+    /// <summary>Defers an audit entry onto the transaction; it is chained and written by <see cref="FlushDeferredAuditAsync"/> before commit.</summary>
+    Task EnlistAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct = default);
+
+    /// <summary>Chains and writes deferred audit entries for <paramref name="tx"/> before commit.</summary>
+    Task FlushDeferredAuditAsync(DbTransaction tx, CancellationToken ct);
+
+    /// <summary>Runs commit bookkeeping (audit chain tail and anchor) after a transaction commits.</summary>
+    void NotifyTransactionCommitted(DbTransaction tx);
+
+    /// <summary>Bumps the catalog structure/content version inside <paramref name="tx"/>.</summary>
+    Task<CatalogVersion> BumpCatalogVersionAsync(DbConnection conn, DbTransaction tx, long structureDelta, long contentDelta, CancellationToken ct);
+
+    /// <summary>Publishes the <c>catalog:changed</c> event for <paramref name="version"/> after commit.</summary>
+    Task PublishCatalogChangedEventAsync(CatalogVersion version, CancellationToken ct);
+
+    /// <summary>Flushes any pending catalog write-scope version bump.</summary>
+    Task FlushScopePendingAsync(CancellationToken ct);
+
+    /// <summary>Writes a pre-validated batch of catalog table metadata entries.</summary>
+    Task<IReadOnlyList<CatalogTableUpsertResult>> UpsertValidatedBatchAsync(TableMetadata[] validated, CancellationToken ct);
 }
 
 /// <summary>Command construction shared by the governance stores.</summary>
