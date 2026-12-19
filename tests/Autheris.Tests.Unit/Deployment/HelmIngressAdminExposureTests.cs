@@ -118,14 +118,9 @@ public sealed class HelmIngressAdminExposureTests
         File.ReadAllText(Path.Combine(RepoRoot(), ".github", "workflows", "ci.yml")).ShouldContain("verify-hardening.sh");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_DefaultIngress_DoesNotRoute_MovedAdminPrefixes()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var ingress = IngressDocument(Render());
 
         AssertAllDenyPaths(ingress);
@@ -140,45 +135,30 @@ public sealed class HelmIngressAdminExposureTests
         Render().ShouldContain("-admin-blocked");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_ExposeAdminTrue_OmitsDenyRule()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var output = Render("--set ingress.exposeAdmin=true");
 
         AssertNoDenyPath(output);
         output.ShouldNotContain("-admin-blocked");
     }
 
-    [Theory]
+    [RequiresHelmTheory]
     [InlineData("--set-string ingress.exposeAdmin=true")]
     [InlineData("--set-string ingress.exposeAdmin=false")]
     [InlineData("--set ingress.exposeAdmin=null")]
     public void Helm_ExposeAdminNonBoolean_StillDenies(string setting)
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var output = Render(setting);
 
         AssertAllDenyPaths(output);
         output.ShouldContain("-admin-blocked");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_NginxClass_RendersUseRegex_AndNoSnippet()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var output = Render("--set ingress.className=nginx");
 
         output.ShouldContain("nginx.ingress.kubernetes.io/use-regex: \"true\"");
@@ -186,28 +166,18 @@ public sealed class HelmIngressAdminExposureTests
         output.ShouldNotContain("snippet", Case.Insensitive);
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_TraefikClass_DeniesWithoutNginxAnnotations()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var output = Render();
 
         AssertAllDenyPaths(output);
         output.ShouldNotContain("nginx.ingress.kubernetes.io");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_NginxOptOut_StillRendersDenyRule()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var output = Render("--set ingress.className=nginx --set ingress.nginxCaseInsensitiveAdminDeny=false");
 
         AssertAllDenyPaths(output);
@@ -215,49 +185,34 @@ public sealed class HelmIngressAdminExposureTests
         output.ShouldNotContain("use-regex");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_UserAnnotations_CannotDisableUseRegex()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var output = Render("--set ingress.className=nginx --set-string ingress.annotations.nginx\\.ingress\\.kubernetes\\.io/use-regex=false");
 
         output.ShouldContain("nginx.ingress.kubernetes.io/use-regex: \"true\"");
         output.ShouldNotContain("use-regex: \"false\"");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_AnyRender_ContainsNoSnippetAnnotation()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         foreach (var extra in new[] { "", "--set ingress.className=nginx", "--set ingress.exposeAdmin=true", "--set ingress.className=nginx --set ingress.exposeAdmin=true" })
         {
             Render(extra).ShouldNotContain("snippet", Case.Insensitive, extra);
         }
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Helm_NginxRegexMode_FailsForRegexMetacharacterPath()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var (exit, error) = TryHelm("template rel " + Chart() + BaseSet + " --set ingress.className=nginx --set ingress.hosts[0].host=gw.example --set ingress.hosts[0].paths[0].path=/v1.*");
 
         exit.ShouldNotBe(0);
         error.ShouldContain("regex");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     [Trait("Category", "Security")]
     public void Default_DeniesThreeV1AdminPrefixes()
     {
@@ -269,10 +224,6 @@ public sealed class HelmIngressAdminExposureTests
         }
 
         ingress.ShouldNotContain("\"/api/v1/admin\"");
-        if (!HelmAvailable())
-        {
-            return;
-        }
 
         var rendered = IngressDocument(Render());
         AssertAllDenyPaths(rendered);
@@ -280,47 +231,35 @@ public sealed class HelmIngressAdminExposureTests
         rendered.Split("-admin-blocked").Length.ShouldBe(DeniedPaths.Length + 1);
     }
 
-    [Fact]
+    [RequiresHelmFact]
     [Trait("Category", "Security")]
     public void ExposeAdminTrue_RemovesRules()
     {
         // SEC-1624-04
         Read("templates/ingress-traefik.yaml").ShouldContain("if $denyAdmin");
-        if (!HelmAvailable())
-        {
-            return;
-        }
 
         var output = Render("--set ingress.exposeAdmin=true");
         AssertNoDenyPath(output);
         output.ShouldNotContain("-admin-blocked");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     [Trait("Category", "Security")]
     public void StringExposeAdmin_KeepsRules()
     {
         // SEC-1624-04: only the boolean true opens the paths.
         Read("templates/_helpers.tpl").ShouldContain("kindIs \"bool\" .Values.ingress.exposeAdmin");
-        if (!HelmAvailable())
-        {
-            return;
-        }
 
         AssertAllDenyPaths(Render("--set-string ingress.exposeAdmin=true"));
         AssertAllDenyPaths(Render("--set-string ingress.exposeAdmin=false"));
     }
 
-    [Fact]
+    [RequiresHelmFact]
     [Trait("Category", "Security")]
     public void NginxRegex_CoversThreePrefixes()
     {
         // SEC-1624-04: nginx use-regex makes the deny case-insensitive for every deny path.
         Read("templates/ingress-traefik.yaml").ShouldContain("nginx.ingress.kubernetes.io/use-regex");
-        if (!HelmAvailable())
-        {
-            return;
-        }
 
         var output = Render("--set ingress.className=nginx");
         output.ShouldContain("nginx.ingress.kubernetes.io/use-regex: \"true\"");
@@ -329,20 +268,6 @@ public sealed class HelmIngressAdminExposureTests
 
     private static string IngressDocument(string rendered) =>
         rendered.Split("\n---", StringSplitOptions.RemoveEmptyEntries).Single(d => d.Contains("kind: Ingress", StringComparison.Ordinal));
-
-    private static bool HelmAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("helm", "version --short") { RedirectStandardOutput = true, RedirectStandardError = true });
-            process!.WaitForExit(10_000);
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
 
     private static (int Exit, string Error) TryHelm(string arguments)
     {

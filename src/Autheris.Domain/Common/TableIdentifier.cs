@@ -93,15 +93,13 @@ public readonly record struct TableIdentifier : IEquatable<TableIdentifier>
         id = default;
         if (string.IsNullOrWhiteSpace(s)) return false;
         var parts = s.Split('.');
-        if (parts.Length == 3 && !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[1]) && !string.IsNullOrWhiteSpace(parts[2]))
+        if (parts.Length == 3)
         {
-            id = new TableIdentifier(parts[0].Trim(), parts[1].Trim(), parts[2].Trim());
-            return true;
+            return TryCreate(parts[0], parts[1], parts[2], out id);
         }
-        if (parts.Length == 2 && !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[1]))
+        if (parts.Length == 2)
         {
-            id = new TableIdentifier("default", parts[0].Trim(), parts[1].Trim());
-            return true;
+            return TryCreate("default", parts[0], parts[1], out id);
         }
         return false;
     }

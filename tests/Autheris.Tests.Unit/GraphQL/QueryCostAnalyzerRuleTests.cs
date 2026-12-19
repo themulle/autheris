@@ -61,4 +61,16 @@ public sealed class QueryCostAnalyzerRuleTests
         zero.ShouldBe(one);
         viaVariable.ShouldBe(zero);
     }
+
+    [Fact]
+    public async Task DuplicateFragmentNames_DoNotThrowArgumentException()
+    {
+        var schema = await SchemaAsync();
+
+        var cost = Should.NotThrow(() => Cost(
+            schema,
+            "query { orders(first: 1) { ...F } } fragment F on Order { id } fragment F on Order { id }"));
+
+        cost.ShouldBeGreaterThan(0);
+    }
 }

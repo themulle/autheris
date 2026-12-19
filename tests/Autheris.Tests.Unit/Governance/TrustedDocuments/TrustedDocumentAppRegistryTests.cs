@@ -127,16 +127,19 @@ public sealed class TrustedDocumentAppRegistryTests
     [Fact]
     public async Task Registry_ConcurrentRefresh_SingleFlight()
     {
-        var gate = new TaskCompletionSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _repo.GetTrustedDocumentGenerationAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
         {
+            entered.TrySetResult();
             await gate.Task;
             return _generation;
         });
         using var registry = Create();
 
         var calls = Enumerable.Range(0, 32).Select(_ => Task.Run(async () => await registry.GetAsync(default))).ToArray();
-        await Task.Delay(100); // quiet period (100 ms) so the callers pile up at the gate before it opens
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Yield();
         gate.SetResult();
         await Task.WhenAll(calls);
 

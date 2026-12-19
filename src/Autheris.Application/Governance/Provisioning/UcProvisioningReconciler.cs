@@ -241,7 +241,7 @@ public sealed partial class UcProvisioningReconciler(
         // renewal or revocation committed meanwhile), revokes wait for the next cycle so a consent missed by a read is never revoked.
         var unwanted = ledger.Count(row => IsUnwanted(row, desired));
         var deferRevokes = provisioning.Mode != DatabricksProvisioningMode.Off && unwanted > 0 &&
-                           !await ConsentSetIsStableAsync(name, desired, now, "revoke", ct).ConfigureAwait(false);
+                           !await ConsentSetIsStableAsync(name, desired, now, operation: null, ct).ConfigureAwait(false);
         long overdue;
         if (deferRevokes)
         {
@@ -287,14 +287,14 @@ public sealed partial class UcProvisioningReconciler(
         return outcome.OverdueRevokes;
     }
 
-    private async Task<bool> ConsentSetIsStableAsync(string name, UcDesiredState desired, DateTimeOffset now, string operation, CancellationToken ct)
+    private async Task<bool> ConsentSetIsStableAsync(string name, UcDesiredState desired, DateTimeOffset now, string? operation, CancellationToken ct)
     {
         var again = (await store.ListTableConsentsAsync(name, now, ct).ConfigureAwait(false))
             .Where(c => c.IsActive(now, _grantLimits))
             .Select(c => c.Id)
             .ToHashSet();
         var stable = again.SetEquals(desired.Consents.Select(p => p.Consent.Id));
-        if (!stable)
+        if (!stable && operation is not null)
         {
             UcProvisioningMetrics.Count(operation, "deferred");
         }

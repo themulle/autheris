@@ -15,12 +15,10 @@ tests/Autheris.Tests.Simulation/ApiFuzz/SimApiHostProcess.cs|1
 tests/Autheris.Tests.Simulation/Meta/FuzzHarnessTests.cs|1
 tests/Autheris.Tests.Simulation/Meta/SimHostShutdownTests.cs|1
 tests/Autheris.Tests.Unit/Audit/AuditGroupCommitSinkTests.cs|1
-tests/Autheris.Tests.Unit/Governance/TrustedDocuments/TrustedDocumentAppRegistryTests.cs|1
 tests/Autheris.Tests.Unit/Hosting/ClusterScheduledServiceTests.cs|1
 tests/Autheris.Tests.Unit/Common/IntegrationGapCTests.cs|1
 tests/Autheris.Tests.Unit/Jobs/AsyncJobClusterAccessTests.cs|2
 tests/Autheris.Tests.Unit/Jobs/AsyncJobWorkerConcurrencyTests.cs|5
-tests/Autheris.Tests.Unit/Masking/SqlaHmacKeyResolutionTests.cs|1
 tests/Autheris.Tests.Unit/Plugins/Auth/AuthPluginRoleProviderTests.cs|1
 tests/Autheris.Tests.Unit/Security/AuthPluginSecurityTests.cs|1
 tests/Autheris.Tests.Unit/Sql/Policy/RowFilterKeySetStageTests.cs|2

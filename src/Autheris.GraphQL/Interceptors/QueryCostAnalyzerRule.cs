@@ -265,9 +265,9 @@ public sealed partial class QueryCostAnalyzerRule : IDocumentValidatorRule
         IReadOnlyDictionary<string, object?>? variableValues,
         SelectionMeter? meter)
     {
-        var fragments = document.Definitions
-            .OfType<FragmentDefinitionNode>()
-            .ToDictionary(f => f.Name.Value, f => f, StringComparer.Ordinal);
+        var fragments = new Dictionary<string, FragmentDefinitionNode>(StringComparer.Ordinal);
+        foreach (var definition in document.Definitions)
+            if (definition is FragmentDefinitionNode fragment) fragments.TryAdd(fragment.Name.Value, fragment);
 
         var activeFragments = new HashSet<string>(StringComparer.Ordinal);
         var fragmentCostCache = new Dictionary<FragmentCostKey, int>();

@@ -25,4 +25,13 @@ public sealed class Gql13SunsettingFragmentTests
 
         SchemaSunsettingExecutionMiddleware.ExtractReferencedFields(doc).Count.ShouldBeGreaterThan(0);
     }
+
+    [Fact]
+    public void DuplicateFragmentNames_DoNotThrowArgumentException()
+    {
+        var doc = Utf8GraphQLParser.Parse("query { orders { ...F } } fragment F on orders { id } fragment F on orders { legacy_ssn }");
+
+        var fields = Should.NotThrow(() => SchemaSunsettingExecutionMiddleware.ExtractReferencedFields(doc));
+        fields.ShouldContain(("orders", "id"));
+    }
 }

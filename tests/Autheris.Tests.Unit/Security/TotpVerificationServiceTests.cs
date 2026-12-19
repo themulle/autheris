@@ -190,4 +190,36 @@ public class TotpVerificationServiceTests
         replayResult.IsApproved.ShouldBeFalse();
         (await hitlService.GetTicketAsync(ticket2.ApprovalId))!.Status.ShouldBe(HitLApprovalStatus.Pending);
     }
+
+    [Fact]
+    public async Task VerifyAndConsumeTotpAsync_TransientClusterFailure_DoesNotPoisonLocalReplayCache()
+    {
+        var inner = new InMemoryClusterStateProvider();
+        var failWithUnavailable = true;
+        var flapping = new Autheris.Tests.Common.Fakes.StubClusterStateProvider
+        {
+            OnIncrement = (key, delta, ttl, ct) =>
+            {
+                if (failWithUnavailable && key.StartsWith("totp:consumed:", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ClusterStateUnavailableException("transient outage");
+                }
+
+                return inner.IncrementAsync(key, delta, ttl, ct);
+            }
+        };
+        var service = new TotpVerificationService(flapping);
+        var enrollment = service.GenerateEnrollment("user-frank", "frank@example.com");
+        var code = service.GenerateTotpCode(enrollment.SecretBase32);
+
+        var failedAttempt = await service.VerifyAndConsumeTotpAsync("user-frank", enrollment.SecretBase32, code);
+        failedAttempt.ShouldBeFalse();
+
+        failWithUnavailable = false;
+        var retryAttempt = await service.VerifyAndConsumeTotpAsync("user-frank", enrollment.SecretBase32, code);
+        retryAttempt.ShouldBeTrue();
+
+        var replayAttempt = await service.VerifyAndConsumeTotpAsync("user-frank", enrollment.SecretBase32, code);
+        replayAttempt.ShouldBeFalse();
+    }
 }

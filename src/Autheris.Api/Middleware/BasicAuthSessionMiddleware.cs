@@ -34,20 +34,45 @@ public sealed class BasicAuthSessionMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (_enabled && await ShouldIssueAsync(context).ConfigureAwait(false))
+        if (!_enabled || !await ShouldIssueAsync(context).ConfigureAwait(false))
         {
-            var user = BasicAuthPrincipalFactory.FindUser(_options.Authentication.BasicAuth, context.User.Identity?.Name);
-            if (user != null)
-            {
-                await BasicAuthSession.IssueAsync(context, user).ConfigureAwait(false);
-
-                _logger.LogInformation(
-                    "Basic session issued for {User}.",
-                    user.Username);
-            }
+            await _next(context).ConfigureAwait(false);
+            return;
         }
 
+        var user = BasicAuthPrincipalFactory.FindUser(_options.Authentication.BasicAuth, context.User.Identity?.Name);
+        if (user == null)
+        {
+            await _next(context).ConfigureAwait(false);
+            return;
+        }
+
+        // CR-API-04: issue the session cookie only on 2xx responses so authorization, security-context, and
+        // subject-lockout rejections (401/403) never receive a signed session cookie.
+        var issued = false;
+        async Task IssueIfSuccessAsync()
+        {
+            if (issued || context.Response.StatusCode is < 200 or >= 300)
+            {
+                return;
+            }
+
+            issued = true;
+            await BasicAuthSession.IssueAsync(context, user).ConfigureAwait(false);
+
+            _logger.LogInformation(
+                "Basic session issued for {User}.",
+                user.Username);
+        }
+
+        context.Response.OnStarting(IssueIfSuccessAsync);
+
         await _next(context).ConfigureAwait(false);
+
+        if (!issued && !context.Response.HasStarted)
+        {
+            await IssueIfSuccessAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task<bool> ShouldIssueAsync(HttpContext context)

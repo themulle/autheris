@@ -79,14 +79,14 @@ public sealed partial class UcProvisioningReconciler
             var (gone, errors, after) = await RemoveAsync(dataSource, securable.Key.SecurableType, securable.Key.FullName, changes, ct).ConfigureAwait(false);
             var removed = new List<UcLedgerEntry>();
             var pending = new List<UcLedgerEntry>();
-            var audit = new List<AuditLogEntry>();
+            List<AuditLogEntry> removedAudit = [], pendingAudit = [];
             foreach (var row in due)
             {
                 var error = errors.TryGetValue(current[row], out var code) ? code : null;
                 if (gone || (error is null && after is not null && !Holds(after, current[row], row.Privilege)))
                 {
                     removed.Add(row);
-                    audit.Add(Audit(AuditEventTypes.GrantDeprovisioned, gone ? "SECURABLE_GONE" : "REVOKED", dataSource, row.Key, []));
+                    removedAudit.Add(Audit(AuditEventTypes.GrantDeprovisioned, gone ? "SECURABLE_GONE" : "REVOKED", dataSource, row.Key, []));
                     continue;
                 }
 
@@ -101,7 +101,7 @@ public sealed partial class UcProvisioningReconciler
                 });
                 if (attempts == OverdueRevokeAttempts)
                 {
-                    audit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "REVOKE_OVERDUE", dataSource, row.Key, [], error ?? UcErrorCodes.Rejected, attempts));
+                    pendingAudit.Add(Audit(AuditEventTypes.GrantProvisioningFailed, "REVOKE_OVERDUE", dataSource, row.Key, [], error ?? UcErrorCodes.Rejected, attempts));
                 }
 
                 if (attempts >= OverdueRevokeAttempts)
@@ -112,10 +112,10 @@ public sealed partial class UcProvisioningReconciler
 
             UcProvisioningMetrics.Count("revoke", "ok", removed.Count);
             UcProvisioningMetrics.Count("revoke", "failed", pending.Count);
-            await store.SaveLedgerAsync(dataSource, _fencingToken, pending, removed.Count == 0 ? audit : [], ct).ConfigureAwait(false);
+            await store.SaveLedgerAsync(dataSource, _fencingToken, pending, pendingAudit, ct).ConfigureAwait(false);
             if (removed.Count > 0)
             {
-                await store.DeleteLedgerAsync(dataSource, _fencingToken, removed, audit, ct).ConfigureAwait(false);
+                await store.DeleteLedgerAsync(dataSource, _fencingToken, removed, removedAudit, ct).ConfigureAwait(false);
             }
         }
 

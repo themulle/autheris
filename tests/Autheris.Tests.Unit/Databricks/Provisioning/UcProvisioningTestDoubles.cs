@@ -109,6 +109,9 @@ internal sealed class FakeUcStore : IUcProvisioningStore
         return Task.CompletedTask;
     }
 
+    public List<AuditLogEntry> SavedAudit { get; } = [];
+    public List<AuditLogEntry> DeletedAudit { get; } = [];
+
     public Task SaveLedgerAsync(string dataSource, long fencingToken, IReadOnlyList<UcLedgerEntry> entries, IReadOnlyList<AuditLogEntry> audit, CancellationToken ct)
     {
         if (RejectFenced?.Invoke(audit) == true)
@@ -123,6 +126,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
             Writes.Add("save:" + entry.State + ":" + entry.FullName);
         }
 
+        SavedAudit.AddRange(audit);
         Audit.AddRange(audit);
         return Task.CompletedTask;
     }
@@ -136,6 +140,7 @@ internal sealed class FakeUcStore : IUcProvisioningStore
             Writes.Add("delete:" + entry.FullName);
         }
 
+        DeletedAudit.AddRange(audit);
         Audit.AddRange(audit);
         return Task.CompletedTask;
     }

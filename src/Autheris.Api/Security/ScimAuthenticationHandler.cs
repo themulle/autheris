@@ -100,8 +100,8 @@ public sealed class ScimAuthenticationHandler : AuthenticationHandler<Authentica
             return Task.FromResult(AuthenticateResult.Fail("SCIM authentication is not configured with secrets for the requested realm."));
         }
 
-        // Constant-time validation
-        bool isValid = ValidateSecretConstantTime(token, primary) || ValidateSecretConstantTime(token, secondary);
+        // Constant-time validation (non-short-circuiting bitwise OR across primary and secondary)
+        bool isValid = ValidateSecretConstantTime(token, primary) | ValidateSecretConstantTime(token, secondary);
 
         if (!isValid)
         {
@@ -143,14 +143,9 @@ public sealed class ScimAuthenticationHandler : AuthenticationHandler<Authentica
     {
         if (string.IsNullOrWhiteSpace(expected)) return false;
 
-        var inputBytes = Encoding.UTF8.GetBytes(input);
-        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var inputDigest = SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        var expectedDigest = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
 
-        if (inputBytes.Length != expectedBytes.Length)
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(inputBytes, expectedBytes);
+        return CryptographicOperations.FixedTimeEquals(inputDigest, expectedDigest);
     }
 }

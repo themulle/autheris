@@ -144,7 +144,14 @@ public sealed class SchemaSunsettingExecutionMiddleware
     internal static HashSet<(string Table, string Field)> ExtractReferencedFields(DocumentNode document)
     {
         var fields = new HashSet<(string Table, string Field)>();
-        var fragments = document.Definitions.OfType<FragmentDefinitionNode>().ToDictionary(f => f.Name.Value, StringComparer.Ordinal);
+        var fragments = new Dictionary<string, FragmentDefinitionNode>(StringComparer.Ordinal);
+        foreach (var definition in document.Definitions)
+        {
+            if (definition is FragmentDefinitionNode fragment)
+            {
+                fragments.TryAdd(fragment.Name.Value, fragment);
+            }
+        }
         var visited = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var definition in document.Definitions)

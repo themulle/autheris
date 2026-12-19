@@ -23,8 +23,11 @@ public sealed class TotpVerificationService : ITotpVerificationService
     private const string Base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private readonly IDistributedClusterStateProvider? _clusterState;
     private static readonly TimeSpan ReplayTtl = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan ReplayPurgeInterval = TimeSpan.FromSeconds(15);
+    private const int MaxLocalReplayEntries = 4096;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _localConsumed = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _replayLock = new();
+    private DateTimeOffset _lastReplayPurge = DateTimeOffset.MinValue;
     private readonly Dictionary<string, (int Count, DateTimeOffset WindowEnd)> _localFailures = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _failureLock = new();
     private readonly int _maxFailedAttempts;
@@ -130,7 +133,12 @@ public sealed class TotpVerificationService : ITotpVerificationService
         // In-process: check and mark under one lock.
         lock (_replayLock)
         {
-            PurgeExpiredLocalReplay(now);
+            if (now - _lastReplayPurge >= ReplayPurgeInterval || _localConsumed.Count >= MaxLocalReplayEntries)
+            {
+                PurgeExpiredLocalReplay(now);
+                _lastReplayPurge = now;
+            }
+
             if (_localConsumed.TryGetValue(replayKey, out var expiry) && now < expiry)
             {
                 return false;
@@ -151,12 +159,28 @@ public sealed class TotpVerificationService : ITotpVerificationService
             var count = await _clusterState.IncrementAsync(replayKey, 1, ReplayTtl, ct).ConfigureAwait(false);
 
             // null means the shared store is unavailable. Replay protection must then fail closed: the
-            // code is rejected because another node may already have consumed it.
-            return count is { } value && value <= 1;
+            // code is rejected because another node may already have consumed it, but roll back the local
+            // reservation so a transient outage does not poison the 30s step after recovery.
+            if (count is not { } value)
+            {
+                ReleaseLocalReplay(replayKey);
+                return false;
+            }
+
+            return value <= 1;
         }
         catch (ClusterStateUnavailableException)
         {
+            ReleaseLocalReplay(replayKey);
             return false;
+        }
+    }
+
+    private void ReleaseLocalReplay(string replayKey)
+    {
+        lock (_replayLock)
+        {
+            _localConsumed.TryRemove(replayKey, out _);
         }
     }
 

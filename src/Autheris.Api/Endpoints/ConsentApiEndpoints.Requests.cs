@@ -202,7 +202,7 @@ public static partial class ConsentApiEndpoints
         }
 
         var actorSid = userSid ?? new Sid(callerSystem?.Id.ToString("D") ?? "system");
-        var preview = await ApprovalEffectPreviewHelper.TryBuildAsync(effectPreview, req, actorSid, ct).ConfigureAwait(false);
+        var preview = await ApprovalEffectPreviewHelper.TryBuildAsync(effectPreview, req, actorSid, ct: ct).ConfigureAwait(false);
         context.Response.Headers.ETag = FormatRequestETag(req.Version);
         return Results.Ok(ToRequestDto(req, preview));
     }
