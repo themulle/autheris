@@ -155,7 +155,7 @@ public sealed partial class Query
 
         var requests = inboxPage.Items.Select(static i => i.Request).ToList();
         var previews = await Autheris.Application.ConsentRequests.ProfileAssignments.ApprovalEffectPreviewHelper
-            .TryBuildBatchAsync(effectPreview, requests, caller.Context.UserSid, ct)
+            .TryBuildBatchAsync(effectPreview, requests, caller.Context.UserSid, ct: ct)
             .ConfigureAwait(false);
 
         var dtos = new List<ConsentRequestDto>(requests.Count);

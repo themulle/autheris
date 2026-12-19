@@ -670,4 +670,23 @@ public sealed class UcProvisioningReconcilerTests
         await Should.ThrowAsync<Autheris.Application.State.FencingTokenRejectedException>(() =>
             _store.SaveLedgerAsync(Source, 1, [staleEntry], [], CancellationToken.None));
     }
+
+    [Fact]
+    public async Task Revoke_overdue_audit_is_passed_to_SaveLedgerAsync_not_DeleteLedgerAsync()
+    {
+        var consent = Grant(Now);
+        _store.Consents.Add(consent);
+        await RunAsync();
+        _store.Consents.Remove(consent);
+        _client.FailUpdates = UcErrorCodes.Unavailable;
+
+        for (var cycle = 0; cycle < UcProvisioningReconciler.OverdueRevokeAttempts; cycle++)
+        {
+            await RunAsync();
+            _time.Advance(TimeSpan.FromMinutes(10));
+        }
+
+        _store.SavedAudit.Count(a => a.EventType == AuditEventTypes.GrantProvisioningFailed && a.Decision == "REVOKE_OVERDUE").ShouldBe(2);
+        _store.DeletedAudit.ShouldNotContain(a => a.Decision == "REVOKE_OVERDUE");
+    }
 }

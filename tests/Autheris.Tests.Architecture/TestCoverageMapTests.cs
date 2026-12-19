@@ -21,7 +21,7 @@ internal static partial class TestInventoryScanner
     [GeneratedRegex(@"^\s*(?:public|internal|private|protected)\s+(?:(?:sealed|abstract|static|partial)\s+)*(?:class|record)\s+([A-Za-z0-9_]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     internal static partial Regex TypeDeclRegex();
 
-    [GeneratedRegex(@"\[\s*(?:Fact|Theory|ParityFact|ParityTheory|SparkFact|SparkTheory|RequiresContainerRuntimeFact|RequiresContainerRuntimeTheory|Property)(?:Attribute)?\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\[\s*(?:Fact|Theory|ParityFact|ParityTheory|SparkFact|SparkTheory|RequiresContainerRuntimeFact|RequiresContainerRuntimeTheory|RequiresHelmFact|RequiresHelmTheory|Property)(?:Attribute)?\b", RegexOptions.CultureInvariant)]
     internal static partial Regex FactAttrRegex();
 
     [GeneratedRegex(@"\[\s*Trait(?:Attribute)?\s*\(\s*""Category""\s*,\s*""Security""\s*\)\s*\]", RegexOptions.CultureInvariant)]

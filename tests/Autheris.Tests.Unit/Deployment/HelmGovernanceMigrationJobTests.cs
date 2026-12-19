@@ -108,14 +108,9 @@ public sealed partial class HelmGovernanceMigrationJobTests
         Read("templates/_helpers.tpl").ShouldContain("printf \"%s-migrate\"");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void HelmTemplate_JobPodLabels_AreNotASupersetOfTheApplicationSelector()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var rendered = RunHelm("template rel " + ChartDirectory() + " --set governanceMigrationJob.enabled=true");
         var documents = rendered.Split("\n---", StringSplitOptions.RemoveEmptyEntries);
         var deployment = documents.Single(d => System.Text.RegularExpressions.Regex.IsMatch(d, "^kind: Deployment$", System.Text.RegularExpressions.RegexOptions.Multiline));
@@ -207,14 +202,9 @@ public sealed partial class HelmGovernanceMigrationJobTests
         ci.ShouldContain("governanceMigrationJob.enabled=true");
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void HelmTemplate_WhenHelmIsInstalled_RendersHooksOnlyWhenEnabled()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var disabled = RunHelm("template rel " + ChartDirectory() + " --set gateway.allowedHosts[0]=gw.example");
         disabled.ShouldNotContain("governance-migration");
         disabled.ShouldNotContain("Gateway__GovernanceDb__Migrations__Mode");
@@ -225,20 +215,6 @@ public sealed partial class HelmGovernanceMigrationJobTests
         enabled.ShouldContain("pre-install,pre-upgrade");
         enabled.ShouldContain("Verify");
         enabled.ShouldContain("Apply");
-    }
-
-    private static bool HelmAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("helm", "version --short") { RedirectStandardOutput = true, RedirectStandardError = true });
-            process!.WaitForExit(10_000);
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static string RunHelm(string arguments)

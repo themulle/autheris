@@ -28,15 +28,22 @@ public sealed class SqlaHmacKeyResolutionTests
     [Fact]
     public async Task ConcurrentColdStart_AllCallersGetTheHmacSpec()
     {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         var secrets = Substitute.For<IKeyVaultSecretProvider>();
         secrets.GetSecretBytes(Arg.Any<string>()).Returns(_ =>
         {
-            Thread.Sleep(100);
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
             return MasterKey;
         });
         var provider = new SqlDataMaskingProvider(Options.Create(new GatewayOptions()), secrets);
 
-        var specs = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Spec(provider))));
+        var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(() => Spec(provider))).ToArray();
+        entered.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        Thread.Yield();
+        release.Set();
+        var specs = await Task.WhenAll(tasks);
 
         specs.ShouldAllBe(s => s.Kind == MaskKind.Hmac);
         secrets.Received(1).GetSecretBytes(Arg.Any<string>());

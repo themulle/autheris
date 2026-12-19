@@ -39,7 +39,7 @@ public sealed class HelmHighAvailabilityWiringTests
     private static int Number(string values, string key) =>
         int.Parse(Regex.Match(values, @"^\s*" + Regex.Escape(key) + @":\s*(\d+)\s*$", RegexOptions.Multiline).Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
 
-    [Fact]
+    [RequiresHelmFact]
     public void Deployment_RendersHighAvailabilityEnv()
     {
         var helpers = Read("templates/_helpers.tpl");
@@ -54,11 +54,6 @@ public sealed class HelmHighAvailabilityWiringTests
         // WAVE3-STARTUP-SC-04: values only, no free-text sources
         helpers.ShouldContain(".Values.gateway.queryTimeoutSeconds");
         helpers.ShouldContain(".Values.terminationGracePeriodSeconds");
-
-        if (!HelmAvailable())
-        {
-            return;
-        }
 
         var rendered = RunHelm("template rel " + Chart() + BaseSet);
         foreach (var key in EnvKeys)
@@ -100,19 +95,19 @@ public sealed class HelmHighAvailabilityWiringTests
         grace.ShouldBeInRange(20, 300);
     }
 
-    [Fact]
+    [RequiresHelmFact]
     public void Render_GraceTooShort_Fails() => AssertRenderFails("--set terminationGracePeriodSeconds=30", "NF-HA-01b");
 
-    [Fact]
+    [RequiresHelmFact]
     public void Render_ShutdownBelowQueryPlus10_Fails() => AssertRenderFails("--set gateway.queryTimeoutSeconds=25", "NF-HA-01a");
 
-    [Fact]
+    [RequiresHelmFact]
     public void Render_NonPositiveDrain_Fails() => AssertRenderFails("--set gateway.drainDelaySeconds=0", "gateway.drainDelaySeconds must be a positive");
 
-    [Fact]
+    [RequiresHelmFact]
     public void Render_NonNumericShutdown_Fails() => AssertRenderFails("--set-string gateway.shutdownTimeoutSeconds=abc", "gateway.shutdownTimeoutSeconds must be a positive");
 
-    [Theory]
+    [RequiresHelmTheory]
     [InlineData("gateway.drainDelaySeconds=31", "gateway.drainDelaySeconds must be between 1 and 30")]
     [InlineData("gateway.queryTimeoutSeconds=121", "gateway.queryTimeoutSeconds must be between 5 and 120")]
     [InlineData("gateway.shutdownTimeoutSeconds=181", "gateway.shutdownTimeoutSeconds must be between 10 and 180")]
@@ -186,31 +181,26 @@ public sealed class HelmHighAvailabilityWiringTests
     }
 
     [Trait("Category", "Security")]
-    [Theory]
+    [RequiresHelmTheory]
     [InlineData("--set gateway.dataProtection.certificate.existingSecret=", "gateway.dataProtection.certificate.existingSecret (kubernetes.io/tls Secret with an RSA key) is required")]
     [InlineData("--set-string gateway.dataProtection.certificate.existingSecret=\"   \"", "gateway.dataProtection.certificate.existingSecret (kubernetes.io/tls Secret with an RSA key) is required")]
     [InlineData("--set gateway.dataProtection.previousCertificates[0]=", "gateway.dataProtection.previousCertificates entries must be non-empty")]
     [InlineData("--set gateway.dataProtection.keyDirectory=/etc/autheris/dataprotection/keys", "Data Protection certificate mount path")]
     public void Render_KeyRingClaimWithoutCertificate_Fails(string extra, string expected) => AssertRenderFails(extra, expected);
 
-    [Fact]
+    [RequiresHelmFact]
     public void Render_MultiReplicaWithoutDataProtectionClaim_Fails() =>
         AssertRenderFails("--set gateway.dataProtection.existingClaim=", "gateway.dataProtection.existingClaim (ReadWriteMany) is required");
 
-    [Theory]
+    [RequiresHelmTheory]
     [InlineData("--set replicaCount=2 --set autoscaling.enabled=false --set-string gateway.dataProtection.existingClaim=\"   \"", "gateway.dataProtection.existingClaim (ReadWriteMany) is required")]
     [InlineData("--set gateway.dataProtection.keyDirectory=/tmp", "gateway.dataProtection.keyDirectory must not equal, contain or lie inside /app")]
     [InlineData("--set gateway.dataProtection.keyDirectory=relative", "gateway.dataProtection.keyDirectory must be an absolute directory")]
     public void Render_DataProtectionGuards_FailClosed(string extra, string expected) => AssertRenderFails(extra, expected);
 
-    [Fact]
+    [RequiresHelmFact]
     public void Render_AutoscalingMinReplicasOne_RendersTwoReplicasForTheApplication()
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var rendered = RunHelm("template rel " + Chart() + BaseSet + " --set autoscaling.minReplicas=1");
 
         rendered.ShouldContain("name: Gateway__HighAvailability__Replicas");
@@ -241,28 +231,9 @@ public sealed class HelmHighAvailabilityWiringTests
 
     private static void AssertRenderFails(string extra, string expected)
     {
-        if (!HelmAvailable())
-        {
-            return;
-        }
-
         var (exit, error) = TryHelm("template rel " + Chart() + BaseSet + " " + extra);
         exit.ShouldNotBe(0);
         error.ShouldContain(expected);
-    }
-
-    private static bool HelmAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("helm", "version --short") { RedirectStandardOutput = true, RedirectStandardError = true });
-            process!.WaitForExit(10_000);
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static (int Exit, string Error) TryHelm(string arguments)
