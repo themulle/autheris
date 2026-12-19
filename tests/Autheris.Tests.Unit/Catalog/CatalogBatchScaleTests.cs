@@ -163,6 +163,8 @@ public sealed class CatalogBatchScaleTests
         public string JsonValue(string column, string path) => column;
         public string StringAggregate(string expr, string separator) => expr;
         public string LimitWithoutOrder(int n) => string.Empty;
+        public string SelectSql(string postgreSql, string sqlServer) => dialect == DatabaseDialect.PostgreSql ? postgreSql : sqlServer;
+        public T Select<T>(T postgreSql, T sqlServer) => dialect == DatabaseDialect.PostgreSql ? postgreSql : sqlServer;
         public bool IsUniqueViolation(DbException ex) => false;
         public bool IsTransient(DbException ex) => false;
         public IParameterBudgetProvider ParameterBudget { get; } = new DialectBudgetProvider(dialect);

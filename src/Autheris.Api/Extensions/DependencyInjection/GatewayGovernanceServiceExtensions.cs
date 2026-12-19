@@ -246,6 +246,7 @@ public static partial class GatewayGovernanceServiceExtensions
             IGovernanceStoreInitializer,
             IGovernanceRepository,
             ITableMetadataRepository,
+            Autheris.Application.Catalog.ICatalogVersionFlusher,
             IDatasetSettingsRepository,
             IConsentRepository,
             IAuditLogRepository,
@@ -255,7 +256,6 @@ public static partial class GatewayGovernanceServiceExtensions
             IWebhookOutbox,
             IAuditChainExportSource,
             IAuditPurgeKeyProvider,
-            Autheris.Application.Catalog.Semantic.ISemanticManifestStore,
             ICloudEventSubscriptionStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamStore,
             Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore,
@@ -277,6 +277,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IGovernanceMigrationRunner, TMigrationRunner>();
         services.AddSingleton<IGovernanceRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<ITableMetadataRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Catalog.ICatalogVersionFlusher>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IDatasetSettingsRepository>(sp => sp.GetRequiredService<TRepository>());
         // 129 (A-9): the one write seam for consents checks caller attribute filters against the registry; reads pass through.
         // GOV-12: one materialisation guard (A-10 + registry rules) shared by this write seam, the approval materialisation in the
@@ -383,7 +384,7 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IConsumerAggregationRepository>(sp => new GovernanceConsumerAggregationRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.Usage.IUsageRepository>(sp => new Autheris.Infrastructure.Usage.GovernanceUsageRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         // #112 A-9: persisted semantic manifest.
-        services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<Autheris.Application.Catalog.Semantic.ISemanticManifestStore>(sp => new GovernanceSemanticManifestStore(sp.GetRequiredService<IGovernanceDbSession>()));
         // register durable CDC stream store and key store from the governance repository
         services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamStore>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<Autheris.Application.Streaming.Interfaces.ICdcStreamKeyStore>(sp => sp.GetRequiredService<TRepository>());

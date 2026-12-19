@@ -14,7 +14,7 @@ public partial class GovernanceRepository : IAccessProfileRepository
     private AccessProfileStore? _accessProfileStore;
 
     private AccessProfileStore AccessProfiles => _accessProfileStore ??= new AccessProfileStore(
-        _dialect is PostgreSqlGovernanceDialect ? AccessProfileDialect.PostgreSql : AccessProfileDialect.SqlServer,
+        _dialect,
         async (_, ct) =>
         {
             var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);

@@ -53,8 +53,8 @@ public sealed class AccessProfileStoreSqlTests
     [Fact]
     public void ListPending_Sql_IsPendingOnlyAndBounded()
     {
-        var pg = AccessProfileStore.ListPendingSql(AccessProfileDialect.PostgreSql);
-        var ss = AccessProfileStore.ListPendingSql(AccessProfileDialect.SqlServer);
+        var pg = AccessProfileStore.ListPendingSql(new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"));
+        var ss = AccessProfileStore.ListPendingSql(new Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect("Server=unused"));
 
         pg.ShouldEndWith("LIMIT @take");
         ss.ShouldStartWith("SELECT TOP (@take)");
@@ -73,7 +73,9 @@ public sealed class AccessProfileStoreSqlTests
     [InlineData(true)]
     public void ListPendingSql_AfterKey_KeepsStatusFilter_AndGroupsKeysetPredicate_BothDialects(bool sqlServer)
     {
-        var dialect = sqlServer ? AccessProfileDialect.SqlServer : AccessProfileDialect.PostgreSql;
+        Autheris.Infrastructure.Persistence.Dialects.IGovernanceSqlDialect dialect = sqlServer
+            ? new Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect("Server=unused")
+            : new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused");
         var sql = AccessProfileStore.ListPendingSql(dialect, afterKey: true);
         var plain = AccessProfileStore.ListPendingSql(dialect);
 

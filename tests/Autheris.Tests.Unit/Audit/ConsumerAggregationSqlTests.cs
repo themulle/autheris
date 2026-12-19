@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Infrastructure.Persistence;
+using Autheris.Infrastructure.Persistence.Dialects;
 using Shouldly;
 using Xunit;
 
@@ -10,13 +11,23 @@ namespace Autheris.Tests.Unit.Audit;
 /// <summary>Issue #286: dialect specific upserts for CONSUMER_APP_QUERYNAME_DAILY (SEC-286-3, SEC-286-8) and the baseline-only runtime path.</summary>
 public sealed class ConsumerAggregationSqlTests
 {
+    private static readonly IGovernanceSqlDialect PgDialect = new PostgreSqlGovernanceDialect("Host=unused");
+    private static readonly IGovernanceSqlDialect SsDialect = new SqlServerGovernanceDialect("Server=unused");
+
+    private static IGovernanceSqlDialect DialectFor(string dialectName) => dialectName switch
+    {
+        "PostgreSql" => PgDialect,
+        "SqlServer" => SsDialect,
+        _ => throw new ArgumentOutOfRangeException(nameof(dialectName), dialectName, "Unknown dialect.")
+    };
+
     [Theory]
     [InlineData("PostgreSql")]
     [InlineData("SqlServer")]
     [Trait("Category", "Security")]
     public void AllDialects_UseOnlyBoundParameters_AndTableFirstInKey(string dialectName)
     {
-        var sql = ConsumerAggregationSql.For(Enum.Parse<ConsumerAggregationDialect>(dialectName));
+        var sql = ConsumerAggregationSql.For(DialectFor(dialectName));
 
         string statement = sql.QueryNameUpsert;
         statement.ShouldNotContain("'", customMessage: "SEC-286-3: no string literal in the statement");
@@ -33,7 +44,7 @@ public sealed class ConsumerAggregationSqlTests
     [Trait("Category", "Security")]
     public void Upsert_SqlServer_MatchOnClauseContainsEveryPrimaryKeyColumn()
     {
-        var sql = ConsumerAggregationSql.For(ConsumerAggregationDialect.SqlServer);
+        var sql = ConsumerAggregationSql.For(SsDialect);
 
         string queryOn = OnClause(sql.QueryNameUpsert);
         foreach (string column in new[] { "table_id", "day", "application", "query_name" })
@@ -45,7 +56,7 @@ public sealed class ConsumerAggregationSqlTests
     [Fact]
     public void Upsert_PostgreSql_QualifiesExistingRowColumns()
     {
-        var sql = ConsumerAggregationSql.For(ConsumerAggregationDialect.PostgreSql);
+        var sql = ConsumerAggregationSql.For(PgDialect);
 
         sql.QueryNameUpsert.ShouldContain("calls = CONSUMER_APP_QUERYNAME_DAILY.calls + excluded.calls");
     }
@@ -53,7 +64,7 @@ public sealed class ConsumerAggregationSqlTests
     [Fact]
     public void Upsert_SqlServer_UsesMergeWithHoldlock()
     {
-        var sql = ConsumerAggregationSql.For(ConsumerAggregationDialect.SqlServer);
+        var sql = ConsumerAggregationSql.For(SsDialect);
 
         sql.QueryNameUpsert.ShouldContain("MERGE dbo.CONSUMER_APP_");
         sql.QueryNameUpsert.ShouldContain("WITH (HOLDLOCK)");
@@ -61,8 +72,8 @@ public sealed class ConsumerAggregationSqlTests
     }
 
     [Fact]
-    public void For_UnknownDialect_Throws() =>
-        Should.Throw<ArgumentOutOfRangeException>(() => ConsumerAggregationSql.For((ConsumerAggregationDialect)99));
+    public void For_NullDialect_Throws() =>
+        Should.Throw<ArgumentNullException>(() => ConsumerAggregationSql.For(null!));
 
     private static string OnClause(string merge)
     {

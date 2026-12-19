@@ -8,14 +8,9 @@ using System.Threading.Tasks;
 using Autheris.Domain.Common;
 using Autheris.Domain.Identity;
 using Autheris.Domain.Interfaces;
+using Autheris.Infrastructure.Persistence.Dialects;
 using Microsoft.Data.SqlClient;
 using Npgsql;
-
-internal enum IdentityStoreDialect
-{
-    PostgreSql,
-    SqlServer
-}
 
 internal sealed class IdentityStoreScope(DbConnection connection, Func<ValueTask> dispose) : IAsyncDisposable
 {
@@ -24,7 +19,7 @@ internal sealed class IdentityStoreScope(DbConnection connection, Func<ValueTask
 }
 
 internal sealed partial class IdentityStore(
-    IdentityStoreDialect dialect,
+    IGovernanceSqlDialect dialect,
     Func<bool, CancellationToken, Task<IdentityStoreScope>> open)
 {
     private const string UserSelectColumns =
@@ -33,11 +28,7 @@ internal sealed partial class IdentityStore(
     private const string GroupSelectColumns =
         "SELECT group_id, external_id, display_name, created_at, updated_at, object_sid ";
 
-    private SqlDialect Sql => dialect switch
-    {
-        IdentityStoreDialect.PostgreSql => SqlDialect.PostgreSql,
-        _ => SqlDialect.SqlServer
-    };
+    private SqlDialect Sql => dialect.ToSqlDialect();
 
     public Task<ScimUser?> GetUserAsync(string realmId, string userKey, CancellationToken ct = default) =>
         QuerySingleUserAsync(
@@ -187,9 +178,9 @@ internal sealed partial class IdentityStore(
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
         int offset = Math.Max(0, startIndex - 1);
-        cmd.CommandText = dialect == IdentityStoreDialect.SqlServer
-            ? UserSelectColumns + "FROM dbo.IDENTITY_USERS WHERE realm_id = @realmId ORDER BY user_key OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY"
-            : UserSelectColumns + "FROM IDENTITY_USERS WHERE realm_id = @realmId ORDER BY user_key LIMIT @count OFFSET @offset";
+        cmd.CommandText = dialect.SelectSql(
+            UserSelectColumns + "FROM IDENTITY_USERS WHERE realm_id = @realmId ORDER BY user_key LIMIT @count OFFSET @offset",
+            UserSelectColumns + "FROM dbo.IDENTITY_USERS WHERE realm_id = @realmId ORDER BY user_key OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@count", count);
@@ -225,9 +216,9 @@ internal sealed partial class IdentityStore(
 
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = dialect == IdentityStoreDialect.SqlServer
-            ? "SELECT TOP (1) display_name FROM dbo.IDENTITY_GROUPS WHERE object_sid = @objectSid ORDER BY realm_id ASC"
-            : "SELECT display_name FROM IDENTITY_GROUPS WHERE object_sid = @objectSid ORDER BY realm_id ASC LIMIT 1";
+        cmd.CommandText = dialect.SelectSql(
+            "SELECT display_name FROM IDENTITY_GROUPS WHERE object_sid = @objectSid ORDER BY realm_id ASC LIMIT 1",
+            "SELECT TOP (1) display_name FROM dbo.IDENTITY_GROUPS WHERE object_sid = @objectSid ORDER BY realm_id ASC");
         AddParam(cmd, "@objectSid", groupSid.Value);
         var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return result is string name && !string.IsNullOrWhiteSpace(name) ? name : null;
@@ -331,9 +322,9 @@ internal sealed partial class IdentityStore(
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
         int offset = Math.Max(0, startIndex - 1);
-        cmd.CommandText = dialect == IdentityStoreDialect.SqlServer
-            ? GroupSelectColumns + "FROM dbo.IDENTITY_GROUPS WHERE realm_id = @realmId ORDER BY group_id OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY"
-            : GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE realm_id = @realmId ORDER BY group_id LIMIT @count OFFSET @offset";
+        cmd.CommandText = dialect.SelectSql(
+            GroupSelectColumns + "FROM IDENTITY_GROUPS WHERE realm_id = @realmId ORDER BY group_id LIMIT @count OFFSET @offset",
+            GroupSelectColumns + "FROM dbo.IDENTITY_GROUPS WHERE realm_id = @realmId ORDER BY group_id OFFSET @offset ROWS FETCH NEXT @count ROWS ONLY");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@count", count);
@@ -352,21 +343,16 @@ internal sealed partial class IdentityStore(
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         var now = DialectValueCodec.Ts(Sql, DateTimeOffset.UtcNow);
-        await using var tx = dialect == IdentityStoreDialect.PostgreSql
-            ? null
-            : await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var tx = dialect.Select(false, true)
+            ? await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false)
+            : null;
         await using var cmd = scope.Connection.CreateCommand();
         cmd.Transaction = tx;
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = "INSERT INTO IDENTITY_GROUP_MEMBERS (realm_id, group_id, user_key, created_at) VALUES (@realmId, @groupId, @userKey, @createdAt) ON CONFLICT DO NOTHING";
-        }
-        else
-        {
-            // Explicit transaction keeps the HOLDLOCK range lock held between the existence probe and the insert.
-            cmd.CommandText = @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_MEMBERS WITH (UPDLOCK, HOLDLOCK) WHERE realm_id = @realmId AND group_id = @groupId AND user_key = @userKey)
-INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (realm_id, group_id, user_key, created_at) VALUES (@realmId, @groupId, @userKey, @createdAt)";
-        }
+        // On SQL Server the explicit transaction keeps the HOLDLOCK range lock held between the existence probe and the insert.
+        cmd.CommandText = dialect.SelectSql(
+            "INSERT INTO IDENTITY_GROUP_MEMBERS (realm_id, group_id, user_key, created_at) VALUES (@realmId, @groupId, @userKey, @createdAt) ON CONFLICT DO NOTHING",
+            @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_MEMBERS WITH (UPDLOCK, HOLDLOCK) WHERE realm_id = @realmId AND group_id = @groupId AND user_key = @userKey)
+INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (realm_id, group_id, user_key, created_at) VALUES (@realmId, @groupId, @userKey, @createdAt)");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@groupId", groupId);
@@ -396,13 +382,13 @@ INSERT INTO dbo.IDENTITY_GROUP_MEMBERS (realm_id, group_id, user_key, created_at
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = dialect == IdentityStoreDialect.SqlServer
-            ? @"SELECT m.group_id FROM dbo.IDENTITY_GROUP_MEMBERS m
-INNER JOIN dbo.IDENTITY_GROUPS g ON g.realm_id = m.realm_id AND g.group_id = m.group_id
-WHERE m.realm_id = @realmId AND m.user_key = @userKey"
-            : @"SELECT m.group_id FROM IDENTITY_GROUP_MEMBERS m
+        cmd.CommandText = dialect.SelectSql(
+            @"SELECT m.group_id FROM IDENTITY_GROUP_MEMBERS m
 INNER JOIN IDENTITY_GROUPS g ON g.realm_id = m.realm_id AND g.group_id = m.group_id
-WHERE m.realm_id = @realmId AND m.user_key = @userKey";
+WHERE m.realm_id = @realmId AND m.user_key = @userKey",
+            @"SELECT m.group_id FROM dbo.IDENTITY_GROUP_MEMBERS m
+INNER JOIN dbo.IDENTITY_GROUPS g ON g.realm_id = m.realm_id AND g.group_id = m.group_id
+WHERE m.realm_id = @realmId AND m.user_key = @userKey");
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
 
@@ -428,25 +414,8 @@ WHERE m.realm_id = @realmId AND m.user_key = @userKey";
 
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = dialect switch
-        {
-            IdentityStoreDialect.SqlServer => @"WITH group_tree AS (
-  SELECT m.group_id, 1 AS depth, CAST('/' + m.group_id + '/' AS NVARCHAR(MAX)) AS path
-  FROM dbo.IDENTITY_GROUP_MEMBERS m
-  WHERE m.realm_id = @realmId AND m.user_key = @userKey
-  UNION ALL
-  SELECT n.parent_group_id, gt.depth + 1, gt.path + CAST(n.parent_group_id AS NVARCHAR(MAX)) + '/'
-  FROM dbo.IDENTITY_GROUP_NESTING n
-  INNER JOIN group_tree gt ON n.child_group_id = gt.group_id
-  WHERE n.realm_id = @realmId
-    AND gt.depth <= @maxDepth
-    AND CHARINDEX('/' + CAST(n.parent_group_id AS NVARCHAR(MAX)) + '/', gt.path) = 0
-)
-SELECT g.object_sid, CASE WHEN gt.depth > @maxDepth THEN 1 ELSE 0 END AS over_depth, g.group_id
-FROM group_tree gt
-LEFT JOIN dbo.IDENTITY_GROUPS g ON g.realm_id = @realmId AND g.group_id = gt.group_id
-OPTION (MAXRECURSION 100);",
-            IdentityStoreDialect.PostgreSql => @"WITH RECURSIVE group_tree(group_id, depth, path) AS (
+        cmd.CommandText = dialect.SelectSql(
+            @"WITH RECURSIVE group_tree(group_id, depth, path) AS (
   SELECT m.group_id, 1, '/' || m.group_id || '/'
   FROM IDENTITY_GROUP_MEMBERS m
   WHERE m.realm_id = @realmId AND m.user_key = @userKey
@@ -461,22 +430,22 @@ OPTION (MAXRECURSION 100);",
 SELECT g.object_sid, CASE WHEN gt.depth > @maxDepth THEN 1 ELSE 0 END AS over_depth, g.group_id
 FROM group_tree gt
 LEFT JOIN IDENTITY_GROUPS g ON g.realm_id = @realmId AND g.group_id = gt.group_id",
-            _ => @"WITH RECURSIVE group_tree(group_id, depth, path) AS (
-  SELECT m.group_id, 1, '/' || m.group_id || '/'
-  FROM IDENTITY_GROUP_MEMBERS m
+            @"WITH group_tree AS (
+  SELECT m.group_id, 1 AS depth, CAST('/' + m.group_id + '/' AS NVARCHAR(MAX)) AS path
+  FROM dbo.IDENTITY_GROUP_MEMBERS m
   WHERE m.realm_id = @realmId AND m.user_key = @userKey
   UNION ALL
-  SELECT n.parent_group_id, gt.depth + 1, gt.path || n.parent_group_id || '/'
-  FROM IDENTITY_GROUP_NESTING n
+  SELECT n.parent_group_id, gt.depth + 1, gt.path + CAST(n.parent_group_id AS NVARCHAR(MAX)) + '/'
+  FROM dbo.IDENTITY_GROUP_NESTING n
   INNER JOIN group_tree gt ON n.child_group_id = gt.group_id
   WHERE n.realm_id = @realmId
     AND gt.depth <= @maxDepth
-    AND INSTR(gt.path, '/' || n.parent_group_id || '/') = 0
+    AND CHARINDEX('/' + CAST(n.parent_group_id AS NVARCHAR(MAX)) + '/', gt.path) = 0
 )
 SELECT g.object_sid, CASE WHEN gt.depth > @maxDepth THEN 1 ELSE 0 END AS over_depth, g.group_id
 FROM group_tree gt
-LEFT JOIN IDENTITY_GROUPS g ON g.realm_id = @realmId AND g.group_id = gt.group_id"
-        };
+LEFT JOIN dbo.IDENTITY_GROUPS g ON g.realm_id = @realmId AND g.group_id = gt.group_id
+OPTION (MAXRECURSION 100);");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
@@ -531,21 +500,16 @@ LEFT JOIN IDENTITY_GROUPS g ON g.realm_id = @realmId AND g.group_id = gt.group_i
     public async Task AddGroupNestingEdgeAsync(string realmId, string parentGroupId, string childGroupId, CancellationToken ct = default)
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
-        await using var tx = dialect == IdentityStoreDialect.PostgreSql
-            ? null
-            : await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var tx = dialect.Select(false, true)
+            ? await scope.Connection.BeginTransactionAsync(ct).ConfigureAwait(false)
+            : null;
         await using var cmd = scope.Connection.CreateCommand();
         cmd.Transaction = tx;
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = "INSERT INTO IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_id) VALUES (@realmId, @parentGroupId, @childGroupId) ON CONFLICT DO NOTHING";
-        }
-        else
-        {
-            // Explicit transaction keeps the HOLDLOCK range lock held between the existence probe and the insert.
-            cmd.CommandText = @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_NESTING WITH (UPDLOCK, HOLDLOCK) WHERE realm_id = @realmId AND parent_group_id = @parentGroupId AND child_group_id = @childGroupId)
-INSERT INTO dbo.IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_id) VALUES (@realmId, @parentGroupId, @childGroupId)";
-        }
+        // On SQL Server the explicit transaction keeps the HOLDLOCK range lock held between the existence probe and the insert.
+        cmd.CommandText = dialect.SelectSql(
+            "INSERT INTO IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_id) VALUES (@realmId, @parentGroupId, @childGroupId) ON CONFLICT DO NOTHING",
+            @"IF NOT EXISTS (SELECT 1 FROM dbo.IDENTITY_GROUP_NESTING WITH (UPDLOCK, HOLDLOCK) WHERE realm_id = @realmId AND parent_group_id = @parentGroupId AND child_group_id = @childGroupId)
+INSERT INTO dbo.IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_id) VALUES (@realmId, @parentGroupId, @childGroupId)");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@parentGroupId", parentGroupId);
@@ -607,9 +571,9 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_i
     {
         await using var scope = await open(false, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        cmd.CommandText = dialect == IdentityStoreDialect.SqlServer
-            ? "SELECT last_contact_at, last_write_at, deprovision_epoch FROM dbo.SCIM_REALM_SYNC_STATE WHERE realm_id = @realmId"
-            : "SELECT last_contact_at, last_write_at, deprovision_epoch FROM SCIM_REALM_SYNC_STATE WHERE realm_id = @realmId";
+        cmd.CommandText = dialect.SelectSql(
+            "SELECT last_contact_at, last_write_at, deprovision_epoch FROM SCIM_REALM_SYNC_STATE WHERE realm_id = @realmId",
+            "SELECT last_contact_at, last_write_at, deprovision_epoch FROM dbo.SCIM_REALM_SYNC_STATE WHERE realm_id = @realmId");
         AddParam(cmd, "@realmId", realmId);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -629,17 +593,13 @@ INSERT INTO dbo.IDENTITY_GROUP_NESTING (realm_id, parent_group_id, child_group_i
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = @"INSERT INTO SCIM_REALM_SYNC_STATE (realm_id, last_contact_at, last_write_at, deprovision_epoch)
+        cmd.CommandText = dialect.SelectSql(
+            @"INSERT INTO SCIM_REALM_SYNC_STATE (realm_id, last_contact_at, last_write_at, deprovision_epoch)
 VALUES (@realmId, @lastContactAt, @lastWriteAt, 0)
 ON CONFLICT (realm_id) DO UPDATE SET
   last_contact_at = EXCLUDED.last_contact_at,
-  last_write_at = COALESCE(EXCLUDED.last_write_at, SCIM_REALM_SYNC_STATE.last_write_at)";
-        }
-        else
-        {
-            cmd.CommandText = @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE WITH (HOLDLOCK) AS target
+  last_write_at = COALESCE(EXCLUDED.last_write_at, SCIM_REALM_SYNC_STATE.last_write_at)",
+            @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE WITH (HOLDLOCK) AS target
 USING (VALUES (@realmId, @lastContactAt, @lastWriteAt))
   AS source (realm_id, last_contact_at, last_write_at)
 ON target.realm_id = source.realm_id
@@ -647,8 +607,7 @@ WHEN MATCHED THEN UPDATE SET
   target.last_contact_at = source.last_contact_at,
   target.last_write_at = COALESCE(source.last_write_at, target.last_write_at)
 WHEN NOT MATCHED THEN INSERT (realm_id, last_contact_at, last_write_at, deprovision_epoch)
-  VALUES (source.realm_id, source.last_contact_at, source.last_write_at, 0);";
-        }
+  VALUES (source.realm_id, source.last_contact_at, source.last_write_at, 0);");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@lastContactAt", DialectValueCodec.Ts(Sql, lastContactAt));
@@ -676,23 +635,18 @@ WHEN NOT MATCHED THEN INSERT (realm_id, last_contact_at, last_write_at, deprovis
     {
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = @"INSERT INTO SCIM_REALM_SYNC_STATE (realm_id, deprovision_epoch)
+        cmd.CommandText = dialect.SelectSql(
+            @"INSERT INTO SCIM_REALM_SYNC_STATE (realm_id, deprovision_epoch)
 VALUES (@realmId, 1)
 ON CONFLICT (realm_id) DO UPDATE SET
   deprovision_epoch = SCIM_REALM_SYNC_STATE.deprovision_epoch + 1
-RETURNING deprovision_epoch";
-        }
-        else
-        {
-            cmd.CommandText = @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE WITH (HOLDLOCK) AS target
+RETURNING deprovision_epoch",
+            @"MERGE INTO dbo.SCIM_REALM_SYNC_STATE WITH (HOLDLOCK) AS target
 USING (VALUES (@realmId)) AS source (realm_id)
 ON target.realm_id = source.realm_id
 WHEN MATCHED THEN UPDATE SET target.deprovision_epoch = target.deprovision_epoch + 1
 WHEN NOT MATCHED THEN INSERT (realm_id, deprovision_epoch) VALUES (source.realm_id, 1)
-OUTPUT INSERTED.deprovision_epoch;";
-        }
+OUTPUT INSERTED.deprovision_epoch;");
 
         AddParam(cmd, "@realmId", realmId);
         var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
@@ -707,9 +661,8 @@ OUTPUT INSERTED.deprovision_epoch;";
         var createdAt = user.CreatedAt ?? now;
         var updatedAt = user.UpdatedAt ?? now;
 
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = @"INSERT INTO IDENTITY_USERS (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id)
+        cmd.CommandText = dialect.SelectSql(
+            @"INSERT INTO IDENTITY_USERS (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id)
 VALUES (@realmId, @userKey, @externalId, @userName, @email, @displayName, @active, @deactivatedAt, @createdAt, @updatedAt, @objectSid, @immutableId, @upn, @entraObjectId)
 ON CONFLICT (realm_id, user_key) DO UPDATE SET
   external_id = EXCLUDED.external_id,
@@ -722,11 +675,8 @@ ON CONFLICT (realm_id, user_key) DO UPDATE SET
   object_sid = EXCLUDED.object_sid,
   immutable_id = EXCLUDED.immutable_id,
   upn = EXCLUDED.upn,
-  entra_object_id = EXCLUDED.entra_object_id";
-        }
-        else
-        {
-            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_USERS WITH (HOLDLOCK) AS target
+  entra_object_id = EXCLUDED.entra_object_id",
+            @"MERGE INTO dbo.IDENTITY_USERS WITH (HOLDLOCK) AS target
 USING (VALUES (@realmId, @userKey, @externalId, @userName, @email, @displayName, @active, @deactivatedAt, @createdAt, @updatedAt, @objectSid, @immutableId, @upn, @entraObjectId))
   AS source (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id)
 ON target.realm_id = source.realm_id AND target.user_key = source.user_key
@@ -743,8 +693,7 @@ WHEN MATCHED THEN UPDATE SET
   target.upn = source.upn,
   target.entra_object_id = source.entra_object_id
 WHEN NOT MATCHED THEN INSERT (realm_id, user_key, external_id, user_name, email, display_name, active, deactivated_at, created_at, updated_at, object_sid, immutable_id, upn, entra_object_id)
-  VALUES (source.realm_id, source.user_key, source.external_id, source.user_name, source.email, source.display_name, source.active, source.deactivated_at, source.created_at, source.updated_at, source.object_sid, source.immutable_id, source.upn, source.entra_object_id);";
-        }
+  VALUES (source.realm_id, source.user_key, source.external_id, source.user_name, source.email, source.display_name, source.active, source.deactivated_at, source.created_at, source.updated_at, source.object_sid, source.immutable_id, source.upn, source.entra_object_id);");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@userKey", userKey);
@@ -770,19 +719,15 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, external_id, user_name, email,
         var createdAt = group.CreatedAt ?? DateTimeOffset.UtcNow;
         var updatedAt = group.UpdatedAt ?? createdAt;
 
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = @"INSERT INTO IDENTITY_GROUPS (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid)
+        cmd.CommandText = dialect.SelectSql(
+            @"INSERT INTO IDENTITY_GROUPS (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid)
 VALUES (@realmId, @groupId, @externalId, @displayName, @createdAt, @updatedAt, @objectSid)
 ON CONFLICT (realm_id, group_id) DO UPDATE SET
   external_id = EXCLUDED.external_id,
   display_name = EXCLUDED.display_name,
   updated_at = EXCLUDED.updated_at,
-  object_sid = EXCLUDED.object_sid";
-        }
-        else
-        {
-            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_GROUPS WITH (HOLDLOCK) AS target
+  object_sid = EXCLUDED.object_sid",
+            @"MERGE INTO dbo.IDENTITY_GROUPS WITH (HOLDLOCK) AS target
 USING (VALUES (@realmId, @groupId, @externalId, @displayName, @createdAt, @updatedAt, @objectSid))
   AS source (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid)
 ON target.realm_id = source.realm_id AND target.group_id = source.group_id
@@ -792,8 +737,7 @@ WHEN MATCHED THEN UPDATE SET
   target.updated_at = source.updated_at,
   target.object_sid = source.object_sid
 WHEN NOT MATCHED THEN INSERT (realm_id, group_id, external_id, display_name, created_at, updated_at, object_sid)
-  VALUES (source.realm_id, source.group_id, source.external_id, source.display_name, source.created_at, source.updated_at, source.object_sid);";
-        }
+  VALUES (source.realm_id, source.group_id, source.external_id, source.display_name, source.created_at, source.updated_at, source.object_sid);");
 
         AddParam(cmd, "@realmId", realmId);
         AddParam(cmd, "@groupId", groupId);

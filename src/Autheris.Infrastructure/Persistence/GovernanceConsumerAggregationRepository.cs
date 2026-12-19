@@ -15,11 +15,6 @@ public sealed class GovernanceConsumerAggregationRepository(IGovernanceDbSession
 {
     private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
 
-    private ConsumerAggregationDialect ConsumerDialect =>
-        _session.Dialect is PostgreSqlGovernanceDialect
-            ? ConsumerAggregationDialect.PostgreSql
-            : ConsumerAggregationDialect.SqlServer;
-
     public async Task RecordQueryNameAsync(
         TableIdentifier tableId,
         string day,
@@ -30,7 +25,7 @@ public sealed class GovernanceConsumerAggregationRepository(IGovernanceDbSession
     {
         await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         await ConsumerAggregationStore.RecordQueryNameAsync(
-            conn, ConsumerDialect, null, tableId, day, application, queryName, calls, ct).ConfigureAwait(false);
+            conn, _session.Dialect, null, tableId, day, application, queryName, calls, ct).ConfigureAwait(false);
     }
 
     public async Task<int> PurgeExpiredConsumerMetricsAsync(

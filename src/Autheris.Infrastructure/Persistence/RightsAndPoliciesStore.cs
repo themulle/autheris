@@ -7,12 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Domain.Governance;
 using Autheris.Domain.Interfaces;
-
-internal enum RightsAndPoliciesDialect
-{
-    PostgreSql,
-    SqlServer
-}
+using Autheris.Infrastructure.Persistence.Dialects;
 
 internal sealed class RightsAndPoliciesScope(DbConnection connection, Func<ValueTask> dispose) : IAsyncDisposable
 {
@@ -21,14 +16,10 @@ internal sealed class RightsAndPoliciesScope(DbConnection connection, Func<Value
 }
 
 internal sealed class RightsAndPoliciesStore(
-    RightsAndPoliciesDialect dialect,
+    IGovernanceSqlDialect dialect,
     Func<bool, CancellationToken, Task<RightsAndPoliciesScope>> open)
 {
-    private SqlDialect Sql => dialect switch
-    {
-        RightsAndPoliciesDialect.PostgreSql => SqlDialect.PostgreSql,
-        _ => SqlDialect.SqlServer
-    };
+    private SqlDialect Sql => dialect.ToSqlDialect();
 
     // ---------------------------------------------------- FUNCTIONAL RIGHTS
 
@@ -107,18 +98,14 @@ internal sealed class RightsAndPoliciesStore(
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        if (dialect == RightsAndPoliciesDialect.PostgreSql)
-        {
-            cmd.CommandText = @"INSERT INTO FUNCTIONAL_RIGHT_MAPPINGS (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
+        cmd.CommandText = dialect.SelectSql(
+            @"INSERT INTO FUNCTIONAL_RIGHT_MAPPINGS (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
 VALUES (@realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt)
 ON CONFLICT (realm_id, group_or_role, functional_right) DO UPDATE SET
   approved_by = EXCLUDED.approved_by,
   approved_at = EXCLUDED.approved_at,
-  recert_class = EXCLUDED.recert_class";
-        }
-        else
-        {
-            cmd.CommandText = @"MERGE INTO dbo.FUNCTIONAL_RIGHT_MAPPINGS WITH (HOLDLOCK) AS target
+  recert_class = EXCLUDED.recert_class",
+            @"MERGE INTO dbo.FUNCTIONAL_RIGHT_MAPPINGS WITH (HOLDLOCK) AS target
 USING (VALUES (@realmId, @groupOrRole, @right, @approvedBy, @approvedAt, @recertClass, @createdBy, @createdAt))
   AS source (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
 ON target.realm_id = source.realm_id AND target.group_or_role = source.group_or_role AND target.functional_right = source.functional_right
@@ -127,8 +114,7 @@ WHEN MATCHED THEN UPDATE SET
   target.approved_at = source.approved_at,
   target.recert_class = source.recert_class
 WHEN NOT MATCHED THEN INSERT (realm_id, group_or_role, functional_right, approved_by, approved_at, recert_class, created_by, created_at)
-  VALUES (source.realm_id, source.group_or_role, source.functional_right, source.approved_by, source.approved_at, source.recert_class, source.created_by, source.created_at);";
-        }
+  VALUES (source.realm_id, source.group_or_role, source.functional_right, source.approved_by, source.approved_at, source.recert_class, source.created_by, source.created_at);");
 
         AddParam(cmd, "@realmId", mapping.RealmId);
         AddParam(cmd, "@groupOrRole", mapping.GroupOrRole);

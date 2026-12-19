@@ -78,7 +78,7 @@ public sealed class AccessProfileStoreDecisionTests
                     return 1;
                 });
             Store = new AccessProfileStore(
-                AccessProfileDialect.PostgreSql,
+                new Autheris.Infrastructure.Persistence.Dialects.PostgreSqlGovernanceDialect("Host=unused"),
                 (_, _) =>
                 {
                     Connections++;

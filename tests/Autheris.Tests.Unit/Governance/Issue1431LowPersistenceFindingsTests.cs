@@ -48,7 +48,7 @@ public sealed class Issue1431LowPersistenceFindingsTests
     {
         using var conn = DialectKit.SqlServer.NewConnection();
         var store = new IdentityStore(
-            IdentityStoreDialect.SqlServer,
+            new Autheris.Infrastructure.Persistence.Dialects.SqlServerGovernanceDialect("Server=unused"),
             (_, _) => Task.FromResult(new IdentityStoreScope(conn, () => ValueTask.CompletedTask)));
 
         await store.AddGroupMemberAsync("realm-1", "group-1", "user-1");

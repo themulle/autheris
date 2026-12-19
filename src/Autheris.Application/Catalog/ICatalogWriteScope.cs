@@ -48,8 +48,7 @@ public interface ICatalogVersionFlusher
     /// Bumps the catalog version by the given deltas (each at most 1 is expected from a scope) and publishes
     /// <c>catalog:changed</c> once. Implementations never roll back or hide a committed bump because publishing failed.
     /// </summary>
-    Task FlushCatalogVersionAsync(long structureDelta, long contentDelta, CancellationToken ct = default) =>
-        throw new NotSupportedException($"{GetType().Name} does not support catalog version flushes.");
+    Task FlushCatalogVersionAsync(long structureDelta, long contentDelta, CancellationToken ct = default);
 }
 
 /// <summary>

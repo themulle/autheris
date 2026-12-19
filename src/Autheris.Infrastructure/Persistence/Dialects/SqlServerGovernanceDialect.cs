@@ -62,6 +62,10 @@ public sealed class SqlServerGovernanceDialect : IGovernanceSqlDialect
         return "ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT " + n + " ROWS ONLY";
     }
 
+    public string SelectSql(string postgreSql, string sqlServer) => sqlServer;
+
+    public T Select<T>(T postgreSql, T sqlServer) => sqlServer;
+
     public bool IsUniqueViolation(DbException ex)
     {
         return ex is SqlException s && (s.Number == 2627 || s.Number == 2601);

@@ -16,18 +16,14 @@ internal sealed partial class IdentityStore
     {
         await using var scope = await open(true, ct).ConfigureAwait(false);
         await using var cmd = scope.Connection.CreateCommand();
-        if (dialect == IdentityStoreDialect.PostgreSql)
-        {
-            cmd.CommandText = @"INSERT INTO IDENTITY_LOCKS (realm_id, user_key, reason, source, locked_at)
+        cmd.CommandText = dialect.SelectSql(
+            @"INSERT INTO IDENTITY_LOCKS (realm_id, user_key, reason, source, locked_at)
 VALUES (@realmId, @userKey, @reason, @source, @lockedAt)
 ON CONFLICT (realm_id, user_key) DO UPDATE SET
   reason = EXCLUDED.reason,
   source = EXCLUDED.source,
-  locked_at = EXCLUDED.locked_at";
-        }
-        else
-        {
-            cmd.CommandText = @"MERGE INTO dbo.IDENTITY_LOCKS WITH (HOLDLOCK) AS target
+  locked_at = EXCLUDED.locked_at",
+            @"MERGE INTO dbo.IDENTITY_LOCKS WITH (HOLDLOCK) AS target
 USING (VALUES (@realmId, @userKey, @reason, @source, @lockedAt))
   AS source (realm_id, user_key, reason, source, locked_at)
 ON target.realm_id = source.realm_id AND target.user_key = source.user_key
@@ -36,8 +32,7 @@ WHEN MATCHED THEN UPDATE SET
   target.source = source.source,
   target.locked_at = source.locked_at
 WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
-  VALUES (source.realm_id, source.user_key, source.reason, source.source, source.locked_at);";
-        }
+  VALUES (source.realm_id, source.user_key, source.reason, source.source, source.locked_at);");
 
         AddParam(cmd, "@realmId", lockEntry.RealmId);
         AddParam(cmd, "@userKey", lockEntry.UserKey);
@@ -102,7 +97,7 @@ WHEN NOT MATCHED THEN INSERT (realm_id, user_key, reason, source, locked_at)
         }
 
         var where = "realm_id = @realmId AND source IN (" + string.Join(", ", names) + ") AND locked_at >= @since";
-        var sqlServer = dialect == IdentityStoreDialect.SqlServer;
+        var sqlServer = dialect.Select(false, true);
         var table = sqlServer ? "dbo.IDENTITY_LOCKS" : "IDENTITY_LOCKS";
 
         var countSql = sqlServer

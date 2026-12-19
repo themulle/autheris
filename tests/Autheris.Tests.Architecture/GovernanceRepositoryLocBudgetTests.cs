@@ -21,7 +21,8 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // stores over IGovernanceDbSession and replaced the unused IGovernanceSqlDialect.Upsert by UpsertBound (-374 LOC against main).
     // #1856 WP4 extracted functional rights, consumer aggregation, CDC watermarks, caller attributes and virtual filters into
     // standalone stores over IGovernanceDbSession (with WriteWithAuditAsync moved onto IGovernanceDbSession).
-    public const int MaxAllowedLoc = 15_340;
+    // #1856 WP4 also extracted semantic manifests into GovernanceSemanticManifestStore.
+    public const int MaxAllowedLoc = 15_243;
 
     [Fact]
     [Trait("Category", "Architecture")]

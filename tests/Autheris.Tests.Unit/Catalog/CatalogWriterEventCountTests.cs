@@ -33,7 +33,7 @@ using Xunit;
 /// Metadata repository double that follows the real repository's write protocol: every table write increments its own epoch,
 /// the catalog version bump (and its event) is deferred to an active write scope for additive writes and published per write otherwise.
 /// </summary>
-internal sealed class ProtocolMetadataRepository : ITableMetadataRepository
+internal sealed class ProtocolMetadataRepository : ITableMetadataRepository, ICatalogVersionFlusher
 {
     private readonly ConcurrentDictionary<TableIdentifier, TableMetadata> _tables = new();
     private int _versionBumps;

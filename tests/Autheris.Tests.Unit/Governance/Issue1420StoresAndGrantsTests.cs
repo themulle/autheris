@@ -146,6 +146,8 @@ public sealed class Issue1420StoresAndGrantsTests
         public string JsonValue(string column, string path) => string.Empty;
         public string StringAggregate(string expr, string separator) => string.Empty;
         public string LimitWithoutOrder(int n) => string.Empty;
+        public string SelectSql(string postgreSql, string sqlServer) => postgreSql;
+        public T Select<T>(T postgreSql, T sqlServer) => postgreSql;
         public bool IsUniqueViolation(DbException ex) => ex is FakeUniqueDbException;
         public bool IsTransient(DbException ex) => false;
         public IParameterBudgetProvider ParameterBudget => DatabaseParameterBudgetProvider.Instance;

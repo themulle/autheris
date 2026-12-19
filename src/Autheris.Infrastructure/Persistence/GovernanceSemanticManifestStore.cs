@@ -4,9 +4,12 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog.Semantic;
-using Autheris.Infrastructure.Persistence.Dialects;
 
-public partial class GovernanceRepository : ISemanticManifestStore
+/// <summary>
+/// Persisted semantic manifest in the governance database. A standalone store over <see cref="IGovernanceDbSession"/>,
+/// registered directly on <see cref="ISemanticManifestStore"/>.
+/// </summary>
+public sealed class GovernanceSemanticManifestStore(IGovernanceDbSession session) : ISemanticManifestStore
 {
     private const string SelectPg = "SELECT manifest_version, content_hash, format_version, models_count, metrics_count, manifest_json, imported_by, imported_at FROM SEMANTIC_MANIFESTS WHERE id = 1;";
     private const string SelectSs = "SELECT manifest_version, content_hash, format_version, models_count, metrics_count, manifest_json, imported_by, imported_at FROM dbo.SEMANTIC_MANIFESTS WHERE id = 1;";
@@ -33,12 +36,13 @@ public partial class GovernanceRepository : ISemanticManifestStore
             WHEN NOT MATCHED THEN INSERT (id, manifest_version, content_hash, format_version, models_count, metrics_count, manifest_json, imported_by, imported_at)
                 VALUES (1, @version, @hash, @format, @models, @metrics, @json, @by, @at);";
 
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     public async Task<StoredSemanticManifest?> GetAsync(CancellationToken cancellationToken = default)
     {
-        var sql = _dialect is PostgreSqlGovernanceDialect ? SelectPg : SelectSs;
-        await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
+        var sql = _session.Dialect.SelectSql(SelectPg, SelectSs);
+        await using var conn = await _session.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -61,10 +65,9 @@ public partial class GovernanceRepository : ISemanticManifestStore
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
-        var sql = _dialect is PostgreSqlGovernanceDialect ? UpsertPg : UpsertSs;
-        await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
+        var sql = _session.Dialect.SelectSql(UpsertPg, UpsertSs);
+        await using var conn = await _session.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
         cmd.AddBound("@version", manifest.Version);
         cmd.AddBound("@hash", manifest.ContentHash);
         cmd.AddBound("@format", manifest.FormatVersion);
@@ -73,6 +76,6 @@ public partial class GovernanceRepository : ISemanticManifestStore
         cmd.AddBound("@json", manifest.Json);
         cmd.AddBound("@by", manifest.ImportedBy);
         cmd.AddBound("@at", UtcTimestamp.ToDb(manifest.ImportedAt));
-        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await _session.ExecuteNonQueryAsync(cmd, "SemanticManifests.Save", cancellationToken).ConfigureAwait(false);
     }
 }

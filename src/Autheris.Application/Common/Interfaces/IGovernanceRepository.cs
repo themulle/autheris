@@ -3,7 +3,7 @@ using Autheris.Domain.Security;
 
 namespace Autheris.Application.Common.Interfaces;
 
-public interface ITableMetadataRepository : Autheris.Application.Catalog.ICatalogVersionFlusher
+public interface ITableMetadataRepository
 {
     Task<TableMetadata?> GetTableMetadataAsync(TableIdentifier table, CancellationToken ct = default);
     Task<IReadOnlyList<TableMetadata>> GetAllTablesAsync(CancellationToken ct = default);
