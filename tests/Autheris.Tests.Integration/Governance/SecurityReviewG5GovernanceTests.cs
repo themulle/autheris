@@ -71,7 +71,7 @@ public sealed class SecurityReviewG5GovernanceTests
                 "REJECTED",
                 new AssertedApprover("board-member", ResolvedSid: "S-1-5-21-EXT-BOARD"),
                 DateTimeOffset.UtcNow);
-            var rejected = await repo.RejectExternalConsentRequestAsync(
+            var rejected = await new GovernanceConsentWorkflowConfigRepository(repo).RejectExternalConsentRequestAsync(
                 request.Id, attr, new Sid("S-1-5-21-EXT-BOARD"), "no");
 
             rejected.Status.ShouldBe("REJECTED");

@@ -449,6 +449,6 @@ TableId = meta!.Table.Id, TableIdentifier = table,
         var attr = new ExternalDecisionAttribution(Guid.NewGuid(), "EXT-INTERNAL", "APPROVED",
             new AssertedApprover("dataowner@corp.local", ResolvedSid: "S-1-5-21-1000-1000-1000-1001"), DateTimeOffset.UtcNow);
         await Should.ThrowAsync<InvalidOperationException>(() =>
-            _repository.RejectExternalConsentRequestAsync(req.Id, attr, new Sid("S-1-5-21-1000-1000-1000-1001"), "external bypass"));
+            new GovernanceConsentWorkflowConfigRepository(_repository).RejectExternalConsentRequestAsync(req.Id, attr, new Sid("S-1-5-21-1000-1000-1000-1001"), "external bypass"));
     }
 }

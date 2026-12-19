@@ -128,7 +128,7 @@ public sealed class SecretFourEyesArchitectureTests
         "Domain/Model/AccessProfileAssignment.cs",
         "Persistence/ConsentApprovalPolicy.cs",
         "Persistence/GovernanceRepository.Consent.cs",
-        "Persistence/GovernanceRepository.ConsentWorkflow.cs",
+        "Persistence/GovernanceConsentWorkflowConfigRepository.cs",
         "Persistence/GovernanceRepository.ConsentSql.cs",
         "Common/Interfaces/IGovernanceRepository.cs"
     ];

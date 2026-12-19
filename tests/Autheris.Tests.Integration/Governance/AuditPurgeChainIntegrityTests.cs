@@ -116,7 +116,7 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
             firstSurvivingSeq.ShouldBe(6);
 
             // Compute valid HMAC signature
-            var hmacKey = ((IAuditPurgeKeyProvider)repo).GetAuditHmacKey()!;
+            var hmacKey = new GovernanceAuditPurgeKeyProvider(repo).GetAuditHmacKey()!;
             var now = DateTimeOffset.UtcNow;
             var unsigned = new AuditPurgeCheckpoint(
                 firstSurvivingSeq,
@@ -156,7 +156,7 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
                 await repo.RecordAuditEventAsync(CreateEntry(i, baseTime.AddDays(i)));
             }
 
-            var hmacKey = ((IAuditPurgeKeyProvider)repo).GetAuditHmacKey()!;
+            var hmacKey = new GovernanceAuditPurgeKeyProvider(repo).GetAuditHmacKey()!;
 
             // First purge: 5 entries
             var threshold1 = baseTime.AddDays(5.5);
@@ -197,7 +197,7 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
 
             var thresholdUtc = baseTime.AddDays(5.5);
             var plan = await repo.PlanPurgePrefixAsync(thresholdUtc);
-            var hmacKey = ((IAuditPurgeKeyProvider)repo).GetAuditHmacKey()!;
+            var hmacKey = new GovernanceAuditPurgeKeyProvider(repo).GetAuditHmacKey()!;
             var unsigned = new AuditPurgeCheckpoint(plan!.Value.FirstSurvivingSequence, plan.Value.SurvivingPrevHash, plan.Value.PurgeCount, thresholdUtc, DateTimeOffset.UtcNow, string.Empty, null);
             var checkpoint = unsigned with { Signature = AuditChainEngine.ComputePurgeCheckpointSignature(hmacKey, unsigned) };
             await repo.SavePurgeCheckpointAsync(checkpoint);
@@ -226,7 +226,7 @@ public sealed class AuditPurgeChainIntegrityTests : IDisposable
 
             var thresholdUtc = baseTime.AddDays(5.5);
             var plan = await repo.PlanPurgePrefixAsync(thresholdUtc);
-            var hmacKey = ((IAuditPurgeKeyProvider)repo).GetAuditHmacKey()!;
+            var hmacKey = new GovernanceAuditPurgeKeyProvider(repo).GetAuditHmacKey()!;
             var unsigned = new AuditPurgeCheckpoint(plan!.Value.FirstSurvivingSequence, plan.Value.SurvivingPrevHash, plan.Value.PurgeCount, thresholdUtc, DateTimeOffset.UtcNow, string.Empty, null);
             var checkpoint = unsigned with { Signature = AuditChainEngine.ComputePurgeCheckpointSignature(hmacKey, unsigned) };
             await repo.SavePurgeCheckpointAsync(checkpoint);

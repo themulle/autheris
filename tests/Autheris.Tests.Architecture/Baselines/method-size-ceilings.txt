@@ -172,7 +172,7 @@ Autheris.Infrastructure.Persistence.AuditSqlCore.VerifyAuditRowsAsync(DbDataRead
 Autheris.Infrastructure.Persistence.Catalog.CatalogBatchSqlBuilder.UpsertTablesBatchAsync(IGovernanceDbSession,DbConnection,DbTransaction,IReadOnlyList<TableUpsertRow>,CancellationToken)|159
 Autheris.Infrastructure.Persistence.Catalog.CatalogBatchUpsertHelper.ExecuteChunkAsync(IGovernanceDbSession,IReadOnlyList<TableMetadata>,CatalogWriteScope?,CancellationToken)|458
 Autheris.Infrastructure.Persistence.GovernanceRepository.GetConsentPageAsync(ConsentPageQuery,CancellationToken)|169
-Autheris.Infrastructure.Persistence.GovernanceRepository.RerouteOpenRequestsInTransactionAsync(DbConnection,DbTransaction,Guid?,ConsentWorkflowMode?,ConsentWorkflowMode,Guid?,string,DateTimeOffset,IReadOnlyList<Guid>?,bool,CancellationToken,Guid?)|169
+Autheris.Infrastructure.Persistence.GovernanceConsentWorkflowAdminRepository.RerouteOpenRequestsInTransactionAsync(DbConnection,DbTransaction,Guid?,ConsentWorkflowMode?,ConsentWorkflowMode,Guid?,string,DateTimeOffset,IReadOnlyList<Guid>?,bool,CancellationToken,Guid?)|169
 Autheris.Infrastructure.Persistence.GovernanceRepository.SeedInitialCatalogPostgreSql()|220
 Autheris.Infrastructure.Persistence.PermissionRequestStore.TryDecideAsync(Guid,int,Func<IGovernanceTransaction,ConsentRequest,Task<PermissionDecisionRecord>>,Func<IGovernanceTransaction,PermissionDecisionRecord,ConsentRequest,Task<IReadOnlyList<GrantRef>>>,CancellationToken)|151
 Autheris.Infrastructure.Persistence.SqlClientChannelBindingExtractor.ExtractChannelBinding(SspiContextProvider?,ILogger?)|162

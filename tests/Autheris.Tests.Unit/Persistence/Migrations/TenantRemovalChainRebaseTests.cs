@@ -161,7 +161,7 @@ public sealed class TenantRemovalChainRebaseTests
             new PostgreSqlGovernanceDialect(() => new ScriptedConnection(db)),
             options: Options.Create(new GatewayOptions()),
             auditAnchorStore: new InMemoryAuditChainAnchorStore());
-        var key = ((IAuditPurgeKeyProvider)repo).GetAuditHmacKey()!;
+        var key = new GovernanceAuditPurgeKeyProvider(repo).GetAuditHmacKey()!;
 
         await repo.WriteAuditChainRebaseGenesisAsync(CancellationToken.None);
 
