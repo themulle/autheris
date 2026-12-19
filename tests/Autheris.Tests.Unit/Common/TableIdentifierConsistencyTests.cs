@@ -131,4 +131,17 @@ public sealed class TableIdentifierConsistencyTests
         response.ShouldNotBeNull();
         response.MetadataLocation.ShouldBe("metadata-loc");
     }
+
+    [Theory]
+    [InlineData("src.dbo.tbl\n")]
+    [InlineData("src.dbo.tbl\r")]
+    [InlineData("src.dbo.tbl\0")]
+    [InlineData("dbo.tbl\n")]
+    [InlineData("dbo.tbl\r")]
+    [InlineData("dbo.tbl\0")]
+    public void TableIdentifier_TryParse_ControlCharacters_ReturnFalseWithoutThrowing(string input)
+    {
+        var ok = Should.NotThrow(() => TableIdentifier.TryParse(input, out _));
+        ok.ShouldBeFalse();
+    }
 }

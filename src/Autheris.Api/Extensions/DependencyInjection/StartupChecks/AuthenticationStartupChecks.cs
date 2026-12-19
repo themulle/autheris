@@ -110,6 +110,58 @@ internal static class AuthenticationStartupChecks
         }
     }
 
+    /// <summary>Upper bound of <see cref="EntraIdAuthOptions.AgentBlueprints"/>.</summary>
+    internal const int MaxAgentBlueprints = 256;
+
+    /// <summary>
+    /// Issue #1990 (all environments): every agent blueprint entry names one GUID application id, once, with a defined access mode, and that id is
+    /// neither an ordinary client (<c>AllowedClientIds</c>, <c>AppOnlyClientIds</c>) nor the gateway application itself, so a token is never
+    /// admitted under two different rules.
+    /// </summary>
+    internal static void EntraAgentBlueprints(StartupCheckContext context)
+    {
+        var entra = context.Options.Authentication.EntraId;
+        var blueprints = entra.AgentBlueprints;
+        if (blueprints is not { Count: > 0 })
+        {
+            return;
+        }
+
+        if (blueprints.Count > MaxAgentBlueprints)
+        {
+            throw new ValidationException($"Configuration error EntraId.AgentBlueprints: at most {MaxAgentBlueprints} entries are allowed.");
+        }
+
+        var seen = new HashSet<Guid>();
+        for (var i = 0; i < blueprints.Count; i++)
+        {
+            var entry = blueprints[i];
+            if (entry is null || !Guid.TryParseExact(entry.BlueprintAppId?.Trim(), "D", out var id) || id == Guid.Empty)
+            {
+                throw new ValidationException($"Configuration error EntraId.AgentBlueprints[{i}]: BlueprintAppId must be a non-empty GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).");
+            }
+
+            if (!Enum.IsDefined(entry.AccessMode))
+            {
+                throw new ValidationException($"Configuration error EntraId.AgentBlueprints[{i}]: AccessMode must be ReadOnly or ReadWrite.");
+            }
+
+            if (!seen.Add(id))
+            {
+                throw new ValidationException($"Configuration error EntraId.AgentBlueprints[{i}]: blueprint {id:D} is listed more than once.");
+            }
+
+            if (IsSameClientId(id, entra.AllowedClientIds) || IsSameClientId(id, entra.AppOnlyClientIds) || IsSameClientId(id, [entra.ClientId]))
+            {
+                throw new ValidationException($"Configuration error EntraId.AgentBlueprints[{i}]: blueprint {id:D} must not also be listed in AllowedClientIds or AppOnlyClientIds, nor be the gateway ClientId.");
+            }
+        }
+    }
+
+    private static bool IsSameClientId(Guid id, IEnumerable<string>? clientIds) =>
+        clientIds?.Any(c => !string.IsNullOrWhiteSpace(c)
+            && (Guid.TryParse(c.Trim(), out var parsed) ? parsed == id : string.Equals(c.Trim(), id.ToString("D"), StringComparison.OrdinalIgnoreCase))) == true;
+
     internal static void ProductionAuthentication(StartupCheckContext context)
     {
         var options = context.Options;

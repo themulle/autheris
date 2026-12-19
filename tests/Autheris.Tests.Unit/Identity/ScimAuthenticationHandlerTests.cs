@@ -200,4 +200,16 @@ public sealed class ScimAuthenticationHandlerTests
         result.Principal.HasClaim("autheris:realm", "workforce-entra").ShouldBeTrue();
         result.Principal.IsInRole(GatewayPolicies.ScimProvisionerRole).ShouldBeTrue();
     }
+
+    [Theory]
+    [InlineData("short")]
+    [InlineData("SuperSecretScimKey1234567890_WithExtraLengthToVerifyDigestComparison")]
+    [InlineData("   ")]
+    public async Task ScimAuthenticationHandler_WrongLengthOrEmptySecret_Rejects(string candidate)
+    {
+        var result = await RunAuthenticateAsync($"Bearer {candidate}", "/scim/v2/workforce-entra/Users");
+
+        result.Succeeded.ShouldBeFalse();
+        result.Failure.ShouldNotBeNull();
+    }
 }

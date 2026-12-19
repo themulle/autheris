@@ -85,6 +85,10 @@ public static class SecurityContextFactory
 
         if (app == null && ver == null && qry == null && clientId == null) return null;
 
+        // Issue #1990: an agent identity is labelled with its kind and parent blueprint (validated token claims only).
+        var isAgent = isAuthenticated && AgentIdentityClaims.IsAgentIdentity(context.User.Claims);
+        var blueprint = isAgent ? AgentIdentityClaims.ReadBlueprintAppId(context.User.Claims) : null;
+
         var normalizedApp = CallerLabelNormalizer.NormalizeApplication(app);
         var normalizedVer = CallerLabelNormalizer.NormalizeVersion(ver);
         var normalizedQry = CallerLabelNormalizer.NormalizeQueryName(qry);
@@ -92,7 +96,9 @@ public static class SecurityContextFactory
 
         return new CallerContext(normalizedApp, normalizedVer, normalizedQry, normalizedClientId)
         {
-            IsClientAsserted = app != null || ver != null || qry != null
+            IsClientAsserted = app != null || ver != null || qry != null,
+            SubjectKind = isAgent ? CallerContext.AgentSubjectKind : null,
+            AgentBlueprintAppId = blueprint
         };
     }
 

@@ -84,7 +84,9 @@ public sealed class EffectPreviewTests
         };
 
         var throwingPreview = new ThrowingGrantEffectPreview();
-        (await ApprovalEffectPreviewHelper.TryBuildAsync(throwingPreview, pending, Approver)).ShouldBeNull();
+        var logger = new CapturingLogger();
+        (await ApprovalEffectPreviewHelper.TryBuildAsync(throwingPreview, pending, Approver, logger: logger)).ShouldBeNull();
+        logger.WarningCount.ShouldBe(1);
 
         var approved = new ConsentRequest
         {
@@ -232,5 +234,27 @@ public sealed class EffectPreviewTests
             IReadOnlyList<GrantPreviewRequestedItem> requestedItems,
             CancellationToken ct = default) =>
             throw new InvalidOperationException("Simulated catalog outage");
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public int WarningCount { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                WarningCount++;
+            }
+        }
     }
 }

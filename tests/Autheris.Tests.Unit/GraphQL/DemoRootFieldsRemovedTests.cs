@@ -34,6 +34,9 @@ public sealed class DemoRootFieldsRemovedTests
         services.AddSingleton(Substitute.For<IHttpContextAccessor>());
         services.AddSingleton<Autheris.Application.Common.Interfaces.IIdentitySubjectResolver>(new Autheris.Tests.Unit.Security.FakeIdentitySubjectResolver());
         services.AddSingleton<Autheris.Api.Security.IIdentityPipeline>(new Autheris.Tests.Unit.Security.FakeIdentityPipeline());
+        // The production host registers the restricted-scope policy in AddAutherisGovernance; this GraphQL-only test host supplies it like
+        // the other JwtSocketTokenValidator dependencies (issue #1990).
+        services.AddSingleton<Autheris.Domain.Security.IRestrictedScopePolicy>(Autheris.Domain.Security.RestrictedScopePolicy.Default);
         services.AddSingleton<IOptions<AnalyticsOptions>>(Options.Create(new AnalyticsOptions()));
         services.AddGatewayGraphQL(new GatewayOptions());
 

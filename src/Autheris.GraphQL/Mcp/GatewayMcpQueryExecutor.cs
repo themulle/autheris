@@ -275,7 +275,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
                     requestBuilder.SetVariableValues(variables);
                 }
 
-                var executionResult = await executor.ExecuteAsync(requestBuilder.Build(), cancellationToken).ConfigureAwait(false);
+                await using var executionResult = await executor.ExecuteAsync(requestBuilder.Build(), cancellationToken).ConfigureAwait(false);
                 if (executionResult is OperationResult op)
                 {
                     McpResultMasking.Report(HasMaskedFields(op.Extensions));
@@ -588,7 +588,7 @@ public sealed class GatewayMcpQueryExecutor : IMcpQueryExecutor
             });
         }
 
-        var executionResult = await executor.ExecuteAsync(requestBuilder.Build(), cancellationToken).ConfigureAwait(false);
+        await using var executionResult = await executor.ExecuteAsync(requestBuilder.Build(), cancellationToken).ConfigureAwait(false);
         if (executionResult is not OperationResult result)
         {
             return CreateErrorResult(tool.Name, McpErrorCodes.ExecutionFailed, "Unsupported GraphQL execution result.");

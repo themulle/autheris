@@ -10,6 +10,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
 using Autheris.Domain.Security;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Non-blocking adapter that projects a pending <see cref="ConsentRequest"/> (standard consent or
@@ -27,6 +28,7 @@ public static class ApprovalEffectPreviewHelper
         IGrantEffectPreview? effectPreview,
         ConsentRequest request,
         Sid actorSid,
+        ILogger? logger = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -55,9 +57,10 @@ public static class ApprovalEffectPreviewHelper
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Approval preview is strictly non-blocking: return null rather than failing request retrieval.
+            logger?.LogWarning(ex, "Approval effect preview failed for consent request {RequestId}.", request.Id);
             return null;
         }
     }
@@ -66,6 +69,7 @@ public static class ApprovalEffectPreviewHelper
         IGrantEffectPreview? effectPreview,
         IReadOnlyList<ConsentRequest> requests,
         Sid actorSid,
+        ILogger? logger = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(requests);
@@ -89,9 +93,10 @@ public static class ApprovalEffectPreviewHelper
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Approval preview is strictly non-blocking: skip malformed requests rather than aborting batch.
+                logger?.LogWarning(ex, "Approval effect preview skipped malformed consent request {RequestId}.", request.Id);
             }
         }
 
@@ -110,9 +115,10 @@ public static class ApprovalEffectPreviewHelper
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Approval preview is strictly non-blocking: return partial map rather than failing request retrieval.
+                logger?.LogWarning(ex, "Approval effect preview batch failed for {EntryCount} consent request(s).", entries.Count);
             }
         }
 

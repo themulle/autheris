@@ -457,4 +457,35 @@ public sealed class BasicAuthSessionTests
         WebSocketAuthInterceptor.IsSessionCookieFromTrustedOrigin(context, session, null).ShouldBeFalse();
         BasicAuthSessionOptions.SchemeName.ShouldBe(BasicAuthSession.SchemeName);
     }
+
+    // ---------- CR-API-04: Cookie issued only on 2xx ----------
+
+    [Theory]
+    [InlineData(StatusCodes.Status401Unauthorized, false)]
+    [InlineData(StatusCodes.Status403Forbidden, false)]
+    [InlineData(StatusCodes.Status200OK, true)]
+    public async Task SessionMiddleware_IssuesCookie_OnlyOn2xxResponse(int statusCode, bool expectsCookie)
+    {
+        var options = CreateOptions();
+        var (services, _) = CreateServices(options);
+        await using var _ = services;
+
+        var context = CreateContext(services);
+        context.User = BasicPrincipal();
+
+        var middleware = new BasicAuthSessionMiddleware(
+            ctx =>
+            {
+                ctx.Response.StatusCode = statusCode;
+                return Task.CompletedTask;
+            },
+            Options.Create(options),
+            Env("Development"),
+            NullLogger<BasicAuthSessionMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        var hasCookie = context.Response.Headers.SetCookie.ToString().Contains(CookieName + "=", StringComparison.Ordinal);
+        hasCookie.ShouldBe(expectsCookie);
+    }
 }

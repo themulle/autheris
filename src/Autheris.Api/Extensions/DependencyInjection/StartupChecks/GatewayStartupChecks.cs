@@ -49,6 +49,7 @@ internal static class GatewayStartupChecks
         new("BasicAuthSession", AuthenticationStartupChecks.BasicAuthSession),
         new("BasicAuthUsers", AuthenticationStartupChecks.BasicAuthUsers),
         new("ForwardAuth", AuthenticationStartupChecks.ForwardAuth),
+        new("EntraAgentBlueprints", AuthenticationStartupChecks.EntraAgentBlueprints),
         new("ProductionGovernance", ProductionStartupChecks.ProductionGovernance),
         new("ProductionTransportAndOrigins", ProductionStartupChecks.ProductionTransportAndOrigins),
         new("ProductionAuthentication", AuthenticationStartupChecks.ProductionAuthentication),

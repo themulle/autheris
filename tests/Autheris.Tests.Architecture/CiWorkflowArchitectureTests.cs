@@ -765,7 +765,7 @@ public sealed partial class CiWorkflowArchitectureTests
         foreach (var attr in lists.SelectMany(l => l.Attributes))
         {
             string name = attr.Name.ToString();
-            if (name is "Fact" or "Theory" or "SparkFact" or "SparkTheory" or "RequiresContainerRuntimeFact" or "RequiresContainerRuntimeTheory" or "Property"
+            if (name is "Fact" or "Theory" or "SparkFact" or "SparkTheory" or "RequiresContainerRuntimeFact" or "RequiresContainerRuntimeTheory" or "RequiresHelmFact" or "RequiresHelmTheory" or "Property"
                 or "FactAttribute" or "TheoryAttribute" or "SparkFactAttribute" or "SparkTheoryAttribute")
             {
                 return true;

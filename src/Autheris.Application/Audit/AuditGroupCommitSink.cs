@@ -333,7 +333,9 @@ public sealed class AuditGroupCommitSink : IAsyncDisposable, IDisposable
                 AuditDetailsBuilder.ScrubValue(caller.QueryName),
                 AuditDetailsBuilder.ScrubValue(caller.ClientId))
             {
-                IsClientAsserted = caller.IsClientAsserted
+                IsClientAsserted = caller.IsClientAsserted,
+                SubjectKind = caller.SubjectKind,
+                AgentBlueprintAppId = caller.AgentBlueprintAppId
             }
             : null,
         ChainSequence = entry.ChainSequence,

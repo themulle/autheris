@@ -68,7 +68,7 @@ public static class ExternalApiPermissions
             return false;
         }
 
-        return TokenAccessScope.GetScopeSet(principal.Claims).Contains(permission);
+        return TokenAccessScope.GetDelegatedScopeSet(principal.Claims).Contains(permission);
     }
 
     public static bool HasAnyExternalScope(ClaimsPrincipal? principal)
@@ -78,7 +78,7 @@ public static class ExternalApiPermissions
             return false;
         }
 
-        foreach (var scope in TokenAccessScope.GetScopeSet(principal.Claims))
+        foreach (var scope in TokenAccessScope.GetDelegatedScopeSet(principal.Claims))
         {
             if (scope.StartsWith("Autheris.", StringComparison.OrdinalIgnoreCase))
             {
