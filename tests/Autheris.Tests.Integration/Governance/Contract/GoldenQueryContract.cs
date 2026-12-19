@@ -174,7 +174,7 @@ public abstract class GoldenQueryContract : GovernanceContractBase
     {
         if (!Store.IsAvailable) return;
         var table = await SeedTableAsync("version_bump");
-        var versions = (Autheris.Infrastructure.Persistence.GovernanceRepository)Store.Services.GetRequiredService<IGoldenQueryRepository>();
+        var versions = Store.TableMetadata;
         var before = await versions.GetCatalogVersionAsync();
 
         await Golden.ReplaceForTableAsync(table.Table.Id.ToString(), GoldenQuerySource.Dbt, [Entry("v1")]);

@@ -186,6 +186,27 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
         IReadOnlyList<AuditLogEntry> audit,
         CancellationToken ct) => WriteWithAuditAsync(write, applied, audit, ct);
 
+    IGovernanceWriteInvalidator IGovernanceDbSession.WriteInvalidator => _writeInvalidator;
+
+    IIndividualGrantLimits IGovernanceDbSession.GrantLimits => _grantLimits;
+
+    Task IGovernanceDbSession.EnlistAuditEventAsync(AuditLogEntry entry, DbTransaction tx, CancellationToken ct) => EnlistAuditEventAsync(entry, tx, ct);
+
+    Task IGovernanceDbSession.FlushDeferredAuditAsync(DbTransaction tx, CancellationToken ct) => FlushDeferredAuditAsync(tx, ct);
+
+    void IGovernanceDbSession.NotifyTransactionCommitted(DbTransaction tx) => NotifyTransactionCommitted(tx);
+
+    Task<Autheris.Application.Catalog.CatalogVersion> IGovernanceDbSession.BumpCatalogVersionAsync(DbConnection conn, DbTransaction tx, long structureDelta, long contentDelta, CancellationToken ct) =>
+        BumpCatalogVersionInternalAsync(conn, tx, structureDelta, contentDelta, ct);
+
+    Task IGovernanceDbSession.PublishCatalogChangedEventAsync(Autheris.Application.Catalog.CatalogVersion version, CancellationToken ct) =>
+        PublishCatalogChangedEventAsync(version, ct);
+
+    Task IGovernanceDbSession.FlushScopePendingAsync(CancellationToken ct) => FlushScopePendingAsync(ct);
+
+    Task<IReadOnlyList<Autheris.Application.Catalog.CatalogTableUpsertResult>> IGovernanceDbSession.UpsertValidatedBatchAsync(TableMetadata[] validated, CancellationToken ct) =>
+        UpsertValidatedBatchAsync(validated, ct);
+
     /// <summary>A write and its audit entries in one transaction: entries follow an applied write and commit with it (fail closed both ways).</summary>
     internal async Task<T> WriteWithAuditAsync<T>(
         Func<DbConnection, DbTransaction, Task<T>> write,

@@ -19,6 +19,11 @@ using Autheris.Infrastructure.Persistence.Dialects;
 
 public partial class GovernanceRepository : IConsentWorkflowConfigRepository, IConsentWorkflowAdminRepository
 {
+    private GovernanceWebhookSecretRewrapStore? _webhookSecretRewrapStore;
+
+    public Task<bool> ReplaceExternalWorkflowSecretAsync(Guid systemId, string expected, string replacement, CancellationToken ct = default) =>
+        (_webhookSecretRewrapStore ??= new GovernanceWebhookSecretRewrapStore(this)).ReplaceExternalWorkflowSecretAsync(systemId, expected, replacement, ct);
+
     public async Task<ConsentRequest> RejectExternalConsentRequestAsync(
         Guid requestId,
         ExternalDecisionAttribution attribution,
