@@ -13,6 +13,7 @@ using Autheris.Domain.Options;
 using Autheris.Domain.Security;
 using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Persistence.Dialects;
+using Autheris.Infrastructure.Persistence.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -215,7 +216,15 @@ public sealed class GrantWriterCallSiteTests
 
         sp.GetRequiredService<IGrantRecordStore>().ShouldBeOfType<GrantRecordStore>();
         sp.GetRequiredService<IGrantWriter>().ShouldBeOfType<GrantWriter>();
-        sp.GetRequiredService<GovernanceRepository>().ShouldNotBeNull();
+        var governanceRepository = sp.GetRequiredService<IGovernanceRepository>();
+        governanceRepository.ShouldNotBeNull();
+        sp.GetRequiredService<IGovernanceDbSession>().ShouldBeSameAs(governanceRepository);
+        sp.GetRequiredService<IGovernanceStoreInitializer>().ShouldBeSameAs(governanceRepository);
+        sp.GetRequiredService<ITableMetadataRepository>().ShouldBeSameAs(governanceRepository);
+        sp.GetRequiredService<IDatasetSettingsRepository>().ShouldBeSameAs(governanceRepository);
+        sp.GetRequiredService<IAuditLogRepository>().ShouldBeSameAs(governanceRepository);
+        sp.GetRequiredService<IPolicyEpochRepository>().ShouldBeSameAs(governanceRepository);
+        sp.GetRequiredService<IConsentApprovalRepository>().ShouldBeSameAs(governanceRepository);
     }
 
     private sealed class RecordingGrantStore : IGrantRecordStore

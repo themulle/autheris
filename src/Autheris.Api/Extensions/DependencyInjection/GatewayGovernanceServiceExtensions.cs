@@ -224,7 +224,7 @@ public static partial class GatewayGovernanceServiceExtensions
         }
 
         // The connection and transaction seam of the standalone governance stores (readiness gate, audit-aware commit, logged execution).
-        services.AddSingleton<IGovernanceDbSession>(sp => sp.GetRequiredService<GovernanceRepository>());
+        services.AddSingleton<IGovernanceDbSession>(sp => (IGovernanceDbSession)sp.GetRequiredService<IGovernanceRepository>());
 
         // Committed policy and domain governance epochs for the database reconciliation of cached decisions.
         services.AddSingleton<IPolicyEpochChangeReader>(sp => new PolicyEpochStore(sp.GetRequiredService<IGovernanceSqlDialect>()));
@@ -253,12 +253,11 @@ public static partial class GatewayGovernanceServiceExtensions
             IConsentApprovalRepository
         where TMigrationRunner : class, IGovernanceMigrationRunner
     {
-        services.AddSingleton<TRepository>();
-        services.AddSingleton<IGovernanceStoreInitializer>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IGovernanceRepository, TRepository>();
+        services.AddSingleton<IGovernanceStoreInitializer>(sp => (IGovernanceStoreInitializer)sp.GetRequiredService<IGovernanceRepository>());
         services.AddSingleton<IGovernanceMigrationRunner, TMigrationRunner>();
-        services.AddSingleton<IGovernanceRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<ITableMetadataRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IDatasetSettingsRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<ITableMetadataRepository>(sp => sp.GetRequiredService<IGovernanceRepository>());
+        services.AddSingleton<IDatasetSettingsRepository>(sp => (IDatasetSettingsRepository)sp.GetRequiredService<IGovernanceRepository>());
         // 129 (A-9): the one write seam for consents checks caller attribute filters against the registry; reads pass through.
         // GOV-12: one materialisation guard (A-10 + registry rules) shared by this write seam, the approval materialisation in the
         // governance repositories and the request creation services. The registry and the table repository are resolved lazily because
@@ -268,13 +267,13 @@ public static partial class GatewayGovernanceServiceExtensions
             () => sp.GetRequiredService<ITableMetadataRepository>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Autheris.Domain.Options.GatewayOptions>>()));
         services.AddSingleton(sp => new Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository(
-            sp.GetRequiredService<TRepository>(),
+            sp.GetRequiredService<IGovernanceRepository>(),
             sp.GetRequiredService<Autheris.Application.Identity.Attributes.IConsentMaterializationGuard>()));
         services.AddSingleton<IConsentRepository>(sp => sp.GetRequiredService<Autheris.Application.Identity.Attributes.AttributeValidatingConsentRepository>());
-        services.AddSingleton<IAuditLogRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IAuditLogRepository>(sp => sp.GetRequiredService<IGovernanceRepository>());
         services.AddSingleton<IAuditPurgeKeyProvider>(sp => new GovernanceAuditPurgeKeyProvider(sp.GetRequiredService<IGovernanceDbSession>()));
-        services.AddSingleton<IPolicyEpochRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<IConsentApprovalRepository>(sp => sp.GetRequiredService<TRepository>());
+        services.AddSingleton<IPolicyEpochRepository>(sp => sp.GetRequiredService<IGovernanceRepository>());
+        services.AddSingleton<IConsentApprovalRepository>(sp => sp.GetRequiredService<IGovernanceRepository>());
         services.AddSingleton<Autheris.Application.ConsentRequests.IConsentWorkflowConfigRepository>(sp => new GovernanceConsentWorkflowConfigRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.Routing.IConsentWorkflowAdminRepository>(sp => new GovernanceConsentWorkflowAdminRepository(sp.GetRequiredService<IGovernanceDbSession>()));
         services.AddSingleton<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(sp => new GovernanceConsentEventOutbox(sp.GetRequiredService<IGovernanceDbSession>()));
