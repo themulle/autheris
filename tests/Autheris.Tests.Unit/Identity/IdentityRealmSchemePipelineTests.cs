@@ -197,7 +197,7 @@ public sealed class IdentityRealmSchemePipelineTests : IDisposable
         var optsWrapper = Options.Create(gatewayOptions);
         var roleResolver = new RoleResolver(registry, providers, cache, optsWrapper, timeProvider: time);
         var groupResolver = new GroupSidResolver(roleResolver, providers, optsWrapper, groupLogger, timeProvider: time);
-        var pipeline = new IdentityPipeline(registry, groupResolver, roleResolver, options: optsWrapper, logger: logger, timeProvider: time);
+        var pipeline = new IdentityPipeline(registry, groupResolver, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), roleResolver, options: optsWrapper, logger: logger, timeProvider: time);
 
         static ClaimsPrincipal RawOidcPrincipal(string scheme) =>
             new(new ClaimsIdentity(

@@ -63,16 +63,16 @@ public sealed partial class AuthPluginRoleEscalationGuard
     private readonly List<string> _allowedSidPrefixes;
     private readonly HashSet<string> _allowedExactGuids;
     private readonly ILogger<AuthPluginRoleEscalationGuard>? _logger;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
 
     public AuthPluginRoleEscalationGuard(
         AuthPluginOptions options,
-        ILogger<AuthPluginRoleEscalationGuard>? logger = null,
-        IAuditWriter? auditWriter = null)
+        IAuditWriter auditWriter,
+        ILogger<AuthPluginRoleEscalationGuard>? logger = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _logger = logger;
-        _auditWriter = auditWriter;
 
         _prohibitedRoles = new HashSet<string>(NormalizedDefaultProhibitedRoles, StringComparer.Ordinal);
         if (_options.ProhibitedRoles != null)
@@ -343,8 +343,6 @@ public sealed partial class AuthPluginRoleEscalationGuard
 
     private void RecordAlertAudit(string eventType, string pluginName, PluginSecurityContext context, object details)
     {
-        if (_auditWriter == null) return;
-
         try
         {
             var entry = new AuditLogEntry

@@ -444,6 +444,7 @@ public sealed partial class OwnerGrantSynchronizerTests
             new FastSqlEngine(),
             ownership,
             audit,
+            NSubstitute.Substitute.For<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(),
             timeProvider: time,
             catalogStore: catalogStore,
             ownerGrants: new OwnerGrantSynchronizer(consents, tables, timeProvider: time),

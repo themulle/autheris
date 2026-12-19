@@ -34,8 +34,8 @@ public sealed class AuthPluginAllowlistSecurityTests
         var auditWriter = new RecordingAuditWriter();
         var guard = new AuthPluginRoleEscalationGuard(
             new AuthPluginOptions(),
-            NullLogger<AuthPluginRoleEscalationGuard>.Instance,
-            auditWriter);
+            auditWriter,
+            NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var raw = new PluginRoleEnrichmentResult(
             addedRoles: ["BillingViewer"],
@@ -76,7 +76,7 @@ public sealed class AuthPluginAllowlistSecurityTests
                 "b3f68481-9b6d-4952-ba64-07d06eec4e1f"
             ]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance, auditWriter);
+        var guard = new AuthPluginRoleEscalationGuard(options, auditWriter, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var raw = new PluginRoleEnrichmentResult(
             addedGroupSids:
@@ -105,7 +105,7 @@ public sealed class AuthPluginAllowlistSecurityTests
         {
             AllowedRoles = ["ClusterAdmin", "TenantAdmin", "Analyst"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance, auditWriter);
+        var guard = new AuthPluginRoleEscalationGuard(options, auditWriter, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var raw = new PluginRoleEnrichmentResult(addedRoles: ["ClusterAdmin", "cluster_admin", "TenantAdmin", "Analyst"]);
 

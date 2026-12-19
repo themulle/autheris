@@ -29,7 +29,7 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
     private readonly IOptions<GatewayOptions> _options;
     private readonly IServiceProvider? _serviceProvider;
     private readonly TimeProvider _timeProvider;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly GuardedPluginInvoker _invoker;
     private readonly bool _ownsInvoker;
     private readonly AuthPluginRoleEscalationGuard _guard;
@@ -56,24 +56,24 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     public AuthPluginHost(
         IOptions<GatewayOptions> options,
+        IAuditWriter auditWriter,
         ILogger<AuthPluginHost>? logger = null,
         IServiceProvider? serviceProvider = null,
         TimeProvider? timeProvider = null,
-        IAuditWriter? auditWriter = null,
         GuardedPluginInvoker? invoker = null,
         AuthPluginRoleEscalationGuard? guard = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthPluginHost>.Instance;
         _serviceProvider = serviceProvider;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _auditWriter = auditWriter;
         _ownsInvoker = invoker is null;
         _invoker = invoker ?? new GuardedPluginInvoker(_timeProvider, serviceProvider?.GetService<ILogger<GuardedPluginInvoker>>());
         _guard = guard ?? new AuthPluginRoleEscalationGuard(
             _options.Value.Plugins.Auth,
-            serviceProvider?.GetService<ILogger<AuthPluginRoleEscalationGuard>>(),
-            _auditWriter);
+            _auditWriter,
+            serviceProvider?.GetService<ILogger<AuthPluginRoleEscalationGuard>>());
     }
 
     public bool HasRoleProviders
@@ -465,7 +465,6 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     private void RecordHookDecisionAudit(PluginAuthorizationContext context, string hookName, string decision, string? reasonCode, string? clientMessage)
     {
-        if (_auditWriter == null) return;
         try
         {
             var entry = new AuditLogEntry

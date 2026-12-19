@@ -462,6 +462,7 @@ public sealed class GroupOverageFailClosedTests
         var pipeline = new IdentityPipeline(
             registry,
             CreateGroupResolver([failingProvider, survivingProvider]),
+            NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             partialDegradedRoleResolver,
             rightMapper,
             options: BuildOptions());

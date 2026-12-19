@@ -263,6 +263,38 @@ public sealed class ProcedureDefinitionLoader
     /// <summary>Static policy checks that need no database access.</summary>
     internal string? CheckPolicy(ProcedureDefinition definition)
     {
+        if (NeedsVirtualFilterSnapshot(definition))
+        {
+            var vt = _virtualFilters!.GetAsync();
+            var snapshot = vt.IsCompletedSuccessfully ? vt.Result : vt.AsTask().GetAwaiter().GetResult();
+            return CheckPolicyCore(definition, snapshot);
+        }
+
+        return CheckPolicyCore(definition, null);
+    }
+
+    /// <summary>Async policy check awaiting the virtual-filter snapshot instead of blocking synchronously.</summary>
+    internal async Task<string?> CheckPolicyAsync(ProcedureDefinition definition, CancellationToken ct = default)
+    {
+        VirtualFilterSnapshot? snapshot = null;
+        if (NeedsVirtualFilterSnapshot(definition))
+        {
+            snapshot = await _virtualFilters!.GetAsync(ct).ConfigureAwait(false);
+        }
+
+        return CheckPolicyCore(definition, snapshot);
+    }
+
+    private bool NeedsVirtualFilterSnapshot(ProcedureDefinition definition) =>
+        _virtualFilters != null &&
+        definition.RlsMode == ProcedureRlsMode.SessionContext &&
+        definition.RowScopeKey.Count == 0;
+
+    internal string? CheckPolicy(ProcedureDefinition definition, VirtualFilterSnapshot? filterSnapshot) =>
+        CheckPolicyCore(definition, filterSnapshot);
+
+    private string? CheckPolicyCore(ProcedureDefinition definition, VirtualFilterSnapshot? filterSnapshot)
+    {
         // A write procedure runs only as a data product (execute-write grant on the product): without a product binding it is refused.
         if (definition.Mode == ProcedureMode.Write &&
             (string.IsNullOrWhiteSpace(definition.ProductSchema) || string.IsNullOrWhiteSpace(definition.ProductOwner)))
@@ -280,16 +312,12 @@ public sealed class ProcedureDefinitionLoader
             _logger?.LogWarning("Procedure '{Procedure}' without integrity.ddl_hash; drift is not detected.", definition.Name);
         }
 
-        if (_virtualFilters != null &&
+        if (filterSnapshot != null &&
             definition.RlsMode == ProcedureRlsMode.SessionContext &&
-            definition.RowScopeKey.Count == 0)
+            definition.RowScopeKey.Count == 0 &&
+            HasActiveRowFilters(filterSnapshot, definition))
         {
-            var vt = _virtualFilters.GetAsync();
-            var snapshot = vt.IsCompletedSuccessfully ? vt.Result : vt.AsTask().GetAwaiter().GetResult();
-            if (HasActiveRowFilters(snapshot, definition))
-            {
-                return "ROW_SCOPE_REQUIRED";
-            }
+            return "ROW_SCOPE_REQUIRED";
         }
 
         var match = definition.ProcedureName.Split('.');

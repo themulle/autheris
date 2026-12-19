@@ -129,7 +129,7 @@ public sealed class ProductSyncVisibilityAndDomainTests : IDisposable
         var authority = new ProductAuthorityService(ownership, _products);
         _catalogStore = new ProductCatalogStore(new RecordingTableWriter(_tables), new Autheris.Tests.Unit.Governance.Classification.RecordingColumnClassificationService(), TimeProvider.System, _registry);
         _productService = new DataProductService(
-            _products, authority, new StubProductCatalogColumns(), FastSqlEngine.Default, ownership, _audit, outbox: null, catalogStore: _catalogStore);
+            _products, authority, new StubProductCatalogColumns(), FastSqlEngine.Default, ownership, _audit, NSubstitute.Substitute.For<Autheris.Application.ConsentRequests.Events.IConsentEventOutbox>(), catalogStore: _catalogStore);
         var loader = new ProcedureDefinitionLoader(_registry, _gatewayOptions, null, null, _virtualFilters);
         _sync = new ProductSyncService(
             _productService, _products, _audit, _registry, TimeProvider.System, loader, _procRepo, _tables, _virtualFilters, _domains);

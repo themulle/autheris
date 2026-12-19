@@ -94,8 +94,8 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard>(sp =>
             new Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard(
                 sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>().Value.Plugins.Auth,
-                sp.GetService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard>>(),
-                sp.GetService<Autheris.Application.Audit.IAuditWriter>()));
+                sp.GetRequiredService<Autheris.Application.Audit.IAuditWriter>(),
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard>>()));
         services.AddSingleton<Autheris.Infrastructure.Plugins.Auth.GuardedPluginInvoker>();
         services.AddSingleton<Autheris.Application.Plugins.Auth.IAuthPluginHost, Autheris.Infrastructure.Plugins.Auth.AuthPluginHost>();
         services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<GatewayOptions>, Autheris.Application.Plugins.Auth.AuthPluginOptionsValidator>();

@@ -176,6 +176,7 @@ public sealed class GroupMembershipStalenessTests
         var pipeline = new IdentityPipeline(
             registry,
             groupResolver,
+            NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(),
             options: opts,
             timeProvider: time);
 

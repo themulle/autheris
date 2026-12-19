@@ -499,14 +499,11 @@ previous, previousOwner: null, newOwner: owner, actorSid, ct: CancellationToken.
             {
                 var owners = await _ownership.GetAuthorizedApproverSidsForTableAsync(baseObject, now, ct).ConfigureAwait(false);
                 notified += owners.Count;
-                if (_outbox is not null)
-                {
-                    await _outbox.AppendAsync(
-                        new ConsentEventWrite(
-Guid.NewGuid(), eventType, product.Id.ToString("D"),
-                            ProductEventPayloads.Serialize(product, baseObject.ToString(), now), now),
-                        transaction: null, ct: ct).ConfigureAwait(false);
-                }
+                await _outbox.AppendAsync(
+                    new ConsentEventWrite(
+                        Guid.NewGuid(), eventType, product.Id.ToString("D"),
+                        ProductEventPayloads.Serialize(product, baseObject.ToString(), now), now),
+                    transaction: null, ct: ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

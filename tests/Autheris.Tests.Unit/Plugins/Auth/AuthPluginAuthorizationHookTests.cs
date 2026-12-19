@@ -78,7 +78,7 @@ public sealed class AuthPluginAuthorizationHookTests
     {
         var opts = options ?? new GatewayOptions();
         var timeProvider = new FakeTimeProvider();
-        var host = new AuthPluginHost(Options.Create(opts), NullLogger<AuthPluginHost>.Instance, timeProvider: timeProvider);
+        var host = new AuthPluginHost(Options.Create(opts), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: timeProvider);
 
         var consentRepo = Substitute.For<IConsentRepository>();
         // Return an allow consent so baseline passes
