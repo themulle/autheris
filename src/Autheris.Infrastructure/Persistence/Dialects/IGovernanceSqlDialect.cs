@@ -24,15 +24,6 @@ public interface IGovernanceSqlDialect
     string JsonValue(string column, string path);
     string StringAggregate(string expr, string separator);
     string LimitWithoutOrder(int n);
-    /// <summary>
-    /// Selects the SQL text for this engine. Prefer structured statement builders such as <see cref="UpsertBound"/>
-    /// for new queries; use this method when existing engine-specific SQL statements differ structurally.
-    /// </summary>
-    string SelectSql(string postgreSql, string sqlServer);
-    /// <summary>
-    /// Selects the engine-specific value for this dialect (such as a transaction requirement or boolean flag).
-    /// </summary>
-    T Select<T>(T postgreSql, T sqlServer);
     bool IsUniqueViolation(DbException ex);
     bool IsTransient(DbException ex);
     IParameterBudgetProvider ParameterBudget { get; }
@@ -64,9 +55,21 @@ internal static class GovernanceSqlInput
     }
 }
 
-/// <summary>Internal bridge from <see cref="IGovernanceSqlDialect"/> to the internal <see cref="SqlDialect"/> codec enum.</summary>
+/// <summary>Dialect-layer dispatch and codec helpers on <see cref="IGovernanceSqlDialect"/>.</summary>
 internal static class GovernanceSqlDialectExtensions
 {
+    public static string SelectSql(this IGovernanceSqlDialect dialect, string postgreSql, string sqlServer)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        return dialect is PostgreSqlGovernanceDialect ? postgreSql : sqlServer;
+    }
+
+    public static T Select<T>(this IGovernanceSqlDialect dialect, T postgreSql, T sqlServer)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        return dialect is PostgreSqlGovernanceDialect ? postgreSql : sqlServer;
+    }
+
     public static SqlDialect ToSqlDialect(this IGovernanceSqlDialect dialect)
     {
         ArgumentNullException.ThrowIfNull(dialect);

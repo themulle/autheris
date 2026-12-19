@@ -246,7 +246,6 @@ public static partial class GatewayGovernanceServiceExtensions
             IGovernanceStoreInitializer,
             IGovernanceRepository,
             ITableMetadataRepository,
-            Autheris.Application.Catalog.ICatalogVersionFlusher,
             IDatasetSettingsRepository,
             IConsentRepository,
             IAuditLogRepository,
@@ -277,7 +276,6 @@ public static partial class GatewayGovernanceServiceExtensions
         services.AddSingleton<IGovernanceMigrationRunner, TMigrationRunner>();
         services.AddSingleton<IGovernanceRepository>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<ITableMetadataRepository>(sp => sp.GetRequiredService<TRepository>());
-        services.AddSingleton<Autheris.Application.Catalog.ICatalogVersionFlusher>(sp => sp.GetRequiredService<TRepository>());
         services.AddSingleton<IDatasetSettingsRepository>(sp => sp.GetRequiredService<TRepository>());
         // 129 (A-9): the one write seam for consents checks caller attribute filters against the registry; reads pass through.
         // GOV-12: one materialisation guard (A-10 + registry rules) shared by this write seam, the approval materialisation in the
