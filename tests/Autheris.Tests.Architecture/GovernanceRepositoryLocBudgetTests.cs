@@ -29,7 +29,8 @@ public sealed class GovernanceRepositoryLocBudgetTests
     // #1856 WP4 Batch 6 migrated migration runners and UcProvisioningStore to IGovernanceDbSession (concrete Infra params = 0), moved WriteWithAuditAndConsentEventsAsync off GovernanceRepository, and extracted GovernanceProfileAssignmentStore and GovernanceCatalogChangeStore.
     // #1856 WP4 Batch 7 extracted GovernanceAuditPurgeKeyProvider, GovernanceConsentWorkflowConfigRepository, and GovernanceConsentWorkflowAdminRepository over IGovernanceDbSession (and folded the 4 IAuditLogRepository purge methods into GovernanceRepository.Audit.cs).
     // #1856 WP4 Batch 8 extracted GovernanceConsentEventOutbox, GovernanceTableRelationRepository, and GovernanceAuditChainExportSource over IGovernanceDbSession (and removed ITableRelationRepository from IGovernanceRepository).
-    public const int MaxAllowedLoc = 10_781;
+    // #1856 WP4 Batch 9 extracted GovernanceClassificationRepository, GovernanceGrantExpiryStore, and GovernanceColumnCatalogVersionWriter over IGovernanceDbSession.
+    public const int MaxAllowedLoc = 9_480;
 
     [Fact]
     [Trait("Category", "Architecture")]

@@ -160,7 +160,7 @@ public sealed class ClassificationMutationFlushTests
         Enum.GetValues<GovernanceTable>().Select(t => t.ToSqlName())
             .ShouldNotContain("CONSENT_CLASSIFICATION_ACCESS");
 
-        var sqlHolder = typeof(GovernanceRepository).GetNestedType("ClassificationsSql", BindingFlags.NonPublic);
+        var sqlHolder = typeof(GovernanceClassificationRepository).GetNestedType("ClassificationsSql", BindingFlags.NonPublic);
         sqlHolder.ShouldNotBeNull();
 
         var constants = sqlHolder!

@@ -2,25 +2,31 @@ namespace Autheris.Infrastructure.Persistence;
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Data;
 using System.Data.Common;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Application.Catalog;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Domain.Model;
-using static Autheris.Infrastructure.Persistence.GovernanceRepository.ClassificationsSql;
+using Autheris.Infrastructure.Persistence.Dialects;
+using static Autheris.Infrastructure.Persistence.GovernanceClassificationRepository.ClassificationsSql;
 
-public partial class GovernanceRepository : IClassificationRepository
+/// <summary>
+/// Standalone classification store implementing <see cref="IClassificationRepository"/> over <see cref="IGovernanceDbSession"/> (#1856).
+/// </summary>
+public sealed partial class GovernanceClassificationRepository(IGovernanceDbSession session) : IClassificationRepository
 {
+    private readonly IGovernanceDbSession _session = session ?? throw new ArgumentNullException(nameof(session));
+
     public async Task<IReadOnlyList<DataClassification>> GetClassificationsAsync(
         string? tenantScope,
         bool includeInactive = false,
         CancellationToken ct = default)
     {
         var validatedScope = ValidateOptionalScopeFilter(tenantScope);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ReadClassificationsInternalAsync(conn, null, validatedScope, includeInactive, ct).ConfigureAwait(false);
     }
 
@@ -32,13 +38,12 @@ public partial class GovernanceRepository : IClassificationRepository
         var validScope = ClassificationScopes.ValidateScope(scope, allowGlobal: true);
         ValidateClassificationCodeArg(code, nameof(code));
 
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = ClassificationsSql.SelectClassificationByKeySql;
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, ClassificationsSql.SelectClassificationByKeySql);
         cmd.AddBound("@scope", validScope);
         cmd.AddBound("@code", code);
 
-        await using var reader = await ExecuteReaderAsync(cmd, "Classifications.GetOne", ct).ConfigureAwait(false);
+        await using var reader = await _session.ExecuteReaderAsync(cmd, "Classifications.GetOne", ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadClassification(reader) : null;
     }
 
@@ -53,7 +58,7 @@ public partial class GovernanceRepository : IClassificationRepository
 
         DataClassification? stored;
         CatalogVersion? newVersion = null;
-        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        await using (var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false))
         {
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
@@ -63,10 +68,11 @@ public partial class GovernanceRepository : IClassificationRepository
                 var effective = BuildEffectiveCatalog(rows, validScope);
                 ClassificationHierarchyValidator.ValidateDefinition(normalized, effective);
 
-                await using (var cmd = conn.CreateCommand())
+                var upsertSql = _session.Dialect.SelectSql(
+                    ClassificationsSql.UpsertClassificationSqlPg,
+                    ClassificationsSql.UpsertClassificationSqlSs);
+                await using (var cmd = conn.CreateGovernanceCommand(tx, upsertSql))
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = IsPostgreSql ? ClassificationsSql.UpsertClassificationSqlPg : ClassificationsSql.UpsertClassificationSqlSs;
                     cmd.AddBound("@scope", normalized.Scope);
                     cmd.AddBound("@code", normalized.Code);
                     cmd.AddBound("@display_name", normalized.DisplayName);
@@ -77,12 +83,12 @@ public partial class GovernanceRepository : IClassificationRepository
                     cmd.AddBound("@version", Math.Max(1, normalized.Version));
                     cmd.AddBound("@updated_by", normalized.UpdatedBy);
                     cmd.AddBound("@updated_at", normalized.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
-                    await ExecuteNonQueryAsync(cmd, "Classifications.Upsert", ct).ConfigureAwait(false);
+                    await _session.ExecuteNonQueryAsync(cmd, "Classifications.Upsert", ct).ConfigureAwait(false);
                 }
 
                 stored = await ReadClassificationInTxAsync(conn, tx, normalized.Scope, normalized.Code, ct).ConfigureAwait(false);
                 EnsureVersionAdvancedFrom(expectedVersion, stored?.Version);
-                newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
+                newVersion = await _session.BumpCatalogVersionAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }
             catch
@@ -94,8 +100,8 @@ public partial class GovernanceRepository : IClassificationRepository
 
         if (newVersion.HasValue)
         {
-            await _writeInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
-            await FlushScopePendingAsync(ct).ConfigureAwait(false);
+            await _session.WriteInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
+            await _session.FlushScopePendingAsync(ct).ConfigureAwait(false);
         }
 
         return stored ?? normalized;
@@ -122,20 +128,19 @@ public partial class GovernanceRepository : IClassificationRepository
         var validScope = ClassificationScopes.ValidateScope(scope, allowGlobal: true);
         ValidateClassificationCodeArg(code, nameof(code));
 
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        if (ClassificationScopes.IsGlobal(validScope))
+        var sql = ClassificationScopes.IsGlobal(validScope)
+            ? ClassificationsSql.CountClassificationReferencesGlobalSql
+            : ClassificationsSql.CountClassificationReferencesScopedSql;
+
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
+        if (!ClassificationScopes.IsGlobal(validScope))
         {
-            cmd.CommandText = ClassificationsSql.CountClassificationReferencesGlobalSql;
-        }
-        else
-        {
-            cmd.CommandText = ClassificationsSql.CountClassificationReferencesScopedSql;
             cmd.AddBound("@scope", validScope);
         }
 
         cmd.AddBound("@code", code);
-        var count = await ExecuteScalarAsync(cmd, "Classifications.CountReferences", ct).ConfigureAwait(false);
+        var count = await _session.ExecuteScalarAsync(cmd, "Classifications.CountReferences", ct).ConfigureAwait(false);
         return count is not null and not DBNull && Convert.ToInt64(count, System.Globalization.CultureInfo.InvariantCulture) > 0;
     }
 
@@ -144,20 +149,19 @@ public partial class GovernanceRepository : IClassificationRepository
         CancellationToken ct = default)
     {
         var validatedScope = ValidateOptionalScopeFilter(tenantScope);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        if (validatedScope is null)
+        var sql = validatedScope is null
+            ? ClassificationsSql.SelectMaskRulesGlobalOnlySql
+            : ClassificationsSql.SelectMaskRulesScopedSql;
+
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateGovernanceCommand(null, sql);
+        if (validatedScope is not null)
         {
-            cmd.CommandText = ClassificationsSql.SelectMaskRulesGlobalOnlySql;
-        }
-        else
-        {
-            cmd.CommandText = ClassificationsSql.SelectMaskRulesScopedSql;
             cmd.AddBound("@scope", validatedScope);
         }
 
         var list = new List<ClassificationMaskRule>();
-        await using var reader = await ExecuteReaderAsync(cmd, "Classifications.GetMaskRules", ct).ConfigureAwait(false);
+        await using var reader = await _session.ExecuteReaderAsync(cmd, "Classifications.GetMaskRules", ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(ReadMaskRule(reader));
@@ -174,7 +178,7 @@ public partial class GovernanceRepository : IClassificationRepository
         var validScope = ClassificationScopes.ValidateScope(scope, allowGlobal: true);
         ValidateMaskRuleCodeArg(code, nameof(code));
 
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
         return await ReadMaskRuleInTxAsync(conn, null, validScope, code, ct).ConfigureAwait(false);
     }
 
@@ -190,15 +194,16 @@ public partial class GovernanceRepository : IClassificationRepository
 
         ClassificationMaskRule? stored;
         CatalogVersion? newVersion;
-        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        await using (var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false))
         {
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
-                await using (var cmd = conn.CreateCommand())
+                var upsertSql = _session.Dialect.SelectSql(
+                    ClassificationsSql.UpsertMaskRuleSqlPg,
+                    ClassificationsSql.UpsertMaskRuleSqlSs);
+                await using (var cmd = conn.CreateGovernanceCommand(tx, upsertSql))
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = IsPostgreSql ? ClassificationsSql.UpsertMaskRuleSqlPg : ClassificationsSql.UpsertMaskRuleSqlSs;
                     cmd.AddBound("@scope", normalized.Scope);
                     cmd.AddBound("@code", normalized.Code);
                     cmd.AddBound("@mask_function", ClassificationMaskFunctions.ToCode(normalized.MaskFunction));
@@ -208,12 +213,12 @@ public partial class GovernanceRepository : IClassificationRepository
                     cmd.AddBound("@version", Math.Max(1, normalized.Version));
                     cmd.AddBound("@updated_by", normalized.UpdatedBy);
                     cmd.AddBound("@updated_at", normalized.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
-                    await ExecuteNonQueryAsync(cmd, "Classifications.UpsertMaskRule", ct).ConfigureAwait(false);
+                    await _session.ExecuteNonQueryAsync(cmd, "Classifications.UpsertMaskRule", ct).ConfigureAwait(false);
                 }
 
                 stored = await ReadMaskRuleInTxAsync(conn, tx, normalized.Scope, normalized.Code, ct).ConfigureAwait(false);
                 EnsureVersionAdvancedFrom(expectedVersion, stored?.Version);
-                newVersion = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
+                newVersion = await _session.BumpCatalogVersionAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }
             catch
@@ -223,8 +228,8 @@ public partial class GovernanceRepository : IClassificationRepository
             }
         }
 
-        await _writeInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
-        await FlushScopePendingAsync(ct).ConfigureAwait(false);
+        await _session.WriteInvalidator.InvalidateWideAsync(newVersion.Value, ct: ct).ConfigureAwait(false);
+        await _session.FlushScopePendingAsync(ct).ConfigureAwait(false);
         return stored ?? normalized;
     }
 
@@ -264,13 +269,23 @@ public partial class GovernanceRepository : IClassificationRepository
         Array.ForEach(ids, static id => ArgumentException.ThrowIfNullOrWhiteSpace(id, nameof(tableColumnIds)));
         if (ids.Length > 0)
         {
-            await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
             foreach (var chunk in ConsentSubjectFilter.Chunks(ids))
             {
-                await using var cmd = conn.CreateCommand();
-                cmd.CommandText = prefix + ConsentSqlCore.BindIdInClause(cmd, "c", chunk) + SelectColumnBatchSuffix;
+                var names = new string[chunk.Count];
+                for (var i = 0; i < chunk.Count; i++)
+                {
+                    names[i] = "@c" + i;
+                }
+
+                await using var cmd = conn.CreateGovernanceCommand(null, prefix + string.Join(",", names) + SelectColumnBatchSuffix);
+                for (var i = 0; i < chunk.Count; i++)
+                {
+                    cmd.AddBound(names[i], chunk[i]);
+                }
+
                 cmd.AddBound("@scope", scope);
-                await using var reader = await ExecuteReaderAsync(cmd, fragmentId, ct).ConfigureAwait(false);
+                await using var reader = await _session.ExecuteReaderAsync(cmd, fragmentId, ct).ConfigureAwait(false);
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
                     var row = map(reader);
@@ -300,21 +315,20 @@ public partial class GovernanceRepository : IClassificationRepository
         Guid persistedId;
         TableIdentifier? table;
         CatalogVersion newVersion;
-        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        await using (var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false))
         {
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
-                await using (var cmd = conn.CreateCommand())
+                var sql = normalized.Code is null
+                    ? _session.Dialect.SelectSql(
+                        ClassificationsSql.UpsertColumnMaskOverrideAllSqlPg,
+                        ClassificationsSql.UpsertColumnMaskOverrideAllSqlSs)
+                    : _session.Dialect.SelectSql(
+                        ClassificationsSql.UpsertColumnMaskOverrideWithCodeSqlPg,
+                        ClassificationsSql.UpsertColumnMaskOverrideWithCodeSqlSs);
+                await using (var cmd = conn.CreateGovernanceCommand(tx, sql))
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = (IsPostgreSql, normalized.Code is null) switch
-                    {
-                        (true, false) => ClassificationsSql.UpsertColumnMaskOverrideWithCodeSqlPg,
-                        (true, true) => ClassificationsSql.UpsertColumnMaskOverrideAllSqlPg,
-                        (false, false) => ClassificationsSql.UpsertColumnMaskOverrideWithCodeSqlSs,
-                        (false, true) => ClassificationsSql.UpsertColumnMaskOverrideAllSqlSs
-                    };
                     cmd.AddBound("@id", normalized.Id);
                     cmd.AddBound("@scope", normalized.Scope);
                     cmd.AddBound("@table_column_id", normalized.TableColumnId);
@@ -330,11 +344,12 @@ public partial class GovernanceRepository : IClassificationRepository
                     cmd.AddBound("@updated_by", normalized.UpdatedBy);
                     cmd.AddBound("@updated_at", normalized.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
 
-                    var rawId = await ExecuteScalarAsync(cmd, "Classifications.UpsertColumnOverride", ct).ConfigureAwait(false);
+                    var rawId = await _session.ExecuteScalarAsync(cmd, "Classifications.UpsertColumnOverride", ct).ConfigureAwait(false);
                     persistedId = rawId is Guid g ? g : Guid.Parse(rawId?.ToString() ?? id.ToString());
                 }
 
-                (table, newVersion) = await BumpColumnVersionAndEpochInTxAsync(conn, tx, normalized.TableColumnId, ct).ConfigureAwait(false);
+                (table, newVersion) = await GovernanceColumnCatalogVersionWriter.BumpColumnVersionAndEpochInTxAsync(
+                    _session, conn, tx, normalized.TableColumnId, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
             }
             catch
@@ -344,7 +359,7 @@ public partial class GovernanceRepository : IClassificationRepository
             }
         }
 
-        await PublishAndFlushTableMutationAsync(newVersion, table, ct).ConfigureAwait(false);
+        await GovernanceColumnCatalogVersionWriter.PublishAndFlushTableMutationAsync(_session, newVersion, table, ct).ConfigureAwait(false);
         return normalized with { Id = persistedId };
     }
 
@@ -364,17 +379,16 @@ public partial class GovernanceRepository : IClassificationRepository
         int affected;
         TableIdentifier? table = null;
         CatalogVersion? newVersion = null;
-        await using (var conn = await OpenConnectionAsync(ct).ConfigureAwait(false))
+        await using (var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false))
         {
             await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
             try
             {
-                await using (var cmd = conn.CreateCommand())
+                var sql = code is null
+                    ? ClassificationsSql.DeleteColumnMaskOverrideAllSql
+                    : ClassificationsSql.DeleteColumnMaskOverrideWithCodeSql;
+                await using (var cmd = conn.CreateGovernanceCommand(tx, sql))
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = code is null
-                        ? ClassificationsSql.DeleteColumnMaskOverrideAllSql
-                        : ClassificationsSql.DeleteColumnMaskOverrideWithCodeSql;
                     cmd.AddBound("@scope", validScope);
                     cmd.AddBound("@table_column_id", tableColumnId);
                     if (code is not null)
@@ -382,12 +396,13 @@ public partial class GovernanceRepository : IClassificationRepository
                         cmd.AddBound("@code", code);
                     }
 
-                    affected = await ExecuteNonQueryAsync(cmd, "Classifications.DeleteColumnOverride", ct).ConfigureAwait(false);
+                    affected = await _session.ExecuteNonQueryAsync(cmd, "Classifications.DeleteColumnOverride", ct).ConfigureAwait(false);
                 }
 
                 if (affected > 0)
                 {
-                    (table, newVersion) = await BumpColumnVersionAndEpochInTxAsync(conn, tx, tableColumnId, ct).ConfigureAwait(false);
+                    (table, newVersion) = await GovernanceColumnCatalogVersionWriter.BumpColumnVersionAndEpochInTxAsync(
+                        _session, conn, tx, tableColumnId, ct).ConfigureAwait(false);
                 }
 
                 await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -401,47 +416,10 @@ public partial class GovernanceRepository : IClassificationRepository
 
         if (affected > 0 && newVersion.HasValue)
         {
-            await PublishAndFlushTableMutationAsync(newVersion.Value, table, ct).ConfigureAwait(false);
+            await GovernanceColumnCatalogVersionWriter.PublishAndFlushTableMutationAsync(_session, newVersion.Value, table, ct).ConfigureAwait(false);
         }
 
         return affected > 0;
-    }
-
-    async Task<ColumnCatalogBump> IColumnCatalogVersionWriter.BumpInTxAsync(DbConnection conn, DbTransaction tx, string tableColumnId, CancellationToken ct)
-    {
-        var (table, version) = await BumpColumnVersionAndEpochInTxAsync(conn, tx, tableColumnId, ct).ConfigureAwait(false);
-        return new ColumnCatalogBump(table, version);
-    }
-
-    Task IColumnCatalogVersionWriter.PublishAsync(ColumnCatalogBump bump, string scope, CancellationToken ct) =>
-        PublishAndFlushTableMutationAsync(bump.Version, bump.Table, ct);
-
-    private async Task<(TableIdentifier? Table, CatalogVersion Version)> BumpColumnVersionAndEpochInTxAsync(
-        DbConnection conn,
-        DbTransaction tx,
-        string tableColumnId,
-        CancellationToken ct)
-    {
-        var table = await TryReadTableIdentifierByColumnIdAsync(conn, tx, tableColumnId, ct).ConfigureAwait(false);
-        var version = await BumpCatalogVersionInternalAsync(conn, tx, 0, 1, ct).ConfigureAwait(false);
-        if (table.HasValue)
-        {
-            var changeVersion = version.StructureVersion + version.ContentVersion;
-            await IncrementTableEpochInternalAsync(conn, tx, table.Value, ct, changeVersion).ConfigureAwait(false);
-        }
-
-        return (table, version);
-    }
-
-    private async Task PublishAndFlushTableMutationAsync(
-        CatalogVersion version,
-        TableIdentifier? table,
-        CancellationToken ct)
-    {
-        await (table.HasValue
-            ? _writeInvalidator.InvalidateTablesAsync([table.Value], version, InvalidateTableMetadata, ct)
-            : _writeInvalidator.InvalidateWideAsync(version, ct: ct)).ConfigureAwait(false);
-        await FlushScopePendingAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<DataClassification>> ReadClassificationsInternalAsync(
@@ -451,19 +429,23 @@ public partial class GovernanceRepository : IClassificationRepository
         bool includeInactive,
         CancellationToken ct)
     {
-        await using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
+        string sql;
         if (validatedScope is null)
         {
-            cmd.CommandText = includeInactive
+            sql = includeInactive
                 ? ClassificationsSql.SelectClassificationsAllGlobalOnlySql
                 : ClassificationsSql.SelectClassificationsActiveGlobalOnlySql;
         }
         else
         {
-            cmd.CommandText = includeInactive
+            sql = includeInactive
                 ? ClassificationsSql.SelectClassificationsAllScopedSql
                 : ClassificationsSql.SelectClassificationsActiveScopedSql;
+        }
+
+        await using var cmd = conn.CreateGovernanceCommand(tx, sql);
+        if (validatedScope is not null)
+        {
             cmd.AddBound("@scope", validatedScope);
         }
 
@@ -474,7 +456,7 @@ public partial class GovernanceRepository : IClassificationRepository
         }
 
         var list = new List<DataClassification>();
-        await using var reader = await ExecuteReaderAsync(cmd, "Classifications.List", ct).ConfigureAwait(false);
+        await using var reader = await _session.ExecuteReaderAsync(cmd, "Classifications.List", ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(ReadClassification(reader));
@@ -490,13 +472,11 @@ public partial class GovernanceRepository : IClassificationRepository
         string code,
         CancellationToken ct)
     {
-        await using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = ClassificationsSql.SelectClassificationByKeySql;
+        await using var cmd = conn.CreateGovernanceCommand(tx, ClassificationsSql.SelectClassificationByKeySql);
         cmd.AddBound("@scope", scope);
         cmd.AddBound("@code", code);
 
-        await using var reader = await ExecuteReaderAsync(cmd, "Classifications.GetInTx", ct).ConfigureAwait(false);
+        await using var reader = await _session.ExecuteReaderAsync(cmd, "Classifications.GetInTx", ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadClassification(reader) : null;
     }
 
@@ -507,35 +487,32 @@ public partial class GovernanceRepository : IClassificationRepository
         string code,
         CancellationToken ct)
     {
-        await using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = ClassificationsSql.SelectMaskRuleByKeySql;
+        await using var cmd = conn.CreateGovernanceCommand(tx, ClassificationsSql.SelectMaskRuleByKeySql);
         cmd.AddBound("@scope", scope);
         cmd.AddBound("@code", code);
 
-        await using var reader = await ExecuteReaderAsync(cmd, "Classifications.GetMaskRule", ct).ConfigureAwait(false);
+        await using var reader = await _session.ExecuteReaderAsync(cmd, "Classifications.GetMaskRule", ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadMaskRule(reader) : null;
     }
 
     public async Task<TableIdentifier?> GetTableIdentifierByColumnIdAsync(string tableColumnId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tableColumnId);
-        await using var conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await TryReadTableIdentifierByColumnIdAsync(conn, null, tableColumnId, ct).ConfigureAwait(false);
+        await using var conn = await _session.OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await TryReadTableIdentifierByColumnIdAsync(_session, conn, null, tableColumnId, ct).ConfigureAwait(false);
     }
 
-    private async Task<TableIdentifier?> TryReadTableIdentifierByColumnIdAsync(
+    internal static async Task<TableIdentifier?> TryReadTableIdentifierByColumnIdAsync(
+        IGovernanceDbSession session,
         DbConnection conn,
         DbTransaction? tx,
         string tableColumnId,
         CancellationToken ct)
     {
-        await using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = ClassificationsSql.SelectTableIdentifierByColumnIdSql;
+        await using var cmd = conn.CreateGovernanceCommand(tx, ClassificationsSql.SelectTableIdentifierByColumnIdSql);
         cmd.AddBound("@table_column_id", tableColumnId);
 
-        await using var reader = await ExecuteReaderAsync(cmd, "Classifications.ResolveTable", ct).ConfigureAwait(false);
+        await using var reader = await session.ExecuteReaderAsync(cmd, "Classifications.ResolveTable", ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             return null;

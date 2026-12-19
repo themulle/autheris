@@ -6,7 +6,7 @@ using System.Data.Common;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 
-public partial class GovernanceRepository
+public sealed partial class GovernanceClassificationRepository
 {
     internal static class ClassificationsSql
     {
