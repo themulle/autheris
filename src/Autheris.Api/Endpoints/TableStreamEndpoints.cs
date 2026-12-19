@@ -405,12 +405,7 @@ public static class TableStreamEndpoints
                         }
                     }
 
-                    int[] pkOrdinals = new int[pkCols.Count];
-                    for (int i = 0; i < pkCols.Count; i++)
-                    {
-                        var canon = metadata.GetColumn(pkCols[i])!.ColumnName;
-                        pkOrdinals[i] = reader.GetOrdinal(canon);
-                    }
+                    int[] pkOrdinals = ResolvePkOrdinals(reader, metadata, pkCols);
 
                     // The reader runs with CommandBehavior.SequentialAccess: every column is read once, in ordinal order, into this
                     // buffer; the emitted values and the continuation key are taken from it (a second read of a column fails).
@@ -420,88 +415,93 @@ public static class TableStreamEndpoints
                         ? new HashSet<string>(request.Select, StringComparer.OrdinalIgnoreCase)
                         : null;
 
-                    using var arrowWriter = new ArrowStreamWriter(httpContext.Response.Body, arrowService.BuildRecordBatch(new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["init"] = 1 } }).Schema);
-
-                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    ArrowStreamWriter? arrowWriter = null;
+                    try
                     {
-                        if (rowsEmitted >= sliceLimit)
+                        while (await reader.ReadAsync(token).ConfigureAwait(false))
                         {
-                            hasMore = true;
-                            break;
-                        }
-
-                        if (DateTimeOffset.UtcNow >= deadline)
-                        {
-                            truncatedReason = "timeout";
-                            break;
-                        }
-
-                        if (httpContext.Items.ContainsKey("QuotaExhausted"))
-                        {
-                            truncatedReason = "quota_exhausted";
-                            break;
-                        }
-
-                        for (int i = 0; i < colCount; i++)
-                        {
-                            rowValues[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                        }
-
-                        var rowDict = new Dictionary<string, object?>(colCount, StringComparer.OrdinalIgnoreCase);
-                        for (int i = 0; i < colCount; i++)
-                        {
-                            var name = colNames[i];
-                            if (selectSet != null && !selectSet.Contains(name))
+                            if (rowsEmitted >= sliceLimit)
                             {
-                                continue;
+                                hasMore = true;
+                                break;
                             }
 
-                            var val = rowValues[i];
-                            if (val != null && maskedCols.Contains(name))
+                            if (DateTimeOffset.UtcNow >= deadline)
                             {
-                                var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
-                                var scoped = ScopeHmacRule(rule, maskingProvider.DefaultHmacKeyId);
-                                val = maskingProvider.MaskValue(name, val, scoped);
+                                truncatedReason = "timeout";
+                                break;
                             }
-                            rowDict[name] = val;
-                        }
 
-                        lastRowPk = new Dictionary<string, object?>(pkCols.Count, StringComparer.OrdinalIgnoreCase);
-                        for (int i = 0; i < pkCols.Count; i++)
-                        {
-                            var pkName = pkCols[i];
-                            var pkVal = rowValues[pkOrdinals[i]];
-                            lastRowPk[pkName] = pkVal;
-                        }
-
-                        microBatch.Add(rowDict);
-                        rowsEmitted++;
-
-                        if (microBatch.Count >= 256)
-                        {
-                            var batch = arrowService.BuildRecordBatch(microBatch);
-                            await arrowWriter.WriteRecordBatchAsync(batch, token).ConfigureAwait(false);
-                            await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(false);
-                            microBatch.Clear();
-
-                            if (rateLimiter != null)
+                            if (httpContext.Items.ContainsKey("QuotaExhausted"))
                             {
-                                var quotaStatus = await rateLimiter.CheckCostQuotaAsync(subjectId, 0, policy, token).ConfigureAwait(false);
-                                if (!quotaStatus.Allowed && quotaStatus.RemainingTokens <= 0)
+                                truncatedReason = "quota_exhausted";
+                                break;
+                            }
+
+                            for (int i = 0; i < colCount; i++)
+                            {
+                                rowValues[i] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                            }
+
+                            var rowDict = new Dictionary<string, object?>(colCount, StringComparer.OrdinalIgnoreCase);
+                            for (int i = 0; i < colCount; i++)
+                            {
+                                var name = colNames[i];
+                                if (selectSet != null && !selectSet.Contains(name))
                                 {
-                                    truncatedReason = "quota_exhausted";
-                                    break;
+                                    continue;
+                                }
+
+                                var val = rowValues[i];
+                                if (val != null && maskedCols.Contains(name))
+                                {
+                                    var rule = metadata.ColumnMaskingRules.TryGetValue(name, out var r) ? r : new MaskingRule { RuleType = "REDACT" };
+                                    var scoped = ScopeHmacRule(rule, maskingProvider.DefaultHmacKeyId);
+                                    val = maskingProvider.MaskValue(name, val, scoped);
+                                }
+                                rowDict[name] = val;
+                            }
+
+                            lastRowPk = new Dictionary<string, object?>(pkCols.Count, StringComparer.OrdinalIgnoreCase);
+                            for (int i = 0; i < pkCols.Count; i++)
+                            {
+                                var pkName = pkCols[i];
+                                var pkVal = rowValues[pkOrdinals[i]];
+                                lastRowPk[pkName] = pkVal;
+                            }
+
+                            microBatch.Add(rowDict);
+                            rowsEmitted++;
+
+                            if (microBatch.Count >= 256)
+                            {
+                                arrowWriter = await WriteArrowBatchAsync(arrowService, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
+                                if (rateLimiter != null)
+                                {
+                                    var quotaStatus = await rateLimiter.CheckCostQuotaAsync(subjectId, 0, policy, token).ConfigureAwait(false);
+                                    if (!quotaStatus.Allowed && quotaStatus.RemainingTokens <= 0)
+                                    {
+                                        truncatedReason = "quota_exhausted";
+                                        break;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (microBatch.Count > 0)
+                        if (microBatch.Count > 0)
+                        {
+                            arrowWriter = await WriteArrowBatchAsync(arrowService, arrowWriter, httpContext.Response.Body, microBatch, token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            arrowWriter ??= await CreateEmptyArrowWriterAsync(httpContext.Response.Body, colNames, colCount, selectSet, token).ConfigureAwait(false);
+                        }
+
+                        await arrowWriter.WriteEndAsync(token).ConfigureAwait(false);
+                    }
+                    finally
                     {
-                        var batch = arrowService.BuildRecordBatch(microBatch);
-                        await arrowWriter.WriteRecordBatchAsync(batch, token).ConfigureAwait(false);
-                        await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(false);
-                        microBatch.Clear();
+                        arrowWriter?.Dispose();
                     }
                 }, scopedCt).ConfigureAwait(false);
 
@@ -535,12 +535,7 @@ public static class TableStreamEndpoints
                         }
                     }
 
-                    int[] pkOrdinals = new int[pkCols.Count];
-                    for (int i = 0; i < pkCols.Count; i++)
-                    {
-                        var canon = metadata.GetColumn(pkCols[i])!.ColumnName;
-                        pkOrdinals[i] = reader.GetOrdinal(canon);
-                    }
+                    int[] pkOrdinals = ResolvePkOrdinals(reader, metadata, pkCols);
 
                     // The reader runs with CommandBehavior.SequentialAccess: every column is read once, in ordinal order, into this
                     // buffer; the emitted values and the continuation key are taken from it (a second read of a column fails).
@@ -862,5 +857,55 @@ public static class TableStreamEndpoints
         }
 
         return false;
+    }
+
+    private static async Task<ArrowStreamWriter> WriteArrowBatchAsync(
+        IArrowExportService arrowService,
+        ArrowStreamWriter? arrowWriter,
+        Stream responseBody,
+        List<IReadOnlyDictionary<string, object?>> microBatch,
+        CancellationToken token)
+    {
+        using var batch = arrowService.BuildRecordBatch(microBatch);
+        arrowWriter ??= new ArrowStreamWriter(responseBody, batch.Schema, leaveOpen: true);
+        await arrowWriter.WriteRecordBatchAsync(batch, token).ConfigureAwait(false);
+        await responseBody.FlushAsync(token).ConfigureAwait(false);
+        microBatch.Clear();
+        return arrowWriter;
+    }
+
+    private static async Task<ArrowStreamWriter> CreateEmptyArrowWriterAsync(
+        Stream responseBody,
+        string[] colNames,
+        int colCount,
+        HashSet<string>? selectSet,
+        CancellationToken token)
+    {
+        var schemaBuilder = new Apache.Arrow.Schema.Builder();
+        for (int i = 0; i < colCount; i++)
+        {
+            var name = colNames[i];
+            if (selectSet != null && !selectSet.Contains(name))
+            {
+                continue;
+            }
+
+            schemaBuilder.Field(new Apache.Arrow.Field(name, Apache.Arrow.Types.StringType.Default, nullable: true));
+        }
+
+        var arrowWriter = new ArrowStreamWriter(responseBody, schemaBuilder.Build(), leaveOpen: true);
+        await arrowWriter.WriteStartAsync(token).ConfigureAwait(false);
+        return arrowWriter;
+    }
+
+    private static int[] ResolvePkOrdinals(System.Data.Common.DbDataReader reader, TableMetadata metadata, IReadOnlyList<string> pkCols)
+    {
+        var pkOrdinals = new int[pkCols.Count];
+        for (int i = 0; i < pkCols.Count; i++)
+        {
+            pkOrdinals[i] = reader.GetOrdinal(metadata.GetColumn(pkCols[i])!.ColumnName);
+        }
+
+        return pkOrdinals;
     }
 }

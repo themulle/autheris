@@ -227,86 +227,10 @@ public sealed partial class GovernedSqlExecutor
             ct);
     }
 
-    internal static async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsWithExecutorAsync(
+    internal static IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamRowsWithExecutorAsync(
         Func<Func<DbDataReader, GovernedResultInfo, CancellationToken, Task>, CancellationToken, Task> executeAsync,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(executeAsync);
-
-        var channel = System.Threading.Channels.Channel.CreateBounded<IReadOnlyDictionary<string, object?>>(
-            new System.Threading.Channels.BoundedChannelOptions(1)
-            {
-                FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait,
-                SingleReader = true,
-                SingleWriter = true,
-                AllowSynchronousContinuations = false
-            });
-
-        using var producerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var producerToken = producerCts.Token;
-
-        var executionTask = Task.Run(async () =>
-        {
-            try
-            {
-                await executeAsync(
-                    async (reader, _, token) =>
-                    {
-                        var columnDescriptions = SqlResultColumns.Describe(reader);
-                        var columns = new string[columnDescriptions.Count];
-                        for (int i = 0; i < columnDescriptions.Count; i++)
-                        {
-                            columns[i] = columnDescriptions[i].Name;
-                        }
-
-                        while (await reader.ReadAsync(token).ConfigureAwait(false))
-                        {
-                            var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
-                            for (int i = 0; i < reader.FieldCount; i++)
-                            {
-                                row[columns[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                            }
-
-                            await channel.Writer.WriteAsync(row, token).ConfigureAwait(false);
-                        }
-                    },
-                    producerToken).ConfigureAwait(false);
-
-                channel.Writer.TryComplete();
-            }
-            catch (Exception ex)
-            {
-                channel.Writer.TryComplete(ex);
-                throw;
-            }
-        }, CancellationToken.None);
-
-        bool completedEnumerating = false;
-        try
-        {
-            await foreach (var row in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-            {
-                yield return row;
-            }
-            completedEnumerating = true;
-        }
-        finally
-        {
-            if (!completedEnumerating)
-            {
-                await producerCts.CancelAsync().ConfigureAwait(false);
-            }
-
-            try
-            {
-                await executionTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!completedEnumerating)
-            {
-                // Expected when enumeration stops early (consumer break, consumer exception, or caller cancellation).
-            }
-        }
-    }
+        CancellationToken ct = default) =>
+        GovernedSqlRowStreamer.StreamRowsWithExecutorAsync(executeAsync, ct);
 
     private async Task<string> ExecuteCoreAsync(
         GovernedSqlQueryRequest request,

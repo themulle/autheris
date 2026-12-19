@@ -57,7 +57,7 @@ public static class GatewayAuthSchemes
 
         try
         {
-            var issuer = new Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler().ReadJsonWebToken(token.Trim()).Issuer;
+            var issuer = RoutingHandler.ReadJsonWebToken(token.Trim()).Issuer;
             var authority = adfs.Authority.TrimEnd('/');
             return issuer != null && issuer.StartsWith(authority, System.StringComparison.OrdinalIgnoreCase)
                 ? JwtBearerAdfs
