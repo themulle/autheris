@@ -3,6 +3,7 @@ namespace Autheris.Tests.Architecture;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Shouldly;
@@ -91,4 +92,54 @@ public sealed class DialectBranchRatchetTests
     [InlineData("// DatabaseDialect.SqlServer\nvar s = \"DatabaseDialect.PostgreSql\";", 0)]
     public void Roslyn_scanner_counts_raw_dialect_member_accesses_only(string code, int expected) =>
         CountRawDialectBranches(code).ShouldBe(expected);
+
+    private static readonly string[] ForbiddenTreeCompilerJsonFragments =
+    [
+        "jsonb_agg(",
+        "jsonb_build_object(",
+        "FOR JSON PATH",
+        "named_struct(",
+        "collect_list(",
+        "coalesce(to_json("
+    ];
+
+    [Fact]
+    public void TreeSqlCompiler_contains_no_raw_dialect_json_aggregate_sql_literals()
+    {
+        var treeFiles = RepositoryScan.ProductionFiles
+            .Where(f => f.RelativePath.StartsWith("src/Autheris.Application/Sql/Tree/TreeSqlCompiler", StringComparison.Ordinal) &&
+                        f.RelativePath.EndsWith(".cs", StringComparison.Ordinal))
+            .ToList();
+
+        treeFiles.ShouldNotBeEmpty();
+
+        var violations = new List<string>();
+        foreach (var file in treeFiles)
+        {
+            var tree = CSharpSyntaxTree.ParseText(file.Text);
+            var root = tree.GetRoot();
+            var stringTokens = root.DescendantTokens()
+                .Where(t => t.IsKind(SyntaxKind.StringLiteralToken) ||
+                            t.IsKind(SyntaxKind.InterpolatedStringTextToken) ||
+                            t.IsKind(SyntaxKind.MultiLineRawStringLiteralToken) ||
+                            t.IsKind(SyntaxKind.SingleLineRawStringLiteralToken));
+
+            foreach (var token in stringTokens)
+            {
+                var value = token.ValueText;
+                foreach (var fragment in ForbiddenTreeCompilerJsonFragments)
+                {
+                    if (value.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var line = token.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                        violations.Add($"{file.RelativePath}:{line}: contains '{fragment}'");
+                    }
+                }
+            }
+        }
+
+        violations.ShouldBeEmpty(
+            "Route dialect-specific JSON object/aggregate SQL emission through TrinoSqlEngine.Ast.Generators:" +
+            Environment.NewLine + string.Join(Environment.NewLine, violations));
+    }
 }

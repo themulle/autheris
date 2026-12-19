@@ -8,6 +8,7 @@ using Autheris.Domain.Common;
 using Autheris.Domain.Diagnostics;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
+using TrinoSqlEngine.Ast.Generators;
 
 namespace Autheris.Application.Sql.Tree;
 
@@ -291,14 +292,13 @@ public static partial class TreeSqlCompiler
         {
             case DatabaseDialect.SqlServer:
                 var selectList = string.Join(", ", pairs.Select(p => $"{p.Expression} AS {Q(context, p.Key)}"));
-                rootQuery = $"SELECT ISNULL((SELECT {selectList} FROM {fromBuilder}" +
-                    (outerOrder.Length > 0 ? $" ORDER BY {outerOrder}" : string.Empty) +
-                    " FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')";
+                var rootSelect = $"SELECT {selectList} FROM {fromBuilder}" + (outerOrder.Length > 0 ? $" ORDER BY {outerOrder}" : string.Empty);
+                rootQuery = $"SELECT {SqlServerDialectGenerator.FormatForJsonPathSql(rootSelect, coalesceEmptyArray: true)}";
                 break;
 
             case DatabaseDialect.PostgreSql:
-                var pgObj = BuildPostgresObject(pairs);
-                rootQuery = $"SELECT coalesce(jsonb_agg({pgObj}{(outerOrder.Length > 0 ? " ORDER BY " + outerOrder : string.Empty)}), '[]'::jsonb)::text FROM {fromBuilder}";
+                var pgAgg = PostgreSqlDialectGenerator.FormatJsonArrayAggSql(BuildPostgresObject(pairs), outerOrder.Length > 0 ? outerOrder : null, coalesceEmptyArray: true, castToText: true);
+                rootQuery = $"SELECT {pgAgg} FROM {fromBuilder}";
                 break;
 
             case DatabaseDialect.Databricks:
@@ -462,7 +462,7 @@ public static partial class TreeSqlCompiler
         string rowJsonExpr = context.Dialect switch
         {
             DatabaseDialect.SqlServer =>
-                $"CAST((SELECT {SqlServerSelectList(child, context)} FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER) AS nvarchar(max))",
+                $"CAST({SqlServerDialectGenerator.FormatForJsonPathSql($"SELECT {SqlServerSelectList(child, context)}", withoutArrayWrapper: true)} AS nvarchar(max))",
             DatabaseDialect.PostgreSql =>
                 PostgresObject(child, context),
             DatabaseDialect.Databricks =>
@@ -488,9 +488,9 @@ public static partial class TreeSqlCompiler
             DatabaseDialect.SqlServer =>
                 $"N'[' + STRING_AGG({xAlias}.{Q(context, "autheris_row")}, N',') WITHIN GROUP (ORDER BY {xAlias}.{Q(context, "autheris_rn")}) + N']'",
             DatabaseDialect.PostgreSql =>
-                $"jsonb_agg({xAlias}.{Q(context, "autheris_row")} ORDER BY {xAlias}.{Q(context, "autheris_rn")})",
+                PostgreSqlDialectGenerator.FormatJsonArrayAggSql($"{xAlias}.{Q(context, "autheris_row")}", $"{xAlias}.{Q(context, "autheris_rn")}", coalesceEmptyArray: false),
             DatabaseDialect.Databricks =>
-                $"transform(array_sort(collect_list(named_struct('__rn', {xAlias}.{Q(context, "autheris_rn")}, '__v', {xAlias}.{Q(context, "autheris_row")})), (l, r) -> CASE WHEN l.{dbxRn} < r.{dbxRn} THEN -1 WHEN l.{dbxRn} > r.{dbxRn} THEN 1 ELSE 0 END), e -> e.{dbxVal})",
+                $"transform(array_sort({DatabricksDialectGenerator.FormatCollectListSql(DatabricksDialectGenerator.FormatStructSql([("__rn", $"{xAlias}.{Q(context, "autheris_rn")}"), ("__v", $"{xAlias}.{Q(context, "autheris_row")}")]))}, (l, r) -> CASE WHEN l.{dbxRn} < r.{dbxRn} THEN -1 WHEN l.{dbxRn} > r.{dbxRn} THEN 1 ELSE 0 END), e -> e.{dbxVal})",
             _ => throw new NotSupportedException($"Set-based tree SQL compiler does not support dialect '{context.Dialect}'.")
         };
         level3Cols.Add($"{aggExpr} AS {Q(context, "autheris_json")}");

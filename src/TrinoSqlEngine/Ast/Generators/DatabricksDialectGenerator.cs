@@ -459,6 +459,19 @@ public sealed class DatabricksDialectGenerator : SqlDialectGeneratorBase
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Formats a Databricks <c>collect_list(...)</c> aggregate expression.
+    /// </summary>
+    public static string FormatCollectListSql(string elementSql) => $"collect_list({elementSql})";
+
+    /// <summary>
+    /// Formats a Databricks <c>coalesce(to_json(...), '[]')</c> expression.
+    /// </summary>
+    public static string FormatToJsonArraySql(string arrayExprSql, bool ignoreNullFieldsFalse = true) =>
+        ignoreNullFieldsFalse
+            ? $"coalesce(to_json({arrayExprSql}, map('ignoreNullFields', 'false')), '[]')"
+            : $"coalesce(to_json({arrayExprSql}), '[]')";
+
     protected internal override void FormatJsonObject(ref ValueStringBuilder builder, JsonObjectExpression json, SqlEmitterContext context)
     {
         builder.Append("named_struct(");
