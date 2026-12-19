@@ -16,7 +16,6 @@ using TrinoSqlEngine.Ast.Nodes;
 public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
 {
     private readonly bool _nativeIsDistinctFrom;
-    private readonly bool _jsonPathExists;
 
     /// <summary>Creates the generator for a SQL Server version; the default is the portable 2017 SQL.</summary>
     public SqlServerDialectGenerator(SqlServerVersion version = SqlServerVersion.Sql2017)
@@ -27,7 +26,6 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         }
 
         _nativeIsDistinctFrom = version >= SqlServerVersion.Sql2022;
-        _jsonPathExists = version >= SqlServerVersion.Sql2022;
     }
 
     public override TargetSqlDialect TargetDialect => TargetSqlDialect.SqlServer;
@@ -738,23 +736,6 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         GenerateJsonOrBase(expression, ref builder, context);
     }
 
-    /// <summary>#1966: the JSON functions have their own form on this dialect; everything else is the base emission.</summary>
-    private void GenerateJsonOrBase(Expression expression, ref ValueStringBuilder builder, SqlEmitterContext context)
-    {
-        switch (expression)
-        {
-            case JsonValueExpression jsonValue:
-                FormatJsonValue(ref builder, jsonValue, context);
-                break;
-            case JsonExistsExpression jsonExists:
-                FormatJsonExists(ref builder, jsonExists, context);
-                break;
-            default:
-                base.GenerateExpression(expression, ref builder, context);
-                break;
-        }
-    }
-
     private static bool IsPredicateExpression(Expression expr) => expr switch
     {
         BinaryExpression b => b.Operator is BinaryOperator.Equal or BinaryOperator.NotEqual or
@@ -771,44 +752,6 @@ public sealed partial class SqlServerDialectGenerator : SqlDialectGeneratorBase
         IsDistinctFromExpression => true,
         _ => false
     };
-
-    /// <summary>
-    /// #1966: lax <c>JSON_VALUE</c> returns NULL for a missing item and for an object or array; a RETURNING type is a <c>TRY_CAST</c> of the text,
-    /// so a value that does not convert is NULL (Trino: NULL ON ERROR).
-    /// </summary>
-    private void FormatJsonValue(ref ValueStringBuilder builder, JsonValueExpression json, SqlEmitterContext context)
-    {
-        if (json.ReturningType is not null) builder.Append("TRY_CAST(");
-        builder.Append("JSON_VALUE(");
-        GenerateExpression(json.Input, ref builder, context);
-        builder.Append(", ");
-        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path, nationalLiteral: true));
-        builder.Append(')');
-        if (json.ReturningType is null) return;
-        builder.Append(" AS ");
-        AppendStructural(ref builder, context, FormatTypeName(ParseTypeName(json.ReturningType)));
-        builder.Append(')');
-    }
-
-    /// <summary>
-    /// #1966: <c>JSON_PATH_EXISTS</c> exists from SQL Server 2022; an older (or unknown, the 2017 default) version has no form of the same
-    /// meaning and is refused.
-    /// </summary>
-    private void FormatJsonExists(ref ValueStringBuilder builder, JsonExistsExpression json, SqlEmitterContext context)
-    {
-        if (!_jsonPathExists)
-        {
-            throw UnsupportedConstruct("JSON_EXISTS before SQL Server 2022", TargetDialect, TrinoSqlEngine.Ast.Builder.SqlConstructCatalog.JsonExists);
-        }
-
-        builder.Append("(JSON_PATH_EXISTS(");
-        GenerateExpression(json.Input, ref builder, context);
-        builder.Append(", ");
-        AppendConstantFragment(ref builder, context, SqlJsonPathLiteral.Render(json.Path, nationalLiteral: true));
-        builder.Append(") = ");
-        AppendInlineInteger(ref builder, 1, context);
-        builder.Append(')');
-    }
 
     /// <summary>
     /// Issue #277: SQL Server recurses up to 100 levels by default and silently unbounded with 0. A recursive statement therefore ends with
