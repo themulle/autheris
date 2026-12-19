@@ -978,13 +978,6 @@
           "MemoryPack": "[1.21.4, )"
         }
       },
-      "autheris.extensions": {
-        "type": "Project",
-        "dependencies": {
-          "Autheris.Application": "[0.0.0-dev, )",
-          "Autheris.Domain": "[0.0.0-dev, )"
-        }
-      },
       "autheris.graphql": {
         "type": "Project",
         "dependencies": {

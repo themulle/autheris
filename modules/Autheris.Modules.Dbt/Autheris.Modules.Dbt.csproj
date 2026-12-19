@@ -30,7 +30,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Autheris.Modules.Dbt.Tests" />
-    <InternalsVisibleTo Include="Autheris.Extensions.Tests" />
     <InternalsVisibleTo Include="Autheris.Tests.Unit" />
     <InternalsVisibleTo Include="Autheris.Tests.Integration" />
     <InternalsVisibleTo Include="Autheris.Tests.Architecture" />

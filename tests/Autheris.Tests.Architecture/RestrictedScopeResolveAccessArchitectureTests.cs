@@ -35,7 +35,6 @@ public sealed class RestrictedScopeResolveAccessArchitectureTests
         yield return CecilModuleCache.For(typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly);
         yield return CecilModuleCache.For(typeof(Autheris.GraphQL.Types.Mutation).Assembly);
         yield return CecilModuleCache.For(typeof(Autheris.Api.Security.GatewayAuthSchemes).Assembly);
-        yield return CecilModuleCache.For(typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly);
         yield return CecilModuleCache.For(typeof(Autheris.Modules.Lakehouse.LakehouseModule).Assembly);
     }
 

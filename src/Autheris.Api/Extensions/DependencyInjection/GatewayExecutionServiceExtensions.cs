@@ -22,7 +22,6 @@ using Autheris.Application.VirtualFilters;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Options;
-using Autheris.Extensions;
 using Autheris.Infrastructure.Streaming.Producers;
 using Autheris.GraphQL.Subscriptions;
 using Autheris.Infrastructure.Connectors;
@@ -31,6 +30,7 @@ using Autheris.Infrastructure.Persistence;
 using Autheris.Infrastructure.Security;
 using Autheris.Infrastructure.Streaming;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -127,8 +127,8 @@ public static class GatewayExecutionServiceExtensions
         services.AddSingleton<ITrafficDrainController, TrafficDrainController>();
         services.AddHostedService<TrafficDrainHostedService>();
 
-        // Connectors to foreign systems (Autheris.Extensions)
-        services.AddGatewayExtensions(gatewayOptions);
+        // Shared SSRF handler for outbound HTTP clients
+        services.TryAddTransient<SsrfProtectionHandler>();
         services.AddCdcSourceIntegration(gatewayOptions);
 
         // Realtime Event Subscriptions & In-Stream RLS (P5)

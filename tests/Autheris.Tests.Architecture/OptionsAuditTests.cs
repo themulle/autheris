@@ -33,7 +33,6 @@ public sealed class OptionsAuditTests
             typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
             typeof(Autheris.Infrastructure.Persistence.GovernanceRepository).Assembly,
             typeof(Autheris.GraphQL.Types.ConsentRequestPayload).Assembly,
-            typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly,
             typeof(Program).Assembly
         };
 

@@ -3,18 +3,12 @@
 # Scan roots: src, modules, tests, tools, benchmarks. Line format: <referencing project>-><referenced project>; the baseline must match exactly.
 Autheris.Api->Autheris.Application
 Autheris.Api->Autheris.Domain
-Autheris.Api->Autheris.Extensions
 Autheris.Api->Autheris.GraphQL
 Autheris.Api->Autheris.Infrastructure
 Autheris.Api->Autheris.Modules.Abstractions
 Autheris.Application->Autheris.Domain
 Autheris.Application->TrinoSqlEngine
 Autheris.Benchmarks->Autheris.Api
-Autheris.Extensions->Autheris.Application
-Autheris.Extensions->Autheris.Domain
-Autheris.Extensions.Tests->Autheris.Extensions
-Autheris.Extensions.Tests->Autheris.Modules.Dbt
-Autheris.Extensions.Tests->Autheris.Modules.Lakehouse
 Autheris.GraphQL->Autheris.Application
 Autheris.GraphQL->Autheris.Domain
 Autheris.Infrastructure->Autheris.Application
@@ -65,7 +59,6 @@ Autheris.Sim.ApiHost->Autheris.Api
 Autheris.Tests.Architecture->Autheris.Api
 Autheris.Tests.Architecture->Autheris.Application
 Autheris.Tests.Architecture->Autheris.Domain
-Autheris.Tests.Architecture->Autheris.Extensions
 Autheris.Tests.Architecture->Autheris.GraphQL
 Autheris.Tests.Architecture->Autheris.Infrastructure
 Autheris.Tests.Architecture->Autheris.Modules.Abstractions
@@ -78,7 +71,6 @@ Autheris.Tests.Common->Autheris.Api
 Autheris.Tests.Common->Autheris.Application
 Autheris.Tests.Fuzz->TrinoSqlEngine
 Autheris.Tests.Integration->Autheris.Api
-Autheris.Tests.Integration->Autheris.Extensions
 Autheris.Tests.Integration->Autheris.Modules.Abstractions
 Autheris.Tests.Integration->Autheris.Modules.Dbt
 Autheris.Tests.Integration->Autheris.Modules.Events
@@ -97,7 +89,6 @@ Autheris.Tests.SqlCompilerGate->TrinoSqlEngine
 Autheris.Tests.Unit->Autheris.Api
 Autheris.Tests.Unit->Autheris.Application
 Autheris.Tests.Unit->Autheris.Domain
-Autheris.Tests.Unit->Autheris.Extensions
 Autheris.Tests.Unit->Autheris.GraphQL
 Autheris.Tests.Unit->Autheris.Infrastructure
 Autheris.Tests.Unit->Autheris.ModuleSigner
