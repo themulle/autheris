@@ -199,7 +199,7 @@ WHERE id = @id AND status = @expectedStatus";
                 "SELECT row_version FROM CONSENT_WORKFLOW_ROUTES WHERE scope_kind = @scopeKind AND scope_ref = @scopeRef",
                 ct,
                 ("@scopeKind", route.ScopeKind.ToSqlString()), ("@scopeRef", route.ScopeRef)).ConfigureAwait(false);
-            GovernanceRepository.EnsureVersionAdvancedFrom(expectedRowVersion, storedRouteVersion);
+            GovernanceClassificationRepository.EnsureVersionAdvancedFrom(expectedRowVersion, storedRouteVersion);
 
             await _session.EnlistAuditEventAsync(new AuditLogEntry
             {
@@ -331,7 +331,7 @@ WHERE id = @id AND status = @expectedStatus";
             var storedSystemVersion = await ReadStoredRowVersionAsync(
                 conn, tx, "SELECT row_version FROM EXTERNAL_WORKFLOW_SYSTEMS WHERE id = @id", ct,
                 ("@id", system.Id.ToString("D"))).ConfigureAwait(false);
-            GovernanceRepository.EnsureVersionAdvancedFrom(expectedRowVersion, storedSystemVersion);
+            GovernanceClassificationRepository.EnsureVersionAdvancedFrom(expectedRowVersion, storedSystemVersion);
 
             await _session.EnlistAuditEventAsync(new AuditLogEntry
             {

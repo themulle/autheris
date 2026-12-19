@@ -21,7 +21,7 @@ using Microsoft.Extensions.Options;
 /// Persists and queries governance metadata across supported engines using <see cref="IGovernanceSqlDialect"/>.
 /// Enforces safe parameterization and confidentiality in logging.
 /// </summary>
-public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IColumnCatalogVersionWriter, IGovernanceDbSession, Autheris.Application.Catalog.ICatalogVersionFlusher
+public partial class GovernanceRepository : IGovernanceRepository, IDatasetSettingsRepository, IConsentDescriptionRepository, Migrations.IGovernanceStoreInitializer, IGovernanceDbSession, Autheris.Application.Catalog.ICatalogVersionFlusher
 {
     private readonly IIndividualGrantLimits _grantLimits;
     internal long MetadataCacheTtlTicks { get; }
@@ -327,6 +327,9 @@ public partial class GovernanceRepository : IGovernanceRepository, IDatasetSetti
 
     AuditChainAnchor? IGovernanceDbSession.TryLoadVerifiedAnchor() =>
         TryLoadVerifiedAnchor(out _);
+
+    Autheris.Application.Governance.Grants.Records.IGrantWriter IGovernanceDbSession.RequireGrantWriter() =>
+        RequireGrantWriter();
 
     internal Task<long> AppendConsentEventInTransactionAsync(
         DbConnection conn,
