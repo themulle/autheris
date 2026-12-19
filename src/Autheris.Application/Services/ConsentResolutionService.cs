@@ -820,7 +820,7 @@ public sealed class ConsentResolutionService : IConsentResolutionService
         IReadOnlySet<Sid>? allUserSids,
         IReadOnlySet<string>? callerScopes)
     {
-        var denyRowPolicy = TryBuildTypedDenyRowPolicy(denyRecipe, dialect);
+        var denyRowPolicy = Autheris.Application.Policy.RowScopes.RowScopeCompiler.TryBuildTypedDenyRowPolicy(denyRecipe, dialect);
 
         var clampedConsent = activeConsents
             .Where(c => c.GrantKind == PermissionGrantKind.Data &&
@@ -855,29 +855,6 @@ public sealed class ConsentResolutionService : IConsentResolutionService
             ConsentFilterRecipe = denyRecipe,
             Reasons = missingReasons
         };
-    }
-
-    private static IRowPolicy? TryBuildTypedDenyRowPolicy(ConsentRowFilterRecipe? denyRecipe, DatabaseDialect dialect)
-    {
-        if (denyRecipe is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            var target = Autheris.Application.Sql.Policy.PolicyParameterNamer.ToTargetDialect(dialect);
-            var predicate = new Autheris.Application.Sql.Policy.TypedRowFilterBuilder()
-                .BuildCombined(denyRecipe.Allow, denyRecipe.Deny, default, target);
-            return predicate is null
-                ? null
-                : new Autheris.Application.Policy.PolicyPredicateRowPolicy(
-                    predicate, target, new Autheris.Application.Sql.Policy.PolicyPredicateRenderer());
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Security.SecurityException or ArgumentException or NotSupportedException)
-        {
-            return null;
-        }
     }
 
     private static bool IsSubjectMatch(

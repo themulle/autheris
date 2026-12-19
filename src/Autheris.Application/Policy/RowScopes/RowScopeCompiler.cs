@@ -688,6 +688,25 @@ public sealed partial class RowScopeCompiler
         return new TypedRowFilterBuilder().BuildCombined([], denyFilters, tableIdentity, dialect);
     }
 
+    internal static IRowPolicy? TryBuildTypedDenyRowPolicy(ConsentRowFilterRecipe? denyRecipe, DatabaseDialect dialect)
+    {
+        if (denyRecipe is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var target = PolicyParameterNamer.ToTargetDialect(dialect);
+            var predicate = new TypedRowFilterBuilder().BuildCombined(denyRecipe.Allow, denyRecipe.Deny, default, target);
+            return predicate is null ? null : new PolicyPredicateRowPolicy(predicate, target, new PolicyPredicateRenderer());
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     private sealed record ResolvedEntry(
         VirtualFilter Policy,
         GrantRowScopeEntry Entry,

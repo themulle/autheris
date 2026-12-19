@@ -92,7 +92,8 @@ public static class InMemoryRowFilterEvaluator
             return [];
         }
 
-        if (TryParseTypedPredicate(inlined, metadata, out var predicate))
+        var expanded = LegacyTextRowFilterEvaluator.ExpandTupleIn(inlined, bracketIdentifiers: false);
+        if (TryParseTypedPredicate(expanded, metadata, out var predicate))
         {
             return PolicyPredicateRowEvaluator.Filter(rows, predicate, metadata);
         }
@@ -100,7 +101,7 @@ public static class InMemoryRowFilterEvaluator
         var result = new List<IReadOnlyDictionary<string, object?>>(rows.Count);
         foreach (var row in rows)
         {
-            if (StreamingRowFilterAstEvaluator.Matches(row, inlined, metadata.Dialect))
+            if (StreamingRowFilterAstEvaluator.Matches(row, expanded, metadata.Dialect))
             {
                 result.Add(row);
             }
