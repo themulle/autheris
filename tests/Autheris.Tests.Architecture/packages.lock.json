@@ -1362,7 +1362,6 @@
         "dependencies": {
           "Autheris.Application": "[0.0.0-dev, )",
           "Autheris.Domain": "[0.0.0-dev, )",
-          "Autheris.Extensions": "[0.0.0-dev, )",
           "Autheris.GraphQL": "[0.0.0-dev, )",
           "Autheris.Infrastructure": "[0.0.0-dev, )",
           "Autheris.Modules.Abstractions": "[0.0.0-dev, )",
@@ -1404,15 +1403,6 @@
         "type": "Project",
         "dependencies": {
           "MemoryPack": "[1.21.4, )"
-        }
-      },
-      "autheris.extensions": {
-        "type": "Project",
-        "dependencies": {
-          "Autheris.Application": "[0.0.0-dev, )",
-          "Autheris.Domain": "[0.0.0-dev, )",
-          "Microsoft.Extensions.Caching.Memory": "[11.0.0, )",
-          "Microsoft.Extensions.Http": "[11.0.0, )"
         }
       },
       "autheris.graphql": {

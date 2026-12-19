@@ -29,7 +29,7 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
     private readonly IOptions<GatewayOptions> _options;
     private readonly IServiceProvider? _serviceProvider;
     private readonly TimeProvider _timeProvider;
-    private readonly IAuditWriter? _auditWriter;
+    private readonly IAuditWriter _auditWriter;
     private readonly GuardedPluginInvoker _invoker;
     private readonly bool _ownsInvoker;
     private readonly AuthPluginRoleEscalationGuard _guard;
@@ -41,28 +41,39 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     private readonly object _lock = new();
     private int _inFlightInvocations;
-    private volatile bool _disposed;
+    private int _disposed;
+
+    internal int LoadedContextCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _contexts.Count;
+            }
+        }
+    }
 
     public AuthPluginHost(
         IOptions<GatewayOptions> options,
+        IAuditWriter auditWriter,
         ILogger<AuthPluginHost>? logger = null,
         IServiceProvider? serviceProvider = null,
         TimeProvider? timeProvider = null,
-        IAuditWriter? auditWriter = null,
         GuardedPluginInvoker? invoker = null,
         AuthPluginRoleEscalationGuard? guard = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _auditWriter = auditWriter ?? throw new ArgumentNullException(nameof(auditWriter));
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthPluginHost>.Instance;
         _serviceProvider = serviceProvider;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _auditWriter = auditWriter;
         _ownsInvoker = invoker is null;
         _invoker = invoker ?? new GuardedPluginInvoker(_timeProvider, serviceProvider?.GetService<ILogger<GuardedPluginInvoker>>());
         _guard = guard ?? new AuthPluginRoleEscalationGuard(
             _options.Value.Plugins.Auth,
-            serviceProvider?.GetService<ILogger<AuthPluginRoleEscalationGuard>>(),
-            _auditWriter);
+            _auditWriter,
+            serviceProvider?.GetService<ILogger<AuthPluginRoleEscalationGuard>>());
     }
 
     public bool HasRoleProviders
@@ -119,6 +130,11 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     public int LoadPluginsFromDirectory(string directoryPath)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return 0;
+        }
+
         var directory = TrustedPluginDirectory.Open(
             directoryPath,
             _options.Value.Plugins,
@@ -137,9 +153,11 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             // SEC M-27 / Hash and load the SAME bytes (zero TOCTOU window)
             var verifiedBytes = directory.ReadVerifiedAssembly(dllFile);
 
+            PluginAssemblyLoadContext? alc = null;
+            bool contextOwnedByHost = false;
             try
             {
-                var alc = new PluginAssemblyLoadContext(dllFile, directory.TrustList);
+                alc = new PluginAssemblyLoadContext(dllFile, directory.TrustList);
                 Assembly assembly;
                 using (var assemblyStream = new MemoryStream(verifiedBytes, writable: false))
                 {
@@ -204,7 +222,11 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
                 {
                     lock (_lock)
                     {
-                        _contexts.Add(alc);
+                        if (Volatile.Read(ref _disposed) == 0)
+                        {
+                            _contexts.Add(alc);
+                            contextOwnedByHost = true;
+                        }
                     }
                 }
             }
@@ -217,6 +239,19 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             {
                 _logger.LogError(ex, "Failed to load auth plugin assembly from '{DllPath}'.", dllFile);
                 throw;
+            }
+            finally
+            {
+                if (!contextOwnedByHost && alc is not null)
+                {
+                    try
+                    {
+                        alc.Unload();
+                    }
+                    catch
+                    {
+                    }
+                }
             }
         }
 
@@ -249,9 +284,19 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             return PluginRoleEnrichmentExecutionResult.Success(PluginRoleEnrichmentResult.Empty);
         }
 
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return PluginRoleEnrichmentExecutionResult.Failed("AUTH_PLUGIN_HOST_DISPOSED", "Auth plugin host has been disposed.");
+        }
+
         List<IPluginRoleProvider> providers;
         lock (_lock)
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return PluginRoleEnrichmentExecutionResult.Failed("AUTH_PLUGIN_HOST_DISPOSED", "Auth plugin host has been disposed.");
+            }
+
             if (_roleProviders.Count == 0)
             {
                 return PluginRoleEnrichmentExecutionResult.Success(PluginRoleEnrichmentResult.Empty);
@@ -266,6 +311,11 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
         Interlocked.Increment(ref _inFlightInvocations);
         try
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return PluginRoleEnrichmentExecutionResult.Failed("AUTH_PLUGIN_HOST_DISPOSED", "Auth plugin host has been disposed.");
+            }
+
             foreach (var provider in providers)
             {
                 var execResult = await _invoker.InvokeAsync<(bool Success, PluginRoleEnrichmentResult? Result, string? ErrorCode, string? ErrorMessage)>(
@@ -303,6 +353,12 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     public bool TryGetCallerAttributeProvider(string kind, out IPluginCallerAttributeProvider? provider)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            provider = null;
+            return false;
+        }
+
         var authOptions = _options.Value.Plugins.Auth;
         if (!authOptions.Enabled)
         {
@@ -325,9 +381,19 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
             return PluginAuthorizationResult.Allow();
         }
 
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return PluginAuthorizationResult.Deny("AUTH_PLUGIN_HOST_DISPOSED", "Auth plugin host has been disposed.", nameof(AuthPluginHost));
+        }
+
         List<IPluginAuthorizationHook> hooks;
         lock (_lock)
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return PluginAuthorizationResult.Deny("AUTH_PLUGIN_HOST_DISPOSED", "Auth plugin host has been disposed.", nameof(AuthPluginHost));
+            }
+
             if (_hooks.Count == 0)
             {
                 return PluginAuthorizationResult.Allow();
@@ -342,6 +408,11 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
         Interlocked.Increment(ref _inFlightInvocations);
         try
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return PluginAuthorizationResult.Deny("AUTH_PLUGIN_HOST_DISPOSED", "Auth plugin host has been disposed.", nameof(AuthPluginHost));
+            }
+
             foreach (var hook in hooks.OrderBy(h => h.Order))
             {
                 var hookResult = await _invoker.InvokeAsync<PluginAuthorizationResult>(
@@ -394,7 +465,6 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     private void RecordHookDecisionAudit(PluginAuthorizationContext context, string hookName, string decision, string? reasonCode, string? clientMessage)
     {
-        if (_auditWriter == null) return;
         try
         {
             var entry = new AuditLogEntry
@@ -425,11 +495,13 @@ public sealed class AuthPluginHost : IAuthPluginHost, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
 
-        var start = _timeProvider.GetTimestamp();
-        while (_inFlightInvocations > 0 && _timeProvider.GetElapsedTime(start) < DrainTimeout)
+        var deadline = Environment.TickCount64 + (long)DrainTimeout.TotalMilliseconds;
+        while (Volatile.Read(ref _inFlightInvocations) > 0 && Environment.TickCount64 < deadline)
         {
             Thread.Sleep(20);
         }

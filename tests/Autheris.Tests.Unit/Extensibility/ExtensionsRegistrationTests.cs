@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Autheris.Api.Extensions;
+using Autheris.Api.Extensions.DependencyInjection;
 using Autheris.Application.Catalog.Interfaces;
 using Autheris.Application.Common.Interfaces;
 using Autheris.Application.Security;
@@ -17,7 +18,6 @@ using Autheris.Application.Streaming.Interfaces;
 using Autheris.Domain.Common;
 using Autheris.Domain.Model;
 using Autheris.Domain.Options;
-using Autheris.Extensions;
 using Autheris.Infrastructure.Streaming.Producers;
 using Autheris.Modules.Abstractions;
 using Microsoft.Extensions.Configuration;
@@ -30,13 +30,11 @@ using Shouldly;
 using Xunit;
 
 /// <summary>
-/// EXT-MOVE: all connectors to foreign systems live in Autheris.Extensions and are registered exactly once via
-/// <c>AddGatewayExtensions</c> (called by <c>AddGatewayInfrastructure</c>). Also covers the EX-12 handler fix.
+/// EXT-MOVE: verifies shared extension-infrastructure registrations via <c>AddGatewayInfrastructure</c> and <c>AddAutherisExecution</c>,
+/// as well as the EX-12 SSRF handler registration.
 /// </summary>
 public sealed class ExtensionsRegistrationTests
 {
-    private static readonly System.Reflection.Assembly ExtensionsAssembly = typeof(ExtensionsServiceCollectionExtensions).Assembly;
-
     private static ServiceCollection CreateServices(GatewayOptions options)
     {
         var services = new ServiceCollection();
@@ -47,9 +45,6 @@ public sealed class ExtensionsRegistrationTests
         services.AddSingleton(Options.Create(options));
 
         services.AddGatewayInfrastructure(options);
-
-        // A second call must be a no-op (idempotent registration, no duplicates).
-        services.AddGatewayExtensions(options);
         return services;
     }
 
@@ -76,13 +71,11 @@ public sealed class ExtensionsRegistrationTests
     public void EXT_Extensions_RegisterNoWatermarkStore_TheHostProvidesTheDurableOne()
     {
         var options = new GatewayOptions();
-        var extensionsOnly = new ServiceCollection();
-        extensionsOnly.AddGatewayExtensions(options);
-        extensionsOnly.Count(d => d.ServiceType == typeof(IMssqlWatermarkStore)).ShouldBe(0);
-
-        var host = CreateServices(options).Where(d => d.ServiceType == typeof(IMssqlWatermarkStore)).ToList();
-        host.Count.ShouldBe(1);
-        host[0].ImplementationType.ShouldBe(typeof(Autheris.Infrastructure.Streaming.GovernanceDbMssqlWatermarkStore));
+        var host = CreateServices(options);
+        var stores = host.Where(d => d.ServiceType == typeof(IMssqlWatermarkStore)).ToList();
+        stores.Count.ShouldBe(1);
+        stores[0].ImplementationType.ShouldBe(typeof(Autheris.Infrastructure.Streaming.GovernanceDbMssqlWatermarkStore));
+        host.Count(d => d.ServiceType == typeof(SsrfProtectionHandler)).ShouldBe(1);
     }
 
     [Fact]

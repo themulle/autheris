@@ -238,7 +238,7 @@ public sealed class ProcedureRegistrationService : BackgroundService
             {
                 var definition = ProcedureDefinitionParser.ParseYaml(
                     row.YamlContent, row.Name, allowRlsNone: _loader.AllowRlsNone, maxTimeoutSeconds: _loader.MaxTimeoutSeconds);
-                var policyRejection = _loader.CheckPolicy(definition);
+                var policyRejection = await _loader.CheckPolicyAsync(definition, ct).ConfigureAwait(false);
                 if (policyRejection != null)
                 {
                     _logger?.LogWarning("Synced procedure declaration '{Procedure}' rejected: {Reason}", row.Name, policyRejection);

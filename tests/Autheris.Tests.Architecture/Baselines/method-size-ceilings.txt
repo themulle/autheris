@@ -15,7 +15,6 @@ Autheris.Api.Endpoints.TableStreamEndpoints.HandleBulkStreamAsync(string,string,
 Autheris.Api.Endpoints.TrinoQueryResultsWriter.WriteAsync(HttpContext,StatementExecutionStatus,long,Exception?,CancellationToken)|167
 Autheris.Api.Endpoints.UsageEndpoints.MapReportEndpoints(IEndpointRouteBuilder)|162
 Autheris.Api.Endpoints.WebSqlEndpoints.HandleWebSqlProcedureCallAsync(HttpContext,string,Dictionary<string,object?>?,WebSqlRequestDto?,IOptions<GatewayOptions>,ILogger,CancellationToken)|264
-Autheris.Api.Endpoints.WebSqlEndpoints.HandleWebSqlRequest(HttpContext,IGovernedSqlExecutionService,IOptions<GatewayOptions>,ILoggerFactory)|573
 Autheris.Api.Extensions.DependencyInjection.GatewayCatalogServiceExtensions.AddAutherisCatalog(IServiceCollection)|209
 Autheris.Api.Extensions.DependencyInjection.GatewayGovernanceServiceExtensions.RegisterGovernanceAggregateStores``2(IServiceCollection,bool)|157
 Autheris.Api.Extensions.DependencyInjection.GatewayStartupValidator.ValidateSqlServerWindowsAuth(GatewayOptions,IHostEnvironment,Func<string,string?>?,ILogger?)|204

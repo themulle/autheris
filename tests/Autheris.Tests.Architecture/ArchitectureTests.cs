@@ -102,18 +102,6 @@ public class ArchitectureTests
     }
 
     [Fact]
-    public void Extensions_ShouldNotHaveDependencyOnInfrastructureGraphQlOrApi()
-    {
-        var result = Types.InAssembly(typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly)
-            .ShouldNot()
-            .HaveDependencyOnAny(InfrastructureNamespace, GraphQlNamespace, ApiNamespace)
-            .GetResult();
-
-        result.IsSuccessful.ShouldBeTrue(
-            $"Autheris.Extensions may only depend on Application/Domain: {string.Join(", ", result.FailingTypeNames ?? Array.Empty<string>())}");
-    }
-
-    [Fact]
     public void CoreLayers_ShouldNotContainForeignSystemClients()
     {
         // EXT-MOVE: HttpClient based connectors to foreign systems (catalogs, lineage export, AI triage)

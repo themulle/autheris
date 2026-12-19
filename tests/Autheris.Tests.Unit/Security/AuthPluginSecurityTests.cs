@@ -124,7 +124,7 @@ public sealed class AuthPluginSecurityTests
             services.AddSingleton<IHostEnvironment>(new StubHostEnvironment { EnvironmentName = "Production" });
             var sp = services.BuildServiceProvider();
 
-            var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance, serviceProvider: sp);
+            var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, serviceProvider: sp);
 
             var ex = Should.Throw<SecurityException>(() => host.LoadPluginsFromDirectory(tempDir));
             ex.Message.ShouldContain("Security error");
@@ -158,7 +158,7 @@ public sealed class AuthPluginSecurityTests
                 }
             };
 
-            var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+            var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
 
             var ex = Should.Throw<SecurityException>(() => host.LoadPluginsFromDirectory(tempDir));
             ex.Message.ShouldContain("Integrity check failed");
@@ -203,7 +203,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_04_RoleProvider_UnhandledException_FailsClosedWith403()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         host.RegisterRoleProvider(new StubRoleProvider("bad_provider", PluginRoleEnrichmentResult.Empty, throws: true));
 
         var services = new ServiceCollection();
@@ -246,7 +246,7 @@ public sealed class AuthPluginSecurityTests
                 Auth = new AuthPluginOptions { Enabled = true }
             }
         };
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         host.RegisterCallerAttributeProvider(new StubPluginCallerAttributeProvider("throwing_attr", throws: true));
 
         var def = new CallerAttributeDefinition(
@@ -276,7 +276,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_06_AuthorizationHook_UnhandledException_ReturnsDeniedDecision()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         host.RegisterAuthorizationHook(new StubAuthHook("crashing_hook", 1, (_, _) =>
             throw new SecurityException("Hook crashed intentionally")));
 
@@ -293,7 +293,7 @@ public sealed class AuthPluginSecurityTests
     {
         var timeProvider = new FakeTimeProvider();
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance, timeProvider: timeProvider);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: timeProvider);
         host.RegisterRoleProvider(new StubRoleProvider("slow_provider", PluginRoleEnrichmentResult.Empty, delay: TimeSpan.FromMinutes(5)));
 
         var services = new ServiceCollection();
@@ -326,7 +326,7 @@ public sealed class AuthPluginSecurityTests
     {
         var timeProvider = new FakeTimeProvider();
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance, timeProvider: timeProvider);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance, timeProvider: timeProvider);
         host.RegisterAuthorizationHook(new StubAuthHook("slow_hook", 1, async (_, ct) =>
         {
             await Autheris.Tests.Common.Hang.UntilCancelledAsync(ct);
@@ -348,7 +348,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_09_MultipleRoleProviders_OneFails_EntireEnrichmentFailsClosed()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         host.RegisterRoleProvider(new StubRoleProvider("good", new PluginRoleEnrichmentResult(["GoodRole"])));
         host.RegisterRoleProvider(new StubRoleProvider("failing", PluginRoleEnrichmentResult.Empty, throws: true));
 
@@ -372,7 +372,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_10_MultipleHooks_ExecuteInOrder_ShortCircuitOnDeny()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
 
         var hook1 = new StubAuthHook("hook1", 1, (_, _) => ValueTask.FromResult(PluginAuthorizationResult.Deny("HOOK1_DENIED")));
         var hook2 = new StubAuthHook("hook2", 2, (_, _) => ValueTask.FromResult(PluginAuthorizationResult.Allow()));
@@ -393,7 +393,7 @@ public sealed class AuthPluginSecurityTests
     public void T_SEC_BL08_11_ProhibitedRole_ClusterAdmin_IsStrippedAndAlertLogged()
     {
         var options = new AuthPluginOptions { AllowedRoles = ["Consumer"] };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
             addedRoles: ["ClusterAdmin", "GovernanceAdmin", "TenantAdmin", "Consumer"]);
@@ -421,7 +421,7 @@ public sealed class AuthPluginSecurityTests
     public void T_SEC_BL08_12_RoleName_ContainingColonOrControlChars_IsStripped()
     {
         var options = new AuthPluginOptions { AllowedRoles = ["ValidRole"] };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
             addedRoles: ["tenant:admin", "spoofed:role", "role\0null", "role\nnewline", "ValidRole"]);
@@ -450,7 +450,7 @@ public sealed class AuthPluginSecurityTests
     public void T_SEC_BL08_13_ReservedSystemSids_AreStrippedAndAlertLogged()
     {
         var options = new AuthPluginOptions { AllowedGroupSidPrefixes = ["S-1-5-21-100-200-300-"] };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var rawResult = new PluginRoleEnrichmentResult(
             addedGroupSids:
@@ -489,7 +489,7 @@ public sealed class AuthPluginSecurityTests
             AllowedRoles = ["R1", "R2", "R3", "R4"],
             AllowedGroupSidPrefixes = ["S-1-5-21-1-"]
         };
-        var guard = new AuthPluginRoleEscalationGuard(options, NullLogger<AuthPluginRoleEscalationGuard>.Instance);
+        var guard = new AuthPluginRoleEscalationGuard(options, NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginRoleEscalationGuard>.Instance);
 
         var roles = new[] { "R1", "R2", "R3", "R4" };
         var sids = new[] { new Sid("S-1-5-21-1-1"), new Sid("S-1-5-21-1-2"), new Sid("S-1-5-21-1-3"), new Sid("S-1-5-21-1-4") };
@@ -514,7 +514,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_15_PriorCasbinDenial_ShortCircuits_HookNeverInvoked()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
         var hook = new StubAuthHook("hook_should_not_run", 1, (_, _) =>
             ValueTask.FromResult(PluginAuthorizationResult.Allow()));
 
@@ -554,7 +554,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_16_AuthorizationHook_CannotUnmaskMaskedColumn()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
 
         // Hook attempts to modify column access
         var hook = new StubAuthHook("mask_bypass_attempt", 1, (_, _) =>
@@ -578,7 +578,7 @@ public sealed class AuthPluginSecurityTests
     public async Task T_SEC_BL08_17_AdditionalRowFilterSql_EnclosedInParens_AndValidated()
     {
         var options = new GatewayOptions();
-        var host = new AuthPluginHost(Options.Create(options), NullLogger<AuthPluginHost>.Instance);
+        var host = new AuthPluginHost(Options.Create(options), NullFake.Create<Autheris.Application.Audit.IAuditWriter>(), NullLogger<AuthPluginHost>.Instance);
 
         var hook = new StubAuthHook("filter_hook", 1, (_, _) =>
             ValueTask.FromResult(PluginAuthorizationResult.Restrict(

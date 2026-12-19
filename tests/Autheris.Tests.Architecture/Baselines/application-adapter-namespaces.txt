@@ -1,0 +1,13 @@
+# #1858 (WP4): Autheris.Application files that still reference adapter namespaces (DuckDB, Microsoft.ML.OnnxRuntime,
+# Parquet, HotChocolate). Format: repo-relative path. This allowlist is shrink-only: new files and stale entries both fail.
+src/Autheris.Application/Catalog/Search/LocalOnnxEmbeddingGenerator.cs
+src/Autheris.Application/Common/Serialization/ParquetExportService.cs
+src/Autheris.Application/Governance/Analysis/IGraphQlCostAnalysisEngine.cs
+src/Autheris.Application/Governance/Analysis/QueryAnalysisService.GraphQl.cs
+src/Autheris.Application/Governance/Analysis/QueryAnalysisService.TableResolution.cs
+src/Autheris.Application/Mcp/Services/GoldenQueryCallerView.cs
+src/Autheris.Application/Mcp/Services/McpGraphQlTableResolver.cs
+src/Autheris.Application/Mcp/Services/PreFlightQuerySimulator.cs
+src/Autheris.Application/Olap/DuckDbOlapEngine.cs
+src/Autheris.Application/Olap/OlapSqlInspector.cs
+src/Autheris.Application/Sql/TimeZones/DuckDbIcuProbe.cs

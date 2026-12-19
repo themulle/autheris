@@ -16,8 +16,7 @@ public sealed class GovernancePolicyArchitectureTests
         typeof(Autheris.Application.Services.ConsentResolutionService).Assembly.Location,
         typeof(Autheris.Infrastructure.Connectors.SqlConnector).Assembly.Location,
         System.Reflection.Assembly.Load("Autheris.GraphQL").Location,
-        System.Reflection.Assembly.Load("Autheris.Api").Location,
-        System.Reflection.Assembly.Load("Autheris.Extensions").Location
+        System.Reflection.Assembly.Load("Autheris.Api").Location
     ];
 
     private const string TableAccessPolicyName = "Autheris.Application.Policy.TableAccessPolicy";

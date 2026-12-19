@@ -91,7 +91,7 @@ public sealed class RealmOwnershipSeparationSecurityTests
         var registry = new IdentityRealmRegistry();
         registry.RegisterRealm(Realm("oidc-a", IssuerA));
         registry.RegisterRealm(Realm("oidc-b", IssuerB));
-        return new IdentityPipeline(registry, new EmptyGroupResolver());
+        return new IdentityPipeline(registry, new EmptyGroupResolver(), NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>());
     }
 
     private static IdentityRealm Realm(string id, string issuer) => new(

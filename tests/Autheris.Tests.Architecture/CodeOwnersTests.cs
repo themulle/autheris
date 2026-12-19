@@ -165,7 +165,6 @@ public sealed partial class CodeOwnersTests(ITestOutputHelper output)
         CollectSubdirs("src");
         CollectSubdirs("src/Autheris.Application");
         CollectSubdirs("src/Autheris.Api");
-        CollectSubdirs("src/Autheris.Extensions");
         CollectSubdirs("modules");
 
         targetDirs.ShouldNotBeEmpty();

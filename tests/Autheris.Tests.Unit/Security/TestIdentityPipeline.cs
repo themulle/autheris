@@ -27,7 +27,7 @@ internal static class TestIdentityPipeline
     {
         var gatewayOptions = Options.Create(options ?? new GatewayOptions());
         groupResolver ??= new GroupSidResolver(roleResolver, Enumerable.Empty<IRoleProvider>(), gatewayOptions);
-        return new IdentityPipeline(registry, groupResolver, roleResolver, mapper, gatewayOptions, logger);
+        return new IdentityPipeline(registry, groupResolver, NSubstitute.Substitute.For<Autheris.Application.Audit.IAuditWriter>(), roleResolver, mapper, gatewayOptions, logger);
     }
 
     /// <summary>A registry whose default realm takes groups from the token.</summary>

@@ -877,6 +877,17 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
         };
     }
 
+    private static readonly Lazy<SocketsHttpHandler> SharedFallbackHandler = new(() =>
+    {
+        var handler = SecureOutboundHttp.CreatePrimaryHandler(
+            isDevelopment: false,
+            allowlist: EgressAllowlist.Create(null, null),
+            allowUntrustedCertificates: false,
+            resolver: SecureOutboundHttp.DefaultResolver);
+        handler.PooledConnectionLifetime = TimeSpan.FromMinutes(2);
+        return handler;
+    });
+
     private async Task<string> FetchRemoteOpenApiSpecAsync(Uri specUri, CancellationToken ct)
     {
         if (_httpClientFactory != null)
@@ -889,13 +900,7 @@ public sealed partial class CatalogDiscoveryService : ICatalogDiscoveryService
             return await BoundedHttpContentReader.ReadStringAsync(specResponse.Content, _maxSpecDownloadBytes, ct).ConfigureAwait(false);
         }
 
-        using var handler = SecureOutboundHttp.CreatePrimaryHandler(
-            isDevelopment: false,
-            allowlist: EgressAllowlist.Create(null, null),
-            allowUntrustedCertificates: false,
-            resolver: SecureOutboundHttp.DefaultResolver);
-
-        using var fallbackClient = new HttpClient(handler);
+        using var fallbackClient = new HttpClient(SharedFallbackHandler.Value, disposeHandler: false);
         fallbackClient.Timeout = TimeSpan.FromSeconds(30);
         using var fallbackRequest = new HttpRequestMessage(HttpMethod.Get, specUri);
         using var fallbackResponse = await fallbackClient.SendAsync(fallbackRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);

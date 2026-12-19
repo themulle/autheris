@@ -1,22 +1,14 @@
-namespace Autheris.Extensions.Tests;
+namespace Autheris.Tests.Unit.OData;
 
 using System;
 using System.Collections.Generic;
-using System.Security;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
-using Autheris.Application.Common.Interfaces;
 using Autheris.Application.DataSources;
+using Autheris.Application.OData;
 using Autheris.Domain.Common;
 using Autheris.Domain.Interfaces;
 using Autheris.Domain.Model;
-using Autheris.Domain.Options;
-using Autheris.Modules.Dbt;
-using Autheris.Extensions.Lakehouse.Services;
-using Autheris.Application.OData;
 using Autheris.Tests.Common;
 using Autheris.Tests.Common.Fakes;
 using Microsoft.Extensions.Caching.Memory;
@@ -26,7 +18,7 @@ using Shouldly;
 using Xunit;
 
 [Trait("Category", "Security")]
-public sealed class ExtensionsSecurityAuditRemediationTests
+public sealed class ODataUnauthenticatedMetadataTests
 {
     [Fact]
     public async Task ODataHandler_Unauthenticated_ReturnsEmptyMetadataAndDocument()
@@ -77,26 +69,5 @@ public sealed class ExtensionsSecurityAuditRemediationTests
         var userCsdl = await handler.GetMetadataCsdlAsync(user);
         userCsdl.ShouldContain("invoices");
         userCsdl.ShouldNotContain("salaries"); // denied by the access check
-    }
-
-    [Fact]
-    public void Iceberg_ValidateManifestLocation_RejectsTraversalAndRestrictedPaths()
-    {
-        // CRIT-07: Iceberg manifest location must reject null bytes, restricted paths, and directory traversal
-        Should.Throw<SecurityException>(() =>
-            IcebergMetadataReader.ValidateManifestLocation("metadata.json\0", null));
-
-        Should.Throw<SecurityException>(() =>
-            IcebergMetadataReader.ValidateManifestLocation("/etc/passwd", null));
-
-        Should.Throw<SecurityException>(() =>
-            IcebergMetadataReader.ValidateManifestLocation("/var/run/secrets/token", null));
-
-        // When tableLocation is specified, manifest must reside within table directory
-        Should.Throw<SecurityException>(() =>
-            IcebergMetadataReader.ValidateManifestLocation("/data/other_table/metadata.json", "/data/my_table"));
-
-        // Valid inside table location
-        IcebergMetadataReader.ValidateManifestLocation("/data/my_table/metadata.json", "/data/my_table");
     }
 }

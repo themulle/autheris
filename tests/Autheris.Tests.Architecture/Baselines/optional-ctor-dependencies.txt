@@ -47,7 +47,7 @@ Autheris.Api.Security.EnterpriseClaimsTransformation|1
 Autheris.Api.Security.ForwardAuthAuthenticationHandler|3
 Autheris.Api.Security.HttpCallerContextProvider|1
 Autheris.Api.Security.HttpDelegationContextProvider|1
-Autheris.Api.Security.IdentityPipeline|6
+Autheris.Api.Security.IdentityPipeline|5
 Autheris.Api.Security.ScimAuthenticationHandler|1
 Autheris.Api.Security.TestAuthHandler|2
 Autheris.Api.Telemetry.OtlpTransportOptionsValidator|2
@@ -277,7 +277,7 @@ Autheris.Application.Olap.OlapQueryRequest|2
 Autheris.Application.Olap.OlapStagingService|8
 Autheris.Application.Olap.OlapTableSource|1
 Autheris.Application.Olap.StagingTableRequest|1
-Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard|2
+Autheris.Application.Plugins.Auth.AuthPluginRoleEscalationGuard|1
 Autheris.Application.Plugins.PluginExecutionContext|1
 Autheris.Application.Policy.Classification.ClassificationAccessResolver|1
 Autheris.Application.Policy.Classification.ClassificationAccessResolver.IndexingHiddenTextResolver|1
@@ -320,7 +320,7 @@ Autheris.Application.Procedures.Services.ProcedureDefinitionLoader|3
 Autheris.Application.Procedures.Services.ProcedureInvoker|1
 Autheris.Application.Procedures.Services.ProcedureRegistrationService|1
 Autheris.Application.Procedures.Services.SqlProcedureRowScopeResolver|2
-Autheris.Application.Products.DataProductService|7
+Autheris.Application.Products.DataProductService|6
 Autheris.Application.Products.ProductAuthorityService|3
 Autheris.Application.Products.ProductCatalogStore|1
 Autheris.Application.Products.ProductConnector|1
@@ -592,7 +592,7 @@ Autheris.Infrastructure.Persistence.SqlConnectionFactory|3
 Autheris.Infrastructure.Persistence.SqlLoginCircuitBreaker|1
 Autheris.Infrastructure.Persistence.SqlServerConnectionRecovery|2
 Autheris.Infrastructure.Persistence.WormDirectoryAuditChainAnchorStore|1
-Autheris.Infrastructure.Plugins.Auth.AuthPluginHost|3
+Autheris.Infrastructure.Plugins.Auth.AuthPluginHost|2
 Autheris.Infrastructure.Plugins.Auth.GuardedPluginInvoker|1
 Autheris.Infrastructure.Plugins.PluginManager|2
 Autheris.Infrastructure.RateLimiting.InMemoryRateLimiterService|1

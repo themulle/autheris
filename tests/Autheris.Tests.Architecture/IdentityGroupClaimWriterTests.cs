@@ -20,8 +20,7 @@ public sealed class IdentityGroupClaimWriterTests
         typeof(Autheris.Domain.Common.Sid).Assembly,
         typeof(Autheris.Application.Services.ConsentResolutionService).Assembly,
         typeof(Autheris.Api.Extensions.DependencyInjection.GatewayStartupValidator).Assembly,
-        typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly,
-        typeof(Autheris.Extensions.ExtensionsServiceCollectionExtensions).Assembly
+        typeof(Autheris.GraphQL.Subscriptions.CdcSubscriptionGovernor).Assembly
     ];
 
     private static (List<string> Mentions, List<string> Violations) Scan()

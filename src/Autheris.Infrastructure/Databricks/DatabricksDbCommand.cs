@@ -36,9 +36,11 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
 
     public override void Cancel() => Volatile.Read(ref _running)?.Cancel();
 
-    public override int ExecuteNonQuery() => ExecuteNonQueryAsync(CancellationToken.None).GetAwaiter().GetResult();
+    public override int ExecuteNonQuery() =>
+        throw new NotSupportedException("DatabricksDbCommand supports asynchronous execution only.");
 
-    public override object? ExecuteScalar() => ExecuteScalarAsync(CancellationToken.None).GetAwaiter().GetResult();
+    public override object? ExecuteScalar() =>
+        throw new NotSupportedException("DatabricksDbCommand supports asynchronous execution only.");
 
     public override void Prepare()
     {
@@ -72,7 +74,7 @@ public sealed class DatabricksDbCommand : DbCommand, Autheris.Application.Usage.
     protected override DbParameter CreateDbParameter() => new DatabricksDbParameter();
 
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) =>
-        ExecuteDbDataReaderAsync(behavior, CancellationToken.None).GetAwaiter().GetResult();
+        throw new NotSupportedException("DatabricksDbCommand supports asynchronous execution only.");
 
     protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
     {

@@ -5,7 +5,6 @@
     <ProjectReference Include="..\Autheris.Infrastructure\Autheris.Infrastructure.csproj" />
     <ProjectReference Include="..\Autheris.Application\Autheris.Application.csproj" />
     <ProjectReference Include="..\Autheris.Domain\Autheris.Domain.csproj" />
-    <ProjectReference Include="..\Autheris.Extensions\Autheris.Extensions.csproj" />
     <ProjectReference Include="..\Autheris.Modules.Abstractions\Autheris.Modules.Abstractions.csproj" />
   </ItemGroup>
 

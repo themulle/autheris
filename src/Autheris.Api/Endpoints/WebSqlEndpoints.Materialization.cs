@@ -202,7 +202,7 @@ public static partial class WebSqlEndpoints
         IReadOnlyList<MaterializedColumnView> Columns,
         AsyncOperationLinks Links);
 
-    private static async Task ExecuteMaterializedFollowUpAsync(
+    internal static async Task ExecuteMaterializedFollowUpAsync(
         HttpContext httpContext,
         IWebSqlMaterializationService? materializationService,
         string rewrittenSql,
